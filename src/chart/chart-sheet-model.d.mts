@@ -54,6 +54,11 @@ export declare function referenceLabelSide(
   y: number,
   height: number,
 ): "above" | "below";
+/** Whether a line, in pixels, runs through a box. */
+export declare function runsThrough(
+  points: readonly (readonly [number, number] | null)[],
+  box: { left: number; right: number; top: number; bottom: number },
+): boolean;
 /** Where a reference line's label stands so that no data line runs through it. */
 export declare function referenceLabelPlace(
   label: { side: "above" | "below"; y: number; text: string },
@@ -67,8 +72,19 @@ export declare function referenceLabelPlace(
 };
 
 /** A text as shown, and the placeholders in it that have no value now. */
+/** DG-556: a run of a text; `series` for the name of a series, with what colours it. */
+export interface SheetTextRun {
+  text: string;
+  series: {
+    key: string;
+    tone: "emphasis" | "context" | "plain";
+    color: string | null;
+  } | null;
+}
 export interface SheetText {
   text: string;
+  /** DG-556: the subheader of a chart whose series have colours of their own, when it names one. */
+  runs?: SheetTextRun[];
   unresolved: (ChartPlaceholder | string)[];
 }
 
@@ -163,6 +179,8 @@ export interface SheetNote {
   /** The series the note sits on. */
   series: string;
   text: string;
+  /** DG-556: where the author put the middle of the text; absent: the drawing finds a place. */
+  textAt?: { x: string | number; y: number };
 }
 export interface SheetPanel {
   /** The panel's value of the `panels.by` column; `chart` when the chart is not split. */
@@ -221,7 +239,7 @@ export interface ChartSheetModel {
      * library's spec (chart-design-options.mjs); empty when it sets none.
      */
     design: Record<string, unknown>;
-    /** The axes with options of their own that a selection can name; none for the line form. */
+    /** The axes with options of their own that a selection can name. */
     axes: DesignAxis[];
   };
   /**
@@ -313,6 +331,8 @@ export interface ChartSheetOptions {
       shown: Set<string | number>;
       rank: (x: string | number) => string | number | undefined;
     } | null;
+    /** DG-556: the x values the value axis covers; null for all. */
+    covered: Set<string | number> | null;
   };
 }
 /** The chart one chart part draws (DG-562); the chart itself when the part draws it as it is. */

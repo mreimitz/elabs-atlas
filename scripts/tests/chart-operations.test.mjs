@@ -7,7 +7,7 @@ import {
   applyChartOperations,
 } from "../../server/managed/chart-operations.mjs";
 import { partRows } from "../../src/chart/chart-arrange.mjs";
-import { addPart } from "../../src/chart/chart-edit.mjs";
+import { addMark, addPart } from "../../src/chart/chart-edit.mjs";
 import { editChartText } from "../../src/chart/chart-text.mjs";
 import { CHART_CARD_STARTERS } from "../../src/spec/chart-card-starters.mjs";
 import { filledRows, storedRows } from "../../src/spec/chart-formula.mjs";
@@ -387,6 +387,115 @@ test("a list that is empty or too long, and a text that is no chart, are refused
   assert.equal(refusal("{{", one).reason, "unreadable");
 });
 
+test("DG-556: marks are added, changed and removed", () => {
+  const { chart, text } = after(
+    DRAWN,
+    {
+      op: "addMark",
+      mark: {
+        kind: "note",
+        id: "why",
+        at: { x: "2026-02" },
+        text: "Sale",
+        textAt: { x: "2026-01", y: 14 },
+      },
+    },
+    { op: "setMark", id: "goal", set: { value: 13, label: "New goal" } },
+    { op: "removeMark", id: "floor" },
+  );
+  assert.deepEqual(ids(chart.marks), ["goal", "why"]);
+  assert.equal(chart.marks[0].value, 13);
+  assert.equal(chart.marks[0].label, "New goal");
+  assert.equal(chart.marks[1].at.x, "2026-02");
+  assert.deepEqual(chart.marks[1].textAt, { x: "2026-01", y: 14 });
+  assert.match(text, /^# Kept by every operation$/m);
+  // Null gives the text its automatic place back, and what is left out stays.
+  const freed = after(text, {
+    op: "setMark",
+    id: "why",
+    set: { textAt: null },
+  });
+  assert.equal(freed.chart.marks[1].textAt ?? null, null);
+  assert.equal(freed.chart.marks[1].text, "Sale");
+});
+
+test("DG-556: a mark without an ID or with fields left out starts as in the editor", () => {
+  const { chart } = after(DRAWN, { op: "addMark", mark: { kind: "range" } });
+  const editor = addMark(loadChart(DRAWN).chart, "range").chart;
+  assert.deepEqual(chart.marks.at(-1), editor.marks.at(-1));
+  const months = after(DRAWN, {
+    op: "addMark",
+    mark: { kind: "range", axis: "x", from: "2026-01", to: "2026-02" },
+  }).chart.marks.at(-1);
+  assert.deepEqual(
+    [months.axis, months.from, months.to],
+    ["x", "2026-01", "2026-02"],
+  );
+});
+
+test("DG-556: a mark the chart cannot have is refused, and nothing changes", () => {
+  const add = (mark) => ({ op: "addMark", mark });
+  assert.equal(refusal(DRAWN, add({ kind: "arrow" })).reason, "bad-argument");
+  assert.equal(
+    refusal(DRAWN, add({ kind: "note", id: "goal" })).ok,
+    false,
+    "an ID in use",
+  );
+  assert.equal(
+    refusal(DRAWN, add({ kind: "note", at: "2026-02" })).reason,
+    "bad-argument",
+  );
+  for (const op of [
+    { op: "setMark", id: "gone", set: { value: 1 } },
+    { op: "removeMark", id: "gone" },
+  ])
+    assert.equal(refusal(DRAWN, op).reason, "not-found");
+  // Columns draw lines and ranges, no notes; a donut draws no marks at all.
+  const columns = DRAWN.replace("form: line", "form: columns");
+  assert.equal(refusal(columns, add({ kind: "note" })).reason, "bad-argument");
+  after(columns, add({ kind: "range" }));
+  const bare = DRAWN.replace(/marks:\n(?: {2}- .*\n){2}emphasis: .*\n/, "");
+  assert.match(
+    refusal(bare.replace("form: line", "form: donut"), add({ kind: "range" }))
+      .message,
+    /draws no marks/,
+  );
+  assert.equal(refusal(CARDS, add({ kind: "range" })).ok, false);
+});
+
+test("DG-556: the window holds a part of the data; an end at its edge is stored open", () => {
+  const window = (value) => ({ op: "setWindow", window: value });
+  const part = after(DRAWN, window({ from: "2026-02", to: "2026-03" }));
+  assert.equal(part.chart.window.from, "2026-02");
+  assert.equal(part.chart.window.to ?? null, null);
+  assert.equal(part.chart.data.rows.length, 3);
+  assert.equal(after(part.text, window(null)).chart.window ?? null, null);
+  assert.equal(
+    after(part.text, window({ from: "2026-01" })).chart.window ?? null,
+    null,
+    "the whole of the data is no window",
+  );
+  assert.equal(refusal(DRAWN, window({ start: "2026-02" })).ok, false);
+  assert.equal(refusal(DRAWN, window({ from: "2031-02" })).ok, false);
+  assert.equal(refusal(CARDS, window({ from: "2026-02" })).ok, false);
+});
+
+test("DG-556: the emphasis is set; what is left out stays", () => {
+  const { chart } = after(DRAWN, {
+    op: "setEmphasis",
+    emphasis: { mode: "off" },
+  });
+  assert.equal(chart.emphasis.mode, "off");
+  assert.equal(
+    refusal(DRAWN, { op: "setEmphasis", emphasis: { colour: "red" } }).ok,
+    false,
+  );
+  assert.equal(
+    refusal(CARDS, { op: "setEmphasis", emphasis: { mode: "off" } }).ok,
+    false,
+  );
+});
+
 test("every operation is in the argument table", () => {
   assert.deepEqual(CHART_OPERATION_NAMES, [
     "setText",
@@ -401,6 +510,11 @@ test("every operation is in the argument table", () => {
     "setStep",
     "moveStep",
     "removeStep",
+    "addMark",
+    "setMark",
+    "removeMark",
+    "setEmphasis",
+    "setWindow",
     "setData",
     "addRows",
     "removeRow",

@@ -151,6 +151,26 @@ test("add a reference line, a range and a note, each with an ID of its own", () 
   assert.equal(given.marks.at(-1).value, 88);
 });
 
+test("a new range covers a fifth of the values shown, so its edges can be dragged", () => {
+  const { chart: wide } = loadChart(`chart: 1
+title: Orders
+form: line
+data:
+  columns:
+    - { key: month, label: Month, type: date }
+    - { key: north, label: North, type: number }
+  rows:
+    - ["2026-01", 100]
+    - ["2026-02", 1100]
+    - ["2026-03", 600]
+encoding: { x: month, y: [north] }
+text: { headline: { text: Orders } }
+parts: [{ id: chart, kind: chart, width: full }]
+`);
+  const range = ok(edit.addMark(wide, "range")).marks.at(-1);
+  assert.deepEqual([range.axis, range.from, range.to], ["y", 500, 700]);
+});
+
 test("more marks than the format holds are refused", () => {
   let chart = sample();
   for (let n = chart.marks.length; n < 30; n += 1)

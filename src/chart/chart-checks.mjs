@@ -27,7 +27,11 @@
  * whole chart.
  */
 import { chartForm } from "../spec/chart-schema.mjs";
-import { chartSeries, computeChartValues } from "../spec/chart-values.mjs";
+import {
+  chartSeries,
+  computeChartValues,
+  windowChart,
+} from "../spec/chart-values.mjs";
 import {
   DESIGN_OPTIONS,
   designSpec,
@@ -602,11 +606,18 @@ export function checkChart(chart, options = {}) {
     const found = [];
     const skipped = [];
     const linked = linkedSeries(chart) !== null;
-    for (const drawing of drawings(chart))
+    // DG-556: a chart is judged by the part of its data it shows.
+    for (const drawing of drawings(windowChart(chart)))
       drawnChecks(drawing, linked, options, found, skipped);
     // With one series emphasised the others are grey: there are no colours to mix up.
     if (linked && computeChartValues(chart).emphasis.key === null)
-      colourChecks(seriesThings(chart, null), null, options, found, skipped);
+      colourChecks(
+        seriesThings(windowChart(chart), null),
+        null,
+        options,
+        found,
+        skipped,
+      );
     // Two parts that meet the same problem, fixed in the same place, say it once.
     const said = new Set();
     const once = (item) => {

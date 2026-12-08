@@ -22,6 +22,7 @@ export function SheetThing({
   selected,
   onSelect,
   onEdit,
+  editOnClick = false,
   block = false,
   children,
 }: {
@@ -31,12 +32,15 @@ export function SheetThing({
   onSelect?: (selection: ChartSheetSelection) => void;
   /** Given, a double click (or Enter on the selected thing) starts editing its text. */
   onEdit?: () => void;
+  /** DG-556: one click (or Enter) is enough to start editing. */
+  editOnClick?: boolean;
   /** Fills its row (a part); otherwise as wide as its text. */
   block?: boolean;
   children: ReactNode;
 }) {
   if (!onSelect) return <>{children}</>;
   const on = isSheetSelected(selected, kind, id);
+  const select = () => onSelect(id === undefined ? { kind } : { kind, id });
   return (
     <button
       type="button"
@@ -45,10 +49,10 @@ export function SheetThing({
       aria-pressed={on}
       className={`rounded-sm text-left font-[inherit] text-inherit ${block ? "block w-full" : ""} ${FOCUS}`}
       style={{ boxShadow: on ? SHEET_SELECTED_RING : undefined }}
-      onClick={() => onSelect(id === undefined ? { kind } : { kind, id })}
+      onClick={(editOnClick && onEdit) || select}
       onDoubleClick={onEdit}
       onKeyDown={
-        onEdit
+        onEdit && !editOnClick
           ? (event) => {
               // The first Enter selects (the button's click); on the selected text it edits.
               if (event.key === "Enter" && on) {

@@ -166,6 +166,7 @@ const ROOT_KEYS = [
   "form",
   "data",
   "encoding",
+  "window",
   "panels",
   "marks",
   "emphasis",
@@ -184,7 +185,7 @@ const MARK_FIELDS = {
     ["id", "kind", "from", "to"],
     ["axis", "label"],
   ],
-  note: [["id", "kind", "at", "text"], []],
+  note: [["id", "kind", "at", "text"], ["textAt"]],
 };
 const PART_FIELDS = {
   figure: [
@@ -884,10 +885,32 @@ function checkStepSeries(report, series, at, drawn) {
     checkSeriesName(report, name, [...at, index], drawn);
 }
 
-/** DG-558: the period a step shows: one or both ends, in order. */
-function checkStepPeriod(report, period, at, drawn) {
+/** DG-556: where a note's text stands: any place on the axes, not only a point of the data. */
+function checkTextPlace(report, place, at, drawn) {
+  if (!checkRecord(report, place, at, "`textAt`")) return;
+  checkKeys(report, place, at, ["x", "y"]);
+  requireKeys(report, place, at, ["x", "y"]);
+  if (!isMissing(place.y)) checkFinite(report, place.y, [...at, "y"]);
+  if (isMissing(place.x)) return;
+  if (!drawn || drawn.xType === "text")
+    checkXValue(report, place.x, [...at, "x"], drawn);
+  else if (drawn.xType === "number") checkFinite(report, place.x, [...at, "x"]);
+  else if (dateText(place.x) === null)
+    report.add(
+      "wrong-type",
+      [...at, "x"],
+      `A date is expected here (\`2026\`, \`2026-01\` or \`2026-01-31\`); found ${describe(place.x)}.`,
+    );
+}
+
+/**
+ * The x values shown, by a step (`period`, DG-558) or by the chart (`window`, DG-556): one or
+ * both ends, in order.
+ */
+function checkPeriod(report, period, at, drawn) {
   if (isMissing(period)) return;
-  if (!checkRecord(report, period, at, "`period`")) return;
+  const name = at.at(-1);
+  if (!checkRecord(report, period, at, `\`${name}\``)) return;
   const before = report.items.length;
   checkKeys(report, period, at, ["from", "to"]);
   const ends = ["from", "to"].filter((key) => !isMissing(period[key]));
@@ -895,7 +918,7 @@ function checkStepPeriod(report, period, at, drawn) {
     report.add(
       "missing-prop",
       at,
-      "`period` names `from`, `to` or both; leave it out to show every value.",
+      `\`${name}\` names \`from\`, \`to\` or both; leave it out to show every value.`,
     );
   for (const key of ends) checkXValue(report, period[key], [...at, key], drawn);
   if (!drawn || ends.length < 2 || report.items.length > before) return;
@@ -961,6 +984,8 @@ function checkMarks(report, marks, ids, drawn) {
         );
     } else {
       if (!isMissing(mark.text)) checkText(report, mark.text, [...at, "text"]);
+      if (!isMissing(mark.textAt))
+        checkTextPlace(report, mark.textAt, [...at, "textAt"], drawn);
       if (isMissing(mark.at)) continue;
       if (!checkRecord(report, mark.at, [...at, "at"], "`at`")) continue;
       checkKeys(report, mark.at, [...at, "at"], ["x", "series"]);
@@ -1210,7 +1235,7 @@ function checkSteps(report, steps, ids, table, drawn, markKinds, parts) {
     ]);
     checkFocus(report, state.focus, [...stateAt, "focus"], parts);
     checkStepSeries(report, state.series, [...stateAt, "series"], drawn);
-    checkStepPeriod(report, state.period, [...stateAt, "period"], drawn);
+    checkPeriod(report, state.period, [...stateAt, "period"], drawn);
     if (
       !isMissing(state.marks) &&
       checkList(report, state.marks, [...stateAt, "marks"], "`marks`")
@@ -1401,6 +1426,7 @@ export function validateChart(value) {
   const drawn = isMissing(value.encoding)
     ? null
     : checkEncoding(report, value.encoding, table);
+  checkPeriod(report, value.window, ["window"], drawn);
   if (!isMissing(value.panels))
     checkPanels(report, value.panels, ["panels"], table);
   const ids = new Map();
@@ -1497,6 +1523,10 @@ export function normalizeChart(value) {
     });
   const xType = columns.find((column) => column.key === value.encoding.x).type;
   const x = (cell) => (xType === "date" ? dateText(cell) : cell);
+  const ends = (period) => ({
+    from: isMissing(period.from) ? null : x(period.from),
+    to: isMissing(period.to) ? null : x(period.to),
+  });
   const marks = (value.marks ?? []).map((mark) => {
     if (mark.kind === "reference-line")
       return {
@@ -1522,6 +1552,10 @@ export function normalizeChart(value) {
       kind: mark.kind,
       at: { x: x(mark.at.x), series: mark.at.series ?? null },
       text: mark.text,
+      // DG-556: only when the text was put somewhere; else the drawing finds its place.
+      ...(isMissing(mark.textAt)
+        ? {}
+        : { textAt: { x: x(mark.textAt.x), y: mark.textAt.y } }),
     };
   });
   const text = normalText(value);
@@ -1563,12 +1597,7 @@ export function normalizeChart(value) {
             : normalPanels(state.panels),
         focus: state.focus ?? null,
         series: isMissing(state.series) ? null : [...state.series],
-        period: isMissing(state.period)
-          ? null
-          : {
-              from: isMissing(state.period.from) ? null : x(state.period.from),
-              to: isMissing(state.period.to) ? null : x(state.period.to),
-            },
+        period: isMissing(state.period) ? null : ends(state.period),
       },
     };
   });
@@ -1585,6 +1614,8 @@ export function normalizeChart(value) {
         : [value.encoding.y],
       series: value.encoding.series ?? null,
     },
+    // DG-556: the part of the data the chart shows, only when it is not all of it.
+    ...(isMissing(value.window) ? {} : { window: ends(value.window) }),
     panels: isMissing(value.panels) ? null : normalPanels(value.panels),
     marks,
     emphasis: normalEmphasis(value.emphasis),
@@ -1671,6 +1702,10 @@ function plainEmphasis(emphasis) {
   return out;
 }
 
+/** A period as the source holds it: without its open end. */
+const namedEnds = (period) =>
+  Object.fromEntries(Object.entries(period).filter(([, end]) => end !== null));
+
 /**
  * A normalized chart (what `loadChart` returns) as YAML text. Defaults that say nothing are left
  * out; loading the text gives the same chart. Rows and columns are written one per line.
@@ -1712,6 +1747,7 @@ export function chartSource(chart) {
         : { series: chart.encoding.series }),
     },
   };
+  if (chart.window) out.window = namedEnds(chart.window);
   if (chart.panels) out.panels = chart.panels;
   if (chart.marks.length > 0)
     out.marks = chart.marks.map((mark) => {
@@ -1741,6 +1777,7 @@ export function chartSource(chart) {
           ...(mark.at.series === null ? {} : { series: mark.at.series }),
         },
         text: mark.text,
+        ...(mark.textAt ? { textAt: mark.textAt } : {}),
       };
     });
   out.emphasis = plainEmphasis(chart.emphasis);
@@ -1757,9 +1794,7 @@ export function chartSource(chart) {
       if (step.state.focus !== null) state.focus = step.state.focus;
       if (step.state.series !== null) state.series = step.state.series;
       if (step.state.period !== null)
-        state.period = Object.fromEntries(
-          Object.entries(step.state.period).filter(([, end]) => end !== null),
-        );
+        state.period = namedEnds(step.state.period);
       return {
         id: step.id,
         ...(step.title ? { title: step.title } : {}),

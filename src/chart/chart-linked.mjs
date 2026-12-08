@@ -9,7 +9,10 @@
  * colour of its own and no drawing option colours it by a column instead. Every other chart
  * keeps its look.
  *
- * Exports: `LINKED_SERIES_MAX`, `partColouredBySeries(chart, part)`, `linkedSeries(chart)`.
+ * DG-556: the names of the series in a text, so that they can be written in their colours.
+ *
+ * Exports: `LINKED_SERIES_MAX`, `partColouredBySeries(chart, part)`, `linkedSeries(chart)`,
+ * `seriesNameRuns(text, names)`.
  */
 import { SERIES_FIGURE_VALUES, chartForm } from "../spec/chart-schema.mjs";
 import { chartSeries } from "../spec/chart-values.mjs";
@@ -56,4 +59,32 @@ export function linkedSeries(chart) {
     name: item.name,
     color: `var(--chart-${index + 1})`,
   }));
+}
+
+/**
+ * The text in runs, `{ text, name }`: `name` is the series name the run is, null for the text
+ * between. A name is found as a whole word and as it is written; where two begin at the same place
+ * the longer one is taken. A name of one letter is left alone: it is also an ordinary word.
+ */
+export function seriesNameRuns(text, names) {
+  const known = names
+    .map((name) => name.trim())
+    .filter((name) => name.length > 1)
+    .sort((a, b) => b.length - a.length)
+    .map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (known.length === 0) return [{ text, name: null }];
+  const found = new RegExp(
+    `(?<![\\p{L}\\p{N}_])(?:${known.join("|")})(?![\\p{L}\\p{N}_])`,
+    "gu",
+  );
+  const runs = [];
+  let end = 0;
+  for (const match of text.matchAll(found)) {
+    if (match.index > end)
+      runs.push({ text: text.slice(end, match.index), name: null });
+    runs.push({ text: match[0], name: match[0] });
+    end = match.index + match[0].length;
+  }
+  if (end < text.length) runs.push({ text: text.slice(end), name: null });
+  return runs;
 }

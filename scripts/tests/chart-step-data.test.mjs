@@ -243,8 +243,8 @@ test("a library drawing keeps its value range and its colours at every step", ()
     const plain = chartSheetModel(ok(source({}, { form }))).plot.panels[0];
     assert.deepEqual(
       plain.range,
-      form === "stacked-area" ? whole.range : null,
-      `${form}: without such a step the library chooses its axis, not for a stack of areas`,
+      form.startsWith("stacked-") ? whole.range : null,
+      `${form}: without such a step the library chooses its axis, not for a stack`,
     );
   }
 });

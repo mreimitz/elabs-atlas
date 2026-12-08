@@ -44,6 +44,8 @@ export interface ChartStateView {
 }
 /** DG-558: whether a step can show some series or one period of the form. */
 export declare function stepShowsData(form: string): boolean;
+/** DG-556: the kinds of mark the form draws; none for a form without marks. */
+export declare function markKinds(form: string): ChartMark["kind"][];
 /** The x values of the chart, each once, in the order of the data. */
 export declare function chartXValues(chart: Chart): (string | number)[];
 /** What an x value is ordered by: a date or a number itself, text its place in `values`. */
@@ -56,6 +58,12 @@ export declare function periodXValues(
   chart: Chart,
   period: StepPeriod,
 ): (string | number)[];
+/** DG-556: the chart with only the rows its window shows; the chart itself without a window. */
+export declare function windowChart(chart: Chart): Chart;
+/** DG-556: the x values the chart or one of its steps shows; null for all of them. */
+export declare function coveredXValues(
+  chart: Chart,
+): Set<string | number> | null;
 export declare function resolveChartState(
   chart: Chart,
   stepId?: string | null,

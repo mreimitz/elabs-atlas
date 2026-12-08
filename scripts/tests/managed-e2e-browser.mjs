@@ -452,6 +452,7 @@ import { runDocumentPercentAreaWalk } from "./helpers/document-percent-area-walk
 import { runOwnedChartWalk } from "./helpers/owned-chart-walk.mjs";
 import { runChartPlaceWalk } from "./helpers/chart-place-walk.mjs";
 import { runChartEditWalk } from "./helpers/chart-edit-walk.mjs";
+import { runChartOnChartWalk } from "./helpers/chart-on-chart-walk.mjs";
 import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
 import { runChartExportWalk } from "./helpers/chart-export-walk.mjs";
 import { releaseDesignText } from "./helpers/release-design.mjs";
@@ -99116,6 +99117,30 @@ async function chartEditWalk(origin, people) {
 }
 
 /**
+ * DG-556: the author edits on the chart itself: texts typed where they stand, a note, a range and a
+ * reference line added, dragged, moved by key and removed on the drawing, a series made the story,
+ * and the period set on the bar below. Done saves every position as a value of the data. The
+ * coloured names in the description are readable in Light and Dark, and on a phone the note is a
+ * number with its text under the chart (scripts/tests/helpers/chart-on-chart-walk.mjs).
+ */
+async function chartOnChartWalk(origin, people) {
+  await runChartOnChartWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    personalRootId,
+    keepTheme,
+    preferTheme,
+    restoreTheme,
+    light: LIGHT,
+    dark: DARK,
+    phone: PHONE,
+  });
+}
+
+/**
  * DG-554: a saved chart placed on a story's slide with `::chart-asset` draws in the player and on
  * the print page; a newer chart revision shows the stale-pin notice on the story, and Update pins
  * pins the new one. DG-575: a story's PDF draws the chart and the diagram on its slides, and for a
@@ -103416,6 +103441,7 @@ function walkSteps(origin) {
     admin(ownedChartWalk),
     admin(chartPlaceWalk),
     adminAndReader(chartEditWalk),
+    admin(chartOnChartWalk),
     // Its story names the corporate design, release starter content: without it the create is 422.
     adminAndReader(chartStoryWalk, starter),
     step(chartExportWalk, async (w) =>

@@ -628,13 +628,11 @@ async function runStream(
   await author.locator('[data-slot="managed-document-edit"]').first().click();
   await author.locator('[data-add="mark"]').click({ timeout: 60000 });
   await verify(
-    `${who}: the editor adds a range or a note to a stream, not a reference line`,
+    // DG-556: the sheet draws a note on line charts only, so a stream does not offer one.
+    `${who}: the editor adds a range to a stream, the one mark a stream draws`,
     async () => {
       await expect(author.locator('[data-add-mark="range"]')).toBeVisible();
-      await expect(author.locator('[data-add-mark="note"]')).toBeVisible();
-      await expect(
-        author.locator('[data-add-mark="reference-line"]'),
-      ).toHaveCount(0);
+      await expect(author.locator("[data-add-mark]")).toHaveCount(1);
     },
   );
   await author.keyboard.press("Escape");

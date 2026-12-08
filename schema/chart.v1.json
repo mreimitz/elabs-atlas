@@ -160,6 +160,21 @@
             }
           }
         },
+        "window": {
+          "type": "object",
+          "required": [],
+          "additionalProperties": false,
+          "properties": {
+            "from": {
+              "type": ["string", "number"]
+            },
+            "to": {
+              "type": ["string", "number"]
+            }
+          },
+          "minProperties": 1,
+          "description": "The x values the chart shows, both ends included; an absent end is open. A step without a `period` shows the same; figures and placeholders read only these values. Read by forms drawn as lines, areas, bars or points."
+        },
         "panels": {
           "description": "One small chart per value of a text column.",
           "type": "object",
@@ -262,6 +277,20 @@
                   "text": {
                     "type": "string",
                     "maxLength": 600
+                  },
+                  "textAt": {
+                    "description": "Where the middle of the text stands, as values of the two axes: `x` any date or number (on a text axis one of its values), `y` any number. Absent: placed automatically beside the point.",
+                    "type": "object",
+                    "required": ["x", "y"],
+                    "additionalProperties": false,
+                    "properties": {
+                      "x": {
+                        "type": ["string", "number"]
+                      },
+                      "y": {
+                        "type": "number"
+                      }
+                    }
                   }
                 }
               }
@@ -686,7 +715,7 @@
                       }
                     },
                     "minProperties": 1,
-                    "description": "The x values this step draws, both ends included; an absent end is open. Read by the same forms as `series`."
+                    "description": "The x values this step draws, both ends included; an absent end is open. Absent: the chart's `window`. Read by the same forms as `series`."
                   },
                   "focus": {
                     "$ref": "#/$defs/id",

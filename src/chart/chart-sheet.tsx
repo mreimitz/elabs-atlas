@@ -15,8 +15,8 @@
  * lazily, so the library stays out of the main bundle.
  *
  * Editing (all optional, given by the chart editor): `onSelect` makes every thing a button;
- * `onEditText` lets a double click (or Enter on the selected text) edit a text in place, as
- * authored, with its placeholders; `onMarkValue` lets a reference line be dragged; `arrange`
+ * `onEditText` lets a text be typed in place (`chart-sheet-text.tsx`), as authored, with its
+ * placeholders; `onMarkValue` lets a reference line be dragged; `arrange`
  * puts the editor's plus, handles and dividers on the grid of the parts (DG-562).
  *
  * Accessibility: the sheet is a `figure` named by its filled headline; each panel is named by
@@ -46,17 +46,20 @@ import {
   SheetDescription,
   SheetFooter,
 } from "./chart-sheet-frame";
+import type { PlotEditing } from "./chart-plot-overlay";
 import { SheetColourKey, SheetFigure } from "./chart-sheet-linked";
 import {
   DIMMABLE,
   focusMark,
   isSheetSelected,
+  seriesNameStyle,
   SHEET_INK,
   SHEET_SELECTED_RING,
   type ChartSheetSelection,
   type ChartSheetThing,
 } from "./chart-sheet-shared";
-import { SHEET_FOCUS, SheetThing as Thing } from "./chart-sheet-thing";
+import { useSheetTexts } from "./chart-sheet-text";
+import { SHEET_FOCUS } from "./chart-sheet-thing";
 import { useSheetWidth } from "./use-sheet-width";
 
 export type { ChartSheetSelection, ChartSheetThing, SheetWidth };
@@ -98,6 +101,12 @@ export interface ChartSheetProps {
   onMarkValue?: (id: string, value: number) => void;
   /** The drag of a reference line ended. */
   onMarkDragEnd?: (id: string) => void;
+  /** DG-556: given, the marks are dragged on the chart; called with the fields that changed. */
+  onMarkPatch?: PlotEditing["onMarkPatch"];
+  /** DG-556: given, a double click on the plot adds a mark there. */
+  onAddMark?: PlotEditing["onAddMark"];
+  /** DG-556: a double click on a mark, to edit its text. */
+  onEditMark?: PlotEditing["onEditMark"];
   /** The placement hides the headline and the subheader for this place only (DG-562). */
   hideHeading?: boolean;
   /**
@@ -112,58 +121,6 @@ export interface ChartSheetProps {
 
 const FOCUS = SHEET_FOCUS;
 
-/** A text being edited in place: what it is, and the text as authored. */
-interface TextEdit {
-  selection: ChartSheetSelection;
-  label: string;
-  text: string;
-}
-
-/**
- * The field a text is edited in, in the text's own type: Enter or leaving it commits, Escape
- * gives the edit up.
- */
-function TextEditor({
-  edit,
-  onCommit,
-  onCancel,
-}: {
-  edit: TextEdit;
-  onCommit: (text: string) => void;
-  onCancel: () => void;
-}) {
-  const [text, setText] = useState(edit.text);
-  return (
-    <textarea
-      data-part="chart-text-editor"
-      aria-label={edit.label}
-      autoFocus
-      rows={Math.max(1, Math.ceil(text.length / 60))}
-      value={text}
-      className={`block w-full resize-none rounded-sm bg-transparent p-0 font-[inherit] text-inherit ${FOCUS}`}
-      style={{
-        lineHeight: "inherit",
-        letterSpacing: "inherit",
-        fieldSizing: "content",
-        boxShadow: SHEET_SELECTED_RING,
-      }}
-      onFocus={(event) => event.currentTarget.select()}
-      onChange={(event) => setText(event.target.value)}
-      onBlur={() => onCommit(text)}
-      onKeyDown={(event) => {
-        event.stopPropagation();
-        if (event.key === "Enter" && !event.shiftKey) {
-          event.preventDefault();
-          onCommit(text);
-        } else if (event.key === "Escape") {
-          event.preventDefault();
-          onCancel();
-        }
-      }}
-    />
-  );
-}
-
 /** The columns of a part; one that starts a row (a narrow size) starts at the first column. */
 const spanOf = (part: SheetPart): CSSProperties => ({
   gridColumn: `${part.start ? 1 : `span ${part.span}`} / span ${part.span}`,
@@ -171,7 +128,7 @@ const spanOf = (part: SheetPart): CSSProperties => ({
 
 /**
  * The sheet of a chart. A key-figure card chart (DG-562) is drawn by the card sheet, in the
- * same frame; its texts and cards are selected here and edited in the inspector.
+ * same frame; its texts are typed in place too, its cards are edited in the inspector.
  */
 export function ChartSheet(props: ChartSheetProps) {
   const { chart } = props;
@@ -192,6 +149,7 @@ export function ChartSheet(props: ChartSheetProps) {
         width={props.width}
         selected={props.selected}
         onSelect={props.onSelect}
+        onEditText={props.onEditText}
         hideHeading={props.hideHeading}
         paper={props.paper}
         className={props.className}
@@ -209,6 +167,9 @@ function DrawnChartSheet({
   onEditText,
   onMarkValue,
   onMarkDragEnd,
+  onMarkPatch,
+  onAddMark,
+  onEditMark,
   hideHeading = false,
   arrange,
   paper = false,
@@ -285,59 +246,7 @@ function DrawnChartSheet({
   const phone = model.width === "phone";
   const still = paper || prefersReducedMotion();
   const select = { selected, onSelect };
-  const [edit, setEdit] = useState<TextEdit | null>(null);
-  const editing = (kind: ChartSheetThing, id?: string) =>
-    edit !== null && isSheetSelected(edit.selection, kind, id) ? edit : null;
-  /** Starts the edit of a text, as authored; undefined when the sheet is not edited. */
-  const startEdit = (
-    selection: ChartSheetSelection,
-    label: string,
-    text: string | undefined,
-  ) =>
-    onEditText && onSelect && text !== undefined
-      ? () => {
-          onSelect(selection);
-          setEdit({ selection, label, text });
-        }
-      : undefined;
-  const editor = (now: TextEdit) => (
-    <TextEditor
-      key={`${now.selection.kind}:${now.selection.id ?? ""}`}
-      edit={now}
-      onCancel={() => setEdit(null)}
-      onCommit={(text) => {
-        setEdit(null);
-        if (text !== now.text) onEditText?.(now.selection, text);
-      }}
-    />
-  );
-  const slot = (
-    kind: "headline" | "subheader" | "source" | "note" | "byline",
-    label: string,
-  ) => startEdit({ kind }, label, chart.text[kind].text);
-  const authoredText = (id: string) => {
-    const part = chart.parts.find((item) => item.id === id);
-    return part?.kind === "text" ? part.text : undefined;
-  };
-  const headlineEdit = editing("headline");
-  const subheaderEdit = editing("subheader");
-  const sourceEdit = editing("source");
-  const noteEdit = editing("note");
-  const bylineEdit = editing("byline");
-  const sourceNode: ReactNode = !model.source ? null : sourceEdit ? (
-    editor(sourceEdit)
-  ) : (
-    <Thing kind="source" onEdit={slot("source", "Source line")} {...select}>
-      {model.source.text}
-    </Thing>
-  );
-  const bylineNode: ReactNode = !model.byline ? null : bylineEdit ? (
-    editor(bylineEdit)
-  ) : (
-    <Thing kind="byline" onEdit={slot("byline", "Byline")} {...select}>
-      {model.byline.text}
-    </Thing>
-  );
+  const texts = useSheetTexts({ chart, selected, onSelect, onEditText });
   const chartOn = (id: string) => isSheetSelected(selected, "part", id);
   return (
     <figure
@@ -360,17 +269,7 @@ function DrawnChartSheet({
           data-part="chart-headline"
           className={`m-0 font-semibold text-balance ${phone ? "text-[19px] leading-6" : "text-2xl leading-[30px]"}`}
         >
-          {headlineEdit ? (
-            editor(headlineEdit)
-          ) : (
-            <Thing
-              kind="headline"
-              onEdit={slot("headline", "Headline")}
-              {...select}
-            >
-              {model.headline.text}
-            </Thing>
-          )}
+          {texts.slot("headline", model.headline.text, true)}
         </h2>
       ) : null}
       {model.subheader ? (
@@ -379,16 +278,25 @@ function DrawnChartSheet({
           className="m-0 mt-1.5 text-[15px] leading-[22px]"
           style={{ color: SHEET_INK.muted }}
         >
-          {subheaderEdit ? (
-            editor(subheaderEdit)
-          ) : (
-            <Thing
-              kind="subheader"
-              onEdit={slot("subheader", "Subheader")}
-              {...select}
-            >
-              {model.subheader.text}
-            </Thing>
+          {texts.slot(
+            "subheader",
+            model.subheader.runs?.map((run, at) =>
+              run.series ? (
+                // Heavier too: never told apart by colour alone.
+                <span
+                  key={at}
+                  data-part="chart-series-name"
+                  data-series={run.series.key}
+                  className="font-semibold"
+                  style={seriesNameStyle(run.series)}
+                >
+                  {run.text}
+                </span>
+              ) : (
+                run.text
+              ),
+            ) ?? model.subheader.text,
+            true,
           )}
         </p>
       ) : null}
@@ -441,23 +349,7 @@ function DrawnChartSheet({
               className={`min-w-0 text-sm leading-[21px] ${DIMMABLE}`}
               style={spanOf(part)}
             >
-              {editing("part", part.id) ? (
-                editor(editing("part", part.id) as TextEdit)
-              ) : (
-                <Thing
-                  kind="part"
-                  id={part.id}
-                  block
-                  onEdit={startEdit(
-                    { kind: "part", id: part.id },
-                    "Text",
-                    authoredText(part.id),
-                  )}
-                  {...select}
-                >
-                  {part.text}
-                </Thing>
-              )}
+              {texts.part(part.id, part.text)}
             </div>
           ) : (
             <div
@@ -473,6 +365,14 @@ function DrawnChartSheet({
                 ...spanOf(part),
                 boxShadow: chartOn(part.id) ? SHEET_SELECTED_RING : undefined,
               }}
+              onClick={
+                onSelect &&
+                ((event) => {
+                  // DG-556: what is drawn at the pointer takes its own click; the rest is the part.
+                  if (!(event.target as Element).closest("button"))
+                    onSelect({ kind: "part", id: part.id });
+                })
+              }
             >
               {onSelect ? (
                 <button
@@ -502,6 +402,9 @@ function DrawnChartSheet({
                   interactive={!paper}
                   onMarkValue={onMarkValue}
                   onMarkDragEnd={onMarkDragEnd}
+                  onMarkPatch={onMarkPatch}
+                  onAddMark={onAddMark}
+                  onEditMark={onEditMark}
                   partId={part.id}
                   linkedX={
                     pointed && pointed.part !== part.id ? pointed.x : null
@@ -516,19 +419,13 @@ function DrawnChartSheet({
       </div>
       {model.note ? (
         <p data-part="chart-note" className="m-0 mt-4 text-sm leading-[21px]">
-          {noteEdit ? (
-            editor(noteEdit)
-          ) : (
-            <Thing kind="note" onEdit={slot("note", "Note")} {...select}>
-              {model.note.text}
-            </Thing>
-          )}
+          {texts.slot("note", model.note.text)}
         </p>
       ) : null}
       <SheetFooter
         chart={chart}
-        source={sourceNode}
-        byline={bylineNode}
+        source={model.source ? texts.slot("source", model.source.text) : null}
+        byline={model.byline ? texts.slot("byline", model.byline.text) : null}
         download={model.download}
         logo={model.logo}
         paper={paper}

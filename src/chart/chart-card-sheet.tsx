@@ -56,7 +56,7 @@ import {
   SHEET_SELECTED_RING,
   type ChartSheetSelection,
 } from "./chart-sheet-shared";
-import { SheetThing } from "./chart-sheet-thing";
+import { useSheetTexts } from "./chart-sheet-text";
 import { useSheetWidth } from "./use-sheet-width";
 
 export interface ChartCardSheetProps {
@@ -66,6 +66,8 @@ export interface ChartCardSheetProps {
   width?: SheetWidth;
   selected?: ChartSheetSelection | null;
   onSelect?: (selection: ChartSheetSelection) => void;
+  /** DG-556: the texts of the sheet are typed in place. */
+  onEditText?: (selection: ChartSheetSelection, text: string) => void;
   /** The placement hides the headline and the subheader for this place only. */
   hideHeading?: boolean;
   /** Drawn for paper (print, PDF): nothing animates. */
@@ -327,6 +329,7 @@ export function ChartCardSheet({
   width,
   selected,
   onSelect,
+  onEditText,
   hideHeading = false,
   paper = false,
   className,
@@ -344,6 +347,7 @@ export function ChartCardSheet({
   const phone = model.width === "phone";
   const still = paper || prefersReducedMotion();
   const select = { selected, onSelect };
+  const texts = useSheetTexts({ chart, selected, onSelect, onEditText });
   const span = (columns: number): CSSProperties =>
     phone ? {} : { gridColumn: `span ${columns} / span ${columns}` };
   const sheet = (
@@ -367,9 +371,7 @@ export function ChartCardSheet({
           data-part="chart-headline"
           className={`m-0 font-semibold text-balance ${phone ? "text-[19px] leading-6" : "text-2xl leading-[30px]"}`}
         >
-          <SheetThing kind="headline" {...select}>
-            {model.headline.text}
-          </SheetThing>
+          {texts.slot("headline", model.headline.text, true)}
         </h2>
       ) : null}
       {model.subheader ? (
@@ -378,9 +380,7 @@ export function ChartCardSheet({
           className="m-0 mt-1.5 text-[15px] leading-[22px]"
           style={muted}
         >
-          <SheetThing kind="subheader" {...select}>
-            {model.subheader.text}
-          </SheetThing>
+          {texts.slot("subheader", model.subheader.text, true)}
         </p>
       ) : null}
       <SheetDescription text={model.description?.text} />
@@ -427,36 +427,20 @@ export function ChartCardSheet({
               className={`min-w-0 text-sm leading-[21px] ${DIMMABLE}`}
               style={span(part.span)}
             >
-              <SheetThing kind="part" id={part.id} block {...select}>
-                {part.text}
-              </SheetThing>
+              {texts.part(part.id, part.text)}
             </div>
           ),
         )}
       </div>
       {model.note ? (
         <p data-part="chart-note" className="m-0 mt-4 text-sm leading-[21px]">
-          <SheetThing kind="note" {...select}>
-            {model.note.text}
-          </SheetThing>
+          {texts.slot("note", model.note.text)}
         </p>
       ) : null}
       <SheetFooter
         chart={chart}
-        source={
-          model.source ? (
-            <SheetThing kind="source" {...select}>
-              {model.source.text}
-            </SheetThing>
-          ) : null
-        }
-        byline={
-          model.byline ? (
-            <SheetThing kind="byline" {...select}>
-              {model.byline.text}
-            </SheetThing>
-          ) : null
-        }
+        source={model.source ? texts.slot("source", model.source.text) : null}
+        byline={model.byline ? texts.slot("byline", model.byline.text) : null}
         period={model.period}
         download={model.download}
         logo={model.logo}

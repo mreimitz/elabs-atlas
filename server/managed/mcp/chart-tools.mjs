@@ -505,6 +505,9 @@ export function chartTools({
         show: { type: "boolean" },
         part: { type: "object" },
         step: { type: "object" },
+        mark: { type: "object" },
+        emphasis: { type: "object" },
+        window: { type: ["object", "null"] },
         set: { type: "object" },
         row: { type: "integer", minimum: 0 },
         at: { type: "integer", minimum: 0 },
@@ -525,7 +528,7 @@ export function chartTools({
       required: ["op"],
     },
     description:
-      "write: changes to data, parts, rows, texts, narrow sizes and steps, applied in order to expectedRevisionId's text as the chart editor makes them: {op: setText, slot, text?, show?}, {op: addPart, part: {kind, id?, ...}, row?, at?}, {op: setPart, id, set}, {op: movePart, id, row, at?} (row alone: a row of its own there; with at: into that row), {op: removePart, id}, {op: setSizeRow, size, id, fit}, {op: moveSizeRow, size, id, by}, {op: resetSize, size}, {op: addStep, step, index?}, {op: setStep, id, set}, {op: moveStep, id, index}, {op: removeStep, id}. Data, columns by key, row counted from 0: {op: setData, rows, columns?} (all rows anew), {op: addRows, rows, row?}, {op: removeRow, row}, {op: setCell, row, column, value}, {op: addColumn, column, set} (a number column; set: label, unit, format, formula), {op: setColumn, column, set} (also type), {op: removeColumn, column}, {op: setRole, column, role, on?} (x, y, series), {op: setLanguage, language}. A card chart places parts by index instead of row and at, and has no roles or language. The first that cannot be applied refuses the call. Instead of text.",
+      "write: changes to data, parts, rows, texts, marks, emphasis, window, narrow sizes and steps, applied in order to expectedRevisionId's text as the chart editor makes them: {op: setText, slot, text?, show?}, {op: addPart, part: {kind, id?, ...}, row?, at?}, {op: setPart, id, set}, {op: movePart, id, row, at?} (row alone: a row of its own there; with at: into that row), {op: removePart, id}, {op: setSizeRow, size, id, fit}, {op: moveSizeRow, size, id, by}, {op: resetSize, size}, {op: addStep, step, index?}, {op: setStep, id, set}, {op: moveStep, id, index}, {op: removeStep, id}, {op: addMark, mark: {kind, id?, ...}}, {op: setMark, id, set}, {op: removeMark, id}, {op: setEmphasis, emphasis}, {op: setWindow, window} (from, to or both; null: all of the data). Data, columns by key, row counted from 0: {op: setData, rows, columns?} (all rows anew), {op: addRows, rows, row?}, {op: removeRow, row}, {op: setCell, row, column, value}, {op: addColumn, column, set} (a number column; set: label, unit, format, formula), {op: setColumn, column, set} (also type), {op: removeColumn, column}, {op: setRole, column, role, on?} (x, y, series), {op: setLanguage, language}. A card chart places parts by index instead of row and at, and has no marks, emphasis, window, roles or language. The first that cannot be applied refuses the call. Instead of text.",
   };
   const dryRun = {
     type: "boolean",

@@ -416,11 +416,15 @@ test("an axis is selectable where its options are read, and shows only its own",
       (item) => item.id === "value-scale",
     ),
   );
-  // No axis on a pie, and none on the line form, which the sheet draws itself.
+  // No axis on a pie; the line form, which the sheet draws itself, has both (DG-556).
   assert.deepEqual(designAxes(table("pie")), []);
-  assert.deepEqual(designAxes(sample()), []);
+  assert.deepEqual(designAxes(sample()), ["value"]);
+  assert.deepEqual(designAxes({ ...sample(), panels: null }), [
+    "value",
+    "category",
+  ]);
   assert.deepEqual(chartSheetModel(bars).form.axes, ["value", "category"]);
-  assert.deepEqual(chartSheetModel(sample()).form.axes, []);
+  assert.deepEqual(chartSheetModel(sample()).form.axes, ["value"]);
 });
 
 // ---------------------------------------------------------------- columnRoles, setColumnRole

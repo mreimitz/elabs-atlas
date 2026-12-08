@@ -13,8 +13,8 @@
  * - a removed mark leaves the steps that showed it;
  * - without a reference line, the rule that reads one is switched off (chart and steps);
  * - replaced data keeps the encoding where its columns still exist, and otherwise reads a new
- *   one from the columns; panels, a picked series, notes, periods and a part's series that
- *   no longer match the data are dropped (`repairChart`).
+ *   one from the columns; panels, a picked series, notes, the place of a note's text, periods,
+ *   the window and a part's series that no longer match the data are dropped (`repairChart`).
  *
  * A drawn chart holds one chart part or more (DG-562): `addPart(chart, "chart", { width, series })`
  * adds a second chart, or a small chart of one series, beside the first. Arranging the parts on
@@ -34,7 +34,8 @@
  * Exports: the edits below and those of chart-card-edit.mjs; `parsePastedTable(text)` (pasted
  * cells to typed columns and rows); `setEncoding(chart, patch)` (which columns are drawn);
  * `setDesign(chart, path, value)` (one drawing option); `setColumnRole(chart, column, role, on)`
- * (what one column is used for, DG-559); `setColumnFormat(chart, column, patch)` (how one column
+ * (what one column is used for, DG-559); `setWindow(chart, window)` (the part of the data shown,
+ * DG-556); `setColumnFormat(chart, column, patch)` (how one column
  * is written, and its unit), `setColumnFormula(chart, column, formula)` (work it out from the
  * others) and `setLanguage(chart, language)`;
  * `shownState(chart, stepId)` (what a step, or the chart as authored, shows, as a step's
@@ -66,7 +67,10 @@ import {
 import {
   chartFigure,
   chartSeries,
+  chartXValues,
+  periodXValues,
   resolveChartState,
+  windowChart,
   xRank,
 } from "../spec/chart-values.mjs";
 import {
@@ -154,7 +158,7 @@ const needsLine = (emphasis) =>
  * text column, a picked series, notes and periods that the data no longer holds, the one series
  * a part is about (DG-562: a chart part draws all series again, a figure the first), and the
  * series and the period a step shows (DG-558: with none of its series left, or an end of the
- * period gone, the step shows all of them again).
+ * period gone, the step shows all of them again), and the window (DG-556, the same way).
  */
 function repair(next) {
   next.data = recomputed(next.data);
@@ -170,6 +174,7 @@ function repair(next) {
   let seriesRead = false;
   let xValues = new Set();
   let xOrder = (x) => x;
+  let xType = null;
   const points = new Set();
   try {
     const drawn = chartSeries(next);
@@ -183,7 +188,8 @@ function repair(next) {
       (column) => column.key === next.encoding.x,
     );
     xValues = new Set(next.data.rows.map((row) => row[xIndex]));
-    xOrder = xRank(next.data.columns[xIndex].type, xValues);
+    xType = next.data.columns[xIndex].type;
+    xOrder = xRank(xType, xValues);
   } catch {
     // An encoding the data cannot draw: the validator reports it.
   }
@@ -200,10 +206,21 @@ function repair(next) {
       return xValues.has(mark.from) && xValues.has(mark.to);
     return true;
   });
+  // A text can stand anywhere on a date or number axis, and at a value of a text axis.
+  const placeOk = ({ x }) =>
+    xType === "text"
+      ? xValues.has(x)
+      : xType === "number"
+        ? typeof x === "number"
+        : DATE.test(x);
+  for (const mark of next.marks)
+    if (mark.textAt && xType !== null && !placeOk(mark.textAt))
+      delete mark.textAt;
   const periodOk = ({ from, to }) =>
     (from === null || xValues.has(from)) &&
     (to === null || xValues.has(to)) &&
     (from === null || to === null || xOrder(from) <= xOrder(to));
+  if (seriesRead && next.window && !periodOk(next.window)) delete next.window;
   const kept = new Set(next.marks.map((mark) => mark.id));
   const hasLine = next.marks.some((mark) => mark.kind === "reference-line");
   const emphasisOk = (emphasis) =>
@@ -293,10 +310,13 @@ export function setTextShown(chart, slot, show) {
 const MARK_FIELDS = Object.freeze({
   "reference-line": ["value", "label", "shade"],
   range: ["from", "to", "axis", "label"],
-  note: ["text", "at"],
+  note: ["text", "at", "textAt"],
 });
 
-/** Fields of one mark: `value`, `label`, `shade` of a reference line; a range's or a note's own. */
+/**
+ * Fields of one mark: `value`, `label`, `shade` of a reference line; a range's or a note's own.
+ * `textAt` null lets the drawing find the place of a note's text again (DG-556).
+ */
 export function setMark(chart, id, patch) {
   const index = chart.marks.findIndex((mark) => mark.id === id);
   if (index < 0) return refuse("marks", `The chart has no mark \`${id}\`.`);
@@ -309,14 +329,15 @@ export function setMark(chart, id, patch) {
         `A mark of kind ${mark.kind} has no field ${key}.`,
         "unknown-prop",
       );
-    mark[key] = key === "at" ? { ...mark.at, ...value } : value;
+    if (key === "textAt" && value === null) delete mark.textAt;
+    else mark[key] = key === "at" ? { ...mark.at, ...value } : value;
   }
   return finish(next);
 }
 
 /** The mean of the series' last values, as a whole number: where a new line starts. */
 function middleValue(chart) {
-  const lasts = chartSeries(chart)
+  const lasts = chartSeries(windowChart(chart))
     .map((item) => item.points.at(-1)?.y)
     .filter((value) => typeof value === "number");
   if (lasts.length === 0) return 0;
@@ -325,10 +346,25 @@ function middleValue(chart) {
   );
 }
 
+/** Half the height of a new band: a tenth of the values shown, so its edges can be taken hold of. */
+function bandReach(chart) {
+  const values = chartSeries(windowChart(chart))
+    .flatMap((item) => item.points.map((point) => point.y))
+    .filter((value) => typeof value === "number");
+  if (values.length === 0) return 1;
+  let [low, high] = [values[0], values[0]];
+  for (const value of values) {
+    low = Math.min(low, value);
+    high = Math.max(high, value);
+  }
+  return Math.max(1, Math.round((high - low) / 10));
+}
+
 /**
  * A new mark, last in the list: a reference line at the middle of the last values, a band
  * around it, or a note at the first series' last point. A stream has no value axis: its range
- * starts over the last two x values. `fields` overrides the start values.
+ * starts over the last two x values. All of it in the chart's window, so the new mark is seen.
+ * `fields` overrides the start values.
  */
 export function addMark(chart, kind, fields = {}) {
   const next = copied(chart);
@@ -345,21 +381,24 @@ export function addMark(chart, kind, fields = {}) {
   else if (kind === "range") {
     const ends =
       chartForm(chart.form)?.draws === "stream"
-        ? chartSeries(chart)
+        ? chartSeries(windowChart(chart))
             .find((item) => item.points.length > 1)
             ?.points.slice(-2)
             .map((point) => point.x)
         : undefined;
+    const reach = bandReach(chart);
     mark = {
       id: freeId(chart, "range"),
       kind,
       ...(ends
         ? { axis: "x", from: ends[0], to: ends[1] }
-        : { axis: "y", from: middle - 1, to: middle + 1 }),
+        : { axis: "y", from: middle - reach, to: middle + reach }),
       label: "",
     };
   } else if (kind === "note") {
-    const first = chartSeries(chart).find((item) => item.points.length > 0);
+    const first = chartSeries(windowChart(chart)).find(
+      (item) => item.points.length > 0,
+    );
     if (!first)
       return refuse(
         "marks",
@@ -882,13 +921,61 @@ function storedSeries(chart, series) {
     : [...listed, ...unknown];
 }
 
-/** The period with both ends named, an open one null; null when both are open. */
-function storedPeriod(period) {
+/** A period with both ends named, an open one null; null when both are open. */
+function namedPeriod(period) {
+  const ends = { from: period?.from ?? null, to: period?.to ?? null };
+  return ends.from === null && ends.to === null ? null : ends;
+}
+
+/**
+ * A step's period as stored, null for what the chart shows. In a chart with a window (DG-556) a
+ * step that shows all of the data says so: from the first value on.
+ */
+function storedPeriod(chart, period) {
   if (!period) return null;
-  const ends = { from: null, to: null, ...period };
-  return Object.values(ends).every((end) => (end ?? null) === null)
+  const ends = namedPeriod(period);
+  if (!chart.window) return ends;
+  if (ends === null) return { from: firstAndLast(chart).first, to: null };
+  return ends.from === chart.window.from && ends.to === chart.window.to
     ? null
     : ends;
+}
+
+/** The first and the last x value, in the order of the axis. */
+function firstAndLast(chart) {
+  const values = chartXValues(chart);
+  const type = chart.data.columns.find(
+    (column) => column.key === chart.encoding.x,
+  ).type;
+  const rank = xRank(type, values);
+  // Dates rank as their text, so they are compared, never subtracted.
+  const sorted = values.toSorted((a, b) =>
+    rank(a) < rank(b) ? -1 : rank(a) > rank(b) ? 1 : 0,
+  );
+  return { first: sorted[0], last: sorted.at(-1) };
+}
+
+/**
+ * The part of the data the chart shows (DG-556): `{ from, to }`, values of the x column, either
+ * null for an open end; null for all of it. An end at the edge of the data is stored open, so
+ * rows added there later show too.
+ */
+export function setWindow(chart, window) {
+  const next = copied(chart);
+  delete next.window;
+  const ends = namedPeriod(window);
+  const open = ends && namedPeriod(openAtEdges(chart, ends));
+  if (open) next.window = open;
+  return finish(next);
+}
+
+/** The two ends, open where they stand at the edge of the data. */
+function openAtEdges(chart, ends) {
+  const { first, last } = firstAndLast(chart);
+  return {
+    from: ends.from === first ? null : ends.from,
+    to: ends.to === last ? null : ends.to,
+  };
 }
 
 /** A step's state as stored: what equals the chart's own setting is left to the chart. */
@@ -914,7 +1001,7 @@ function storedState(chart, state) {
         : panels,
     focus: state.focus ?? null,
     series: storedSeries(chart, state.series),
-    period: storedPeriod(state.period),
+    period: storedPeriod(chart, state.period),
   };
 }
 
@@ -961,6 +1048,46 @@ export const setStepState = (chart, id, state) =>
     const shown = shownState(chart, id);
     step.state = storedState(chart, { ...shown, ...state });
   });
+
+// DG-556: an edit made on the drawing changes what is seen: the step that is shown, or with no step
+// the chart itself.
+
+/** The emphasis of what is shown. */
+export const showEmphasis = (chart, stepId, emphasis) =>
+  stepId
+    ? setStepState(chart, stepId, {
+        emphasis: { ...shownState(chart, stepId).emphasis, ...emphasis },
+      })
+    : setEmphasis(chart, emphasis);
+
+/** The period of what is shown: `{ from, to }`, values of the x column; both at the edge: all. */
+export const showPeriod = (chart, stepId, period) =>
+  stepId
+    ? setStepState(chart, stepId, { period: openAtEdges(chart, period) })
+    : setWindow(chart, period);
+
+/** The last point of a series inside what is shown, or null: where a new note on it points. */
+export function lastShownPoint(chart, stepId, key) {
+  const { period } = shownState(chart, stepId);
+  const shown = period ? new Set(periodXValues(chart, period)) : null;
+  return (
+    chartSeries(chart)
+      .find((item) => item.key === key)
+      ?.points.filter((point) => !shown || shown.has(point.x))
+      .at(-1) ?? null
+  );
+}
+
+/** A new mark on what is shown: a step that lists its marks lists the new one too. */
+export function showMark(chart, stepId, kind, fields = {}) {
+  const added = addMark(chart, kind, fields);
+  const step = chart.steps.find((item) => item.id === stepId);
+  if (!added.chart || !step?.state.marks) return added;
+  const id = added.chart.marks.at(-1).id;
+  return setStepState(added.chart, stepId, {
+    marks: [...step.state.marks, id],
+  });
+}
 
 /** The step moved `by` places (-1 earlier, 1 later), kept inside the list. */
 export const moveStep = (chart, id, by) =>

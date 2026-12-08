@@ -6,6 +6,7 @@ import {
 } from "../../src/chart/chart-arrange.mjs";
 import {
   addColumn,
+  addMark,
   addPart,
   addStep,
   editFailed,
@@ -15,6 +16,7 @@ import {
   newPart,
   partWidths,
   removeColumn,
+  removeMark,
   removePart,
   removeRow,
   removeStep,
@@ -27,7 +29,9 @@ import {
   setColumnFormula,
   setColumnRole,
   setColumnType,
+  setEmphasis,
   setLanguage,
+  setMark,
   setPart,
   setParts,
   setSizeRow,
@@ -35,6 +39,7 @@ import {
   setStepState,
   setTextShown,
   setTextSlot,
+  setWindow,
 } from "../../src/chart/chart-edit.mjs";
 import { columnRoles } from "../../src/chart/chart-encoding.mjs";
 import { editChartText } from "../../src/chart/chart-text.mjs";
@@ -51,6 +56,7 @@ import {
   PART_HEIGHTS,
 } from "../../src/spec/chart-schema.mjs";
 import { isCardChart, loadChart } from "../../src/spec/chart-source.mjs";
+import { markKinds } from "../../src/spec/chart-values.mjs";
 
 /**
  * DG-562 (MCP slice): structured changes to one chart text, applied in order to the text of the
@@ -77,9 +83,20 @@ import { isCardChart, loadChart } from "../../src/spec/chart-source.mjs";
  *   `beside`, `stacked` or `auto`. `{op: "moveSizeRow", size, id, by}`: that row one place up
  *   (-1) or down (1). `{op: "resetSize", size}`: the automatic arrangement again.
  * - `{op: "addStep", step, index?}`, `{op: "setStep", id, set}`: `title`, `narration`, `marks`,
- *   `emphasis`, `panels`, `focus`, `series` and `period` of a step (null: as the chart has it; no
- *   focus; all of the data). A step of a card chart has `title`, `narration` and `focus`.
+ *   `emphasis`, `panels`, `focus`, `series` and `period` of a step (null: as the chart has it, for
+ *   `period` the chart's window; no focus; all series). A step of a card chart has `title`,
+ *   `narration` and `focus`.
  * - `{op: "moveStep", id, index}`, `{op: "removeStep", id}`.
+ *
+ * DG-556, what a person sets on the drawing itself; a card chart has none of it:
+ *
+ * - `{op: "addMark", mark}`: a reference line, a range or a note, `mark` as the format writes it
+ *   (`kind` required and one the form draws, `id` optional); what it leaves out starts as in the
+ *   editor. `{op: "setMark", id, set}`: fields of a mark; `textAt` null gives a note's text back
+ *   its automatic place. `{op: "removeMark", id}`.
+ * - `{op: "setEmphasis", emphasis}`: `mode` and the fields it uses; what is left out stays.
+ * - `{op: "setWindow", window}`: the part of the data the chart shows, `from`, `to` or both; null
+ *   for all of it.
  *
  * DG-559, the data table; a column is named by its key, and a row holds one cell per column
  * without a formula, as in the text. A card chart has no roles, language or column formats: its
@@ -115,6 +132,11 @@ export const CHART_OPERATION_ARGUMENTS = Object.freeze({
   setStep: ["id", "set"],
   moveStep: ["id", "index"],
   removeStep: ["id"],
+  addMark: ["mark"],
+  setMark: ["id", "set"],
+  removeMark: ["id"],
+  setEmphasis: ["emphasis"],
+  setWindow: ["window"],
   setData: ["rows", "columns"],
   addRows: ["rows", "row"],
   removeRow: ["row"],
@@ -182,14 +204,17 @@ function done(result) {
 
 const quoted = (value) => JSON.stringify(String(value).slice(0, 64));
 
-/** The place of the part or step `id` in its list. */
+const ITEM_NAMES = Object.freeze({
+  parts: "part",
+  steps: "step",
+  marks: "mark",
+});
+
+/** The place of the part, step or mark `id` in its list. */
 function find(chart, list, id) {
   const index = chart[list].findIndex((item) => item.id === id);
   if (typeof id !== "string" || index < 0)
-    refuse(
-      "not-found",
-      `the chart has no ${list === "parts" ? "part" : "step"} ${quoted(id)}.`,
-    );
+    refuse("not-found", `the chart has no ${ITEM_NAMES[list]} ${quoted(id)}.`);
   return index;
 }
 
@@ -357,6 +382,16 @@ function stepFields(chart, name, value, extra = []) {
     ]),
   );
   return { set, state };
+}
+
+// ---------------------------------------------------------------- marks
+
+/** The fields of a mark, checked as far as the edits need; the format checks the rest. */
+function markFields(name, value) {
+  const set = fields(name, value);
+  if (set.at !== undefined && !isPlainObject(set.at))
+    refuse("bad-argument", `${name}.at must be a mapping with x and series.`);
+  return set;
 }
 
 // ---------------------------------------------------------------- data
@@ -617,6 +652,49 @@ const OPERATIONS = {
   removeStep(chart, op) {
     find(chart, "steps", op.id);
     return done(removeStep(chart, op.id));
+  },
+
+  addMark(chart, op) {
+    drawnOnly(chart, "has no marks.");
+    const { kind, id, ...set } = markFields("mark", op.mark);
+    const kinds = markKinds(chart.form);
+    if (kinds.length === 0)
+      refuse("bad-argument", `the form ${chart.form} draws no marks.`);
+    oneOf("mark.kind", kind, kinds);
+    const wanted = id === undefined ? {} : { id: newId(chart, id) };
+    const made = done(addMark(chart, kind, wanted));
+    const added = made.marks.at(-1).id;
+    return Object.keys(set).length > 0 ? done(setMark(made, added, set)) : made;
+  },
+
+  setMark(chart, op) {
+    find(chart, "marks", op.id);
+    return done(setMark(chart, op.id, markFields("set", op.set)));
+  },
+
+  removeMark(chart, op) {
+    find(chart, "marks", op.id);
+    return done(removeMark(chart, op.id));
+  },
+
+  setEmphasis(chart, op) {
+    drawnOnly(chart, "has no emphasis.");
+    return done(
+      setEmphasis(
+        chart,
+        fields("emphasis", op.emphasis, ["mode", "rule", "pick"]),
+      ),
+    );
+  },
+
+  setWindow(chart, op) {
+    drawnOnly(chart, "has no window.");
+    if (op.window === null) return done(setWindow(chart, null));
+    const { from = null, to = null } = fields("window", op.window, [
+      "from",
+      "to",
+    ]);
+    return done(setWindow(chart, { from, to }));
   },
 
   setData(chart, op) {

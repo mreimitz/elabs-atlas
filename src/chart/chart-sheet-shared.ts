@@ -68,6 +68,25 @@ export const seriesInk = (series: {
       : (series.color ?? SHEET_INK.emphasis);
 
 /**
+ * DG-556: a series' name in a text of the sheet. A shared colour is made for areas and can be too
+ * pale to read (a lime on white): the letters take it mixed with the ink, the underline as it is.
+ */
+export const seriesNameStyle = (series: {
+  tone: "emphasis" | "context" | "plain";
+  color: string | null;
+}) =>
+  series.tone === "plain" && series.color
+    ? {
+        color: `color-mix(in oklab, ${series.color} 40%, ${SHEET_INK.mark})`,
+        textDecoration: `underline 2px ${series.color}`,
+        textUnderlineOffset: 3,
+      }
+    : {
+        // The grey of a line is too pale for letters; the sheet's quiet text is not.
+        color: series.tone === "context" ? SHEET_INK.muted : seriesInk(series),
+      };
+
+/**
  * The footer of a sheet (source line, period): smaller than any text of the chart itself and
  * set apart by a rule and more room, so a reader sees at once it is about the chart, not in it.
  */

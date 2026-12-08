@@ -54,7 +54,14 @@ test("each option names a field, a kind and the forms that read it", () => {
 });
 
 test("a form is offered only the options its drawing reads", () => {
-  assert.deepEqual(ids(sample()), ["curve"]);
+  // DG-556: the line form has an axis too; a chart in panels has no room for its titles.
+  assert.deepEqual(ids(sample()), ["curve", "grid"]);
+  assert.deepEqual(ids({ ...sample(), panels: null }), [
+    "curve",
+    "value-axis-title",
+    "category-axis-title",
+    "grid",
+  ]);
   const bars = ids(asForm("bars"));
   assert.ok(bars.includes("bar-order") && bars.includes("value-labels"));
   assert.ok(!bars.includes("slice-order") && !bars.includes("curve"));

@@ -239,6 +239,12 @@ const drawnChart = {
       },
       "Which columns are drawn.",
     ),
+    window: {
+      ...record([], { from: scalar, to: scalar }),
+      minProperties: 1,
+      description:
+        "The x values the chart shows, both ends included; an absent end is open. A step without a `period` shows the same; figures and placeholders read only these values. Read by forms drawn as lines, areas, bars or points.",
+    },
     panels,
     marks: {
       type: "array",
@@ -272,6 +278,11 @@ const drawnChart = {
             {
               at: record(["x"], { x: scalar, series: label }),
               text: words,
+              textAt: record(
+                ["x", "y"],
+                { x: scalar, y: { type: "number" } },
+                "Where the middle of the text stands, as values of the two axes: `x` any date or number (on a text axis one of its values), `y` any number. Absent: placed automatically beside the point.",
+              ),
             },
             "One sentence at a point.",
           ),
@@ -341,7 +352,7 @@ const drawnChart = {
         ...record([], { from: scalar, to: scalar }),
         minProperties: 1,
         description:
-          "The x values this step draws, both ends included; an absent end is open. Read by the same forms as `series`.",
+          "The x values this step draws, both ends included; an absent end is open. Absent: the chart's `window`. Read by the same forms as `series`.",
       },
     }),
     design: common.design,

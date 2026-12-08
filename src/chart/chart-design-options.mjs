@@ -26,6 +26,7 @@ import { chartForm } from "../spec/chart-schema.mjs";
 
 /** Library types with a value axis and a category or time axis. */
 const AXES = Object.freeze([
+  "line",
   "area",
   "bar",
   "scatter",
@@ -39,7 +40,7 @@ const AXES = Object.freeze([
 ]);
 /** Every type the general drawing takes (chart-sheet-model.mjs, AUTO_TYPES). */
 const ALL = Object.freeze([
-  ...AXES,
+  ...AXES.filter((type) => type !== "line"),
   "pie",
   "radar",
   "funnel",
@@ -520,6 +521,8 @@ export function designOptionsFor(chart) {
       option.draws.includes(draws) &&
       !option.except.includes(chart.form) &&
       (!option.time || time) &&
+      // DG-556: the panels of a split line chart are too small for the axes' titles.
+      !(draws === "line" && chart.panels && option.path.at(-1) === "title") &&
       (option.needs === null ||
         designValue(chart, { path: option.needs }) !== undefined),
   );

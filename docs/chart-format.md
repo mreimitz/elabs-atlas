@@ -26,7 +26,7 @@ drawn forms.
 **Editing.** A person who may save a chart edits it on its own page: the chart, its data and its
 source, with settings for the encoding, the drawing and the selected series or axis. The MCP tool
 and the API change the same text; the tool's `operations` apply the editor's own edits to data,
-column roles, the language, parts, rows, texts, narrow sizes and steps
+column roles, the language, parts, rows, texts, marks, the emphasis, the window, narrow sizes and steps
 (`server/managed/chart-operations.mjs`). The chart block inside a document is a different, older format
 and keeps its own dialog until it is converted.
 
@@ -97,6 +97,7 @@ Every key not listed here is refused (`unknown-prop`). Required keys are marked.
 | `parts`    | yes      | The arrangement: figures, the chart, short texts, in reading order.        |
 | `sizes`    | no       | What a text column or a phone arranges differently.                        |
 | `steps`    | no       | The walkthrough: each step is a state of this chart.                       |
+| `window`   | no       | The part of the data the chart shows: `{ from?, to? }` (see below).        |
 | `design`   | no       | Plain option values handed to the drawing library (see [Design](#design)). |
 | `language` | no       | The language numbers, dates and generated words are written in.            |
 
@@ -251,11 +252,28 @@ and a note's `at.series` use that name.
 
 Each mark has an `id` and a `kind`.
 
-| Kind             | Fields                                         | Meaning                                                                                                                                             |
-| ---------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reference-line` | `value`, `label?`, `shade?: off\|below\|above` | A target, limit or average to read against. `shade` tints the side named; default `off`.                                                            |
-| `range`          | `from`, `to`, `axis?: x\|y`, `label?`          | `y`: a band of values, two numbers, `from` below `to`. `x`: a period, two values of the x column. Default axis: `y` for two numbers, otherwise `x`. |
-| `note`           | `at: { x, series? }`, `text`                   | One sentence at a point: `x` is a value of the x column, `series` one of the chart's series.                                                        |
+| Kind             | Fields                                            | Meaning                                                                                                                                             |
+| ---------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reference-line` | `value`, `label?`, `shade?: off\|below\|above`    | A target, limit or average to read against. `shade` tints the side named; default `off`.                                                            |
+| `range`          | `from`, `to`, `axis?: x\|y`, `label?`             | `y`: a band of values, two numbers, `from` below `to`. `x`: a period, two values of the x column. Default axis: `y` for two numbers, otherwise `x`. |
+| `note`           | `at: { x, series? }`, `text`, `textAt?: { x, y }` | One sentence at a point: `x` is a value of the x column, `series` one of the chart's series. `textAt` is where the middle of the text stands.       |
+
+What a form draws (`markKinds`, `src/spec/chart-values.mjs`):
+
+| Drawing                                      | Marks                          |
+| -------------------------------------------- | ------------------------------ |
+| `line`                                       | reference lines, ranges, notes |
+| every bar, column and area form but `stream` | reference lines and ranges     |
+| `stream`                                     | ranges along x                 |
+| every other form                             | none                           |
+
+A mark of another kind is valid and kept, and not drawn.
+
+A note's text finds a free place by itself. `textAt` fixes it: `x` is a value of the x column and `y`
+a number on the value axis, so the text keeps its place when the chart is drawn at another size or
+with new data. It is moved as far as it must to stay on the chart. Where a chart is as narrow as a
+phone and a note's text would cover a data line, the note is drawn as a number and its sentence
+stands in a numbered list under the chart.
 
 On a line chart the label of a reference line stands at the right end of the line. Where a data line
 runs through it, it moves to the other side or along the line to a free place; without one it stays
@@ -276,6 +294,24 @@ at the end.
 
 The emphasised series keeps its colour and the others are grey, in line, area, bar and scatter
 drawings.
+
+Where the subheader names a series that has a colour of its own on the chart, the name is written in
+that colour, so a chart with a few series often needs no key. The name must stand there as a whole
+word, written as the series is; names of one character are left alone, and so is every name when
+fewer than two series are told apart by colour.
+
+### window
+
+`{ from?, to? }`, values of the x column, both included; at least one of them. An absent end is
+open. The chart shows this part of its data: everything the chart computes (key figures,
+placeholders, the emphasis rule, the checks) reads the rows in the window, and the value axis fits
+them and what the steps show. The data keeps every row, and the download holds all of it. Line, area,
+bar and scatter drawings take a window; other forms draw all of the data, and a card chart does not
+take one (`unknown-prop`).
+
+```yaml
+window: { from: 2026-03 }
+```
 
 ### text
 
@@ -452,6 +488,25 @@ from the chart there. The list of parts follows the order of the size and keeps 
 An adjusted size has a dot on its preview button, and Use automatic takes every adjustment of that
 size back, hidden parts included.
 
+### On the chart
+
+While the chart is edited, the drawing itself is edited too (`src/chart/chart-plot-overlay.tsx`,
+DG-556). Selecting a series, an axis, a mark or a text opens its settings and a small toolbar beside
+it. Every value a gesture sets is a value of the data, never a place in pixels.
+
+| On the chart               | Mouse                                                                               | Keyboard                                                   |
+| -------------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| Headline, texts            | click, then type                                                                    | Enter to type, Enter to keep, Escape to leave it           |
+| Series, axis, mark         | click selects it                                                                    | Tab reaches it, Enter selects it                           |
+| Empty place in the plot    | double-click adds a note; a reference line or a range where the form draws no notes | the toolbar of the chart and "Add" in the settings         |
+| Note                       | drag the text; drag the end that points at the data                                 | arrow keys move the end, with Shift the text; Delete       |
+| Range                      | drag an edge                                                                        | arrow keys move the end edge, with Shift the first; Delete |
+| Reference line             | drag the line                                                                       | arrow keys; Delete                                         |
+| Period bar under the chart | drag an end, or the piece between them                                              | arrow keys, Home and End on an end                         |
+
+The period bar writes the chart's `window`, and while a step is shown the step's `period`. The story
+button of a series writes the emphasis in the same way. What a form does not draw is not offered.
+
 ### steps
 
 Each step is `{ id, title?, narration?, state? }`. `state` overrides, for that step only:
@@ -464,7 +519,8 @@ Each step is `{ id, title?, narration?, state? }`. `state` overrides, for that s
   An ID that is not a part is `unknown-reference` at `steps[n].state.focus`.
 - `series`: the list of series shown, at least one. Absent: all series.
 - `period`: `{ from?, to? }`, values of the x column, both included; at least one of them. An
-  absent end is open. Dates and numbers compare by value, text by its order in the data.
+  absent end is open. Dates and numbers compare by value, text by its order in the data. Absent: the
+  chart's `window`. A step may show more than the window by naming its ends.
 
 ```yaml
 steps:

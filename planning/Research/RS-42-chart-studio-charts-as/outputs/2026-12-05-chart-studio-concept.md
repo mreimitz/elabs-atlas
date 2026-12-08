@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Chart Studio verdict and concept"
 description: "Why the current chart editor fails, how Atlas compares with editorial chart platforms, and the concept the owner chose on 2026-12-05: one chart asset kind, a story-first full-screen workbench, on-chart editing and chart walkthroughs."
 tags: ["research", "output", "RS-42"]
-timestamp: "2026-12-07T22:43:26Z"
+timestamp: "2026-12-08T01:46:47Z"
 status: "review"
 ---
 
@@ -368,7 +368,7 @@ stories with them, and use the full breadth of the library and the public galler
 1. [DG-554](/Roadmap/completed/DG-554-chart-asset-kind/item.md): The chart asset kind: format, server, reader, permissions, history, MCP.
 2. [DG-555](/Roadmap/completed/DG-555-chart-workbench-core/item.md): The workbench core: story-first start, illustrated forms, large canvas, settings, data
    drawer, undo.
-3. [DG-556](/Roadmap/DG-556-chart-on-chart-editing/item.md): On-chart editing: select, toolbar, drag, notes, ranges, markers, period bar.
+3. [DG-556](/Roadmap/completed/DG-556-chart-on-chart-editing/item.md): On-chart editing: select, toolbar, drag, notes, ranges, markers, period bar.
 4. [DG-557](/Roadmap/DG-557-chart-conversion/item.md): One-time conversion of every existing chart, after items 1 and 2.
 5. [DG-558](/Roadmap/completed/DG-558-chart-walkthrough/item.md): Chart walkthrough, story scene and document click-through.
 6. [DG-559](/Roadmap/completed/DG-559-chart-data-upload/item.md): File upload and the deeper data grid (roles, computed column).

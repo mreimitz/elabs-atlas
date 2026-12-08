@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Chart devices: panels, reference marks, emphasis and computed text"
 description: "Four devices work on every chart form where they make sense, instead of being separate chart types: split into panels by a column, reference lines, bands and two-colour fill against a threshold, emphasis of any single mark (a row, bar, cell, panel or point), and text that takes values from the data."
 tags: ["roadmap", "DG-563"]
-timestamp: "2026-12-07T10:37:17Z"
+timestamp: "2026-12-08T01:46:47Z"
 status: "planned"
 depends_on: ["DG-555", "DG-556"]
 mcp: "in-item"
@@ -30,7 +30,7 @@ Owner yardstick 2026-12-05: twelve patterns of the component library mark the co
 ## Dependencies
 
 - [DG-555](/Roadmap/completed/DG-555-chart-workbench-core/item.md)
-- [DG-556](/Roadmap/DG-556-chart-on-chart-editing/item.md)
+- [DG-556](/Roadmap/completed/DG-556-chart-on-chart-editing/item.md)
 
 ## Linked research
 

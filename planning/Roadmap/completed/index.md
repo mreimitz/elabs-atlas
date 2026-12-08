@@ -446,6 +446,7 @@
 * [A release publishes images only; the deploy kit is a labelled reference](DG-553-a-release-publishes-images/) - Browse a release publishes images only; the deploy kit is a labelled reference.
 * [Chart asset kind](DG-554-chart-asset-kind/) - Browse chart asset kind.
 * [Chart workbench](DG-555-chart-workbench-core/) - Browse chart workbench.
+* [Editing on the chart](DG-556-chart-on-chart-editing/) - Browse editing on the chart.
 * [Chart walkthrough and Story scene](DG-558-chart-walkthrough/) - Browse chart walkthrough and story scene.
 * [Chart data: file upload and column roles](DG-559-chart-data-upload/) - Browse chart data: file upload and column roles.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.

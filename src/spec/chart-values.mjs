@@ -14,8 +14,11 @@
  * - `resolveChartState(chart, stepId?)` `{ marks, emphasis, panels, focus, series, period }` as shown
  *   at one step of the walkthrough (no step, or an unknown one: the chart as authored).
  * - `stepShowsData(form)` whether a step can show some series or one period of the form (DG-558).
+ * - `markKinds(form)` the kinds of mark the form draws (DG-556).
  * - `chartXValues(chart)` the x values in data order; `xRank(type, values)` what orders them.
  * - `periodXValues(chart, period)` the x values inside a step's period, in data order.
+ * - `windowChart(chart)` the chart with only the rows its `window` shows (DG-556): what figures,
+ *   placeholders and rules read; `coveredXValues(chart)` the x values the chart or a step shows.
  * - `computeChartValues(chart, { step? })` the computed values (see `ChartValues`).
  * - `chartPanels(chart, { step? })` the panel names in the order the panels are drawn.
  * - `chartFigure(chart, name, { step?, series?, at? })` `{ value, label }` of one figure, `value`
@@ -91,6 +94,19 @@ const STEP_DATA_DRAWS = ["line", "area", "bar", "scatter"];
 export const stepShowsData = (form) =>
   STEP_DATA_DRAWS.includes(chartForm(form)?.draws ?? "");
 
+/**
+ * DG-556: the kinds of mark the form draws. A stream has no value axis; a note is drawn on lines
+ * only; every form not named here draws no mark.
+ */
+const MARK_KINDS = {
+  line: ["reference-line", "range", "note"],
+  area: ["reference-line", "range"],
+  bar: ["reference-line", "range"],
+  stream: ["range"],
+};
+export const markKinds = (form) =>
+  MARK_KINDS[chartForm(form)?.draws ?? ""] ?? [];
+
 /** The x values of the chart, each once, in the order of the data; gaps left out. */
 export function chartXValues(chart) {
   const at = chart.data.columns.findIndex(
@@ -122,9 +138,57 @@ export function periodXValues(chart, period) {
   );
 }
 
+const hasWindow = (chart) => Boolean(chart.window) && stepShowsData(chart.form);
+
+/**
+ * DG-556: the chart with only the rows its window shows, and no window; the chart itself when it
+ * has none, or its form shows all of its data.
+ */
+export function windowChart(chart) {
+  if (!hasWindow(chart)) return chart;
+  const shown = new Set(periodXValues(chart, chart.window));
+  const at = chart.data.columns.findIndex(
+    (column) => column.key === chart.encoding.x,
+  );
+  const { window: _window, ...rest } = chart;
+  return {
+    ...rest,
+    data: {
+      ...chart.data,
+      rows: chart.data.rows.filter((row) => shown.has(row[at])),
+    },
+  };
+}
+
+/**
+ * DG-556: the x values that the chart or one of its steps shows, null for all of them: what the
+ * value axis covers, so a window fits the axis to it and the axis stays still from step to step.
+ */
+export const coveredXValues = (chart) =>
+  chart.window
+    ? new Set(
+        [chart.window, ...chart.steps.map((step) => step.state.period)].flatMap(
+          (period) => (period ? periodXValues(chart, period) : []),
+        ),
+      )
+    : null;
+
+/** What a figure reads while the reader points at `at`: a step may show more than the window. */
+function readAt(chart, at) {
+  if (
+    at === undefined ||
+    !hasWindow(chart) ||
+    periodXValues(chart, chart.window).includes(at)
+  )
+    return windowChart(chart);
+  const { window: _window, ...all } = chart;
+  return all;
+}
+
 /**
  * The marks, emphasis, panels, part in focus, series and period at a step; without a step, as
- * authored. `series` and `period` are null when all of the data shows.
+ * authored. `series` and `period` are null when all of the data shows; a step without a period
+ * of its own shows the chart's `window` (DG-556).
  */
 export function resolveChartState(chart, stepId) {
   const step = chart.steps.find((item) => item.id === stepId);
@@ -143,7 +207,7 @@ export function resolveChartState(chart, stepId) {
           : state.panels,
     focus: state?.focus ?? null,
     series: state?.series ?? null,
-    period: state?.period ?? null,
+    period: state?.period ?? chart.window ?? null,
   };
 }
 
@@ -178,8 +242,9 @@ export function seriesUnit(chart, key) {
 export const differenceUnit = (unit, language) =>
   unit?.trim() === "%" ? chartWords(language).percentagePoints : unit;
 
-/** The values computed from the data and the marks shown. */
-export function computeChartValues(chart, options = {}) {
+/** The values computed from the data of the chart's window and the marks shown. */
+export function computeChartValues(whole, options = {}) {
+  const chart = windowChart(whole);
   const state = resolveChartState(chart, options.step);
   const series = chartSeries(chart);
   const measured = series
@@ -267,6 +332,7 @@ export function computeChartValues(chart, options = {}) {
 
 /** The panel names in drawing order; empty when the chart is not split. */
 export function chartPanels(chart, options = {}) {
+  const { rows } = windowChart(chart).data;
   const { panels } = resolveChartState(chart, options.step);
   if (!panels) return [];
   const by = chart.data.columns.findIndex((column) => column.key === panels.by);
@@ -277,7 +343,7 @@ export function chartPanels(chart, options = {}) {
     names.map((name) => {
       const lasts = chartSeries(
         chart,
-        chart.data.rows.filter((row) => row[by] === name),
+        rows.filter((row) => row[by] === name),
       )
         .filter((item) => item.points.length > 0)
         .map((item) => item.points.at(-1).y);
@@ -361,7 +427,8 @@ const namedSeries = (chart, key) => {
  * The series the figure is about, when it is about one. With `at`, the one it is about while
  * the reader points at that x value: the lowest there may be another series.
  */
-export function figureSeriesKey(chart, name, options = {}) {
+export function figureSeriesKey(whole, name, options = {}) {
+  const chart = readAt(whole, options.at);
   if (SERIES_FIGURE_VALUES.includes(name))
     return namedSeries(chart, options.series)?.key ?? null;
   const values =
@@ -477,7 +544,8 @@ const writeNamed = (item, values, options) =>
  * One figure: the value as text and the line under it; `value` null when not computable. With
  * `at`, an x value of the data, the figure as it stood there (DG-562, the shared hover).
  */
-export function chartFigure(chart, name, options = {}) {
+export function chartFigure(whole, name, options = {}) {
+  const chart = readAt(whole, options.at);
   const resting = options.values ?? computeChartValues(chart, options);
   const { at } = options;
   if (SERIES_FIGURE_VALUES.includes(name))

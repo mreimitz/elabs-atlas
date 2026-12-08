@@ -92,6 +92,11 @@ export interface NoteMark {
   kind: "note";
   at: { x: string | number; series: string | null };
   text: string;
+  /**
+   * DG-556: where the middle of the text stands, as values of the two axes; absent: the drawing
+   * finds a place beside the point.
+   */
+  textAt?: { x: string | number; y: number };
 }
 export type ChartMark = ReferenceLineMark | RangeMark | NoteMark;
 export interface ChartEmphasis {
@@ -146,7 +151,7 @@ export type ChartPart =
 export type ChartSizes = {
   [size in ChartSize]?: { [list in SizeList]?: string[] };
 };
-/** DG-558: the x values a step shows, both ends included; an open end is null. */
+/** DG-558: the x values a step (DG-556: or the chart) shows, both ends included; an open end is null. */
 export interface StepPeriod {
   from: string | number | null;
   to: string | number | null;
@@ -164,7 +169,7 @@ export interface ChartStep {
     focus: string | null;
     /** DG-558: the series shown; null for all. */
     series: string[] | null;
-    /** DG-558: the x values shown; null for all. */
+    /** DG-558: the x values shown; null for the chart's own `window`, or all without one. */
     period: StepPeriod | null;
   };
 }
@@ -180,6 +185,8 @@ export interface Chart {
   form: string;
   data: { columns: ChartColumn[]; rows: ChartCell[][] };
   encoding: { x: string; y: string[]; series: string | null };
+  /** DG-556: the x values the chart shows, both ends included; absent: all of them. */
+  window?: StepPeriod;
   panels: ChartPanels | null;
   marks: ChartMark[];
   emphasis: ChartEmphasis;

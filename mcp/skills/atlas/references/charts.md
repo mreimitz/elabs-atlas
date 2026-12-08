@@ -48,8 +48,9 @@ key-figure card form, the question the card `asks`.
 
 What Atlas draws today: `line` is drawn by Atlas's own chart sheet with everything below (small
 panels, the emphasis colour, notes, hover). The other drawn forms are drawn by the general chart
-drawing with their reference lines and ranges; panels, the emphasis colour and notes show on
-`line` only for now, while the headline, figures and steps work for every form. `donut` and
+drawing. Notes and panels show on `line` only. Reference lines and ranges show on line, bar, column
+and area forms, ranges along x also on `stream`; the emphasis colour and the `window` on line, bar,
+column, area and scatter forms. The headline, figures and steps work for every form. `donut` and
 `key-figure` are accepted but not drawn yet: use `pie` or a card form instead. The twelve card
 forms are drawn as cards.
 
@@ -72,7 +73,7 @@ forms are drawn as cards.
    (see "A chart of one document").
 6. `read` the chart for its `etag` and `headRevisionId`, then `write` with `etag`,
    `expectedRevisionId` (the `headRevisionId` of that read), a short `summary` and either
-   `operations` (data, parts, rows, texts, narrow sizes and steps; see "Change a saved chart") or the
+   `operations` (data, parts, rows, texts, marks, emphasis, window, narrow sizes and steps; see "Change a saved chart") or the
    whole changed `text` (anything else; `validate` it first). `dryRun: true` checks the save
    without writing. A `precondition-failed` or
    `conflict` names the current revision: read again, apply the change to that text, write again.
@@ -172,9 +173,16 @@ Rules worth knowing:
   no `series`; `series` a text column whose values become the series.
 - `marks`: `reference-line` (`value`, `label?`, `shade?: off|below|above`), `range` (`from`,
   `to`, `axis?: x|y`, `label?`) and `note` (`at: {x, series?}`, `text`: one sentence). At most 30.
+  A note's text finds its own place; `textAt: {x, y}` fixes it, as a value of the x column and a
+  number on the value axis. Set it only when the rendered picture shows the text in a bad place.
+- `window: {from?, to?}`: the x values the chart shows, both included, when the story is about a part
+  of the data. Key figures, placeholders and the emphasis rule read that part only. Keep all rows in
+  `data`; do not delete rows to shorten a chart.
 - `emphasis`: `{mode: "off"}`, `{mode: pick, pick: <series>}` or `{mode: rule, rule}` with
   `furthest-below-reference` (needs a reference line), `highest-last` or `largest-change`.
   Emphasise one thing; colour that does not answer the question is noise.
+- Name the emphasised series in the `subheader`, written exactly as in the data: the name takes the
+  series' colour there, and the reader needs no colour key.
 - `text`: `headline`, `subheader`, `note` (under the parts), `source` and `byline`, each
   `{text?, show?}`, shown unless `show: false`; `download` (a link to the data) and `logo`, each
   `{show: true}` to switch it on. In a headline, a subheader and a note, placeholders such as
@@ -213,6 +221,7 @@ Rules worth knowing:
   `period: {from?, to?}`, the x values shown, both included: `{series: [North, South], period:
 {from: 2026-03}}`. They narrow line, area, bar and scatter drawings; the value axis, the colours,
   the headline and the key figures stay those of the whole chart, so the steps can be compared.
+  Without `period` a step shows the chart's `window`; name both ends to show more than that.
 - `panels: {by, order?, sharedScale?}` draws one small chart per value of a text column, which
   helps when many series overlap. Marks, parts and steps share one set of IDs.
 - `design` takes plain option values for the drawing library; it refuses markup and script text.
@@ -338,7 +347,7 @@ A step's `state` in a card chart takes `focus` only: the ID of the card or text 
 
 ## Change a saved chart
 
-`write` with `operations` changes parts, texts and steps by ID and data by column and row, in order,
+`write` with `operations` changes parts, texts, marks and steps by ID and data by column and row, in order,
 as the chart editor does. Comments and the lines you did not touch stay. Use it instead of sending
 the whole text:
 
@@ -382,8 +391,14 @@ the whole text:
   `resetSize {size}` gives the automatic arrangement back and shows every part.
 - `addStep {step, index?}`, `setStep {id, set}`: `title`, `narration`, `marks`, `emphasis`,
   `panels`, `focus`, `series` and `period` directly, without `state`; `null` gives the chart's own
-  setting back (for `series` and `period`: all of it).
+  setting back (for `series` all of them, for `period` the chart's window).
   `moveStep {id, index}`, `removeStep {id}`.
+- `addMark {mark}`: `mark` as the format writes it, `kind` required and one the form draws, `id`
+  optional; what you leave out starts as in the editor. `setMark {id, set}`: its fields; `textAt:
+null` gives a note's text its automatic place back. `removeMark {id}` also takes it out of the
+  steps.
+- `setEmphasis {emphasis}`: `{mode, pick?, rule?}`. `setWindow {window}`: `{from?, to?}`, or `null`
+  for all of the data. A card chart takes none of the operations on marks, emphasis and window.
 - In a card chart `addPart` and `movePart` take `index` (the place in the list) instead of `row`
   and `at`, and a step takes `title`, `narration` and `focus`.
 
@@ -435,7 +450,7 @@ target and draws that instead:
 At most 32 operations. The first that cannot be applied refuses the call with `invalid-request`
 and `operation {index, op, reason, message, diagnostics?}`; nothing is saved. `index` counts from 0.
 Data past a limit is refused with `reason: too-large` and the limit.
-The title, form, marks, the chart's own emphasis and measures change with `text`.
+The title, form, panels, design and measures change with `text`.
 
 ## Limits
 

@@ -13,3 +13,8 @@ export declare function partColouredBySeries(
   part: { form?: string },
 ): boolean;
 export declare function linkedSeries(chart: Chart): LinkedSeries[] | null;
+/** DG-556: the text in runs; `name` is the series name a run is, null for the text between. */
+export declare function seriesNameRuns(
+  text: string,
+  names: readonly string[],
+): { text: string; name: string | null }[];

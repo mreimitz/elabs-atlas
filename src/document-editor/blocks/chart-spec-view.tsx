@@ -444,6 +444,7 @@ function BarComposition({
         <YAxis
           title={head.axes.y.title}
           tickCount={head.axes.y.ticks ?? "auto"}
+          domain={spec.axes?.y?.domain}
         />
       )}
       {annotations?.length ? (

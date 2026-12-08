@@ -43,7 +43,6 @@ import {
   FRAME_TEXTS,
   PART_CHART_FORMS,
   PART_HEIGHTS,
-  chartForm,
   partRows,
   rowHeight,
   type ChartSize,
@@ -68,6 +67,7 @@ import {
   chartXValues,
   computeChartValues,
   fillChartText,
+  markKinds,
   stepShowsData,
   xRank,
 } from "../spec/chart-values.mjs";
@@ -462,6 +462,31 @@ function EmphasisFields({
   );
 }
 
+/** The emphasis of what is shown (the step, or the chart), with one series to pick: the selected. */
+function OneEmphasisFields({
+  chart,
+  stepId,
+  pick,
+  apply,
+}: Pick<ChartInspectorProps, "chart" | "stepId" | "apply"> & { pick: string }) {
+  const { emphasis } = edits.shownState(chart, stepId);
+  return (
+    <EmphasisFields
+      chart={chart}
+      emphasis={
+        emphasis.mode === "pick" && emphasis.pick !== pick
+          ? { ...emphasis, mode: "off" }
+          : emphasis
+      }
+      pickLabel="This one"
+      pick={pick}
+      onChange={(next) =>
+        apply((now) => edits.showEmphasis(now, stepId ?? null, next))
+      }
+    />
+  );
+}
+
 // ---------------------------------------------------------------- one selected thing
 
 function MarkInspector({
@@ -559,9 +584,10 @@ function MarkInspector({
 function SeriesInspector({
   chart,
   seriesKey,
+  stepId,
   apply,
   onSelect,
-}: Pick<ChartInspectorProps, "chart" | "apply" | "onSelect"> & {
+}: Pick<ChartInspectorProps, "chart" | "stepId" | "apply" | "onSelect"> & {
   seriesKey: string;
 }) {
   const byColumn = chart.encoding.series === null;
@@ -595,18 +621,11 @@ function SeriesInspector({
           </FieldRow>
         )}
       </Setting>
-      <EmphasisFields
+      <OneEmphasisFields
         chart={chart}
-        emphasis={
-          chart.emphasis.mode === "pick" && chart.emphasis.pick !== seriesKey
-            ? { ...chart.emphasis, mode: "off" }
-            : chart.emphasis
-        }
-        pickLabel="This one"
+        stepId={stepId}
         pick={seriesKey}
-        onChange={(emphasis) =>
-          apply((now) => edits.setEmphasis(now, emphasis))
-        }
+        apply={apply}
       />
       {column >= 0 && chart.encoding.y.length > 1 ? (
         <ActionRow
@@ -937,7 +956,7 @@ const PERIOD_ENDS = [
  * What a step can leave out of the data (DG-558): the series, when a chart part draws several of
  * them, and the x values. Nothing where no chart part has a value axis that can stay still.
  */
-function stepData(chart: Chart): {
+export function stepData(chart: Chart): {
   series: ReturnType<typeof chartSeries>;
   x: (string | number)[];
   type: ColumnType | null;
@@ -1220,11 +1239,9 @@ function ChartSettings({
   const textColumns = chart.data.columns.filter(
     (column) => column.type === "text",
   );
-  // A stream has no value axis for a reference line to stand on.
-  const addMarks = ADD_MARKS.filter(
-    ([kind]) =>
-      kind !== "reference-line" || chartForm(chart.form)?.draws !== "stream",
-  );
+  // Only what the form draws: a pie has no axis for a line, a note points at a line's value.
+  const kinds = markKinds(chart.form);
+  const addMarks = ADD_MARKS.filter(([kind]) => kinds.includes(kind));
   const cards = isCardChart(chart) ? chart : null;
   const narrow = cards ? null : (size ?? null);
   const parts: AnyPart[] = narrow ? partsAt(chart, narrow) : partsOf(chart);
@@ -1486,35 +1503,40 @@ function ChartSettings({
               ...chart.marks.map((mark) => MARK_LABELS[mark.kind]),
             ]}
             end={
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Add to the chart"
-                    data-add="mark"
-                  >
-                    <Plus aria-hidden="true" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end">
-                  {addMarks.map(([kind, detail]) => (
-                    <DropdownMenuItem
-                      key={kind}
-                      data-add-mark={kind}
-                      className="flex-col items-start gap-0.5"
-                      onSelect={() =>
-                        addAndSelect((now) => edits.addMark(now, kind), "mark")
-                      }
+              addMarks.length === 0 ? null : (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label="Add to the chart"
+                      data-add="mark"
                     >
-                      <span>{MARK_LABELS[kind]}</span>
-                      <span className="text-xs text-muted-foreground">
-                        {detail}
-                      </span>
-                    </DropdownMenuItem>
-                  ))}
-                </DropdownMenuContent>
-              </DropdownMenu>
+                      <Plus aria-hidden="true" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end">
+                    {addMarks.map(([kind, detail]) => (
+                      <DropdownMenuItem
+                        key={kind}
+                        data-add-mark={kind}
+                        className="flex-col items-start gap-0.5"
+                        onSelect={() =>
+                          addAndSelect(
+                            (now) => edits.addMark(now, kind),
+                            "mark",
+                          )
+                        }
+                      >
+                        <span>{MARK_LABELS[kind]}</span>
+                        <span className="text-xs text-muted-foreground">
+                          {detail}
+                        </span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )
             }
           >
             <div className="flex flex-col">
@@ -1708,6 +1730,7 @@ export function ChartInspector(props: ChartInspectorProps) {
         key={seriesKey}
         chart={chart}
         seriesKey={seriesKey}
+        stepId={stepId}
         apply={apply}
         onSelect={onSelect}
       />
@@ -1716,18 +1739,11 @@ export function ChartInspector(props: ChartInspectorProps) {
     body = <AxisFields key={axis} chart={chart} axis={axis} apply={apply} />;
   else if (panelKey !== undefined)
     body = (
-      <EmphasisFields
+      <OneEmphasisFields
         chart={chart}
-        emphasis={
-          chart.emphasis.mode === "pick" && chart.emphasis.pick !== panelKey
-            ? { ...chart.emphasis, mode: "off" }
-            : chart.emphasis
-        }
-        pickLabel="This one"
+        stepId={stepId}
         pick={panelKey}
-        onChange={(emphasis) =>
-          apply((now) => edits.setEmphasis(now, emphasis))
-        }
+        apply={apply}
       />
     );
   return (

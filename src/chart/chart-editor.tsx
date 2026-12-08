@@ -71,6 +71,10 @@ import { chartSeries } from "../spec/chart-values.mjs";
 import { schemeAttributes, type ColourScheme } from "../themes/app-theme";
 import { designAxes } from "./chart-design-options.mjs";
 import * as edits from "./chart-edit.mjs";
+import { ChartToolbar } from "./chart-editor-toolbar";
+import { markKeyPatch } from "./chart-mark-keys.mjs";
+import { ChartPeriodBar } from "./chart-period-bar";
+import type { PlotEditing } from "./chart-plot-overlay";
 import { ChartChecksButton } from "./chart-checks-button";
 import type { ChartCheckResult, ChartCheckRoute } from "./chart-checks.mjs";
 import {
@@ -246,6 +250,10 @@ export function ChartEditor(props: ChartEditorProps) {
   const [vision, setVision] = useState<VisionCheck>("off");
   // The room the sheet has: a preview wider than it falls back to the widest that fits.
   const [room, setRoom] = useState<number | null>(null);
+  // DG-556: the setting a tool on the chart asked for.
+  const [field, setField] = useState<{ at: number; setting: string } | null>(
+    null,
+  );
   const roomRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const node = roomRef.current;
@@ -407,6 +415,26 @@ export function ChartEditor(props: ChartEditorProps) {
       goToFix(editorRef.current, now, fix.route);
   }, [fix]);
 
+  useEffect(() => {
+    const control = field
+      ? [
+          ...(editorRef.current?.querySelectorAll(
+            '[data-part="chart-inspector"] [data-setting]',
+          ) ?? []),
+        ]
+          .find((item) => item.getAttribute("data-setting") === field.setting)
+          ?.querySelector<HTMLElement>(
+            "input, textarea, [contenteditable='true'], button",
+          )
+      : null;
+    control?.focus();
+    if (
+      control instanceof HTMLInputElement ||
+      control instanceof HTMLTextAreaElement
+    )
+      control.select();
+  }, [field]);
+
   // Hosted: the page's bar draws the views, Undo, Redo and the checks; they reach this editor here.
   const barSteps = { undo, redo, leaveView, toggleChecks };
   const barStepsRef = useRef(barSteps);
@@ -566,25 +594,48 @@ export function ChartEditor(props: ChartEditorProps) {
         return;
       }
       if (
-        (event.key === "ArrowUp" || event.key === "ArrowDown") &&
+        event.key.startsWith("Arrow") &&
         selected.kind === "mark" &&
-        (target === document.body || inside(target, "[data-chart-stage]"))
+        (target === document.body || inside(target, "[data-chart-stage]")) &&
+        !inside(target, '[role="toolbar"], [role="slider"]')
       ) {
         const id = selected.id;
         const mark = now.chart.marks.find((item) => item.id === id);
-        if (!id || mark?.kind !== "reference-line") return;
+        const patch =
+          mark && markKeyPatch(now.chart, mark, event.key, event.shiftKey);
+        if (!id || !patch) return;
         event.preventDefault();
-        const value =
-          Math.round(mark.value) + (event.key === "ArrowUp" ? 1 : -1);
-        now.apply(
-          (from) => edits.setMark(from, id, { value }),
-          `mark.${id}.value`,
-        );
+        now.apply((from) => edits.setMark(from, id, patch), `mark.${id}.move`);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
+
+  // DG-556: a tool on the chart that needs typing goes to the field in the inspector, once the
+  // inspector shows the selected thing.
+  const focusSetting = (setting: string) => {
+    setField((last) => ({ at: (last?.at ?? 0) + 1, setting }));
+  };
+  const editMarkText = (id: string) =>
+    focusSetting(
+      stateRef.current.history?.present.marks.find((mark) => mark.id === id)
+        ?.kind === "note"
+        ? "Text"
+        : "Label",
+    );
+  const addMark: NonNullable<PlotEditing["onAddMark"]> = (kind, fields) => {
+    seal();
+    let added: string | undefined;
+    const refused = apply((now) => {
+      const result = edits.showMark(now, liveStep, kind, fields);
+      added = result.chart?.marks.at(-1)?.id;
+      return result;
+    });
+    if (refused || !added) return;
+    select({ kind: "mark", id: added });
+    editMarkText(added);
+  };
 
   const sheet = (preview: SheetWidth, editable: boolean) =>
     chart ? (
@@ -629,6 +680,24 @@ export function ChartEditor(props: ChartEditorProps) {
               : undefined
           }
           onMarkDragEnd={editable && !broken ? seal : undefined}
+          onMarkPatch={
+            editable && !broken
+              ? (id, patch) =>
+                  apply(
+                    (now) => edits.setMark(now, id, patch),
+                    `mark.${id}.move`,
+                  )
+              : undefined
+          }
+          onAddMark={editable && !broken ? addMark : undefined}
+          onEditMark={
+            editable && !broken
+              ? (id) => {
+                  select({ kind: "mark", id });
+                  editMarkText(id);
+                }
+              : undefined
+          }
           arrange={
             editable && arranging ? (
               <ChartArrange
@@ -887,6 +956,34 @@ export function ChartEditor(props: ChartEditorProps) {
                       {sheet(drawnWidth, !playing)}
                     </div>
                   </div>
+                  {!playing && !broken && liveSelection ? (
+                    <ChartToolbar
+                      root={roomRef}
+                      chart={chart}
+                      selection={liveSelection}
+                      stepId={liveStep}
+                      apply={apply}
+                      onSelect={select}
+                      onAddMark={(kind, fields = {}) => addMark(kind, fields)}
+                      onField={focusSetting}
+                      onType={() =>
+                        roomRef.current
+                          ?.querySelector("[data-thing][data-selected]")
+                          ?.dispatchEvent(
+                            new MouseEvent("dblclick", { bubbles: true }),
+                          )
+                      }
+                      narrow={size !== null}
+                    />
+                  ) : null}
+                  {!playing && !broken ? (
+                    <ChartPeriodBar
+                      chart={chart}
+                      stepId={liveStep}
+                      apply={apply}
+                      seal={seal}
+                    />
+                  ) : null}
                   {playing ? (
                     <ChartWalkthroughBar
                       steps={chart.steps}

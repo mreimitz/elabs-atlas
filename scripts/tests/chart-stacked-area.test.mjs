@@ -159,6 +159,36 @@ for (const [name, draw] of Object.entries(SURFACES)) {
   });
 }
 
+/** DG-556: the highest label of the value axis beside standing bars. */
+const stackHeights = (drawing) => ({
+  highest: Math.max(
+    ...[
+      ...drawing.querySelectorAll('[data-slot="y-axis"] [style*="translateY"]'),
+    ].map((node) => Number(node.textContent)),
+  ),
+});
+test("stacked bars: the axis reaches the top of the highest stack, on a sheet and in a document", async () => {
+  const sheet = await readDrawing(
+    { ...sheetOf(GROWING), form: "stacked-bars" },
+    900,
+    stackHeights,
+    300,
+  );
+  // April is 160 high; an axis made for the single values ends below 100.
+  assert.ok(sheet.highest >= 150, `the sheet's axis ends at ${sheet.highest}`);
+  const block = (direction) =>
+    readBlock(
+      { type: "bar", head: { direction }, csv: csv(GROWING) },
+      900,
+      stackHeights,
+      300,
+    );
+  const { highest } = await block({ stacking: "stacked" });
+  assert.ok(highest >= 150, `the block's axis ends at ${highest}`);
+  const grouped = await block({});
+  assert.ok(grouped.highest < 120, "bars side by side keep the library's axis");
+});
+
 test("a document's chart block drawn for print stands on its axis too", async () => {
   const { edges } = await readBlock(
     {

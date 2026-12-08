@@ -20,7 +20,36 @@ const heightOf = (element) => {
       return Number.parseFloat(box.style.height);
   return HEIGHT;
 };
+// The editor's tests ask where a drawing put something: only there an SVG element has a place.
+let placed = false;
+const number = (element, name) => Number(element.getAttribute?.(name) ?? 0);
+function placeOf(element) {
+  const at = { x: number(element, "x"), y: number(element, "y") };
+  for (
+    let box = element;
+    box && box.localName !== "svg";
+    box = box.parentElement
+  ) {
+    const moved = /translate\(([-\d.]+)[ ,]+([-\d.]+)\)/.exec(
+      box.getAttribute("transform") ?? "",
+    );
+    if (moved) {
+      at.x += Number(moved[1]);
+      at.y += Number(moved[2]);
+    }
+  }
+  return at;
+}
 window.Element.prototype.getBoundingClientRect = function () {
+  if (placed && this.ownerSVGElement && this.localName === "rect") {
+    const { x, y } = placeOf(this);
+    return new window.DOMRect(
+      x,
+      y,
+      number(this, "width"),
+      number(this, "height"),
+    );
+  }
   return new window.DOMRect(0, 0, measured, heightOf(this));
 };
 for (const [name, size] of [
@@ -231,3 +260,121 @@ export const numbersIn = (root) =>
 
 /** A module of the app, loaded as the sheet's is, for a test that mounts another part of it. */
 export const loadSource = (file) => server.ssrLoadModule(`${root}${file}`);
+
+/**
+ * DG-556: the whole chart editor, mounted at a width over a source given as an object, and handed
+ * to `run`: `{ host, find, doc(), pause(ms), pointer(node, type, x, y), click(node, x, y),
+ * drag(node, from, to), key(node, key, init) }`. `doc()` is the chart as it was last written.
+ * Points are pixels of the drawing: every box of it begins at 0, 0.
+ */
+export async function withEditor(source, width, run) {
+  const { ChartEditor } = await loadSource("src/chart/chart-editor.tsx");
+  const { TooltipProvider } = await import("@elabs-ai/components-ui");
+  let saved = JSON.stringify(source);
+  chartFrom(source);
+  measured = width;
+  placed = true;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const mounted = createRoot(host);
+  const pause = (time = 80) =>
+    act(() => new Promise((done) => setTimeout(done, time)));
+  const find = (selector) => {
+    const node = document.querySelector(selector);
+    assert.ok(node, `${selector} is drawn`);
+    return node;
+  };
+  // The test DOM has no pointer events: a mouse event with their two fields.
+  class PointerEvent extends window.MouseEvent {
+    constructor(type, init) {
+      super(type, init);
+      this.pointerId = 1;
+      this.isPrimary = true;
+    }
+  }
+  const pointer = (node, type, x, y, more = {}) =>
+    act(async () => {
+      const Kind = type.startsWith("pointer")
+        ? PointerEvent
+        : window.MouseEvent;
+      node.dispatchEvent(
+        new Kind(type, {
+          bubbles: true,
+          cancelable: true,
+          button: 0,
+          clientX: x,
+          clientY: y,
+          detail: 1,
+          ...more,
+        }),
+      );
+    });
+  const tools = {
+    host,
+    find,
+    pause,
+    pointer,
+    doc() {
+      const { chart, diagnostics } = loadChart(saved);
+      assert.ok(chart, JSON.stringify(diagnostics));
+      return chart;
+    },
+    async click(node, x = 0, y = 0) {
+      for (const type of ["pointerdown", "pointerup", "click"])
+        await pointer(node, type, x, y);
+      await pause();
+    },
+    async drag(node, from, to) {
+      await pointer(node, "pointerdown", ...from);
+      const half = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+      for (const point of [half, to])
+        await pointer(window, "pointermove", ...point);
+      await pointer(window, "pointerup", ...to);
+      await pause();
+    },
+    async key(node, name, init = {}) {
+      await act(async () => {
+        node.dispatchEvent(
+          new window.KeyboardEvent("keydown", {
+            key: name,
+            bubbles: true,
+            cancelable: true,
+            ...init,
+          }),
+        );
+      });
+      await pause();
+    },
+  };
+  try {
+    await act(async () =>
+      mounted.render(
+        h(
+          ThemeProvider,
+          null,
+          h(
+            TooltipProvider,
+            null,
+            h(ChartEditor, {
+              host: "m/chart",
+              source: saved,
+              onChange: (text) => {
+                saved = text;
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+    for (let tries = 0; tries < 100; tries += 1) {
+      if (host.querySelector('[data-part="chart-sheet"] svg g')) break;
+      await pause(60);
+    }
+    await pause(300);
+    return await run(tools);
+  } finally {
+    await act(async () => mounted.unmount());
+    host.remove();
+    placed = false;
+  }
+}

@@ -29,8 +29,13 @@
  * the bars of the other x values fade, and the pointer is read against the bars' own columns.
  * Any other library drawing only writes its value there beside its title.
  *
- * Editing: with `onMarkValue`, a reference line is dragged up and down and reports whole
- * units; the drag is followed on the window, because a changed axis draws a new chart.
+ * Editing: with `onMarkValue`, a reference line of the line form is dragged up and down; the drag
+ * is followed on the window, because a changed axis draws a new chart. Everything else that is
+ * clicked or dragged on the chart (DG-556) goes through `PlotStage` (chart-plot-overlay.tsx),
+ * which stands around a drawing only while the chart is edited.
+ *
+ * On a phone, a note whose text would cover a data line is a number at its point, and its text
+ * stands in a key under the chart (DG-556).
  */
 import {
   Component,
@@ -80,15 +85,29 @@ import {
 } from "@elabs-ai/components-charts";
 import { LocaleProvider } from "@elabs-ai/components-ui";
 import { chartLocale, chartWords, sayChart } from "../spec/chart-language.mjs";
+import { markKinds } from "../spec/chart-values.mjs";
 import {
   LIBRARY_CONTEXT_VARIABLE,
   LIBRARY_EMPHASIS_VARIABLE,
 } from "./chart-encoding.mjs";
 import {
+  notePlace,
+  pixelOfValue,
+  roundToSpan,
+  type PlotGeometry,
+} from "./chart-plot-geometry.mjs";
+import {
+  planProbes,
+  PlotReportContext,
+  PlotStage,
+  type PlotEditing,
+} from "./chart-plot-overlay";
+import {
   formatSheetX,
   heightScale,
   nearestPointIndex,
   referenceLabelPlace,
+  runsThrough,
   sheetHover,
   sheetValueText,
   sheetXIndex,
@@ -144,10 +163,14 @@ export interface ChartSheetPlotProps {
   onSelect?: (selection: ChartSheetSelection) => void;
   /** False on paper: nothing follows a pointer or a key. */
   interactive?: boolean;
-  /** Given, a reference line is dragged up and down; called with whole units while it moves. */
+  /** Given, a reference line is dragged up and down; called with its value while it moves. */
   onMarkValue?: (id: string, value: number) => void;
-  /** The drag of a reference line ended. */
+  /** The drag of a mark ended. */
   onMarkDragEnd?: (id: string) => void;
+  /** DG-556: the other gestures on the chart (chart-plot-overlay.tsx). */
+  onMarkPatch?: PlotEditing["onMarkPatch"];
+  onAddMark?: PlotEditing["onAddMark"];
+  onEditMark?: PlotEditing["onEditMark"];
   /** DG-562: the chart part this draws, named in `onHoverX`. */
   partId?: string;
   /** DG-562: the x value pointed at in another part of the sheet. */
@@ -186,13 +209,37 @@ interface PlotState {
     unitsPerPixel: number;
     domain: readonly [number, number];
   }) => void;
+  /** A mark is being dragged: nothing is hovered meanwhile. */
+  setDragging: (dragging: boolean) => void;
+  /**
+   * The drawing stands there without its entry: on paper, for less motion, and while it is
+   * edited, where every change of the period or the axis is a new drawing (DG-556).
+   */
+  atOnce: boolean;
 }
 const PlotContext = createContext<PlotState>({
   hovers: false,
   hover: null,
   setHover: () => {},
   setAnchor: () => {},
+  setDragging: () => {},
+  atOnce: false,
 });
+
+/** What `PlotStage` needs of the sheet's props; null while the chart is only read. */
+function editingOf(props: ChartSheetPlotProps): PlotEditing | null {
+  const { onSelect, interactive = true } = props;
+  if (!onSelect || !interactive) return null;
+  const { selected, onMarkPatch, onMarkDragEnd, onAddMark, onEditMark } = props;
+  return {
+    selected,
+    onSelect,
+    onMarkPatch,
+    onMarkDragEnd,
+    onAddMark,
+    onEditMark,
+  };
+}
 
 /** A date cell (`2026`, `2026-01`, `2026-01-31`) as a local date. */
 function dateOf(text: string): Date {
@@ -208,26 +255,15 @@ function xOf(
   return type === "date" && typeof value === "string" ? dateOf(value) : value;
 }
 
-/** A text broken into lines of at most `chars` characters, `max` lines at most. */
-function wrap(text: string, chars: number, max: number): string[] {
-  const lines: string[] = [];
-  let line = "";
-  for (const word of text.split(/\s+/)) {
-    if (line && `${line} ${word}`.length > chars) {
-      lines.push(line);
-      line = word;
-    } else line = line ? `${line} ${word}` : word;
-  }
-  if (line) lines.push(line);
-  if (lines.length <= max) return lines;
-  return [...lines.slice(0, max - 1), `${lines[max - 1]}…`];
-}
-
 interface MarksProps {
   panel: SheetPanel;
   xType: ChartSheetModel["plot"]["x"]["type"];
   /** Drawn for paper, or for less motion: a mark stands there at once. */
   still: boolean;
+  /** DG-556: a note that would cover a data line is a number (a phone). */
+  phone: boolean;
+  /** The notes drawn as numbers, in their order. A stable function. */
+  onKeyed: (ids: readonly string[]) => void;
   selected?: ChartSheetSelection | null;
   onSelect?: (selection: ChartSheetSelection) => void;
 }
@@ -267,8 +303,15 @@ function markHandlers(
 }
 
 /** Under the data lines: the shade of a reference line, and the ranges. */
-function MarksUnder({ panel, xType, still, selected, onSelect }: MarksProps) {
-  const fade = still ? undefined : FADE_IN;
+function MarksUnder({
+  panel,
+  xType,
+  still,
+  selected,
+  onSelect,
+}: Omit<MarksProps, "phone" | "onKeyed">) {
+  const { atOnce } = useContext(PlotContext);
+  const fade = still || atOnce ? undefined : FADE_IN;
   const { yScale, innerWidth, innerHeight } = useChart();
   const { at, band } = useX(xType);
   return (
@@ -350,12 +393,18 @@ function MarksUnder({ panel, xType, still, selected, onSelect }: MarksProps) {
 }
 
 /** The x axis: as many labels as stand beside each other; a panel names the two ends. */
-function XLabels({ plot }: { plot: ChartSheetModel["plot"] }) {
+function XLabels({
+  plot,
+  title,
+}: {
+  plot: ChartSheetModel["plot"];
+  title?: string;
+}) {
   const { innerWidth } = useChart();
   const count = plot.split ? 2 : xLabelCount(innerWidth);
   // DG-559: a date column with a format writes its own dates, each text once.
   const ticks = sheetXTicks(plot, count);
-  if (!ticks) return <XAxis tickCount={count} />;
+  if (!ticks) return <XAxis title={title} tickCount={count} />;
   const texts = new Map(
     plot.x.values.map((value) => [
       dateOf(String(value)).getTime(),
@@ -364,6 +413,7 @@ function XLabels({ plot }: { plot: ChartSheetModel["plot"] }) {
   );
   return (
     <XAxis
+      title={title}
       tickValues={ticks.map(dateOf)}
       tickFormat={(date) => texts.get(date.getTime()) ?? ""}
     />
@@ -371,8 +421,17 @@ function XLabels({ plot }: { plot: ChartSheetModel["plot"] }) {
 }
 
 /** Over the data lines: the reference lines with their labels, and the notes. */
-function MarksOver({ panel, xType, still, selected, onSelect }: MarksProps) {
-  const fade = still ? undefined : FADE_IN;
+function MarksOver({
+  panel,
+  xType,
+  still,
+  phone,
+  onKeyed,
+  selected,
+  onSelect,
+}: MarksProps) {
+  const { atOnce } = useContext(PlotContext);
+  const fade = still || atOnce ? undefined : FADE_IN;
   const { yScale, innerWidth, innerHeight } = useChart();
   const { at, band } = useX(xType);
   const { beginDrag } = useContext(PlotContext);
@@ -387,6 +446,31 @@ function MarksOver({ panel, xType, still, selected, onSelect }: MarksProps) {
         : ([x + band / 2, y] as const);
     }),
   );
+  const notes = panel.marks.notes.flatMap((note) => {
+    const start = at(note.x);
+    if (start === null) return [];
+    const point = { x: start + band / 2, y: yScale(note.y) ?? 0 };
+    const textX = note.textAt ? at(note.textAt.x) : null;
+    const place = notePlace(
+      note.text,
+      point,
+      note.textAt && textX !== null
+        ? { x: textX + band / 2, y: yScale(note.textAt.y) ?? 0 }
+        : null,
+      innerWidth,
+      innerHeight,
+    );
+    const covers = drawn.some((line) => runsThrough(line, place.box));
+    return [{ note, point, place, keyed: phone && covers }];
+  });
+  const keyed = notes
+    .filter((item) => item.keyed)
+    .map((item) => item.note.id)
+    .join("\n");
+  useLayoutEffect(() => {
+    onKeyed(keyed ? keyed.split("\n") : []);
+  }, [onKeyed, keyed]);
+  let number = 0;
   /** Pressing a reference line selects it and starts its drag. */
   const press = (id: string, value: number) =>
     beginDrag
@@ -477,49 +561,135 @@ function MarksOver({ panel, xType, still, selected, onSelect }: MarksProps) {
           </g>
         );
       })}
-      {panel.marks.notes.map((note) => {
-        const start = at(note.x);
-        if (start === null) return null;
-        const x = start + band / 2;
-        const y = yScale(note.y) ?? 0;
-        const right = x > innerWidth * 0.55;
-        const room = Math.max(60, right ? x : innerWidth - x);
-        const lines = wrap(note.text, Math.floor(room / 5.8), 3);
-        // Over the point where there is room, else under it.
-        const over = y - 10 - lines.length * 13 > 0;
-        const first = over ? y - 10 - (lines.length - 1) * 13 : y + 20;
-        return (
-          <g
-            key={note.id}
-            data-part="chart-note"
-            className={fade}
-            data-mark={note.id}
-            {...markHandlers(note.id, onSelect)}
-          >
-            <circle
-              cx={x}
-              cy={y}
-              r={5}
-              fill="none"
-              stroke={SHEET_INK.mark}
-              strokeWidth={isSelected(selected, "mark", note.id) ? 2 : 1}
-            />
-            {lines.map((text, index) => (
-              <HaloText
-                key={index}
-                x={right ? x + 4 : x - 4}
-                y={first + index * 13}
-                textAnchor={right ? "end" : "start"}
-                fontSize={11}
-                fill={SHEET_INK.mark}
-              >
-                {text}
-              </HaloText>
-            ))}
-          </g>
-        );
-      })}
+      {notes.map(({ note, point, place, keyed: isKeyed }) => (
+        <g
+          key={note.id}
+          data-part="chart-note"
+          className={fade}
+          data-mark={note.id}
+          data-keyed={isKeyed ? "" : undefined}
+          {...markHandlers(note.id, onSelect)}
+        >
+          <circle
+            cx={point.x}
+            cy={point.y}
+            r={isKeyed ? 8 : 5}
+            fill={isKeyed ? SHEET_INK.mark : "none"}
+            stroke={isKeyed ? "var(--card, var(--background))" : SHEET_INK.mark}
+            strokeWidth={
+              isKeyed || isSelected(selected, "mark", note.id) ? 2 : 1
+            }
+          />
+          {isKeyed ? (
+            <text
+              x={point.x}
+              y={point.y + 3.5}
+              textAnchor="middle"
+              fontSize={10}
+              fontWeight={700}
+              fill="var(--card, var(--background))"
+            >
+              {(number += 1)}
+            </text>
+          ) : (
+            <>
+              {place.connector ? (
+                <line
+                  data-part="chart-note-connector"
+                  {...place.connector}
+                  stroke={SHEET_INK.mark}
+                  strokeWidth={1}
+                />
+              ) : null}
+              {place.lines.map((text, index) => (
+                <HaloText
+                  key={index}
+                  x={place.x}
+                  y={place.first + index * 13}
+                  textAnchor={place.anchor}
+                  fontSize={11}
+                  fill={SHEET_INK.mark}
+                >
+                  {text}
+                </HaloText>
+              ))}
+            </>
+          )}
+        </g>
+      ))}
     </g>
+  );
+}
+
+/** Tells the layer around the chart where its values are (DG-556); drawn only while edited. */
+function PlotProbe({
+  panel,
+  plot,
+}: {
+  panel: SheetPanel;
+  plot: ChartSheetModel["plot"];
+}) {
+  const report = useContext(PlotReportContext);
+  return report ? (
+    <PlotProbeRect panel={panel} plot={plot} report={report} />
+  ) : null;
+}
+function PlotProbeRect({
+  panel,
+  plot,
+  report,
+}: {
+  panel: SheetPanel;
+  plot: ChartSheetModel["plot"];
+  report: (plot: Element, geometry: PlotGeometry) => void;
+}) {
+  const { yScale, innerWidth, innerHeight } = useChart();
+  const { at, band } = useX(plot.x.type);
+  const rect = useRef<SVGRectElement | null>(null);
+  useLayoutEffect(() => {
+    if (!rect.current) return;
+    const [low, high] = panel.y.domain;
+    const places = plot.x.values.flatMap((value) => {
+      const start = at(value);
+      return start === null ? [] : [{ value, px: start + band / 2 }];
+    });
+    const rows = new Map(panel.data.map((row) => [row.x, row]));
+    const geometry: PlotGeometry = {
+      width: innerWidth,
+      height: innerHeight,
+      lying: false,
+      type: plot.x.type,
+      values: places.map((place) => place.value),
+      positions: places.map((place) => place.px),
+      band,
+      value: {
+        low: { value: low, px: yScale(low) ?? innerHeight },
+        high: { value: high, px: yScale(high) ?? 0 },
+        scale: "linear",
+      },
+      series: [],
+    };
+    report(rect.current, {
+      ...geometry,
+      series: panel.series.map((item) => ({
+        key: item.key,
+        line: places.map(({ value, px }) => {
+          const y = rows.get(value)?.[item.dataKey];
+          const top = typeof y === "number" ? pixelOfValue(geometry, y) : null;
+          return top === null ? null : ([px, top] as const);
+        }),
+      })),
+    });
+  });
+  return (
+    <rect
+      ref={rect}
+      data-part="chart-plot-probe"
+      width={innerWidth}
+      height={innerHeight}
+      fill="none"
+      pointerEvents="none"
+    />
   );
 }
 
@@ -702,8 +872,15 @@ function PanelChart({
   still,
   selected,
   onSelect,
-}: ChartSheetPlotProps & { panel: SheetPanel }) {
+  onKeyed,
+}: ChartSheetPlotProps & {
+  panel: SheetPanel;
+  onKeyed: MarksProps["onKeyed"];
+}) {
   const { plot } = model;
+  const { axes }: Pick<ChartSpec, "axes"> = model.form.design;
+  // A panel is too small for the axes' titles; its own title says what it shows.
+  const titles = plot.split ? null : { x: axes?.x?.title, y: axes?.y?.title };
   const rows = useMemo(
     () => panel.data.map((row) => ({ ...row, x: xOf(plot.x.type, row.x) })),
     [panel.data, plot.x.type],
@@ -718,7 +895,8 @@ function PanelChart({
   );
   // DG-558: a step that draws one of several series keeps the room and the name at its end.
   const several = panel.named;
-  const marks = { panel, xType: plot.x.type, still, selected, onSelect };
+  const { atOnce } = useContext(PlotContext);
+  const under = { panel, xType: plot.x.type, still, selected, onSelect };
   const xDomain = useMemo(
     () =>
       plot.x.type === "date"
@@ -730,7 +908,7 @@ function PanelChart({
     <ChartConfigProvider value={CHART_CONFIG}>
       <LineChart
         // A line chart does not follow a changed axis or series: a new state is a new chart.
-        key={`${panel.y.domain.join(":")}|${endsOf(plot)}|${writingOf(plot)}|${panel.series.map((item) => item.key).join("|")}`}
+        key={`${JSON.stringify(titles)}|${panel.y.domain.join(":")}|${endsOf(plot)}|${writingOf(plot)}|${panel.series.map((item) => item.key).join("|")}`}
         data={rows}
         xDataKey="x"
         xDomain={xDomain}
@@ -742,11 +920,12 @@ function PanelChart({
               : "band"
         }
         margin={{
-          top: 12,
+          // The value axis' title stands over its highest label.
+          top: titles?.y ? 30 : 12,
           // Room for the series' names at the end of the lines, or for half of the last date.
           right: several ? 76 : 22,
           // The x axis sits under the value axis' lowest label, not on it.
-          bottom: 32,
+          bottom: titles?.x ? 56 : 32,
           left: valueLabelRoom(plot, panel.y.ticks, plot.split ? 30 : 48),
         }}
         plotHeight={drawnHeight(model)}
@@ -754,10 +933,14 @@ function PanelChart({
         accessibleDescription={panel.description}
         tooltip={false}
         legend={false}
-        animationDuration={still ? 0 : undefined}
+        animationDuration={atOnce ? 0 : undefined}
       >
-        <Grid horizontal rowTickValues={panel.y.ticks} />
-        <MarksUnder {...marks} />
+        <Grid
+          horizontal
+          rowTickValues={panel.y.ticks}
+          mode={axes?.y?.gridMode}
+        />
+        <MarksUnder {...under} />
         {series.map((item) => (
           <Line
             key={item.key}
@@ -767,13 +950,14 @@ function PanelChart({
             // Never by colour alone: the emphasised line is also the heavier one.
             strokeWidth={item.emphasised ? 2.5 : 1.75}
             curve={lineCurve(model)}
-            animate={!still}
+            animate={!atOnce}
             fadeEdges={false}
             showHighlight={false}
             seriesLabel={several ? "end" : "none"}
           />
         ))}
         <YAxis
+          title={titles?.y}
           domain={panel.y.domain}
           ticks={panel.y.ticks}
           // A panel names its unit beside its title, with the last value.
@@ -785,11 +969,16 @@ function PanelChart({
               : undefined
           }
         />
-        <XLabels plot={plot} />
+        <XLabels plot={plot} title={titles?.x} />
         <EndDots panel={panel} xType={plot.x.type} />
         <HoverSurface model={model} panel={panel}>
-          <MarksOver {...marks} />
+          <MarksOver
+            {...under}
+            phone={model.width === "phone"}
+            onKeyed={onKeyed}
+          />
         </HoverSurface>
+        <PlotProbe panel={panel} plot={plot} />
       </LineChart>
     </ChartConfigProvider>
   );
@@ -923,6 +1112,8 @@ function Bars({
   unit,
   write,
   selectionStates,
+  onDatapointClick,
+  atOnce,
 }: {
   spec: ChartSpec;
   lying: boolean;
@@ -937,6 +1128,10 @@ function Bars({
   write?: ((value: number) => string)[];
   /** Given, the bars of the other x values are marked as left out (`AutoDrawing`). */
   selectionStates?: ChartSelectionStatesResolver;
+  /** DG-556: given while the chart is edited, which bar was clicked. */
+  onDatapointClick?: ComponentProps<typeof BarChart>["onDatapointClick"];
+  /** The bars stand there at once. */
+  atOnce: boolean;
 }) {
   // Standing bars share the width, which only the place the chart stands in knows.
   const box = useRef<HTMLDivElement>(null);
@@ -991,6 +1186,8 @@ function Bars({
           spec.description,
           annotations as ChartAnnotation[] | undefined,
         )}
+        onDatapointClick={onDatapointClick}
+        animationDuration={atOnce ? 0 : undefined}
         selectionStates={selectionStates}
         dimExcluded={selectionStates ? false : undefined}
         sort={spec.sort as ComponentProps<typeof BarChart>["sort"]}
@@ -1078,14 +1275,17 @@ function AutoDrawing({
   model,
   panel,
   shares,
+  editing,
 }: {
   model: ChartSheetModel;
   panel: SheetPanel;
   /** DG-562: the hovered x value is shared with the other parts. */
   shares: boolean;
+  /** DG-556: given while the chart is edited. */
+  editing: PlotEditing | null;
 }) {
   const { plot } = model;
-  const { hover, setHover } = useContext(PlotContext);
+  const { hover, setHover, setDragging, atOnce } = useContext(PlotContext);
   const library = useMemo(
     () =>
       panel.library ?? {
@@ -1103,6 +1303,26 @@ function AutoDrawing({
     () => (model.form.draws === "bar" ? sheetXTexts(plot) : null),
     [model.form.draws, plot],
   );
+  // DG-556: while the chart is edited, unseen annotations tell where its values are.
+  const isEdited = editing !== null;
+  const kinds = markKinds(model.form.id);
+  const probes = useMemo(() => {
+    const { draws, lying, stacked, design } = model.form;
+    if (!isEdited || markKinds(model.form.id).length === 0) return null;
+    const { axes }: Pick<ChartSpec, "axes"> = design;
+    const scale = panel.range || stacked ? "linear" : axes?.y?.scale;
+    return planProbes({
+      panel,
+      type: plot.x.type,
+      values: plot.x.values,
+      written: (x) => xTexts?.[sheetXIndex(plot, x)] ?? x,
+      lying,
+      banded: draws === "bar",
+      valueAxis: draws !== "stream",
+      stacked: stacked || draws === "stream",
+      scale: scale === "log" || scale === "sqrt" ? scale : "linear",
+    });
+  }, [isEdited, model.form, panel, plot, xTexts]);
   const spec = useMemo<ChartSpec>(() => {
     const written = <T,>(x: T): T | string =>
       xTexts?.[sheetXIndex(plot, x)] ?? x;
@@ -1113,6 +1333,7 @@ function AutoDrawing({
     const endOf = (axis: "x" | "y", end: string | number) =>
       axis === "x" ? written(end) : end;
     const annotations: ChartSpecAnnotation[] = [
+      ...((probes?.annotations ?? []) as ChartSpecAnnotation[]),
       ...panel.marks.referenceLines.map((line): ChartSpecAnnotation => ({
         kind: "line",
         ...(across("y") ? { y: line.value } : { x: line.value }),
@@ -1178,7 +1399,7 @@ function AutoDrawing({
       description: panel.description,
       annotations: annotations.length > 0 ? annotations : undefined,
     });
-  }, [model, plot, panel, library, xTexts]);
+  }, [model, plot, panel, library, xTexts, probes]);
   const draws = model.form.draws ?? "";
   const linksHover = shares && HOVER_LINKED.includes(draws);
   // Bars grouped into blocks have rows of their own between the x values.
@@ -1209,6 +1430,22 @@ function AutoDrawing({
     },
     [plot, linkedIndex, xTexts],
   );
+  // The library names the datum of a click before the click reaches the stage around it.
+  const picked = useRef<string | null>(null);
+  const pick = isEdited
+    ? (point: { seriesKey?: string; seriesLabel?: string }) => {
+        const named = panel.series.find(
+          (item) =>
+            item.dataKey === point.seriesKey ||
+            item.key === point.seriesKey ||
+            (point.seriesLabel !== undefined &&
+              item.name === point.seriesLabel),
+        );
+        picked.current =
+          named?.key ??
+          (panel.series.length === 1 ? (panel.series[0]?.key ?? null) : null);
+      }
+    : undefined;
   // Sorted bars do not stand in the order of the x values.
   const readsBars = linksBars && spec.sort === undefined;
   const readBar = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -1228,10 +1465,54 @@ function AutoDrawing({
           },
     );
   };
-  // A new encoding draws a new chart: the library keeps an axis across data changes.
-  const drawingKey = `${model.form.id}|${model.plot.x.key}|${endsOf(plot)}|${writingOf(plot)}|${panel.range?.join(":") ?? ""}|${library.series.map((item) => `${item.key}:${item.label}`).join(",")}`;
+  // A new encoding draws a new chart: the library keeps an axis across data changes. Stacked bars
+  // keep their drawing while they are edited: their axis comes from the sheet, and a new drawing
+  // would grow its bars again at every step of a dragged period.
+  const keepsBars = atOnce && draws === "bar" && model.form.stacked;
+  const drawingKey = `${model.form.id}|${model.plot.x.key}|${keepsBars ? "" : endsOf(plot)}|${writingOf(plot)}|${panel.range?.join(":") ?? ""}|${library.series.map((item) => `${item.key}:${item.label}`).join(",")}`;
   // The general drawing writes a title it is given above the chart, where the
   // sheet's headline already stands: the name goes on a group around it.
+  const chart = (
+    <ChartConfigProvider value={WIDE_FURNITURE}>
+      {draws === "bar" && !model.form.stacked ? (
+        <Bars
+          key={drawingKey}
+          atOnce={atOnce}
+          spec={spec}
+          lying={model.form.lying}
+          dates={xTexts !== null}
+          range={panel.range}
+          plotHeight={drawnHeight(model)}
+          unit={plot.unit}
+          write={
+            writesApart(panel.series) && typeof spec.valueFormat !== "string"
+              ? panel.series.map(
+                  (item) => (value) => sheetValueText(plot, item, value),
+                )
+              : undefined
+          }
+          selectionStates={linksBars ? selectionStates : undefined}
+          onDatapointClick={pick}
+        />
+      ) : (
+        <AutoChart
+          onDatapointClick={pick}
+          {...(linksHover ? { hoverCategory, onHoverCategory } : {})}
+          {...(linksBars ? { selectionStates, dimExcluded: false } : {})}
+          key={drawingKey}
+          className={
+            draws === "stream"
+              ? NO_VALUE_AXIS
+              : atOnce
+                ? POINTS_AT_ONCE
+                : undefined
+          }
+          spec={spec}
+          plotHeight={drawnHeight(model)}
+        />
+      )}
+    </ChartConfigProvider>
+  );
   return (
     <div
       role="group"
@@ -1259,36 +1540,27 @@ function AutoDrawing({
       }
     >
       <p className="sr-only">{panel.description}</p>
-      <ChartConfigProvider value={WIDE_FURNITURE}>
-        {draws === "bar" && !model.form.stacked ? (
-          <Bars
-            key={drawingKey}
-            spec={spec}
-            lying={model.form.lying}
-            dates={xTexts !== null}
-            range={panel.range}
-            plotHeight={drawnHeight(model)}
-            unit={plot.unit}
-            write={
-              writesApart(panel.series) && typeof spec.valueFormat !== "string"
-                ? panel.series.map(
-                    (item) => (value) => sheetValueText(plot, item, value),
-                  )
-                : undefined
-            }
-            selectionStates={linksBars ? selectionStates : undefined}
-          />
-        ) : (
-          <AutoChart
-            {...(linksHover ? { hoverCategory, onHoverCategory } : {})}
-            {...(linksBars ? { selectionStates, dimExcluded: false } : {})}
-            key={drawingKey}
-            className={draws === "stream" ? NO_VALUE_AXIS : undefined}
-            spec={spec}
-            plotHeight={drawnHeight(model)}
-          />
-        )}
-      </ChartConfigProvider>
+      {editing ? (
+        <PlotStage
+          {...editing}
+          panel={panel}
+          axes={model.form.axes}
+          kinds={kinds}
+          // Dumbbells lie unless their direction says otherwise.
+          lying={
+            model.form.lying ||
+            (draws === "dumbbell" && spec.orientation !== "vertical")
+          }
+          probes={probes}
+          barsFirst={draws === "bar"}
+          picked={picked}
+          onDragChange={setDragging}
+        >
+          {chart}
+        </PlotStage>
+      ) : (
+        chart
+      )}
     </div>
   );
 }
@@ -1327,7 +1599,110 @@ function SeriesButtons({
   );
 }
 
-/** The axes of a library drawing as buttons that select one, like the series' buttons. */
+/** The marks of a drawing as buttons that select one, like the series' buttons. */
+function MarkButtons({
+  panel,
+  selected,
+  onSelect,
+}: Pick<ChartSheetPlotProps, "selected" | "onSelect"> & {
+  panel: SheetPanel;
+}) {
+  const marks = [
+    ...panel.marks.referenceLines.map((mark) => ({
+      id: mark.id,
+      name: mark.text || "Reference line",
+    })),
+    ...panel.marks.ranges.map((mark) => ({
+      id: mark.id,
+      name: mark.label || "Range",
+    })),
+    ...panel.marks.notes.map((mark) => ({ id: mark.id, name: mark.text })),
+  ];
+  if (!onSelect || marks.length === 0) return null;
+  return (
+    <div className="sr-only focus-within:not-sr-only focus-within:flex focus-within:flex-wrap focus-within:gap-2 focus-within:text-xs">
+      {marks.map((mark) => (
+        <button
+          key={mark.id}
+          type="button"
+          data-part="chart-mark-button"
+          data-mark={mark.id}
+          aria-pressed={isSelected(selected, "mark", mark.id)}
+          className="rounded-sm underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          onClick={(event) => {
+            event.stopPropagation();
+            onSelect({ kind: "mark", id: mark.id });
+          }}
+        >
+          {`Select mark: ${mark.name}`}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * DG-556: the notes drawn as numbers, written out under the chart. While the chart is edited an
+ * entry selects its note.
+ */
+function NoteKey({
+  panel,
+  keyed,
+  selected,
+  onSelect,
+}: Pick<ChartSheetPlotProps, "selected" | "onSelect"> & {
+  panel: SheetPanel;
+  keyed: readonly string[];
+}) {
+  const notes = keyed.flatMap(
+    (id) => panel.marks.notes.find((note) => note.id === id) ?? [],
+  );
+  if (notes.length === 0) return null;
+  return (
+    <ol
+      data-part="chart-note-key"
+      className="mt-1 flex flex-col gap-1 text-xs leading-4"
+      style={{ color: SHEET_INK.mark }}
+    >
+      {notes.map((note, index) => (
+        <li key={note.id} data-mark={note.id} className="flex gap-2">
+          <span
+            aria-hidden="true"
+            className="flex size-4 shrink-0 items-center justify-center rounded-full text-xs font-bold"
+            style={{
+              background: SHEET_INK.mark,
+              color: "var(--card, var(--background))",
+            }}
+          >
+            {index + 1}
+          </span>
+          {onSelect ? (
+            <button
+              type="button"
+              aria-pressed={isSelected(selected, "mark", note.id)}
+              className="min-w-0 rounded-sm text-start focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              style={{
+                boxShadow: isSelected(selected, "mark", note.id)
+                  ? SHEET_SELECTED_RING
+                  : undefined,
+              }}
+              onClick={(event) => {
+                event.stopPropagation();
+                onSelect({ kind: "mark", id: note.id });
+              }}
+            >
+              {note.text}
+            </button>
+          ) : (
+            <span className="min-w-0">{note.text}</span>
+          )}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The axes of a drawing as buttons that select one, like the series' buttons. */
 function AxisButtons({
   model,
   selected,
@@ -1453,7 +1828,7 @@ function Panel(
     name: "",
   }).trim();
   const titled = split || model.plot.title !== null;
-  const { hovers, hover, setHover } = useContext(PlotContext);
+  const { hover, setHover, setDragging } = useContext(PlotContext);
   const here = told?.panels.find((item) => item.key === panel.key) ?? null;
   const count = model.plot.x.values.length;
   /** A focused panel moves the point with the arrow keys. */
@@ -1484,17 +1859,28 @@ function Panel(
     split && onSelect
       ? () => onSelect({ kind: "panel", id: panel.key })
       : undefined;
-  const marks = [
-    ...panel.marks.referenceLines.map((mark) => ({
-      id: mark.id,
-      name: mark.text || "Reference line",
-    })),
-    ...panel.marks.ranges.map((mark) => ({
-      id: mark.id,
-      name: mark.label || "Range",
-    })),
-    ...panel.marks.notes.map((mark) => ({ id: mark.id, name: mark.text })),
-  ];
+  const [keyed, setKeyed] = useState<readonly string[]>([]);
+  const onKeyed = useCallback(
+    (ids: readonly string[]) =>
+      setKeyed((now) => (now.join("\n") === ids.join("\n") ? now : ids)),
+    [],
+  );
+  const editing = editingOf(props);
+  const drawing = (
+    <div
+      data-part="chart-panel-values"
+      role="group"
+      tabIndex={0}
+      aria-label={`${panel.title}: values. Left and right arrow keys move along the points.`}
+      className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      onKeyDown={onKeyDown}
+      onBlur={() => {
+        if (hover?.by === "key" && hover.panelKey === panel.key) setHover(null);
+      }}
+    >
+      <PanelChart {...props} onKeyed={onKeyed} />
+    </div>
+  );
   return (
     <section
       data-part="chart-panel"
@@ -1520,24 +1906,30 @@ function Panel(
           onSelect={selectPanel}
         />
       ) : null}
-      {hovers ? (
-        <div
-          data-part="chart-panel-values"
-          role="group"
-          tabIndex={0}
-          aria-label={`${panel.title}: values. Left and right arrow keys move along the points.`}
-          className="rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          onKeyDown={onKeyDown}
-          onBlur={() => {
-            if (hover?.by === "key" && hover.panelKey === panel.key)
-              setHover(null);
-          }}
+      {editing ? (
+        <PlotStage
+          {...editing}
+          panel={panel}
+          axes={model.form.axes}
+          kinds={markKinds(model.form.id)}
+          lying={false}
+          ownLines
+          keyed={keyed}
+          onDragChange={setDragging}
         >
-          <PanelChart {...props} />
-        </div>
+          {drawing}
+        </PlotStage>
+      ) : props.interactive === false ? (
+        <PanelChart {...props} onKeyed={onKeyed} />
       ) : (
-        <PanelChart {...props} />
+        drawing
       )}
+      <NoteKey
+        panel={panel}
+        keyed={keyed}
+        selected={selected}
+        onSelect={onSelect}
+      />
       {told &&
       here &&
       hover?.panelKey === panel.key &&
@@ -1588,28 +1980,14 @@ function Panel(
         </div>
       ) : null}
       <SeriesButtons panel={panel} selected={selected} onSelect={onSelect} />
-      {onSelect && marks.length > 0 ? (
-        <div className="sr-only focus-within:not-sr-only focus-within:flex focus-within:flex-wrap focus-within:gap-2 focus-within:text-xs">
-          {marks.map((mark) => (
-            <button
-              key={mark.id}
-              type="button"
-              data-part="chart-mark-button"
-              aria-pressed={isSelected(selected, "mark", mark.id)}
-              className="rounded-sm underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-              onClick={(event) => {
-                event.stopPropagation();
-                onSelect({ kind: "mark", id: mark.id });
-              }}
-            >
-              {`Select mark: ${mark.name}`}
-            </button>
-          ))}
-        </div>
-      ) : null}
+      <MarkButtons panel={panel} selected={selected} onSelect={onSelect} />
     </section>
   );
 }
+
+/** A scatter's points come one by one, which the library's still drawing does not stop. */
+const POINTS_AT_ONCE =
+  "[&_[data-slot=scatter-point]_g]:opacity-100! [&_[data-slot=scatter-point]_g]:filter-none!";
 
 /** The chart part of a sheet. The default export is what `chart-sheet.tsx` loads lazily. */
 export default function ChartSheetPlot(props: ChartSheetPlotProps) {
@@ -1716,9 +2094,10 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
     const move = (event: PointerEvent) => {
       const raw =
         drag.value - (event.clientY - drag.clientY) * drag.unitsPerPixel;
-      // Whole units, inside the axis the drag started on.
-      const value = Math.round(
+      // Inside the axis the drag started on; whole units, unless the axis is a narrow one.
+      const value = roundToSpan(
         Math.max(Math.min(low, high), Math.min(Math.max(low, high), raw)),
+        high - low,
       );
       if (value === last) return;
       last = value;
@@ -1742,6 +2121,11 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
     setHoverState(null);
     setDragging(true);
   }, []);
+  const holdHover = useCallback((next: boolean) => {
+    if (next) setHoverState(null);
+    setDragging(next);
+  }, []);
+  const atOnce = still || editingOf(props) !== null;
   const state = useMemo<PlotState>(
     () => ({
       hovers,
@@ -1749,8 +2133,10 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
       setHover,
       setAnchor,
       beginDrag: canDrag ? beginDrag : undefined,
+      setDragging: holdHover,
+      atOnce,
     }),
-    [hovers, hover, setHover, setAnchor, canDrag, beginDrag],
+    [hovers, hover, setHover, setAnchor, canDrag, beginDrag, holdHover, atOnce],
   );
   const panelProps = { ...props, told, anchor };
 
@@ -1769,7 +2155,12 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
           />
         ) : null}
         <DrawingBoundary key={form.id} fallback={notDrawn}>
-          <AutoDrawing model={model} panel={only} shares={shares} />
+          <AutoDrawing
+            model={model}
+            panel={only}
+            shares={shares}
+            editing={editingOf(props)}
+          />
         </DrawingBoundary>
         <SeriesButtons
           panel={only}
@@ -1781,22 +2172,36 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
           selected={props.selected}
           onSelect={props.onSelect}
         />
+        <MarkButtons
+          panel={only}
+          selected={props.selected}
+          onSelect={props.onSelect}
+        />
       </>
-    ) : plot.split ? (
-      <div
-        data-part="chart-panels"
-        className="grid"
-        style={{
-          gridTemplateColumns: `repeat(${plot.columns}, minmax(0, 1fr))`,
-          gap: "20px 24px",
-        }}
-      >
-        {plot.panels.map((panel) => (
-          <Panel key={panel.key} {...panelProps} panel={panel} />
-        ))}
-      </div>
     ) : (
-      <Panel {...panelProps} panel={only} />
+      <>
+        {plot.split ? (
+          <div
+            data-part="chart-panels"
+            className="grid"
+            style={{
+              gridTemplateColumns: `repeat(${plot.columns}, minmax(0, 1fr))`,
+              gap: "20px 24px",
+            }}
+          >
+            {plot.panels.map((panel) => (
+              <Panel key={panel.key} {...panelProps} panel={panel} />
+            ))}
+          </div>
+        ) : (
+          <Panel {...panelProps} panel={only} />
+        )}
+        <AxisButtons
+          model={model}
+          selected={props.selected}
+          onSelect={props.onSelect}
+        />
+      </>
     );
   // DG-559: the library writes its own numbers and dates in the chart's language.
   const localised = plot.language ? (
@@ -1808,7 +2213,7 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
   );
   return (
     <PlotContext.Provider value={state}>
-      {still ? (
+      {atOnce ? (
         <StaticChartPreviewProvider>{localised}</StaticChartPreviewProvider>
       ) : (
         localised

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-07T23:46:41Z"
+timestamp: "2026-12-08T01:46:48Z"
 status: "active"
 ---
 
@@ -92,7 +92,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-550-theme-diagram-look](DG-550-theme-diagram-look/item.md) — The diagram look in the theme · `planned`
 * [DG-551-design-bulk-upload-bundle](DG-551-design-bulk-upload-bundle/item.md) — Theme image library, bulk upload and bundle import and export · `planned`
 * [DG-552-design-draft-preview](DG-552-design-draft-preview/item.md) — Preview real content against a draft design · `planned`
-* [DG-556-chart-on-chart-editing](DG-556-chart-on-chart-editing/item.md) — Editing on the chart · `planned`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `planned`
 * [DG-561-chart-checks](DG-561-chart-checks/item.md) — Chart checks · `active`
 * [DG-563-chart-devices](DG-563-chart-devices/item.md) — Chart devices: panels, reference marks, emphasis and computed text · `planned`
@@ -555,6 +554,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-553-a-release-publishes-images](completed/DG-553-a-release-publishes-images/item.md) — A release publishes images only; the deploy kit is a labelled reference · `done`
 * [DG-554-chart-asset-kind](completed/DG-554-chart-asset-kind/item.md) — Chart asset kind · `done`
 * [DG-555-chart-workbench-core](completed/DG-555-chart-workbench-core/item.md) — Chart workbench · `done`
+* [DG-556-chart-on-chart-editing](completed/DG-556-chart-on-chart-editing/item.md) — Editing on the chart · `done`
 * [DG-558-chart-walkthrough](completed/DG-558-chart-walkthrough/item.md) — Chart walkthrough and Story scene · `done`
 * [DG-559-chart-data-upload](completed/DG-559-chart-data-upload/item.md) — Chart data: file upload and column roles · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`

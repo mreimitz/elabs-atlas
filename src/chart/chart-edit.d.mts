@@ -49,6 +49,8 @@ export interface MarkPatch {
   axis?: RangeAxis;
   text?: string;
   at?: { x?: string | number; series?: string | null };
+  /** DG-556: where a note's text stands; null lets the drawing find its place again. */
+  textAt?: { x: string | number; y: number } | null;
 }
 export interface PartPatch {
   width?: PartWidth;
@@ -117,6 +119,11 @@ export declare function setEmphasis(
 export declare function setPanels(
   chart: Chart,
   panels: Partial<ChartPanels> | null,
+): ChartEditResult;
+/** DG-556: the part of the data the chart shows, an open end null; null for all of it. */
+export declare function setWindow(
+  chart: Chart,
+  window: { from: string | number | null; to: string | number | null } | null,
 ): ChartEditResult;
 /** Which columns the chart draws; the fields left out keep their value. */
 export declare function setEncoding(
@@ -218,6 +225,31 @@ export declare function setStepState(
   chart: Chart,
   id: string,
   state: Partial<StepShown>,
+): ChartEditResult;
+/** DG-556: the emphasis of the step that is shown, or with no step of the chart. */
+export declare function showEmphasis(
+  chart: Chart,
+  stepId: string | null,
+  emphasis: Partial<ChartEmphasis>,
+): ChartEditResult;
+/** DG-556: the period of the step that is shown, or with no step the chart's window. */
+export declare function showPeriod(
+  chart: Chart,
+  stepId: string | null,
+  period: { from: string | number | null; to: string | number | null },
+): ChartEditResult;
+/** DG-556: the last point of a series inside what is shown; null when it shows none. */
+export declare function lastShownPoint(
+  chart: Chart,
+  stepId: string | null,
+  key: string,
+): { x: string | number; y: number } | null;
+/** DG-556: a new mark, also listed by the step that is shown when it lists its marks. */
+export declare function showMark(
+  chart: Chart,
+  stepId: string | null,
+  kind: ChartMark["kind"],
+  fields?: MarkPatch,
 ): ChartEditResult;
 export declare function moveStep(
   chart: Chart,

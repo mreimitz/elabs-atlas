@@ -757,8 +757,15 @@ export function chartSpecOf(input: ChartSpecInput): ChartSpec | null {
   if (Array.isArray(head.annotations))
     annotations.push(...(head.annotations as ChartSpecAnnotation[]));
   if (annotations.length) spec.annotations = annotations;
-  // A stack of amounts needs to span the sums. The percent view pins its scale to shares.
-  if (specType === "area" && spec.stacked)
+  // A stack of amounts needs to span the sums: the library makes the axis of a stacked area and of
+  // standing stacked bars for the single values. The percent view pins its scale to shares.
+  const stackedColumns =
+    specType === "bar" &&
+    spec.stacked === true &&
+    !horizontal &&
+    spec.y2 === undefined &&
+    spec.axes?.y?.domain === undefined;
+  if ((specType === "area" && spec.stacked) || stackedColumns)
     spec.axes = {
       ...spec.axes,
       y: {

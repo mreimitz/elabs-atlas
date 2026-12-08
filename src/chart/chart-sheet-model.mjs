@@ -51,7 +51,11 @@ import {
   designSpec,
 } from "./chart-design-options.mjs";
 import { libraryInput } from "./chart-encoding.mjs";
-import { linkedSeries, partColouredBySeries } from "./chart-linked.mjs";
+import {
+  linkedSeries,
+  partColouredBySeries,
+  seriesNameRuns,
+} from "./chart-linked.mjs";
 import { niceScale, stackDomain } from "./chart-value-scale.mjs";
 import { sizeLayout } from "./chart-sizes.mjs";
 import {
@@ -64,6 +68,7 @@ import {
   fillChartText,
   formatChartNumber,
   formatChartX,
+  coveredXValues,
   periodXValues,
   readsAsZero,
   resolveChartState,
@@ -180,7 +185,7 @@ export function referenceLabelSide(side, y, height) {
 }
 
 /** Whether a data line, as points in pixels (null: a gap), runs through a box. */
-function runsThrough(points, box) {
+export function runsThrough(points, box) {
   const within = (low, high) => high >= box.top && low <= box.bottom;
   return points.some((to, at) => {
     if (!to) return false;
@@ -252,6 +257,48 @@ const withUnit = (text, unit) => (unit ? `${text} ${unit}` : text);
 /** How a series is drawn while `emphasisKey` is the emphasised one (`plain`: none is). */
 const toneOf = (key, emphasisKey) =>
   emphasisKey === null ? "plain" : key === emphasisKey ? "emphasis" : "context";
+
+/**
+ * DG-556: the series a text names, each with the colour and the tone it is drawn in, so the text
+ * can stand for a legend. Only where the series are told apart by colour; else nothing.
+ */
+function nameRuns(text, chart, emphasisKey, linked) {
+  const part = chart.parts.find(
+    (item) =>
+      item.kind === "chart" &&
+      !item.series &&
+      sheetDrawMode(item.form ?? chart.form) !== "none" &&
+      partColouredBySeries(chart, item),
+  );
+  const series = part ? chartSeries(chart) : [];
+  if (series.length < 2) return {};
+  // The sheet's own line drawing has one colour for every line until one is emphasised.
+  const own = sheetDrawMode(part.form ?? chart.form) === "line";
+  if (own && emphasisKey === null && !linked) return {};
+  const runs = seriesNameRuns(
+    text,
+    series.map((item) => item.name),
+  );
+  if (runs.every((run) => run.name === null)) return {};
+  return {
+    runs: runs.map((run) => {
+      const index = series.findIndex((item) => item.name.trim() === run.name);
+      const item = series[index];
+      return {
+        text: run.text,
+        series: item
+          ? {
+              key: item.key,
+              tone: toneOf(item.key, emphasisKey),
+              color:
+                linked?.find((other) => other.key === item.key)?.color ??
+                (own ? null : `var(--chart-${(index % LIBRARY_COLOURS) + 1})`),
+            }
+          : null,
+      };
+    }),
+  };
+}
 
 /** The colour and the tone a key figure shows for its series; none when colours are not linked. */
 function figureInk(linked, emphasisKey, seriesKey) {
@@ -380,8 +427,10 @@ export function partChart(chart, part) {
     );
     emphasis = { mode: "off", rule: null, pick: null };
   }
+  // DG-556: one series may lack the ends of the window; the whole chart reads it.
+  const { window: _window, ...rest } = chart;
   return {
-    ...chart,
+    ...(series === null ? chart : rest),
     form,
     data: { columns: chart.data.columns, rows },
     encoding,
@@ -479,13 +528,15 @@ const LIBRARY_COLOURS = 12;
 /**
  * DG-558: the value range a library drawing keeps at every step: the whole data, the marks and the
  * compared column, from zero for bars and areas, stacked ones by their sums. Null where the
- * library chooses: no step leaves data out, or the scale is not a plain one. A stacked area always
- * has its range from here: the library makes that axis for the single values, not for their sums.
+ * library chooses: no step leaves data out, or the scale is not a plain one. Stacked areas and bars
+ * always have their range from here: the library makes that axis for the single values, not for
+ * their sums, and cuts the stacks off at its top.
  */
-function heldRange(chart, series, marks) {
+function heldRange(chart, series, marks, covered) {
   const design = designSpec(chart);
+  const stacked = chart.form.startsWith("stacked-");
   if (
-    chart.form !== "stacked-area" &&
+    !stacked &&
     (!holdsStill(chart) ||
       !["linear", undefined].includes(design.axes?.y?.scale))
   )
@@ -493,15 +544,19 @@ function heldRange(chart, series, marks) {
   const compared = chart.data.columns.findIndex(
     (column) => designColumnField(column.key) === design.comparison?.key,
   );
+  const xAt = chart.data.columns.findIndex(
+    (column) => column.key === chart.encoding.x,
+  );
   const others = [
     ...marks,
     ...(compared < 0
       ? []
       : chart.data.rows
+          .filter((row) => !covered || covered.has(row[xAt]))
           .map((row) => row[compared])
           .filter((value) => typeof value === "number")),
   ];
-  if (chart.form.startsWith("stacked-")) {
+  if (stacked) {
     const atX = new Map();
     for (const { points } of series)
       for (const { x, y } of points) atX.set(x, [...(atX.get(x) ?? []), y]);
@@ -536,7 +591,8 @@ function shownRange(mark, period) {
  * One drawing of the chart: the rows the sheet reads (`x` and one `s<n>` field per series),
  * its series and the marks drawn in it. Drawn by the library's general drawing (`library`),
  * also what the library reads (chart-encoding.mjs, `libraryInput`). `series` is all it could
- * draw; `show` (`series`, `period`, null for all) what this step draws of it.
+ * draw; `show` (`series`, `period`, null for all) what this step draws of it, and `covered` the
+ * x values its value axis covers (null for all).
  */
 function buildPanel({
   chart,
@@ -554,6 +610,12 @@ function buildPanel({
   split,
 }) {
   const held = holdsStill(chart);
+  const onScale = show.covered
+    ? series.map((item) => ({
+        ...item,
+        points: item.points.filter((point) => show.covered.has(point.x)),
+      }))
+    : series;
   // A library drawing numbers the colours of the series it is given. Each keeps its own number
   // when a step leaves some out, and when one is emphasised, so the others can be greyed.
   const numbered =
@@ -651,6 +713,8 @@ function buildPanel({
       y: point.y,
       series: on.key,
       text: mark.text,
+      // DG-556: where the author put the text; without it the drawing finds a place.
+      ...(mark.textAt ? { textAt: mark.textAt } : {}),
     });
   }
 
@@ -684,7 +748,7 @@ function buildPanel({
     series: drawn.map(({ points: _points, ...item }) => item),
     data,
     library: library ? libraryInput(chart, drawn, data) : null,
-    range: library ? heldRange(chart, series, onAxis) : null,
+    range: library ? heldRange(chart, onScale, onAxis, show.covered) : null,
     named: series.length > 1,
     marks: { referenceLines, ranges, notes },
     description: [
@@ -697,7 +761,7 @@ function buildPanel({
       ),
     ].join(" "),
     values: [
-      ...series.flatMap((item) => item.points.map((point) => point.y)),
+      ...onScale.flatMap((item) => item.points.map((point) => point.y)),
       ...onAxis,
     ],
   };
@@ -793,8 +857,12 @@ export function chartSheetModel(chart, options = {}) {
         rank: xRank(xColumn.type, allX),
       };
   const show = stepShowsData(chart.form)
-    ? { series: state.series, period }
-    : { series: null, period: null };
+    ? {
+        series: state.series,
+        period,
+        covered: options.part ? options.part.covered : coveredXValues(chart),
+      }
+    : { series: null, period: null, covered: null };
   const xValues = show.period
     ? allX.filter((x) => show.period.shown.has(x))
     : allX;
@@ -913,7 +981,7 @@ export function chartSheetModel(chart, options = {}) {
       // DG-559: a format of the value column wins over the chart-wide number format.
       design: { ...designSpec(chart), ...columnFormats(chart) },
       // The axes with options of their own, which a selection can name (library drawings only).
-      axes: mode === "auto" ? designAxes(chart) : [],
+      axes: mode === "none" ? [] : designAxes(chart),
     },
     plot: {
       split,
@@ -958,6 +1026,7 @@ export function chartSheetModel(chart, options = {}) {
         linked,
         emphasisKey,
         period,
+        covered: coveredXValues(chart),
         title:
           part.series === null
             ? null
@@ -979,7 +1048,10 @@ export function chartSheetModel(chart, options = {}) {
     // The sheet's accessible name: the headline as the reader sees it, else the chart's title.
     name: filledHeadline?.text ?? chart.title,
     headline,
-    subheader,
+    subheader: subheader && {
+      ...subheader,
+      ...nameRuns(subheader.text, chart, emphasisKey, linked),
+    },
     note,
     source,
     byline,

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-07T23:32:02Z"
+timestamp: "2026-12-08T01:46:47Z"
 status: "current"
 ---
 
@@ -722,6 +722,20 @@ Completed 2026-12-07. Roadmap item: [DG-554](/Roadmap/completed/DG-554-chart-ass
 - `src/chart/`
 - `src/managed/charts/`
 - `server/managed/`
+
+### DG-556 — Editing on the chart
+
+Completed 2026-12-08. Roadmap item: [DG-556](/Roadmap/completed/DG-556-chart-on-chart-editing/item.md).
+
+**Shipped:** The assistant's chart tool adds, changes and removes marks, sets the emphasis and sets the period (MCP contract 4.56.0).
+
+**Planned vs delivered:** The Add menu offers only the marks a form draws. It no longer offers a note on stream, area and bar charts, where a stored note was never visible.; Stacked bars now show their full height, and a line chart draws a stored grid or axis title setting it ignored before; both change how existing charts look.
+
+**Known gaps:** Notes are drawn on line charts only; marks on more forms are DG-563. On scatter and radar a series is selected in the legend or by its button, not on the drawing. Not tried: a touch device and a real screen reader.
+
+**Where the code lives:**
+
+- `src/chart/`
 
 ### DG-558 — Chart walkthrough and Story scene
 

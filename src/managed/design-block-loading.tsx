@@ -4,11 +4,12 @@
  * stands in while the panels' code loads, so the window has one shape from its first frame.
  */
 import type { ReactNode } from "react";
-import { Info } from "lucide-react";
+import { ExternalLink, GitCompare, Info } from "lucide-react";
 import {
   Alert,
   AlertDescription,
   AlertTitle,
+  Button,
   Label,
   Select,
   SelectTrigger,
@@ -47,10 +48,13 @@ function LineBar({ bar }: { bar: string }) {
   );
 }
 
-/** A shape as large as what it stands for, whatever the width: the real thing, unseen, under a bar. */
+/**
+ * A shape as large as what it stands for, whatever the width: the real thing, unseen, under a bar.
+ * `data-edge-stand-in`: the body's edge is set by its words, not by the taller bar (`more-below.ts`).
+ */
 function SameSize({ children }: { children: ReactNode }) {
   return (
-    <div className="relative">
+    <div data-edge-stand-in className="relative">
       <div className="invisible">{children}</div>
       <Skeleton className="absolute inset-0" />
     </div>
@@ -191,10 +195,14 @@ export function DesignBlockLoading({
               {/* Switch version: a pin has versions to choose from. */}
               {pinned ? (
                 <SameSize>
-                  <Select disabled>
+                  {/* Without a value it would show no label, and be too narrow to wrap as it will. */}
+                  <Select disabled value={pinned}>
                     <SelectTrigger
                       tabIndex={-1}
-                      className={cn(CONTROL_ROW_HEIGHT, "w-auto")}
+                      className={cn(
+                        CONTROL_ROW_HEIGHT,
+                        "w-auto [&>svg]:shrink-0",
+                      )}
                     >
                       <SelectValue>{labels.switchVersion}</SelectValue>
                     </SelectTrigger>
@@ -221,16 +229,23 @@ export function DesignBlockLoading({
           </div>
         ) : null}
         <div className="flex flex-wrap gap-2">
-          {compares ? (
-            <Skeleton
-              className={cn(
-                "h-control-sm",
-                // "See what changed in 1.4" against the shorter "Compare with latest".
-                section === "story" && !pinned ? "w-48" : "w-40",
-              )}
-            />
+          {compares && section === "story" && !pinned ? (
+            // "See what changed in 1.4": only the read knows the version.
+            <Skeleton className="h-control-sm w-48" />
+          ) : compares ? (
+            <SameSize>
+              <Button type="button" variant="outline" size="sm" tabIndex={-1}>
+                <GitCompare aria-hidden="true" />
+                {labels.compare}
+              </Button>
+            </SameSize>
           ) : null}
-          <Skeleton className="h-control-sm w-32" />
+          <SameSize>
+            <Button type="button" variant="outline" size="sm" tabIndex={-1}>
+              <ExternalLink aria-hidden="true" />
+              {labels.open}
+            </Button>
+          </SameSize>
         </div>
       </div>
     </div>

@@ -124,8 +124,11 @@ export function edgeInWords(
 const FADE_MIDDLE = 10;
 /** How far short of its room a list may end mid-row rather than on a later line. */
 const NEAR_ROOM = 4;
-/** How far short of its room a body may end to land in words: about a gap and a line. */
-const BODY_SHORT_MOST = 32;
+/**
+ * How far short of its room a body may end to land in words: the furthest two labels stand apart
+ * where a phone stacks two controls (40 px each, 8 px between them), from glyphs to glyphs.
+ */
+const BODY_SHORT_MOST = 40;
 
 /**
  * What a scroller's edge lands in. `rows`: its rows' descriptions, each row one of its children,
@@ -188,9 +191,27 @@ export function holdEdgeInWords(list: HTMLElement, words: EdgeWords = "rows") {
       range.selectNodeContents(node);
       for (const rect of range.getClientRects()) keep(rect);
     }
-    // A loading shape's bars stand where its words will: they are its lines.
-    for (const bar of list.querySelectorAll("[data-slot=skeleton]"))
-      if (drawn(bar, { within: list })) keep(bar.getBoundingClientRect());
+    // A loading shape's bars stand where its words will: they are its lines. A bar over the real
+    // thing, unseen (`data-edge-stand-in`), leaves that to the thing's own words: a button's bar is
+    // taller than its label, and would hold an edge the button then does not.
+    for (const bar of list.querySelectorAll("[data-slot=skeleton]")) {
+      if (!drawn(bar, { within: list })) continue;
+      const thing = bar.closest("[data-edge-stand-in]");
+      const words: DOMRect[] = [];
+      if (thing) {
+        const texts = list.ownerDocument.createTreeWalker(
+          thing,
+          view.NodeFilter.SHOW_TEXT,
+        );
+        for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+          if (!node.textContent?.trim()) continue;
+          range.selectNodeContents(node);
+          words.push(...range.getClientRects());
+        }
+      }
+      if (words.length > 0) for (const word of words) keep(word);
+      else keep(bar.getBoundingClientRect());
+    }
     return [...found].sort((a, b) => a.top - b.top);
   };
   const rows =

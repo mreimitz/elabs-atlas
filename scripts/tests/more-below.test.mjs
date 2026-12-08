@@ -150,3 +150,65 @@ test("P40: without checkVisibility the body's edge still lands on a drawn line, 
   holdEdgeInWords(body, "text");
   assert.equal(body.style.maxHeight, "");
 });
+
+/**
+ * A browser's own `checkVisibility`, as far as this asks: with `opacityProperty` it answers no for a
+ * zero opacity on the element or on any ancestor, up to the page's root.
+ */
+function giveCheckVisibility(window) {
+  const clear = (element, opacity) => {
+    if (!element) return true;
+    const style = window.getComputedStyle(element);
+    return (
+      style.display !== "none" &&
+      !(opacity && parseFloat(style.opacity) === 0) &&
+      clear(element.parentElement, opacity)
+    );
+  };
+  window.Element.prototype.checkVisibility = function (options = {}) {
+    return (
+      clear(this, options.opacityProperty) &&
+      window.getComputedStyle(this).visibility !== "hidden"
+    );
+  };
+}
+
+test("a window still fading in has its body's edge set by the body's own lines", () => {
+  for (const native of [true, false]) {
+    const { body, window } = textBody(
+      `<p data-top="85" style="opacity: 0">Clear</p>`,
+    );
+    if (native) giveCheckVisibility(window);
+    // The window's first frame: its opening starts at opacity 0, around the body.
+    window.document.body.style.opacity = "0";
+    holdEdgeInWords(body, "text");
+    // As when the window stands: "Three" holds the fade, and the clear line inside does not.
+    assert.equal(body.style.maxHeight, "83.5px", `native ${native}`);
+  }
+});
+
+test("a loading bar over the real thing, unseen, leaves the edge to the thing's own words", () => {
+  // A 32 px bar from 80 to 112 holds the middle (90); the label it stands for, at 92, does not.
+  const bar = (inside) => {
+    const { body, window } = textBody(
+      `${inside}<div data-slot="skeleton"></div></div>`,
+    );
+    window.document.querySelector(
+      "[data-slot=skeleton]",
+    ).getBoundingClientRect = () => ({
+      top: 80,
+      bottom: 112,
+      left: 0,
+      right: 160,
+      width: 160,
+      height: 32,
+    });
+    holdEdgeInWords(body, "text");
+    return body.style.maxHeight;
+  };
+  const label = `<div style="visibility: hidden"><p data-top="92">Open</p></div>`;
+  assert.equal(bar(`<div data-edge-stand-in>${label}`), "83.5px");
+  // A bar that stands for no known words is itself the line.
+  assert.equal(bar(`<div>`), "");
+  assert.equal(bar(`<div data-edge-stand-in>`), "");
+});

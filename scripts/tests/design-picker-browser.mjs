@@ -2046,6 +2046,12 @@ try {
     },
   );
 
+  /** What the body holds, seen or below its edge: on a phone the window fills the screen either way. */
+  const contentHeight = (open) =>
+    open
+      .locator("[data-dialog-shell-body]")
+      .evaluate((node) => node.scrollHeight);
+
   await check(
     "P25: a new tab's first opening draws the count the account kept, and does not move",
     async () => {
@@ -2062,6 +2068,7 @@ try {
           await open.page.waitForLoadState("networkidle");
           await open.page.waitForTimeout(300);
           const after = await windowBox(open.page);
+          const one = await contentHeight(open.page);
           // A new tab of the same browser: nothing in its own storage, its first opening held.
           const tab = await open.page.context().newPage();
           const shape = await show(tab, view, "single&hold=1");
@@ -2088,10 +2095,10 @@ try {
           const first = await show(cold.page, view, "single&hold=1");
           await first.locator("[data-design-state=loading]").first().waitFor();
           await cold.page.waitForTimeout(200);
-          const several = await windowBox(cold.page);
+          const several = await contentHeight(cold.page);
           assert.ok(
-            several.height > after.height + 20,
-            `${what}: nothing kept draws ${several.height} against ${after.height}`,
+            several > one + 20,
+            `${what}: nothing kept draws ${several} against ${one}`,
           );
           await cold.close();
         }

@@ -104602,7 +104602,7 @@ async function designReviewWalk(
  *
  * The owner's four decisions as hosted draws them. One story design shows in Create as information,
  * with no radio and no Default badge; a second one, seeded here, makes it a choice. A published
- * document design with no PDF look stays offered and says it prints Plain. Properties opens with
+ * document design of the tenant's own is offered and drawn in its own look. Properties opens with
  * the Design first and the fields below it, at its top. Start from says "sample text" where the
  * Design list says the bare name. The seeded designs are deleted before the step ends; they need
  * the harness database, so against `--origin` those checks are reported as skipped.

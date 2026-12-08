@@ -15,7 +15,18 @@ const load = async (path) =>
     })
   ).module;
 const { sceneHaloRects } = await load("src/whiteboard/scene-halo.ts");
-const { boundsOf } = await load("src/whiteboard/scene.ts");
+const { sceneOf } = await load("src/whiteboard/scene.ts");
+/** A drawn stroke, its points counted from `at`. */
+const stroke = (id, at, points) => ({
+  type: "ink",
+  id,
+  at,
+  points,
+  brush: "pen",
+  width: 4,
+  color: "ink",
+});
+const sceneWith = (...objects) => sceneOf({ title: "", objects });
 
 test("sceneHaloRects gives a box per item: frame, member, connector and stroke", () => {
   const scene = {
@@ -31,22 +42,21 @@ test("sceneHaloRects gives a box per item: frame, member, connector and stroke",
         from: { x: 90, y: 40 },
         to: { x: 10, y: 5 },
       },
-      {
-        kind: "ink",
-        id: "i",
-        points: [
-          { x: -20, y: 7 },
-          { x: 5, y: -9 },
-          { x: 0, y: 30 },
-        ],
-      },
+      ...sceneWith(
+        stroke("i", { x: -20, y: 7 }, [
+          [0, 0],
+          [25, -16],
+          [20, 23],
+        ]),
+      ).items,
     ],
   };
   assert.deepEqual(sceneHaloRects(scene), [
     { x: 0, y: 0, width: 300, height: 200, clear: true },
     { x: 400, y: 10, width: 50, height: 60 },
     { x: 10, y: 5, width: 80, height: 35 },
-    { x: -20, y: -9, width: 25, height: 39 },
+    // The points' box and half the pen's width on every side (DG-535).
+    { x: -22, y: -11, width: 29, height: 43 },
   ]);
   assert.deepEqual(sceneHaloRects({ ...scene, items: [] }), []);
 });
@@ -62,13 +72,10 @@ test("the dots stop at what has no ground of its own: frames, text and placed co
 });
 
 test("a stroke of 200,000 points has its box, for the paper and for the scene's bounds", () => {
-  const points = Array.from({ length: 200_000 }, (_, i) => ({
-    x: 10 + i / 100,
-    y: 20 + (i % 7),
-  }));
-  const items = [{ kind: "ink", id: "i1", points }];
-  assert.deepEqual(boundsOf(items), { x: 10, y: 20, w: 1999.99, h: 6 });
-  assert.deepEqual(sceneHaloRects({ items }), [
-    { x: 10, y: 20, width: 1999.99, height: 6 },
+  const points = Array.from({ length: 200_000 }, (_, i) => [i / 100, i % 7]);
+  const scene = sceneWith(stroke("i1", { x: 10, y: 20 }, points));
+  assert.deepEqual(scene.bounds, { x: 8, y: 18, w: 2003.99, h: 10 });
+  assert.deepEqual(sceneHaloRects(scene), [
+    { x: 8, y: 18, width: 2003.99, height: 10 },
   ]);
 });

@@ -128,6 +128,22 @@ encoding: { x: region, y: orders }
 parts:
   - { id: chart, kind: chart }
 `;
+/** Stacked bars, which the chart library grows on paper too; plain bars stand at once (DG-556). */
+const STACKED = `chart: 1
+title: Orders
+form: stacked-bars
+data:
+  columns:
+    - { key: region, type: text }
+    - { key: orders, type: number }
+    - { key: returns, type: number }
+  rows:
+    - [North, 10, 4]
+    - [South, 24, 6]
+encoding: { x: region, y: [orders, returns] }
+parts:
+  - { id: chart, kind: chart }
+`;
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const until = async (what, name) => {
   for (let i = 0; i < 2_000; i += 1) {
@@ -145,8 +161,8 @@ const follow = (drawing) => {
   );
   return result;
 };
-const draw = (signal = new AbortController().signal) =>
-  follow(tileDrawing.chart(CHART, "light", signal, 1.5));
+const draw = (signal = new AbortController().signal, text = CHART) =>
+  follow(tileDrawing.chart(text, "light", signal, 1.5));
 /** The size of each bar in a picture or in the sheet on the stage: `12px` while it grows, then `12`. */
 const barsOf = (markup) =>
   [...markup.matchAll(/<rect [^>]*fill="var\(--chart-1\)"[^>]*>/g)].map(
@@ -159,6 +175,11 @@ const barsOf = (markup) =>
 const WHOLE = [
   [200, 124],
   [480, 124],
+];
+/** The orders of both stacks, whole: the same 10 and 24, standing. */
+const WHOLE_STACKED = [
+  [204, 113],
+  [204, 272],
 ];
 // The chart library is loaded by the first chart: here, so that no test waits for it.
 assert.deepEqual(barsOf(await (await draw().done).blob.text()), WHOLE);
@@ -222,32 +243,44 @@ test("a chart asked for on a hidden page is laid out after the return, and its p
 });
 
 test("hidden in every step of a drawing for longer than its limits: no failure, and the bars are whole", async () => {
-  const chart = draw();
-  const seen = new Set();
-  /** Hides the page once per step, longer than every limit. */
-  const away = async (step) => {
-    if (seen.has(step)) return;
-    seen.add(step);
-    page.hidden = true;
-    ahead += 60_000;
-    await wait(2 * QUIET_MS);
-    assert.equal(chart.state, "waiting", step);
-    page.hidden = false;
-  };
-  while (chart.state === "waiting") {
-    const pass = stage()?.querySelector("[data-pass]")?.dataset.pass;
-    if (pass) await away(`layout ${pass}`);
-    const [first] = pass === "4" ? barsOf(stage()?.innerHTML ?? "") : [];
-    if (first && first[0] > 0 && first[0] < WHOLE[0][0]) await away("growing");
-    await wait(1);
+  for (const { text, whole, grows } of [
+    { text: STACKED, whole: WHOLE_STACKED, grows: true },
+    { text: CHART, whole: WHOLE, grows: false },
+  ]) {
+    const chart = draw(undefined, text);
+    const seen = new Set();
+    /** Hides the page once per step, longer than every limit. */
+    const away = async (step) => {
+      if (seen.has(step)) return;
+      seen.add(step);
+      page.hidden = true;
+      ahead += 60_000;
+      await wait(2 * QUIET_MS);
+      assert.equal(chart.state, "waiting", step);
+      page.hidden = false;
+    };
+    while (chart.state === "waiting") {
+      const pass = stage()?.querySelector("[data-pass]")?.dataset.pass;
+      if (pass) await away(`layout ${pass}`);
+      const [first] = pass === "4" ? barsOf(stage()?.innerHTML ?? "") : [];
+      const part = first?.some((side, i) => side > 0 && side < whole[0][i]);
+      if (part) await away("growing");
+      await wait(1);
+    }
+    assert.equal(chart.error, null);
+    assert.deepEqual(
+      [...seen],
+      [
+        "layout 1",
+        "layout 2",
+        "layout 3",
+        "layout 4",
+        ...(grows ? ["growing"] : []),
+      ],
+      "three layouts measured, the best one drawn",
+    );
+    assert.deepEqual(barsOf(await chart.blob.text()), whole);
   }
-  assert.equal(chart.error, null);
-  assert.deepEqual(
-    [...seen],
-    ["layout 1", "layout 2", "layout 3", "layout 4", "growing"],
-    "three layouts measured, the best one drawn",
-  );
-  assert.deepEqual(barsOf(await chart.blob.text()), WHOLE);
 });
 
 test("an abort on a hidden page ends the drawing at once, leaves nothing behind and lets the next one through", async () => {

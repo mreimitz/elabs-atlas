@@ -53,6 +53,13 @@ class NoResizeObserver {
 }
 globalThis.ResizeObserver = NoResizeObserver;
 window.ResizeObserver = NoResizeObserver;
+// jsdom has no IntersectionObserver. The search modal's preview asks for one 120 ms after a result
+// is shown: on a slow machine that is before the test takes the result.
+globalThis.IntersectionObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};
 window.HTMLElement.prototype.scrollIntoView ??= () => {};
 window.HTMLElement.prototype.hasPointerCapture ??= () => false;
 window.HTMLElement.prototype.releasePointerCapture ??= () => {};

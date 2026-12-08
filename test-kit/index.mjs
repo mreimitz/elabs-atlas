@@ -36,7 +36,7 @@ export * from "./harness.mjs";
 const root = fileURLToPath(new URL("../", import.meta.url));
 
 /** The kit's own version: removing or renaming a published name needs a new major version. */
-export const KIT_VERSION = "1.2.0";
+export const KIT_VERSION = "2.0.0";
 
 /** The ids of every pack present in this checkout, sorted. */
 export function packs() {

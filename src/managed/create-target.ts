@@ -1,5 +1,5 @@
 /**
- * Hosted Atlas creates new diagrams with the shared Create dialog (owner decision of
+ * Hosted Atlas creates every new asset with the Create window (owner decision of
  * 2026-10-06; `home/create-dialog.tsx`). This target supplies what differs: the folders are the
  * caller's Personal tree (and the folder an entry point asked for, such as a shared folder's
  * "New diagram…"), named from the navigation store; "Start from" lists the starters bundled with
@@ -8,15 +8,14 @@
  * (`textFor`); creating sends the preview's exact text to `POST /documents`, with a template's
  * own pins for the components it links (`createPins`), and opens the document for editing.
  */
-import {
-  CREATE_LABELS,
-  type CreateResult,
-  type StoryCreation,
-  type WhiteboardCreation,
-  type ChartCreation,
-  type DocumentCreation,
-  type CreateSources,
-  type CreateTarget,
+import type {
+  CreateResult,
+  StoryCreation,
+  WhiteboardCreation,
+  ChartCreation,
+  DocumentCreation,
+  CreateSources,
+  CreateTarget,
 } from "../home/create-dialog";
 import { textFor, type FolderNode, type StarterSource } from "../home/starters";
 import { assetKind } from "./asset-kinds";
@@ -51,19 +50,6 @@ import {
   managedNavStore,
   personalDefaultFolder,
 } from "./store";
-
-export const MANAGED_CREATE_LABELS = {
-  nameHint: "Becomes the title. Saved at:",
-  savesAs: "Saved as a diagram in this folder.",
-  /**
-   * DG-297, DG-298: no hosted folder makes a component; one asked for ("New component…") is
-   * saved where it is chosen, the Personal top included. The dialog's words name Components.
-   */
-  componentSavesAs: "Saved as a component in this folder.",
-  documentSavesAs: "Saved as a document in this folder.",
-  whiteboardSavesAs: "Saved as a whiteboard in this folder.",
-  chartSavesAs: "Saved as a chart in this folder.",
-} as const;
 
 /**
  * The fixed folders (and every folder below them) that refuse a document: the Catalog root
@@ -214,7 +200,6 @@ const managedDocuments: DocumentCreation = {
   },
   folders: (selected) => documentFolderTree(selected ? [selected] : []),
   source: newDocumentSource,
-  savesAs: MANAGED_CREATE_LABELS.documentSavesAs,
   templates: () =>
     loadDocumentTemplates(managedClient(), knownFolders(managedNavStore.get())),
   async create({ name, folder, text }): Promise<CreateResult> {
@@ -287,7 +272,6 @@ const managedWhiteboards: WhiteboardCreation = {
   allowed: managedDocuments.allowed,
   initialFolder: managedDocuments.initialFolder,
   folders: managedDocuments.folders,
-  savesAs: MANAGED_CREATE_LABELS.whiteboardSavesAs,
   templates: () =>
     loadWhiteboardTemplates(
       managedClient(),
@@ -320,7 +304,6 @@ const managedCharts: ChartCreation = {
   allowed: managedDocuments.allowed,
   initialFolder: managedDocuments.initialFolder,
   folders: managedDocuments.folders,
-  savesAs: MANAGED_CREATE_LABELS.chartSavesAs,
   templates: () =>
     loadChartTemplates(managedClient(), knownFolders(managedNavStore.get())),
   async create({ name, folder, text }): Promise<CreateResult> {
@@ -401,7 +384,7 @@ export const managedCreateTarget: CreateTarget = {
     initial?.folder ?? personalDefaultFolder(managedNavStore.get()) ?? "",
   async load(): Promise<CreateSources> {
     // No templates when Public/Templates cannot be read (no such folder, no access, a failed
-    // listing): Template then says there are none, and the rest of the dialog is unchanged.
+    // listing): the built-in starts remain, and the rest of the window is unchanged.
     const templates = await loadDiagramTemplates(
       managedClient(),
       knownFolders(managedNavStore.get()),
@@ -434,18 +417,6 @@ export const managedCreateTarget: CreateTarget = {
     chain(folderId)
       .slice(0, -1)
       .map((folder) => folder.id),
-  location(_role, name, folderId) {
-    return [...managedCreateTarget.trail(folderId), name].join(" / ");
-  },
-  nameHint: MANAGED_CREATE_LABELS.nameHint,
-  // A diagram and a component are saved in the chosen folder (DG-297, DG-298: no hosted
-  // folder makes a component); Public/Templates makes a template, in the dialog's words.
-  savesAs: (role) =>
-    role === "diagram"
-      ? MANAGED_CREATE_LABELS.savesAs
-      : role === "component"
-        ? MANAGED_CREATE_LABELS.componentSavesAs
-        : CREATE_LABELS.savesAs[role],
   async create(input): Promise<CreateResult> {
     // Exactly the preview's text, with the format version it declares.
     const yaml = textFor(input);

@@ -25,6 +25,18 @@ export interface PastedRead {
   error: string;
 }
 export declare function readPasted(text: string): PastedRead;
+/** A table's columns and rows, pasted or from a file. */
+export type ChartTable = Pick<PastedTable, "columns" | "rows">;
+export declare function readTable(table: ChartTable): {
+  table: ChartTable | null;
+  profile: TableProfile | null;
+  error: string;
+};
+export declare function readChartFile(file: File): Promise<{
+  table: ChartTable | null;
+  /** Why the file gives no table, with the file's name; "" when it does. */
+  error: string;
+}>;
 export declare function profileTable(table: PastedTable): TableProfile;
 export declare function describeProfile(profile: TableProfile): string;
 
@@ -44,9 +56,21 @@ export interface NewChartOptions {
   /** A house template's chart text; replaces the starting arrangement. */
   template?: string | null;
   pasted?: string;
+  /** The author's data already read; wins over `pasted`. */
+  table?: ChartTable | null;
+  /** Where the data came from, for the source line: "pasted data" unless given. */
+  source?: string;
   name?: string;
+  /** The name also heads the sample, in place of the sample's own headline. */
+  headline?: boolean;
 }
 export declare function newChartText(options: NewChartOptions): {
   text: string;
   error: string;
 };
+export declare function houseChartText(options: {
+  template: string;
+  table?: ChartTable | null;
+  source?: string;
+  name: string;
+}): { text: string; error: string };

@@ -8,7 +8,7 @@
  * name keeps the matching folders and the folders above them, all opened (`filterFolderNodes`);
  * Down moves from the box into the tree. Without it the picker is the plain tree, as before.
  */
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import {
   Button,
   Input,
@@ -26,6 +26,7 @@ import {
   LayoutTemplate,
   Search,
 } from "lucide-react";
+import { WithTooltip } from "../shell/with-tooltip";
 import { filterFolderNodes, folderPaths } from "./folder-filter";
 import {
   COMPONENTS_FOLDER,
@@ -70,8 +71,9 @@ export function FolderPicker({
   ancestors = folderAncestors,
   search,
   disabled,
+  plate,
 }: {
-  id: string;
+  id?: string;
   /** The tree's accessible name. */
   label: string;
   folders: readonly FolderNode[];
@@ -86,7 +88,13 @@ export function FolderPicker({
   search?: { label: string; empty: (text: string) => string };
   /** The choice cannot change now (the dialog is sending). */
   disabled?: boolean;
+  /**
+   * DG-580: a gray plate with the folder's own name, as the Create window shows it. The function
+   * writes the whole trail, for its tooltip and accessible name. Needs a `TooltipProvider`.
+   */
+  plate?: (trail: readonly string[]) => string;
 }) {
+  const ownId = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const treeBox = useRef<HTMLDivElement>(null);
@@ -97,7 +105,18 @@ export function FolderPicker({
   const nodes = useMemo(() => toTreeNodes(shown), [shown]);
   const filtering = Boolean(search && query.trim());
   const trail = trailOf(value);
-  const treeId = `${id}-tree`;
+  const treeId = `${id ?? ownId}-tree`;
+  const button = {
+    id,
+    type: "button",
+    role: "combobox",
+    "aria-haspopup": "tree",
+    "aria-expanded": open,
+    "aria-controls": open ? treeId : undefined,
+    "aria-describedby": describedBy,
+    disabled,
+    "data-slot": "folder-picker",
+  } as const;
   return (
     <Popover
       open={open}
@@ -106,48 +125,57 @@ export function FolderPicker({
         if (!next) setQuery("");
       }}
     >
-      <PopoverTrigger asChild>
-        <Button
-          id={id}
-          type="button"
-          variant="outline"
-          role="combobox"
-          aria-haspopup="tree"
-          aria-expanded={open}
-          aria-controls={open ? treeId : undefined}
-          aria-describedby={describedBy}
-          disabled={disabled}
-          data-slot="folder-picker"
-          className="w-full justify-between font-normal"
-        >
-          <span className="flex min-w-0 items-center gap-1 truncate text-start">
-            {trail.map((part, index) => (
-              <span key={index} className="contents">
-                {index > 0 ? (
-                  <span aria-hidden="true" className="text-muted-foreground">
-                    /
+      {plate ? (
+        <WithTooltip label={plate(trail)} side="top" menuOpen={open}>
+          <PopoverTrigger asChild>
+            <Button
+              {...button}
+              variant="secondary"
+              className="h-8 min-w-0 shrink gap-2 px-2.5 font-normal max-[860px]:h-11 max-[860px]:flex-1 max-[860px]:justify-start"
+            >
+              <Folder aria-hidden="true" className="size-4 shrink-0" />
+              <span className="truncate">{trail.at(-1)}</span>
+            </Button>
+          </PopoverTrigger>
+        </WithTooltip>
+      ) : (
+        <PopoverTrigger asChild>
+          <Button
+            {...button}
+            variant="outline"
+            className="w-full justify-between font-normal"
+          >
+            <span className="flex min-w-0 items-center gap-1 truncate text-start">
+              {trail.map((part, index) => (
+                <span key={index} className="contents">
+                  {index > 0 ? (
+                    <span aria-hidden="true" className="text-muted-foreground">
+                      /
+                    </span>
+                  ) : null}
+                  <span
+                    className={
+                      index === trail.length - 1
+                        ? "truncate"
+                        : "shrink-0 text-muted-foreground"
+                    }
+                  >
+                    {part}
                   </span>
-                ) : null}
-                <span
-                  className={
-                    index === trail.length - 1
-                      ? "truncate"
-                      : "shrink-0 text-muted-foreground"
-                  }
-                >
-                  {part}
                 </span>
-              </span>
-            ))}
-          </span>
-          <ChevronsUpDown
-            aria-hidden="true"
-            className="ms-2 size-4 shrink-0 opacity-50"
-          />
-        </Button>
-      </PopoverTrigger>
+              ))}
+            </span>
+            <ChevronsUpDown
+              aria-hidden="true"
+              className="ms-2 size-4 shrink-0 opacity-50"
+            />
+          </Button>
+        </PopoverTrigger>
+      )}
       <PopoverContent
         align="start"
+        // The plate stands at the window's bottom edge: downward, the list would hang out of it.
+        side={plate ? "top" : "bottom"}
         className="w-[var(--radix-popover-trigger-width)] min-w-64 p-1"
       >
         {search ? (

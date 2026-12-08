@@ -100,6 +100,8 @@ export interface PrintDocumentInput {
   exportDate?: Date;
   signal?: AbortSignal;
   settleTimeout?: number;
+  /** DG-580: the page styles reach this layout alone, so an open Pages view stands still. */
+  apart?: boolean;
   /**
    * DG-141 step 7: runs once the print is laid out, before the print dialog opens (the export
    * record is written here). A rejection opens no dialog and rejects `printDocument` with it.
@@ -129,6 +131,8 @@ export interface PrintLayout {
    * document, so a layout kept for a tab not shown has them off (`remembered-pages.ts`).
    */
   showStyles(shown: boolean): void;
+  /** The layout's page styles, for a copy of a page shown apart from the document (DG-580). */
+  styles(): HTMLStyleElement[];
 }
 
 const SURFACE_STYLE = [
@@ -390,7 +394,7 @@ export async function layoutPrintDocument(
     const pagesArea = document.createElement("div");
     pagesArea.dataset.slot = "document-print-pages";
     surface.append(pagesArea);
-    const laying = layoutPages(content, pagesArea, frame, design);
+    const laying = layoutPages(content, pagesArea, frame, design, input.apart);
     // A layout that ends after the print gave up is taken down when it does.
     const late = () =>
       void laying.then(
@@ -441,6 +445,7 @@ export async function layoutPrintDocument(
       showStyles: (shown) => {
         for (const style of laid.styles()) style.disabled = !shown;
       },
+      styles: laid.styles,
     };
   } catch (error) {
     cleanup();

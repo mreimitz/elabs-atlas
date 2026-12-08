@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-12-07T23:46:41Z"
+timestamp: "2026-12-08T08:53:09Z"
 status: "current"
 ---
 
@@ -880,6 +880,23 @@ Completed 2026-12-07. Roadmap item: [DG-579](/Roadmap/completed/DG-579-how-to-bu
 
 - `src/how-to-build/`
 - `server/managed/home-since-services.mjs`
+
+### DG-580 — Create window: the live sheet
+
+Completed 2026-12-08. Roadmap item: [DG-580](/Roadmap/completed/DG-580-create-window-the-live/item.md).
+
+**Shipped:** One Create window for diagram, document, story, whiteboard and chart: a person picks a picture, sees the real result drawn beside it, names it there and creates it. 18 steps of the hosted browser check passed on the branch; createDialogWalk and createTemplateWalk passed again on the final product code (33/33, 2026-12-08).
+
+**Planned vs delivered:** The gallery offers 38 chart forms, not the 41 marked buildable: the sheet does not draw a donut, a key figure or a filled map.; Create pressed while the window still loads is kept and creates when loading ends, if nothing was changed and nothing else is missing.; A chart made from sample numbers is headed by its name instead of the sample's computed headline.; The note 'PDF prints Plain for now.' (owner decision in DG-329, round 3) is gone, because the PDF is printed in the document's published design.; The pack test kit is 2.0.0: five names of the removed pickers are gone.
+
+**Known gaps:** Not checked on a real phone: the on-screen keyboard was simulated in the browser.; Several chart forms say little with the one shared example table (candlestick, pie, treemap, funnel, unit chart).
+
+**Where the code lives:**
+
+- `src/home/create-dialog.tsx`
+- `src/home/create/`
+- `src/shell/dialog-shell.tsx`
+- `src/chart/chart-create-model.mjs`
 
 ### DG-68 — Shell polish
 

@@ -1,10 +1,10 @@
 /**
  * DG-533 K14 and K15: creating a whiteboard and reading one.
  *
- * K14: an author creates a whiteboard into an empty Personal folder from the Create dialog,
- * by pointer in Light and by keyboard alone in Dark. The kind toggle offers Whiteboard right
- * after Story with the whiteboard icon; the starters show as cards, blank first. In the pointer
- * round a held create shows the button's pending state, and a refused one keeps the dialog open
+ * K14: an author creates a whiteboard into an empty Personal folder from the Create window,
+ * by pointer in Light and by keyboard alone in Dark. The types offer Whiteboard right
+ * after Story with the whiteboard icon; the starters show as tiles, blank first. In the pointer
+ * round a held create shows the button's pending state, and a refused one keeps the window open
  * with the inline sentence and focus on the button. The board opens empty in its editor shell,
  * is the same after a reload, and search lists it by its title with the whiteboard icon. The
  * reference picker is not opened: a whiteboard is not pickable in DG-533 (DG-540 owns that).
@@ -19,6 +19,7 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect } from "@playwright/test";
+import { createWindow } from "./create-window.mjs";
 
 const SMALL = readFileSync(
   new URL("../fixtures/whiteboards/wb-small.yaml", import.meta.url),
@@ -30,8 +31,7 @@ const EMPTY_HINT = "Double-click to add a note, or pick a tool.";
 /** Why a phone shows a whiteboard read only (`WHITEBOARD_LABELS.phoneViewOnly`). */
 const PHONE_VIEW_ONLY = "Whiteboards are edited on a larger screen.";
 const CREATE_FAILED = "The whiteboard was not created. Try again.";
-const SUBMIT = "Create whiteboard and open";
-/** The whiteboard icon (lucide Shapes) as the toggle and the search row draw it. */
+/** The whiteboard icon (lucide Shapes) as the types and the search row draw it. */
 const ICON = "svg.lucide-shapes";
 /** The document view switch's words (`DOCUMENT_VIEW_LABELS.web` and `.paged`). */
 const VIEW_SWITCH = ["Web", "Pages"];
@@ -117,48 +117,40 @@ export async function runWhiteboardCreateWalk(
         await newAsset.focus();
         await author.keyboard.press("Enter");
       }
-      const create = author.getByRole("dialog", {
-        name: "Create",
-        exact: true,
-      });
-      await expect(create).toBeVisible({ timeout: 30000 });
-      // The kind toggle is a single-choice toggle group: a radiogroup named by its eyebrow.
-      const kinds = create
-        .getByRole("radiogroup", { name: "What are you making", exact: true })
-        .getByRole("radio");
+      const window = createWindow(author);
+      const create = await window.opened();
       await verify(
-        `${tag}: the kind toggle offers Whiteboard right after Story, with the whiteboard icon`,
+        `${tag}: the types offer Whiteboard right after Story, with the whiteboard icon`,
         async () => {
-          await expect(kinds.first()).toBeVisible({ timeout: 30000 });
-          const names = (await kinds.allInnerTexts()).map((s) => s.trim());
+          const names = (
+            await window.types.getByRole("radio").allInnerTexts()
+          ).map((s) => s.trim());
           expect(names.indexOf("Whiteboard")).toBe(names.indexOf("Story") + 1);
           await expect(
-            create
+            window.types
               .getByRole("radio", { name: "Whiteboard", exact: true })
               .locator(ICON),
           ).toHaveCount(1);
         },
       );
-      const whiteboardKind = create.getByRole("radio", {
-        name: "Whiteboard",
-        exact: true,
-      });
-      if (round.by === "pointer") await whiteboardKind.click();
+      const whiteboardType = window.typeButton("whiteboard");
+      if (round.by === "pointer") await whiteboardType.click();
       else {
-        // Arrow keys move between kinds; Enter confirms.
-        await create.getByRole("radio", { name: "Story", exact: true }).focus();
-        await author.keyboard.press("ArrowRight");
-        await expect(whiteboardKind).toBeFocused();
-        await author.keyboard.press("Enter");
+        // The chosen type is the list's one tab stop; arrow keys move on from it and choose.
+        await window.typeButton("diagram").focus();
+        for (const type of ["document", "story", "whiteboard"]) {
+          await author.keyboard.press("ArrowDown");
+          await expect(window.typeButton(type)).toBeFocused();
+        }
       }
       await verify(
-        `${tag}: Whiteboard is chosen and the starters show as cards, blank first`,
+        `${tag}: Whiteboard is chosen and the starters show as tiles, blank first`,
         async () => {
-          await expect(whiteboardKind).toHaveAttribute("aria-checked", "true");
-          const starters = create.locator("[data-whiteboard-starter]");
+          await expect(whiteboardType).toHaveAttribute("aria-checked", "true");
+          const starters = window.gallery.locator('[data-tile^="whiteboard:"]');
           await expect(starters.first()).toHaveAttribute(
-            "data-whiteboard-starter",
-            "blank",
+            "data-tile",
+            "whiteboard:blank",
           );
           await expect(starters.first()).toHaveAttribute(
             "aria-checked",
@@ -167,13 +159,13 @@ export async function runWhiteboardCreateWalk(
           expect(await starters.count()).toBeGreaterThanOrEqual(3);
         },
       );
-      const name = create.getByRole("textbox", { name: /^Name/ });
+      const name = window.nameField;
       if (round.by === "pointer") await name.fill(title);
       else {
         await name.focus();
         await author.keyboard.type(title);
       }
-      const picker = create.locator('[data-slot="folder-picker"]');
+      const { picker, submit } = window;
       const tree = author.getByRole("tree");
       const target = tree
         .getByRole("treeitem", { name: new RegExp(`^${folderName}`) })
@@ -191,9 +183,8 @@ export async function runWhiteboardCreateWalk(
       await verify(`${tag}: the empty folder is the destination`, () =>
         expect(picker).toContainText(folderName, { timeout: 30000 }),
       );
-      const submit = create.getByRole("button", { name: SUBMIT });
       if (round.by === "pointer") {
-        // A held create shows the pending state; a refused one keeps the dialog open.
+        // A held create shows the pending state; a refused one keeps the window open.
         let release;
         const held = new Promise((resolve) => (release = resolve));
         const refuse = async (route) => {
@@ -222,7 +213,7 @@ export async function runWhiteboardCreateWalk(
           );
           release();
           await verify(
-            `${tag}: a failed create keeps the dialog open with the inline sentence, focus on the button`,
+            `${tag}: a failed create keeps the window open with the inline sentence, focus on the button`,
             async () => {
               await expect(create.getByText(CREATE_FAILED)).toBeVisible({
                 timeout: 30000,

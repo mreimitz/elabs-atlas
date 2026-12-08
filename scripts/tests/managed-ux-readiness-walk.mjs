@@ -2,6 +2,7 @@
 import { expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
+import { createWindow } from "./helpers/create-window.mjs";
 
 /** The active organization pack's stored theme names (`ATLAS_PACK`; the default pack when unset). */
 const PACK = loadOrganizationPack({ log: null });
@@ -147,15 +148,16 @@ export async function runEnterpriseUxWalk(
     await palette
       .getByRole("option", { name: "New document", exact: true })
       .click();
-    const create = page.getByRole("dialog", { name: "Create", exact: true });
+    const createUi = createWindow(page);
+    const create = await createUi.opened();
     await verify(named(`New document selects Document (${theme})`), () =>
       expect(
         create.getByRole("radio", { name: "Document", exact: true }),
       ).toBeChecked(),
     );
-    await expect(create.getByRole("textbox", { name: /^Name/ })).toBeVisible();
+    await expect(createUi.nameField).toBeVisible();
     await shot(page, `enterprise-new-document-${theme}`);
-    await create.getByRole("button", { name: "Cancel", exact: true }).click();
+    await createUi.leave();
 
     await page.goto(`${origin}/#m/doc/${created.body.id}`, {
       waitUntil: "domcontentloaded",

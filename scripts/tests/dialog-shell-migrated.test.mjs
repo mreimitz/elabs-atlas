@@ -449,7 +449,9 @@ function shellsWithoutSize(source) {
       choice !== null && SIZES.includes(choice[1]) && SIZES.includes(choice[2]);
     // The frame variant (the Explorer) is brand-ui's `full` size; no other dialog may be.
     const frameFull = size === "full" && /\bvariant="frame"/.test(tag);
-    if (!SIZES.includes(size) && !frameFull && !chosen) {
+    // The sheet variant (the Create window) is one fixed frame and takes no size.
+    const sheet = size === undefined && /\bvariant="sheet"/.test(tag);
+    if (!SIZES.includes(size) && !frameFull && !chosen && !sheet) {
       missing.push(code.slice(0, match.index).split("\n").length);
     }
   }
@@ -476,6 +478,13 @@ test("checker: full is a size only for the frame variant", () => {
   const source = `${shellImport}<DialogShell variant="frame" size="full" />
 <DialogShell size="full" title="B" />`;
   assert.deepEqual(shellsWithoutSize(source), [3]);
+});
+
+test("checker: the sheet variant is its own frame and takes no size", () => {
+  const source = `${shellImport}<DialogShell variant="sheet" title="A" />
+<DialogShell variant="sheet" size="full" title="B" />
+<DialogShell variant="read-only" title="C" />`;
+  assert.deepEqual(shellsWithoutSize(source), [3, 4]);
 });
 
 test("every dialog in a migrated file declares a size from the scale", () => {

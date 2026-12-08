@@ -21,6 +21,8 @@ declare module "pagedjs" {
     styleEl?: HTMLStyleElement;
     /** Every stylesheet `insert` added to the document's head, the base styles first. */
     inserted?: HTMLStyleElement[];
+    /** Adds a stylesheet to the document's head. */
+    insert(css: string): HTMLStyleElement;
     destroy(): void;
   }
   export class Chunker {

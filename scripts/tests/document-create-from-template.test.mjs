@@ -1,13 +1,11 @@
 /**
- * DG-140 D4a: the Document step of the Create dialog offers the document kinds and, for the
+ * DG-140 D4a: the Document type of the Create window offers the document kinds and, for the
  * chosen kind, its outline and the readable templates; Create sends the preview's exact text in
- * the unchanged `POST /documents` body. Pure over scripted data: no server, static markup only.
+ * the unchanged `POST /documents` body. Pure over scripted data: no server and no markup.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { createElement as h } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { runnerImport } from "vite";
 import {
   CSRF,
@@ -66,34 +64,19 @@ const TEMPLATES = [
   template("t-odd", "Odd kind", "---\nkind: mystery\n---\n# {{title}}\n"),
 ];
 
-test("the Document step offers six choices, Blank document first", () => {
+test("Document offers six choices, Blank document first", () => {
   assert.equal(ui.DOCUMENT_KIND_CHOICES.length, 6);
-  // Blank is selected by default and listed first in the cards.
-  const html = renderToStaticMarkup(
-    h(ui.DocumentChoicePicker, {
-      choice: "blank",
-      onChange() {},
-      labelId: "kinds",
-    }),
+  assert.deepEqual(
+    ui.DOCUMENT_STEP_CHOICES.map((choice) => [choice.id, choice.label]),
+    [
+      ["blank", "Blank document"],
+      ["solution-design", "Solution design"],
+      ["reference-architecture", "Reference architecture"],
+      ["product-description", "Product description"],
+      ["research", "Research"],
+      ["customer-story", "Customer story"],
+    ],
   );
-  const labels = [...html.matchAll(/data-document-kind="([^"]+)"/g)].map(
-    (m) => m[1],
-  );
-  assert.equal(labels.length, 6);
-  assert.match(html, /role="radiogroup"[^>]*aria-labelledby="kinds"/);
-  assert.equal((html.match(/role="radio"/g) ?? []).length, 6);
-  assert.equal((html.match(/aria-checked="true"/g) ?? []).length, 1);
-  assert.deepEqual(labels, [
-    "blank",
-    "solution-design",
-    "reference-architecture",
-    "product-description",
-    "research",
-    "customer-story",
-  ]);
-  assert.match(html, /Customer story/);
-  assert.match(html, /Blank document/);
-  assert.match(html, /Solution design/);
 });
 
 test("Start from lists the outline first, then the kind's templates by title", () => {
@@ -118,25 +101,6 @@ test("Start from lists the outline first, then the kind's templates by title", (
     ],
   );
   assert.equal(ui.documentStartOptions(ui.BLANK_CHOICE, [])[0].id, "outline");
-});
-
-test("the Start from list renders the selected choice's options with accessible roles", () => {
-  const sol = ui.DOCUMENT_KIND_CHOICES.find((c) => c.id === "solution-design");
-  const html = renderToStaticMarkup(
-    h(ui.DocumentStartFrom, {
-      id: "s",
-      options: ui.documentStartOptions(sol, TEMPLATES),
-      value: "outline",
-      loading: false,
-      onChange() {},
-    }),
-  );
-  assert.match(html, /role="radiogroup"[^>]*aria-labelledby="s-label"/);
-  assert.match(html, /Start from/);
-  assert.match(html, /Solution design outline/);
-  assert.match(html, /Alpha design/);
-  assert.doesNotMatch(html, /Meeting notes/);
-  assert.equal((html.match(/role="radio"/g) ?? []).length, 3);
 });
 
 test("the created text: an outline equals outlineFor, a template keeps its text with {{title}} filled", () => {
@@ -334,17 +298,12 @@ test("with no Templates folder there are no templates", async () => {
   assert.deepEqual(await ui.loadDocumentTemplates(client), []);
 });
 
-test("the Document step's words are in CREATE_LABELS", () => {
-  assert.equal(ui.CREATE_LABELS.documentStep.startFrom, "Start from");
+test("an outline is named after its kind", () => {
   assert.equal(
-    ui.CREATE_LABELS.documentStep.outline(
+    ui.DOCUMENT_CREATE_LABELS.outline(
       ui.DOCUMENT_KIND_CHOICES.find((c) => c.id === "research"),
     ),
     "Research outline",
-  );
-  assert.doesNotMatch(
-    ui.CREATE_LABELS.documentDescription,
-    /with that heading/,
   );
 });
 
@@ -365,7 +324,7 @@ test("a template whose header cannot take the name blocks Create instead of keep
   );
   const preview = ui.documentPreview("blank", "t-broken", [broken], "Billing");
   assert.equal(preview.text, null);
-  assert.equal(preview.error, ui.CREATE_LABELS.documentStep.titleRefused);
+  assert.equal(preview.error, ui.DOCUMENT_CREATE_LABELS.titleRefused);
   assert.match(preview.error, /header could not take the name/);
   // A readable template and the outline are ready.
   assert.equal(
@@ -404,26 +363,6 @@ test("template texts are read at most six at a time, in listing order", async ()
     list.map((t) => t.id),
     items.map((i) => i.id).filter((id) => id !== "d3"),
   );
-});
-
-test("the loading status is outside the radio group", () => {
-  const html = renderToStaticMarkup(
-    h(ui.DocumentStartFrom, {
-      id: "s",
-      options: ui.documentStartOptions(ui.BLANK_CHOICE, []),
-      value: "outline",
-      loading: true,
-      onChange() {},
-    }),
-  );
-  const open = html.indexOf('role="radiogroup"');
-  const groupStart = html.lastIndexOf("<div", open);
-  // The group's own closing tag: the first </div> after the last radio button.
-  const groupEnd = html.indexOf("</div>", html.lastIndexOf("</button>"));
-  const status = html.indexOf('role="status"');
-  assert.ok(status > groupEnd && groupStart >= 0, "status follows the group");
-  assert.match(html, /aria-busy="true"/);
-  assert.match(html, /Reading templates/);
 });
 
 test("a template titled like a design or a kind says in Start from what it holds; its stored title and id stay", () => {

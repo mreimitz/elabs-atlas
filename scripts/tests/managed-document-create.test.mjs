@@ -393,10 +393,6 @@ test("creating a whiteboard sends the whiteboard body and opens it in view", asy
   });
   const sent = scriptedCreate(created);
   ui.setManagedRoutes(true);
-  assert.equal(
-    ui.managedCreateTarget.whiteboards.savesAs,
-    "Saved as a whiteboard in this folder.",
-  );
   const result = await ui.managedCreateTarget.whiteboards.create({
     name: "Ingest review",
     folder: diagrams.id,
@@ -452,10 +448,6 @@ test("creating a chart sends the chart body made from the default starter and op
   });
   const sent = scriptedCreate(created);
   ui.setManagedRoutes(true);
-  assert.equal(
-    ui.managedCreateTarget.charts.savesAs,
-    "Saved as a chart in this folder.",
-  );
   const result = await ui.managedCreateTarget.charts.create({
     name: "Delivery by region",
     folder: diagrams.id,

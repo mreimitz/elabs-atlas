@@ -47,9 +47,14 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
   cn,
 } from "@elabs-ai/components-ui";
 import {
+  CREATE_DIALOG_CLASS,
   DIALOG_SIZE_CLASS,
   SEARCH_DIALOG_CLASS,
   type DialogSize,
@@ -366,8 +371,35 @@ export interface FrameDialogShellProps extends ContentProps {
   children?: ReactNode;
 }
 
+/**
+ * Three columns and one action (DG-580, the Create window): what there is on the left, the
+ * gallery in the middle, and on the right the sheet with the actions under it. The frame is one
+ * fixed size (`CREATE_DIALOG_CLASS`); up to 860 px it fills the screen and the parts stand below
+ * one another, in the same order. Close in the corner is the only way out besides Escape and a
+ * click outside, so there is no Cancel; while the action is busy none of the three closes it.
+ */
+export interface SheetDialogShellProps extends ContentProps {
+  variant: "sheet";
+  title: string;
+  /** The left column, under the title. */
+  side: ReactNode;
+  /** The middle column; it scrolls itself. */
+  children: ReactNode;
+  /** The right column above the actions; it takes the height they leave. */
+  sheet: ReactNode;
+  /** Beside the action, at the start of the row. */
+  actionsStart: ReactNode;
+  /** Why the action failed, directly above the actions. */
+  error?: string | null;
+  /** `reason`: why it is unavailable, as the button's tooltip and description. */
+  primary: DialogShellAction & { reason?: string };
+}
+
 export type DialogShellProps =
-  ReadOnlyDialogShellProps | ActionDialogShellProps | FrameDialogShellProps;
+  | ReadOnlyDialogShellProps
+  | ActionDialogShellProps
+  | FrameDialogShellProps
+  | SheetDialogShellProps;
 
 /** The shell's default labels. */
 export const DIALOG_SHELL_LABELS = {
@@ -559,11 +591,147 @@ const FrameDialog = forwardRef<
   );
 });
 
+/** The corner Close of the sheet variant: a 32 px target, 44 px where the window is full screen. */
+const SHEET_CLOSE_CLASS =
+  "[&>[data-slot=dialog-close]]:grid [&>[data-slot=dialog-close]]:place-items-center [&>[data-slot=dialog-close]]:size-11 [&>[data-slot=dialog-close]]:end-1.5 [&>[data-slot=dialog-close]]:top-[max(0.375rem,env(safe-area-inset-top))] [&>[data-slot=dialog-close]]:opacity-100 [&>[data-slot=dialog-close]:hover]:bg-secondary [&>[data-slot=dialog-close]:hover]:text-foreground min-[861px]:[&>[data-slot=dialog-close]]:size-8 min-[861px]:[&>[data-slot=dialog-close]]:end-3 min-[861px]:[&>[data-slot=dialog-close]]:top-3";
+
+const SheetDialog = forwardRef<
+  ElementRef<typeof DialogContent>,
+  SheetDialogShellProps
+>(function SheetDialog(props, ref) {
+  const {
+    variant,
+    title,
+    side,
+    children,
+    sheet,
+    actionsStart,
+    error,
+    primary,
+    className,
+    onOpenAutoFocus,
+    onEscapeKeyDown,
+    onInteractOutside,
+    onClickCapture,
+    ...content
+  } = props;
+  const titleId = useId();
+  const reasonId = useId();
+  const openFocus = useOpenFocus(onOpenAutoFocus);
+  const busy = Boolean(primary.busy);
+  const action = (
+    <Button
+      type="button"
+      disabled={primary.disabled}
+      aria-busy={busy || undefined}
+      // Busy is announced, not `disabled`: focus stays on the button a failure returns to.
+      aria-disabled={primary.ariaDisabled || busy || undefined}
+      aria-describedby={primary.reason ? reasonId : undefined}
+      data-slot={primary.slot ?? "dialog-shell-primary"}
+      className="min-w-28 aria-disabled:opacity-50 max-[860px]:h-11 max-[860px]:flex-1"
+      onClick={busy ? undefined : primary.onClick}
+    >
+      {primary.label}
+    </Button>
+  );
+  return (
+    <DialogContent
+      ref={ref}
+      aria-describedby={undefined}
+      {...content}
+      aria-labelledby={titleId}
+      data-dialog-size="create"
+      data-dialog-variant={variant}
+      className={cn(
+        CREATE_DIALOG_CLASS,
+        SHEET_CLOSE_CLASS,
+        "outline-none",
+        className,
+      )}
+      onOpenAutoFocus={openFocus}
+      onEscapeKeyDown={busy ? stayingOpen(onEscapeKeyDown) : onEscapeKeyDown}
+      onInteractOutside={
+        busy ? stayingOpen(onInteractOutside) : onInteractOutside
+      }
+      onClickCapture={(event) => {
+        onClickCapture?.(event);
+        // Radix closes on the corner Close unless the click's default is prevented.
+        if (
+          busy &&
+          (event.target as Element).closest('[data-slot="dialog-close"]')
+        )
+          event.preventDefault();
+      }}
+    >
+      <div
+        data-slot="dialog-sheet-side"
+        className="flex min-w-0 shrink-0 flex-col pt-[env(safe-area-inset-top)] min-[861px]:min-h-0 min-[861px]:pt-0"
+      >
+        <DialogTitle
+          id={titleId}
+          className="px-4 pb-3 pt-4 pe-14 text-xl font-semibold leading-6 min-[861px]:px-5 min-[861px]:pb-5 min-[861px]:pt-5"
+        >
+          {title}
+        </DialogTitle>
+        {side}
+      </div>
+      <div
+        data-slot="dialog-sheet-gallery"
+        className="flex min-w-0 shrink-0 flex-col border-border min-[861px]:min-h-0 min-[861px]:border-s"
+      >
+        {children}
+      </div>
+      <div
+        data-slot="dialog-sheet-table"
+        className="flex min-h-60 min-w-0 flex-1 flex-col gap-3 bg-muted px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3 min-[861px]:min-h-0 min-[861px]:gap-4 min-[861px]:px-5 min-[861px]:pb-5 min-[861px]:pt-13"
+      >
+        <div className="flex min-h-0 flex-1 flex-col">{sheet}</div>
+        {error ? (
+          <p role="alert" className="shrink-0 text-sm text-destructive-text">
+            {error}
+          </p>
+        ) : null}
+        <DialogFooter className="shrink-0 flex-row items-center justify-between gap-3 sm:justify-between">
+          {actionsStart}
+          {/* Always the same tree: without it the button would lose the focus with its reason. */}
+          <TooltipProvider>
+            <Tooltip>
+              {/* The description is the hidden text below, not the tooltip's own copy. */}
+              <TooltipTrigger
+                asChild
+                aria-describedby={primary.reason ? reasonId : undefined}
+              >
+                {action}
+              </TooltipTrigger>
+              {primary.reason ? (
+                // Gone at once, not faded out: a leaving tooltip is still the topmost layer and
+                // would take the Escape that closes the window.
+                <TooltipContent
+                  side="top"
+                  className="data-[state=closed]:animate-none!"
+                >
+                  {primary.reason}
+                </TooltipContent>
+              ) : null}
+            </Tooltip>
+          </TooltipProvider>
+          {primary.reason ? (
+            <span id={reasonId} hidden>
+              {primary.reason}
+            </span>
+          ) : null}
+        </DialogFooter>
+      </div>
+    </DialogContent>
+  );
+});
+
 export const DialogShell = forwardRef<
   ElementRef<typeof DialogContent>,
   DialogShellProps
 >(function DialogShell(props, ref) {
   if (props.variant === "frame") return <FrameDialog ref={ref} {...props} />;
+  if (props.variant === "sheet") return <SheetDialog ref={ref} {...props} />;
   return <ContentDialog ref={ref} {...props} />;
 });
 

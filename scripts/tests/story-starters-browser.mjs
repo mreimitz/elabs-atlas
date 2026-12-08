@@ -1,12 +1,12 @@
 /**
- * DG-228 D2 browser test (acceptance A1): the Create dialog's Story step, one case per starter,
+ * DG-228 D2 browser test (acceptance A1): a story in the Create window, one case per starter,
  * in a real browser on the harness tests/story-create/create-harness/ (a throwaway Vite server,
  * port 5193 + the local testPortOffset; the starters are read from workspace/templates/ and Create records what it would
- * send). For each of Linear deck, Walkthrough with detours and Demo story: choose it on the
- * Story step, name it, check the placeholders are listed as information (the story's own and the
- * slides'), press Create, and validate the recorded text as a story (DG-287) in Node: no error,
- * the expected scene count and, for the walkthrough, one named detour route. Also: the chooser
- * offers exactly the three starters, the Story step keeps keyboard access, and the screenshots.
+ * send). For each of Linear deck, Walkthrough with detours and Demo story: choose its picture,
+ * name it, see it drawn on the sheet, press Create, and validate the recorded text as a story
+ * (DG-287) in Node: no error, the expected scene count and, for the walkthrough, one named detour
+ * route. Also: the gallery offers exactly the three starters, the keyboard chooses among them, and
+ * the screenshots.
  *
  * Run: node scripts/tests/story-starters-browser.mjs
  * Screenshots go to ATLAS_EVIDENCE (default .local/review/story/DG-228-create/).
@@ -27,6 +27,7 @@ import {
   slideIndex,
   validateStory,
 } from "../../server/managed/story-validation.mjs";
+import { createWindow } from "./helpers/create-window.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
 import { testPort } from "../../server/local-settings.mjs";
 // The active organization pack's values (docs/organization-pack.md): its theme names, storage
@@ -64,6 +65,15 @@ const server = await testViteServer({
   optimizeDeps: {
     noDiscovery: false,
     entries: ["tests/story-create/create-harness/index.html"],
+    // Found only once the sheet loads a renderer; a second build then would give the page two
+    // copies of React.
+    include: [
+      "@elabs-ai/components-ui/lib/cn",
+      "@elabs-ai/components-editor/markdown",
+      "@milkdown/kit/prose/transform",
+      "modern-screenshot",
+      "monaco-editor",
+    ],
   },
 });
 await server.listen();
@@ -87,45 +97,62 @@ async function open({ theme = "light", width = 1280, height = 900 } = {}) {
   const page = await ctx.newPage();
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  // The harness has no server: a refused read is expected, anything else is not.
+  page.on(
+    "console",
+    (m) =>
+      m.type() === "error" &&
+      !/Failed to load resource/.test(m.text()) &&
+      errors.push(m.text()),
+  );
+  await page.route("**/api/v1/**", (route) =>
+    route.request().url().includes("/story-contract?")
+      ? route.fulfill({
+          json: {
+            template: new URL(route.request().url()).searchParams.get(
+              "template",
+            ),
+            version: "1",
+            publicationId: "p1",
+            documentId: "d1",
+            contract,
+          },
+        })
+      : route.fulfill({ status: 404, json: {} }),
+  );
   await page.goto(`${base}?theme=${theme}`);
   await page.waitForSelector('html[data-harness="ready"]', {
     state: "attached",
     timeout: 60000,
   });
-  const dialog = page.getByRole("dialog");
-  await dialog.waitFor();
-  await dialog.getByRole("radio", { name: "Story", exact: true }).click();
-  await page.waitForSelector("[data-story-starter]");
-  await page.waitForSelector('[data-slot="story-placeholders"]');
-  return { ctx, page, dialog, errors };
+  const ui = createWindow(page);
+  await ui.opened();
+  await ui.type("story");
+  await ui.tiles.first().waitFor();
+  return { ctx, page, ui, errors };
 }
 
 try {
-  // The chooser: exactly the three starters, Create waits for a name, the keyboard moves the choice.
+  // The gallery: exactly the three starters, Create waits for a name, the keyboard moves the choice.
   {
-    const { ctx, page, dialog, errors } = await open();
-    const ids = await page
-      .locator("[data-story-starter]")
-      .evaluateAll((nodes) =>
-        nodes.map((n) => n.getAttribute("data-story-starter")),
-      );
+    const { ctx, page, ui, errors } = await open();
     assert.deepEqual(
-      ids,
-      CASES.map((c) => c.id),
+      await ui.tiles.evaluateAll((nodes) =>
+        nodes.map((n) => n.getAttribute("data-tile")),
+      ),
+      CASES.map((c) => `story:${c.id}`),
     );
     assert.equal(
-      await dialog
-        .getByRole("button", { name: /Create story and open/ })
-        .isDisabled(),
-      true,
+      await ui.submit.getAttribute("aria-disabled"),
+      "true",
       "Create waits for a name",
     );
-    await page.locator('[data-story-starter="linear-deck"]').focus();
+    await ui.tile("story:linear-deck");
+    await ui.tileOf("story:linear-deck").focus();
     await page.keyboard.press("ArrowRight");
     assert.equal(
-      await page
-        .locator('[data-story-starter="walkthrough-with-detours"]')
+      await ui
+        .tileOf("story:walkthrough-with-detours")
         .getAttribute("aria-checked"),
       "true",
       "ArrowRight moves the choice",
@@ -133,32 +160,17 @@ try {
     assert.deepEqual(errors, []);
     await ctx.close();
     note(
-      "the chooser offers exactly the three starters; keyboard moves the choice",
+      "the gallery offers exactly the three starters; keyboard moves the choice",
     );
   }
 
   for (const c of CASES) {
-    const { ctx, page, dialog, errors } = await open();
-    await page.locator(`[data-story-starter="${c.id}"]`).click();
-    await dialog.getByLabel(/^Name/).fill(`Acme ${c.label}`);
-    // The placeholders are listed as information: the story's own and the slides'.
-    const list = page.locator('[data-slot="story-placeholders"]');
-    await list.locator('[data-slot="story-placeholders-story"]').waitFor();
-    assert.ok(
-      await list
-        .locator(
-          '[data-slot="story-placeholders-story"] [data-placeholder="audience"]',
-        )
-        .count(),
-      `${c.id}: audience listed`,
-    );
-    assert.ok(
-      await list.locator('[data-slot="story-placeholders-slides"] li').count(),
-      `${c.id}: slide placeholders listed`,
-    );
-    assert.equal(await list.locator('[role="alert"]').count(), 0);
-    assert.equal(await page.locator('[data-slot="create-error"]').count(), 0);
-    await dialog.getByRole("button", { name: /Create story and open/ }).click();
+    const { ctx, page, ui, errors } = await open();
+    await ui.tile(`story:${c.id}`);
+    await ui.name(`Acme ${c.label}`);
+    await ui.drawn("story");
+    assert.equal(await ui.dialog.locator('[role="alert"]').count(), 0);
+    await ui.create();
     await page.waitForFunction(() => window.__created.length === 1);
     const created = await page.evaluate(() => window.__created[0]);
     assert.equal(created.name, `Acme ${c.label}`);
@@ -185,29 +197,21 @@ try {
     assert.deepEqual(errors, []);
     await ctx.close();
     note(
-      `${c.id}: Create sent a valid story (${c.scenes} scenes, routes ${c.routes.join(", ")}), placeholders listed`,
+      `${c.id}: Create sent a valid story (${c.scenes} scenes, routes ${c.routes.join(", ")}), drawn on the sheet first`,
     );
   }
 
-  // Screenshots: the chooser with the placeholder list, light and dark, 1280 and 390.
+  // Screenshots: a starter chosen, named and drawn, light and dark, 1280 and 390.
   for (const theme of ["light", "dark"])
     for (const [width, height] of [
       [1280, 900],
       [390, 844],
     ]) {
-      const { ctx, page, dialog } = await open({ theme, width, height });
-      await page
-        .locator('[data-story-starter="walkthrough-with-detours"]')
-        .click();
-      await dialog.getByLabel(/^Name/).fill("Acme walkthrough");
-      await page.waitForSelector('[data-slot="story-placeholders-story"]');
+      const { ctx, page, ui } = await open({ theme, width, height });
+      await ui.tile("story:walkthrough-with-detours");
+      await ui.name("Acme walkthrough");
+      await ui.drawn("story");
       await page.screenshot({ path: `${out}story-step-${theme}-${width}.png` });
-      await page
-        .locator('[data-slot="story-placeholders"]')
-        .scrollIntoViewIfNeeded();
-      await page.screenshot({
-        path: `${out}story-placeholders-${theme}-${width}.png`,
-      });
       await ctx.close();
     }
   note("screenshots written");

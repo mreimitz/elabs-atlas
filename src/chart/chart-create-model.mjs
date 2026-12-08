@@ -7,7 +7,7 @@
  * Pure: the data is read with `parsePastedTable` and placed with the chart editor's own edits
  * (chart-edit.mjs), so a chart made here is one the editor would make by hand.
  */
-import { CHART_FORMS, chartForm } from "../spec/chart-schema.mjs";
+import { CHART_FORMS, CHART_LIMITS, chartForm } from "../spec/chart-schema.mjs";
 import {
   loadChart,
   parseChart,
@@ -138,20 +138,51 @@ export function readPasted(text) {
       profile: null,
       error: table.diagnostics[0]?.message ?? "The pasted data cannot be read.",
     };
-  if (table.columns.length < 2)
-    return {
-      table: null,
-      profile: null,
-      error:
-        "A chart needs two columns or more: one that names each row, and the values.",
-    };
-  if (table.rows.length === 0)
-    return {
-      table: null,
-      profile: null,
-      error: "The pasted data has a header row but no rows of values.",
-    };
+  return readTable(table);
+}
+
+/** A table as a chart's data, or why a chart cannot be made of it: `{ table, profile, error }`. */
+export function readTable(table) {
+  const refuse = (error) => ({ table: null, profile: null, error });
+  if (!table.columns || table.columns.length < 2)
+    return refuse(
+      "A chart needs two columns or more: one that names each row, and the values.",
+    );
+  if (!table.rows || table.rows.length === 0)
+    return refuse("The data has a header row but no rows of values.");
   return { table, profile: profileTable(table), error: "" };
+}
+
+/**
+ * DG-580: the table of a CSV or Excel file, `{ table, error }`. A workbook gives its first sheet
+ * that holds a table; the others are chosen in the chart's Data view.
+ */
+export async function readChartFile(file) {
+  const refuse = (why) => ({ table: null, error: `“${file.name}”: ${why}` });
+  try {
+    const { buildTable, firstFilledSheet, readUploadFile } =
+      await import("./chart-upload.mjs");
+    const read = await readUploadFile(
+      file.name,
+      new Uint8Array(await file.arrayBuffer()),
+    );
+    if (read.error) return refuse(read.error);
+    const errors = [];
+    for (const sheet of read.sheets) {
+      const { table, report } = buildTable(sheet.grid, {
+        decimalComma: read.decimalComma,
+        detectDecimal: read.detectDecimal,
+      });
+      const usable = table && readTable(table);
+      if (usable?.table) return { table, error: "" };
+      errors.push(usable?.error ?? report.error);
+    }
+    return refuse(
+      errors[firstFilledSheet(read.sheets)] ?? "no table could be read.",
+    );
+  } catch {
+    return refuse("the file could not be read.");
+  }
 }
 
 /** Counts of a table that decide which forms fit it. */
@@ -302,7 +333,7 @@ export function formFit(formId, profile) {
  * emphasis speak of the sample's regions and target, a note's words describe the sample, and
  * a figure that counts what is below the target has no target left to count against.
  */
-function onTheirData(chart, table, name) {
+function onTheirData(chart, table, name, source) {
   const steps = [
     (c) => replaceData(c, table),
     (c) => setPanels(c, null),
@@ -333,7 +364,7 @@ function onTheirData(chart, table, name) {
   for (const [slot, text] of [
     ["headline", name],
     ["subheader", `${values} by ${axis}.`],
-    ["source", "Source: pasted data."],
+    ["source", `Source: ${source}.`],
   ]) {
     const result = setTextSlot(current, slot, text);
     if (!result.chart) return result;
@@ -342,11 +373,15 @@ function onTheirData(chart, table, name) {
   return { chart: current, diagnostics: [] };
 }
 
-/** The title line of a chart text set to `title`, the rest (comments too) unchanged. */
-function retitle(text, title) {
+/**
+ * The title line of a chart text set to `title`, the rest (comments too) unchanged; with
+ * `headline` the headline's text too.
+ */
+function retitle(text, title, headline = false) {
   const document = parseChart(text).document;
   if (!document) return text;
   document.set("title", title);
+  if (headline) document.setIn(["text", "headline", "text"], title);
   return document.toString({ lineWidth: 0 });
 }
 
@@ -354,14 +389,20 @@ function retitle(text, title) {
  * The text of a new chart: `{ text, error }`. `start` is a starting arrangement
  * (`CHART_STARTERS`), `template` the text of a house template that replaces it; a key-figure
  * card form has its own starter. `pasted` is the author's data (text from a spreadsheet or
- * CSV), `name` the chart's title. The text is a valid chart, or `error` says why there is none.
+ * CSV), or `table` the same data already read, which wins; `source` is where it came from, for
+ * the chart's source line. `name` is the chart's title, and the headline of a chart on the
+ * author's data; `headline` makes it the sample's headline as well (a card has none). The text
+ * is a valid chart, or `error` says why there is none.
  */
 export function newChartText({
   form = "line",
   start = CHART_DEFAULT_START,
   template = null,
   pasted = "",
+  table = null,
+  source = "pasted data",
   name = "Untitled",
+  headline = false,
 }) {
   const title = String(name ?? "").trim() || "Untitled";
   const chosen = chartForm(form);
@@ -385,16 +426,20 @@ export function newChartText({
       error:
         loaded.diagnostics[0]?.message ?? "The starting chart cannot be read.",
     };
-  const read = readPasted(pasted);
+  const read = table ? readTable(table) : readPasted(pasted);
   if (read.error) return { text: "", error: read.error };
+  // A name a headline refuses (an unknown `{a.b}` placeholder) leaves the sample's own.
+  const heads =
+    headline && setTextSlot(loaded.chart, "headline", title).chart !== null;
   // Without pasted data the starter's text is kept as written, comments too.
   if (!read.table && loaded.chart.form === form)
-    return { text: retitle(base, title), error: "" };
+    return { text: retitle(base, title, heads), error: "" };
   let chart = loaded.chart;
   for (const edit of [
     (c) => setForm(c, form),
     (c) => setTitle(c, title),
-    ...(read.table ? [(c) => onTheirData(c, read.table, title)] : []),
+    ...(heads ? [(c) => setTextSlot(c, "headline", title)] : []),
+    ...(read.table ? [(c) => onTheirData(c, read.table, title, source)] : []),
   ]) {
     const result = edit(chart);
     if (!result.chart)
@@ -405,5 +450,32 @@ export function newChartText({
       };
     chart = result.chart;
   }
-  return { text: serializeChart(chart), error: "" };
+  const text = serializeChart(chart);
+  if (new TextEncoder().encode(text).length > CHART_LIMITS.bytes)
+    return {
+      text: "",
+      error: "This data is too large for one chart. Use fewer rows or columns.",
+    };
+  return { text, error: "" };
+}
+
+/**
+ * DG-580: a chart from a house template as the template is: its own form, its arrangement and
+ * its words, with the new title. A drawn form takes the person's `table`; a card keeps its
+ * figures, which are put in after creating.
+ */
+export function houseChartText({ template, table = null, source, name }) {
+  const loaded = loadChart(template);
+  if (!loaded.chart)
+    return {
+      text: "",
+      error: loaded.diagnostics[0]?.message ?? "The template cannot be read.",
+    };
+  const { form } = loaded.chart;
+  if (chartForm(form)?.card)
+    return {
+      text: retitle(template, String(name ?? "").trim() || "Untitled"),
+      error: "",
+    };
+  return newChartText({ form, template, table, source, name });
 }

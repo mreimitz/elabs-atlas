@@ -250,10 +250,6 @@ test("the dialog is prefilled: the Personal top, the entry's name, description a
   assert.equal(target.roleOf(analytics.id, "component"), "component");
   assert.equal(target.roleOf(personal.id, "component"), "component");
   assert.deepEqual(target.trail(components.id), ["Personal", "Components"]);
-  assert.equal(
-    target.location("component", ENTRY.label, components.id),
-    "Personal / Components / Acme Answers",
-  );
   const { folders } = await target.load();
   const paths = (nodes) => nodes.flatMap((n) => [n.path, ...paths(n.children)]);
   assert.ok(paths(folders(components.id)).includes(components.id));

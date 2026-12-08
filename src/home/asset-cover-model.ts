@@ -156,7 +156,7 @@ export interface StoryFirstSlide {
 const SECTION_DEPTH = 8;
 
 /** The first scene a stop leads to: a scene itself, or an owned section's first scene. */
-function sceneOfStop(story: Story, stop: string): StoryScene | null {
+export function sceneOfStop(story: Story, stop: string): StoryScene | null {
   let id = stop;
   for (let depth = 0; depth < SECTION_DEPTH; depth += 1) {
     const scene = story.scenes.find((entry) => entry.id === id);

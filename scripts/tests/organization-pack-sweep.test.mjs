@@ -64,7 +64,6 @@ process.stdout.write(JSON.stringify({
   callout: paper.DEFAULT_CALLOUT_ICON ?? null,
   feature: paper.DEFAULT_FEATURE_ICON ?? null,
   calloutAttributes: callout?.attributes ?? null,
-  createNote: W.wording("erd.createNote", "FALLBACK"),
   exportPrivacy: W.wording("erd.exportPrivacy", "FALLBACK"),
   repository: W.wording("release.repository", "FALLBACK"),
   componentSnippet: snippets.ENTRY_SNIPPETS?.find((s) => s.label === "component reference")?.body ?? null,
@@ -104,7 +103,6 @@ test("with the neutral pack nothing names an organization, no illustration icon 
     icon: "lucide/sparkles",
     tone: "teal",
   });
-  assert.equal(out.createNote, "FALLBACK");
   assert.equal(out.exportPrivacy, "FALLBACK");
   assert.equal(out.repository, "FALLBACK");
   assert.doesNotMatch(JSON.stringify(out), organizationWords);

@@ -440,6 +440,7 @@ import { runEnterpriseUxWalk } from "./managed-ux-readiness-walk.mjs";
 import { runPrivateFollowUpWalk } from "./managed-private-follow-up-walk.mjs";
 import { runSourceEditorRecoveryWalk } from "./managed-source-editor-recovery-walk.mjs";
 import { runTrashSearchWalk } from "./managed-trash-search-walk.mjs";
+import { createWindow } from "./helpers/create-window.mjs";
 import { runWhiteboardCreateWalk } from "./helpers/whiteboard-create-walk.mjs";
 import { runWhiteboardRecoveryWalk } from "./helpers/whiteboard-recovery-walk.mjs";
 import { whiteboardEditWalk } from "./helpers/whiteboard-edit-walk.mjs";
@@ -804,7 +805,7 @@ async function startDecision(page, opener, note) {
  * A dialog drawn through `DialogShell` carries `data-dialog-size` and is exactly that wide, or
  * the viewport less a 1rem gutter each side when that is narrower.
  */
-const DIALOG_SIZE_PX = { sm: 400, md: 560, lg: 760, xl: 1024 };
+const DIALOG_SIZE_PX = { sm: 400, md: 560, lg: 760, xl: 1024, create: 1024 };
 /**
  * The shell's first-input selector, `FIRST_INPUT_SELECTOR` in `src/shell/dialog-shell.tsx`
  * (a copy: this file is plain Node and cannot import the TypeScript module). Keep the two equal.
@@ -5507,46 +5508,28 @@ async function parityWalk(origin, { bea, admin, adminName }) {
     expect(createComponent).toBeVisible({ timeout: 60000 }),
   );
   await createComponent.click();
-  const create = admin.getByRole("dialog", { name: "Create", exact: true });
+  const createUi = createWindow(admin);
+  // DG-580: the window says what it makes in its title; the link, the kind and the folder are read
+  // below from what the server saved.
   await verify(
-    `${who}: the shared Create dialog starts at the top of Personal, linked to the entry`,
+    `${who}: the shared Create window makes a component named after the entry, at the top of Personal`,
     async () => {
-      await expect(create).toBeVisible({ timeout: 30000 });
-      await expect(create.locator('[data-slot="create-path"]')).toHaveText(
-        `Personal / ${GLUE.name}`,
-        { timeout: 30000 },
+      const create = await createUi.opened();
+      await expect(create).toHaveAccessibleName("New component");
+      await expect(createUi.nameField).toHaveValue(GLUE.name);
+      await expect(createUi.picker).toHaveText("Personal", { timeout: 30000 });
+      await expect(createUi.submit).not.toHaveAttribute(
+        "aria-disabled",
+        "true",
+        { timeout: 60000 },
       );
-      await expect(
-        create.getByText(`Linked to the catalog entry ${GLUE.name}`, {
-          exact: false,
-        }),
-      ).toBeVisible();
-      await expect(
-        create.getByRole("button", { name: "Create component and open" }),
-      ).toBeEnabled();
     },
-  );
-  // The dialog says what is saved where; recorded without stopping the walk, so the creation
-  // below is still checked. DG-297: Personal is free-form and no hosted folder makes a
-  // component, so New component… saves one in the chosen folder, the Personal top here.
-  const savesAs = (
-    await create
-      .getByText(/^Saved as /)
-      .first()
-      .innerText()
-      .catch(() => "")
-  ).trim();
-  record(
-    `${who}: the Create dialog says the component is saved as one in the chosen folder`,
-    savesAs === "Saved as a component in this folder.",
-    `shows "${savesAs}"`,
   );
   await shot(admin, "create-component-dialog");
   const made = await responseTo(
     admin,
     answers("POST", (path) => path === "/api/v1/documents"),
-    () =>
-      create.getByRole("button", { name: "Create component and open" }).click(),
+    () => createUi.create(),
   );
   const madeBody = await made.json().catch(() => ({}));
   check(
@@ -10407,10 +10390,7 @@ async function explorerWalk(browser, origin, { adminName, readerName }) {
     .locator('[data-slot="home-band"]')
     .getByRole("button", { name: "New asset", exact: true })
     .click();
-  const createDialog = admin.getByRole("dialog", {
-    name: "Create",
-    exact: true,
-  });
+  const createDialog = createWindow(admin).dialog;
   await expect(createDialog).toBeVisible({ timeout: 30000 });
   const ordinaryFrame = await dialogFrame(admin, '[role="dialog"]');
   await admin.keyboard.press("Escape");
@@ -22482,34 +22462,43 @@ async function documentWalk(origin, { admin, adminName }) {
   // a. Create dialog: Document, name, Personal / Documents (DG-180: its default).
   const band = await homeActions(admin, origin, adminName);
   await band.getByRole("button", { name: "New asset", exact: true }).click();
-  const create = admin.getByRole("dialog", { name: "Create", exact: true });
-  await expect(create).toBeVisible({ timeout: 30000 });
-  // DG-188: Create (xl) draws through the shell. The body fills the fixed frame: the footer sits
-  // at the frame's bottom edge.
-  await shellDialogProof(admin, `${who}: Create`, create, "xl", {
-    focus: "input",
-    bodyRing: false,
+  const createUi = createWindow(admin);
+  const create = await createUi.opened();
+  // DG-188, DG-580: Create draws through the shell as a sheet: the folder and Create share the last
+  // row of its right column, at the frame's bottom edge, and there is no Cancel.
+  await shellDialogProof(admin, `${who}: Create`, create, "create", {
+    footer: ["folder-picker", "dialog-shell-primary"],
   });
   await verify(
-    `${who}: the Create dialog's body fills its frame, the footer at the bottom edge`,
+    `${who}: the Create window opens with the focus in its search`,
+    () => expect(createUi.searchField).toBeFocused(),
+  );
+  await verify(
+    `${who}: the Create window's right column fills its frame, the footer at the bottom edge`,
     async () => {
-      const gap = await create.evaluate((element) => {
+      const gaps = await create.evaluate((element) => {
         const frame = element.getBoundingClientRect();
-        const footer = element
+        const table = element.querySelector('[data-slot="dialog-sheet-table"]');
+        const footer = table
           .querySelector('[data-slot="dialog-footer"]')
           .getBoundingClientRect();
-        const padding = parseFloat(getComputedStyle(element).paddingBottom);
-        return frame.bottom - footer.bottom - padding;
+        const column = table.getBoundingClientRect();
+        const padding = parseFloat(getComputedStyle(table).paddingBottom);
+        return {
+          column: frame.bottom - column.bottom,
+          footer: column.bottom - footer.bottom - padding,
+        };
       });
-      // Only the dialog's own padding below the footer.
-      expect(Math.abs(gap)).toBeLessThanOrEqual(1);
+      expect(Math.abs(gaps.column)).toBeLessThanOrEqual(1);
+      // Only the column's own padding below the footer.
+      expect(Math.abs(gaps.footer)).toBeLessThanOrEqual(1);
     },
   );
-  // DG-200 milestone 5 (owner decision 2026-10-24): Start from is one choice of Blank, Template
-  // or Example inside Create, its list right below; no second dialog opens.
-  await startFromProof(admin, who, create);
-  await create.getByRole("radio", { name: "Document", exact: true }).click();
-  await create.getByRole("textbox", { name: /^Name/ }).fill(DOCUMENT_TITLE);
+  // DG-200 milestone 5 (owner decision 2026-10-24): Start from chooses blank, a template or an
+  // example inside Create; no second dialog opens.
+  await startFromProof(admin, who, createUi);
+  await createUi.type("document");
+  await createUi.name(DOCUMENT_TITLE);
   // DG-297 (d138acd5) replaces DG-180's Personal / Documents default: opened from Home, a new
   // document starts at the Personal top.
   await verify(
@@ -22544,26 +22533,24 @@ async function documentWalk(origin, { admin, adminName }) {
     .first()
     .click();
   await verify(
-    `${who}: the Create dialog's Document step names the Personal / Documents destination`,
+    `${who}: the Create window names the Documents destination and can create`,
     async () => {
-      await expect(create.locator('[data-slot="create-path"]')).toContainText(
-        DOCUMENT_TITLE,
-        { timeout: 30000 },
+      await expect(createUi.nameField).toHaveValue(DOCUMENT_TITLE);
+      await expect(createUi.picker).toContainText("Documents", {
+        timeout: 30000,
+      });
+      await expect(createUi.submit).not.toHaveAttribute(
+        "aria-disabled",
+        "true",
+        { timeout: 60000 },
       );
-      await expect(create.locator('[data-slot="folder-picker"]')).toContainText(
-        "Documents",
-      );
-      await expect(
-        create.getByRole("button", { name: "Create document and open" }),
-      ).toBeEnabled();
     },
   );
   await shot(admin, "document-create-dialog");
   const made = await responseTo(
     admin,
     answers("POST", (path) => path === "/api/v1/documents"),
-    () =>
-      create.getByRole("button", { name: "Create document and open" }).click(),
+    () => createUi.create(),
   );
   const madeBody = await made.json().catch(() => ({}));
   const docId = madeBody.id;
@@ -23009,60 +22996,56 @@ async function documentTemplateWalk(origin, { admin, adminName }) {
   // a. The Document step: six start cards, Blank document first and selected.
   const band = await homeActions(admin, origin, adminName);
   await band.getByRole("button", { name: "New asset", exact: true }).click();
-  const create = admin.getByRole("dialog", { name: "Create", exact: true });
-  await expect(create).toBeVisible({ timeout: 30000 });
-  await create.getByRole("radio", { name: "Document", exact: true }).click();
-  const kinds = create.getByRole("radiogroup", { name: "Document kind" });
-  const cards = kinds.getByRole("radio");
+  const createUi = createWindow(admin);
+  await createUi.opened();
+  await createUi.type("document");
   await verify(
     `${who}: the Document step shows six start cards with illustrations, Blank document first and selected`,
     async () => {
-      await expect(cards).toHaveCount(6, { timeout: 30000 });
-      const labels = [
-        "Blank document",
-        "Solution design",
-        "Reference architecture",
-        "Product description",
-        "Research",
+      const wanted = [
+        ["document:blank", "Blank document"],
+        ["document:solution-design", "Solution design"],
+        ["document:reference-architecture", "Reference architecture"],
+        ["document:product-description", "Product description"],
+        ["document:research", "Research"],
         // DG-255.
-        "Customer story",
+        ["document:customer-story", "Customer story"],
       ];
-      for (const [index, label] of labels.entries()) {
-        await expect(cards.nth(index)).toHaveAccessibleName(label);
-        await expect(cards.nth(index).locator("svg").first()).toBeVisible();
+      await expect(createUi.tiles).toHaveCount(wanted.length, {
+        timeout: 30000,
+      });
+      for (const [index, [key, label]] of wanted.entries()) {
+        const tile = createUi.tiles.nth(index);
+        await expect(tile).toHaveAttribute("data-tile", key);
+        await expect(tile).toHaveAccessibleName(new RegExp(`^${label}`));
+        await expect(tile.locator("svg").first()).toBeVisible();
       }
-      await expect(cards.first()).toHaveAttribute("aria-checked", "true");
-      await expect(kinds.locator('[aria-checked="true"]')).toHaveCount(1);
+      await expect(createUi.tiles.first()).toHaveAttribute(
+        "aria-checked",
+        "true",
+      );
+      await expect(
+        createUi.gallery.locator('[aria-checked="true"]'),
+      ).toHaveCount(1);
     },
   );
   await shot(admin, "document-template-kinds");
-  const solution = kinds.getByRole("radio", {
-    name: "Solution design",
-    exact: true,
-  });
-  await solution.click();
-  await expect(solution).toHaveAttribute("aria-checked", "true");
+  await createUi.tile("document:solution-design");
 
   // b. Start from: the kind's outline first, then the seeded template; name it and create.
-  const startFrom = create.getByRole("radiogroup", { name: "Start from" });
-  const outline = startFrom.locator('[data-start-from="outline"]');
-  const template = startFrom
-    .locator('[data-start-from]:not([data-start-from="outline"])')
-    .and(startFrom.getByRole("radio", { name: /Solution design/ }));
+  const template = /^\s*Solution design (?!outline)/;
   await verify(
     `${who}: Start from lists the Solution design outline, then the seeded template`,
     async () => {
-      await expect(startFrom).toHaveAttribute("aria-busy", "false", {
-        timeout: 60000,
-      });
-      await expect(
-        startFrom.locator("[data-start-from]").first(),
-      ).toHaveAccessibleName(/^Solution design outline/);
-      await expect(outline).toHaveAttribute("aria-checked", "true");
-      await expect(template).toHaveCount(1);
+      await createUi.openMenu("start");
+      const outline = createUi.optionsOf("start").first();
+      await expect(outline).toHaveAccessibleName(/^Solution design outline/);
+      await expect(outline).toHaveAttribute("aria-selected", "true");
+      await expect(createUi.optionOf("start", template)).toHaveCount(1);
+      await createUi.closeMenu("start");
     },
   );
-  const templateId = await template.getAttribute("data-start-from");
+  const templateId = await publishedTemplate(admin, "solution-design");
   // A reader of Public / Templates sees its publications (the library), not the documents.
   const library = await api(
     admin,
@@ -23088,69 +23071,38 @@ async function documentTemplateWalk(origin, { admin, adminName }) {
       templateText.includes('title: "{{title}}"'),
     `${library.status} ${published.status} ${listing?.kind} ${JSON.stringify(templateText?.slice(0, 60))}`,
   );
-  await template.click();
-  await create
-    .getByRole("textbox", { name: /^Name/ })
-    .fill(TEMPLATE_DOCUMENT_TITLE);
-  // DG-329: Create also names the design in the front matter, one line after `kind:`.
-  const chosenDesign = create.locator("[data-design-choice][data-selected]");
-  await expect(chosenDesign).toHaveCount(1, { timeout: 60000 });
+  await createUi.cell("start", template);
+  await createUi.name(TEMPLATE_DOCUMENT_TITLE);
+  // DG-329: Create also names the design in the front matter, one line after `kind:`. The
+  // organization's default is Plain.
+  await expect(createUi.cellOf("design")).toContainText("Plain", {
+    timeout: 60000,
+  });
+  // What Create writes; step c holds the saved text against it.
   const expectedText = templateText
     .replaceAll("{{title}}", TEMPLATE_DOCUMENT_TITLE)
     .replace(
       "---\nkind: solution-design\n",
-      `---\nkind: solution-design\ndesign: ${await chosenDesign.getAttribute("data-design-choice")}\n`,
+      "---\nkind: solution-design\ndesign: plain\n",
     );
-  await verify(
-    `${who}: the chosen template's text, with the name in {{title}} and the design named, is what Create will write`,
-    async () => {
-      await expect(template).toHaveAttribute("aria-checked", "true");
-      await expect
-        .poll(
-          async () =>
-            create.locator('[data-slot="preview-yaml"]').textContent(),
-          { timeout: 30000 },
-        )
-        .toBe(expectedText);
-      await expect(
-        create.getByRole("button", { name: "Create document and open" }),
-      ).toBeEnabled();
-    },
-  );
   // The destination: Personal / Diagrams, which still takes a document next to the Documents
   // folder Step 21g uses (DG-180), not Components or Catalog. The walk does not rely on the
   // dialog's default folder.
-  await create.locator('[data-slot="folder-picker"]').click();
-  const tree = admin.getByRole("tree");
-  await expect(tree.getByRole("treeitem").first()).toBeVisible({
-    timeout: 30000,
-  });
-  await tree
-    .getByRole("treeitem", { name: /^Diagrams/ })
-    .first()
-    .click();
+  await createUi.folder("Diagrams");
   await verify(
-    `${who}: the destination is Personal / Diagrams and the preview keeps the template's text`,
+    `${who}: the destination is Personal / Diagrams and the window keeps the template`,
     async () => {
-      await expect(create.locator('[data-slot="folder-picker"]')).toContainText(
-        "Diagrams",
-        { timeout: 30000 },
+      await expect(createUi.picker).toContainText("Diagrams");
+      await expect(createUi.cellOf("start")).toContainText(
+        /Solution design (?!outline)/,
       );
-      await expect
-        .poll(
-          async () =>
-            create.locator('[data-slot="preview-yaml"]').textContent(),
-          { timeout: 30000 },
-        )
-        .toBe(expectedText);
     },
   );
   await shot(admin, "document-template-start-from");
   const made = await responseTo(
     admin,
     answers("POST", (path) => path === "/api/v1/documents"),
-    () =>
-      create.getByRole("button", { name: "Create document and open" }).click(),
+    () => createUi.create(),
   );
   const madeBody = await made.json().catch(() => ({}));
   const sent = made.request().postData() ?? "";
@@ -26603,51 +26555,30 @@ async function researchBundleWalk(origin, { admin, adminName }) {
   // a. The Create dialog: Document, the Research kind and its outline, in Personal / Diagrams.
   const band = await homeActions(admin, origin, adminName);
   await band.getByRole("button", { name: "New asset", exact: true }).click();
-  const create = admin.getByRole("dialog", { name: "Create", exact: true });
-  await expect(create).toBeVisible({ timeout: 30000 });
-  await create.getByRole("radio", { name: "Document", exact: true }).click();
-  const research = create
-    .getByRole("radiogroup", { name: "Document kind" })
-    .getByRole("radio", { name: "Research", exact: true });
-  await research.click();
-  const startFrom = create.getByRole("radiogroup", { name: "Start from" });
-  await create.getByRole("textbox", { name: /^Name/ }).fill(title);
-  await create.locator('[data-slot="folder-picker"]').click();
-  const picker = admin.getByRole("tree");
-  await expect(picker.getByRole("treeitem").first()).toBeVisible({
-    timeout: 30000,
-  });
-  await picker
-    .getByRole("treeitem", { name: /^Diagrams/ })
-    .first()
-    .click();
+  const createUi = createWindow(admin);
+  await createUi.opened();
+  await createUi.type("document");
+  await createUi.tile("document:research");
+  await createUi.name(title);
+  await createUi.folder("Diagrams");
   await verify(
-    `${who}: the Create dialog's Research kind starts from its outline (kind: research) in Personal / Diagrams`,
+    `${who}: the Create window's Research tile starts from its outline in Personal / Diagrams`,
     async () => {
-      await expect(research).toHaveAttribute("aria-checked", "true");
-      await expect(startFrom).toHaveAttribute("aria-busy", "false", {
+      await expect(createUi.cellOf("start")).toContainText("Research outline", {
         timeout: 60000,
       });
-      await expect(
-        startFrom.locator('[data-start-from="outline"]'),
-      ).toHaveAttribute("aria-checked", "true");
-      await expect(create.locator('[data-slot="folder-picker"]')).toContainText(
-        "Diagrams",
-        { timeout: 30000 },
+      await expect(createUi.picker).toContainText("Diagrams");
+      await expect(createUi.submit).not.toHaveAttribute(
+        "aria-disabled",
+        "true",
+        { timeout: 60000 },
       );
-      await expect(create.locator('[data-slot="preview-yaml"]')).toContainText(
-        "kind: research",
-      );
-      await expect(
-        create.getByRole("button", { name: "Create document and open" }),
-      ).toBeEnabled();
     },
   );
   const made = await responseTo(
     admin,
     answers("POST", (path) => path === "/api/v1/documents"),
-    () =>
-      create.getByRole("button", { name: "Create document and open" }).click(),
+    () => createUi.create(),
   );
   const madeBody = await made.json().catch(() => ({}));
   const docId = madeBody.id;
@@ -29459,24 +29390,15 @@ async function imageAssetWalk(
   // 1. A Markdown document in Personal / Diagrams, a pasted PNG, one asset: reference.
   const band = await homeActions(admin, origin, adminName);
   await band.getByRole("button", { name: "New asset", exact: true }).click();
-  const create = admin.getByRole("dialog", { name: "Create", exact: true });
-  await expect(create).toBeVisible({ timeout: 30000 });
-  await create.getByRole("radio", { name: "Document", exact: true }).click();
-  await create.getByRole("textbox", { name: /^Name/ }).fill(documentTitle);
-  await create.locator('[data-slot="folder-picker"]').click();
-  const tree = admin.getByRole("tree");
-  await expect(tree.getByRole("treeitem").first()).toBeVisible({
-    timeout: 30000,
-  });
-  await tree
-    .getByRole("treeitem", { name: /^Diagrams/ })
-    .first()
-    .click();
+  const createUi = createWindow(admin);
+  await createUi.opened();
+  await createUi.type("document");
+  await createUi.name(documentTitle);
+  await createUi.folder("Diagrams");
   const made = await responseTo(
     admin,
     answers("POST", (path) => path === "/api/v1/documents"),
-    () =>
-      create.getByRole("button", { name: "Create document and open" }).click(),
+    () => createUi.create(),
   );
   const madeBody = await made.json().catch(() => ({}));
   const docId = madeBody.id;
@@ -39008,21 +38930,17 @@ async function whitepaperWalk(origin, { admin, adminName }) {
   // e. The Create dialog's blank document offers the seeded Whitepaper template.
   const actions = await homeActions(admin, origin, adminName);
   await actions.getByRole("button", { name: "New asset", exact: true }).click();
-  const create = admin.getByRole("dialog", { name: "Create", exact: true });
-  await expect(create).toBeVisible({ timeout: 30000 });
-  await create.getByRole("radio", { name: "Document", exact: true }).click();
-  const startFrom = create.getByRole("radiogroup", { name: "Start from" });
+  const createUi = createWindow(admin);
+  const create = await createUi.opened();
+  await createUi.type("document");
   await verify(
     `${who}: a blank document can start from the Whitepaper template`,
     async () => {
-      await expect(startFrom).toHaveAttribute("aria-busy", "false", {
-        timeout: 60000,
-      });
+      const starts = await createUi.openMenu("start");
       await expect(
-        startFrom
-          .locator('[data-start-from]:not([data-start-from="outline"])')
-          .and(startFrom.getByRole("radio", { name: /^Whitepaper/ })),
-      ).toHaveCount(1);
+        starts.getByRole("option", { name: /^Whitepaper/ }),
+      ).toHaveCount(1, { timeout: 60000 });
+      await createUi.closeMenu("start");
     },
   );
   await admin.keyboard.press("Escape");
@@ -50688,34 +50606,26 @@ async function customerStoryWalk(origin, { admin, adminName }) {
   // a. Create: Document, Customer story, the seeded template.
   const band = await homeActions(admin, origin, adminName);
   await band.getByRole("button", { name: "New asset", exact: true }).click();
-  const create = admin.getByRole("dialog", { name: "Create", exact: true });
-  await expect(create).toBeVisible({ timeout: 30000 });
-  await create.getByRole("radio", { name: "Document", exact: true }).click();
-  const kinds = create.getByRole("radiogroup", { name: "Document kind" });
-  const story = kinds.getByRole("radio", {
-    name: "Customer story",
-    exact: true,
-  });
-  await story.click();
-  const startFrom = create.getByRole("radiogroup", { name: "Start from" });
-  const template = startFrom
-    .locator('[data-start-from]:not([data-start-from="outline"])')
-    .and(startFrom.getByRole("radio", { name: /Customer story/ }));
+  const createUi = createWindow(admin);
+  await createUi.opened();
+  await createUi.type("document");
+  await createUi.tile("document:customer-story");
+  const template = /^\s*Customer story (?!outline)/;
   await verify(
-    `${who}: the Customer story card has an illustration, and Start from lists its outline, then the seeded template`,
+    `${who}: the Customer story tile has a drawing, and Start from lists its outline, then the seeded template`,
     async () => {
-      await expect(story).toHaveAttribute("aria-checked", "true");
-      await expect(story.locator("svg").first()).toBeVisible();
-      await expect(startFrom).toHaveAttribute("aria-busy", "false", {
-        timeout: 60000,
-      });
       await expect(
-        startFrom.locator("[data-start-from]").first(),
-      ).toHaveAccessibleName(/^Customer story outline/);
-      await expect(template).toHaveCount(1);
+        createUi.tileOf("document:customer-story").locator("svg").first(),
+      ).toBeVisible();
+      await createUi.openMenu("start");
+      await expect(createUi.optionsOf("start").first()).toHaveAccessibleName(
+        /^Customer story outline/,
+      );
+      await expect(createUi.optionOf("start", template)).toHaveCount(1);
+      await createUi.closeMenu("start");
     },
   );
-  const templateId = await template.getAttribute("data-start-from");
+  const templateId = await publishedTemplate(admin, "customer-story");
   const published = await api(
     admin,
     "GET",
@@ -50750,27 +50660,14 @@ async function customerStoryWalk(origin, { admin, adminName }) {
       ),
     `${published.status} ${JSON.stringify(templateText.slice(0, 60))}`,
   );
-  await template.click();
-  await create.getByRole("textbox", { name: /^Name/ }).fill(title);
-  await create.locator('[data-slot="folder-picker"]').click();
-  const tree = admin.getByRole("tree");
-  await expect(tree.getByRole("treeitem").first()).toBeVisible({
-    timeout: 30000,
-  });
-  await tree
-    .getByRole("treeitem", { name: /^Diagrams/ })
-    .first()
-    .click();
-  await expect(create.locator('[data-slot="folder-picker"]')).toContainText(
-    "Diagrams",
-    { timeout: 30000 },
-  );
+  await createUi.cell("start", template);
+  await createUi.name(title);
+  await createUi.folder("Diagrams");
   await shot(admin, "customer-story-start-from");
   const made = await responseTo(
     admin,
     answers("POST", (path) => path === "/api/v1/documents"),
-    () =>
-      create.getByRole("button", { name: "Create document and open" }).click(),
+    () => createUi.create(),
   );
   const madeBody = await made.json().catch(() => ({}));
   const docId = madeBody.id;
@@ -57154,99 +57051,138 @@ async function pageGridWalk(origin, { author, authorName }) {
 }
 
 /**
- * DG-200 milestone 5 (owner decision 2026-10-24): inside an open Create dialog, Start from is
- * one choice of Blank, Template or Example. Template or Example shows its list right below, in
- * the same dialog, searchable from the keyboard; no second dialog opens. The chosen kind must
- * have bundled examples (Architecture does). Leaves Blank chosen.
+ * DG-200 milestone 5 (owner decision 2026-10-24), DG-580: inside the open Create window, Start from
+ * is one menu: Blank, then the examples and the templates under their headings, usable from the
+ * keyboard; no second dialog opens. Architecture is chosen, which has bundled examples. Leaves
+ * Blank chosen.
  */
-async function startFromProof(page, who, create) {
-  const startFrom = create.locator('[data-slot="starter-choice"]');
-  const group = (name) => startFrom.getByRole("radio", { name, exact: true });
-  const below = startFrom.locator(
-    '[data-slot="starter-list"], [data-slot="starter-none"]',
+async function startFromProof(page, who, createUi) {
+  await createUi.type("diagram");
+  await createUi.tile("diagram:architecture");
+  const start = createUi.cellOf("start");
+  await verify(`${who}: Start from begins with Blank`, () =>
+    expect(start).toContainText("Blank", { timeout: 30000 }),
   );
-  await expect(group("Blank")).toBeEnabled({ timeout: 30000 });
+  const menu = await createUi.openMenu("start");
   await verify(
-    `${who}: Start from offers Blank, Template and Example, Blank chosen with no list`,
+    `${who}: Start from lists Blank, chosen, and the examples in one menu; no second dialog opens`,
     async () => {
-      await expect(group("Blank")).toHaveAttribute("aria-checked", "true");
-      await expect(group("Template")).toBeVisible();
-      await expect(group("Example")).toBeVisible();
-      await expect(below).toHaveCount(0);
-    },
-  );
-  await group("Example").click();
-  const examples = startFrom.getByRole("radiogroup", { name: "Examples" });
-  await verify(
-    `${who}: Example lists the examples inside Create, one chosen; no second dialog opens`,
-    async () => {
-      await expect(examples).toBeVisible({ timeout: 10000 });
-      await expect(examples.locator("[data-starter]").first()).toBeVisible();
+      await expect(createUi.optionsOf("start").first()).toHaveAccessibleName(
+        "Blank",
+      );
       await expect(
-        examples.locator('[data-starter][aria-checked="true"]'),
-      ).toHaveCount(1);
-      await expect(page.getByRole("dialog")).toHaveCount(1);
+        menu.locator('[role="option"][aria-selected="true"]'),
+      ).toHaveText("Blank");
+      await expect(menu.getByText("Examples", { exact: true })).toBeVisible();
+      await expect(page.locator("[data-dialog-size]")).toHaveCount(1);
     },
   );
-  const search = startFrom.getByRole("searchbox", { name: "Search examples" });
-  await search.fill("zz-no-such-starter");
-  await verify(`${who}: a search that matches no example says so`, () =>
-    expect(examples).toContainText("Nothing matches", { timeout: 10000 }),
-  );
-  await search.fill("");
-  await search.focus();
   await page.keyboard.press("ArrowDown");
-  await verify(
-    `${who}: Down from the example search moves onto the chosen example`,
-    () =>
-      expect(
-        examples.locator('[data-starter][aria-checked="true"]'),
-      ).toBeFocused({ timeout: 10000 }),
+  const second = createUi.optionsOf("start").nth(1);
+  await verify(`${who}: Down moves to the next start`, () =>
+    expect(second).toHaveAttribute("data-at", "true"),
   );
-  await group("Template").click();
-  await verify(
-    `${who}: Template shows its list (or that there is none) inside Create; no second dialog opens`,
-    async () => {
-      await expect(group("Template")).toHaveAttribute("aria-checked", "true");
-      await expect(below).toBeVisible({ timeout: 10000 });
-      await expect(examples).toHaveCount(0);
-      await expect(page.getByRole("dialog")).toHaveCount(1);
-    },
+  const label = (await second.innerText()).trim();
+  await page.keyboard.press("Enter");
+  await verify(`${who}: Enter chooses “${label}” and returns to the cell`, () =>
+    expect(async () => {
+      await expect(createUi.menuOf("start")).toHaveCount(0);
+      await expect(start).toContainText(label);
+      await expect(start).toBeFocused();
+    }).toPass({ timeout: 10000 }),
   );
-  await group("Blank").click();
+  await createUi.cell("start", "Blank");
+  await createUi.search("zz-no-such-start");
+  await verify(`${who}: a search that matches nothing says so`, () =>
+    expect(createUi.dialog).toContainText("Nothing matches", {
+      timeout: 10000,
+    }),
+  );
+  await createUi.search("");
   await verify(
-    `${who}: back on Blank, no list shows below Start from`,
+    `${who}: clearing the search leaves the choice as it was`,
     async () => {
-      await expect(group("Blank")).toHaveAttribute("aria-checked", "true");
-      await expect(below).toHaveCount(0);
+      await expect(createUi.tileOf("diagram:architecture")).toHaveAttribute(
+        "data-chosen",
+        "true",
+      );
+      await expect(start).toContainText("Blank");
     },
   );
 }
 
+/** The five types of the Create window, each with a start that shows more than an empty page. */
+const CREATE_TYPES = [
+  ["diagram", "diagram:architecture"],
+  ["document", "document:solution-design"],
+  ["story", "story:walkthrough-with-detours"],
+  ["whiteboard", "whiteboard:decision-board"],
+  ["chart", "chart:line"],
+];
+/** The types whose picture carries the asset's name; a diagram and a whiteboard draw none. */
+const NAMED_PICTURES = ["document", "story", "chart"];
+
 /**
- * Step 21x3b (DG-200 milestones 4 and 5): at 1456×821 the Create dialog shows every diagram
- * kind with no scroll in the kind column, whichever kind is chosen; "What Atlas will write" is a
- * disclosure, closed at first; the keyboard hint sits in a tooltip; Start from chooses Blank,
- * Template or Example in the same dialog.
+ * Step 21x3b (DG-200 milestones 4 and 5, DG-580): the Create window. At 1456×821 it shows every
+ * diagram kind with no scroll in the gallery, whichever is chosen; Start from is one menu; the
+ * window and its Name stand still for all five types; an empty Name is never an error; a chart is
+ * made with the keyboard alone; closing gives the focus back. On a 390×667 phone all five types
+ * are created with no sideways scroll, and what is saved is the text the sheet drew. Every type
+ * is pictured in both themes, desktop and phone.
  */
 async function createDialogWalk(origin, { admin, adminName }) {
-  const who = `${adminName}: the Create dialog at 1456×821`;
+  const who = `${adminName}: the Create window`;
   const errorsBefore = admin.errors.length;
   const serverErrorsBefore = admin.serverErrors.length;
-  await admin.setViewportSize({ width: 1456, height: 821 });
-  const band = await homeActions(admin, origin, adminName);
-  await band.getByRole("button", { name: "New asset", exact: true }).click();
-  const create = admin.getByRole("dialog", { name: "Create", exact: true });
-  await expect(create).toBeVisible({ timeout: 30000 });
-  const kinds = create.locator('[data-kind]:not([aria-disabled="true"])');
+  const DESKTOP = { width: 1456, height: 821 };
+  const SMALL_PHONE = { width: 390, height: 667 };
+  const createUi = createWindow(admin);
+  const create = createUi.dialog;
+  const opener = admin
+    .locator('[data-slot="home-band"]')
+    .getByRole("button", { name: "New asset", exact: true });
+  const createsAsset = answers("POST", (path) =>
+    /^\/api\/v1\/(documents|stories)$/.test(path),
+  );
+  /** Runs `action`, which creates, and reads the first text the server keeps. */
+  const created = async (action) => {
+    const answer = await responseTo(admin, createsAsset, action, 60000);
+    const body = await answer.json().catch(() => ({}));
+    const sent = answer.request().postDataJSON() ?? {};
+    const opens = admin.waitForURL(new RegExp(`#m/doc/${body.id}`), {
+      timeout: 60000,
+      waitUntil: "commit",
+    });
+    const saved = await api(
+      admin,
+      "GET",
+      `/api/v1/documents/${body.id}/revisions/${body.headRevisionId}`,
+    );
+    return {
+      status: answer.status(),
+      opened: await opens.then(
+        () => true,
+        () => false,
+      ),
+      code: body.code,
+      sent: sent.yaml ?? null,
+      saved: saved.body?.yaml ?? null,
+    };
+  };
+
+  await admin.setViewportSize(DESKTOP);
+  await homeActions(admin, origin, adminName);
+  await opener.click();
+  await createUi.opened();
+  const kinds = createUi.gallery.locator(
+    '[data-tile^="diagram:"]:not([aria-disabled="true"])',
+  );
   await expect(kinds.first()).toBeVisible({ timeout: 30000 });
   const measure = () =>
     create.evaluate((dialog) => {
       const frame = dialog.getBoundingClientRect();
-      const column = dialog
-        .querySelector('[role="radiogroup"]')
-        .closest("section");
-      const outside = [...dialog.querySelectorAll("[data-kind]")]
+      const tiles = [...dialog.querySelectorAll('[data-tile^="diagram:"]')];
+      const outside = tiles
         .filter((tile) => {
           const box = tile.getBoundingClientRect();
           return (
@@ -57258,94 +57194,197 @@ async function createDialogWalk(origin, { admin, adminName }) {
             box.bottom > window.innerHeight
           );
         })
-        .map((tile) => tile.getAttribute("data-kind"));
-      return {
-        tiles: dialog.querySelectorAll("[data-kind]").length,
-        scrollHeight: column.scrollHeight,
-        clientHeight: column.clientHeight,
-        outside,
-      };
+        .map((tile) => tile.getAttribute("data-tile"));
+      const column = dialog.querySelector('[data-slot="dialog-sheet-gallery"]');
+      const scrolls = [column, ...column.querySelectorAll("*")]
+        .filter(
+          (part) =>
+            part.scrollHeight > part.clientHeight + 1 &&
+            /auto|scroll/.test(getComputedStyle(part).overflowY),
+        )
+        .map((part) => part.dataset.slot ?? part.tagName);
+      return { tiles: tiles.length, scrolls, outside };
     });
   const chosen = await kinds.evaluateAll((tiles) =>
-    tiles.map((tile) => tile.getAttribute("data-kind")),
+    tiles.map((tile) => tile.getAttribute("data-tile")),
   );
   const seen = [];
   for (const kind of chosen) {
-    await create.locator(`[data-kind="${kind}"]`).click();
-    await expect(create.locator(`[data-kind="${kind}"]`)).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
+    await createUi.tile(kind);
     seen.push({ kind, ...(await measure()) });
   }
   check(
-    `${who}: every kind tile is inside the dialog and the kind column does not scroll, whichever kind is chosen`,
+    `${who} at 1456×821: every kind's tile is inside it and the gallery does not scroll, whichever kind is chosen`,
     seen.length > 0 &&
       seen.every(
         (entry) =>
           entry.tiles >= 7 &&
-          entry.scrollHeight <= entry.clientHeight &&
+          entry.scrolls.length === 0 &&
           entry.outside.length === 0,
       ),
     JSON.stringify(seen),
   );
   await shot(admin, "create-dialog-1456");
+  await startFromProof(admin, who, createUi);
 
-  const toggle = create.locator('[data-slot="create-preview-toggle"]');
-  const yaml = create.locator('[data-slot="preview-yaml"]');
+  // One window for five types: nothing a person aims at moves from type to type.
+  const places = [];
+  for (const [type, tile] of CREATE_TYPES) {
+    await createUi.type(type);
+    await createUi.tile(tile);
+    await createUi.drawn(type);
+    places.push({
+      type,
+      at: await create.evaluate((dialog) =>
+        [dialog, dialog.querySelector('[data-slot="create-name"]')]
+          .map((part) => part.getBoundingClientRect())
+          .flatMap((box) => [box.x, box.y, box.width, box.height])
+          .map(Math.round)
+          .join(" "),
+      ),
+    });
+  }
+  check(
+    `${who} at 1456×821 has one size for all five types, and Name stands in one place`,
+    new Set(places.map((place) => place.at)).size === 1,
+    JSON.stringify(places),
+  );
+  await createUi.nameField.focus();
+  await createUi.nameField.blur();
   await verify(
-    `${who}: "What Atlas will write" is a disclosure, closed at first, its YAML still drawn`,
+    `${who}: without a name Create says what is missing, shows no error and leads to Name`,
     async () => {
-      await expect(toggle).toHaveAttribute("aria-expanded", "false");
-      await expect(toggle).toContainText("What Atlas will write");
-      await expect(yaml).toBeHidden();
-      await expect(yaml).toContainText("kind:", { timeout: 30000 });
+      await expect(createUi.submit).toHaveAttribute("aria-disabled", "true");
+      await expect(createUi.submit).toHaveAccessibleDescription(
+        "Type a name first",
+      );
+      // Pressed by key: the pointer waits for a control that is available.
+      await createUi.submit.focus();
+      await admin.keyboard.press("Enter");
+      await expect(createUi.nameField).toBeFocused();
+      await expect(create.getByRole("alert")).toHaveCount(0);
+      await expect(create.locator('[aria-invalid="true"]')).toHaveCount(0);
     },
   );
-  await toggle.click();
-  await verify(
-    `${who}: opening the disclosure shows the YAML inside the dialog`,
-    async () => {
-      await expect(toggle).toHaveAttribute("aria-expanded", "true");
-      await expect(yaml).toBeVisible();
-      await expect(yaml).toBeInViewport();
-    },
-  );
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-expanded", "false");
-
-  const keys = create.locator('[data-slot="create-keys"]');
-  const hint = admin.locator('[data-slot="create-keys-hint"]');
-  await verify(
-    `${who}: the keyboard hint is a tooltip on the Keyboard shortcuts button beside the kinds, not footer text`,
-    async () => {
-      await expect(keys).toHaveAccessibleName("Keyboard shortcuts");
-      await expect(
-        create.locator('[data-slot="dialog-footer"] [data-slot="create-keys"]'),
-      ).toHaveCount(0);
-      await expect(hint).toHaveCount(0);
-      await keys.hover();
-      await expect(hint.first()).toBeVisible({ timeout: 10000 });
-      await expect(hint.first().locator("kbd").first()).toBeVisible();
-    },
-  );
-  // Away in several moves: Radix keeps a tooltip open over its grace area until a pointer
-  // move lands outside it, and one jump gives it none to see.
-  const away = await create
-    .getByRole("textbox", { name: /^Name/ })
-    .boundingBox();
-  await admin.mouse.move(away.x + 12, away.y + 12, { steps: 8 });
-  await verify(`${who}: the hint closes once the pointer leaves`, () =>
-    expect(hint).toHaveCount(0, { timeout: 10000 }),
-  );
-
-  // Architecture has bundled examples to list (Illustration, chosen last above, has none).
-  await create.locator('[data-kind="architecture"]').click();
-  await startFromProof(admin, who, create);
   await admin.keyboard.press("Escape");
-  await expect(create).toHaveCount(0, { timeout: 10000 });
+  await verify(
+    `${who}: Escape closes it and the focus is back on New asset`,
+    async () => {
+      await expect(create).toHaveCount(0, { timeout: 10000 });
+      await expect(opener).toBeFocused();
+    },
+  );
 
-  await admin.setViewportSize(VIEWPORT);
+  // The keyboard alone: a form found by its name, a name, Enter.
+  await admin.keyboard.press("Enter");
+  await createUi.opened();
+  await expect(createUi.searchField).toBeFocused();
+  const byKeys = `E2E by keys ${randomUUID().slice(0, 8)}`;
+  await admin.keyboard.type("waterfall");
+  await expect(createUi.tileOf("chart:waterfall")).toBeVisible({
+    timeout: 10000,
+  });
+  await admin.keyboard.press("Enter");
+  await verify(
+    `${who}: Enter in the search chooses the form and goes to Name`,
+    () => expect(createUi.nameField).toBeFocused(),
+  );
+  await admin.keyboard.type(byKeys);
+  const typed = await created(() => admin.keyboard.press("Enter"));
+  check(
+    `${who}: search, Enter, a name, Enter makes the waterfall chart and opens it`,
+    typed.status === 201 &&
+      typed.opened &&
+      typed.saved === typed.sent &&
+      typed.saved.includes(byKeys) &&
+      /waterfall/.test(typed.saved),
+    JSON.stringify({
+      ...typed,
+      sent: undefined,
+      saved: typed.saved?.slice(0, 300),
+    }),
+  );
+
+  // A small phone makes all five.
+  const sideways = () =>
+    admin.evaluate(() => document.documentElement.scrollWidth);
+  for (const [type, tile] of CREATE_TYPES) {
+    await admin.setViewportSize(VIEWPORT);
+    await homeActions(admin, origin, adminName);
+    await admin.setViewportSize(SMALL_PHONE);
+    await opener.click();
+    await createUi.opened();
+    await createUi.type(type);
+    await createUi.tile(tile);
+    const name = `E2E phone ${type} ${randomUUID().slice(0, 8)}`;
+    await createUi.name(name);
+    const picture = await createUi.drawn(type);
+    if (NAMED_PICTURES.includes(type))
+      await verify(
+        `${who} at 390×667: the sheet draws the ${type} with its name`,
+        () =>
+          expect(picture.getByText(name).first()).toBeAttached({
+            timeout: 30000,
+          }),
+      );
+    const width = await sideways();
+    const made = await created(() => createUi.create());
+    // The server gives a document's headings the ids they lack (docs/managed-server.md, "Heading
+    // ids on the server"); every other character is the one that was sent.
+    const kept =
+      type === "document"
+        ? made.saved?.replace(
+            /^(#{1,6} .*?) (\{#s-[a-z0-9]{3,8}\})$/gm,
+            (line, heading, id) => (made.sent?.includes(id) ? line : heading),
+          )
+        : made.saved;
+    check(
+      `${who} at 390×667 makes a ${type} and opens it, with no sideways scroll; what is saved is what was sent, under its name`,
+      width === SMALL_PHONE.width &&
+        made.status === 201 &&
+        made.opened &&
+        typeof made.saved === "string" &&
+        kept === made.sent &&
+        made.saved.includes(name),
+      JSON.stringify({
+        width,
+        ...made,
+        same: kept === made.sent,
+        sent: undefined,
+        saved: made.saved?.slice(0, 300),
+      }),
+    );
+  }
+
+  const themeBefore = await keepTheme(admin);
+  try {
+    for (const [theme, label] of [
+      [LIGHT, "light"],
+      [DARK, "dark"],
+    ])
+      for (const [size, place] of [
+        [DESKTOP, "desktop"],
+        [SMALL_PHONE, "phone"],
+      ]) {
+        await admin.setViewportSize(size);
+        await wearTheme(admin, origin, theme);
+        await expect(opener).toBeVisible({ timeout: 60000 });
+        await opener.click();
+        await createUi.opened();
+        for (const [type, tile] of CREATE_TYPES) {
+          await createUi.type(type);
+          await createUi.tile(tile);
+          await createUi.drawn(type);
+          // A chart's marks grow in.
+          if (type === "chart") await admin.waitForTimeout(1500);
+          await shot(admin, `create-window-${type}-${place}-${label}`);
+        }
+        await createUi.leave();
+      }
+  } finally {
+    await restoreTheme(admin, themeBefore);
+    await admin.setViewportSize(VIEWPORT);
+  }
   check(
     `${who}: no page error and no server error (5xx)`,
     admin.errors.length === errorsBefore &&
@@ -57355,6 +57394,33 @@ async function createDialogWalk(origin, { admin, adminName }) {
       ...admin.serverErrors.slice(serverErrorsBefore),
     ].join(" | "),
   );
+}
+
+/**
+ * The id of the published document in Public / Templates whose text declares `kind`, read from the
+ * library as any reader does; null when there is none.
+ */
+async function publishedTemplate(page, kind) {
+  const area = await apiAgain(page, "GET", "/api/v1/public?limit=50");
+  const folder = (area.body?.children?.items ?? []).find(
+    (item) => item.slot === "public-templates",
+  );
+  const library = await apiAgain(
+    page,
+    "GET",
+    `/api/v1/library?folderId=${folder?.id}&limit=100`,
+  );
+  for (const item of library.body?.items ?? []) {
+    if (item.kind !== "doc") continue;
+    const read = await apiAgain(
+      page,
+      "GET",
+      `/api/v1/documents/${item.id}/published`,
+    );
+    if (read.body?.snapshot?.root?.yaml?.startsWith(`---\nkind: ${kind}\n`))
+      return item.id;
+  }
+  return null;
 }
 
 /** The diagram kind a YAML text declares at its top level; none is architecture. */
@@ -57371,8 +57437,8 @@ const withoutIdentity = (yaml) =>
     .join("\n");
 
 /**
- * Step 21x3b2 (DG-200, owner decision 2026-10-26): Create's Template lists the readable diagrams
- * of Public › Templates for the chosen kind, by title, searchable; a diagram created from one
+ * Step 21x3b2 (DG-200, owner decision 2026-10-26): Create's Start from lists the readable diagrams
+ * of Public › Templates for the chosen kind, by title, and the search finds them; a diagram created from one
  * is that template's published YAML with the new name as its title, in the chosen folder.
  */
 async function createTemplateWalk(origin, { admin, adminName }) {
@@ -57417,63 +57483,62 @@ async function createTemplateWalk(origin, { admin, adminName }) {
 
   const band = await homeActions(admin, origin, adminName);
   await band.getByRole("button", { name: "New asset", exact: true }).click();
-  const create = admin.getByRole("dialog", { name: "Create", exact: true });
-  await expect(create).toBeVisible({ timeout: 30000 });
-  await create.locator('[data-kind="architecture"]').click();
-  const startFrom = create.locator('[data-slot="starter-choice"]');
-  const group = (name) => startFrom.getByRole("radio", { name, exact: true });
-  await expect(group("Template")).toBeEnabled({ timeout: 30000 });
-  await group("Template").click();
-  const list = startFrom.getByRole("radiogroup", { name: "Templates" });
-  const rows = list.locator("[data-starter]");
+  const createUi = createWindow(admin);
+  await createUi.opened();
+  await createUi.tile("diagram:architecture");
+  const titles = expected.map((entry) => entry.title).sort();
+  let labels = [];
   await verify(
-    `${who}: Template lists Public › Templates' architecture diagrams inside Create, the first chosen`,
+    `${who}: Start from lists Public › Templates' architecture diagrams by title under Templates; no second dialog opens`,
     async () => {
-      await expect(list).toBeVisible({ timeout: 30000 });
-      await expect(rows).toHaveCount(expected.length);
+      const menu = await createUi.openMenu("start");
+      await expect(menu.getByText("Templates", { exact: true })).toBeVisible({
+        timeout: 30000,
+      });
+      labels = await menu.evaluate((list) => {
+        const under = [];
+        let heading = null;
+        for (const row of list.children) {
+          const option = row.querySelector('[role="option"]');
+          if (row.firstElementChild !== option)
+            heading = row.firstElementChild.textContent.trim();
+          if (heading === "Templates")
+            under.push(
+              option.querySelector("[data-option-label]").textContent.trim(),
+            );
+        }
+        return under;
+      });
+      expect([...labels].sort()).toEqual(titles);
       await expect(
-        list.locator('[data-starter][aria-checked="true"]'),
+        menu.locator('[role="option"][aria-selected="true"]'),
       ).toHaveCount(1);
-      await expect(admin.getByRole("dialog")).toHaveCount(1);
+      await expect(admin.locator("[data-dialog-size]")).toHaveCount(1);
+      await createUi.closeMenu("start");
     },
   );
-  // Each row's title is the first part of the label its radio is named by.
-  const labels = await rows.evaluateAll((radios) =>
-    radios.map((radio) =>
-      document
-        .querySelector(`label[for="${CSS.escape(radio.id)}"] > span`)
-        ?.textContent.trim(),
-    ),
-  );
-  check(
-    `${who}: the list shows each template by its title`,
-    JSON.stringify([...labels].sort()) ===
-      JSON.stringify(expected.map((entry) => entry.title).sort()),
-    `${JSON.stringify(labels)} vs ${JSON.stringify(expected.map((entry) => entry.title))}`,
-  );
   // One that links a Public component when there is one (the seeded customer landscape does),
-  // so the create also proves such a link needs nothing the dialog does not send.
+  // so the create also proves such a link needs nothing the window does not send.
   const chosen =
     expected.find((entry) => /^\s*ref: ws\//m.test(entry.yaml)) ??
     expected.find((entry) => entry.title === labels.at(-1));
-  const search = startFrom.getByRole("searchbox", { name: "Search templates" });
-  await search.fill(chosen.title.split(/\s+/).slice(-2).join(" "));
-  await verify(`${who}: the template search finds “${chosen.title}”`, () =>
-    expect(list.getByText(chosen.title, { exact: true })).toBeVisible({
-      timeout: 10000,
-    }),
+  await createUi.search(chosen.title.split(/\s+/).slice(-2).join(" "));
+  const hit = createUi.tiles.filter({ hasText: chosen.title }).first();
+  await verify(
+    `${who}: the search finds “${chosen.title}” and chooses it`,
+    async () => {
+      await expect(hit).toBeVisible({ timeout: 10000 });
+      await hit.click();
+      await expect(createUi.cellOf("start")).toContainText(chosen.title);
+    },
   );
-  await list.getByText(chosen.title, { exact: true }).click();
   const name = `E2E from template ${randomUUID().slice(0, 8)}`;
-  await create.getByRole("textbox", { name: /^Name/ }).fill(name);
+  await createUi.name(name);
   await shot(admin, "create-from-template");
   const made = await responseTo(
     admin,
     answers("POST", (path) => path === "/api/v1/documents"),
-    () =>
-      create
-        .getByRole("button", { name: "Create and open", exact: true })
-        .click(),
+    () => createUi.create(),
   );
   const sent = made.request().postDataJSON() ?? {};
   const id = await openedDocument(admin);
@@ -57488,7 +57553,7 @@ async function createTemplateWalk(origin, { admin, adminName }) {
     `${made.status()} ${head.statuses} title line ${/^title:.*$/m.exec(head.yaml ?? "")?.[0]}`,
   );
   check(
-    `${who}: it is a diagram in the dialog's folder, not in Public › Templates`,
+    `${who}: it is a diagram in the window's folder, not in Public › Templates`,
     head.document?.kind === "diagram" &&
       head.document?.folderId === sent.folderId &&
       head.document?.folderId !== templatesFolder.id,
@@ -65172,7 +65237,7 @@ async function searchModalWalk(browser, origin, { name }) {
       expect(selected).toContainText("New diagram", { timeout: 30000 }),
     );
     await page.keyboard.press("Enter");
-    const create = page.getByRole("dialog", { name: "Create", exact: true });
+    const create = createWindow(page).dialog;
     await verify(
       `${who}: Enter on New diagram opens Create ${tag}`,
       async () => {
@@ -66755,7 +66820,7 @@ async function escapeLayersWalk(browser, origin, { name }) {
       .locator('[data-slot="home-band"]')
       .getByRole("button", { name: "New asset", exact: true })
       .click();
-    const create = page.getByRole("dialog", { name: "Create", exact: true });
+    const create = createWindow(page).dialog;
     const picker = create.locator('[data-slot="folder-picker"]');
     await expect(picker).toBeVisible({ timeout: 30000 });
     await expect(picker).not.toHaveText(/^\s*$/, { timeout: 30000 });
@@ -83518,49 +83583,50 @@ async function fileImportWalk(origin, { admin, adminName }) {
   // a. Start from: Blank document lists "A file" last, with its hint.
   const band = await homeActions(admin, origin, adminName);
   await band.getByRole("button", { name: "New asset", exact: true }).click();
-  const create = admin.getByRole("dialog", { name: "Create", exact: true });
-  await expect(create).toBeVisible({ timeout: 30000 });
-  await create.getByRole("radio", { name: "Document", exact: true }).click();
-  const startFrom = create.getByRole("radiogroup", { name: "Start from" });
-  const fileOption = startFrom.locator('[data-start-from="file"]');
+  const createUi = createWindow(admin);
+  const create = await createUi.opened();
+  await createUi.type("document");
+  const ownStart = create.locator('[data-slot="create-own-start"]');
+  const askForFile = ownStart.locator("[data-own-start-action]");
+  const chooser = ownStart.locator('input[type="file"]');
+  const { submit } = createUi;
   await verify(
-    `${who}: Blank document's Start from lists A file last, enabled, with its hint`,
+    `${who}: Blank document's Start from lists A file last, under Import`,
     async () => {
-      await expect(fileOption).toBeEnabled({ timeout: 60000 });
-      await expect(
-        startFrom.locator("[data-start-from]").last(),
-      ).toHaveAttribute("data-start-from", "file");
-      await expect(fileOption).toHaveAccessibleDescription(
-        "YAML, or PDF, Word, PowerPoint or Excel converted into a private draft.",
-      );
+      const starts = await createUi.openMenu("start");
+      await expect(createUi.optionOf("start", "A file")).toBeVisible({
+        timeout: 60000,
+      });
+      await expect(createUi.optionsOf("start").last()).toContainText("A file");
+      await expect(starts.getByText("Import", { exact: true })).toBeVisible();
+      await createUi.closeMenu("start");
     },
   );
-  await fileOption.click();
-  const name = create.getByRole("textbox", { name: /^Name/ });
-  const chooser = create.locator(
-    '[data-slot="import-file"] input[type="file"]',
-  );
-  const submit = create.getByRole("button", {
-    name: "Create document and open",
-  });
+  /** A chosen file makes Create available. */
+  const fileTaken = () =>
+    expect(submit).not.toHaveAttribute("aria-disabled", "true", {
+      timeout: 30000,
+    });
+  await createUi.cell("start", "A file");
   await verify(
     `${who}: A file empties and disables Name, asks for a file, and Create waits for one`,
     async () => {
-      await expect(fileOption).toHaveAttribute("aria-checked", "true");
-      await expect(name).toBeDisabled();
-      await expect(name).toHaveValue("");
+      await expect(createUi.nameField).toBeDisabled();
+      await expect(createUi.nameField).toHaveValue("");
       await expect(chooser).toHaveAttribute(
         "accept",
         ".yaml,.yml,application/yaml,text/yaml,.pdf,.docx,.pptx,.xlsx",
       );
-      await expect(create.locator('[data-slot="import-file"]')).toContainText(
-        "Choose a file to import.",
+      await expect(askForFile).toHaveAccessibleName("Choose file");
+      await expect(askForFile).toHaveAccessibleDescription(
+        "Atlas turns the file into a private draft",
       );
-      await expect(submit).toBeDisabled();
+      await expect(submit).toHaveAttribute("aria-disabled", "true");
+      await expect(submit).toHaveAccessibleDescription("Choose a file first");
     },
   );
   await chooser.setInputFiles(pdf("Q3 review.pdf"));
-  await expect(submit).toBeEnabled({ timeout: 30000 });
+  await fileTaken();
   await shot(admin, "file-import-start-from");
   const sentBefore = fakeConvert.requests.length;
   const made = await responseTo(admin, isImport, () => submit.click(), 60000);
@@ -83611,10 +83677,9 @@ async function fileImportWalk(origin, { admin, adminName }) {
   const isCreate = answers("POST", (path) => path === "/api/v1/documents");
   await homeActions(admin, origin, adminName);
   await band.getByRole("button", { name: "New asset", exact: true }).click();
-  await expect(create).toBeVisible({ timeout: 30000 });
-  await create.getByRole("radio", { name: "Document", exact: true }).click();
-  await expect(fileOption).toBeEnabled({ timeout: 60000 });
-  await fileOption.click();
+  await createUi.opened();
+  await createUi.type("document");
+  await createUi.cell("start", "A file");
   const convertBeforeYaml = fakeConvert.requests.length;
   let sentForMarkdown = 0;
   const countSent = (request) => {
@@ -83631,7 +83696,7 @@ async function fileImportWalk(origin, { admin, adminName }) {
     mimeType: "text/markdown",
     buffer: Buffer.from("# Notes\n"),
   });
-  await expect(submit).toBeEnabled({ timeout: 30000 });
+  await fileTaken();
   await submit.click();
   await verify(
     `${who}: A file refuses a Markdown file in the dialog, in plain words, and sends nothing`,
@@ -83652,7 +83717,7 @@ async function fileImportWalk(origin, { admin, adminName }) {
     mimeType: "application/yaml",
     buffer: Buffer.from(createdYaml),
   });
-  await expect(submit).toBeEnabled({ timeout: 30000 });
+  await fileTaken();
   const yamlCreated = await responseTo(
     admin,
     isCreate,
@@ -83829,22 +83894,24 @@ async function fileImportWalk(origin, { admin, adminName }) {
   try {
     const again = await homeActions(admin, origin, adminName);
     await again.getByRole("button", { name: "New asset", exact: true }).click();
-    await expect(create).toBeVisible({ timeout: 30000 });
-    await create.getByRole("radio", { name: "Document", exact: true }).click();
+    await createUi.opened();
+    await createUi.type("document");
     await verify(
       `${who}: on an Atlas without the service A file stays choosable, YAML only, with its one sentence`,
       async () => {
-        await expect(fileOption).toHaveAccessibleDescription(
+        await createUi.openMenu("start");
+        await expect(createUi.optionsOf("start").first()).toHaveAttribute(
+          "aria-selected",
+          "true",
+        );
+        await createUi.closeMenu("start");
+        await createUi.cell("start", "A file");
+        await expect(askForFile).toHaveAccessibleDescription(
           "YAML only: converting PDF and Office files is not set up on this Atlas.",
           { timeout: 60000 },
         );
-        await expect(fileOption).toBeEnabled();
-        await expect(
-          startFrom.locator('[data-start-from="outline"]'),
-        ).toHaveAttribute("aria-checked", "true");
       },
     );
-    await fileOption.click();
     let sentWithout = 0;
     const countWithout = (request) => {
       const path = new URL(request.url()).pathname;
@@ -83857,7 +83924,7 @@ async function fileImportWalk(origin, { admin, adminName }) {
     const convertBeforeWithout = fakeConvert.requests.length;
     admin.on("request", countWithout);
     await chooser.setInputFiles(pdf("Without service.pdf"));
-    await expect(submit).toBeEnabled({ timeout: 30000 });
+    await fileTaken();
     await submit.click();
     await verify(
       `${who}: there a picked PDF is refused in the dialog in plain words, and nothing is sent`,
@@ -83873,7 +83940,7 @@ async function fileImportWalk(origin, { admin, adminName }) {
     );
     admin.off("request", countWithout);
     await shot(admin, "file-import-unavailable");
-    await create.getByRole("button", { name: "Cancel" }).click();
+    await createUi.leave();
   } finally {
     await admin.unroute(service, unavailable);
   }
@@ -85686,13 +85753,13 @@ async function publicEditWalk(
       .getByRole("button", { name: `Actions for folder ${examples?.name}` })
       .click({ timeout: 30000 });
     await (await menuChoice(admin, "New asset…")).click();
-    const create = admin.getByRole("dialog", { name: "Create", exact: true });
-    await expect(create).toBeVisible({ timeout: 30000 });
-    await create.getByRole("textbox", { name: /^Name/ }).fill(freshTitle);
+    const createUi = createWindow(admin);
+    await createUi.opened();
+    await createUi.name(freshTitle);
     const freshMade = await responseTo(
       admin,
       answers("POST", (path) => path === "/api/v1/documents"),
-      () => create.getByRole("button", { name: /^Create .*and open$/ }).click(),
+      () => createUi.create(),
     );
     const freshId = (await freshMade.json().catch(() => ({}))).id;
     await verify(
@@ -94833,9 +94900,7 @@ async function storyRouteMapEditWalk(origin, { admin }) {
 /**
  * DG-228 (amendment S23, verification addition): the hosted create flow from the walkthrough
  * starter through to the studio outline (DG-293). Create › Story offers the three narrative
- * starters; Walkthrough with detours lists its placeholders as information (the story's own and
- * the slides'), names no duration placeholder (DG-292 derives the estimate), and Create opens the
- * new story. Its head holds the starter's seven scenes on a default route plus one named detour
+ * starters; Walkthrough with detours is drawn in the window, and Create opens the new story. Its head holds the starter's seven scenes on a default route plus one named detour
  * route, the map's outline lists every scene, the detour slide among them, and Done shows no
  * problem. Light theme; the person's theme is put back at the end.
  */
@@ -94847,53 +94912,40 @@ async function storyStartersWalk(origin, { admin, adminName }) {
     await wearTheme(admin, origin, LIGHT);
     const band = await homeActions(admin, origin, adminName);
     await band.getByRole("button", { name: "New asset", exact: true }).click();
-    const create = admin.getByRole("dialog", { name: "Create", exact: true });
-    await expect(create).toBeVisible({ timeout: 30000 });
-    await create.getByRole("radio", { name: "Story", exact: true }).click();
-    const starters = create.locator("[data-story-starter]");
+    const createUi = createWindow(admin);
+    const create = await createUi.opened();
+    await createUi.type("story");
+    const starters = createUi.gallery.locator('[data-tile^="story:"]');
     await expect(starters.first()).toBeVisible({ timeout: 60000 });
     const offered = await starters.evaluateAll((nodes) =>
-      nodes.map((node) => node.getAttribute("data-story-starter")),
+      nodes.map((node) => node.getAttribute("data-tile")),
     );
     check(
       `${who}: Create › Story offers the three narrative starters`,
       JSON.stringify(offered) ===
         JSON.stringify([
-          "linear-deck",
-          "walkthrough-with-detours",
-          "demo-story",
+          "story:linear-deck",
+          "story:walkthrough-with-detours",
+          "story:demo-story",
         ]),
       JSON.stringify(offered),
     );
-    await create
-      .locator('[data-story-starter="walkthrough-with-detours"]')
-      .click();
-    await create
-      .getByRole("textbox", { name: /^Name/ })
-      .fill(`Starter walkthrough ${stamp}`);
-    const list = create.locator('[data-slot="story-placeholders"]');
-    const storyFields = list.locator('[data-slot="story-placeholders-story"]');
+    await createUi.tile("story:walkthrough-with-detours");
+    await createUi.name(`Starter walkthrough ${stamp}`);
     await verify(
-      `${who}: the walkthrough's placeholders are listed as information, the story's and the slides', with no duration`,
+      `${who}: the window draws the walkthrough, with no problem`,
       async () => {
-        await expect(storyFields).toBeVisible({ timeout: 30000 });
-        for (const field of ["promise", "audience"])
-          await expect(storyFields).toContainText(field);
-        expect(
-          await list
-            .locator('[data-slot="story-placeholders-slides"] li')
-            .count(),
-        ).toBeGreaterThan(0);
-        await expect(list.locator('[role="alert"]')).toHaveCount(0);
-        await expect(list).not.toContainText(/duration/i);
+        await expect(
+          create.locator('[data-slot="create-preview"] [role="img"]').first(),
+        ).toBeVisible({ timeout: 60000 });
+        await expect(create.getByRole("alert")).toHaveCount(0);
       },
     );
     await shot(admin, "story-starters-create-walkthrough");
     const made = await responseTo(
       admin,
       answers("POST", (path) => /\/api\/v1\/(documents|stories)$/.test(path)),
-      () =>
-        create.getByRole("button", { name: /Create story and open/ }).click(),
+      () => createUi.create(),
     );
     const storyId = (await made.json().catch(() => ({}))).id;
     check(
@@ -102681,8 +102733,8 @@ function walkSteps(origin) {
       await w.pendingProposal("chris");
       return pageGridWalk(origin, await author(w));
     }),
-    // Step 21x3b (DG-200): Create shows every kind at 1456×821; Start from stays in Create.
-    admin(createDialogWalk),
+    // Step 21x3b (DG-200, DG-580): the Create window, all five types, desktop and phone.
+    admin(createDialogWalk, starter),
     // Step 21x3b2 (DG-200, owner decision 2026-10-26): Template lists Public › Templates' diagrams.
     admin(createTemplateWalk, starter),
     // Step 21x3c (DG-200): the handover list's empty state is the shared one.
@@ -104609,42 +104661,32 @@ async function designPickerWalk(origin, { admin, adminName }) {
   // 1. A story from a starter: the default preselected, its name in the front matter.
   const band = await homeActions(admin, origin, adminName);
   await band.getByRole("button", { name: "New asset", exact: true }).click();
-  const create = admin.getByRole("dialog", { name: "Create", exact: true });
-  await expect(create).toBeVisible({ timeout: 30000 });
-  await create.getByRole("radio", { name: "Story", exact: true }).click();
-  const chosen = create.locator("[data-design-choice][data-selected]");
-  const onlyDesign = create.locator("[data-design-choice-only]");
+  const createUi = createWindow(admin);
+  const create = await createUi.opened();
+  await createUi.type("story");
+  const design = createUi.cellOf("design");
+  const picture = create.locator('[data-slot="create-preview"]');
   // The owner's decision: one design for the kind is information, not a choice of one.
+  const onlyOneDesign = async () => {
+    await expect(design).toContainText("Corporate", { timeout: 60000 });
+    await expect(picture.locator("img, svg, [data-slide]").first()).toBeVisible(
+      { timeout: 30000 },
+    );
+    await expect(design).not.toHaveAttribute("aria-haspopup", "listbox");
+    await expect(design.getByRole("button")).toHaveCount(0);
+    await expect(design).not.toContainText("Default");
+  };
   await verify(
-    `${who}: with one story design, Create shows its picture and name with no radio and no Default`,
-    async () => {
-      await expect(onlyDesign).toHaveAttribute(
-        "data-design-choice",
-        "corporate",
-        { timeout: 60000 },
-      );
-      await expect(onlyDesign).toContainText("Corporate");
-      await expect(
-        onlyDesign.locator("img, svg, [data-slide]").first(),
-      ).toBeVisible({
-        timeout: 30000,
-      });
-      await expect(onlyDesign.getByRole("radio")).toHaveCount(0);
-      await expect(
-        create.locator('[data-slot="design-choice-default"]'),
-      ).toHaveCount(0);
-      await expect(
-        create.locator('[data-slot="design-choice-note"]'),
-      ).toHaveCount(0);
-    },
+    `${who}: with one story design, Create draws it and names it, with no menu and no Default`,
+    onlyOneDesign,
   );
   await shot(admin, "design-picker-create-one-design");
-  await create.locator('[data-story-starter="linear-deck"]').click();
-  await create.getByRole("textbox", { name: /^Name/ }).fill(`Picker ${stamp}`);
+  await createUi.tile("story:linear-deck");
+  await createUi.name(`Picker ${stamp}`);
   const madeStory = await responseTo(
     admin,
     answers("POST", (path) => /\/api\/v1\/(documents|stories)$/.test(path)),
-    () => create.getByRole("button", { name: /Create story and open/ }).click(),
+    () => createUi.create(),
   );
   const storyId = (await madeStory.json().catch(() => ({}))).id;
   const storyText = (await headOf(admin, storyId)).yaml ?? "";
@@ -104722,47 +104764,38 @@ async function designPickerWalk(origin, { admin, adminName }) {
   // 3. A document: its design written, Switch one line and one undo.
   const home = await homeActions(admin, origin, adminName);
   await home.getByRole("button", { name: "New asset", exact: true }).click();
-  await expect(create).toBeVisible({ timeout: 30000 });
-  await create.getByRole("radio", { name: "Document", exact: true }).click();
+  await createUi.opened();
+  await createUi.type("document");
   await verify(
     `${who}: the Document step preselects the tenant's default design`,
-    () =>
-      expect(chosen).toHaveAttribute("data-design-choice", "plain", {
-        timeout: 60000,
-      }),
+    () => expect(design).toContainText("Plain", { timeout: 60000 }),
   );
   // The owner's decision: "Whitepaper" alone means the design; Start from says what it holds.
-  const startFrom = create.getByRole("radiogroup", { name: "Start from" });
   await verify(
     `${who}: Start from offers "Whitepaper sample text" and the Design list the design "Whitepaper"`,
     async () => {
+      const starts = await createUi.openMenu("start");
       await expect(
-        startFrom.getByRole("radio", { name: /^Whitepaper sample text/ }),
+        starts.getByRole("option", { name: /^Whitepaper sample text/ }),
       ).toHaveCount(1, { timeout: 60000 });
-      await expect(
-        startFrom.getByText("Whitepaper", { exact: true }),
-      ).toHaveCount(0);
-      await expect(
-        create
-          .locator('[data-design-choice="whitepaper"]')
-          .getByText("Whitepaper", { exact: true }),
-      ).toBeVisible();
+      await expect(starts.getByText("Whitepaper", { exact: true })).toHaveCount(
+        0,
+      );
+      await shot(admin, "design-picker-start-from-sample-text");
+      await createUi.closeMenu("start");
+      await createUi.openMenu("design");
+      await expect(createUi.optionOf("design", "Whitepaper")).toBeVisible();
+      await createUi.closeMenu("design");
     },
   );
-  await shot(admin, "design-picker-start-from-sample-text");
-  await create.locator('[data-design-choice="whitepaper"]').click();
-  await create.getByRole("textbox", { name: /^Name/ }).fill(`Doc ${stamp}`);
-  await verify(`${who}: the preview names the design picked`, () =>
-    expect(create.locator('[data-slot="preview-yaml"]')).toContainText(
-      "design: whitepaper",
-      { timeout: 30000 },
-    ),
+  await createUi.name(`Doc ${stamp}`);
+  await verify(`${who}: the window names the design picked`, () =>
+    createUi.cell("design", "Whitepaper"),
   );
   const madeDocument = await responseTo(
     admin,
     answers("POST", (path) => path === "/api/v1/documents"),
-    () =>
-      create.getByRole("button", { name: "Create document and open" }).click(),
+    () => createUi.create(),
   );
   const documentId = (await madeDocument.json().catch(() => ({}))).id;
   const documentText = (await headOf(admin, documentId)).yaml ?? "";
@@ -105067,10 +105100,13 @@ async function designPickerWalk(origin, { admin, adminName }) {
           designSlot("design-stories"),
           `walk-second-${stamp}`,
           "story-template",
-          readFileSync(TEMPLATE_STARTER, "utf8").replace(
-            /^template: corporate$/m,
-            `template: walk-second-${stamp}`,
-          ),
+          readFileSync(TEMPLATE_STARTER, "utf8")
+            .replace(/^template: corporate$/m, `template: walk-second-${stamp}`)
+            // Smaller titles, so a story drawn in it looks different.
+            .replace(
+              /^( {2}(?:display|title): )\d+$/gm,
+              (_, key) => `${key}40`,
+            ),
         ),
       );
       seededDesigns.push(
@@ -105144,106 +105180,108 @@ async function designPickerWalk(origin, { admin, adminName }) {
       await actions
         .getByRole("button", { name: "New asset", exact: true })
         .click();
-      await expect(create).toBeVisible({ timeout: 30000 });
-      await create.getByRole("radio", { name: "Story", exact: true }).click();
+      await createUi.opened();
+      await createUi.type("story");
       if (!severalDesigns) {
         await verify(
-          `${who}: Create's one story design, ${name}: information, with no radio`,
+          `${who}: Create's one story design, ${name}: information, with no menu`,
           async () => {
-            await expect(onlyDesign).toBeVisible({ timeout: 60000 });
+            await onlyOneDesign();
             expect(await appliedTheme(admin)).toBe(theme);
-            await expect(onlyDesign.getByRole("radio")).toHaveCount(0);
           },
         );
       } else
         await verify(
-          `${who}: Create's story design choice, ${name}: a second design makes it a choice, the default marked, who sets it said, the selection as a chosen starter's`,
+          `${who}: Create's story design choice, ${name}: a second design makes it a choice, the default marked and chosen`,
           async () => {
-            await expect(chosen).toHaveCount(1, { timeout: 60000 });
+            await expect(design).toContainText("Corporate", { timeout: 60000 });
             expect(await appliedTheme(admin)).toBe(theme);
-            await expect(onlyDesign).toHaveCount(0);
-            await expect(chosen).toHaveAttribute(
-              "data-design-choice",
-              "corporate",
-            );
+            await createUi.openMenu("design");
+            await expect(createUi.optionsOf("design")).toHaveCount(2);
             await expect(
-              create.locator('[data-slot="design-choice"] [role="radio"]'),
-            ).toHaveCount(2);
+              createUi
+                .menuOf("design")
+                .locator('[role="option"][aria-selected="true"]'),
+            ).toHaveText(/^Corporate\s*Default$/);
             await expect(
-              chosen.getByText("Default", { exact: true }),
-            ).toBeVisible();
-            await expect(
-              create.locator('[data-slot="design-choice-note"]'),
-            ).toContainText("Your administrators set the default.");
-            const look = (node) => {
-              const style = getComputedStyle(node);
-              return [
-                style.borderTopColor,
-                style.backgroundColor,
-                style.boxShadow,
-              ];
-            };
-            await admin.waitForTimeout(300);
-            expect(await chosen.evaluate(look)).toEqual(
-              await create
-                .locator('[data-story-starter][aria-checked="true"]')
-                .evaluate(look),
-            );
-            await chosen.scrollIntoViewIfNeeded();
+              createUi.menuOf("design").locator("[data-option-mark]"),
+            ).toHaveCount(1);
           },
         );
       await shot(admin, `design-picker-create-story-${name}`);
-      await create
-        .getByRole("radio", { name: "Document", exact: true })
-        .click();
+      if (severalDesigns) {
+        await createUi.closeMenu("design");
+        await verify(
+          `${who}: the second story design, ${name}: the sheet draws the story in it`,
+          async () => {
+            const otherDesign = async () => {
+              const menu = await createUi.openMenu("design");
+              await menu
+                .locator('[role="option"][aria-selected="false"]')
+                .click();
+              await expect(menu).toHaveCount(0);
+            };
+            await createUi.drawn("story");
+            const before = await picture.screenshot();
+            await otherDesign();
+            await expect
+              .poll(async () => before.equals(await picture.screenshot()), {
+                timeout: 60000,
+              })
+              .toBe(false);
+            await createUi.drawn("story");
+            await otherDesign();
+            await expect(design).toContainText("Corporate");
+          },
+        );
+      }
+      await createUi.type("document");
       await verify(
         `${who}: Create's document design choice, ${name}: the default marked`,
         async () => {
-          await expect(chosen).toHaveAttribute("data-design-choice", "plain", {
-            timeout: 60000,
-          });
+          await expect(design).toContainText("Plain", { timeout: 60000 });
+          await createUi.openMenu("design");
           await expect(
-            chosen.getByText("Default", { exact: true }),
-          ).toBeVisible();
-          await chosen.scrollIntoViewIfNeeded();
+            createUi
+              .menuOf("design")
+              .locator('[role="option"][aria-selected="true"]'),
+          ).toHaveText(/^Plain\s*Default$/);
+          await createUi.closeMenu("design");
         },
       );
       if (severalDesigns)
         await verify(
-          `${who}: a document design with no PDF look, ${name}: still offered, and its card says it prints Plain`,
+          `${who}: a document design of the organization's own, ${name}: offered, and the sheet draws it`,
           async () => {
-            const custom = create.locator(
-              `[data-design-choice="${customDesign}"]`,
-            );
-            await expect(custom).toContainText("Northwind report", {
-              timeout: 60000,
-            });
-            await expect(
-              custom.locator('[data-slot="design-choice-print-note"]'),
-            ).toHaveText("PDF prints Plain for now.");
-            await expect(custom.getByRole("alert")).toHaveCount(0);
-            await expect(
-              create.locator(
-                '[data-design-choice="whitepaper"] [data-slot="design-choice-print-note"], [data-design-choice="plain"] [data-slot="design-choice-print-note"]',
-              ),
-            ).toHaveCount(0);
+            const plain = await picture.screenshot();
+            await createUi.cell("design", "Northwind report");
+            await expect
+              .poll(async () => plain.equals(await picture.screenshot()), {
+                timeout: 60000,
+              })
+              .toBe(false);
+            await expect(create.getByRole("alert")).toHaveCount(0);
+            await createUi.cell("design", "Plain");
           },
         );
       await shot(admin, `design-picker-create-document-${name}`);
-      // Other kinds whose sample shares a kind card's name: the same word.
-      for (const kind of ["Customer story", "Solution design"]) {
-        await create
-          .getByRole("radiogroup", { name: "Document kind" })
-          .getByRole("radio", { name: kind, exact: true })
-          .click();
+      // Other kinds whose sample shares a kind's name: the same word.
+      for (const [kind, tile] of [
+        ["Customer story", "document:customer-story"],
+        ["Solution design", "document:solution-design"],
+      ]) {
+        await createUi.tile(tile);
         await verify(
           `${who}: Start from under ${kind}, ${name}: the template says "${kind} sample text"`,
-          () =>
-            expect(
-              startFrom.getByRole("radio", {
+          async () => {
+            const starts = await createUi.openMenu("start");
+            await expect(
+              starts.getByRole("option", {
                 name: new RegExp(`^${kind} sample text`),
               }),
-            ).toHaveCount(1, { timeout: 60000 }),
+            ).toHaveCount(1, { timeout: 60000 });
+            await createUi.closeMenu("start");
+          },
         );
       }
       await admin.keyboard.press("Escape");

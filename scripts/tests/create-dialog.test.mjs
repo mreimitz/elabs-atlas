@@ -26,12 +26,10 @@ const {
   folderAncestors,
   folderTrail,
   folderTree,
-  groupStarter,
   initialForBrowse,
   listStarters,
   roleOfFolder,
   starterGroup,
-  startersInGroup,
   textFor,
   withoutStarters,
 } = starters;
@@ -406,40 +404,8 @@ test("DG-95: Data model without starters on disk writes an erd file from the bui
   );
 });
 
-// DG-94: the Process strip says what ships: drag within a lane (P4c) and no lenses.
-test("the Process strip names what ships", async () => {
-  const source = await readFile(`${root}/src/home/create-dialog.tsx`, "utf8");
-  const block = /process: \{[\s\S]*?facts: \[([\s\S]*?)\],/.exec(source)?.[1];
-  assert.ok(block, "the process strip is in the dialog");
-  assert.match(block, /"Swimlane layered"/);
-  assert.match(block, /"Drag within a lane"/);
-  assert.doesNotMatch(block, /coming/);
-  assert.match(block, /"No lenses"/);
-});
-
 // DG-94 P4a refine 1: the refusal names the creatable kinds as a list ("A, B, C and D"), not
 // "A and B and C and D".
-test("a refused kind names the creatable kinds as one list", async () => {
-  assert.equal(
-    starters.listText(["Architecture", "Sequence", "Marketecture", "Process"]),
-    "Architecture, Sequence, Marketecture and Process",
-  );
-  assert.equal(starters.listText(["Architecture"]), "Architecture");
-  assert.equal(
-    starters.listText(["Architecture", "Sequence"]),
-    "Architecture and Sequence",
-  );
-  // The dialog's refusal (its module needs a browser, so read its source) goes through it.
-  const source = await readFile(`${root}/src/home/create-dialog.tsx`, "utf8");
-  const announce =
-    /announceComing: \(label: string\) =>([\s\S]*?)can be created now/.exec(
-      source,
-    )?.[1];
-  assert.ok(announce, "the refusal text is in the dialog");
-  assert.match(announce, /listText\(/);
-  assert.doesNotMatch(announce, /join\(" and "\)/);
-});
-
 test("a missing blank starter file falls back to the built-in text", () => {
   const list = listStarters("architecture", []);
   assert.equal(list.length, 1);
@@ -583,7 +549,7 @@ test("the folder decides the role, and reads as the sidebar names it", () => {
   ]);
 });
 
-test("Start from's groups: Blank, the examples and the templates, filtered by every word", () => {
+test("Start from's groups: Blank, the examples and the templates", () => {
   const entries = listStarters("architecture", [
     { path: "starters/architecture/blank.yaml", text: 'diagram: "1"\n' },
     {
@@ -607,63 +573,22 @@ test("Start from's groups: Blank, the examples and the templates, filtered by ev
       text: 'diagram: "2"\nkind: sequence\ntitle: Not architecture\n',
     },
   ]);
-  const labels = (list) => list.map((entry) => entry.label);
+  const labels = (group) =>
+    entries
+      .filter((entry) => starterGroup(entry) === group)
+      .map((entry) => entry.label);
   // DG-200: Start from is Blank, Template or Example; each lists its own entries.
   assert.deepEqual(
     entries.map((entry) => starterGroup(entry)),
     ["blank", "example", "template", "template", "template"],
   );
-  assert.deepEqual(labels(startersInGroup(entries, "blank")), ["Blank"]);
-  assert.deepEqual(labels(startersInGroup(entries, "example")), [
-    "Edge gateway",
-  ]);
-  assert.deepEqual(labels(startersInGroup(entries, "template")), [
+  assert.deepEqual(labels("blank"), ["Blank"]);
+  assert.deepEqual(labels("example"), ["Edge gateway"]);
+  assert.deepEqual(labels("template"), [
     "Acme lakehouse",
     "Beta stack",
     "Orbit landscape",
   ]);
-  // Every word must match the label, the description or the path, in any case, within the group.
-  assert.deepEqual(labels(startersInGroup(entries, "template", "ACME")), [
-    "Acme lakehouse",
-  ]);
-  assert.deepEqual(
-    labels(startersInGroup(entries, "template", "customers beta")),
-    ["Beta stack"],
-  );
-  assert.deepEqual(labels(startersInGroup(entries, "template", "data lives")), [
-    "Orbit landscape",
-  ]);
-  assert.deepEqual(startersInGroup(entries, "template", "edge"), []);
-  assert.deepEqual(labels(startersInGroup(entries, "example", "edge")), [
-    "Edge gateway",
-  ]);
-  assert.deepEqual(
-    startersInGroup(entries, "example", "nothing like this"),
-    [],
-  );
-  // Choosing a group picks its first entry; Blank is always Blank.
-  assert.equal(groupStarter(entries, "blank"), "blank");
-  assert.equal(groupStarter(entries, "example"), "edge");
-  assert.equal(
-    groupStarter(entries, "template"),
-    "templates/Customers/acme/acme-lakehouse.yaml",
-  );
-});
-
-test("a group with nothing readable starts from Blank", () => {
-  const entries = listStarters("architecture", [
-    { path: "starters/architecture/blank.yaml", text: 'diagram: "1"\n' },
-    { path: "templates/broken.yaml", text: null },
-  ]);
-  assert.deepEqual(
-    startersInGroup(entries, "template").map((entry) => entry.unreadable),
-    [true],
-  );
-  // An unreadable template is listed (and refused) but never chosen for the person.
-  assert.equal(groupStarter(entries, "template"), "blank");
-  // No examples at all (hosted mode's templates are documents, not starters): Blank.
-  assert.equal(groupStarter(entries, "example"), "blank");
-  assert.equal(groupStarter([], "template"), "blank");
 });
 
 // ── One starter, one result (shared with MCP diagram_create) ─────────────────────────────
@@ -876,24 +801,6 @@ test("the Home toolbar preselects the browsed folder for the role it creates", (
     role: "diagram",
     folder: "",
   });
-});
-
-// DG-93 D2c: the Marketecture strip says what ships: tile reorder and region weights under manual.
-test("the Marketecture strip's Draggable line names what ships", async () => {
-  const source = await readFile(`${root}/src/home/create-dialog.tsx`, "utf8");
-  const block = /marketecture: \{[\s\S]*?facts: \[([\s\S]*?)\],/.exec(
-    source,
-  )?.[1];
-  assert.ok(block, "the marketecture strip is in the dialog");
-  assert.match(
-    block,
-    /"Reorder tiles and resize regions under layout: manual"/,
-  );
-  assert.doesNotMatch(block, /Nothing yet|coming/);
-  assert.doesNotMatch(
-    source,
-    /Reordering tiles and resizing regions by hand comes next/,
-  );
 });
 
 // Owner rule (2026-10-05): Catalog's "Create component" is the Create dialog, so a component made

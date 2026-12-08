@@ -1,16 +1,13 @@
 /**
- * The illustrated choice cards of the Create dialog (the diagram kinds and the document kinds):
- * one radio group, arrow keys move the selection over the cards that can be chosen. Brand-ui has
- * no card radio, so the cards are drawn here, once, for both steps.
+ * Illustrated choice cards (the chart forms and starts of the chart insert dialog): one radio group, arrow keys
+ * move the selection over the cards that can be chosen. Brand-ui has no card radio, so the cards
+ * are drawn here.
  */
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { Badge, Text, cn } from "@elabs-ai/components-ui";
 
-/**
- * DG-329: the classes that make these cards, one place, so a card that must carry more than a text
- * label (the Design choice's radio and Default badge) wears exactly the same selection.
- */
-export const CHOICE_CARD = {
+/** The classes that make these cards, in one place. */
+const CHOICE_CARD = {
   grid: "min-[420px]:grid-cols-3",
   gap: "gap-2.5",
   frame:
@@ -54,7 +51,6 @@ export function ChoiceCards<Id extends string>({
   onRefuse,
   dataAttribute,
   wide = false,
-  titleEnd,
 }: {
   title: string;
   labelId: string;
@@ -65,13 +61,10 @@ export function ChoiceCards<Id extends string>({
   /** The attribute that carries each card's id (a test and style hook), e.g. `data-kind`. */
   dataAttribute: `data-${string}`;
   /**
-   * DG-200: four cards a row once the group's own column is wide enough (a container query, so
-   * the Create dialog's narrow phone layout keeps two or three), with a flatter illustration:
-   * every diagram kind then shows without scrolling at 1456×821.
+   * DG-200: four cards a row once the group's own column is wide enough (a container query, so a
+   * phone keeps two or three), with a flatter illustration.
    */
   wide?: boolean;
-  /** DG-200: something small at the end of the heading row (the Create dialog's key hint). */
-  titleEnd?: ReactNode;
 }) {
   const nodes = useRef(new Map<Id, HTMLButtonElement>());
   const selectable = cards.filter((card) => !card.unavailable);
@@ -93,18 +86,9 @@ export function ChoiceCards<Id extends string>({
 
   return (
     <div className={cn("flex flex-col gap-2", wide && "@container")}>
-      {titleEnd ? (
-        <div className="flex min-h-6 items-center justify-between gap-2">
-          <Text variant="eyebrow" tone="muted" id={labelId}>
-            {title}
-          </Text>
-          {titleEnd}
-        </div>
-      ) : (
-        <Text variant="eyebrow" tone="muted" id={labelId}>
-          {title}
-        </Text>
-      )}
+      <Text variant="eyebrow" tone="muted" id={labelId}>
+        {title}
+      </Text>
       <div
         role="radiogroup"
         aria-labelledby={labelId}
@@ -150,8 +134,6 @@ export function ChoiceCards<Id extends string>({
               <span
                 className={cn(
                   "block overflow-hidden rounded-sm border border-border bg-background p-1 text-muted-foreground",
-                  // Wide rows draw a flatter illustration, so two rows of cards fit the column
-                  // under Name (5:2 since DG-359, which leaves the column some room at 1456×821).
                   wide ? "aspect-[5/2]" : "aspect-[3/2]",
                   !available && "opacity-60",
                 )}

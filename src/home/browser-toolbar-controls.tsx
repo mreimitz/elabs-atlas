@@ -19,7 +19,7 @@ import {
   Search,
   X,
 } from "lucide-react";
-import { CREATE_LABELS } from "./create-dialog";
+import { CREATE_LABELS } from "./create/labels";
 import type { CreateRole } from "./starters";
 import { hostedCreateInitial } from "../managed/library-collections";
 import { isAdministratorSession } from "../settings/settings-tabs";

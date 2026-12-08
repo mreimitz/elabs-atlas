@@ -1,15 +1,10 @@
 /**
- * DG-140 D4a: the Document step of the Create dialog: the document kind cards, and the "Start
- * from" list of the chosen kind (its outline first, then its readable templates). The cards are
- * the diagram kind cards' own component. The text a choice writes is built here, pure, so the
+ * DG-140 D4a: what a new document starts from: the document kinds, and "Start from" of the chosen
+ * kind (its outline first, then its readable templates). The text a choice writes is built here, pure, so the
  * preview and Create send the same text.
  */
-import type { ReactNode } from "react";
-import { Label, RadioGroup, RadioGroupItem } from "@elabs-ai/components-ui";
-import { ChoiceCards, type ChoiceCard } from "./choice-cards";
 import { DOCUMENT_DESIGN_IDS } from "../../server/managed/document-kinds.mjs";
 import { fillPlaceholder } from "../managed/document-placeholders";
-import { DocumentKindIllustration } from "./document-kind-illustrations";
 import {
   BLANK_CHOICE,
   DOCUMENT_KIND_CHOICES,
@@ -22,8 +17,6 @@ import {
 import { FILE_IMPORT_LABELS } from "../managed/file-import";
 
 export const DOCUMENT_CREATE_LABELS = {
-  kinds: "Document kind",
-  startFrom: "Start from",
   /** `<Kind> outline` for a kind; the blank document has no outline to speak of. */
   outline: (choice: DocumentKindChoice) =>
     choice.kind === null ? choice.label : `${choice.label} outline`,
@@ -32,14 +25,11 @@ export const DOCUMENT_CREATE_LABELS = {
   templateHint: "A copy of a shared template.",
   /** A template titled like a design or a kind: that word alone means the design or the kind. */
   sampleText: (title: string) => `${title} sample text`,
-  readingTemplates: "Reading templates…",
   titleRefused:
     "This template's header could not take the name. Choose another start, or fix the template.",
-  announce: (choice: DocumentKindChoice) =>
-    `${choice.label} selected. ${choice.description}`,
 } as const;
 
-/** The cards of the step: the blank document first (selected by default), then the kinds. */
+/** The document kinds as the window lists them: the blank document first, then the kinds. */
 export const DOCUMENT_STEP_CHOICES: readonly DocumentKindChoice[] = [
   BLANK_CHOICE,
   ...DOCUMENT_KIND_CHOICES.filter((entry) => entry.id !== BLANK_CHOICE.id),
@@ -146,7 +136,7 @@ export function documentCreateText(
 }
 
 /**
- * The Document step's preview: the text Create sends, or the reason there is none. A non-null
+ * A new document's preview: the text Create sends, or the reason there is none. A non-null
  * `error` means Create is not ready.
  */
 export function documentPreview(
@@ -159,120 +149,4 @@ export function documentPreview(
   return text === null
     ? { text: null, error: DOCUMENT_CREATE_LABELS.titleRefused }
     : { text, error: null };
-}
-
-/** The kind cards of the Document step: a radio group, arrow keys move the selection. */
-export function DocumentChoicePicker({
-  choice,
-  onChange,
-  labelId,
-  titleEnd,
-}: {
-  choice: DocumentChoiceId;
-  onChange: (choice: DocumentKindChoice) => void;
-  labelId: string;
-  /** Beside the heading: the Create dialog's keyboard hint (DG-200). */
-  titleEnd?: ReactNode;
-}) {
-  const cards: ChoiceCard<DocumentChoiceId>[] = DOCUMENT_STEP_CHOICES.map(
-    (entry) => ({
-      id: entry.id,
-      label: entry.label,
-      illustration: (
-        <DocumentKindIllustration kind={entry.id} className="block size-full" />
-      ),
-    }),
-  );
-  return (
-    <ChoiceCards
-      wide
-      title={DOCUMENT_CREATE_LABELS.kinds}
-      labelId={labelId}
-      cards={cards}
-      value={choice}
-      onChange={(id) => {
-        const next = DOCUMENT_STEP_CHOICES.find((entry) => entry.id === id);
-        if (next) onChange(next);
-      }}
-      dataAttribute="data-document-kind"
-      titleEnd={titleEnd}
-    />
-  );
-}
-
-/** "Start from" for the Document step: a short radio list, arrow keys move the selection. */
-export function DocumentStartFrom({
-  id,
-  options,
-  value,
-  loading,
-  onChange,
-}: {
-  id: string;
-  options: readonly DocumentStartOption[];
-  value: string;
-  loading: boolean;
-  onChange: (id: string) => void;
-}) {
-  const selected = options.some((o) => o.id === value && !o.disabled)
-    ? value
-    : OUTLINE_OPTION;
-  return (
-    <div className="flex flex-col gap-2">
-      <Label id={`${id}-label`}>{DOCUMENT_CREATE_LABELS.startFrom}</Label>
-      <RadioGroup
-        value={selected}
-        onValueChange={onChange}
-        aria-labelledby={`${id}-label`}
-        aria-busy={loading}
-        // The negative margin and padding leave the focus ring room inside the scroll box.
-        className="-m-1 flex max-h-40 flex-col gap-1.5 overflow-y-auto p-1"
-      >
-        {options.map((option) => {
-          const optionId = `${id}-option-${option.id}`;
-          return (
-            <div
-              key={option.id}
-              className="relative flex min-w-0 items-start gap-2"
-            >
-              <RadioGroupItem
-                id={optionId}
-                value={option.id}
-                data-start-from={option.id}
-                disabled={option.disabled}
-                aria-describedby={`${optionId}-hint`}
-                className="mt-0.5"
-              />
-              <Label
-                htmlFor={optionId}
-                className="flex min-w-0 flex-col items-start gap-0 font-normal"
-              >
-                <span
-                  className={
-                    option.disabled
-                      ? "text-body font-medium text-muted-foreground"
-                      : "text-body font-medium text-foreground"
-                  }
-                >
-                  {option.label}
-                </span>
-                <span
-                  id={`${optionId}-hint`}
-                  data-slot="start-from-hint"
-                  className="text-caption text-muted-foreground"
-                >
-                  {option.hint}
-                </span>
-              </Label>
-            </div>
-          );
-        })}
-      </RadioGroup>
-      {loading ? (
-        <p className="text-caption text-muted-foreground" role="status">
-          {DOCUMENT_CREATE_LABELS.readingTemplates}
-        </p>
-      ) : null}
-    </div>
-  );
 }

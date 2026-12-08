@@ -1,4 +1,10 @@
-import type { ComponentProps, ReactElement } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ReactElement,
+} from "react";
 import {
   Tooltip,
   TooltipContent,
@@ -16,6 +22,13 @@ export interface WithTooltipProps {
    * label in the tooltip only; the accessible name stays `label`.
    */
   shortcut?: string;
+  /**
+   * For a control that opens a list or menu: whether it is open. Closing it hands the focus back
+   * to the control, and that focus is no request for the tooltip: shown, it would take the next
+   * Escape from the dialog around it. The tooltip stays closed until the pointer leaves the
+   * control or the focus moves on.
+   */
+  menuOpen?: boolean;
 }
 
 /**
@@ -33,10 +46,36 @@ export function WithTooltip({
   children,
   side = "bottom",
   shortcut,
+  menuOpen,
 }: WithTooltipProps) {
+  const [open, setOpen] = useState(false);
+  const quiet = useRef(false);
+  const wasOpen = useRef(false);
+  // A layout effect: it runs before the closing list hands the focus back.
+  useLayoutEffect(() => {
+    if (wasOpen.current && !menuOpen) quiet.current = true;
+    wasOpen.current = Boolean(menuOpen);
+  }, [menuOpen]);
+  const control =
+    menuOpen === undefined
+      ? {}
+      : {
+          open: open && !menuOpen,
+          onOpenChange: (next: boolean) => {
+            if (!next || !quiet.current) setOpen(next);
+          },
+        };
+  const wake = () => {
+    quiet.current = false;
+  };
   return (
-    <Tooltip>
-      <TooltipTrigger asChild aria-label={label}>
+    <Tooltip {...control}>
+      <TooltipTrigger
+        asChild
+        aria-label={label}
+        onBlur={wake}
+        onPointerLeave={wake}
+      >
         {children}
       </TooltipTrigger>
       <TooltipContent side={side}>

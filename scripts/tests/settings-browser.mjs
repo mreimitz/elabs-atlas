@@ -59,6 +59,7 @@ import {
   revision,
   uuid,
 } from "./helpers/managed-ui-fixtures.mjs";
+import { createWindow } from "./helpers/create-window.mjs";
 import { grant, personalArea } from "./helpers/managed-ui-collab-fixtures.mjs";
 import {
   SECRET,
@@ -2504,36 +2505,28 @@ async function managedHomeLanding(browser) {
       overflow.page <= 0 && overflow.home <= 0,
       JSON.stringify(overflow),
     );
-    // New diagram on the hero opens the shared Create dialog (2026-10-06): the drawing
+    // New diagram on the hero opens the shared Create window (2026-10-06): the drawing
     // never covers the button.
     await hero.evaluate((element) =>
       element.scrollIntoView({ block: "start" }),
     );
+    const createUi = createWindow(page);
     const created = await page
       .getByRole("button", { name: "New asset" })
       .click({ timeout: 5000 })
-      .then(() =>
-        page.getByRole("dialog", { name: "Create" }).waitFor({ timeout: 5000 }),
-      )
+      .then(() => createUi.dialog.waitFor({ timeout: 5000 }))
       .then(
         () => true,
         () => false,
       );
-    check(`${label}: New diagram on the hero opens the Create dialog`, created);
+    check(`${label}: New diagram on the hero opens the Create window`, created);
     if (created) {
-      const create = page.getByRole("dialog", { name: "Create" });
-      // Three choice groups: what is made, the kind cards, and Start from's Blank, Template
-      // or Example (DG-200), which sits in the starter choice.
-      const kindCards = create.locator(
-        '[role="radiogroup"][aria-labelledby$="-kinds"]',
-      );
-      const starter = create.locator('[data-slot="starter-choice"]');
+      const create = await createUi.opened();
+      // DG-580: the gallery of kinds, and Start from in the sheet's title block.
       check(
-        `${label}: the Create dialog offers the kind cards and Start from`,
-        (await kindCards.count()) === 1 &&
-          (await kindCards.getByRole("radio").count()) > 1 &&
-          (await starter.count()) === 1 &&
-          (await starter.getByRole("radiogroup").count()) === 1,
+        `${label}: the Create window offers the kinds and Start from`,
+        (await createUi.gallery.getByRole("radio").count()) > 1 &&
+          (await createUi.cellOf("start").count()) === 1,
       );
       await page.keyboard.press("Escape");
       await expect(create).toBeHidden();

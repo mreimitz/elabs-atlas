@@ -1,5 +1,5 @@
 /**
- * DG-329 test harness: the real Create dialog and the real Properties window on the design
+ * DG-329 test harness: the real Create window and the real Properties window on the design
  * fixtures, served by a throwaway Vite server (scripts/tests/design-picker-browser.mjs). No server:
  * the client is `configureManaged`'s stand-in, and what is created or written is recorded on
  * `window.__created` and `window.__edits`.
@@ -26,6 +26,7 @@ import "../../src/index.css";
 import customerStoryText from "../../workspace/templates/customer-story.md?raw";
 import solutionDesignText from "../../workspace/templates/solution-design.md?raw";
 import { FIXTURE_DESIGN_DATA } from "../../src/design/design-data";
+import { setCatalogSession } from "../../src/catalog/catalog-source";
 import { CreateDialog, type CreateTarget } from "../../src/home/create-dialog";
 import {
   Button,
@@ -350,11 +351,14 @@ const client = {
         yaml:
           id in STORY_PUBLICATIONS
             ? storyManifest(STORY_PUBLICATIONS[id]!)
-            : id === "dp-2" || id === `dp-many-${changesBehind + 1}`
-              ? `version: ${firstDocument.version}\n`
-              : id.startsWith("dp-many-") && id !== "dp-many-1"
-                ? `version: 1.0.${Number(id.slice("dp-many-".length)) - 1}\n`
-                : "version: 1.0.0\n",
+            : // The Create sheet draws a story with the design its contract names.
+              id.startsWith("design:")
+              ? designManifest(id.slice("design:".length))
+              : id === "dp-2" || id === `dp-many-${changesBehind + 1}`
+                ? `version: ${firstDocument.version}\n`
+                : id.startsWith("dp-many-") && id !== "dp-many-1"
+                  ? `version: 1.0.${Number(id.slice("dp-many-".length)) - 1}\n`
+                  : "version: 1.0.0\n",
       },
     },
   }),
@@ -398,9 +402,6 @@ const target: CreateTarget = {
   roleOf: () => "diagram",
   trail: () => ["Personal"],
   ancestors: () => [],
-  location: (_role, name) => `Personal / ${name}`,
-  nameHint: "Becomes the title. Saved at:",
-  savesAs: () => "Saved as a diagram in this folder.",
   create: () => Promise.reject(new Error("The harness creates no diagrams.")),
   designs,
   stories: {
@@ -450,7 +451,6 @@ const target: CreateTarget = {
         text: solutionDesignText,
       },
     ],
-    savesAs: "Saved as a document in this folder.",
     create: async (input) => {
       created.push(input);
       return { open: () => undefined };
@@ -548,6 +548,9 @@ function Properties() {
     </>
   );
 }
+
+// Signed in, so the Create sheet draws an asset before it exists.
+if (!(view in KINDS)) setCatalogSession(true);
 
 if (view in KINDS) {
   const path = `managed/${view}`;

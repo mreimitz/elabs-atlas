@@ -1,16 +1,14 @@
 /**
- * DG-228 D2: the Story step of the Create dialog. The narrative starters (Linear deck,
+ * DG-228 D2: what a new story starts from. The narrative starters (Linear deck,
  * Walkthrough with detours, Demo story) are `story` documents of Public › Templates, seeded by
  * the release; the design the author picks (a `story-template` document of Design › Story designs
  * since DG-323, or one left in Public › Templates) names itself in the text and supplies the
  * kinds whose outline `from: outline` builds a linear story from. DG-329: no design is ever taken
  * because it was the first one read. Creating copies a starter's
- * text (never a link) and calls the story create; its `{{placeholders}}` stay in the story and
- * are listed as information (`storyPlaceholders`), the story-level ones apart from the slides'.
+ * text (never a link) and calls the story create; its `{{placeholders}}` stay in the story.
  *
  * Pure over scripted data except `loadStoryStartSet`, which reads the templates folder.
  */
-import { parse } from "yaml";
 import { parsePresentation } from "../../server/managed/story-source.mjs";
 import {
   buildOutlineStory,
@@ -24,7 +22,7 @@ import {
   type StoryDesignReader,
 } from "./document-create-templates";
 import type { DocumentTemplate } from "./document-kinds";
-import { findPlaceholders, fillPlaceholder } from "./document-placeholders";
+import { fillPlaceholder } from "./document-placeholders";
 import type { ManagedFolder } from "./guards";
 import { setDesignName } from "../story-player/compare/template-pin";
 
@@ -66,16 +64,10 @@ const words = (id: string) =>
   id.charAt(0).toUpperCase() + id.slice(1).replace(/-/g, " ");
 
 export const STORY_CREATE_LABELS = {
-  starters: "Story starter",
-  slideKind: "Slides follow",
-  slideKindHint: "The slide kind sets which slides the story starts with.",
-  readingTemplates: "Reading starters…",
-  readingDesigns: "Reading designs…",
-  slideKindsComeWithDesign: "The slide kinds come with the design.",
   unavailable: "Not in Public › Templates yet.",
   notSeeded: "Starter unavailable",
   notInDesign: "Not in this design",
-  // Why a starter cannot be drawn by the design chosen: said on the card, and if it is pressed.
+  // Why a starter cannot be drawn by the design chosen: said where the picture would stand.
   designLacksKind: (kind: string) => `This design has no ${words(kind)} kind.`,
   designLacksField: (kind: string, field: string) =>
     `This design's ${words(kind)} kind needs ${words(field).toLowerCase()}, which this starter does not have.`,
@@ -83,22 +75,9 @@ export const STORY_CREATE_LABELS = {
     `This design has no ${words(layout)} layout.`,
   movedTo: (from: string, to: string) =>
     `This design cannot draw ${from}. ${to} selected.`,
-  storyLevel: "About the whole story",
-  slideLevel: "In the slides and scenes",
-  design: "Story design",
-  placeholdersTitle: "Left to fill in",
-  placeholdersHint:
-    "These fields contain example prompts. Fill them in when editing your story.",
-  noPlaceholders: "Nothing left to fill in.",
-  submit: "Create story and open",
-  failed: "Could not create the story",
-  savesAs: "Saved as a story in this folder.",
-  description:
-    "Choose a starter, name your story, and Atlas creates it with a default route and opens it.",
-  announce: (label: string) => `${label} selected.`,
 } as const;
 
-/** What one opening of the Story step reads. */
+/** What one opening of the Create window reads for a story. */
 export interface StoryStartSet {
   /** Public › Templates `story` documents by starter id (absent: not seeded or unreadable). */
   templates: Partial<Record<StoryStarterId, DocumentTemplate>>;
@@ -294,50 +273,4 @@ export function storyStartText(
         error: "This starter's header could not take the name.",
       }
     : { text: filled, error: null };
-}
-
-export interface StoryPlaceholders {
-  /** Placeholders of the front matter, plus the cover's promise: about the whole story. */
-  story: string[];
-  /** Placeholders of the slides, with how often each appears. */
-  slides: { name: string; count: number }[];
-}
-
-/**
- * The names of the placeholders in the front matter outside the story's scenes and connections:
- * the title and the customer, the routes' audiences. The scenes' own (a diagram's title, a
- * demo's address) are the story's parts and are listed with the slides'.
- */
-function storyLevelNames(front: string): Set<string> {
-  const names = new Set<string>();
-  let data: unknown;
-  try {
-    data = parse(front.replace(/^---\r?\n/, "").replace(/\r?\n---\s*$/, ""));
-  } catch {
-    data = null;
-  }
-  if (data && typeof data === "object" && !Array.isArray(data)) {
-    const rest = structuredClone(data) as Record<string, unknown>;
-    const story = rest.story;
-    if (story && typeof story === "object" && !Array.isArray(story)) {
-      delete (story as Record<string, unknown>).scenes;
-      delete (story as Record<string, unknown>).connections;
-    }
-    for (const use of findPlaceholders(JSON.stringify(rest)))
-      names.add(use.name);
-  } else for (const use of findPlaceholders(front)) names.add(use.name);
-  return names;
-}
-
-/** The `{{placeholders}}` still in `text`, the story-level ones apart from the slides'. */
-export function storyPlaceholders(text: string): StoryPlaceholders {
-  const front = /^---\r?\n[\s\S]*?\r?\n---(?=\r?\n|$)/.exec(text);
-  const level = front ? storyLevelNames(front[0]) : new Set<string>();
-  const story = new Set<string>();
-  const slides: { name: string; count: number }[] = [];
-  for (const use of findPlaceholders(text)) {
-    if (level.has(use.name) || use.name === "promise") story.add(use.name);
-    else slides.push({ name: use.name, count: use.count });
-  }
-  return { story: [...story], slides };
 }

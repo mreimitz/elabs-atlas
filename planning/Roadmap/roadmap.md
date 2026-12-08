@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-08T03:03:15Z"
+timestamp: "2026-12-08T08:53:09Z"
 status: "active"
 ---
 
@@ -568,6 +568,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-576-percent-area-charts](completed/DG-576-percent-area-charts/item.md) — Percent area charts in documents · `done`
 * [DG-579-how-to-build-with](completed/DG-579-how-to-build-with/item.md) — How to build with Atlas · `done`
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`
+* [DG-580-create-window-the-live](completed/DG-580-create-window-the-live/item.md) — Create window: the live sheet · `done`
 * [DG-60-dialect-compatibility](completed/DG-60-dialect-compatibility/item.md) — YAML and API compatibility, migrations, and frozen corpus · `done`
 * [DG-61-product-ci](completed/DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `done`
 * [DG-64-security-hardening](completed/DG-64-security-hardening/item.md) — Managed threat model and cross-surface security hardening · `done`
@@ -647,6 +648,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [RS-40-atlas-whiteboards](../Research/RS-40-atlas-whiteboards/topic.md) — Atlas Whiteboards and Story walkthroughs · `active`
 * [RS-41-complete-theme-ai-operable](../Research/RS-41-complete-theme-ai-operable/topic.md) — One complete theme, operable by AI · `active`
 * [RS-42-chart-studio-charts-as](../Research/RS-42-chart-studio-charts-as/topic.md) — Chart Studio: charts as assets and a story-first chart workbench · `active`
+* [RS-43-create-dialog-live-sheet](../Research/RS-43-create-dialog-live-sheet/topic.md) — Create dialog: the live sheet · `active`
 
 ## Documentation
 

@@ -90,10 +90,6 @@ test("the folder tree is the Personal tree, named Personal, plus an entry point'
   assert.equal(target.initialFolder({ folder: team.id }), team.id);
   assert.deepEqual(target.trail(drafts.id), ["Personal", "Designs", "Drafts"]);
   assert.deepEqual(target.ancestors(drafts.id), [personal.id, designs.id]);
-  assert.equal(
-    target.location("diagram", "Checkout", drafts.id),
-    "Personal / Designs / Drafts / Checkout",
-  );
   assert.equal(target.roleOf(team.id), "diagram");
 });
 
@@ -101,12 +97,11 @@ test("a component is saved as one in the chosen folder, the Personal top include
   prepare();
   const target = ui.managedCreateTarget;
   assert.equal(target.roleOf(personal.id, "component"), "component");
-  assert.equal(
-    target.savesAs("component"),
-    "Saved as a component in this folder.",
-  );
-  assert.equal(target.savesAs("diagram"), "Saved as a diagram in this folder.");
 });
+
+/** The entries one group of Start from lists. */
+const inGroup = (entries, group) =>
+  entries.filter((entry) => ui.starterGroup(entry) === group);
 
 test("the starters are the release's, for every kind", async () => {
   prepare();
@@ -341,7 +336,7 @@ test("Template lists the readable diagrams of Public/Templates for the chosen ki
   // Architecture: the landscape only; the process template, the document and the unreadable
   // diagram are not under it.
   const architecture = ui.listStarters("architecture", sources);
-  const templates = ui.startersInGroup(architecture, "template");
+  const templates = inGroup(architecture, "template");
   assert.deepEqual(
     templates.map((entry) => [entry.id, entry.label, entry.description]),
     [
@@ -356,31 +351,22 @@ test("Template lists the readable diagrams of Public/Templates for the chosen ki
   assert.equal(templates[0].origin, "template");
   assert.equal(templates[0].unreadable, false);
   // The bundled starters stay Blank and Example.
-  assert.equal(ui.startersInGroup(architecture, "blank").length, 1);
-  assert.ok(ui.startersInGroup(architecture, "example").length > 0);
+  assert.equal(inGroup(architecture, "blank").length, 1);
+  assert.ok(inGroup(architecture, "example").length > 0);
   assert.ok(
-    ui
-      .startersInGroup(architecture, "example")
-      .every((entry) => entry.origin === "starter"),
+    inGroup(architecture, "example").every(
+      (entry) => entry.origin === "starter",
+    ),
   );
-  // Process lists its own template; the search reads the title.
+  // Process lists its own template.
   const process = ui.listStarters("process", sources);
   assert.deepEqual(
-    ui.startersInGroup(process, "template").map((entry) => entry.label),
+    inGroup(process, "template").map((entry) => entry.label),
     ["Order pipeline"],
   );
-  assert.deepEqual(ui.startersInGroup(process, "template", "order"), [
-    ui.startersInGroup(process, "template")[0],
-  ]);
-  assert.deepEqual(ui.startersInGroup(process, "template", "landscape"), []);
-  // Choosing Template starts on its first template.
-  assert.equal(
-    ui.groupStarter(architecture, "template"),
-    landscape.document.id,
-  );
-  // A kind with no template: Template is empty, so the dialog says there is none.
+  // A kind with no template lists none.
   assert.deepEqual(
-    ui.startersInGroup(ui.listStarters("sequence", sources), "template"),
+    inGroup(ui.listStarters("sequence", sources), "template"),
     [],
   );
 });
@@ -447,7 +433,7 @@ test("creating from a hosted template that links components pins them as the tem
   // An Example (a bundled starter) still sends no pins.
   await ui.managedCreateTarget.create({
     ...base,
-    starter: ui.startersInGroup(entries, "example")[0],
+    starter: inGroup(entries, "example")[0],
   });
   assert.deepEqual(sent[1].dependencySelections, []);
   ui.setManagedRoutes(false);
@@ -485,10 +471,7 @@ test("a person who cannot read Public/Templates gets no templates and no error",
   assert.ok(loaded.sources.every((source) => !source.template));
   assert.ok(loaded.sources.length > 1, "the bundled starters are still there");
   assert.deepEqual(
-    ui.startersInGroup(
-      ui.listStarters("architecture", loaded.sources),
-      "template",
-    ),
+    inGroup(ui.listStarters("architecture", loaded.sources), "template"),
     [],
   );
   // The folders still load: the failed read changes nothing else.
@@ -513,8 +496,8 @@ test("templateStarterSources: each template is a source named by its ID, found u
   const entries = ui.listStarters("architecture", sources);
   // Two templates with one title stay two entries.
   assert.deepEqual(
-    ui.startersInGroup(entries, "template").map((entry) => entry.id),
+    inGroup(entries, "template").map((entry) => entry.id),
     ["t-1", "t-2", "t-3"],
   );
-  assert.deepEqual(ui.startersInGroup(entries, "example"), []);
+  assert.deepEqual(inGroup(entries, "example"), []);
 });

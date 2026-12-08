@@ -199,3 +199,45 @@ export function searchDialogFrame(viewport: {
     preview: viewport.width > px.previewHiddenFrom,
   };
 }
+
+/**
+ * DG-580 (RS-43 concept section 3): the Create window's frame. 1,024 by 648 px at most, never
+ * closer than 16 px to the window's edges, with three columns: the types, the gallery and the
+ * sheet. Up to 1,000 px the outer columns are narrower and the gallery shows two tiles a row;
+ * up to 860 px the window fills the screen and its parts stand below one another.
+ */
+export const CREATE_DIALOG_PX = {
+  width: 1024,
+  height: 648,
+  gutter: 16,
+  fullFrom: 860,
+  narrowUpTo: 1000,
+} as const;
+
+/** The frame's size classes (literal strings so Tailwind finds them). */
+export const CREATE_DIALOG_CLASS =
+  "flex flex-col gap-0 overflow-x-hidden overflow-y-auto min-[861px]:overflow-hidden p-0 inset-0 translate-x-0 translate-y-0 w-full max-w-none sm:max-w-none h-dvh max-h-none rounded-none border-0 min-[861px]:inset-auto min-[861px]:left-1/2 min-[861px]:top-1/2 min-[861px]:-translate-x-1/2 min-[861px]:-translate-y-1/2 min-[861px]:w-[min(1024px,calc(100vw-32px))] min-[861px]:h-[min(648px,calc(100dvh-32px))] min-[861px]:rounded-xl min-[861px]:grid min-[861px]:grid-rows-[minmax(0,1fr)] min-[861px]:grid-cols-[140px_minmax(0,1fr)_350px] min-[1001px]:grid-cols-[160px_minmax(0,1fr)_424px]";
+
+/** The frame in a viewport, in CSS pixels: what the classes above draw. */
+export function createDialogFrame(viewport: {
+  width: number;
+  height: number;
+}): {
+  width: number;
+  height: number;
+  columns: [number, number, number] | null;
+  tilesPerRow: 2 | 3 | null;
+} {
+  const px = CREATE_DIALOG_PX;
+  if (viewport.width <= px.fullFrom)
+    return { ...viewport, columns: null, tilesPerRow: null };
+  const width = Math.min(px.width, viewport.width - 2 * px.gutter);
+  const narrow = viewport.width <= px.narrowUpTo;
+  const [types, sheet] = narrow ? [140, 350] : [160, 424];
+  return {
+    width,
+    height: Math.min(px.height, viewport.height - 2 * px.gutter),
+    columns: [types, width - types - sheet, sheet],
+    tilesPerRow: narrow ? 2 : 3,
+  };
+}

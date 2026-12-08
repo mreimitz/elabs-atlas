@@ -383,12 +383,28 @@ export function pageOverflow(
   return undefined;
 }
 
-/** DG-252: the adaptive galleries the layout under way found too tall; null between layouts. */
-let tallGalleries: Set<string> | null = null;
+interface LayoutRun {
+  design: DocumentDesign;
+  /** DG-252: the adaptive galleries found too tall so far; null when none is looked for. */
+  tall: Set<string> | null;
+}
+
+/**
+ * Each layout under way, by the element it lays its pages out in. Paged.js has one handler for
+ * all of them, and layouts overlap: a Create preview (DG-580) starts while a Pages view, or a
+ * preview that was left, is still being laid out.
+ */
+const layoutRuns = new WeakMap<Element, LayoutRun>();
+
+function layoutRunOf(page: Element): LayoutRun | null {
+  for (let at: Element | null = page; at; at = at.parentElement) {
+    const run = layoutRuns.get(at);
+    if (run) return run;
+  }
+  return null;
+}
 
 let labelsRegistered = false;
-// The existing one-print lock serializes layouts; the handler uses this run's design.
-let activeDesign: DocumentDesign | null = null;
 
 async function loadPaged() {
   const paged = await import("pagedjs");
@@ -423,13 +439,15 @@ async function loadPaged() {
         }
       }
       afterPageLayout(pageElement: HTMLElement) {
+        const run = layoutRunOf(pageElement);
+        const design = run?.design;
         pageElement.style.setProperty(
           "--atlas-page-label",
           cssString(
             pageLabel(
               pageNumberOf(pageElement),
-              activeDesign?.frame?.["page-number-offset"] ??
-                (activeDesign?.cover === false ? 0 : 1),
+              design?.frame?.["page-number-offset"] ??
+                (design?.cover === false ? 0 : 1),
             ),
           ),
         );
@@ -437,9 +455,9 @@ async function loadPaged() {
         try {
           paintPageArt(
             pageElement,
-            activeDesign?.placements,
-            activeDesign?.artSources,
-            activeDesign?.frame?.["closing-bottom"],
+            design?.placements,
+            design?.artSources,
+            design?.frame?.["closing-bottom"],
           );
         } catch {
           // The page keeps its content without its art.
@@ -448,9 +466,9 @@ async function loadPaged() {
         releaseEmptyFootnoteArea(pageElement);
         // DG-252: an adaptive strip with a panel taller than 55% of the page prints one figure
         // per page; `layoutPages` lays the text out again with it in that form.
-        if (tallGalleries)
+        if (run?.tall)
           for (const key of tallAdaptiveGalleries(pageElement))
-            tallGalleries.add(key);
+            run.tall.add(key);
       }
     }
     paged.registerHandlers(PageLabels);
@@ -482,6 +500,7 @@ export async function layoutPages(
   target: HTMLElement,
   frame: PageFrame,
   design: DocumentDesign = PLAIN_DESIGN,
+  apart = false,
 ): Promise<PagedLayout> {
   const paged = await loadPaged();
   target.dataset.design = design.id;
@@ -499,13 +518,13 @@ export async function layoutPages(
       : 0;
   const copy = adaptive > 0 ? content.cloneNode(true) : null;
   const tall = adaptive > 0 ? new Set<string>() : null;
-  tallGalleries = tall;
-  let first: PagedLayout;
-  try {
-    first = await previewOnce(paged, content, target, design);
-  } finally {
-    tallGalleries = null;
-  }
+  const first = await previewOnce(
+    paged,
+    content,
+    target,
+    { design, tall },
+    apart,
+  );
   if (!copy || !tall || tall.size === 0) return first;
   first.destroy();
   for (const gallery of Array.from(
@@ -513,7 +532,28 @@ export async function layoutPages(
   ))
     if (tall.has(gallery.getAttribute(GALLERY_KEY) ?? ""))
       gallery.setAttribute("data-print-form", "sequence");
-  return previewOnce(paged, copy, target, design);
+  return previewOnce(paged, copy, target, { design, tall: null }, apart);
+}
+
+let apartRuns = 0;
+
+/**
+ * DG-580: this layout's rules reach `target` alone. Paged.js writes them for every page in the
+ * document, so a preview being laid out would restyle an open Pages view for some frames.
+ */
+function keepStylesApart(
+  polisher: import("pagedjs").Polisher,
+  target: HTMLElement,
+) {
+  apartRuns += 1;
+  const run = String(apartRuns);
+  target.dataset.layoutApart = run;
+  const scoped = (css: string) =>
+    `@scope ([data-layout-apart="${run}"]) {\n${css.replaceAll(":root", ":scope")}\n}`;
+  for (const style of polisher.inserted ?? [])
+    style.textContent = scoped(style.textContent ?? "");
+  const insert = polisher.insert.bind(polisher);
+  polisher.insert = (css) => insert(scoped(css));
 }
 
 /** One Paged.js layout of `content` into `target`, then the contents entries' numbers. */
@@ -521,9 +561,12 @@ async function previewOnce(
   paged: Awaited<ReturnType<typeof loadPaged>>,
   content: Node,
   target: HTMLElement,
-  design: DocumentDesign,
+  run: LayoutRun,
+  apart: boolean,
 ): Promise<PagedLayout> {
+  const { design } = run;
   const previewer = new paged.Previewer();
+  if (apart) keepStylesApart(previewer.polisher, target);
   // Each page watches its size (a ResizeObserver) until it is destroyed; the polisher's styles
   // live in the document's head. Either can fail on a half-made layout: the rest still goes.
   const destroy = () => {
@@ -539,18 +582,18 @@ async function previewOnce(
     }
   };
   try {
-    activeDesign = design;
+    layoutRuns.set(target, run);
     await previewer.preview(
       content,
       [{ [window.location.href]: pageFrameCss(design) }],
       target,
     );
   } catch (error) {
-    activeDesign = null;
     destroy();
     throw error;
+  } finally {
+    layoutRuns.delete(target);
   }
-  activeDesign = null;
   writeContentsNumbers(
     target,
     design.frame?.["page-number-offset"] ?? (design.cover === false ? 0 : 1),

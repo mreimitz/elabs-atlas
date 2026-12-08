@@ -1,15 +1,13 @@
 /**
- * DG-388 milestone 4, the app side of "Import a file": the Create dialog's "Start from: A file"
+ * DG-388 milestone 4, the app side of "Import a file": the Create window's "Start from: A file"
  * option (only under Blank document, unavailable with one sentence without a convert service),
  * the client's two calls and strict answer guard, the report's words, and the file drop's type
- * check. Pure over scripted data: no server, static markup only. The hosted flow end to end is
+ * check. Pure over scripted data: no server and no markup. The hosted flow end to end is
  * the walk step `file-import` and the DB suite `managed-file-import`.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { createElement as h } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { runnerImport } from "vite";
 import {
   CSRF,
@@ -93,47 +91,6 @@ test("the file option is the Blank document's last start, and only when the targ
   );
   assert.equal(option("checking").disabled, true);
   assert.equal(option("checking").hint, ui.FILE_IMPORT_LABELS.checking);
-});
-
-test("without a convert service the file option renders choosable, YAML only, with its one sentence as the description", () => {
-  const html = renderToStaticMarkup(
-    h(ui.DocumentStartFrom, {
-      id: "s",
-      options: ui.documentStartOptions(ui.BLANK_CHOICE, [], [], "unavailable"),
-      value: ui.FILE_OPTION,
-      loading: false,
-      onChange() {},
-    }),
-  );
-  const radio = html.match(/<button[^>]*data-start-from="file"[^>]*>/)?.[0];
-  assert.ok(radio, html);
-  assert.doesNotMatch(radio, /disabled=""/);
-  assert.match(radio, /aria-describedby="s-option-file-hint"/);
-  assert.match(radio, /aria-checked="true"/);
-  assert.match(
-    html,
-    /id="s-option-file-hint"[^>]*>YAML only: converting PDF and Office files is not set up on this Atlas\.</,
-  );
-  const outline = html.match(/<button[^>]*data-start-from="outline"[^>]*>/)[0];
-  assert.match(outline, /aria-checked="false"/);
-});
-
-test("while the server is asked the file option is disabled and never the selection", () => {
-  const html = renderToStaticMarkup(
-    h(ui.DocumentStartFrom, {
-      id: "s",
-      options: ui.documentStartOptions(ui.BLANK_CHOICE, [], [], "checking"),
-      value: ui.FILE_OPTION,
-      loading: false,
-      onChange() {},
-    }),
-  );
-  const radio = html.match(/<button[^>]*data-start-from="file"[^>]*>/)?.[0];
-  assert.ok(radio, html);
-  assert.match(radio, /disabled=""/);
-  assert.match(radio, /aria-checked="false"/);
-  const outline = html.match(/<button[^>]*data-start-from="outline"[^>]*>/)[0];
-  assert.match(outline, /aria-checked="true"/);
 });
 
 test("the file type check: PDF, Word, PowerPoint and Excel by extension, any case, a name before the dot", () => {

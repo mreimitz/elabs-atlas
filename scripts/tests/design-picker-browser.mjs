@@ -1,34 +1,39 @@
-// DG-329: the Design choice in the Create dialog and Properties › Design and Theme in a real
+// DG-329: the Design choice in the Create window and Properties › Design and Theme in a real
 // browser, on the harness tests/design-picker/ served by a throwaway Vite server (port 5431 + the local testPortOffset,
 // ATLAS_DESIGN_PICKER_PORT; never a dev server's port). No Docker, no Atlas server: the real dialogs on the
 // design fixtures; what is created or written is read back from `window.__created`, `__edits`.
 //
 // - Create: the tenant's default is preselected; each starter and a document write the chosen
-//   design's name; several designs and no default: none selected and Create waits; loading,
-//   refused then Try again, none published.
+//   design's name; several designs and no default: none selected and Create waits, saying why;
+//   loading, refused then Try again, none published.
 // - Properties: one line and no theme pin; Switch and Pin change one line and keep the comment;
 //   naming no design shows "Uses the default design"; each of restricted, conflict, read-only and
 //   outside Edit; a diagram's Theme writes its root line and offers no pin.
-// - Keyboard: the whole flow with Tab, arrows and Space, a visible focus ring 3:1 against the
-//   page, Escape closes. Reduced motion removes the cards' transition.
+// - Keyboard: the whole flow with Tab, arrows and Enter, a visible focus ring 3:1 against the
+//   page, Escape closes. Reduced motion removes the pictures' transition.
 // - Every screen and state, light and dark, 1280 and 390 px: no sideways scroll, text contrast AA,
 //   no page or console error.
 // - Arrival: held reads draw the ready rows, so the window keeps its height and top when they come;
-//   the Create fold shows each design card whole at scroll 0; a design that cannot draw a starter
-//   says why on the card.
+//   Create's Name, Design and Create button stand still; a design that cannot draw a starter says
+//   why on the starter's picture.
 // - The third round: the panel's code held, the File menu getting Properties ready, one design as
-//   information, a design with no print look, Design before the fields, a template named like a
-//   design, the version Select, the rows the slide kinds and the Start from list keep.
+//   information, an organization's own design, a template named like a design, the version Select.
 // - Lines starting "measure -" report a size the owner decides on; they assert nothing.
 // - ATLAS_DESIGN_PICKER_SHOTS=<dir> saves them; ATLAS_DESIGN_PICKER_ONLY=<text>[|<text>] runs only
 //   the checks whose name contains one of them.
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
+import {
+  contractFromManifest,
+  parseTemplate,
+} from "../../server/managed/story-template.mjs";
+import { loadOrganizationPack } from "../../server/organization-pack.mjs";
+import { createWindow } from "./helpers/create-window.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
 import { testPort, localSettings } from "../../server/local-settings.mjs";
 const DEV_SERVER_PORTS = (({ devPort, previewPort, serverPort }) => [
@@ -46,6 +51,14 @@ if (DEV_SERVER_PORTS.includes(port))
 const shots = process.env.ATLAS_DESIGN_PICKER_SHOTS ?? null;
 if (shots) await mkdir(shots, { recursive: true });
 const only = process.env.ATLAS_DESIGN_PICKER_ONLY ?? null;
+const storyContract = contractFromManifest(
+  parseTemplate(
+    readFileSync(
+      `${loadOrganizationPack().files["starters.folder"]}/templates/corporate.story-template.yaml`,
+      "utf8",
+    ),
+  ).manifest,
+);
 // A version list's rows as shown; its unseen sizer (P37) is no row.
 const SHOWN_ROWS = ":scope > li:not([data-slot=newest-changes-sizer])";
 
@@ -104,7 +117,7 @@ async function contrastProblems(page) {
       // Pictures of slides and pages draw a design's own colours, not the app's.
       if (
         node.closest(
-          "[aria-hidden=true],svg,[data-stand-in],[data-slide],[data-page]",
+          "[aria-hidden=true],svg,[data-stand-in],[data-slide],[data-page],[data-slot=create-preview-picture]",
         )
       )
         continue;
@@ -130,72 +143,87 @@ async function contrastProblems(page) {
   });
 }
 
-/** The focused control's ring: present, and 3:1 against the page around it. */
-async function focusRing(page) {
-  return page.evaluate(() => {
-    const node = document.activeElement;
-    const style = getComputedStyle(node);
-    const outline =
-      style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 1;
-    const ctx = canvas.getContext("2d", { willReadFrequently: true });
-    const rgb = (color) => {
-      ctx.clearRect(0, 0, 1, 1);
-      ctx.fillStyle = color;
-      ctx.fillRect(0, 0, 1, 1);
-      return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
-    };
-    const lum = ([r, g, b]) => {
-      const f = (v) => {
-        v /= 255;
-        return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+/**
+ * The focused control's ring: present, and 3:1 against the page around it. `inset`: the control
+ * fills its place to the edge, so its ring is drawn inside.
+ */
+async function focusRing(page, { inset = false, on = null } = {}) {
+  return page.evaluate(
+    ([inside, drawnOn]) => {
+      const focused = document.activeElement;
+      // A field's ring stands on its label, a tile's on its picture.
+      const node = !drawnOn
+        ? focused
+        : (focused.closest(drawnOn) ?? focused.querySelector(drawnOn));
+      const style = getComputedStyle(node);
+      const outline =
+        style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0;
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      const rgb = (color) => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        return [...ctx.getImageData(0, 0, 1, 1).data.slice(0, 3)];
       };
-      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
-    };
-    let bgColor = "rgb(255,255,255)";
-    for (let n = node.parentElement; n; n = n.parentElement) {
-      const c = getComputedStyle(n).backgroundColor;
-      if (rgb(c) && !/rgba\(.*, 0\)$/.test(c) && c !== "transparent") {
-        bgColor = c;
-        break;
+      const lum = ([r, g, b]) => {
+        const f = (v) => {
+          v /= 255;
+          return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        };
+        return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+      };
+      let bgColor = "rgb(255,255,255)";
+      for (let n = node.parentElement; n; n = n.parentElement) {
+        const c = getComputedStyle(n).backgroundColor;
+        if (rgb(c) && !/rgba\(.*, 0\)$/.test(c) && c !== "transparent") {
+          bgColor = c;
+          break;
+        }
       }
-    }
-    // The indicator's layers: the outline, and each outset box-shadow with a spread (the
-    // ring; the soft elevation shadows have none). The ring counts when one layer stands 3:1
-    // against the page it is drawn on.
-    const COLOR =
-      /(rgba?\([^)]*\)|oklch\([^)]*\)|oklab\([^)]*\)|lab\([^)]*\)|color\([^)]*\)|#[0-9a-f]+)/i;
-    const layers = [];
-    if (outline) layers.push(style.outlineColor);
-    for (const layer of style.boxShadow.split(/,(?![^(]*\))/)) {
-      const color = layer.match(COLOR)?.[0];
-      const lengths = layer.replace(COLOR, "").match(/-?[\d.]+px/g) ?? [];
-      if (color && !/inset/.test(layer) && parseFloat(lengths[3] ?? "0") > 0)
-        layers.push(color);
-    }
-    const alpha = (color) => {
-      ctx.clearRect(0, 0, 1, 1);
-      ctx.fillStyle = color;
-      ctx.fillRect(0, 0, 1, 1);
-      return ctx.getImageData(0, 0, 1, 1).data[3];
-    };
-    const ratios = layers
-      .filter((color) => alpha(color) === 255)
-      .map((color) => {
-        const [x, y] = [lum(rgb(color)), lum(rgb(bgColor))].sort(
-          (a, b) => b - a,
-        );
-        return (x + 0.05) / (y + 0.05);
-      });
-    return {
-      layers,
-      page: bgColor,
-      open: node.getAttribute("data-open"),
-      visible: ratios.length > 0,
-      contrast: Math.max(0, ...ratios),
-    };
-  });
+      // The indicator's layers: the outline, and each outset box-shadow with a spread (the
+      // ring; the soft elevation shadows have none). The ring counts when one layer stands 3:1
+      // against the page it is drawn on.
+      const COLOR =
+        /(rgba?\([^)]*\)|oklch\([^)]*\)|oklab\([^)]*\)|lab\([^)]*\)|color\([^)]*\)|#[0-9a-f]+)/i;
+      const layers = [];
+      if (outline) layers.push(style.outlineColor);
+      for (const layer of style.boxShadow.split(/,(?![^(]*\))/)) {
+        const color = layer.match(COLOR)?.[0];
+        const lengths = layer.replace(COLOR, "").match(/-?[\d.]+px/g) ?? [];
+        if (
+          color &&
+          /inset/.test(layer) === inside &&
+          // Inside, a line along one edge counts too: nothing else is drawn there.
+          (inside || parseFloat(lengths[3] ?? "0") > 0)
+        )
+          layers.push(color);
+      }
+      const alpha = (color) => {
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = color;
+        ctx.fillRect(0, 0, 1, 1);
+        return ctx.getImageData(0, 0, 1, 1).data[3];
+      };
+      const ratios = layers
+        .filter((color) => alpha(color) === 255)
+        .map((color) => {
+          const [x, y] = [lum(rgb(color)), lum(rgb(bgColor))].sort(
+            (a, b) => b - a,
+          );
+          return (x + 0.05) / (y + 0.05);
+        });
+      return {
+        layers,
+        page: bgColor,
+        open: node.getAttribute("data-open"),
+        visible: ratios.length > 0,
+        contrast: Math.max(0, ...ratios),
+      };
+    },
+    [inset, on],
+  );
 }
 
 const CREATE_STATES = [
@@ -266,6 +294,7 @@ const server = await testViteServer({
       "@milkdown/kit/prose/state",
       "@milkdown/kit/utils",
       "modern-screenshot",
+      "monaco-editor",
       "elkjs/lib/elk.bundled.js",
       "@milkdown/kit/preset/commonmark",
       "@milkdown/kit/prose/model",
@@ -319,6 +348,11 @@ async function check(name, run) {
 const url = (view, state, theme = "light") =>
   `http://127.0.0.1:${port}/tests/design-picker/index.html?view=${view}&state=${state}&theme=${theme}`;
 
+/** Pages showing the Create window: its sheet reads a server this harness does not have. */
+const answered = new WeakSet();
+const API = "**/api/v1/**";
+const STORY_CONTRACT = /\/api\/v1\/story-contract(\?|$)/;
+
 async function openPage({
   width = 1280,
   height = 900,
@@ -330,6 +364,20 @@ async function openPage({
     reducedMotion,
     deviceScaleFactor: width < 500 ? 2 : 1,
   });
+  // A story's design, as the server answers it, for Create and Properties alike.
+  await context.route(STORY_CONTRACT, (route) => {
+    const asked = new URL(route.request().url()).searchParams;
+    const template = asked.get("template");
+    return route.fulfill({
+      json: {
+        template,
+        version: asked.get("version") ?? "1",
+        publicationId: `design:${template}`,
+        documentId: "d1",
+        contract: storyContract,
+      },
+    });
+  });
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(`page: ${error.message}`));
   page.on("console", (message) => {
@@ -337,36 +385,60 @@ async function openPage({
     if (
       message.type() === "error" &&
       !/favicon/.test(message.location().url) &&
-      !/^WebSocket connection to /.test(message.text())
+      !/^WebSocket connection to /.test(message.text()) &&
+      !(answered.has(page) && /\/api\/v1\//.test(message.location().url))
     )
-      errors.push(`console: ${message.text()}`);
+      errors.push(`console: ${message.text()} ${message.location().url}`);
   });
   current = { page, errors };
   return { page, errors, close: () => context.close() };
 }
 
-/** The harness on `view`, in `state`, with the Create dialog's step chosen. */
+/** The harness on `view`, in `state`: Properties. Any request it cannot answer is an error. */
 async function show(page, view, state, theme = "light") {
+  if (answered.delete(page)) await page.unroute(API);
   await page.goto(url(view, state, theme));
   const dialog = page.getByRole("dialog");
   await dialog.waitFor();
-  if (view === "story-create") {
-    await dialog.getByRole("radio", { name: "Story", exact: true }).click();
-  }
-  if (view === "document-create") {
-    await dialog.getByRole("radio", { name: "Document", exact: true }).click();
-  }
-  // Playwright's click can scroll the body while the window still animates in: a tap does not.
-  if (view.endsWith("-create"))
-    await dialog.evaluate((node) => {
-      for (const box of node.querySelectorAll("*"))
-        if (box.scrollTop > 0) box.scrollTop = 0;
-    });
   return dialog;
 }
 
-const designCard = (dialog, name) =>
-  dialog.locator(`[data-design-choice="${name}"]`);
+/** The harness on `view`, in `state`: the Create window, with the view's type chosen. */
+async function showCreate(page, view, state, theme = "light") {
+  if (!answered.has(page)) {
+    answered.add(page);
+    await page.route(API, (route) =>
+      STORY_CONTRACT.test(route.request().url())
+        ? route.fallback()
+        : route.fulfill({ status: 404, json: {} }),
+    );
+  }
+  await page.goto(url(view, state, theme));
+  const ui = createWindow(page);
+  await ui.opened();
+  await ui.type(view.replace("-create", ""));
+  return ui;
+}
+
+/** Resolves when the Design choice says `words`. */
+const designRead = (ui, words) =>
+  ui.cellOf("design").getByText(words, { exact: true }).waitFor();
+/** The Design choice as a control: there is none while nothing can be chosen. */
+const designMenu = (ui) =>
+  ui.cellOf("design").and(ui.dialog.locator('button[aria-haspopup="listbox"]'));
+/** Create waits and says `reason`; null: it can be pressed. */
+async function waitsFor(ui, reason) {
+  await expect(ui.submit).toHaveAccessibleDescription(reason ?? "");
+  if (reason) await expect(ui.submit).toHaveAttribute("aria-disabled", "true");
+  else await expect(ui.submit).not.toHaveAttribute("aria-disabled", "true");
+}
+/** Names the asset, creates it and answers with the text that was sent. */
+async function createAs(page, ui, name) {
+  await ui.name(name);
+  await ui.create();
+  await page.waitForFunction(() => window.__created.length > 0);
+  return createdText(page);
+}
 const createdText = (page) =>
   page.evaluate(() => window.__created.at(-1)?.text ?? null);
 const edits = (page) => page.evaluate(() => window.__edits);
@@ -404,28 +476,20 @@ try {
   await check(
     "Create: the tenant's default story design is preselected",
     async () => {
-      const dialog = await show(page, "story-create", "filled");
-      await designCard(dialog, "corporate").waitFor();
-      await assert.doesNotReject(
-        designCard(dialog, "corporate")
-          .locator("[data-state=checked]")
-          .first()
-          .waitFor(),
-      );
+      const ui = await showCreate(page, "story-create", "filled");
+      await designRead(ui, "Corporate");
+      await ui.openMenu("design");
+      const [first, second] = [
+        ui.optionOf("design", "Corporate"),
+        ui.optionOf("design", "Summit 2026"),
+      ];
+      assert.equal(await first.getAttribute("aria-selected"), "true");
+      assert.equal(await second.getAttribute("aria-selected"), "false");
       assert.equal(
-        await designCard(dialog, "corporate").getAttribute("data-selected"),
-        "",
+        await first.locator("[data-option-mark]").innerText(),
+        "Default",
       );
-      assert.equal(
-        await designCard(dialog, "summit").getAttribute("data-selected"),
-        null,
-      );
-      assert.equal(
-        await designCard(dialog, "corporate")
-          .getByText("Default", { exact: true })
-          .count(),
-        1,
-      );
+      assert.equal(await second.locator("[data-option-mark]").count(), 0);
     },
   );
 
@@ -433,16 +497,11 @@ try {
     await check(
       `Create: ${starter} writes the chosen story design's name`,
       async () => {
-        const dialog = await show(page, "story-create", "filled");
-        await designCard(dialog, "summit").waitFor();
-        await dialog.locator(`[data-story-starter="${starter}"]`).click();
-        await designCard(dialog, "summit").click();
-        await dialog.getByLabel(/^Name/).fill("Quarterly pitch");
-        await dialog
-          .getByRole("button", { name: /Create story and open/ })
-          .click();
-        await page.waitForFunction(() => window.__created.length > 0);
-        const text = await createdText(page);
+        const ui = await showCreate(page, "story-create", "filled");
+        await designRead(ui, "Corporate");
+        await ui.tile(`story:${starter}`);
+        await ui.cell("design", "Summit 2026");
+        const text = await createAs(page, ui, "Quarterly pitch");
         assert.match(text, /^template: summit$/m, text.slice(0, 300));
         assert.equal(text.match(/^template:/gm)?.length, 1);
       },
@@ -450,15 +509,13 @@ try {
     await check(
       `Create: ${starter} keeps the default when none is picked`,
       async () => {
-        const dialog = await show(page, "story-create", "filled");
-        await designCard(dialog, "corporate").waitFor();
-        await dialog.locator(`[data-story-starter="${starter}"]`).click();
-        await dialog.getByLabel(/^Name/).fill("Quarterly pitch");
-        await dialog
-          .getByRole("button", { name: /Create story and open/ })
-          .click();
-        await page.waitForFunction(() => window.__created.length > 0);
-        assert.match(await createdText(page), /^template: corporate$/m);
+        const ui = await showCreate(page, "story-create", "filled");
+        await designRead(ui, "Corporate");
+        await ui.tile(`story:${starter}`);
+        assert.match(
+          await createAs(page, ui, "Quarterly pitch"),
+          /^template: corporate$/m,
+        );
       },
     );
   }
@@ -466,77 +523,62 @@ try {
   await check(
     "Create: a document writes the chosen design's name",
     async () => {
-      const dialog = await show(page, "document-create", "filled");
-      await designCard(dialog, "whitepaper").waitFor();
-      assert.equal(
-        await designCard(dialog, "plain").getAttribute("data-selected"),
-        "",
+      const ui = await showCreate(page, "document-create", "filled");
+      await designRead(ui, "Plain");
+      await ui.cell("design", "Whitepaper");
+      assert.match(
+        await createAs(page, ui, "Quarterly report"),
+        /^design: whitepaper$/m,
       );
-      await designCard(dialog, "whitepaper").click();
-      await dialog.getByLabel(/^Name/).fill("Quarterly report");
-      await dialog
-        .getByRole("button", { name: /Create/ })
-        .last()
-        .click();
-      await page.waitForFunction(() => window.__created.length > 0);
-      assert.match(await createdText(page), /^design: whitepaper$/m);
     },
   );
 
-  for (const view of ["story-create", "document-create"]) {
-    const [first, second] =
-      view === "story-create"
-        ? ["corporate", "summit"]
-        : ["plain", "whitepaper"];
+  for (const [view, first, second] of [
+    ["story-create", "Corporate", "Summit 2026"],
+    ["document-create", "Plain", "Whitepaper"],
+  ]) {
     await check(
       `Create, ${view}: no default leaves none selected and Create waiting`,
       async () => {
-        const dialog = await show(page, view, "nodefault");
-        await designCard(dialog, first).waitFor();
+        const ui = await showCreate(page, view, "nodefault");
+        await designRead(ui, "Choose a design");
+        await ui.name("Quarterly");
+        await waitsFor(ui, "Choose a design first");
+        await ui.openMenu("design");
         assert.equal(
-          await dialog.locator("[data-design-choice][data-selected]").count(),
+          await ui
+            .menuOf("design")
+            .locator('[role=option][aria-selected="true"]')
+            .count(),
           0,
         );
-        await dialog.getByLabel(/^Name/).fill("Quarterly");
-        await dialog.locator("[data-slot=design-choice-required]").waitFor();
-        const create = dialog.getByRole("button", { name: /^Create/ }).last();
-        assert.equal(await create.isDisabled(), true);
-        await designCard(dialog, second).click();
-        assert.equal(await create.isDisabled(), false);
-        assert.equal(
-          await dialog.locator("[data-slot=design-choice-required]").count(),
-          0,
-        );
+        await ui.closeMenu("design");
+        await ui.cell("design", second);
+        await waitsFor(ui, null);
       },
     );
     await check(`Create, ${view}: loading`, async () => {
-      const dialog = await show(page, view, "loading");
-      await dialog.locator('[data-design-choice-state="loading"]').waitFor();
-      assert.equal(
-        await dialog
-          .locator('[data-design-choice-state="loading"]')
-          .getAttribute("aria-busy"),
-        "true",
-      );
+      const ui = await showCreate(page, view, "loading");
+      await designRead(ui, "Loading…");
+      assert.equal(await designMenu(ui).count(), 0);
     });
     await check(`Create, ${view}: refused, then Try again`, async () => {
-      const dialog = await show(page, view, "error");
-      await dialog.locator('[data-design-choice-state="error"]').waitFor();
+      const ui = await showCreate(page, view, "error");
+      await designRead(ui, "Did not load");
       await page.evaluate(() => {
         window.__designsOk = true;
       });
-      await dialog.locator("[data-slot=design-choice-retry]").click();
-      await designCard(dialog, first).waitFor();
-    });
-    await check(`Create, ${view}: none published`, async () => {
-      const dialog = await show(page, view, "empty");
-      await dialog.locator('[data-design-choice-state="empty"]').waitFor();
+      await ui
+        .cellOf("design")
+        .getByRole("button", { name: "Try again" })
+        .click();
+      await designRead(ui, first);
     });
     await check(`Create, ${view}: Escape cancels`, async () => {
-      const dialog = await show(page, view, "filled");
-      await designCard(dialog, first).waitFor();
+      const ui = await showCreate(page, view, "filled");
+      await designRead(ui, first);
       await page.keyboard.press("Escape");
-      await dialog.waitFor({ state: "hidden" });
+      await ui.dialog.waitFor({ state: "hidden" });
       assert.deepEqual(await page.evaluate(() => window.__created), []);
     });
   }
@@ -544,38 +586,44 @@ try {
   await check(
     "Create: the whole flow by keyboard, with a visible ring",
     async () => {
-      const dialog = await show(page, "story-create", "filled");
-      await designCard(dialog, "corporate").waitFor();
-      await dialog.getByLabel(/^Name/).fill("Keyboard");
-      let reached = false;
-      for (let i = 0; i < 25 && !reached; i += 1) {
-        await page.keyboard.press("Tab");
-        reached = await page.evaluate(
-          () => !!document.activeElement?.closest("[data-design-choice]"),
+      const ui = await showCreate(page, "story-create", "filled");
+      await designRead(ui, "Corporate");
+      await ui.name("Keyboard");
+      const tabTo = async (selector) => {
+        for (let i = 0; i < 25; i += 1) {
+          await page.keyboard.press("Tab");
+          if (
+            await page.evaluate(
+              (wanted) => document.activeElement?.matches(wanted),
+              selector,
+            )
+          )
+            return;
+        }
+        assert.fail(`Tab reaches ${selector}`);
+      };
+      const ringed = async (selector, options) => {
+        await tabTo(selector);
+        const ring = await focusRing(page, options);
+        assert.ok(
+          ring.contrast >= 3,
+          `${selector} ring ${ring.contrast} ${JSON.stringify(ring)}`,
         );
-      }
-      assert.ok(reached, "Tab reaches the design choice");
-      const ring = await focusRing(page);
-      assert.ok(
-        ring.contrast >= 3,
-        `ring ${ring.contrast} ${JSON.stringify(ring)}`,
-      );
-      await page.keyboard.press("ArrowDown", { delay: 60 });
-      await page.waitForFunction(() =>
-        document
-          .querySelector('[data-design-choice="summit"]')
-          ?.hasAttribute("data-selected"),
-      );
-      reached = false;
-      for (let i = 0; i < 25 && !reached; i += 1) {
-        await page.keyboard.press("Tab");
-        reached = await page.evaluate(() =>
-          /Create story and open/.test(
-            document.activeElement?.textContent ?? "",
-          ),
-        );
-      }
-      assert.ok(reached, "Tab reaches Create");
+      };
+      const inField = { inset: true, on: "label" };
+      await ringed("[data-type]", { inset: true });
+      await ringed("input[type=search]", inField);
+      await ringed("[data-tile]", { on: "span" });
+      await ringed("[data-slot=create-name]", inField);
+      await ringed('[data-cell="slides"]', { inset: true });
+      await ringed('[data-cell="design"]', { inset: true });
+      await page.keyboard.press("Enter");
+      await ui.menuOf("design").waitFor();
+      await page.keyboard.press("ArrowDown");
+      await page.keyboard.press("Enter");
+      await ui.menuOf("design").waitFor({ state: "detached" });
+      await designRead(ui, "Summit 2026");
+      await tabTo('[data-slot="dialog-shell-primary"]');
       await page.keyboard.press("Enter");
       await page.waitForFunction(() => window.__created.length > 0);
       assert.match(await createdText(page), /^template: summit$/m);
@@ -784,12 +832,13 @@ try {
   );
 
   await check(
-    "Motion: the cards use the fast token, and reduced motion removes it",
+    "Motion: the pictures use the fast token, and reduced motion removes it",
     async () => {
-      const dialog = await show(page, "story-create", "filled");
-      const card = designCard(dialog, "corporate");
-      await card.waitFor();
-      const moving = await card.evaluate((node) => {
+      const pictureOf = (ui) =>
+        ui.tileOf("story:linear-deck").locator(":scope > span").first();
+      const ui = await showCreate(page, "story-create", "filled");
+      await pictureOf(ui).waitFor();
+      const moving = await pictureOf(ui).evaluate((node) => {
         const style = getComputedStyle(node);
         const probe = document.createElement("div");
         probe.style.transitionDuration = "var(--t-fast)";
@@ -801,10 +850,9 @@ try {
       assert.equal(moving.duration, moving.fast);
       assert.notEqual(moving.duration, "0s");
       const reduced = await openPage({ reducedMotion: "reduce" });
-      const still = await show(reduced.page, "story-create", "filled");
-      const stillCard = designCard(still, "corporate");
-      await stillCard.waitFor();
-      const property = await stillCard.evaluate(
+      const still = await showCreate(reduced.page, "story-create", "filled");
+      await pictureOf(still).waitFor();
+      const property = await pictureOf(still).evaluate(
         (node) => getComputedStyle(node).transitionProperty,
       );
       assert.equal(property, "none");
@@ -881,17 +929,6 @@ try {
   const designBlock = (dialog) =>
     dialog.locator("[data-slot=story-template-source]").first();
   const settle = (node) => node.page().waitForTimeout(250);
-  const CARD_LOOK = (node) => {
-    const style = getComputedStyle(node);
-    return {
-      border: style.borderTopColor,
-      width: style.borderTopWidth,
-      ground: style.backgroundColor,
-      ring: style.boxShadow,
-      radius: style.borderTopLeftRadius,
-      padding: style.paddingTop,
-    };
-  };
 
   await check(
     "Pages line: said only when a design draws, as one line with no box",
@@ -922,36 +959,6 @@ try {
   );
 
   await check(
-    "Default: Create says who set it beside the heading, with no added row",
-    async () => {
-      for (const view of ["story-create", "document-create"]) {
-        const dialog = await show(page, view, "filled");
-        const note = dialog.locator("[data-slot=design-choice-note]");
-        await note.waitFor();
-        assert.equal(
-          await note.innerText(),
-          "Your administrators set the default. You can switch later in Properties.",
-        );
-        const row = await note.evaluate((node) => {
-          const heading = node.parentElement.firstElementChild;
-          return [
-            node.getBoundingClientRect().bottom,
-            heading.getBoundingClientRect().bottom,
-          ];
-        });
-        assert.ok(Math.abs(row[0] - row[1]) < 6, `${view}: ${row}`);
-      }
-      const dialog = await show(page, "story-create", "nodefault");
-      await dialog.locator("[data-slot=design-choice-required]").waitFor();
-      assert.equal(
-        await dialog.locator("[data-slot=design-choice-note]").count(),
-        0,
-      );
-      assert.equal(await dialog.getByText("administrators").count(), 0);
-    },
-  );
-
-  await check(
     "Default: Properties says who set it and what following it means",
     async () => {
       for (const [view, line] of [
@@ -975,40 +982,33 @@ try {
   );
 
   await check(
-    "Create with no design to offer: a story waits, a document may start plain",
+    "Create with no design to offer: a story waits and says why, a document may start plain",
     async () => {
-      for (const [view, state, line, blocked] of [
+      for (const [view, state, shown, reason] of [
         [
           "story-create",
           "empty",
+          null,
           "A new story needs a design, so it cannot be created until one is available to you.",
-          true,
         ],
-        [
-          "document-create",
-          "empty",
-          "You can create the document now and choose a design later.",
-          false,
-        ],
+        ["document-create", "empty", "Plain", null],
         [
           "story-create",
           "error",
-          "A new story needs a design. It can start with the default if your administrators set one; otherwise try again.",
-          false,
+          "Did not load",
+          "The story designs did not load",
         ],
-        [
-          "document-create",
-          "error",
-          "You can create the document now and choose a design later.",
-          false,
-        ],
+        ["document-create", "error", "Did not load", null],
       ]) {
-        const dialog = await show(page, view, state);
-        await dialog.getByText(line).waitFor();
-        await dialog.getByLabel(/^Name/).fill("Quarterly");
-        const create = dialog.getByRole("button", { name: /^Create/ }).last();
-        assert.equal(await create.isDisabled(), blocked, `${view} ${state}`);
-        assert.equal(await dialog.getByText("starts with").count(), 0);
+        const ui = await showCreate(page, view, state);
+        if (shown) await designRead(ui, shown);
+        await ui.name("Quarterly");
+        await waitsFor(ui, reason);
+        if (reason)
+          await ui.dialog
+            .locator("[data-slot=create-preview]")
+            .getByText(reason)
+            .waitFor();
       }
     },
   );
@@ -1158,94 +1158,6 @@ try {
   );
 
   await check(
-    "Create: a chosen design wears the very look of a chosen starter, in both themes",
-    async () => {
-      for (const theme of ["light", "dark"]) {
-        const dialog = await show(page, "story-create", "filled", theme);
-        const design = dialog.locator("[data-design-choice][data-selected]");
-        await design.waitFor();
-        await settle(dialog);
-        const starter = dialog.locator(
-          "[data-story-starter][aria-checked=true]",
-        );
-        assert.deepEqual(
-          await design.evaluate(CARD_LOOK),
-          await starter.evaluate(CARD_LOOK),
-          theme,
-        );
-        const weight = await design
-          .locator("[data-slot=design-choice-name]")
-          .evaluate((node) => getComputedStyle(node).fontWeight);
-        assert.equal(weight, "600");
-      }
-    },
-  );
-
-  await check(
-    "Create: the Default badge moves no card's name, and captions stay whole",
-    async () => {
-      const phone = await openPage({ width: 390, height: 844 });
-      for (const open of [page, phone.page]) {
-        const dialog = await show(open, "story-create", "filled");
-        await designCard(dialog, "corporate").waitFor();
-        const rows = await dialog
-          .locator("[data-slot=design-choice-name]")
-          .evaluateAll((names) =>
-            names.map((name) => {
-              const card = name.closest("[data-design-choice]");
-              return Math.round(
-                name.getBoundingClientRect().top -
-                  card.getBoundingClientRect().top,
-              );
-            }),
-          );
-        assert.equal(new Set(rows).size, 1, `name rows ${rows}`);
-        const captions = await designCard(dialog, "corporate")
-          .locator("[data-slot=design-choice-caption]")
-          .evaluateAll((lines) =>
-            lines.map((line) => [
-              line.textContent,
-              line.getBoundingClientRect().height,
-              parseFloat(getComputedStyle(line).lineHeight),
-            ]),
-          );
-        assert.deepEqual(
-          captions.map(([text]) => text),
-          ["5 layouts", "Theme Corporate"],
-        );
-        for (const [text, height, lineHeight] of captions)
-          assert.ok(height < lineHeight * 1.5, `${text} wraps: ${height}`);
-      }
-      await phone.close();
-    },
-  );
-
-  await check(
-    "Create: the loading card is as tall as the real card, for both kinds",
-    async () => {
-      for (const view of ["story-create", "document-create"]) {
-        const held = await show(page, view, "loading");
-        const shape = held.locator("[data-design-choice-state=loading] > div");
-        await shape.first().waitFor();
-        const loading = await shape
-          .first()
-          .evaluate((node) => node.getBoundingClientRect().height);
-        const dialog = await show(page, view, "nodefault");
-        const card = dialog.locator("[data-design-choice]").last();
-        await card.waitFor();
-        await card.locator("img,svg,[data-slide]").first().waitFor();
-        const real = await card.evaluate(
-          (node) => node.getBoundingClientRect().height,
-        );
-        assert.ok(
-          Math.abs(loading - real) < 1.5,
-          `${view}: ${loading} ${real}`,
-        );
-      }
-    },
-  );
-
-  await check(
     "Version controls: Pin and the version menu share a row, the hint under them",
     async () => {
       const dialog = await show(page, "story-props", "pinned");
@@ -1336,7 +1248,6 @@ try {
 
   await check("A warning or a refusal draws the warning sign", async () => {
     for (const [view, state] of [
-      ["story-create", "error"],
       ["story-props", "error"],
       ["story-props", "restricted"],
       ["story-props", "conflict"],
@@ -1641,198 +1552,131 @@ try {
   );
 
   await check(
-    "Arrival: Story Create's right column keeps its rows, and lists no placeholder until the design is known",
+    "Arrival: Name, Design and Create stand in the same place while the designs load and once they are read",
     async () => {
       for (const width of [1280, 390]) {
-        const open = await openPage({
-          width,
-          height: width < 500 ? 844 : 900,
-        });
-        const rows = async (dialog) =>
-          dialog.evaluate((node) => {
-            // Reaching the Story segment can scroll the phone's window; the rows are what counts.
-            for (const box of node.querySelectorAll("*"))
-              if (box.scrollTop) box.scrollTop = 0;
-            const y = (selector) =>
-              node.querySelector(selector)?.getBoundingClientRect().top ?? null;
-            return {
-              preview: y("[data-slot=create-preview]"),
-              list:
-                y("[data-slot=story-placeholders-loading]") ??
-                y("[data-slot=story-placeholders]"),
+        const open = await openPage({ width, height: width < 500 ? 844 : 900 });
+        for (const [view, label] of [
+          ["story-create", "Corporate"],
+          ["document-create", "Plain"],
+        ])
+          for (const [held, read] of [
+            ["loading", "filled"],
+            ["single&hold=1", "single"],
+          ]) {
+            const places = async (state, words) => {
+              const ui = await showCreate(open.page, view, state);
+              await designRead(ui, words);
+              await open.page.waitForTimeout(400);
+              if (width === 1280)
+                assert.deepEqual(
+                  await ui.dialog.evaluate((node) =>
+                    [...node.querySelectorAll("*")]
+                      .filter(
+                        (box) =>
+                          ["auto", "scroll"].includes(
+                            getComputedStyle(box).overflowY,
+                          ) &&
+                          !box.closest("[data-slot=create-preview]") &&
+                          box.scrollHeight > box.clientHeight + 1,
+                      )
+                      .map((box) => box.dataset.slot ?? box.className),
+                  ),
+                  [],
+                  `${view} ${state}: nothing to scroll`,
+                );
+              return {
+                name: await ui.nameField.boundingBox(),
+                design: await ui.cellOf("design").boundingBox(),
+                create: await ui.submit.boundingBox(),
+              };
             };
-          });
-        const ready = await show(open.page, "story-create", "filled");
-        await designCard(ready, "corporate").waitFor();
-        await ready.locator("[data-placeholder]").first().waitFor();
-        const filled = await rows(ready);
-        for (const held of ["loading", "filled&reading=1"]) {
-          const dialog = await show(open.page, "story-create", held);
-          await dialog
-            .locator("[data-slot=story-placeholders-loading]")
-            .waitFor();
-          assert.equal(await dialog.locator("[data-placeholder]").count(), 0);
-          await dialog.getByText("Slides follow", { exact: true }).waitFor();
-          assert.equal(
-            await dialog.locator("[data-slot=story-slide-kind]").count(),
-            0,
-          );
-          // Starters still being read are no reason to open the text by itself.
-          assert.equal(
-            await dialog
-              .locator("[data-slot=create-preview]")
-              .getAttribute("data-state"),
-            "closed",
-            held,
-          );
-          const shape = await rows(dialog);
-          near(shape.list, filled.list, `${held} ${width} list`);
-          near(shape.preview, filled.preview, `${held} ${width} what follows`);
-        }
-        // Opened meanwhile, the text does not guess at what the design will decide.
-        const opened = await show(open.page, "story-create", "loading");
-        await opened
-          .locator("[data-slot=story-placeholders-loading]")
-          .waitFor();
-        await opened.locator("[data-slot=create-preview-toggle]").click();
-        await opened.locator("[data-slot=preview-reading]").waitFor();
-        assert.equal(
-          await opened.locator("[data-slot=preview-yaml]").count(),
-          0,
-        );
-        assert.equal(
-          await opened.locator("[data-slot=preview-error]").count(),
-          0,
-        );
-        // A starter whose text the design does not decide lists what it holds, while it reads.
-        const other = await show(open.page, "story-create", "loading");
-        await other
-          .locator('[data-story-starter="walkthrough-with-detours"]')
-          .click();
-        await other.locator("[data-placeholder]").first().waitFor();
+            const before = await places(held, "Loading…");
+            const after = await places(read, label);
+            for (const part of Object.keys(after))
+              for (const side of ["x", "y", "width", "height"])
+                near(
+                  before[part][side],
+                  after[part][side],
+                  `${width} ${view} ${read}: ${part} ${side}`,
+                );
+          }
         await open.close();
       }
     },
   );
 
   await check(
-    "The fold: each design card shows whole at scroll position 0, for both Create steps",
+    "A design that cannot draw a starter: its picture says why, it cannot be taken, and the choice moves",
     async () => {
-      const open = await openPage({ width: 1280, height: 900 });
-      for (const view of ["story-create", "document-create"]) {
-        for (const state of ["filled", "nodefault", "custom"]) {
-          const dialog = await show(open.page, view, state);
-          await dialog.locator("[data-design-choice]").first().waitFor();
-          if (shots)
-            await open.page.screenshot({
-              path: `${shots}/fold--${view}--${state}.png`,
-            });
-          const seen = await dialog
-            .locator("[data-design-choice]")
-            .evaluateAll((cards) =>
-              cards.map((card) => {
-                let box = card.parentElement;
-                while (
-                  !["auto", "scroll"].includes(getComputedStyle(box).overflowY)
-                )
-                  box = box.parentElement;
-                return {
-                  scroll: box.scrollTop,
-                  over:
-                    card.getBoundingClientRect().bottom -
-                    box.getBoundingClientRect().bottom,
-                };
-              }),
-            );
-          for (const { scroll, over } of seen) {
-            assert.equal(scroll, 0, `${view} ${state}`);
-            assert.ok(over <= 0, `${view} ${state}: ${over} px under the fold`);
-          }
-        }
-      }
-      await open.close();
-    },
-  );
-
-  await check(
-    "A design that cannot draw a starter: the card says why, it cannot be taken, and the choice moves",
-    async () => {
-      const starter = (dialog, id) =>
-        dialog.locator(`[data-story-starter="${id}"]`);
-      const dialog = await show(page, "story-create", "thin");
-      await designCard(dialog, "corporate").waitFor();
-      const walk = starter(dialog, "walkthrough-with-detours");
-      await walk.click();
-      assert.equal(await walk.getAttribute("aria-checked"), "true");
-      await designCard(dialog, "summit").click();
-      await walk.getByText("Not in this design").waitFor();
-      await walk
-        .getByText("This design has no Solution walkthrough kind.")
-        .waitFor();
+      const WALK = "story:walkthrough-with-detours";
+      const REFUSAL = "This design has no Solution walkthrough kind.";
+      const chosen = (ui, key) => ui.tileOf(key).getAttribute("data-chosen");
+      const said = (ui, words) =>
+        ui.dialog
+          .locator("[role=status]")
+          .filter({ hasText: words })
+          .waitFor({ state: "attached" });
+      const refuse = async (open, theme) => {
+        const ui = await showCreate(open, "story-create", "thin", theme);
+        await designRead(ui, "Corporate");
+        await ui.tile(WALK);
+        await ui.cell("design", "Summit 2026");
+        await ui.tileOf(WALK).getByText(REFUSAL).waitFor();
+        return ui;
+      };
+      const ui = await refuse(page);
+      const walk = ui.tileOf(WALK);
       assert.equal(await walk.getAttribute("aria-disabled"), "true");
-      assert.equal(await walk.getAttribute("aria-checked"), "false");
+      assert.equal(await chosen(ui, WALK), null);
       // The first it can draw takes over, and that is said.
-      assert.equal(
-        await starter(dialog, "linear-deck").getAttribute("aria-checked"),
-        "true",
+      assert.equal(await chosen(ui, "story:linear-deck"), "true");
+      await said(
+        ui,
+        "This design cannot draw Walkthrough with detours. Linear deck selected.",
       );
-      await dialog
-        .locator("[role=status]")
-        .filter({
-          hasText:
-            "This design cannot draw Walkthrough with detours. Linear deck selected.",
-        })
-        .waitFor({ state: "attached" });
-      // Pressed, it says why; arrow keys pass over it.
+      // Pressed, it says why and is not taken.
       await walk.click({ force: true });
-      assert.equal(await walk.getAttribute("aria-checked"), "false");
-      await dialog
-        .locator("[role=status]")
-        .filter({ hasText: "This design has no Solution walkthrough kind." })
-        .waitFor({ state: "attached" });
-      const deck = starter(dialog, "linear-deck");
-      await deck.focus();
+      await said(ui, REFUSAL);
+      assert.equal(await chosen(ui, WALK), null);
+      // The arrow keys stop there as well, and the choice stays until the next one.
+      await ui.tileOf("story:linear-deck").focus();
+      await page.keyboard.press("ArrowRight");
+      assert.equal(
+        await page.evaluate(() =>
+          document.activeElement?.getAttribute("data-tile"),
+        ),
+        WALK,
+      );
+      assert.equal(await chosen(ui, "story:linear-deck"), "true");
       await page.keyboard.press("ArrowRight");
       await page.waitForTimeout(60);
-      assert.equal(
-        await starter(dialog, "demo-story").getAttribute("aria-checked"),
-        "true",
-      );
-      await starter(dialog, "linear-deck").click();
+      assert.equal(await chosen(ui, "story:demo-story"), "true");
       // Create writes what the design can draw.
-      await dialog.getByLabel(/Name/).fill("Thin story");
-      await dialog
-        .getByRole("button", { name: "Create story and open" })
-        .click();
-      await page.waitForFunction(() => window.__created.length > 0);
-      assert.match(await createdText(page), /^template: summit$/m);
-      assert.match(await createdText(page), /^kind: customer-pitch$/m);
+      await ui.tile("story:linear-deck");
+      const text = await createAs(page, ui, "Thin story");
+      assert.match(text, /^template: summit$/m);
+      assert.match(text, /^kind: customer-pitch$/m);
 
       // The pick comes back with a design that can draw it.
-      const back = await show(page, "story-create", "thin");
-      await designCard(back, "corporate").waitFor();
-      const again = starter(back, "walkthrough-with-detours");
-      await again.click();
-      await designCard(back, "summit").click();
-      await again.getByText("Not in this design").waitFor();
-      await designCard(back, "corporate").click();
+      const back = await refuse(page);
+      await back.cell("design", "Corporate");
       await page.waitForTimeout(60);
-      assert.equal(await again.getAttribute("aria-checked"), "true");
-      assert.equal(await again.getByText("Not in this design").count(), 0);
+      assert.equal(await chosen(back, WALK), "true");
+      assert.equal(await back.tileOf(WALK).getByText(REFUSAL).count(), 0);
 
-      // A design that can draw none: every card says so, and Create waits, with the reason shown.
-      const bare = await show(page, "story-create", "bare");
-      await designCard(bare, "corporate").waitFor();
-      await designCard(bare, "summit").click();
-      await bare.getByText("Not in this design").first().waitFor();
-      assert.equal(await bare.getByText("Not in this design").count(), 3);
-      await bare.getByLabel(/Name/).fill("Bare story");
-      assert.ok(
-        await bare
-          .getByRole("button", { name: "Create story and open" })
-          .isDisabled(),
+      // A design that can draw none: every picture says so, and Create waits, with the reason shown.
+      const bare = await showCreate(page, "story-create", "bare");
+      await designRead(bare, "Corporate");
+      await bare.cell("design", "Summit 2026");
+      await page.waitForTimeout(60);
+      assert.equal(
+        await bare.gallery.locator('[data-tile][aria-disabled="true"]').count(),
+        3,
       );
-      await bare
+      await bare.name("Bare story");
+      await waitsFor(bare, "This design has no Customer pitch kind.");
+      await bare.dialog
         .locator("[data-slot=create-preview]")
         .getByText("This design has no Customer pitch kind.")
         .waitFor();
@@ -1847,11 +1691,7 @@ try {
             width,
             height: width < 500 ? 844 : 900,
           });
-          const refused = await show(open.page, "story-create", "thin", theme);
-          await designCard(refused, "corporate").waitFor();
-          await starter(refused, "walkthrough-with-detours").click();
-          await designCard(refused, "summit").click();
-          await refused.getByText("Not in this design").waitFor();
+          await refuse(open.page, theme);
           await open.page.waitForLoadState("networkidle");
           await open.page.waitForTimeout(300);
           await open.page.screenshot({
@@ -1913,48 +1753,6 @@ try {
     }
     await narrow.close();
   });
-
-  await check("P2: Create's left column needs no scroll", async () => {
-    const open = await openPage({ width: 1280, height: 900 });
-    for (const view of ["story-create", "document-create"]) {
-      const dialog = await show(open.page, view, "filled");
-      const card = dialog.locator("[data-design-choice]").first();
-      await card.waitFor();
-      const fit = await card.evaluate((node) => {
-        let box = node.parentElement;
-        while (!["auto", "scroll"].includes(getComputedStyle(box).overflowY))
-          box = box.parentElement;
-        return { full: box.scrollHeight, shown: box.clientHeight };
-      });
-      assert.ok(fit.full <= fit.shown, `${view}: ${JSON.stringify(fit)}`);
-    }
-    await open.close();
-  });
-
-  await check(
-    "P13: the Default badge stands beside the name, and the picture stays clean",
-    async () => {
-      for (const view of ["story-create", "document-create"]) {
-        const dialog = await show(page, view, "filled");
-        const card = dialog.locator("[data-design-choice][data-selected]");
-        await card.waitFor();
-        const seen = await card.evaluate((node) => {
-          const badge = node
-            .querySelector("[data-slot=design-choice-default]")
-            .getBoundingClientRect();
-          const name = node
-            .querySelector("[data-slot=design-choice-name]")
-            .getBoundingClientRect();
-          const picture = node.querySelector("span").getBoundingClientRect();
-          return {
-            belowPicture: badge.top >= picture.bottom,
-            beside: badge.left >= name.right && badge.top < name.bottom,
-          };
-        });
-        assert.deepEqual(seen, { belowPicture: true, beside: true }, view);
-      }
-    },
-  );
 
   await check(
     "P4: a long name leaves the chevron its size and place",
@@ -2019,50 +1817,6 @@ try {
   );
 
   await check(
-    "P7: Create's selected segment has Properties' shape in dark",
-    async () => {
-      const shadow = (node) => getComputedStyle(node).boxShadow;
-      const props = await show(page, "story-props", "filled", "dark");
-      const segment = props.locator(
-        '[data-slot=segmented-field-segment][data-state="on"]',
-      );
-      await segment.waitFor();
-      const wanted = await segment.evaluate(shadow);
-      const create = await show(page, "story-create", "filled", "dark");
-      const selected = create.getByRole("radio", {
-        name: "Story",
-        exact: true,
-      });
-      await create.getByRole("heading").first().click();
-      assert.equal(await selected.evaluate(shadow), wanted);
-      // A keyboard focus keeps its own ring.
-      await selected.focus();
-      await page.keyboard.press("ArrowLeft");
-      await page.waitForTimeout(100);
-      await page.keyboard.press("ArrowRight");
-      await page.waitForTimeout(100);
-      const again = create.getByRole("radio", { name: "Story", exact: true });
-      assert.equal(
-        await again.evaluate((node) => node === document.activeElement),
-        true,
-      );
-      const ring = await focusRing(page);
-      assert.ok(ring.ok ?? ring.outline ?? ring, JSON.stringify(ring));
-      assert.notEqual(await again.evaluate(shadow), wanted);
-      // Light is as it was: its fill and shadow already read.
-      const light = await show(page, "story-create", "filled", "light");
-      await light.getByRole("heading").first().click();
-      assert.ok(
-        !(
-          await light
-            .getByRole("radio", { name: "Story", exact: true })
-            .evaluate(shadow)
-        ).includes("inset"),
-      );
-    },
-  );
-
-  await check(
     "P8: compare speaks the button's version format and plain words",
     async () => {
       const dialog = await show(page, "story-props", "filled");
@@ -2098,15 +1852,6 @@ try {
   });
 
   // The critic's third round on DG-329, and the owner's four decisions.
-  const OFFERED_KINDS = [
-    "solution-design",
-    "reference-architecture",
-    "product-description",
-    "research",
-    "customer-story",
-    "blank",
-  ];
-
   /** Holds a lazy file's load until the returned function lets it through. */
   const holdFile = async (open, file) => {
     let release;
@@ -2353,40 +2098,6 @@ try {
     },
   );
 
-  await check(
-    "P25: with no default kept, a phone's first card keeps no row for a badge",
-    async () => {
-      for (const view of ["story-create", "document-create"]) {
-        const open = await openPage({ width: 390, height: 844 });
-        const block = async (page, state) => {
-          const dialog = await show(page, view, state);
-          const choice = dialog.locator("[data-slot=design-choice]");
-          await choice.waitFor();
-          return choice;
-        };
-        const ready = await block(open.page, "nodefault");
-        await ready.locator("[data-design-choice]").first().waitFor();
-        await open.page.waitForTimeout(250);
-        const drawn = await ready.evaluate(
-          (node) => node.getBoundingClientRect().height,
-        );
-        const tab = await open.page.context().newPage();
-        const held = await block(tab, "nodefault&hold=1");
-        await held.locator("[data-design-choice-state=loading]").waitFor();
-        await tab.waitForTimeout(250);
-        const loading = await held.evaluate(
-          (node) => node.getBoundingClientRect().height,
-        );
-        assert.ok(
-          Math.abs(loading - drawn) < 0.5,
-          `${view}: loading ${loading} against ${drawn}`,
-        );
-        await tab.close();
-        await open.close();
-      }
-    },
-  );
-
   if (shots)
     await check(
       "Pictures: a held panel and a cold first opening, in dark",
@@ -2443,116 +2154,38 @@ try {
   await check(
     "Owner D: one design in Create is shown as information, a second makes it a choice",
     async () => {
-      for (const [view, name, line] of [
-        ["story-create", "corporate", /^template: corporate$/m],
-        ["document-create", "plain", /^design: plain$/m],
+      for (const [view, label, line] of [
+        ["story-create", "Corporate", /^template: corporate$/m],
+        ["document-create", "Plain", /^design: plain$/m],
       ]) {
-        const dialog = await show(page, view, "single");
-        const only = dialog.locator("[data-design-choice-only]");
-        await only.waitFor();
-        assert.equal(await only.getAttribute("data-design-choice"), name);
-        assert.equal(await only.getByRole("radio").count(), 0, view);
-        assert.equal(await only.getByText("Default").count(), 0, view);
+        const ui = await showCreate(page, view, "single");
+        await designRead(ui, label);
+        assert.equal(await designMenu(ui).count(), 0, view);
         assert.equal(
-          await dialog.locator("[data-slot=design-choice-default]").count(),
+          await ui.cellOf("design").getByText("Default").count(),
           0,
           view,
         );
-        assert.equal(
-          await dialog.locator("[data-slot=design-choice-note]").count(),
-          0,
-          view,
-        );
-        await only.locator("img,svg,[data-slide]").first().waitFor();
-        assert.equal(await only.getAttribute("role"), "group");
-        await dialog.getByLabel(/^Name/).fill("Quarterly");
-        await dialog
-          .getByRole("button", { name: /^Create/ })
-          .last()
-          .click();
-        await page.waitForFunction(() => window.__created.length > 0);
-        assert.match(await createdText(page), line);
+        assert.match(await createAs(page, ui, "Quarterly"), line);
 
-        const several = await show(page, view, "filled");
-        const cards = several.locator("[data-design-choice]");
-        await cards.first().waitFor();
-        assert.equal(
-          await several
-            .locator("[data-slot=design-choice] [role=radio]")
-            .count(),
-          2,
-          view,
-        );
-        assert.equal(
-          await several.locator("[data-slot=design-choice-default]").count(),
-          1,
-          view,
-        );
+        const several = await showCreate(page, view, "filled");
+        await designRead(several, label);
+        const menu = await several.openMenu("design");
+        assert.equal(await several.optionsOf("design").count(), 2, view);
+        assert.equal(await menu.locator("[data-option-mark]").count(), 1, view);
       }
     },
   );
 
   await check(
-    "Owner D: the count kept draws the one design's shape while Create reads",
+    "Owner A: an organization's own document design is offered and written",
     async () => {
-      for (const view of ["story-create", "document-create"]) {
-        const ready = await show(page, view, "single");
-        await ready.locator("[data-design-choice-only]").waitFor();
-        const box = await ready
-          .locator("[data-design-choice-only]")
-          .boundingBox();
-        const held = await show(page, view, "single&hold=1");
-        const shape = held.locator('[data-design-choice-state="loading"]');
-        await shape.waitFor();
-        assert.equal(await shape.locator("[role=radio]").count(), 0, view);
-        const drawn = await shape.boundingBox();
-        near(drawn.height, box.height, `${view} height`);
-        near(drawn.y, box.y, `${view} top`);
-      }
-    },
-  );
-
-  await check(
-    "Owner A: a design with no print look stays offered and says it prints plain",
-    async () => {
-      const dialog = await show(page, "document-create", "custom");
-      const custom = designCard(dialog, "northwind-report");
-      await custom.waitFor();
-      const note = "PDF prints Plain for now.";
-      assert.equal(
-        await custom
-          .locator("[data-slot=design-choice-print-note]")
-          .innerText(),
-        note,
-      );
-      assert.equal(await custom.getByRole("alert").count(), 0);
-      const [noteHeight, noteLine] = await custom
-        .locator("[data-slot=design-choice-print-note]")
-        .evaluate((node) => [
-          node.getBoundingClientRect().height,
-          parseFloat(getComputedStyle(node).lineHeight),
-        ]);
-      assert.ok(noteHeight < noteLine * 1.5, `the note wraps: ${noteHeight}`);
-      assert.equal(
-        await designCard(dialog, "plain")
-          .locator("[data-slot=design-choice-print-note]")
-          .count(),
-        0,
-      );
-      await custom.click();
-      await dialog.getByLabel(/^Name/).fill("Report");
-      await dialog
-        .getByRole("button", { name: /^Create/ })
-        .last()
-        .click();
-      await page.waitForFunction(() => window.__created.length > 0);
-      assert.match(await createdText(page), /^design: northwind-report$/m);
-      // Every design Atlas prints stays free of the note.
-      const shown = await show(page, "document-create", "filled");
-      await designCard(shown, "whitepaper").waitFor();
-      assert.equal(
-        await shown.locator("[data-slot=design-choice-print-note]").count(),
-        0,
+      const ui = await showCreate(page, "document-create", "custom");
+      await designRead(ui, "Plain");
+      await ui.cell("design", "Northwind report");
+      assert.match(
+        await createAs(page, ui, "Report"),
+        /^design: northwind-report$/m,
       );
     },
   );
@@ -2641,28 +2274,18 @@ try {
   await check(
     "Owner C: a start from named like a design or a kind says what it holds",
     async () => {
-      const dialog = await show(page, "document-create", "filled");
-      await designCard(dialog, "whitepaper").waitFor();
-      await dialog.locator('[data-document-kind="blank"]').click();
-      const start = dialog.locator("[data-start-from=tpl-whitepaper]");
-      await start.waitFor();
-      const words = await dialog
-        .locator("[data-slot=document-start-from], [role=radiogroup]")
-        .last()
-        .innerText();
-      assert.match(words, /Whitepaper sample text/);
-      assert.doesNotMatch(words, /Whitepaper\n/);
-      for (const [kind, id, word] of [
-        ["customer-story", "tpl-customer-story", /Customer story sample text/],
-        [
-          "solution-design",
-          "tpl-solution-design",
-          /Solution design sample text/,
-        ],
+      const ui = await showCreate(page, "document-create", "filled");
+      await designRead(ui, "Plain");
+      for (const [kind, words] of [
+        ["blank", "Whitepaper sample text"],
+        ["customer-story", "Customer story sample text"],
+        ["solution-design", "Solution design sample text"],
       ]) {
-        await dialog.locator(`[data-document-kind="${kind}"]`).click();
-        await dialog.locator(`[data-start-from=${id}]`).waitFor();
-        assert.match(await dialog.innerText(), word);
+        await ui.tile(`document:${kind}`);
+        await ui.openMenu("start");
+        await ui.optionOf("start", words).waitFor();
+        assert.equal(await ui.optionOf("start", "Whitepaper").count(), 0, kind);
+        await ui.closeMenu("start");
       }
     },
   );
@@ -2700,201 +2323,23 @@ try {
   });
 
   await check(
-    "P14: every kind's note fits two lines, and every card stays above the fold",
-    async () => {
-      const open = await openPage({ width: 1280, height: 900 });
-      const dialog = await show(open.page, "document-create", "filled");
-      await designCard(dialog, "plain").waitFor();
-      for (const kind of OFFERED_KINDS) {
-        await dialog.locator(`[data-document-kind="${kind}"]`).click();
-        await open.page.waitForTimeout(100);
-        const seen = await dialog.evaluate((node) => {
-          const cards = [...node.querySelectorAll("[data-design-choice]")];
-          let box = cards[0].parentElement;
-          while (!["auto", "scroll"].includes(getComputedStyle(box).overflowY))
-            box = box.parentElement;
-          const clip = box.getBoundingClientRect().bottom;
-          return {
-            over: Math.max(
-              ...cards.map(
-                (card) => card.getBoundingClientRect().bottom - clip,
-              ),
-            ),
-            scroll: box.scrollTop,
-          };
-        });
-        assert.equal(seen.scroll, 0, kind);
-        assert.ok(seen.over <= 0, `${kind}: ${seen.over} px under the fold`);
-        // Two lines, with room to spare: still two in a column 40 px narrower.
-        const notes = await dialog
-          .locator("[data-slot=document-kind-note]")
-          .evaluateAll((lines) =>
-            lines.map((line) => {
-              const rowsOf = () => {
-                const range = document.createRange();
-                range.selectNodeContents(line);
-                return new Set(
-                  [...range.getClientRects()].map((rect) =>
-                    Math.round(rect.top),
-                  ),
-                ).size;
-              };
-              const rows = rowsOf();
-              const width = line.getBoundingClientRect().width;
-              line.style.width = `${width - 40}px`;
-              const narrower = rowsOf();
-              line.style.width = "";
-              return { rows, narrower, text: line.textContent };
-            }),
-          );
-        for (const note of notes) {
-          assert.ok(note.rows <= 2, `${kind}: ${note.rows} rows: ${note.text}`);
-          assert.ok(
-            note.narrower <= 2,
-            `${kind}: ${note.narrower} rows when 40 px narrower: ${note.text}`,
-          );
-        }
-        if (
-          shots &&
-          (kind === "customer-story" || kind === "reference-architecture")
-        )
-          await open.page.screenshot({
-            path: `${shots}/document-create--kind-${kind}--light-1280.png`,
-          });
-      }
-      await open.close();
-    },
-  );
-
-  await check(
-    "P15: Slides follow keeps its room, and says why, with no design chosen",
-    async () => {
-      const line = "The slide kinds come with the design.";
-      for (const width of [1280, 390]) {
-        const open = await openPage({ width, height: width < 500 ? 844 : 900 });
-        const chipsAt = async (dialog) =>
-          dialog.evaluate((node) => {
-            for (const box of node.querySelectorAll("*"))
-              if (box.scrollTop) box.scrollTop = 0;
-            return (
-              node
-                .querySelector("[data-slot=story-placeholders]")
-                ?.getBoundingClientRect().top ?? null
-            );
-          });
-        for (const state of ["nodefault", "error", "empty"]) {
-          const dialog = await show(open.page, "story-create", state);
-          const waiting = dialog.locator(
-            "[data-slot=story-slide-kind-waiting]",
-          );
-          await waiting.waitFor();
-          await waiting.getByText(line, { exact: true }).waitFor();
-          assert.equal(
-            await dialog.locator("[data-slot=story-slide-kind]").count(),
-            0,
-            state,
-          );
-          if (state === "nodefault") {
-            await dialog.locator("[data-placeholder]").first().waitFor();
-            const before = await chipsAt(dialog);
-            await designCard(dialog, "corporate").click();
-            await dialog.locator("[data-slot=story-slide-kind]").waitFor();
-            near(
-              await chipsAt(dialog),
-              before,
-              `${width}: what is left to fill, as the design is chosen`,
-            );
-          }
-          if (state === "empty") {
-            assert.equal(
-              await chipsAt(dialog),
-              null,
-              "no chips for a story with no design",
-            );
-            assert.equal(await dialog.locator("[data-placeholder]").count(), 0);
-          }
-        }
-        await open.close();
-      }
-    },
-  );
-
-  await check("P16: the open text says which read it waits for", async () => {
-    for (const [state, words] of [
-      ["loading", "Reading designs…"],
-      ["filled&reading=1", "Reading starters…"],
-    ]) {
-      const dialog = await show(page, "story-create", state);
-      await dialog.locator("[data-slot=create-preview-toggle]").click();
-      const reading = dialog.locator("[data-slot=preview-reading]");
-      await reading.waitFor();
-      assert.equal((await reading.innerText()).trim(), words, state);
-    }
-    if (shots)
-      for (const [theme, width] of [
-        ["light", 1280],
-        ["dark", 1280],
-        ["light", 390],
-      ]) {
-        const open = await openPage({
-          width,
-          height: width < 500 ? 844 : 900,
-        });
-        const dialog = await show(open.page, "story-create", "loading", theme);
-        await dialog.locator("[data-slot=create-preview-toggle]").click();
-        const reading = dialog.locator("[data-slot=preview-reading]");
-        await reading.waitFor();
-        await reading.scrollIntoViewIfNeeded();
-        await open.page.screenshot({
-          path: `${shots}/story-create--preview-reading--${theme}-${width}.png`,
-        });
-        await open.close();
-      }
-  });
-
-  await check(
-    "P17: a slide kind's words wrap whole inside the list",
+    "P17: a slide kind's words stand whole in the Slides for menu",
     async () => {
       for (const width of [1280, 390]) {
         const open = await openPage({ width, height: width < 500 ? 844 : 900 });
-        const dialog = await show(open.page, "story-create", "filled");
-        const kinds = dialog.locator("[data-slide-kind]");
-        await kinds.first().waitFor();
-        const seen = await kinds.evaluateAll((radios) =>
-          radios.map((radio) => {
-            const row = radio.parentElement;
-            const clipped = [...row.querySelectorAll("*")].filter(
-              (node) =>
-                node.scrollWidth > node.clientWidth + 1 &&
-                getComputedStyle(node).overflow !== "visible",
-            );
-            const list = row.parentElement;
-            const words = row.querySelector("label > span:last-child");
-            const box = words.getBoundingClientRect();
-            return {
-              clipped: clipped.length,
-              listHeight: list.getBoundingClientRect().height,
-              past: box.right - row.getBoundingClientRect().right,
-              rows: Math.round(
-                box.height / parseFloat(getComputedStyle(words).lineHeight),
-              ),
-              fontSize: getComputedStyle(words).fontSize,
-            };
-          }),
-        );
-        for (const row of seen) {
-          assert.equal(row.clipped, 0, `${width}: ${JSON.stringify(row)}`);
-          assert.ok(row.past <= 1, `${width}: ${JSON.stringify(row)}`);
-          // The room P26 sized: 180 px wide, 160 on a phone.
-          assert.ok(
-            row.listHeight <= (width > 820 ? 180 : 160),
-            `${width}: ${row.listHeight}`,
-          );
-          assert.equal(row.fontSize, seen[0].fontSize);
-        }
-        assert.ok(
-          seen.some((row) => row.rows > 1),
-          `${width}: the longest words take a second row`,
+        const ui = await showCreate(open.page, "story-create", "filled");
+        await designRead(ui, "Corporate");
+        await ui.openMenu("slides");
+        const labels = ui.menuOf("slides").locator("[data-option-label]");
+        assert.ok((await labels.count()) > 1);
+        assert.deepEqual(
+          await labels.evaluateAll((nodes) =>
+            nodes
+              .filter((node) => node.scrollWidth > node.clientWidth + 1)
+              .map((node) => node.textContent),
+          ),
+          [],
+          `${width}: cut off`,
         );
         await open.close();
       }
@@ -2903,278 +2348,22 @@ try {
 
   await check("P19: the default first, then by label", async () => {
     for (const [view, wanted] of [
-      ["story-create", ["corporate", "alpha", "zulu"]],
-      ["document-create", ["plain", "alpha", "zulu"]],
+      ["story-create", ["Corporate", "Alpha", "Zulu"]],
+      ["document-create", ["Plain", "Alpha", "Zulu"]],
     ]) {
-      const dialog = await show(page, view, "unsorted");
-      await designCard(dialog, wanted[0]).waitFor();
+      const ui = await showCreate(page, view, "unsorted");
+      await designRead(ui, wanted[0]);
+      await ui.openMenu("design");
       assert.deepEqual(
-        await dialog
-          .locator("[data-design-choice]")
-          .evaluateAll((cards) =>
-            cards.map((card) => card.getAttribute("data-design-choice")),
-          ),
+        await ui
+          .menuOf("design")
+          .locator("[data-option-label]")
+          .allInnerTexts(),
         wanted,
         view,
       );
     }
   });
-
-  /**
-   * Whether the last `rows` px above a scroller's edge show nothing of what it holds: the band as
-   * drawn and the band with the scroller unseen are the same pixels.
-   */
-  const bandShowsNothing = async (page, scroller, rows = 3) => {
-    // The edge as far as it is in view: a scroller inside another is clipped by it as well, up to
-    // the window itself (the page under it is locked, and holds nothing of it).
-    const box = await scroller.evaluate((node) => {
-      const rect = node.getBoundingClientRect();
-      let top = 0;
-      let bottom = innerHeight;
-      for (let up = node.parentElement; up; up = up.parentElement) {
-        if (getComputedStyle(up).overflowY !== "visible") {
-          const outer = up.getBoundingClientRect();
-          top = Math.max(top, outer.top);
-          bottom = Math.min(bottom, outer.bottom);
-        }
-        if (up.getAttribute("role") === "dialog") break;
-      }
-      return { x: rect.x, width: rect.width, edge: rect.bottom, top, bottom };
-    });
-    if (box.edge > box.bottom || box.edge - rows < box.top) return true;
-    const clip = {
-      x: Math.ceil(box.x),
-      y: Math.floor(box.edge) - rows,
-      width: Math.floor(box.width) - 1,
-      height: rows,
-    };
-    const drawn = await page.screenshot({ clip });
-    await scroller.evaluate((node) => {
-      node.style.opacity = "0";
-    });
-    const bare = await page.screenshot({ clip });
-    await scroller.evaluate((node) => {
-      node.style.opacity = "";
-    });
-    return drawn.equals(bare);
-  };
-
-  /**
-   * The same at every place the scroller can rest while more is below: one rest may happen to put
-   * the gap between two lines at the edge, so it is moved through a line's height, 2 px at a time,
-   * and set back where it was.
-   */
-  const edgeShowsNothing = async (page, scroller) => {
-    const start = await scroller.evaluate((node) => node.scrollTop);
-    const failed = [];
-    for (let offset = 0; offset <= 24; offset += 2) {
-      const rest = await scroller.evaluate(async (node, to) => {
-        node.scrollTop = to;
-        await new Promise((done) =>
-          requestAnimationFrame(() => requestAnimationFrame(done)),
-        );
-        return {
-          at: node.scrollTop,
-          marked: node.hasAttribute("data-more-below"),
-        };
-      }, start + offset);
-      if (!rest.marked) break;
-      if (!(await bandShowsNothing(page, scroller))) failed.push(rest.at);
-    }
-    await scroller.evaluate(async (node, to) => {
-      node.scrollTop = to;
-      await new Promise((done) =>
-        requestAnimationFrame(() => requestAnimationFrame(done)),
-      );
-    }, start);
-    return failed.length === 0;
-  };
-
-  await check("P20: nothing shows as a sliver at Create's fold", async () => {
-    const problems = [];
-    // Which scrollers ran on somewhere: Create's column and the slide kinds' list must both.
-    const faded = new Set();
-    for (const [width, height] of [
-      [1280, 900],
-      [1280, 800],
-      [390, 844],
-    ]) {
-      const open = await openPage({ width, height });
-      for (const [view, state] of [
-        ["story-create", "filled"],
-        ["story-create", "single"],
-        ["story-create", "nodefault"],
-        ["document-create", "filled"],
-        ["document-create", "single"],
-        ["document-create", "custom"],
-        ["story-create", "custom"],
-      ]) {
-        const dialog = await show(open.page, view, state);
-        await dialog.locator("[data-design-choice]").first().waitFor();
-        await open.page.waitForLoadState("networkidle");
-        await open.page.waitForTimeout(250);
-        // Where more is below, the edge fades: its last pixels show nothing of a row (P20, P24).
-        for (const scroller of await dialog
-          .locator("[data-more-below]")
-          .all()) {
-          faded.add(
-            await scroller.evaluate(
-              (node) => node.dataset.slot ?? node.getAttribute("role"),
-            ),
-          );
-          if (!(await edgeShowsNothing(open.page, scroller)))
-            problems.push(
-              `${view} ${state} ${width}x${height}: ${await scroller.evaluate((node) => node.dataset.slot ?? node.getAttribute("role") ?? node.tagName)} shows a row at its edge`,
-            );
-        }
-        // Wide, Create's own column scrolls; while more is below it is marked, and so it fades.
-        if (width > 820) {
-          const column = await dialog
-            .locator("[data-slot=create-fields]")
-            .evaluate((node) => ({
-              more: node.scrollTop + node.clientHeight < node.scrollHeight - 1,
-              marked: node.hasAttribute("data-more-below"),
-            }));
-          if (column.more !== column.marked)
-            problems.push(
-              `${view} ${state} ${width}x${height}: column ${JSON.stringify(column)}`,
-            );
-        }
-        const cut = await dialog.evaluate((node) => {
-          const found = [];
-          for (const item of node.querySelectorAll(
-            "[data-placeholder],[data-design-choice],[data-slide-kind],[data-start-from],[data-document-kind],[data-story-starter],button,input,label,p,h2,h3",
-          )) {
-            let box = item.parentElement;
-            while (box && box !== node) {
-              if (["auto", "scroll"].includes(getComputedStyle(box).overflowY))
-                break;
-              box = box.parentElement;
-            }
-            if (!box || box.hasAttribute("data-more-below")) continue;
-            const clip = box.getBoundingClientRect();
-            const rect = item.getBoundingClientRect();
-            if (rect.height === 0) continue;
-            const shown =
-              Math.min(rect.bottom, clip.bottom) - Math.max(rect.top, clip.top);
-            if (shown > 0 && shown < Math.min(rect.height, 10))
-              found.push(
-                `${item.tagName} ${(item.textContent ?? "").slice(0, 24)}: ${shown}`,
-              );
-          }
-          // A line of words cut through, even under whole ones: the slide kinds' own short list
-          // scrolls in place and keeps its cue.
-          const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
-          while (walker.nextNode()) {
-            const text = walker.currentNode;
-            if (!text.textContent.trim()) continue;
-            let box = text.parentElement;
-            while (box && box !== node) {
-              if (["auto", "scroll"].includes(getComputedStyle(box).overflowY))
-                break;
-              box = box.parentElement;
-            }
-            if (
-              !box ||
-              box === node ||
-              box.clientHeight < 200 ||
-              box.hasAttribute("data-more-below")
-            )
-              continue;
-            const clip = box.getBoundingClientRect();
-            const range = document.createRange();
-            range.selectNodeContents(text);
-            for (const line of range.getClientRects()) {
-              const shown =
-                Math.min(line.bottom, clip.bottom) -
-                Math.max(line.top, clip.top);
-              if (shown > 0 && shown < line.height - 1)
-                found.push(
-                  `line of ${text.textContent.trim().slice(0, 24)}: ${shown} of ${line.height}`,
-                );
-            }
-          }
-          return found;
-        });
-        problems.push(
-          ...cut.map((line) => `${view} ${state} ${width}x${height}: ${line}`),
-        );
-      }
-      await open.close();
-    }
-    assert.deepEqual(problems, []);
-    assert.deepEqual([...faded].sort(), ["create-fields", "radiogroup"]);
-  });
-
-  await check(
-    "P24: the slide kinds' edge fades where the list runs on, and the hint stands apart",
-    async () => {
-      for (const [width, theme] of [
-        [1280, "light"],
-        [1280, "dark"],
-        [390, "light"],
-      ]) {
-        const open = await openPage({ width, height: width < 500 ? 844 : 900 });
-        const dialog = await show(open.page, "story-create", "filled", theme);
-        const list = dialog.locator(
-          "[data-slot=story-slide-kind] [role=radiogroup]",
-        );
-        await list.locator("[data-slide-kind]").first().waitFor();
-        // Wide, the list may stand under the column's own edge: the column scrolls it into view.
-        await list.evaluate((node) =>
-          node.parentElement.scrollIntoView({ block: "nearest" }),
-        );
-        await open.page.waitForTimeout(250);
-        const what = `${width} ${theme}`;
-        const shape = await list.evaluate((node) => ({
-          more: node.scrollTop + node.clientHeight < node.scrollHeight - 1,
-          marked: node.hasAttribute("data-more-below"),
-          mask: getComputedStyle(node).maskImage,
-          gap:
-            node
-              .closest("[data-slot=story-slide-kind]")
-              .querySelector("[data-slot=story-slide-kind-hint]")
-              .getBoundingClientRect().top -
-            node.getBoundingClientRect().bottom,
-        }));
-        assert.ok(
-          shape.more,
-          `${what}: the list runs on (${JSON.stringify(shape)})`,
-        );
-        assert.ok(shape.marked, `${what}: ${JSON.stringify(shape)}`);
-        assert.ok(
-          await edgeShowsNothing(open.page, list),
-          `${what}: a row shows cut at the list's edge`,
-        );
-        assert.ok(
-          shape.gap >= 10,
-          `${what}: the hint is ${shape.gap} px under the edge`,
-        );
-        if (shots && theme === "light")
-          await list.screenshot({
-            path: `${shots}/story-create--slide-kinds-edge--${theme}-${width}.png`,
-          });
-        // At its end nothing is below: nothing fades, and its last row shows whole.
-        const end = await list.evaluate(async (node) => {
-          node.scrollTop = node.scrollHeight;
-          await new Promise((done) =>
-            requestAnimationFrame(() => requestAnimationFrame(done)),
-          );
-          const bottom = node.lastElementChild.getBoundingClientRect().bottom;
-          return {
-            marked: node.hasAttribute("data-more-below"),
-            mask: getComputedStyle(node).maskImage,
-            under: node.getBoundingClientRect().bottom - bottom,
-          };
-        });
-        assert.equal(end.marked, false, `${what}: ${JSON.stringify(end)}`);
-        assert.equal(end.mask, "none", `${what}: ${JSON.stringify(end)}`);
-        assert.ok(end.under >= 0, `${what}: ${JSON.stringify(end)}`);
-        assert.deepEqual(open.errors, []);
-        await open.close();
-      }
-    },
-  );
 
   /** DG-329 P32: how much of the Properties body is under its foot, and whether it says so. */
   const bodyEdge = (dialog) =>
@@ -3186,416 +2375,6 @@ try {
       more: node.hasAttribute("data-more-below"),
       mask: getComputedStyle(node).maskImage,
     }));
-
-  /**
-   * DG-329 P33: how strongly a list's last line shows against a whole one. For the first
-   * description line and the last one the fade lets show (its glyphs start above the fade's clear
-   * end), the mean over the glyph band's pixel rows of each row's strongest contrast with the
-   * ground, as drawn.
-   */
-  const lastLineInk = async (page, list) => {
-    await list.evaluate((node) =>
-      node.parentElement.scrollIntoView({ block: "nearest" }),
-    );
-    await page.evaluate(
-      () =>
-        new Promise((done) =>
-          requestAnimationFrame(() => requestAnimationFrame(done)),
-        ),
-    );
-    const found = await list.evaluate((node) => {
-      node.scrollTop = 0;
-      const box = node.getBoundingClientRect();
-      const lines = [];
-      for (const part of node.querySelectorAll("[data-edge-words]")) {
-        const range = document.createRange();
-        range.selectNodeContents(part);
-        for (const rect of range.getClientRects())
-          if (
-            !lines.some((seen) => Math.abs(seen.top - rect.top) < 1) &&
-            rect.width > 0
-          )
-            lines.push({
-              left: rect.left,
-              right: rect.right,
-              top: rect.top,
-              bottom: rect.bottom,
-            });
-      }
-      lines.sort((a, b) => a.top - b.top);
-      const clear = box.bottom - 4;
-      const seen = lines.filter(
-        (line) => line.top + (line.bottom - line.top) / 4 < clear,
-      );
-      return {
-        clip: {
-          x: Math.floor(box.left),
-          y: Math.floor(box.top),
-          width: Math.ceil(box.width),
-          height: Math.ceil(box.height),
-        },
-        first: seen[0],
-        last: seen.at(-1),
-      };
-    });
-    const png = await page.screenshot({ clip: found.clip });
-    return page.evaluate(
-      async ({ data, clip, first, last }) => {
-        const image = new Image();
-        image.src = `data:image/png;base64,${data}`;
-        await image.decode();
-        const scale = image.naturalWidth / clip.width;
-        const canvas = document.createElement("canvas");
-        canvas.width = image.naturalWidth;
-        canvas.height = image.naturalHeight;
-        const ctx = canvas.getContext("2d", { willReadFrequently: true });
-        ctx.drawImage(image, 0, 0);
-        const lum = (r, g, b) => {
-          const f = (v) => {
-            v /= 255;
-            return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-          };
-          return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
-        };
-        const ink = (line) => {
-          const quarter = (line.bottom - line.top) / 4;
-          const x0 = Math.max(0, Math.round((line.left - clip.x) * scale));
-          const x1 = Math.min(
-            canvas.width,
-            Math.round((line.right - clip.x) * scale),
-          );
-          const y0 = Math.round((line.top + quarter - clip.y) * scale);
-          const y1 = Math.round((line.bottom - quarter - clip.y) * scale);
-          const strongest = [];
-          for (let y = y0; y < y1 && y < canvas.height; y += 1) {
-            const row = ctx.getImageData(x0, y, x1 - x0, 1).data;
-            const values = [];
-            for (let i = 0; i < row.length; i += 4)
-              values.push(lum(row[i], row[i + 1], row[i + 2]));
-            const ground = [...values].sort((a, b) => a - b)[
-              Math.floor(values.length / 2)
-            ];
-            let most = 1;
-            for (const value of values) {
-              const [hi, lo] =
-                value > ground ? [value, ground] : [ground, value];
-              most = Math.max(most, (hi + 0.05) / (lo + 0.05));
-            }
-            strongest.push(most);
-          }
-          return (
-            strongest.reduce((sum, value) => sum + value, 0) /
-            Math.max(1, strongest.length)
-          );
-        };
-        return {
-          whole: ink(first),
-          last: ink(last),
-          lines: [first, last].map((line) => Math.round(line.top - clip.y)),
-        };
-      },
-      { data: png.toString("base64"), ...found },
-    );
-  };
-
-  // In a slide kinds list's own measure, from its top at rest: where its edge falls among the
-  // rows, and where the hint below it stands in the whole field.
-  const kindsEdge = (node) => {
-    // Given the loading field, its list.
-    if (node.matches("[data-slot^=story-slide-kind]"))
-      node = node.querySelector("[data-slide-kinds-list]");
-    node.scrollTop = 0;
-    const top = node.getBoundingClientRect().top;
-    const lines = (parts) =>
-      parts.flatMap((span) => {
-        const range = document.createRange();
-        range.selectNodeContents(span);
-        return [...range.getClientRects()].map((line) => [
-          line.top - top,
-          line.bottom - top,
-        ]);
-      });
-    const field = node.closest("[data-slot^=story-slide-kind]");
-    const hint = field
-      .querySelector("[data-slot=story-slide-kind-hint]")
-      .getBoundingClientRect();
-    const box = node.getBoundingClientRect();
-    const fieldBox = field.getBoundingClientRect();
-    // What follows the field: the next part of the column, wherever the field sits in it.
-    let next = field;
-    while (next && !next.nextElementSibling) next = next.parentElement;
-    const after = next?.nextElementSibling?.getBoundingClientRect();
-    return {
-      edge: node.clientHeight,
-      // The room the slot keeps: the list's own, less its -m-1 at both ends.
-      room:
-        field.querySelector("[data-slide-kinds-slot]").getBoundingClientRect()
-          .height + 8,
-      more: node.scrollHeight > node.clientHeight + 1,
-      field: fieldBox.height,
-      hint: hint.top - fieldBox.top,
-      // P34: the hint under the list's foot, and the room left under the hint.
-      toHint: hint.top - box.bottom,
-      underHint: fieldBox.bottom - hint.bottom,
-      toNext: after ? after.top - hint.bottom : null,
-      rows: [...node.children].map((row) => {
-        const box = row.getBoundingClientRect();
-        return {
-          top: box.top - top,
-          bottom: box.bottom - top,
-          name: lines([...row.querySelectorAll("[data-edge-name]")]),
-          words: lines([...row.querySelectorAll("[data-edge-words]")]),
-        };
-      }),
-    };
-  };
-  // The fade is the edge's last rem: its middle must fall on a line of the cut row's description,
-  // and that row's name must stand clear above it.
-  const edgeInWords = (shape, what) => {
-    assert.ok(shape.more, `${what}: the list runs on`);
-    // It may end short of its room, by a line at most.
-    assert.ok(
-      shape.edge <= shape.room + 0.5 && shape.edge >= shape.room - 22,
-      `${what}: the list ends at ${shape.edge} in a room of ${shape.room}`,
-    );
-    // P33: the fade's middle is 10 px above the edge (opaque 16 px up, clear 4 px up).
-    const middle = shape.edge - 10;
-    const cut = shape.rows.findLast((row) => row.top < shape.edge - 4);
-    assert.ok(
-      cut && cut.bottom >= shape.edge - 0.5,
-      `${what}: the edge falls between rows (${JSON.stringify(shape)})`,
-    );
-    assert.ok(
-      cut.name.at(-1)[1] <= middle,
-      `${what}: the name of the row at the edge fades (${JSON.stringify(cut)}, edge ${shape.edge})`,
-    );
-    // On a line's glyphs (the middle half of its box); a list kept at its room may also have it in
-    // the leading over them, where the glyphs below the middle still fade.
-    const kept = shape.edge >= shape.room - 0.5;
-    assert.ok(
-      cut.words.some(([top, bottom]) => {
-        const quarter = (bottom - top) / 4;
-        return (
-          (kept ? top : top + quarter) <= middle && middle <= bottom - quarter
-        );
-      }),
-      `${what}: the fade falls on no line's glyphs (${JSON.stringify(cut)}, edge ${shape.edge})`,
-    );
-    // P34: the hint stands under the list's foot as it does at full room; the room the list leaves
-    // goes under the hint.
-    assert.ok(
-      Math.abs(shape.toHint - 12) <= 1,
-      `${what}: the hint is ${shape.toHint} px under the list (12 at full room)`,
-    );
-    assert.ok(
-      Math.abs(shape.underHint - (shape.room - shape.edge)) <= 1,
-      `${what}: ${shape.underHint} px under the hint for a list ${shape.room - shape.edge} px short`,
-    );
-  };
-
-  await check(
-    "P26, P28: the slide kinds' edge lands in a row's words at every width, and the hint keeps its place",
-    async () => {
-      for (const [width, height] of [
-        [1280, 900],
-        [1024, 768],
-        [1023, 768],
-        [950, 768],
-        [945, 768],
-        [940, 768],
-        [900, 768],
-        [840, 768],
-        [820, 768],
-        // Narrower than Create's two columns, where a row's words take one line or two.
-        [585, 844],
-        [480, 844],
-        [430, 932],
-        [412, 915],
-        [400, 844],
-        [390, 844],
-      ])
-        for (const theme of ["light", "dark"]) {
-          const what = `${width} ${theme}`;
-          const open = await openPage({ width, height });
-          const dialog = await show(open.page, "story-create", "filled", theme);
-          const list = dialog.locator(
-            "[data-slot=story-slide-kind] [role=radiogroup]",
-          );
-          await list.locator("[data-slide-kind]").first().waitFor();
-          await open.page.waitForTimeout(250);
-          const shape = await list.evaluate(kindsEdge);
-          console.log(
-            `measure - slide kinds ${what}: edge ${shape.edge} in ${shape.room}, field ${shape.field}, hint at ${shape.hint}, list to hint ${shape.toHint}, hint to next ${shape.toNext}`,
-          );
-          // P33: where the list keeps its room by fading its last line (820 to 940 px), that line
-          // reads as fading: its glyphs stand at well under the contrast of a whole line.
-          if (width >= 820 && width <= 940) {
-            const ink = await lastLineInk(open.page, list);
-            console.log(
-              `measure - slide kinds ${what}: last line ink ${ink.last.toFixed(2)} against ${ink.whole.toFixed(2)} (${JSON.stringify(ink.lines)})`,
-            );
-            assert.ok(
-              ink.last < ink.whole * 0.8,
-              `${what}: the last line shows ${ink.last.toFixed(2)}:1 against ${ink.whole.toFixed(2)}:1 for a whole line`,
-            );
-          }
-          edgeInWords(shape, what);
-          if (shots) {
-            // P34: in context, with its hint and the start of what follows the field.
-            const clip = await list.evaluate((node) => {
-              const field = node.closest("[data-slot=story-slide-kind]");
-              field.scrollIntoView({ block: "center" });
-              const box = field.getBoundingClientRect();
-              return {
-                x: Math.max(0, box.x - 12),
-                y: Math.max(0, box.y - 12),
-                width: box.width + 24,
-                height: box.height + 64,
-              };
-            });
-            await open.page.waitForTimeout(150);
-            await open.page.screenshot({
-              clip,
-              path: `${shots}/story-create--slide-kinds-fade--${theme}-${width}.png`,
-            });
-          }
-          // While the design is read, the shape's edge lands in its lines too, and the field
-          // and its hint stand where the list's do.
-          const loading = await show(
-            open.page,
-            "story-create",
-            "loading",
-            theme,
-          );
-          const shell = loading.locator("[data-slot=story-slide-kind-loading]");
-          await shell.waitFor();
-          await open.page.waitForTimeout(250);
-          const held = await shell.evaluate(kindsEdge);
-          edgeInWords(held, `${what} loading`);
-          near(held.field, shape.field, `${what}: the loading field`);
-          near(held.room, shape.room, `${what}: the loading room`);
-          // P34: the shape ends where the kinds will, so its hint stands where theirs does.
-          near(held.edge, shape.edge, `${what}: the loading edge`);
-          near(held.hint, shape.hint, `${what}: the loading hint`);
-          assert.deepEqual(open.errors, []);
-          await open.close();
-        }
-      // Between the widths named, every few pixels: the rows rewrap, and the edge follows.
-      const open = await openPage({ width: 1280, height: 900 });
-      const dialog = await show(open.page, "story-create", "filled");
-      const list = dialog.locator(
-        "[data-slot=story-slide-kind] [role=radiogroup]",
-      );
-      await list.locator("[data-slide-kind]").first().waitFor();
-      const edges = new Map();
-      for (let width = 1280; width >= 360; width -= 5) {
-        await open.page.setViewportSize({ width, height: 900 });
-        await open.page.evaluate(
-          () =>
-            new Promise((done) =>
-              requestAnimationFrame(() => requestAnimationFrame(done)),
-            ),
-        );
-        const shape = await list.evaluate(kindsEdge);
-        edgeInWords(shape, `${width} swept`);
-        edges.set(shape.edge, [...(edges.get(shape.edge) ?? []), width]);
-      }
-      console.log(
-        `measure - slide kinds swept: ${[...edges].map(([edge, widths]) => `edge ${edge} at ${Math.min(...widths)}-${Math.max(...widths)}`).join(", ")}`,
-      );
-      assert.deepEqual(open.errors, []);
-      await open.close();
-    },
-  );
-
-  await check(
-    "P34: the slide kinds' hint does not move when the kinds replace their loading shape",
-    async () => {
-      for (const width of [
-        1280, 950, 945, 900, 820, 585, 480, 430, 412, 400, 390,
-      ]) {
-        const open = await openPage({
-          width,
-          height: width < 500 ? 844 : 768,
-        });
-        const at = async (state, field) => {
-          const dialog = await show(open.page, "story-create", state);
-          const shown = dialog.locator(field);
-          await shown.locator("[data-edge-words]").first().waitFor();
-          await open.page.waitForTimeout(250);
-          return shown.evaluate((node) => {
-            const list = node.querySelector("[data-slide-kinds-list]");
-            const hint = node
-              .querySelector("[data-slot=story-slide-kind-hint]")
-              .getBoundingClientRect();
-            const box = node.getBoundingClientRect();
-            return {
-              edge: list.clientHeight,
-              hint: hint.top - box.top,
-              field: box.height,
-            };
-          });
-        };
-        const loading = await at(
-          "loading",
-          "[data-slot=story-slide-kind-loading]",
-        );
-        const loaded = await at("filled", "[data-slot=story-slide-kind]");
-        // P36: and before any design is read (the starters still coming), the shipped design's
-        // shape stands where the kinds will.
-        const unread = [1280, 950, 945, 430, 412, 390].includes(width)
-          ? await at("filled&reading=1", "[data-slot=story-slide-kind-loading]")
-          : null;
-        console.log(
-          `measure - slide kinds ${width}: loading edge ${loading.edge}, hint ${loading.hint}; loaded edge ${loaded.edge}, hint ${loaded.hint}${unread ? `; unread edge ${unread.edge}, hint ${unread.hint}` : ""}`,
-        );
-        for (const [what, shape] of [
-          ["the design's shape", loading],
-          ["the unread shape", unread],
-        ]) {
-          if (!shape) continue;
-          assert.ok(
-            Math.abs(shape.hint - loaded.hint) <= 1,
-            `${width}: from ${what}, the hint moves ${loaded.hint - shape.hint} px as the kinds come (${JSON.stringify({ shape, loaded })})`,
-          );
-          near(shape.field, loaded.field, `${width}: ${what}'s field`);
-        }
-        if (shots && (width === 1280 || width === 390)) {
-          // The loading shape itself, in both themes: one bar per line, with gaps between lines.
-          for (const [state, picture] of [
-            ["loading", "loading"],
-            ["filled&reading=1", "unread"],
-          ])
-            for (const theme of ["light", "dark"]) {
-              const dialog = await show(
-                open.page,
-                "story-create",
-                state,
-                theme,
-              );
-              const field = dialog.locator(
-                "[data-slot=story-slide-kind-loading]",
-              );
-              await field.locator("[data-edge-words]").first().waitFor();
-              await field.scrollIntoViewIfNeeded();
-              await open.page.waitForTimeout(250);
-              const box = await field.boundingBox();
-              await open.page.screenshot({
-                clip: {
-                  x: Math.max(0, box.x - 12),
-                  y: Math.max(0, box.y - 12),
-                  width: box.width + 24,
-                  height: box.height + 24,
-                },
-                path: `${shots}/story-create--slide-kinds-${picture}--${theme}-${width}.png`,
-              });
-            }
-        }
-        assert.deepEqual(open.errors, []);
-        await open.close();
-      }
-    },
-  );
 
   await check(
     "P21: versions are one Select, its latest in muted words, by keyboard",
@@ -4936,7 +3715,10 @@ try {
           for (const [view, states] of SCREENS) {
             for (const state of states) {
               const where = `${view} ${state}`;
-              const dialog = await show(open.page, view, state, theme);
+              const creating = view.endsWith("-create");
+              const dialog = creating
+                ? (await showCreate(open.page, view, state, theme)).dialog
+                : await show(open.page, view, state, theme);
               if (state === "loading") await open.page.waitForTimeout(150);
               else await open.page.waitForLoadState("networkidle");
               await dialog
@@ -4944,34 +3726,15 @@ try {
                 .first()
                 .waitFor({ timeout: 2000 })
                 .catch(() => undefined);
-              // The fold as a person first meets it, before anything is scrolled.
-              if (shots && view.endsWith("-create") && state !== "long")
-                await open.page.screenshot({
-                  path: `${shots}/${view}--top-${state}--${theme}-${width}.png`,
+              if (creating) {
+                await open.page.waitForTimeout(400);
+                await open.page.waitForFunction(() => {
+                  const picture = document.querySelector(
+                    "[data-slot=create-preview-picture]",
+                  );
+                  return !picture || picture.hasAttribute("data-settled");
                 });
-              // The choice itself, as a person gets there: the window's body scrolls, its header
-              // and footer stay. `scrollIntoView` would scroll the clipped dialog itself as well.
-              await dialog
-                .locator("[data-slot=design-choice]")
-                .evaluate(
-                  (node) => {
-                    let box = node.parentElement;
-                    while (
-                      box &&
-                      !["auto", "scroll"].includes(
-                        getComputedStyle(box).overflowY,
-                      )
-                    )
-                      box = box.parentElement;
-                    if (!box) return;
-                    box.scrollTop +=
-                      node.getBoundingClientRect().top -
-                      box.getBoundingClientRect().top;
-                  },
-                  undefined,
-                  { timeout: 500 },
-                )
-                .catch(() => undefined);
+              }
               const size = await open.page.evaluate(() => ({
                 scroll: document.documentElement.scrollWidth,
                 width: innerWidth,
@@ -5077,20 +3840,23 @@ try {
             await save("story-props--compare-following");
           }
           {
-            // Focus by keyboard: the chosen card's radio, then a segment, then the switch.
-            const dialog = await show(
+            // Focus by keyboard: the Design choice and its menu, then a segment, then the switch.
+            const ui = await showCreate(
               open.page,
               "story-create",
               "filled",
               theme,
             );
-            const radio = designCard(dialog, "corporate").getByRole("radio");
-            await radio.waitFor();
-            await radio.focus();
-            await open.page.keyboard.press("ArrowRight");
-            await reveal(dialog.locator("[data-design-choice][data-selected]"));
+            await designRead(ui, "Corporate");
+            await designMenu(ui).focus();
+            await open.page.keyboard.press("Tab");
+            await open.page.keyboard.press("Shift+Tab");
             await open.page.waitForTimeout(200);
-            await save("story-create--focus-card");
+            await save("story-create--focus-design");
+            await open.page.keyboard.press("Enter");
+            await ui.menuOf("design").waitFor();
+            await open.page.waitForTimeout(250);
+            await save("story-create--open-design");
             const props = await show(open.page, "story-props", "pinned", theme);
             const pin = props.getByRole("radio", { name: "Pin 1.0" });
             await pin.waitFor();

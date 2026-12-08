@@ -115,6 +115,7 @@ function ManagedHomeScreen() {
   const session = useManagedSession();
   const personal = useManagedNav((s) => s.personal);
   const [creating, setCreating] = useState(false);
+  const newAsset = useRef<HTMLButtonElement>(null);
   const reveal = useHeroReveal();
   const { ref: bodyRef, narrow } = useNarrow();
   const slots = useMemo(() => createHomeSlots(managedClient()), []);
@@ -193,6 +194,7 @@ function ManagedHomeScreen() {
             <>
               {canCreate ? (
                 <Button
+                  ref={newAsset}
                   aria-haspopup="dialog"
                   onClick={() => setCreating(true)}
                 >
@@ -248,6 +250,7 @@ function ManagedHomeScreen() {
             open
             onOpenChange={setCreating}
             initial={rootId ? { folder: rootId } : undefined}
+            returnFocus={() => newAsset.current}
           />
         </Suspense>
       ) : null}

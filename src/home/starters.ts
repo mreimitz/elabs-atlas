@@ -183,15 +183,6 @@ const BUILT_IN_BLANKS: Partial<
   },
 };
 
-/**
- * DG-94 refine: labels as one spoken list, "Architecture, Sequence and Process" (British
- * English, the app's copy: no comma before "and"), never "A and B and C".
- */
-const LIST = new Intl.ListFormat("en-GB", { type: "conjunction" });
-export function listText(labels: readonly string[]): string {
-  return LIST.format(labels);
-}
-
 /** The text the built-in Blank of `kind` writes (architecture: `BUILT_IN_BLANK`). */
 export function builtInBlankText(kind: DiagramKind): string {
   return BUILT_IN_BLANKS[kind]?.text ?? BUILT_IN_BLANK;
@@ -351,54 +342,13 @@ export function listStarters(
  * DG-200 (owner decision 2026-10-24): Create's "Start from" is one choice of three. Blank is the
  * kind's blank starter; an Example is any other shipped starter of the kind (the Deployment
  * landscape); a Template is a template of the kind: a workspace template file, or in hosted Atlas
- * a readable diagram of Public › Templates (owner decision 2026-10-26). Choosing Template or
- * Example lists its entries below, in the same dialog.
+ * a readable diagram of Public › Templates (owner decision 2026-10-26).
  */
 export type StarterGroup = "blank" | "template" | "example";
-
-export const STARTER_GROUPS: readonly StarterGroup[] = [
-  "blank",
-  "template",
-  "example",
-];
 
 export function starterGroup(entry: StarterEntry): StarterGroup {
   if (entry.origin === "template") return "template";
   return entry.id === BLANK_STARTER ? "blank" : "example";
-}
-
-/** Every word of `query` appears in the entry's label, description or path (any case). */
-export function matchesStarter(entry: StarterEntry, query: string): boolean {
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const haystack =
-    `${entry.label} ${entry.description} ${entry.path}`.toLowerCase();
-  return words.every((word) => haystack.includes(word));
-}
-
-/** The group's entries in `listStarters` order, those matching every word of `query`. */
-export function startersInGroup(
-  entries: readonly StarterEntry[],
-  group: StarterGroup,
-  query = "",
-): StarterEntry[] {
-  return entries.filter(
-    (entry) => starterGroup(entry) === group && matchesStarter(entry, query),
-  );
-}
-
-/**
- * The starter a group starts on when it is chosen: Blank for Blank, else the group's first entry
- * Atlas can read, and Blank when it has none (nothing is ever created from an unreadable file).
- */
-export function groupStarter(
-  entries: readonly StarterEntry[],
-  group: StarterGroup,
-): string {
-  if (group === "blank") return BLANK_STARTER;
-  return (
-    startersInGroup(entries, group).find((entry) => !entry.unreadable)?.id ??
-    BLANK_STARTER
-  );
 }
 
 function builtInBlank(kind: DiagramKind): StarterEntry {

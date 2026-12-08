@@ -720,12 +720,7 @@ test("cards leave draggable to the canvas; only an editable canvas wires the reo
   );
 });
 
-test("the Create strip and the keyboard list say what ships", async () => {
-  const source = await read("src/home/create-dialog.tsx");
-  const block = /tree: \{[\s\S]*?facts: \[([\s\S]*?)\],/.exec(source)?.[1];
-  assert.ok(block);
-  assert.match(block, /"Reorder siblings under layout: manual"/);
-  assert.doesNotMatch(source, /comes later|\(coming\)/);
+test("the keyboard list says what ships", async () => {
   assert.match(await read("src/shell/keymap.ts"), /id: "tree-reorder"/);
   assert.match(
     await read("docs/keyboard.md"),

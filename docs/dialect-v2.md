@@ -1730,8 +1730,7 @@ keeps its `ws/` ref without `expand`).
 nodes, participants, regions and tiles), so a subprocess is never offered as a replacement; a
 subprocess's `ws/` ref is part of a component's dependency closure, which the review excludes.
 
-**Create.** Process is selectable in the Create dialog. Its strip says what ships ("Swimlane
-layered", "Drag within a lane", "No lenses"), and Start from lists the four starters
+**Create.** Process is selectable in the Create window, and Start from lists the four starters
 (Blank, With swimlanes, Approval, Sales hand-off). When `starters/process/blank.yaml` is missing,
 Blank writes the built-in skeleton: a start, one task and an end, which compiles with no issue
 (`BUILT_IN_PROCESS_BLANK`, `src/home/starters.ts`).

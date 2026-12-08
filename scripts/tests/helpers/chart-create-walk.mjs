@@ -1,13 +1,11 @@
 /**
- * DG-554, DG-555: creating a chart from the Create dialog.
+ * DG-554, DG-555: creating a chart from the Create window.
  *
- * An author picks Chart in the Create dialog's kind toggle. The chart step opens in the same
- * dialog: the reader's questions beside the chosen question's form cards (a form not built yet
- * badged "Coming next"), a search that finds a form by another name (bridge finds Waterfall),
- * the five arrangements under Start from (DG-562 adds two combined ones), and a field for pasted
- * data. Pasting a small table
- * opens "Fits your data": the fitting cards carry the mark and the status line says why the
- * chosen form fits. The author picks the combined arrangement "Two charts side by side" (DG-562),
+ * An author picks Chart among the types. The gallery shows the forms under the reader's questions,
+ * the line chosen; a search finds a form by another name (bridge finds Waterfall), and Arrangement
+ * offers the five arrangements (DG-562 adds two combined ones). The author chooses "Paste data" and
+ * pastes a small table, which opens the group "Fits your data" with the fitting forms. The author
+ * picks the combined arrangement "Two charts side by side" (DG-562),
  * names the chart, chooses an empty Personal folder and creates it. The chart opens on its page
  * with the sheet drawn from the pasted data: its headline is the chart's name, and it draws two
  * charts. The server holds a chart of that name in that folder carrying the pasted
@@ -18,8 +16,9 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { loadChart } from "../../../src/spec/chart-source.mjs";
+import { CHART_STARTER_LABELS } from "../../../src/spec/chart-starters.mjs";
+import { createWindow } from "./create-window.mjs";
 
-const SUBMIT = "Create chart and open";
 /** A small table as a person pastes it from a spreadsheet: a date column and two series. */
 const PASTED = [
   "Month,Orders,Returns",
@@ -60,93 +59,75 @@ export async function runChartCreateWalk(
   const title = `Chart ${stamp}`;
   const band = await homeActions(author, origin, authorName);
   await band.getByRole("button", { name: "New asset", exact: true }).click();
-  const create = author.getByRole("dialog", { name: "Create", exact: true });
-  await expect(create).toBeVisible({ timeout: 30000 });
-  const chartKind = create
-    .getByRole("radiogroup", { name: "What are you making", exact: true })
-    .getByRole("radio", { name: "Chart", exact: true });
-  await verify(`${who}: the Create dialog offers Chart as a kind`, () =>
-    expect(chartKind).toBeVisible({ timeout: 30000 }),
+  const window = createWindow(author);
+  const create = await window.opened();
+  await verify(`${who}: the Create window offers Chart as a type`, () =>
+    expect(
+      window.types.getByRole("radio", { name: "Chart", exact: true }),
+    ).toBeVisible({ timeout: 30000 }),
   );
-  await chartKind.click();
-  await verify(`${who}: Chart is chosen`, () =>
-    expect(chartKind).toHaveAttribute("aria-checked", "true"),
-  );
-  const step = create.locator('[data-part="chart-create"]');
+  await verify(`${who}: Chart is chosen`, () => window.type("chart"));
+  const group = (id) => window.gallery.locator(`[data-group="${id}"]`);
   await verify(
-    `${who}: the chart step shows the reader's questions and their form cards`,
+    `${who}: the gallery shows the reader's questions and their forms, the line chosen`,
     async () => {
-      await expect(step).toBeVisible({ timeout: 30000 });
-      await expect(step.locator('[data-question="change"]')).toHaveAttribute(
-        "aria-current",
-        "true",
-      );
-      await expect(step.locator('[data-form="line"]')).toHaveAttribute(
-        "aria-checked",
-        "true",
-      );
-      await expect(step.locator('[data-form="slope"]')).toContainText(
-        "Coming next",
-      );
+      await expect(group("change").getByRole("heading")).toBeVisible();
+      await expect(
+        group("change").locator('[data-tile="chart:line"]'),
+      ).toHaveAttribute("aria-checked", "true");
+      expect(
+        await window.gallery.locator("[data-group]").count(),
+      ).toBeGreaterThan(1);
     },
   );
-  const STARTS = [
-    "chart-only",
-    "figures-above",
-    "figures-and-note",
-    "two-charts",
-    "small-charts",
-  ];
   await verify(
-    `${who}: Start from offers the five arrangements, combined ones included`,
+    `${who}: Arrangement offers the five arrangements, combined ones included`,
     async () => {
-      for (const start of STARTS)
-        await expect(create.locator(`[data-starter="${start}"]`)).toBeVisible();
+      const menu = await window.openMenu("arrangement");
+      expect(Object.keys(CHART_STARTER_LABELS)).toHaveLength(5);
+      await expect(menu.locator("[data-option-label]")).toHaveText(
+        Object.values(CHART_STARTER_LABELS),
+      );
+      await window.closeMenu("arrangement");
     },
   );
-  const search = step.locator("[data-form-search]");
-  await search.fill("bridge");
+  await window.search("bridge");
   await verify(`${who}: searching "bridge" finds the waterfall`, () =>
-    expect(step.locator('[data-form="waterfall"]')).toBeVisible(),
+    expect(window.tileOf("chart:waterfall")).toBeVisible(),
   );
-  await search.fill("");
-  await create
-    .getByRole("textbox", { name: "Your data", exact: true })
-    .fill(PASTED);
+  await window.search("");
+  await window.cell("data", "Paste data");
+  const rows = create.getByRole("textbox", {
+    name: "Paste rows from a spreadsheet, first row as column names",
+  });
+  await rows.fill(PASTED);
+  await rows.blur();
   await verify(
-    `${who}: pasted data opens "Fits your data", marks the line and says why`,
+    `${who}: pasted data opens "Fits your data" with the line, and the sheet draws it`,
     async () => {
-      await expect(step.locator('[data-question="fits"]')).toHaveAttribute(
-        "aria-current",
-        "true",
+      await expect(group("fits").getByRole("heading")).toHaveText(
+        "Fits your data",
       );
       await expect(
-        step.locator('[data-form="line"] [data-slot="choice-card-mark"]'),
-      ).toHaveText("Fits your data");
+        group("fits").locator('[data-tile="chart:line"]'),
+      ).toBeVisible();
       await expect(
-        step.locator('[data-part="chart-create-status"]'),
-      ).toContainText("line fits");
+        create.locator(
+          '[data-slot="create-preview"] [data-part="chart-sheet"]',
+        ),
+      ).toContainText("Returns", { timeout: 30000 });
     },
   );
   // DG-562: a combined arrangement, two charts in one frame.
-  const twoCharts = create.locator('[data-starter="two-charts"]');
-  await twoCharts.click();
   await verify(`${who}: "Two charts side by side" is chosen`, () =>
-    expect(twoCharts).toHaveAttribute("aria-checked", "true"),
+    window.cell("arrangement", CHART_STARTER_LABELS["two-charts"]),
   );
   await shot(author, "chart-create-step");
-  await create.getByRole("textbox", { name: /^Name/ }).fill(title);
-  const picker = create.locator('[data-slot="folder-picker"]');
-  await picker.click();
-  await author
-    .getByRole("tree")
-    .getByRole("treeitem", { name: new RegExp(`^${folderName}`) })
-    .first()
-    .click();
+  await window.name(title);
   await verify(`${who}: the empty folder is the destination`, () =>
-    expect(picker).toContainText(folderName, { timeout: 30000 }),
+    window.folder(folderName),
   );
-  await create.getByRole("button", { name: SUBMIT }).click();
+  await window.create();
   await expect(create).toBeHidden({ timeout: 30000 });
   const page = author.locator('[data-slot="managed-document"]');
   await expect(page).toBeVisible({ timeout: 60000 });

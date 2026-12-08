@@ -2,7 +2,6 @@
 export {
   designsReadHere,
   lastDesignCount,
-  lastHadDefault,
   rememberDesignCounts,
 } from "../../../src/managed/design-count";
 export {

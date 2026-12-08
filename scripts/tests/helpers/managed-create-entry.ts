@@ -9,9 +9,8 @@ export { templatePins } from "../../../src/managed/document-create-templates";
 export { managedNavStore, configureManaged } from "../../../src/managed/store";
 export { createManagedClient } from "../../../src/managed/client";
 export {
-  groupStarter,
   listStarters,
-  startersInGroup,
+  starterGroup,
   textFor,
 } from "../../../src/home/starters";
 export { modeStore } from "../../../src/shell/mode-store";

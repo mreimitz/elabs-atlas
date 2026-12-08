@@ -82,15 +82,12 @@ beforeEach(() => {
   ui.takePreparedDesigns();
 });
 
-test("the count and the default are kept per kind, and none is known before a read", () => {
+test("the count is kept per kind, and none is known before a read", () => {
   assert.equal(ui.lastDesignCount("story"), null);
-  assert.equal(ui.lastHadDefault("story"), null);
   assert.equal(ui.lastDesignCount("document"), null);
   ui.rememberDesignCounts(hosted(1, 3, { story: true, document: false }).data);
   assert.equal(ui.lastDesignCount("story"), 1);
-  assert.equal(ui.lastHadDefault("story"), true);
   assert.equal(ui.lastDesignCount("document"), 3);
-  assert.equal(ui.lastHadDefault("document"), false);
 });
 
 test("the count outlives the tab: it is in the account's local storage, not the tab's", () => {
@@ -122,15 +119,13 @@ test("sign-out clears the kept count", () => {
 test("a kept value that is not a count is no count", () => {
   for (const value of [
     "two",
-    { story: { count: "two", hasDefault: true } },
-    { story: { count: 1.5, hasDefault: true } },
-    { story: { count: -1, hasDefault: true } },
-    { story: { count: 1 } },
+    { story: { count: "two" } },
+    { story: { count: 1.5 } },
+    { story: { count: -1 } },
     [1, 2],
   ]) {
     held.set(key, JSON.stringify(value));
     assert.equal(ui.lastDesignCount("story"), null, JSON.stringify(value));
-    assert.equal(ui.lastHadDefault("story"), null, JSON.stringify(value));
   }
 });
 
@@ -165,8 +160,8 @@ test("a count kept from an earlier visit is a guess: the menu still reads once, 
   held.set(
     key,
     JSON.stringify({
-      story: { count: 1, hasDefault: true },
-      document: { count: 1, hasDefault: true },
+      story: { count: 1 },
+      document: { count: 1 },
     }),
   );
   assert.equal(ui.lastDesignCount("story"), 1);

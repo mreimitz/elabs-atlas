@@ -7,8 +7,8 @@
  * the three arrangements. A form the sheet cannot draw yet carries "Coming next" and cannot be
  * chosen. The state is `useChartCreate`'s; the text Create sends is `newChartText`'s (pure).
  *
- * The Create dialog lays `ChartFormFields` beside its name and `ChartStartFields` under its
- * folder; a document's Insert › Chart does the same in its own dialog (DG-555 part B).
+ * Insert › Chart lays `ChartFormFields` and `ChartStartFields` in its own dialog (DG-555 part B);
+ * the Create window draws its own gallery and sheet (`src/home/create/`).
  */
 import { useId, useMemo, useState, type ReactNode } from "react";
 import {
@@ -67,58 +67,7 @@ import {
   searchForms,
   type FormFit,
 } from "./chart-create-model.mjs";
-
-/** What each form tells, in one line. */
-const FORM_CAPTIONS: Record<string, string> = {
-  line: "How values move over time, one line per series.",
-  area: "A total over time, its size filled in.",
-  "stacked-area": "A total over time and what it is made of.",
-  stream: "How the shares of a total swell and shrink over time.",
-  columns: "One value per period, period by period.",
-  slope: "Who rose and who fell between two points in time.",
-  "rank-over-time": "How the order of the series changes over time.",
-  calendar: "A value for every day, laid out as weeks and months.",
-  candlestick: "Open, high, low and close of a price per period.",
-  bars: "A few values side by side.",
-  "ranked-bars": "Values in order, the largest first.",
-  "grouped-bars": "Several series compared within each group.",
-  "stacked-bars": "Totals side by side, and what each is made of.",
-  "dot-plot": "Values on one scale, without the weight of bars.",
-  radar: "The profile of a few things over several measures.",
-  "parallel-lines": "Many things compared over several measures at once.",
-  "two-point-rows": "Where each row started and where it is now.",
-  "arrow-plot": "The direction and the size of each row's move.",
-  "target-bar": "One value against its target and its ranges.",
-  "bars-against-reference": "Which bars reach the line and which fall short.",
-  "area-against-threshold":
-    "When a value was above the limit, and by how much.",
-  "before-after": "The same things before and after one event.",
-  pie: "A few shares of one whole.",
-  donut: "Shares of one whole, with the total in the middle.",
-  treemap: "Many shares of one whole, grouped.",
-  "unit-chart": "A share shown as counted units, such as 7 of 100.",
-  waterfall: "How gains and losses lead from one total to the next.",
-  "bridge-subtotals": "The steps between two totals, with stops on the way.",
-  "driver-tree": "Which inputs a result is made of, level by level.",
-  histogram: "How often each range of values occurs.",
-  box: "The middle, the spread and the outliers of each group.",
-  strip: "Every single value of each group as a mark.",
-  scatter: "How two measures relate, one mark per thing.",
-  bubble: "Two measures and a size, one bubble per thing.",
-  density: "Where the values pile up, as a smooth curve.",
-  "heat-grid": "A value for every pair of two categories, by shade.",
-  "cohort-grid": "How each starting group holds up period by period.",
-  funnel: "How many remain after each stage.",
-  flow: "How much moves from each stage to the next.",
-  tree: "What belongs under what.",
-  network: "What is connected to what.",
-  "filled-map": "A value for each region, by shade.",
-  "symbol-map": "A value at each place, by the size of its mark.",
-  "key-figure": "One number, large, with what it means.",
-  "figure-with-trend": "One number and the path that led to it.",
-  gauge: "One value on its scale from low to high.",
-  "table-with-small-charts": "Rows of numbers, each with its own small chart.",
-};
+import { FORM_CAPTIONS } from "./form-captions";
 
 const QUESTION_ICONS: Record<ChartQuestionId, LucideIcon> = {
   change: LineChart,
@@ -414,15 +363,9 @@ export function useChartCreate(
 
 /**
  * The question list, the search field and the form cards, with the line that says why a form
- * fits or cannot be chosen. `titleEnd` sits at the end of the heading row (the dialog's key hint).
+ * fits or cannot be chosen.
  */
-export function ChartFormFields({
-  step,
-  titleEnd,
-}: {
-  step: ChartCreateState;
-  titleEnd?: ReactNode;
-}) {
+export function ChartFormFields({ step }: { step: ChartCreateState }) {
   const ids = useId();
   const cards: ChoiceCard<string>[] = step.forms.map((item) => {
     const fit = step.fitOf(item.id);
@@ -478,11 +421,10 @@ export function ChartFormFields({
       data-part="chart-create"
       className="@container flex min-w-0 flex-col gap-2"
     >
-      <div className="flex min-h-6 items-center justify-between gap-2">
+      <div className="flex min-h-6 items-center">
         <Text variant="eyebrow" tone="muted" id={`${ids}-questions`}>
           {CHART_CREATE_LABELS.questions}
         </Text>
-        {titleEnd}
       </div>
       <div className="grid min-w-0 gap-3 @min-[34rem]:grid-cols-[11.5rem_minmax(0,1fr)] @min-[34rem]:gap-4">
         <nav aria-labelledby={`${ids}-questions`} className="min-w-0">

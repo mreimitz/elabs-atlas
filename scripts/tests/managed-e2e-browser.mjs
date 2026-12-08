@@ -88136,32 +88136,32 @@ async function deckRebuildWalk(origin, { admin }) {
         /^--- \{#(s-\d\d) [^}]*\}\n(?:# (.+)|[^]*?\n(Thank You))/gm,
       ),
     ].map((m) => ({ id: m[1], text: (m[2] ?? m[3]).replace(/==/g, "") }));
-    const presenting = await admin.context().newPage();
-    await presenting.setViewportSize({ width: 1920, height: 1200 });
     const crashes = [];
-    presenting.on("pageerror", (error) => crashes.push(error.message));
-    // What did not load, so a slide that never opens says why (2026-12-08: the app never started
-    // on the twentieth reload, and nothing recorded the reason).
-    const unloaded = [];
-    presenting.on("requestfailed", (request) =>
-      unloaded.push(
-        `${request.failure()?.errorText} ${new URL(request.url()).pathname}`,
-      ),
-    );
-    presenting.on("response", (response) => {
-      if (response.status() >= 500)
-        unloaded.push(
-          `${response.status()} ${new URL(response.url()).pathname}`,
-        );
-    });
     const RAW_MARKUP = /\{#s-|::slot|--- \{|:::|<div/;
     const STAGE =
       '[data-slot="present-stage"] [data-story-stage]:not([hidden]):not([data-stage-layer="leave"]):not([inert])';
     const shown = [];
-    try {
-      for (const { id, text } of expected) {
-        await presenting.goto(`${origin}/#blank`, {
-          waitUntil: "domcontentloaded",
+    for (const { id, text } of expected) {
+      // A page of its own per slide, opened cold at the slide's address. One page reloaded for
+      // every slide keeps the earlier loads until the browser cleans up: it grew by about 125 MB a
+      // reload, and at 2.6 GB its process ended on the twentieth (2026-12-08). A forced cleanup
+      // brought it back to one document, so nothing in Atlas holds the earlier loads.
+      const presenting = await admin.context().newPage();
+      try {
+        await presenting.setViewportSize({ width: 1920, height: 1200 });
+        presenting.on("pageerror", (error) => crashes.push(error.message));
+        // What did not load, so a slide that never opens says why.
+        const unloaded = [];
+        presenting.on("requestfailed", (request) =>
+          unloaded.push(
+            `${request.failure()?.errorText} ${new URL(request.url()).pathname}`,
+          ),
+        );
+        presenting.on("response", (response) => {
+          if (response.status() >= 500)
+            unloaded.push(
+              `${response.status()} ${new URL(response.url()).pathname}`,
+            );
         });
         await presenting.goto(
           `${origin}/#story/${story.body.id}/${id}&present`,
@@ -88169,8 +88169,6 @@ async function deckRebuildWalk(origin, { admin }) {
             waitUntil: "domcontentloaded",
           },
         );
-        unloaded.length = 0;
-        await presenting.reload({ waitUntil: "domcontentloaded" });
         const stage = presenting.locator(STAGE).first();
         const fine = await expect(stage)
           .toContainText(text, { timeout: 60000 })
@@ -88179,16 +88177,26 @@ async function deckRebuildWalk(origin, { admin }) {
             () => false,
           );
         if (!fine) {
+          // A blocked page answers neither the text nor the picture: both are bounded, and what
+          // was recorded outside the page stands either way.
           const path = join(out, `dg433-slide-${id.slice(2)}-not-open.png`);
-          await presenting.screenshot({ path });
-          report.screenshots.push(path);
           shown.push({
             id,
             fine: false,
-            page: (await presenting.locator("body").innerText()).slice(0, 200),
             unloaded: unloaded.slice(0, 5),
             crashes: crashes.slice(0, 3),
+            page: await presenting
+              .locator("body")
+              .innerText({ timeout: 5000 })
+              .then(
+                (body) => body.slice(0, 200),
+                () => "the page does not answer",
+              ),
           });
+          await presenting.screenshot({ path, timeout: 10000 }).then(
+            () => report.screenshots.push(path),
+            () => undefined,
+          );
           continue;
         }
         await presenting.waitForTimeout(800);
@@ -88202,9 +88210,9 @@ async function deckRebuildWalk(origin, { admin }) {
         ).screenshot({ path: join(out, `dg433-slide-${id.slice(2)}.png`) });
         report.screenshots.push(join(out, `dg433-slide-${id.slice(2)}.png`));
         shown.push({ id, fine: !RAW_MARKUP.test(words) });
+      } finally {
+        await presenting.close();
       }
-    } finally {
-      await presenting.close();
     }
     check(
       `${who}: Present shows all 20 fixture slides with their titles and no raw markup`,

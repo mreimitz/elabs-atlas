@@ -53,7 +53,7 @@ export interface ReleaseNote {
  */
 const BASE_RELEASE_NOTES: readonly ReleaseNote[] = [
   {
-    date: "2026-12-09",
+    date: "2026-12-08",
     title: "Whiteboards and charts",
     changes: [
       {
@@ -62,23 +62,47 @@ const BASE_RELEASE_NOTES: readonly ReleaseNote[] = [
       },
       {
         type: "new",
+        text: "The Create window is new: choose what to make and how to start, and see a live picture of the result in its design before you create it.",
+      },
+      {
+        type: "new",
         text: "Create a whiteboard, blank or from a starter, and edit it in the browser: sticky notes, text, shapes, connectors and named frames, with undo and redo. Changes save by themselves. On a phone, whiteboards are read-only.",
       },
       {
         type: "new",
-        text: "Put charts, diagrams, documents, stories, single scenes and images on a whiteboard. Drag them from the Explorer or choose Add Atlas asset; drop or paste image files. Readers see the latest version they have access to, and a placeholder without a name where they have none.",
+        text: "Put charts, diagrams, documents, stories, single scenes and images on a whiteboard. Drag them from the Explorer, choose Add Atlas asset, or paste Atlas links and image files. Each tile shows the latest or the approved version. Readers without access see a placeholder without a name.",
       },
       {
         type: "new",
-        text: "Create a chart from pasted data or a starter, then edit it on its own page and upload a CSV or Excel file into it. A chart can combine several drawings, key figures and text, and the editor lists what is still missing.",
+        text: "Arrange a whiteboard exactly: objects snap to the grid, to each other and to guides, sizes and positions can be typed, and a selection can be tidied with a preview. Lines are clean or sketched, and solid, dashed or dotted.",
       },
       {
         type: "new",
-        text: "Place a saved chart in a document or on a story slide. Readers of a chart can also see its numbers as a table.",
+        text: "Draw on a whiteboard with a fine pen, marker or highlighter, and erase whole strokes. Turn on Smart assist and rest at the end of a stroke to make it a clean line, arrow or shape; one undo brings your stroke back. A whiteboard takes up to 300 strokes.",
       },
       {
         type: "new",
-        text: "AI assistants connected to Atlas can read and write whiteboards and charts. Allow the new Whiteboards and Charts groups on a personal API key to use them.",
+        text: "Create a chart from a starter, pasted data, or a CSV or Excel file, then edit it on its own page. Set what each column is used for and calculate new columns. A chart can combine several drawings, key figures and text, and the editor lists what is still missing.",
+      },
+      {
+        type: "new",
+        text: "Edit a chart on the chart itself: click a series, an axis or the headline to change it. Add reference lines, ranges and notes, drag them into place, and set the period shown with the bar under the chart. Notes are for line charts.",
+      },
+      {
+        type: "new",
+        text: "Tell a chart step by step: each step chooses the series, the period, the focus and the notes. Readers click through the steps on the chart’s page and in documents, and a story can have a chart as a scene.",
+      },
+      {
+        type: "new",
+        text: "Place a saved chart in a document, on a story slide or on a whiteboard, or make a chart that belongs to one of them. Such a chart is read, published and trashed together with its parent, and can move to the library later.",
+      },
+      {
+        type: "new",
+        text: "Export a chart as PNG, SVG, PDF, CSV data or one interactive page that works offline. Readers can also see a chart’s numbers as a table.",
+      },
+      {
+        type: "new",
+        text: "AI assistants connected to Atlas can create, edit and manage whiteboards and charts, draw on a whiteboard, mark a chart, and place charts in documents, stories and whiteboards. Allow the new Whiteboards and Charts groups on a personal API key to use them.",
       },
       {
         type: "new",
@@ -90,11 +114,27 @@ const BASE_RELEASE_NOTES: readonly ReleaseNote[] = [
       },
       {
         type: "improved",
+        text: "Reviews and Trash are one page with two tabs, opened from one entry in the sidebar.",
+      },
+      {
+        type: "improved",
+        text: "Existing charts look slightly different: series names in a description take the colour of their series, and line charts now draw grid and axis title settings they ignored before.",
+      },
+      {
+        type: "improved",
         text: "In a document's Web view, every figure, table, diagram and column section now lines up with the text, and body text is a little smaller. Diagrams appear without a grey card; open one to see it large.",
       },
       {
         type: "fixed",
-        text: "Stacked area charts in documents now match their value axis. Before, the axis was too short for the stack. Existing documents are corrected without an edit.",
+        text: "A story’s PDF now draws the charts and diagrams placed on its slides. Before, it showed only their captions.",
+      },
+      {
+        type: "fixed",
+        text: "Stacked area charts in documents now match their value axis, and area charts set to percent show shares. Existing documents are corrected without an edit.",
+      },
+      {
+        type: "fixed",
+        text: "Stacked bar charts show their full height instead of being cut off at the top.",
       },
       {
         type: "fixed",

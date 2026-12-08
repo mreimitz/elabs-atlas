@@ -1037,3 +1037,125 @@ objects:
     "s-anchor": [-60, 0],
   });
 });
+
+// DG-535: freehand ink through the commands of the browser's pen and eraser.
+const SQUARE = [
+  ...Array.from({ length: 20 }, (_, i) => [500 + i * 5, 500]),
+  ...Array.from({ length: 20 }, (_, i) => [600, 500 + i * 5]),
+  ...Array.from({ length: 20 }, (_, i) => [600 - i * 5, 600]),
+  ...Array.from({ length: 21 }, (_, i) => [500, 600 - i * 5]),
+];
+
+test("ink takes the pen's first settings, a ref and Smart assist; a fitted shape never reuses the stroke's ID", () => {
+  const result = applyWhiteboardOperations(BOARD, [
+    {
+      op: "ink",
+      points: [
+        [10, 20, 0.5],
+        [40, 60, 0.9],
+      ],
+      ref: "mark",
+    },
+    { op: "connect", from: "mark", to: "n2" },
+    { op: "ink", points: SQUARE, assist: true },
+    { op: "ink", points: [[0, 300]], brush: "highlighter", width: 12 },
+  ]);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  assert.match(result.text, /# first note/);
+  const { board, diagnostics } = loadWhiteboard(result.text);
+  assert.deepEqual(diagnostics, []);
+  const mark = board.objects.find(({ id }) => id === result.refs.mark);
+  assert.deepEqual(
+    [mark.type, mark.brush, mark.width, mark.color, mark.at],
+    ["ink", "pen", 3, "ink-1", { x: 10, y: 20 }],
+  );
+  const [{ index, id, fitted }] = result.assist;
+  assert.deepEqual([index, fitted.shape], [2, "rect"]);
+  assert.equal(board.objects.find((o) => o.id === id).type, "shape");
+  assert.equal(new Set(board.objects.map((o) => o.id)).size, 6);
+});
+
+test("erase removes whole strokes by ID or rectangle, keeps locked ones and everything that is no ink", () => {
+  const ink = (id, x, rest = "") =>
+    `  - { id: ${id}, type: ink, at: { x: ${x}, y: 300 }, points: [[0, 0], [40, 40]], brush: pen, width: 3, color: ink-1${rest} }\n`;
+  const text = `${BOARD}${ink("k1", 0)}${ink("k2", 100)}${ink("k3", 10, ", locked: true")}`;
+  const ids = (result) =>
+    loadWhiteboard(result.text).board.objects.map(({ id }) => id);
+  const erase = (op) =>
+    applyWhiteboardOperations(text, [{ op: "erase", ...op }]);
+
+  const touching = erase({ rect: { x: -10, y: 290, w: 130, h: 60 } });
+  assert.deepEqual(touching.erased, ["k1", "k2"]);
+  assert.deepEqual(ids(touching), ["n1", "n2", "k3"]);
+  const enclosing = erase({
+    rect: { x: -10, y: 290, w: 130, h: 60 },
+    mode: "enclosing",
+  });
+  assert.deepEqual(enclosing.erased, ["k1"]);
+  const none = erase({ rect: { x: 5000, y: 0, w: 1, h: 1 } });
+  assert.deepEqual([none.text, none.erased], [text, []]);
+  // The notes lie in this rectangle too.
+  assert.deepEqual(ids(erase({ rect: { x: -10, y: -10, w: 900, h: 900 } })), [
+    "n1",
+    "n2",
+    "k3",
+  ]);
+  for (const [op, reason] of [
+    [{ ids: ["k3"] }, "locked"],
+    [{ ids: ["n1"] }, "wrong-type"],
+    [{ ids: ["gone"] }, "not-found"],
+    [{}, "bad-argument"],
+    [{ ids: ["k1"], mode: "touching" }, "bad-argument"],
+    [{ ids: ["k1"], rect: { x: 0, y: 0, w: 1, h: 1 } }, "bad-argument"],
+    [{ rect: { x: 0, y: 0, w: 0, h: 1 } }, "bad-argument"],
+    [{ rect: { x: 0, y: 0, w: 1, h: 1 }, mode: "part" }, "bad-argument"],
+  ])
+    assert.equal(erase(op).reason, reason, JSON.stringify(op));
+});
+
+test("ink refuses malformed points, styles and a stroke over the limit, and the batch with it", () => {
+  const points = [
+    [0, 0],
+    [10, 10],
+  ];
+  for (const op of [
+    {},
+    { points: [] },
+    { points: [[0]] },
+    { points: [[0, "1"]] },
+    { points: [[0, 0, 1.5]] },
+    { points: [[0, 0, 0, 0]] },
+    { points, brush: "chalk" },
+    { points, color: "red" },
+    { points, width: 0 },
+    { points, assist: "yes" },
+  ]) {
+    const result = applyWhiteboardOperations(BOARD, [
+      { op: "update", id: "n1", set: { text: "Earlier valid edit" } },
+      { op: "ink", ...op },
+    ]);
+    assert.deepEqual(
+      [result.ok, result.index, result.reason, result.text],
+      [false, 1, "bad-argument", undefined],
+      JSON.stringify(op),
+    );
+  }
+  const over = applyWhiteboardOperations(BOARD, [
+    { op: "ink", points: Array.from({ length: 2_001 }, (_, i) => [i, 0]) },
+  ]);
+  assert.equal(over.diagnostics[0].limit, "inkPoints");
+  const full = {
+    op: "ink",
+    points: Array.from({ length: 2_000 }, (_, i) => [i, 0]),
+  };
+  assert.equal(applyWhiteboardOperations(BOARD, Array(10).fill(full)).ok, true);
+  const many = applyWhiteboardOperations(BOARD, [
+    ...Array(10).fill(full),
+    { op: "ink", points: [[0, 0]] },
+  ]);
+  assert.deepEqual(
+    [many.ok, many.index, many.reason],
+    [false, 10, "bad-argument"],
+  );
+  assert.match(many.message, /at most 20000 ink points/);
+});

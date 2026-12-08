@@ -10,6 +10,7 @@
 import {
   loadWhiteboard,
   type Anchor,
+  type Brush,
   type ConnectorEnd,
   type Point,
   type Rect,
@@ -17,6 +18,7 @@ import {
   type WhiteboardBoard,
   type WhiteboardObject,
 } from "../spec/whiteboard-source.mjs";
+import { inkReach } from "../spec/whiteboard-ink.mjs";
 import type { TileSource } from "./tiles/tile-model";
 
 /** The stroke (and text) colour of a colour role, as a CSS value of theme tokens. */
@@ -118,10 +120,14 @@ export type SceneItem =
   | {
       kind: "ink";
       id: string;
-      points: Point[];
+      at: Point;
+      /** As stored, relative to `at`: the drawn outline is kept for this array (`ink-path.ts`). */
+      points: readonly number[][];
+      brush: Brush;
       width: number;
+      /** What the drawn ink covers at full pressure. */
+      box: Rect;
       stroke: string;
-      opacity: number;
     }
   | {
       kind: "placeholder";
@@ -258,18 +264,12 @@ function itemOf(
       return {
         kind: "ink",
         id: object.id,
-        points: object.points.map(([x = 0, y = 0]) => ({
-          x: object.at.x + x,
-          y: object.at.y + y,
-        })),
-        width:
-          object.brush === "marker"
-            ? object.width * 2
-            : object.brush === "highlighter"
-              ? object.width * 4
-              : object.width,
+        at: object.at,
+        points: object.points,
+        brush: object.brush,
+        width: object.width,
+        box: inkBox(object),
         stroke: roleStroke(object.color),
-        opacity: object.brush === "highlighter" ? 0.4 : 1,
       };
     case "image":
       return {
@@ -353,7 +353,7 @@ function boxOf(
   depth = 0,
 ): Rect | null {
   if ("box" in object) return object.box;
-  if (object.type === "ink") return pointsBounds(inkPoints(object));
+  if (object.type === "ink") return inkBox(object);
   if (object.type === "group" && depth < 8) {
     const boxes = object.members
       .map((id) => byId.get(id))
@@ -364,11 +364,18 @@ function boxOf(
   return null;
 }
 
-function inkPoints(object: Extract<WhiteboardObject, { type: "ink" }>) {
-  return object.points.map(([x = 0, y = 0]) => ({
-    x: object.at.x + x,
-    y: object.at.y + y,
-  }));
+function inkBox(object: Extract<WhiteboardObject, { type: "ink" }>): Rect {
+  const { at, points } = object;
+  const box = boxOfPoints(
+    points.map(([x = 0, y = 0]) => ({ x: at.x + x, y: at.y + y })),
+  ) ?? { ...at, w: 0, h: 0 };
+  const reach = inkReach(object);
+  return {
+    x: box.x - reach,
+    y: box.y - reach,
+    w: box.w + 2 * reach,
+    h: box.h + 2 * reach,
+  };
 }
 
 /**
@@ -402,9 +409,6 @@ export function boundsOf(items: readonly SceneItem[]): Rect | null {
   for (const item of items) {
     if (item.kind === "connector") {
       const r = pointsBounds([item.from, item.to]);
-      if (r) rects.push(r);
-    } else if (item.kind === "ink") {
-      const r = pointsBounds(item.points);
       if (r) rects.push(r);
     } else rects.push(item.box);
   }

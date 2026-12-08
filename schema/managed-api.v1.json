@@ -52412,7 +52412,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.56.0"
+      "version": "4.57.0"
     },
     "limits": {
       "bodyBytes": 4259840,

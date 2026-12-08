@@ -700,6 +700,8 @@ test("the tool row sits in the board bar's views slot, a named group, with no st
       "shape",
       "connector",
       "frame",
+      "pen",
+      "eraser",
       "whiteboard-undo",
       "whiteboard-redo",
     ].map((t) => [t, 0]),

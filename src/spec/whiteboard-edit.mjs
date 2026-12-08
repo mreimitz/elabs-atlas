@@ -45,6 +45,7 @@ import {
   parseDocument,
   visit,
 } from "yaml";
+import { inkReach } from "./whiteboard-ink.mjs";
 import {
   ANCHORS,
   ID_PATTERN,
@@ -412,7 +413,7 @@ const pointsRect = (points, pad) =>
 
 /**
  * The bounds of one object of a plain board (P3 unit bounds): its box; a connector's two
- * resolved ends; an ink stroke's points with half its width; a group's members.
+ * resolved ends; an ink stroke's points with half its drawn width; a group's members.
  */
 function boundsOf(byId, id, depth = 0) {
   const object = byId.get(id);
@@ -425,7 +426,7 @@ function boundsOf(byId, id, depth = 0) {
         x: at.x + x,
         y: at.y + y,
       })),
-      (isNumber(object.width) ? object.width : 2) / 2,
+      inkReach(object),
     );
   }
   if (object.type === "connector") {
@@ -1029,7 +1030,7 @@ function run(text, options, change) {
 }
 
 /** The sentence for a text over the byte limit, which is not read at all; else null. */
-function tooLarge(diagnostics) {
+export function tooLarge(diagnostics) {
   const over = diagnostics.find(
     (d) => d.code === "capacity-exceeded" && d.limit === "bytes",
   );
@@ -1330,6 +1331,49 @@ export function removeObjects(text, ids, options = {}) {
       if (rect) step.view = { rect: stepRect(rect) };
     }
     return { ids: [...gone, ...dissolved] };
+  });
+}
+
+/**
+ * Puts `object` (a mapping with a `type`, without an ID) in the place of `id`: its layer, its
+ * frame, group and layout cell, and the steps that show it. The new object gets a new ID, since
+ * an ID never changes its type. Connectors bound to `id` bind to the new object, or keep their
+ * end as a point where that type takes no connector. `ids` is the new ID.
+ */
+export function replaceObject(text, id, object, options = {}) {
+  return run(text, common(options), (model) => {
+    const old = model.get(id);
+    model.unlocked([id], "change");
+    model.groupsKeep(new Set([id]));
+    if (!isRecord(object) || !OBJECT_TYPES.includes(object.type))
+      refuse("bad-argument", "The new object needs a type.");
+    const next = model.newId(object.type);
+    const box = boundsOf(model.byId, id);
+    for (const item of model.objects)
+      if (item.type === "connector")
+        for (const key of ["from", "to"]) {
+          const end = item[key];
+          if (end?.object !== id) continue;
+          if (!UNBINDABLE.has(object.type)) end.object = next;
+          else {
+            const { x, y } = anchorPoint(box, end.anchor);
+            item[key] = { point: { x: round2(x), y: round2(y) } };
+          }
+        }
+    const renamed = (list) => list.map((item) => (item === id ? next : item));
+    for (const kind of ["group", "frame", "cell"]) {
+      const owner = model.containerOf(id, kind);
+      if (owner) owner.members = renamed(owner.members);
+    }
+    for (const step of asArray(model.value.steps))
+      if (Array.isArray(step?.view?.objects))
+        step.view.objects = renamed(step.view.objects);
+    model.setObjects(
+      model.objects.map((item) =>
+        item === old ? { id: next, ...clone(object) } : item,
+      ),
+    );
+    return { ids: [next] };
   });
 }
 

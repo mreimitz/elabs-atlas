@@ -1,5 +1,9 @@
 # Pilot acceptance: the steps only the owner or a live system can do Update Log
 
+## 2026-12-08
+
+* **Added from DG-535 (whiteboard ink)**: the device session on a physical tablet with its pen, in "Owner review and judgement". DG-535 shipped with synthetic pen events and generated strokes only.
+
 ## 2026-12-06
 
 * **Added from the retirement batch (lead decision 2026-12-06 under the owner's delegation of 2026-12-06)**: the look of the Design area and pickers (from DG-325, DG-329: no critic PASS was logged after their last correction); the routing evaluation with a real client (DG-304); the 192-cell comparison and the hosted 24-task guidance benchmark (DG-307, DG-333; the harness lives in the source repository); the production event-stream switch (DG-339). Already listed, so only noted: DG-81's owner steps (G-OPS), DG-382's live render proof (G-AZURE), DG-312's real mail (G-AZURE), DG-80's live drills (G-OPS); DG-371's follower and phone remote sit in DG-455.

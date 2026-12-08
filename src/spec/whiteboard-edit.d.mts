@@ -145,6 +145,14 @@ export declare function removeObjects(
   options?: EditOptions,
 ): EditResult;
 
+/** Puts `object` in the place of `id`: layer, containers, steps and bindings; `ids` is the new ID. */
+export declare function replaceObject(
+  text: string,
+  id: string,
+  object: NewObject,
+  options?: EditOptions,
+): EditResult;
+
 export declare function arrange(
   text: string,
   ids: readonly string[],

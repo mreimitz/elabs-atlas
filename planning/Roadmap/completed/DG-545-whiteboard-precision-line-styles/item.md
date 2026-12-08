@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard precision, line styles and arrange commands"
 description: "Authors place and arrange board objects exactly: grid and object snapping with visible guides, equal gaps, reusable guides, typed position and size, Clean and Sketch line styles with a separate Solid, Dashed and Dotted pattern, and the Add connected item and Tidy selection commands, each with keyboard and pointer paths and one undo step; MCP runs the same geometry code."
 tags: ["roadmap", "DG-545"]
-timestamp: "2026-12-07T22:43:31Z"
+timestamp: "2026-12-08T03:03:15Z"
 status: "done"
 depends_on: ["DG-534"]
 mcp: "in-item"
@@ -33,12 +33,12 @@ Placement accuracy is a launch condition, and the object and save core is large 
 - Line styles: board default Clean or Sketch and pattern Solid, Dashed or Dotted; follower objects update; per-object overrides kept.
 - Arrange commands: Add connected item from shape handles or the keyboard, and Tidy selection from the toolbar, menu or keyboard. Each is one undo step.
 - MCP operations for all of the above, running the same resolver.
-- Not here: objects, selection and saves ([DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md)); layouts and their cells ([DG-538](/Roadmap/DG-538-whiteboard-layouts/item.md)); ink ([DG-535](/Roadmap/DG-535-whiteboard-ink/item.md)).
+- Not here: objects, selection and saves ([DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md)); layouts and their cells ([DG-538](/Roadmap/DG-538-whiteboard-layouts/item.md)); ink ([DG-535](/Roadmap/completed/DG-535-whiteboard-ink/item.md)).
 
 ## Dependencies
 
 - [DG-534](/Roadmap/completed/DG-534-whiteboard-canvas-editing/item.md): the objects, selection and undo this slice arranges.
-- Not a dependency of [DG-535](/Roadmap/DG-535-whiteboard-ink/item.md), [DG-536](/Roadmap/DG-536-whiteboard-media-clipboard-quick-actions/item.md), [DG-537](/Roadmap/completed/DG-537-whiteboard-asset-placement/item.md) or [DG-538](/Roadmap/DG-538-whiteboard-layouts/item.md): they need objects and saves, not snapping. An item that lands after this one uses the resolver for its own objects; one that lands before adds its objects to the resolver's candidate set in this item.
+- Not a dependency of [DG-535](/Roadmap/completed/DG-535-whiteboard-ink/item.md), [DG-536](/Roadmap/DG-536-whiteboard-media-clipboard-quick-actions/item.md), [DG-537](/Roadmap/completed/DG-537-whiteboard-asset-placement/item.md) or [DG-538](/Roadmap/DG-538-whiteboard-layouts/item.md): they need objects and saves, not snapping. An item that lands after this one uses the resolver for its own objects; one that lands before adds its objects to the resolver's candidate set in this item.
 - [DG-544](/Roadmap/DG-544-whiteboard-launch-acceptance/item.md) depends on this item.
 
 ## Affected interfaces

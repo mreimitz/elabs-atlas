@@ -122,6 +122,17 @@ test("empty points and stationary dots have no assist fit", () => {
   );
 });
 
+test("a mark under eight units stays a dot or a tick", () => {
+  const tick = (length) =>
+    fitWhiteboardStroke([
+      [5, 5],
+      [5 + length / 2, 5],
+      [5 + length, 5],
+    ]);
+  for (const length of [0.3, 2, 7.9]) assert.equal(tick(length), null);
+  assert.equal(tick(8).type, "line");
+});
+
 test("the first shaft tip wins when the second pass overshoots it", () => {
   const trace = [
     [0, 0],
@@ -345,8 +356,8 @@ test("a fitted width is the difference between the rounded edges", () => {
   assert.deepEqual(
     fitWhiteboardStroke([
       [0.0049, 0],
-      [1.0051, 0],
+      [10.0051, 0],
     ])?.box,
-    { x: 0, y: 0, w: 1.01, h: 0 },
+    { x: 0, y: 0, w: 10.01, h: 0 },
   );
 });

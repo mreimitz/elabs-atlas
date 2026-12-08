@@ -31,13 +31,27 @@ import type {
 import { labelBox } from "../board-text";
 
 export type EditorTool =
-  "select" | "hand" | "sticky" | "text" | "shape" | "connector" | "frame";
+  | "select"
+  | "hand"
+  | "sticky"
+  | "text"
+  | "shape"
+  | "connector"
+  | "pen"
+  | "eraser"
+  | "frame";
 
-/** The tools that make an object. */
-export type CreationTool = Exclude<EditorTool, "select" | "hand">;
+/** DG-535: freehand ink; both stay on after a stroke. */
+export type InkTool = "pen" | "eraser";
+
+/** The tools that make one object and hand back Select. */
+export type CreationTool = Exclude<EditorTool, "select" | "hand" | InkTool>;
+
+export const isInkTool = (tool: EditorTool): tool is InkTool =>
+  tool === "pen" || tool === "eraser";
 
 export const isCreationTool = (tool: EditorTool): tool is CreationTool =>
-  tool !== "select" && tool !== "hand";
+  tool !== "select" && tool !== "hand" && !isInkTool(tool);
 
 /** The tool row, left to right, with each tool's letter (the keyboard map). */
 export const TOOLS: readonly { tool: EditorTool; key: string }[] = [
@@ -48,6 +62,8 @@ export const TOOLS: readonly { tool: EditorTool; key: string }[] = [
   { tool: "shape", key: "R" },
   { tool: "connector", key: "C" },
   { tool: "frame", key: "F" },
+  { tool: "pen", key: "D" },
+  { tool: "eraser", key: "X" },
 ];
 
 /** The shape set, in the Shape menu's order (item "Proposed defaults"). */

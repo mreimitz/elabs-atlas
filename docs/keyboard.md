@@ -243,6 +243,12 @@ tool. To pick objects in an order of your own, open the Outline panel: `Enter` o
 that object and goes to the canvas, `Shift` `Enter` adds it to the selection or takes it out and
 stays on the entry. An entry of a locked object only shows its lock.
 
+Drawing with the Pen and erasing with the Eraser (DG-535) need a pointer. Without one, a stroke is
+an object like any other: `Tab` selects it, the arrow keys move it, `Delete` removes it, and "Line
+style…" in its menu (`Shift` `F10`) sets its brush, width and color and turns it into a line or a
+shape with "Smart assist". With Smart assist on in the ink bar, resting at the end of a stroke shows
+the line or shape it would become; letting go takes it, and one undo gives the stroke back.
+
 "Add Atlas asset" is in the tool row and in the board's menu (`Shift` `F10` with nothing
 selected); what is chosen goes to the middle of the visible canvas. While one story is selected,
 `Tab` goes to its "Choose scene…" button first and from there to the next object; `Shift` `Tab`
@@ -265,6 +271,10 @@ goes to its "Try again" and "Remove" buttons first and from there to the first o
 | `R`                           |                | The Shape tool, with the shape picked last                                                                             |
 | `C`                           |                | The Connector tool (drawn from or to a shape, it binds to it)                                                          |
 | `F`                           |                | The Frame tool (drawn around objects, it takes them in)                                                                |
+| `D`                           |                | The Pen tool (it stays on after a stroke)                                                                              |
+| `X`                           |                | The Eraser tool (it takes whole strokes)                                                                               |
+| `Shift` `D`                   |                | With the Pen tool on, the next brush                                                                                   |
+| `1` `2` `3` `4`               |                | With the Pen tool on, a width of 1, 3, 6 or 12                                                                         |
 | `Space`                       |                | Hold for the Hand while another tool is on                                                                             |
 | `Enter`                       |                | With a creation tool on, place its object (a frame around the selection, a connector between the two selected objects) |
 | `Enter`                       | `F2`           | With the Select tool, type the selected object's text or open the selected Atlas asset (a double-click does too)       |

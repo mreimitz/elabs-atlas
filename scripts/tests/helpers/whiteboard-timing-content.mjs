@@ -165,18 +165,31 @@ export function previewStop({ expected, drawn, missing }, content, where) {
 
 const GESTURES = {
   study: ["pan", "zoom", "drag", "marquee", "resize"],
-  editor: ["pan", "zoom", "drag", "marquee", "resize", "hover"],
+  editor: ["pan", "zoom", "drag", "marquee", "resize", "hover", "ink"],
+};
+
+/** The discrete actions whose feedback is timed. */
+const ACTIONS = {
+  study: ["select", "key-move", "drag-begin", "create", "type"],
+  editor: ["select", "key-move", "drag-begin", "create", "type", "ink"],
 };
 
 /** The gestures of `--gestures` (undefined: all the surface has). */
-export function gesturesFor(surface, text) {
-  const known = GESTURES[surface];
+export const gesturesFor = (surface, text) =>
+  chosen("gestures", GESTURES, surface, text);
+
+/** The feedback actions of `--actions` (undefined: all the surface has). */
+export const actionsFor = (surface, text) =>
+  chosen("actions", ACTIONS, surface, text);
+
+function chosen(option, all, surface, text) {
+  const known = all[surface];
   if (text === undefined) return [...known];
   const asked = text.split(",").filter(Boolean);
-  for (const gesture of asked)
-    if (!known.includes(gesture))
+  for (const name of asked)
+    if (!known.includes(name))
       throw new Error(
-        `--gestures ${gesture}: --surface ${surface} has ${known.join(", ")}`,
+        `--${option} ${name}: --surface ${surface} has ${known.join(", ")}`,
       );
   return asked;
 }

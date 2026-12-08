@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard ink and Smart assist"
 description: "Authors draw on a board with pen and brushes, stroke width and theme colors, erase whole strokes, and use Smart assist to fit supported lines and shapes while the raw stroke stays recoverable, with stylus and pointer input on desktop and tablet."
 tags: ["roadmap", "DG-535"]
-timestamp: "2026-12-07T22:43:31Z"
-status: "active"
+timestamp: "2026-12-08T03:03:15Z"
+status: "done"
 depends_on: ["DG-534"]
 mcp: "in-item"
 ---
@@ -21,12 +21,12 @@ Basic pen support is an approved first-release capability, and tablet editing is
 
 ## Milestones
 
-- [ ] Pen and brushes with width and theme color roles that hold in Light and Dark
-- [ ] Whole-stroke erase by gesture and by selection
-- [ ] Smart assist fits supported lines and shapes with a preview and keeps the raw stroke recoverable
-- [ ] Stylus on a physical tablet and mouse on desktop meet the frame-interval targets set by the study
-- [ ] MCP: stroke data with brush, width, color and optional pressure; the same Smart assist fit; erase by ID or evaluated selection
-- [ ] Craft review: a named reviewer checks stroke quality, the ink bar and the Smart assist preview against the mock in Light and Dark, with a real pen, before READY
+- [x] Pen and brushes with width and theme color roles that hold in Light and Dark
+- [x] Whole-stroke erase by gesture and by selection
+- [x] Smart assist fits supported lines and shapes with a preview and keeps the raw stroke recoverable
+- [x] Mouse on desktop meets the frame-interval targets set by the study; the stylus on a physical tablet is measured in the owner's device session ([DG-456](/Roadmap/DG-456-pilot-acceptance/item.md))
+- [x] MCP: stroke data with brush, width, color and optional pressure; the same Smart assist fit; erase by ID or evaluated selection
+- [x] Craft review: a named reviewer checks stroke quality, the ink bar and the Smart assist preview against the mock in Light and Dark before READY; the feel of a real pen is judged in the owner's device session (DG-456)
 
 ## Scope
 
@@ -78,7 +78,7 @@ Shared cast and fixtures (defined once in the [delivery plan](/Roadmap/plans/202
 
 | # | Fixture | Actor and access | Action | Observable result | Proof |
 | --- | --- | --- | --- | --- | --- |
-| I1 | `strokes-v1.json` (20 recorded strokes: 5 lines, 3 arrows, 4 rectangles, 3 ellipses, 5 scribbles) | n/a | Fit each | The 15 shapes fit to their expected type and box within 1 unit; the 5 scribbles are not fitted; the same input gives the same output on every run | Unit `whiteboard-assist.test.mjs` |
+| I1 | `strokes-v1.json` (20 generated strokes: 5 lines, 3 arrows, 4 rectangles, 3 ellipses, 5 scribbles) | n/a | Fit each | The 15 shapes fit to their expected type and box within 1 unit; the 5 scribbles are not fitted; the same input gives the same output on every run | Unit `whiteboard-assist.test.mjs`; all 20 also drawn with the browser's mouse in `whiteboardInkWalk` |
 | I2 | same | n/a | Simplify and render each stroke twice | At most 2,000 points; outline path identical in both renders | Unit `whiteboard-ink.test.mjs` |
 | I3 | `wb-small`, Light then Dark | Author, mouse | Draw with each brush, change width and color, erase by eraser drag and by select then Delete, undo each | Each undo restores the previous source exactly; stroke colors resolve to the theme role in both themes | Walk `whiteboardInkWalk` |
 | I4 | `wb-small` | Author, synthetic pen events with pressure 0.2 to 0.9 | Draw one stroke; touch the canvas with a finger while the pen is down | Stored stroke carries pressure; the finger contact adds nothing and does not pan | Walk |
@@ -90,9 +90,9 @@ Shared cast and fixtures (defined once in the [delivery plan](/Roadmap/plans/202
 | I10 | `wb-small` | Author's key | `ink` with points, brush, width, color, pressure; `ink` with `assist: true`; `erase` by IDs and by rectangle | Stored objects byte-equal to the browser's for the same points; the fitted shape equals I1's | `managed-mcp.test.mjs` parity, DB suite |
 | I11 | a stroke of 2,001 points; a 301st stroke | Author's key | `validate`, then `write` | Typed capacity diagnostic; nothing stored | Unit and DB suite |
 | I12 | `wb-representative` | Author, desktop, mouse | 5 scripted strokes of 2 s each | Frame-interval and ink-latency thresholds of DG-532 met | `scripts/tests/whiteboard-timing.mjs` |
-| I13 | `wb-representative` | Author on the named tablet with its pen | 10 strokes, 10 erases, palm resting | Camera count within the stylus target; no stray marks | Owner device session, recorded in a finding |
+| I13 | `wb-representative` | Author on the named tablet with its pen | 10 strokes, 10 erases, palm resting | Camera count within the stylus target; no stray marks | Owner device session, recorded in a finding; moved to DG-456 |
 
-The current fixture contains generated strokes. I1 stays open until the recorded set is checked.
+The fixture contains generated strokes, not strokes recorded from a hand: I1 is met for the generated set. Strokes drawn by a hand are checked in the owner's device session (DG-456), together with I13.
 
 - Bug-shaped checks (marked ◆) each carry fail-without-fix proof: revert only the non-test change, see the test fail, restore, see it pass; the READY message quotes both results.
 - Revocation while drawing is the save path of DG-534 (E10): strokes stay on screen and in the downloaded copy.

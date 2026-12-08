@@ -1387,10 +1387,20 @@ function FolderCrumb({
 }) {
   const dropped = hidden
     ? { className: "sr-only", "data-crumb-hidden": "" }
-    : { className: "shrink-0" };
+    : // The folder beside a name that stands on the tab is all the breadcrumb shows: it gives way
+      // as the name would, so it never runs into the marks after it.
+      { className: separator ? "shrink-0" : "min-w-0" };
   return (
     <>
-      <BreadcrumbItem {...dropped}>{folder}</BreadcrumbItem>
+      <BreadcrumbItem {...dropped}>
+        {hidden || separator ? (
+          folder
+        ) : (
+          <span data-crumb-folder="" className="block min-w-0 truncate">
+            {folder}
+          </span>
+        )}
+      </BreadcrumbItem>
       {separator ? <BreadcrumbSeparator {...(hidden ? dropped : {})} /> : null}
     </>
   );

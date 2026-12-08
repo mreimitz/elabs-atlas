@@ -9,6 +9,7 @@ import { fixtureBoard } from "./helpers/whiteboard-hold-previews.mjs";
 import {
   addStarterContent,
   expectedPreviews,
+  actionsFor,
   gesturesFor,
   hoverMissed,
   hoverPath,
@@ -267,12 +268,17 @@ test("content that is nowhere near the screen stops the run; a board without any
   assert.equal(previewStop(none, 0, "x"), null);
 });
 
-test("the editor has hover by default; the study keeps its five gestures", () => {
+test("the editor has hover and ink by default; the study keeps its five gestures", () => {
   const five = ["pan", "zoom", "drag", "marquee", "resize"];
   assert.deepEqual(gesturesFor("study"), five);
-  assert.deepEqual(gesturesFor("editor"), [...five, "hover"]);
+  assert.deepEqual(gesturesFor("editor"), [...five, "hover", "ink"]);
   assert.deepEqual(gesturesFor("editor", "hover,pan"), ["hover", "pan"]);
   assert.throws(() => gesturesFor("study", "hover"), /--gestures hover/);
+  assert.throws(() => gesturesFor("study", "ink"), /--gestures ink/);
+  assert.equal(actionsFor("study").includes("ink"), false);
+  assert.equal(actionsFor("editor").includes("ink"), true);
+  assert.deepEqual(actionsFor("editor", "ink"), ["ink"]);
+  assert.throws(() => actionsFor("study", "ink"), /--actions ink/);
   assert.throws(() => gesturesFor("editor", "hoover"), /--gestures hoover/);
 });
 

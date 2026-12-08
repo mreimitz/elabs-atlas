@@ -18,6 +18,7 @@ import {
 import { WithTooltip } from "../../shell/with-tooltip";
 import { WHITEBOARD_DASHES } from "../scene";
 import type { EditorController } from "./editor-controller";
+import { SelectedInk } from "./editor-ink-controls";
 import { EDITOR_LABELS as labels } from "./editor-labels";
 import {
   canStyle,
@@ -124,6 +125,7 @@ export function StrokeControls({
 }
 
 export function SelectionStrokeMenu({
+  side,
   controller,
   board,
   selection,
@@ -131,6 +133,7 @@ export function SelectionStrokeMenu({
   onOpenChange,
   focusCanvas,
 }: {
+  side: "top" | "bottom" | "left";
   controller: EditorController;
   board: WhiteboardBoard | null;
   selection: readonly string[];
@@ -144,6 +147,10 @@ export function SelectionStrokeMenu({
       board?.objects.filter(canStyle).filter(({ id }) => ids.has(id)) ?? []
     );
   }, [board, selection]);
+  const strokes = useMemo(
+    () => (board ? controller.strokesOf(selection) : []),
+    [board, controller, selection],
+  );
   const text = controller.store.text;
   const overridden = useMemo(
     () =>
@@ -151,8 +158,8 @@ export function SelectionStrokeMenu({
       hasStrokeOverride(text, new Set(objects.map(({ id }) => id))),
     [objects, text],
   );
-  if (objects.length === 0) return null;
-  const first = objects[0]!;
+  if (objects.length === 0 && strokes.length === 0) return null;
+  const first = objects[0];
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <WithTooltip label={labels.lineStyle}>
@@ -169,7 +176,7 @@ export function SelectionStrokeMenu({
         </PopoverTrigger>
       </WithTooltip>
       <PopoverContent
-        side="bottom"
+        side={side}
         align="start"
         className="w-60 p-3"
         aria-label={labels.lineStyle}
@@ -180,7 +187,10 @@ export function SelectionStrokeMenu({
           const button =
             content.querySelector<HTMLElement>(
               '[data-stroke-line][data-state="on"]',
-            ) ?? content.querySelector<HTMLElement>("[data-stroke-line]");
+            ) ??
+            content.querySelector<HTMLElement>(
+              "[data-stroke-line], [data-ink-brush]",
+            );
           button?.focus();
         }}
         onCloseAutoFocus={(event) => {
@@ -188,26 +198,33 @@ export function SelectionStrokeMenu({
           focusCanvas();
         }}
       >
-        <StrokeControls
-          line={
-            objects.every(({ line }) => line === first.line)
-              ? first.line
-              : undefined
-          }
-          pattern={
-            objects.every(({ pattern }) => pattern === first.pattern)
-              ? first.pattern
-              : undefined
-          }
-          set={(field, value) => controller.setSelectionStroke(field, value)}
-          follow={
-            overridden
-              ? () => {
-                  controller.followBoardStroke();
-                }
-              : undefined
-          }
-        />
+        {first && (
+          <StrokeControls
+            line={
+              objects.every(({ line }) => line === first.line)
+                ? first.line
+                : undefined
+            }
+            pattern={
+              objects.every(({ pattern }) => pattern === first.pattern)
+                ? first.pattern
+                : undefined
+            }
+            set={(field, value) => controller.setSelectionStroke(field, value)}
+            follow={
+              overridden
+                ? () => {
+                    controller.followBoardStroke();
+                  }
+                : undefined
+            }
+          />
+        )}
+        {strokes.length > 0 && (
+          <div className={first && "mt-3"}>
+            <SelectedInk controller={controller} strokes={strokes} />
+          </div>
+        )}
       </PopoverContent>
     </Popover>
   );

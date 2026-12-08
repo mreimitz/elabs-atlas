@@ -116,6 +116,8 @@ const WORDS = {
     shape: "Shape",
     connector: "Connector",
     frame: "Frame",
+    pen: "Pen",
+    eraser: "Eraser",
   },
   shapes: {
     rect: "Rectangle",
@@ -157,6 +159,8 @@ const LETTERS = [
   ["R", "shape"],
   ["C", "connector"],
   ["F", "frame"],
+  ["D", "pen"],
+  ["X", "eraser"],
 ];
 
 /** The board menu's entries for one unlocked object with a text, and for empty canvas. */
@@ -2570,6 +2574,13 @@ export async function whiteboardEditWalk(
             .first()
             .getAttribute("x")
             .then(Number);
+        // Snap lands a drag on the grid (the precision walk's subject). Off, with a tap, the note
+        // follows the finger exactly.
+        const snap = page.locator('[data-slot="whiteboard-zoom-snap"]');
+        await snap.tap();
+        await verify(`${tag}: a tap on Snap turns it off`, () =>
+          expect(snap).toHaveAttribute("aria-pressed", "false"),
+        );
         const n2Start = await n2X();
         for (let n = 1; n <= 10; n += 1) {
           // Drag: n2 right by 64 px, then left by 60; only n2 moves. The ten do not cancel out:
@@ -2713,7 +2724,7 @@ export async function whiteboardEditWalk(
   /**
    * E5, the bar at the touch size: every tool, the "Drag to select" toggle, Undo, Redo and the
    * bar's other controls lie inside the bar and the window, 44 px tools and Outline button, the
-   * three slots side by side, nothing over a tool and nothing to scroll. The zoom control's buttons
+   * three slots side by side, the breadcrumb inside its own width, nothing over a tool and nothing to scroll. The zoom control's buttons
    * are 44 px, inside the canvas.
    */
   async function toolsFitTheBar(page, tag) {
@@ -2762,17 +2773,24 @@ export async function whiteboardEditWalk(
           if (!el.contains(hit)) out.push(`${label(el)} is covered at ${at}`);
         }
       }
+      const slotOf = (slot) => header.querySelector(`[data-slot="${slot}"]`);
       const slots = [
         "diagram-toolbar-location",
         "diagram-view-controls",
         "diagram-toolbar-actions",
-      ].map((slot) => [
-        slot,
-        header.querySelector(`[data-slot="${slot}"]`).getBoundingClientRect(),
-      ]);
+      ].map((slot) => [slot, slotOf(slot).getBoundingClientRect()]);
       for (let n = 1; n < slots.length; n += 1)
         if (slots[n - 1][1].right > slots[n][1].left + 0.5)
           out.push(`${slots[n - 1][0]} runs into ${slots[n][0]}`);
+      // The breadcrumb shortens its text; none of it runs on under the marks beside it.
+      const nav = slotOf("diagram-toolbar-location").querySelector("nav");
+      const end = nav.getBoundingClientRect().right;
+      for (const el of nav.querySelectorAll("*"))
+        if (
+          !el.closest("[data-crumb-hidden]") &&
+          el.getBoundingClientRect().right > end + 0.5
+        )
+          out.push(`"${label(el)}" runs out of the breadcrumb`);
       for (const [what, el] of [
         ["bar", header],
         ["page", document.documentElement],
@@ -2790,7 +2808,8 @@ export async function whiteboardEditWalk(
         const outline = document.querySelector(
           '[data-slot="whiteboard-outline-toggle"]',
         );
-        const out = zoom.length === 4 ? [] : [`${zoom.length} zoom buttons`];
+        // Snap, Fit, zoom out, the scale and zoom in.
+        const out = zoom.length === 5 ? [] : [`${zoom.length} zoom buttons`];
         for (const el of [...zoom, outline]) {
           const r = el.getBoundingClientRect();
           const name = el.getAttribute("aria-label");

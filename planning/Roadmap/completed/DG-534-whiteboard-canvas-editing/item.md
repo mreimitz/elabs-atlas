@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard canvas editing: objects, selection, undo and saves"
 description: "Authors on desktop and tablet edit a board in the hosted editor: text, stickies, shapes, connectors, groups and named frames; universal resize; click, marquee and keyboard selection; undo and redo; and saves that survive failure, a stale revision, a lost acknowledgement and revoked access without losing or duplicating an edit. Precision, line styles and arrange commands follow in DG-545."
 tags: ["roadmap", "DG-534"]
-timestamp: "2026-12-07T22:43:31Z"
+timestamp: "2026-12-08T03:03:15Z"
 status: "done"
 depends_on: ["DG-532", "DG-533"]
 mcp: "in-item"
@@ -178,7 +178,7 @@ Letter keys do nothing while a text field has focus. E, P, L and `/` keep their 
 
 - Mouse: click selects, drag on an object moves, drag on empty canvas draws the marquee, wheel pans, Mod+wheel zooms at the cursor, middle-drag or Space-drag pans, double-click on empty canvas adds a sticky with the caret in it.
 - Touch: tap selects, drag on an object moves, one-finger drag on empty canvas pans (marquee is a tool-row toggle on touch), two fingers pan and pinch-zoom, long-press (500 ms) opens the context menu. Handles and targets are at least 44 px.
-- Stylus: with the Select tool a pen behaves like a mouse; palm contact is ignored while a pen is in range. Drawing belongs to [DG-535](/Roadmap/DG-535-whiteboard-ink/item.md).
+- Stylus: with the Select tool a pen behaves like a mouse; palm contact is ignored while a pen is in range. Drawing belongs to [DG-535](/Roadmap/completed/DG-535-whiteboard-ink/item.md).
 
 **Feedback**
 

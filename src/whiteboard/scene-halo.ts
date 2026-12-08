@@ -27,15 +27,13 @@ export function sceneHaloRects(scene: Scene): HaloRect[] {
     const rect =
       item.kind === "connector"
         ? around([item.from, item.to])
-        : item.kind === "ink"
-          ? around(item.points)
-          : {
-              x: item.box.x,
-              y: item.box.y,
-              width: item.box.w,
-              height: item.box.h,
-              ...(BARE.has(item.kind) ? { clear: true as const } : {}),
-            };
+        : {
+            x: item.box.x,
+            y: item.box.y,
+            width: item.box.w,
+            height: item.box.h,
+            ...(BARE.has(item.kind) ? { clear: true as const } : {}),
+          };
     if (rect) rects.push(rect);
   }
   return rects;

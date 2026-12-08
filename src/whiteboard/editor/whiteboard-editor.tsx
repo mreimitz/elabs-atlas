@@ -40,6 +40,7 @@
  * Focus ink: the canvas's focus frame, the selection and the text field's outline all draw with
  * `--wb-selection` (`BOARD_INK`), set on the canvas, never with the ring token alone.
  */
+import { toast } from "@elabs-ai/components-ui";
 import { Lock } from "lucide-react";
 import {
   memo,
@@ -122,7 +123,15 @@ import {
 } from "./editor-controller";
 import { BOARD_MENU, EDITOR_LABELS, menuShortcut } from "./editor-labels";
 import { EditorShape } from "./editor-shapes";
-import { isCreationTool } from "./editor-tools";
+import { isCreationTool, isInkTool } from "./editor-tools";
+import { InkBar } from "./editor-ink-controls";
+import { InkMarkLayer, LiveInkLayer } from "../ink/ink-layers";
+import {
+  InkSession,
+  readInkSettings,
+  writeInkSettings,
+  type PenSample,
+} from "../ink/ink-session";
 import { atlasPayload } from "./atlas-drop";
 import { pasteOnBoard } from "./atlas-links";
 import type { BoardAssets } from "./board-assets";
@@ -200,8 +209,28 @@ export function WhiteboardEditor({
   const filesAt = useRef<Point | null>(null);
   // Stable, so the memoised tool row never renders for a new text.
   const [focusCanvas] = useState(() => focusOf(canvas));
+  /** The toast that offers a fitted stroke back. */
+  const keepToast = useRef<string | number | null>(null);
+  const endKeepToast = useCallback(() => {
+    if (keepToast.current !== null) toast.dismiss(keepToast.current);
+    keepToast.current = null;
+  }, []);
+  useEffect(() => endKeepToast, [endKeepToast]);
   const [controller] = useState(() => {
     const host: EditorHost = {
+      strokeFitted: (kind) => {
+        keepToast.current = toast(EDITOR_LABELS.ink.fitted[kind], {
+          duration: 5000,
+          action: {
+            label: EDITOR_LABELS.ink.keep,
+            onClick: () => {
+              made.keepStroke();
+              focusCanvas();
+            },
+          },
+        });
+      },
+      strokeSettled: endKeepToast,
       onChange: (next) => latest.current.onChange(next),
       retiredIds: () => latest.current.retiredIds ?? [],
       // Carry-over a: only a person's gesture is remembered, never the automatic fit.
@@ -238,7 +267,11 @@ export function WhiteboardEditor({
           : undefined;
       },
     };
-    const made = new EditorController(new EditorStore(), host);
+    const made = new EditorController(
+      new EditorStore(),
+      host,
+      new InkSession(readInkSettings(), writeInkSettings),
+    );
     made.load(text);
     return made;
   });
@@ -622,13 +655,13 @@ const focusOf = (canvas: { current: HTMLDivElement | null }) => () =>
 export function cursorOf(tool: ToolSnapshot): string {
   if (tool.panning) return "grabbing";
   if (tool.tool === "hand" || tool.spaceHand) return "grab";
-  return isCreationTool(tool.tool) ? "crosshair" : "";
+  return isCreationTool(tool.tool) || isInkTool(tool.tool) ? "crosshair" : "";
 }
 
 /** Inside the text field and on a button over the board, pointer and key events are their own. */
 const inField = (target: EventTarget | null) =>
   !!(target as Element | null)?.closest?.(
-    `[data-slot="whiteboard-text-field"], [data-slot="whiteboard-precision-control"], [data-slot="${SCENE_BUTTON}"], [data-slot="${UPLOAD_ACTION}"]`,
+    `[data-slot="whiteboard-text-field"], [data-slot="whiteboard-precision-control"], [data-slot="whiteboard-ink-bar"], [data-slot="${SCENE_BUTTON}"], [data-slot="${UPLOAD_ACTION}"]`,
   );
 
 /** On a button of a placed asset's tile. */
@@ -872,6 +905,30 @@ const EditorCanvas = memo(function EditorCanvas({
         handle: isHandle(handle) ? handle : null,
         pointerType: event.pointerType,
         pointerId: event.pointerId,
+        // A mouse and a finger report a constant; only a pen's pressure is drawn.
+        ...(event.pointerType === "pen" && { pressure: event.pressure }),
+      };
+    };
+    /** Every position the browser took since the last event, and those it expects next. */
+    const inkSamples = (event: PointerEvent<HTMLDivElement>) => {
+      const rect = event.currentTarget.getBoundingClientRect();
+      const { nativeEvent: native } = event;
+      const read = (moves: readonly globalThis.PointerEvent[]): PenSample[] =>
+        moves.map((move) => {
+          const screen = {
+            x: move.clientX - rect.left,
+            y: move.clientY - rect.top,
+          };
+          return {
+            point: controller.toBoard(screen),
+            screen,
+            ...(event.pointerType === "pen" && { pressure: move.pressure }),
+          };
+        });
+      const taken = native.getCoalescedEvents?.() ?? [];
+      return {
+        samples: read(taken.length > 0 ? taken : [native]),
+        predicted: read(native.getPredictedEvents?.() ?? []),
       };
     };
     const which = (event: PointerEvent<HTMLDivElement>) => ({
@@ -928,8 +985,15 @@ const EditorCanvas = memo(function EditorCanvas({
       },
       onPointerMove: (event: PointerEvent<HTMLDivElement>) => {
         if (!onCanvas(event)) return;
-        if (inField(event.target) && !controller.busy) return;
+        if (inField(event.target) && !controller.busy) {
+          controller.ink.mark.set(null);
+          return;
+        }
         const at = input(event);
+        if (controller.inking) {
+          controller.pointerMove({ ...at, ...inkSamples(event) });
+          return;
+        }
         controller.pointerMove(at);
         const hover =
           event.pointerType === "touch" || controller.busy
@@ -987,7 +1051,10 @@ const EditorCanvas = memo(function EditorCanvas({
       },
       onPointerLeave: (event: PointerEvent<HTMLDivElement>) => {
         if (event.pointerType === "pen") controller.penLeave();
-        if (!controller.busy) store.setHover(null);
+        if (!controller.busy) {
+          store.setHover(null);
+          controller.ink.mark.set(null);
+        }
         pointed.set(null);
         connectedPointed.set(null);
       },
@@ -1084,7 +1151,9 @@ const EditorCanvas = memo(function EditorCanvas({
       >
         <g ref={camera} data-slot="whiteboard-camera">
           <ObjectLayer store={store} />
+          <LiveInkLayer ink={controller.ink} />
         </g>
+        <InkMarkLayer ink={controller.ink} />
       </svg>
       <UploadTiles
         uploads={uploads}
@@ -1107,11 +1176,13 @@ const EditorCanvas = memo(function EditorCanvas({
       />
 
       <EditorTiles controller={controller} pointed={pointed} />
+      <InkBar controller={controller} focusCanvas={focusCanvas} />
       <TextField controller={controller} focusCanvas={focusCanvas} />
       <SceneButton controller={controller} focusCanvas={focusCanvas} />
       <DropOutline store={store} />
       {/* What is selected, then what just happened; right of the ruler. */}
       <div className={`${NOTES} ml-6`}>
+        <InkOffer ink={controller.ink} />
         <SelectionCount store={store} />
         <UploadsWaiting uploads={uploads} className={NOTE} />
         <StatusLine store={store} />
@@ -1249,6 +1320,9 @@ const LIFTED: CSSProperties = {
     "drop-shadow(0 6px 10px color-mix(in srgb, var(--shadow-color) calc(22% * var(--shadow-strength)), transparent))",
 };
 
+/** The eraser touched it: it goes when the eraser is let go. */
+const ERASING: CSSProperties = { opacity: 0.4 };
+
 /** One object: subscribes to its own item and lifted state, nothing else. */
 const EditorObject = memo(function EditorObject({
   id,
@@ -1262,6 +1336,7 @@ const EditorObject = memo(function EditorObject({
   );
   const item = useSyncExternalStore(subscribe, () => store.item(id));
   const lifted = useSyncExternalStore(subscribe, () => store.isLifted(id));
+  const erasing = useSyncExternalStore(subscribe, () => store.isErasing(id));
   const editing = useSyncExternalStore(subscribe, () => store.isEditing(id));
   const element = useRef<SVGGElement | null>(null);
   editorRenderProbe.on?.(id);
@@ -1282,7 +1357,8 @@ const EditorObject = memo(function EditorObject({
       data-object={id}
       data-lifted={lifted || undefined}
       data-editing={editing || undefined}
-      style={lifted ? LIFTED : undefined}
+      data-erasing={erasing || undefined}
+      style={lifted ? LIFTED : erasing ? ERASING : undefined}
     >
       <EditorShape item={editing ? withoutText(item) : item} />
     </g>
@@ -1495,6 +1571,20 @@ const SelectionCount = memo(function SelectionCount({
     </div>
   );
 });
+
+/** What letting go now would make of the stroke (DG-535). */
+function InkOffer({ ink }: { ink: InkSession }) {
+  const offer = useSyncExternalStore(ink.offer.subscribe, ink.offer.get);
+  return (
+    <p
+      data-slot="whiteboard-ink-chip"
+      role="status"
+      className={`${NOTE} whitespace-nowrap empty:hidden`}
+    >
+      {offer && EDITOR_LABELS.ink.offer[offer.kind]}
+    </p>
+  );
+}
 
 /** The board's status line: refusals, locked items left, nothing to undo. */
 function StatusLine({ store }: { store: EditorStore }) {

@@ -3,6 +3,13 @@ export const WHITEBOARD_INK_POINT_LIMIT = 2000;
 
 // Match the existing reader's nominal brush widths for stored strokes.
 const BRUSH_SCALE = { pen: 1, marker: 2, highlighter: 4 };
+const brushScale = (brush) =>
+  Object.hasOwn(BRUSH_SCALE, brush) ? BRUSH_SCALE[brush] : BRUSH_SCALE.pen;
+
+/** How far a stroke's ink reaches from its points at full pressure, in board units. */
+export const inkReach = ({ brush = "pen", width = 2 }) =>
+  ((Number.isFinite(width) && width > 0 ? width : 2) / 2) * brushScale(brush);
+
 const MIN_PRESSURE_SCALE = 0.25;
 const PRESSURE_ERROR_WEIGHT = 8;
 const POINT_ERROR = 0.35;
@@ -117,11 +124,7 @@ export function simplifyInkPoints(samples) {
 }
 
 function strokeSamples(points, brush, width) {
-  const brushScale = Object.hasOwn(BRUSH_SCALE, brush)
-    ? BRUSH_SCALE[brush]
-    : BRUSH_SCALE.pen;
-  const nominalWidth = Number.isFinite(width) && width > 0 ? width : 2;
-  const nominalRadius = (nominalWidth / 2) * brushScale;
+  const nominalRadius = inkReach({ brush, width });
   const samples = [];
   for (const [x, y, pressure] of points) {
     if (!finiteSample(x, y, pressure)) continue;
@@ -137,10 +140,16 @@ function strokeSamples(points, brush, width) {
     const previous = samples[index - 1];
     const next = samples[index + 1];
     if (!previous || !next) return sample;
-    // Round corners slightly while keeping the stored endpoints and pressure samples.
+    // Round corners slightly while keeping the stored endpoints and pressure
+    // samples. The shift stays within half the radius, so samples far apart (an
+    // older board, an assistant's few points) keep the shape they were stored with.
+    const dx = (previous.x + next.x) / 8 - sample.x / 4;
+    const dy = (previous.y + next.y) / 8 - sample.y / 4;
+    const shift = Math.hypot(dx, dy);
+    const scale = shift > sample.r / 2 ? sample.r / 2 / shift : 1;
     return {
-      x: sample.x * 0.75 + previous.x / 8 + next.x / 8,
-      y: sample.y * 0.75 + previous.y / 8 + next.y / 8,
+      x: sample.x + dx * scale,
+      y: sample.y + dy * scale,
       r: sample.r,
     };
   });

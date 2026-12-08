@@ -118,7 +118,10 @@ test("the scene draws every object of the small fixture, coloured by role tokens
   const free = items.find((i) => i.id === "c-free");
   assert.deepEqual(free.to, { x: 1000.5, y: 460.25 });
   const ink = items.find((i) => i.id === "i-mark");
-  assert.deepEqual(ink.points[1], { x: -139.5, y: 386.25 });
+  assert.deepEqual(
+    { x: ink.at.x + ink.points[1][0], y: ink.at.y + ink.points[1][1] },
+    { x: -139.5, y: 386.25 },
+  );
   // The free connector's end (y 460.25) is the lowest point drawn.
   assert.deepEqual(bounds, { x: -200, y: -100, w: 1360, h: 560.25 });
   assert.deepEqual(home, bounds);

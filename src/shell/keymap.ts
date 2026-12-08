@@ -206,6 +206,26 @@ export const SHORTCUTS: readonly Shortcut[] = [
       "Whiteboard: the Frame tool (drawn around objects, it takes them in)",
   },
   {
+    id: "whiteboard-pen",
+    keys: ["D"],
+    label: "Whiteboard: the Pen tool (it stays on after a stroke)",
+  },
+  {
+    id: "whiteboard-eraser",
+    keys: ["X"],
+    label: "Whiteboard: the Eraser tool (it takes whole strokes)",
+  },
+  {
+    id: "whiteboard-brush",
+    keys: ["Shift", "D"],
+    label: "Whiteboard: with the Pen tool on, the next brush",
+  },
+  {
+    id: "whiteboard-ink-width",
+    keys: ["1", "2", "3", "4"],
+    label: "Whiteboard: with the Pen tool on, a width of 1, 3, 6 or 12",
+  },
+  {
     id: "whiteboard-pan",
     keys: ["Space"],
     label: "Whiteboard: hold for the Hand while another tool is on",

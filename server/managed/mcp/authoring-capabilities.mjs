@@ -54,7 +54,8 @@ import { inputObject } from "./schemas.mjs";
 // 4.54.0: DG-574 (chart create's parentDocumentId; chart verbs local-copy and move-to-library).
 // 4.55.0: charts and whiteboards in the shared tools (chart write's reviewBasePublicationId; activity recent by kind chart or whiteboard).
 // 4.56.0: DG-556 (chart write's marks, emphasis and window operations; the chart format's window and textAt).
-export const MCP_CONTRACT_VERSION = "4.56.0";
+// 4.57.0: DG-535 (whiteboard operations ink and erase; whiteboard write saves a new review base).
+export const MCP_CONTRACT_VERSION = "4.57.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

@@ -243,8 +243,53 @@ test("a corner disc follows the smoothed center while both endpoints stay fixed"
     [10, 10],
   ]);
   assert.match(outline, /^M1 0 A1 1 /);
-  assert.match(outline, /M9\.75 1\.25 A1 1 /);
+  // The center moves by half the radius (0.5) towards the inside of the corner.
+  assert.match(outline, /M10\.646 0\.354 A1 1 /);
   assert.match(outline, /M11 10 A1 1 /);
+});
+
+test("smoothing rounds close samples fully and never takes a far corner off its stored point", () => {
+  // Samples one unit apart: the whole quarter shift applies.
+  assert.match(
+    inkOutline([
+      [0, 0],
+      [1, 0],
+      [1, 1],
+    ]),
+    /M1\.875 0\.125 A1 1 /,
+  );
+  // Corners 60 units apart: an older board keeps the shape it was drawn with.
+  const zigzag = [
+    [0, 0],
+    [60, 40],
+    [120, 0],
+    [180, 40],
+  ];
+  for (const [brush, radius] of [
+    ["pen", 1.5],
+    ["marker", 3],
+    ["highlighter", 6],
+  ]) {
+    const centers = [
+      ...inkOutline(zigzag, brush, 3).matchAll(/M(\S+) (\S+) A(\S+) /g),
+    ].map(([, right, y, r]) => [Number(right) - Number(r), Number(y)]);
+    assert.equal(centers.length, zigzag.length);
+    for (const [index, [x, y]] of centers.entries()) {
+      const shift = Math.hypot(x - zigzag[index][0], y - zigzag[index][1]);
+      assert.ok(shift <= radius / 2 + 0.002, `${brush} ${index}: ${shift}`);
+    }
+    // The eraser meets the stroke where it is drawn.
+    const stroke = {
+      id: "z",
+      at: { x: 0, y: 0 },
+      brush,
+      width: 3,
+      points: zigzag,
+    };
+    assert.deepEqual(eraseWhiteboardStrokes([stroke], [{ x: 60, y: 40 }], 0), [
+      "z",
+    ]);
+  }
 });
 
 test("rounded stroke coordinates and pressure do not store negative zero", () => {

@@ -110,7 +110,28 @@ const EMPTY: readonly string[] = Object.freeze([]);
 const NO_GUIDES: readonly SnapGuide[] = Object.freeze([]);
 
 function sameItem(a: SceneItem, b: SceneItem): boolean {
+  if (a.kind === "ink" && b.kind === "ink") {
+    if (!samePoints(a.points, b.points)) return false;
+    const { points: _a, ...one } = a;
+    const { points: _b, ...other } = b;
+    return JSON.stringify(one) === JSON.stringify(other);
+  }
   return JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** A long stroke is compared number by number: as text it would cost a frame on a full board. */
+function samePoints(a: readonly number[][], b: readonly number[][]): boolean {
+  return (
+    a === b ||
+    (a.length === b.length &&
+      a.every((point, i) => {
+        const other = b[i] as number[];
+        return (
+          point.length === other.length &&
+          point.every((value, k) => value === other[k])
+        );
+      }))
+  );
 }
 
 function sameList(a: readonly string[], b: readonly string[]): boolean {
@@ -130,6 +151,7 @@ export class EditorStore {
   private items = new Map<string, SceneItem>();
   private order: readonly string[] = EMPTY;
   private lifted = new Set<string>();
+  private erasing = new Set<string>();
   /** Connectors bound to an object, by the object's ID. */
   private boundTo = new Map<string, string[]>();
   private previewIds = new Set<string>();
@@ -210,6 +232,11 @@ export class EditorStore {
   }
   isLifted(id: string): boolean {
     return this.lifted.has(id);
+  }
+
+  /** DG-535: the eraser in hand has touched this stroke; it goes on release. */
+  isErasing(id: string): boolean {
+    return this.erasing.has(id);
   }
   getOrder = (): readonly string[] => this.order;
   getBoard = (): WhiteboardBoard | null => this.board;
@@ -366,6 +393,17 @@ export class EditorStore {
     for (const id of next) if (!this.lifted.has(id)) changed.push(id);
     if (changed.length === 0) return;
     this.lifted = next;
+    for (const id of changed) this.emitItem(id);
+  }
+
+  /** The strokes the eraser in hand has touched; notifies only those that change. */
+  setErasing(ids: Iterable<string>): void {
+    const next = new Set(ids);
+    const changed = [...this.erasing, ...next].filter(
+      (id) => next.has(id) !== this.erasing.has(id),
+    );
+    if (changed.length === 0) return;
+    this.erasing = next;
     for (const id of changed) this.emitItem(id);
   }
 
@@ -562,6 +600,8 @@ export class EditorStore {
       }
     for (const id of [...this.lifted])
       if (!seen.has(id)) this.lifted.delete(id);
+    for (const id of [...this.erasing])
+      if (!seen.has(id)) this.erasing.delete(id);
     if (!sameList(nextOrder, this.order)) {
       this.order = nextOrder;
       for (const listener of [...this.orderListeners]) listener();

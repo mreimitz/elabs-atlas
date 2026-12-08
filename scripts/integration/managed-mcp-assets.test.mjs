@@ -400,7 +400,55 @@ test("an assistant with a person's API key creates, places, changes and manages 
         placed.map((o) => o.asset),
         [free, made.boardChart],
       );
-      // DG-535: an ink stroke and an erase belong here, on made.board, read back the same way.
+    },
+  );
+
+  await t.test(
+    "a stroke is drawn on that board and erased, and the charts stay as they were",
+    async () => {
+      const before = (await readBoard(author, made.board)).objects;
+      const drawn = await ok(author, "whiteboard", {
+        verb: "write",
+        ...(await pins("whiteboard", made.board)),
+        operations: [
+          {
+            op: "ink",
+            points: [
+              [0, 900],
+              [60, 940],
+              [140, 910],
+            ],
+            brush: "marker",
+            width: 6,
+            color: "accent-2",
+            ref: "mark",
+          },
+        ],
+      });
+      const id = drawn.refs.mark;
+      const withInk = (await readBoard(author, made.board)).objects;
+      const stroke = withInk.find((o) => o.id === id);
+      assert.deepEqual(
+        [stroke.type, stroke.brush, stroke.width, stroke.color],
+        ["ink", "marker", 6, "accent-2"],
+      );
+      assert.equal(stroke.points.length, 3);
+      assert.deepEqual(
+        withInk.filter((o) => o.id !== id),
+        before,
+      );
+      const erased = await ok(author, "whiteboard", {
+        verb: "write",
+        ...(await pins("whiteboard", made.board)),
+        operations: [{ op: "erase", ids: [id] }],
+      });
+      assert.deepEqual(erased.erased, [id]);
+      const after = (await readBoard(author, made.board)).objects;
+      assert.deepEqual(after, before);
+      assert.deepEqual(
+        after.filter((o) => o.type === "placement").map((o) => o.asset),
+        [free, made.boardChart],
+      );
     },
   );
 

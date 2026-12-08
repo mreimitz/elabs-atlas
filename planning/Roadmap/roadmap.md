@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-08T01:46:48Z"
+timestamp: "2026-12-08T03:03:15Z"
 status: "active"
 ---
 
@@ -77,7 +77,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `planned`
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `planned`
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
-* [DG-535-whiteboard-ink](DG-535-whiteboard-ink/item.md) — Whiteboard ink and Smart assist · `active`
 * [DG-536-whiteboard-media-clipboard-quick-actions](DG-536-whiteboard-media-clipboard-quick-actions/item.md) — Whiteboard images, clipboard and quick actions · `active`
 * [DG-538-whiteboard-layouts](DG-538-whiteboard-layouts/item.md) — Whiteboard layout containers · `planned`
 * [DG-539-whiteboard-walkthrough-story](DG-539-whiteboard-walkthrough-story/item.md) — Whiteboard walkthrough and Story scene · `planned`
@@ -548,6 +547,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-528-try-atlas-on-docker-desktop](completed/DG-528-try-atlas-on-docker-desktop/item.md) — Try Atlas on Docker Desktop from published images · `done`
 * [DG-533-whiteboard-asset-kind](completed/DG-533-whiteboard-asset-kind/item.md) — Whiteboard asset kind, source contract and lifecycle · `done`
 * [DG-534-whiteboard-canvas-editing](completed/DG-534-whiteboard-canvas-editing/item.md) — Whiteboard canvas editing: objects, selection, undo and saves · `done`
+* [DG-535-whiteboard-ink](completed/DG-535-whiteboard-ink/item.md) — Whiteboard ink and Smart assist · `done`
 * [DG-537-whiteboard-asset-placement](completed/DG-537-whiteboard-asset-placement/item.md) — Whiteboard governed asset placement · `done`
 * [DG-545-whiteboard-precision-line-styles](completed/DG-545-whiteboard-precision-line-styles/item.md) — Whiteboard precision, line styles and arrange commands · `done`
 * [DG-546-design-mcp-every-draft](completed/DG-546-design-mcp-every-draft/item.md) — Design MCP works on every draft · `done`

@@ -306,6 +306,12 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   "src/spec/whiteboard-line-style.mjs",
   "src/spec/whiteboard-arrange.mjs",
   "src/spec/whiteboard-precision-edit.mjs",
+  // DG-535: the ink outline and reach the edit commands read and the Smart assist fitting (both
+  // import nothing), and the ink commands the editor and the MCP whiteboard operations share
+  // (SHARED_SPEC_RUNTIME; whiteboard modules only).
+  "src/spec/whiteboard-ink.mjs",
+  "src/spec/whiteboard-assist.mjs",
+  "src/spec/whiteboard-ink-edit.mjs",
   // DG-554: the chart source format server/managed/content-compatibility.mjs checks every chart
   // save with, its constants, and the starters the hosted MCP chart facade's verb create offers
   // (SHARED_SPEC_RUNTIME; the source imports the constants and the runtime dependency yaml only).
@@ -1176,6 +1182,11 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/spec/whiteboard-line-style.mjs",
   "src/spec/whiteboard-arrange.mjs",
   "src/spec/whiteboard-precision-edit.mjs",
+  // DG-535: the ink outline, the Smart assist fitting and the ink commands the MCP whiteboard
+  // operations share with the editor; they import whiteboard modules only.
+  "src/spec/whiteboard-ink.mjs",
+  "src/spec/whiteboard-assist.mjs",
+  "src/spec/whiteboard-ink-edit.mjs",
   // DG-554: the chart source format every chart save is checked with, its constants (the
   // source imports them and the runtime dependency yaml only), and the starters the MCP chart
   // facade's verb create offers. DG-562: the key-figure card reader, constants and starters
@@ -1566,6 +1577,8 @@ export function opsImportAllowed(file) {
       // commands, whose ID prefixes they use.
       "src/spec/whiteboard-ids.mjs",
       "src/spec/whiteboard-edit.mjs",
+      // DG-535: the ink reach the edit commands measure strokes with (imports nothing).
+      "src/spec/whiteboard-ink.mjs",
       // DG-554: the chart source format server/managed/content-compatibility.mjs checks every
       // chart save with, and the constants it imports (and the runtime dependency yaml only),
       // with the key-figure card reader and constants it reaches in turn (DG-562).

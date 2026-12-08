@@ -1,4 +1,6 @@
 export const WHITEBOARD_ASSIST_ERROR_RATIO = 0.06;
+/** A smaller mark, in board units across, is a dot or a tick and stays as drawn. */
+export const WHITEBOARD_ASSIST_MIN_SIZE = 8;
 
 const CLOSE_RATIO = 0.12;
 const TRACE_SAMPLE_RATIO = 0.035;
@@ -255,7 +257,8 @@ export function fitWhiteboardStroke(points) {
   if (points.length < 2) return null;
   const box = bounds(points);
   const diagonal = Math.hypot(box.w, box.h);
-  if (!Number.isFinite(diagonal)) return null;
+  if (!Number.isFinite(diagonal) || diagonal < WHITEBOARD_ASSIST_MIN_SIZE)
+    return null;
   const toleranceSq = (diagonal * WHITEBOARD_ASSIST_ERROR_RATIO) ** 2;
   const arrow = arrowFit(points, toleranceSq);
   if (arrow) return arrow;

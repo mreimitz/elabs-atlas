@@ -67,6 +67,7 @@ async function whiteboardWorld({ readerId } = {}) {
   // DG-534: a revision's whole retired set. getRevision answers the highest of each prefix, as
   // the history service does; a save refuses any of them, as the content service does.
   const retired = new Map();
+  const bases = new Map();
   const tag = (revisionId) => `"wb-${revisionId.slice(-4)}"`;
   const append = (documentId, yaml, title = "Release board") => {
     next += 1;
@@ -103,6 +104,7 @@ async function whiteboardWorld({ readerId } = {}) {
         id: revisionId,
         documentId,
         yaml: revisions.get(revisionId),
+        reviewBasePublicationId: bases.get(revisionId) ?? null,
         ...(retired.has(revisionId)
           ? { highestRetiredIds: highestRetiredIds(retired.get(revisionId)) }
           : {}),
@@ -170,6 +172,7 @@ async function whiteboardWorld({ readerId } = {}) {
       saves.push(input.yaml);
       inputs.push(input);
       const revisionId = append(documentId, input.yaml);
+      bases.set(revisionId, input.reviewBasePublicationId ?? null);
       return {
         value: { id: revisionId, documentId, yaml: input.yaml },
         etag: tag(revisionId),
@@ -1953,4 +1956,191 @@ test("DG-545 P10: a reader can read a board and cannot store or preview a precis
   }
   assert.equal(saves.length, 0);
   assert.equal(docs.get(board).headRevisionId, first);
+});
+
+const STROKES = JSON.parse(
+  readFileSync(
+    new URL("./fixtures/whiteboards/strokes-v1.json", import.meta.url),
+    "utf8",
+  ),
+).strokes;
+const strokePoints = (id) => STROKES.find((stroke) => stroke.id === id).points;
+
+test("DG-535 I10: ink and erase store what the browser's pen and eraser store; validate answers the fit and stores nothing", async () => {
+  const { call, board, append, saves, docs, tag } = await whiteboardWorld();
+  const { addStroke, eraseStrokes } =
+    await import("../../src/spec/whiteboard-ink-edit.mjs");
+  const first = append(board, PRECISION);
+  const pressed = strokePoints("scribble-zigzag").map(([x, y], i) => [
+    x,
+    y,
+    0.2 + (i % 8) / 10,
+  ]);
+  const style = { brush: "marker", width: 6, color: "accent-1" };
+  const drawn = addStroke(PRECISION, pressed, style);
+  const fitted = addStroke(
+    drawn.text,
+    strokePoints("rectangle-1"),
+    { brush: "pen", width: 3, color: "ink-1" },
+    { assist: true },
+  );
+  assert.equal(fitted.fitted, true);
+  const operations = [
+    { op: "ink", points: pressed, ...style, ref: "note" },
+    { op: "ink", points: strokePoints("rectangle-1"), assist: true },
+  ];
+  const checked = await call({
+    verb: "validate",
+    documentId: board,
+    operations: [
+      ...operations,
+      { op: "ink", points: strokePoints("scribble-spiral"), assist: true },
+    ],
+  });
+  assert.equal(checked.value.valid, true, JSON.stringify(checked.value));
+  assert.deepEqual(
+    checked.value.assist.map(({ index, fitted: shape }) => [
+      index,
+      shape?.shape ?? null,
+    ]),
+    [
+      [1, "rect"],
+      [2, null],
+    ],
+  );
+  assert.equal(saves.length, 0);
+  assert.equal(docs.get(board).headRevisionId, first);
+
+  const written = await call({
+    verb: "write",
+    documentId: board,
+    etag: tag(first),
+    expectedRevisionId: first,
+    operations,
+  });
+  assert.equal(written.ok, true, JSON.stringify(written.value));
+  assert.equal(saves[0], fitted.text);
+  assert.equal(written.value.refs.note, drawn.ids[0]);
+
+  const head = docs.get(board).headRevisionId;
+  const erased = await call({
+    verb: "write",
+    documentId: board,
+    etag: tag(head),
+    expectedRevisionId: head,
+    operations: [{ op: "erase", ids: drawn.ids }],
+  });
+  assert.equal(erased.ok, true, JSON.stringify(erased.value));
+  assert.deepEqual(erased.value.erased, drawn.ids);
+  assert.equal(saves[1], eraseStrokes(fitted.text, drawn.ids).text);
+});
+
+test("DG-535 I11: a stroke of 2,001 points and a 301st stroke answer the capacity diagnostic in validate and write; nothing is stored", async () => {
+  const { call, board, append, saves, docs, tag } = await whiteboardWorld();
+  const full = [
+    "whiteboard: 1",
+    "title: Full of ink",
+    "objects:",
+    ...Array.from(
+      { length: 300 },
+      (_, i) =>
+        `  - { id: k${i + 1}, type: ink, at: { x: ${i}, y: 0 }, points: [[0, 0], [5, 5]], brush: pen, width: 3, color: ink-1 }`,
+    ),
+    "",
+  ].join("\n");
+  const contract = (await call({ verb: "contract" })).value;
+  assert.equal(contract.limits.strokes, 300);
+  assert.equal(contract.limits.inkPoints, 2_000);
+  const long = Array.from({ length: 2_001 }, (_, i) => [i, i % 7]);
+  for (const [text, points, limit] of [
+    [PRECISION, long, "inkPoints"],
+    [full, strokePoints("line-1"), "strokes"],
+  ]) {
+    const first = append(board, text);
+    for (const args of [
+      { verb: "validate" },
+      { verb: "write", etag: tag(first), expectedRevisionId: first },
+    ]) {
+      const answer = await call({
+        ...args,
+        documentId: board,
+        operations: [{ op: "ink", points }],
+      });
+      assert.equal(answer.ok, false, JSON.stringify(answer.value));
+      const { op, index, diagnostics } = answer.value.operation;
+      assert.deepEqual([op, index], ["ink", 0]);
+      assert.deepEqual(
+        diagnostics.map((d) => [d.code, d.severity, d.limit]),
+        [["capacity-exceeded", "error", limit]],
+      );
+    }
+    assert.equal(docs.get(board).headRevisionId, first);
+  }
+  assert.equal(saves.length, 0);
+  // A board that is full of ink still takes every other change.
+  const head = docs.get(board).headRevisionId;
+  const other = await call({
+    verb: "write",
+    documentId: board,
+    etag: tag(head),
+    expectedRevisionId: head,
+    operations: [{ op: "erase", rect: { x: -50, y: -50, w: 52, h: 100 } }],
+  });
+  assert.equal(other.ok, true, JSON.stringify(other.value));
+  assert.equal(saves.length, 1);
+});
+
+test("DG-535 I7: a reader cannot draw, erase or preview either", async () => {
+  const reader = actorFor(ID(102));
+  const { call, board, append, saves, tag } = await whiteboardWorld({
+    readerId: reader.id,
+  });
+  const first = append(board, PRECISION);
+  for (const operation of [
+    { op: "ink", points: strokePoints("rectangle-1"), assist: true },
+    { op: "erase", rect: { x: 0, y: 0, w: 10, h: 10 } },
+  ])
+    for (const args of [
+      { verb: "validate" },
+      { verb: "write", etag: tag(first), expectedRevisionId: first },
+    ]) {
+      const answer = await call(
+        { ...args, documentId: board, operations: [operation] },
+        reader,
+      );
+      assert.equal(answer.value.code, "not-found", JSON.stringify(answer));
+      assert.equal(Object.hasOwn(answer.value, "assist"), false);
+    }
+  assert.equal(saves.length, 0);
+});
+
+test("a write whose text is the head's saves a revision when it names another review base, and only then", async () => {
+  const { call, board, append, saves, inputs, docs, tag } =
+    await whiteboardWorld();
+  append(board, PRECISION);
+  const write = (more) => {
+    const head = docs.get(board).headRevisionId;
+    return call({
+      verb: "write",
+      documentId: board,
+      etag: tag(head),
+      expectedRevisionId: head,
+      text: PRECISION,
+      ...more,
+    });
+  };
+  const reviewBasePublicationId = ID(970);
+  assert.equal((await write({})).value.unchanged, true);
+  const based = await write({ reviewBasePublicationId });
+  assert.equal(based.value.unchanged, undefined, JSON.stringify(based.value));
+  assert.equal(inputs[0].reviewBasePublicationId, reviewBasePublicationId);
+  assert.equal(
+    (await write({ reviewBasePublicationId })).value.unchanged,
+    true,
+  );
+  assert.equal((await write({})).value.unchanged, true);
+  assert.equal(saves.length, 1);
+  const cleared = await write({ reviewBasePublicationId: null });
+  assert.equal(cleared.value.unchanged, undefined);
+  assert.equal(saves.length, 2);
 });

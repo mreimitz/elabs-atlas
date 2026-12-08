@@ -1,6 +1,8 @@
 import { isMap, isSeq } from "yaml";
 import {
   GUIDE_AXES,
+  BRUSHES,
+  COLOR_ROLES,
   ID_PATTERN,
   LINE_STYLES,
   PATTERNS,
@@ -34,6 +36,12 @@ import {
   planArrange,
   planTidy,
 } from "../../src/spec/whiteboard-precision-edit.mjs";
+import {
+  addStroke,
+  eraseStrokes,
+  strokesInRect,
+  tooManyInkPoints,
+} from "../../src/spec/whiteboard-ink-edit.mjs";
 import { isMediaId } from "./whiteboard-media.mjs";
 
 /**
@@ -116,12 +124,34 @@ import { isMediaId } from "./whiteboard-media.mjs";
  * Whether the board may show the picture is decided by the save that follows,
  * for every way to write one; `options.alts` holds the alt texts the caller of
  * this module made from the pictures' names.
+ *
+ * DG-535 adds freehand ink, through the commands the browser's pen and eraser
+ * run (src/spec/whiteboard-ink-edit.mjs), so the same points store the same
+ * object:
+ *
+ * - `{op: "ink", points, brush?, width?, color?, assist?, ref?}`: a new stroke,
+ *   `points` in board coordinates, each `[x, y]` or `[x, y, pressure]`. The
+ *   points are simplified as the pen's are. With `assist: true` the line or
+ *   shape Smart assist fits is stored in its place; the result's `assist` names
+ *   it, or null where nothing fits and the stroke stays.
+ * - `{op: "erase", ids}` or `{op: "erase", rect, mode?}`: removes whole strokes.
+ *   `rect` takes the strokes that touch it, or with `mode: "enclosing"` the
+ *   ones inside it, and never a locked one or one a locked connector is bound
+ *   to; `ids` refuses those and anything that is no ink. The result's `erased` lists what went.
+ *
+ * A stroke over a limit (points, or strokes on the board) is refused with the
+ * command's own `capacity-exceeded` diagnostic in `diagnostics`.
  */
 
 /** The most operations one write or validate applies. */
 export const WHITEBOARD_OPERATIONS_MAX = 64;
 /** Cumulative named and carried objects across geometry operations in one call. */
 export const WHITEBOARD_GEOMETRY_OBJECTS_MAX = 2_000;
+/**
+ * The most ink points one call draws, over all its `ink` operations (ten strokes of the longest
+ * kind): simplifying, fitting and storing them is work the server does in one piece.
+ */
+export const WHITEBOARD_CALL_INK_POINTS_MAX = 20_000;
 /**
  * The most text one call reads again, in characters (four boards of the largest size). The board
  * is read once and carried from operation to operation, but some changes need another read of
@@ -147,7 +177,12 @@ export const WHITEBOARD_OPERATION_NAMES = Object.freeze([
   "connected",
   "style",
   "guide",
+  "ink",
+  "erase",
 ]);
+/** The brush, width and colour of a stroke that names none: the pen's own first settings. */
+const INK_STYLE = Object.freeze({ brush: "pen", width: 3, color: "ink-1" });
+const ERASE_MODES = ["touching", "enclosing"];
 /** The lists an operation adds to. */
 export const WHITEBOARD_LISTS = Object.freeze(["objects", "areas", "steps"]);
 
@@ -160,15 +195,23 @@ const isPlainObject = (value) =>
   Object.getPrototypeOf(value) === Object.prototype;
 
 class OperationRefusal extends Error {
-  constructor(reason, message) {
+  constructor(reason, message, diagnostics) {
     super(message);
     this.reason = reason;
+    this.diagnostics = diagnostics;
   }
 }
 
-const refuse = (reason, message) => {
-  throw new OperationRefusal(reason, message);
+const refuse = (reason, message, diagnostics) => {
+  throw new OperationRefusal(reason, message, diagnostics);
 };
+/** A command's refusal; a limit's own diagnostic goes with it. */
+const refuseResult = ({ reason, detail, diagnostics }) =>
+  refuse(
+    reason,
+    detail,
+    diagnostics?.some(({ limit }) => limit) ? diagnostics : undefined,
+  );
 
 /** The id of one sequence item, or undefined. */
 const idOf = (node) =>
@@ -338,6 +381,8 @@ const TYPED_KEYS = {
   connect: ["from", "to", "style", "ref"],
   place: ["assetId", "part", "resolution", "box", "at", "frameId", "ref"],
   image: ["mediaId", "box", "at", "alt", "frameId", "ref", "replace"],
+  ink: ["points", "brush", "width", "color", "assist", "ref"],
+  erase: ["ids", "rect", "mode"],
 };
 /** Types `insert` makes; frames, groups and connectors have their own operations. */
 const INSERT_TYPES = OBJECT_TYPES.filter(
@@ -570,6 +615,85 @@ function guideEdit(text, op, options) {
   return addGuide(text, { axis: op.axis, at: op.at }, options);
 }
 
+function inkEdit(text, op, call, options) {
+  if (!Array.isArray(op.points) || op.points.length === 0)
+    refuse("bad-argument", "points must be a list of at least one point.");
+  const over = tooManyInkPoints(op.points.length);
+  if (over) refuseResult(over);
+  call.inkPoints += op.points.length;
+  if (call.inkPoints > WHITEBOARD_CALL_INK_POINTS_MAX)
+    refuse(
+      "bad-argument",
+      `One call draws at most ${WHITEBOARD_CALL_INK_POINTS_MAX} ink points. Send the strokes in several smaller calls.`,
+    );
+  const bad = op.points.findIndex(
+    (point) =>
+      !Array.isArray(point) ||
+      point.length < 2 ||
+      point.length > 3 ||
+      !point.every(Number.isFinite) ||
+      (point.length === 3 && (point[2] < 0 || point[2] > 1)),
+  );
+  if (bad >= 0)
+    refuse(
+      "bad-argument",
+      `points[${bad}] must be [x, y] or [x, y, pressure], with pressure from 0 to 1.`,
+    );
+  const ink = { ...INK_STYLE };
+  if (op.brush !== undefined) {
+    choice(op.brush, BRUSHES, "brush");
+    ink.brush = op.brush;
+  }
+  if (op.color !== undefined) {
+    choice(op.color, COLOR_ROLES, "color");
+    ink.color = op.color;
+  }
+  if (op.width !== undefined) {
+    if (!Number.isFinite(op.width) || op.width <= 0)
+      refuse("bad-argument", "width must be a number above zero.");
+    ink.width = op.width;
+  }
+  if (op.assist !== undefined && typeof op.assist !== "boolean")
+    refuse("bad-argument", "assist must be true or false.");
+  return addStroke(text, op.points, ink, {
+    ...options,
+    assist: op.assist === true,
+  });
+}
+
+function eraseEdit(text, op, ids, call, options) {
+  if ((op.ids === undefined) === (op.rect === undefined))
+    refuse("bad-argument", "Give exactly one of ids or rect.");
+  if (op.mode !== undefined) {
+    if (op.rect === undefined)
+      refuse("bad-argument", "mode belongs to rect; leave it out with ids.");
+    choice(op.mode, ERASE_MODES, "mode");
+  }
+  const board = currentBoard(text, call);
+  if (op.rect === undefined)
+    return eraseStrokes(
+      text,
+      namedObjects(board, ids).map(({ id }) => id),
+      options,
+    );
+  const rect = op.rect;
+  if (
+    !isPlainObject(rect) ||
+    Object.keys(rect).sort().join() !== "h,w,x,y" ||
+    !Object.values(rect).every(Number.isFinite) ||
+    rect.w <= 0 ||
+    rect.h <= 0
+  )
+    refuse(
+      "bad-argument",
+      "rect must be {x, y, w, h} with w and h above zero.",
+    );
+  const found = strokesInRect(board, rect, op.mode);
+  return found.length === 0
+    ? { ok: true, text, ids: [] }
+    : eraseStrokes(text, found, options);
+}
+
 /**
  * One typed operation on `text` through the shared edit command: the
  * command's new text and the IDs it made, or a refusal with the command's
@@ -774,6 +898,12 @@ function typed(name, text, op, call) {
       if (op.action === "add" && result.ok)
         for (const id of result.ids) call.guideIds.add(id);
       break;
+    case "ink":
+      result = inkEdit(text, op, call, options);
+      break;
+    case "erase":
+      result = eraseEdit(text, op, namedAll(op.ids), call, options);
+      break;
     case "group":
       result = group(text, namedAll(op.ids), options);
       break;
@@ -829,10 +959,23 @@ function typed(name, text, op, call) {
       break;
     }
   }
-  if (!result.ok) refuse(result.reason, result.detail);
+  if (!result.ok) refuseResult(result);
+  if (name === "erase") call.erased.push(...result.ids);
+  if (name === "ink") {
+    // The stroke a fitted shape replaced had an ID too: nothing later in the call gets it.
+    if (result.raw) call.seen.add(result.raw.ids[0]);
+    if (op.assist === true)
+      call.assist.push({
+        index: call.index,
+        id: result.ids[0],
+        fitted: result.shape ?? null,
+      });
+  }
   // What the operation made: ungroup's ids are released members, an existing frame's its own.
   const made =
-    ["insert", "connect", "connected", "group", "place"].includes(name) ||
+    ["insert", "connect", "connected", "group", "place", "ink"].includes(
+      name,
+    ) ||
     (name === "guide" && op.action === "add") ||
     (name === "image" && op.replace === undefined) ||
     (name === "frame" && op.id === undefined)
@@ -851,7 +994,7 @@ function typed(name, text, op, call) {
  * `{asset, part, resolution, op, index}` of each placement that an `update` set one
  * of these keys on and that is approved at the end of the call: its final values and
  * the last such `update`, lowest index first), or the first refusal
- * `{ok: false, index, op, reason, message}` (reason "unknown-op",
+ * `{ok: false, index, op, reason, message, diagnostics?}` (reason "unknown-op",
  * "bad-argument", "not-found", "duplicate-id", "locked", "wrong-type",
  * "invalid" or "unreadable" for a text that does not parse as a board's YAML).
  * `options.avoidIds`: IDs no new object of a typed operation receives, nor a
@@ -909,8 +1052,12 @@ export function applyWhiteboardOperations(text, operations, options = {}) {
     boxIds: new Set(),
     lockedIds: new Set(),
     geometryObjects: 0,
+    inkPoints: 0,
     preview: false,
     guides: false,
+    index: 0,
+    assist: [],
+    erased: [],
     // The call's refs too, the later ones included: no new ID may equal one.
     avoidIds: [
       ...(options.avoidIds ?? []),
@@ -925,6 +1072,7 @@ export function applyWhiteboardOperations(text, operations, options = {}) {
   };
   for (const [index, op] of operations.entries()) {
     const name = isPlainObject(op) ? op.op : undefined;
+    call.index = index;
     try {
       if (!Object.hasOwn(OPERATIONS, name) && !Object.hasOwn(TYPED_KEYS, name))
         refuse(
@@ -974,6 +1122,7 @@ export function applyWhiteboardOperations(text, operations, options = {}) {
         op: typeof name === "string" ? name.slice(0, 64) : null,
         reason: error.reason,
         message: `Operation ${index}: ${error.message}`,
+        ...(error.diagnostics ? { diagnostics: error.diagnostics } : {}),
       };
     }
   }
@@ -986,5 +1135,9 @@ export function applyWhiteboardOperations(text, operations, options = {}) {
       ? { preview: { ids: [...call.boxIds], lockedIds: [...call.lockedIds] } }
       : {}),
     ...(call.guides ? { readGuides: true } : {}),
+    ...(call.assist.length > 0 ? { assist: call.assist } : {}),
+    ...(operations.some(({ op }) => op === "erase")
+      ? { erased: call.erased }
+      : {}),
   };
 }

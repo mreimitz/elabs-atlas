@@ -54,6 +54,8 @@ const TOOLS = [
   { tool: "shape", key: "R" },
   { tool: "connector", key: "C" },
   { tool: "frame", key: "F" },
+  { tool: "pen", key: "D" },
+  { tool: "eraser", key: "X" },
 ];
 const DEFAULT_SIZE = {
   sticky: { w: 160, h: 160 },
@@ -140,6 +142,8 @@ test("the tool letters pick the tools in the row's order, and Escape hands back 
       "R:shape",
       "C:connector",
       "F:frame",
+      "D:pen",
+      "X:eraser",
     ],
   );
   for (const { tool, key: letter } of TOOLS) {

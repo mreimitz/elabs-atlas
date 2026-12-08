@@ -130,7 +130,51 @@ export const EDITOR_LABELS = Object.freeze({
     shape: "Shape",
     connector: "Connector",
     frame: "Frame",
+    pen: "Pen",
+    eraser: "Eraser",
   } as const,
+  /** DG-535: the ink bar, a selected stroke's controls and what Smart assist says. */
+  ink: {
+    bar: "Ink",
+    brush: "Brush",
+    brushes: {
+      pen: "Fine pen",
+      marker: "Marker",
+      highlighter: "Highlighter",
+    } as const,
+    width: "Width",
+    widthOf: (width: number) => `Width ${width}`,
+    color: "Color",
+    colors: {
+      "ink-1": "Ink",
+      "accent-1": "Accent 1",
+      "accent-2": "Accent 2",
+      positive: "Positive",
+      negative: "Negative",
+      caution: "Caution",
+    } as const,
+    assist: "Smart assist",
+    assistNote: "Rest at the end of a stroke to turn it into a line or a shape",
+    assistHighlighter: "Smart assist does not work with the highlighter",
+    offer: {
+      line: "Line preview · release to accept",
+      shape: "Shape preview · release to accept",
+    } as const,
+    fitted: {
+      line: "Your stroke is now a line",
+      shape: "Your stroke is now a shape",
+    } as const,
+    keep: "Keep my stroke",
+    noFit: "No line or shape fits this stroke.",
+    full: "This stroke is at its maximum length.",
+    tooMany: "This whiteboard has the maximum number of strokes.",
+    /** History names. */
+    draw: "Draw a stroke",
+    convert: (n: number) =>
+      n === 1 ? "Smart assist" : `Smart assist on ${n} strokes`,
+    erase: (n: number) => (n === 1 ? "Erase a stroke" : `Erase ${n} strokes`),
+    edit: "Change stroke",
+  },
   shapes: {
     rect: "Rectangle",
     rounded: "Rounded rectangle",

@@ -4,12 +4,16 @@
  * geometry through the store's preview (no commit per frame), and ends every gesture in exactly
  * one edit command and one history step.
  *
- * Tools (`setTool`, the letters V H N T R C F): Select and Hand, and the creation tools, which
+ * Tools (`setTool`, the letters V H N T R C F D X): Select and Hand, and the creation tools, which
  * make one object by a click (default size), a drag (its box) or Enter (`place`: the view's
  * centre, or the selection for a frame and a connector), select it and hand back Select.
  * Text editing (`beginText`, `finishText`) is one history step per typing session. Keys reach
  * `onKey` only while the canvas itself has focus (the component checks), so a letter typed into
  * a text field never reaches it; E, P, L and `/` are never used here and stay the shell's.
+ *
+ * Pen and Eraser (DG-535) stay on until another tool is picked. `InkSession` holds the stroke in
+ * progress; a finished stroke is one command. A mouse, a pen and, until a pen was used on this
+ * board, one finger draw; after that one finger pans. Two fingers always pan and zoom.
  *
  * Camera memory: only a person's gesture (pointer, wheel, keys) reports the camera to
  * `host.onCameraMoved`; an automatic fit does not, so a board filled after it was first seen
@@ -53,6 +57,17 @@ import {
   unitOf,
 } from "../../spec/whiteboard-geometry.mjs";
 import { declaredThings } from "../../spec/whiteboard-ids.mjs";
+import { eraseWhiteboardStrokes } from "../../spec/whiteboard-ink.mjs";
+import {
+  WHITEBOARD_STROKE_LIMIT,
+  addStroke,
+  convertStrokes,
+  eraseStrokes,
+  erasableStrokes,
+  strokeCount,
+  type InkObject,
+  type InkStyle,
+} from "../../spec/whiteboard-ink-edit.mjs";
 import {
   WHITEBOARD_LIMITS,
   type Point,
@@ -85,6 +100,7 @@ import {
   frameFor,
   freeBox,
   isCreationTool,
+  isInkTool,
   textFieldOf,
   textObjectAt,
   TOOLS,
@@ -115,6 +131,7 @@ import {
   resizePlan,
   type ResizePlan,
 } from "./editor-commands";
+import { ERASER_RADIUS, InkSession, type PenSample } from "../ink/ink-session";
 import type { BoardTiles } from "../tiles/tiles-context";
 import type { BoardAssets } from "./board-assets";
 import {
@@ -180,6 +197,12 @@ export interface PointerInput {
   pointerType?: string;
   /** The DOM's `pointerId` (fingers are told apart by it); 1 when absent. */
   pointerId?: number;
+  /** A pen's pressure, 0 to 1. */
+  pressure?: number;
+  /** DG-535: every position since the last event, this one last; absent, this one alone. */
+  samples?: readonly PenSample[];
+  /** Where the browser expects the pointer next: drawn, never kept. */
+  predicted?: readonly PenSample[];
 }
 
 export interface KeyInput {
@@ -214,6 +237,10 @@ export interface EditorHost {
   tidyMotion?(): { duration: number; ease(progress: number): number } | null;
   openTidy?(selection: readonly string[]): void;
   openLineStyle?(selection: readonly string[]): void;
+  /** DG-535: Smart assist made a shape of a stroke; `keepStroke` gives the stroke back. */
+  strokeFitted?(kind: "line" | "shape"): void;
+  /** The board changed after that: the offer to keep the stroke ends. */
+  strokeSettled?(): void;
   /** One animation frame; tests and hosts without frames may omit it (the move is then instant). */
   frame?(callback: (now: number) => void): unknown;
   /** Calls `callback` after `ms` unless the returned stop runs first (the long-press timer). */
@@ -281,6 +308,13 @@ type Gesture =
       waitFrom: Point | null;
     }
   | { kind: "pan"; last: Point }
+  | { kind: "ink" }
+  | {
+      kind: "erase";
+      strokes: readonly { ink: InkObject; box: Rect }[];
+      ids: Set<string>;
+      last: Point;
+    }
   | {
       kind: "pinch";
       start: ViewTransform;
@@ -385,10 +419,15 @@ export class EditorController {
   private spent = false;
   private stopLongPress: (() => void) | null = null;
   private tidyRun: object | null = null;
+  /** DG-535: a pen was used on this board: from then on one finger pans while a pen tool is on. */
+  private penSeen = false;
+  /** The text Smart assist wrote last, while nothing has changed since. */
+  private fittedText: string | null = null;
 
   constructor(
     readonly store: EditorStore,
     private host: EditorHost,
+    readonly ink = new InkSession(),
   ) {}
 
   setHost(host: EditorHost): void {
@@ -434,8 +473,25 @@ export class EditorController {
   /** Picks a tool; `shape` also picks the shape the Shape tool makes from now on. */
   setTool(tool: EditorTool, shape?: ShapeKind): void {
     this.cancel();
+    this.ink.mark.set(null);
+    if (tool === "pen" && this.strokesFull) {
+      this.store.setStatus(EDITOR_LABELS.ink.tooMany);
+      return;
+    }
+    if (isInkTool(tool)) this.select([]);
     this.store.setTool(shape ? { tool, shape } : { tool });
     if (tool !== "select") this.store.setHover(null);
+  }
+
+  /** DG-535: a stroke is being drawn or erased, so every sample counts. */
+  get inking(): boolean {
+    return this.gesture?.kind === "ink" || this.gesture?.kind === "erase";
+  }
+
+  /** The board takes no more strokes. */
+  get strokesFull(): boolean {
+    const { board } = this.store;
+    return !!board && strokeCount(board) >= WHITEBOARD_STROKE_LIMIT;
   }
 
   /** Space held or let go: the Hand acts while it is down, whatever the tool. */
@@ -455,6 +511,10 @@ export class EditorController {
     if (text === this.store.text) return;
     this.cancel();
     this.history.clear();
+    if (this.fittedText !== null) {
+      this.fittedText = null;
+      this.host.strokeSettled?.();
+    }
     this.take(text);
   }
 
@@ -495,6 +555,10 @@ export class EditorController {
   }
 
   private commit(text: string): void {
+    if (this.fittedText !== null && text !== this.fittedText) {
+      this.fittedText = null;
+      this.host.strokeSettled?.();
+    }
     this.take(text);
     this.host.onChange(text);
   }
@@ -680,6 +744,8 @@ export class EditorController {
     this.moveCamera(
       mod ? zoomAt(camera, at, wheelFactor(dy)) : panBy(camera, -dx, -dy),
     );
+    // The pen's dot is as wide as its ink at the old zoom.
+    if (this.ink.mark.get()?.kind === "dot") this.ink.mark.set(null);
   }
 
   /** The middle of the visible canvas, in board units. */
@@ -708,6 +774,7 @@ export class EditorController {
     const touch = input.pointerType === "touch";
     if (input.pointerType === "pen") {
       this.penNear = true;
+      this.penSeen = true;
       // A palm that landed before the pen: what it started is undone.
       if (this.touches.size > 0) this.dropTouches();
     }
@@ -736,6 +803,16 @@ export class EditorController {
       this.animation += 1;
       this.gesture = { kind: "pan", last: input.screen };
       this.store.setTool({ panning: true });
+      return;
+    }
+    if (isInkTool(tool)) {
+      if (touch && this.penSeen) {
+        // The pen draws; a finger moves the board.
+        this.animation += 1;
+        this.gesture = { kind: "pan", last: input.screen };
+        this.store.setTool({ panning: true });
+      } else if (tool === "pen") this.startInk(input);
+      else this.startErasing(board, input);
       return;
     }
     if (isCreationTool(tool)) {
@@ -803,7 +880,7 @@ export class EditorController {
     const board = this.store.board;
     const id = input.pointerId ?? 1;
     const touch = input.pointerType === "touch";
-    if (input.pointerType === "pen") this.penNear = true;
+    if (input.pointerType === "pen") this.penNear = this.penSeen = true;
     if (!board) return;
     if (touch) {
       if (this.penNear || !this.touches.has(id)) return;
@@ -817,7 +894,15 @@ export class EditorController {
     const gesture = this.gesture;
     if (!gesture) {
       if (touch) return;
-      if (this.tool !== "select" || this.store.getTool().spaceHand) return;
+      const { tool, spaceHand } = this.store.getTool();
+      if (isInkTool(tool)) {
+        if (spaceHand) this.ink.mark.set(null);
+        else if (tool === "eraser") this.ink.eraserAt(input.screen);
+        else if (input.pointerType === "pen")
+          this.ink.hover(input.screen, this.store.getCamera().k);
+        return;
+      }
+      if (tool !== "select" || spaceHand) return;
       const hit = clickSelection(board, input.point).ids[0] ?? null;
       this.store.setHover(
         hit && !this.store.getSelection().includes(hit) ? hit : null,
@@ -827,6 +912,23 @@ export class EditorController {
     if (this.owner !== null && id !== this.owner) return;
     switch (gesture.kind) {
       case "pinch":
+        return;
+      case "ink":
+        if (
+          this.ink.move(
+            input.samples ?? [penSample(input)],
+            input.predicted ?? [],
+            this.timer,
+          )
+        ) {
+          this.gesture = null;
+          this.owner = null;
+          this.finishInk();
+          this.store.setStatus(EDITOR_LABELS.ink.full);
+        }
+        return;
+      case "erase":
+        this.eraseAlong(gesture, input);
         return;
       case "pan": {
         const camera = this.store.getCamera();
@@ -1041,6 +1143,18 @@ export class EditorController {
         this.store.setTool({ panning: false });
         this.host.onCameraMoved?.(this.store.getCamera());
         return;
+      case "ink":
+        this.finishInk();
+        return;
+      case "erase":
+        if (input?.pointerType === "touch") this.ink.mark.set(null);
+        if (gesture.ids.size > 0)
+          this.run(
+            EDITOR_LABELS.ink.erase(gesture.ids.size),
+            eraseStrokes(this.store.text, [...gesture.ids], this.options()),
+          );
+        this.store.setErasing([]);
+        return;
       case "create":
         this.store.setDraft(null);
         this.create(
@@ -1094,20 +1208,172 @@ export class EditorController {
     }
   }
 
-  /** The browser took a pointer back (a system gesture): its gesture ends as Escape ends it. */
+  /**
+   * The browser took a pointer back (a system gesture, a palm it rejects): its own gesture ends as
+   * Escape ends it. Another pointer's gesture goes on, so a rejected palm never takes the pen's stroke.
+   */
   pointerCancel(input?: Pick<PointerInput, "pointerType" | "pointerId">): void {
-    if (input?.pointerType === "touch") {
-      this.touches.delete(input.pointerId ?? 1);
-      this.cancel();
-      if (this.touches.size === 0) this.spent = false;
-      return;
-    }
-    this.cancel();
+    const id = input?.pointerId ?? 1;
+    const gesture = this.gesture;
+    const takes =
+      gesture?.kind === "pinch"
+        ? gesture.a.id === id || gesture.b.id === id
+        : !gesture || this.owner === null || this.owner === id;
+    if (input?.pointerType === "touch") this.touches.delete(id);
+    if (takes) this.cancel();
+    if (this.touches.size === 0) this.spent = false;
   }
 
   /** The pen left the canvas's range: fingers count again. */
   penLeave(): void {
     this.penNear = false;
+  }
+
+  // ── Ink ──────────────────────────────────────────────────────────────────
+
+  private get timer() {
+    return this.host.timer ?? defaultTimer;
+  }
+
+  private startInk(input: PointerInput): void {
+    if (this.strokesFull) {
+      this.setTool("select");
+      this.store.setStatus(EDITOR_LABELS.ink.tooMany);
+      return;
+    }
+    this.gesture = { kind: "ink" };
+    this.ink.begin(penSample(input), this.timer);
+  }
+
+  /**
+   * One finished stroke is one command. A shape Smart assist made is two history steps and one
+   * change of the text: the first undo gives the stroke back, the second takes it away.
+   */
+  private finishInk(): void {
+    const drawn = this.ink.finish();
+    if (!drawn) return;
+    const before = this.store.text;
+    const { samples, style, fit } = drawn;
+    const result = addStroke(before, samples, style, {
+      ...this.options(),
+      assist: fit !== null,
+    });
+    const raw = result.ok ? result.raw : undefined;
+    if (fit && result.ok && raw?.ok) {
+      this.stopTidyMotion();
+      const { draw, convert } = EDITOR_LABELS.ink;
+      this.history.record({ label: draw, before, after: raw.text });
+      this.history.record({
+        label: convert(1),
+        before: raw.text,
+        after: result.text,
+      });
+      this.rememberIds(raw.ids ?? []);
+      this.commit(result.text);
+      this.fittedText = result.text;
+      this.host.strokeFitted?.(fit);
+    } else this.run(EDITOR_LABELS.ink.draw, result);
+    this.ink.clear();
+    if (this.tool === "pen" && this.strokesFull) {
+      this.setTool("select");
+      this.store.setStatus(EDITOR_LABELS.ink.tooMany);
+    }
+  }
+
+  /** "Keep my stroke": one undo, while the shape is still the last change. */
+  keepStroke(): boolean {
+    if (this.fittedText === null || this.store.text !== this.fittedText)
+      return false;
+    this.undo();
+    return true;
+  }
+
+  /** The strokes of `ids` (the selection) a person may restyle. */
+  strokesOf(ids: readonly string[] = this.store.getSelection()): InkObject[] {
+    return (
+      this.store.board?.objects.filter(
+        (object): object is InkObject =>
+          object.type === "ink" && !object.locked && ids.includes(object.id),
+      ) ?? []
+    );
+  }
+
+  setSelectedInk(set: Partial<InkStyle>): boolean {
+    const strokes = this.strokesOf();
+    if (strokes.length === 0) return false;
+    return this.run(
+      EDITOR_LABELS.ink.edit,
+      updateObjects(
+        this.store.text,
+        strokes.map(({ id }) => ({ id, set })),
+        this.options(),
+      ),
+    );
+  }
+
+  /** Smart assist on the selected strokes; the result stays selected. */
+  fitSelectedInk(): boolean {
+    const strokes = this.strokesOf();
+    if (strokes.length === 0) return false;
+    const before = this.store.text;
+    const result = convertStrokes(
+      before,
+      strokes.map(({ id }) => id),
+      this.options(),
+    );
+    if (result.ok && !result.changed) {
+      this.store.setStatus(EDITOR_LABELS.ink.noFit);
+      return false;
+    }
+    const old = new Set(strokes.map(({ id }) => id));
+    const rest = this.store.getSelection().filter((id) => !old.has(id));
+    return this.run(
+      EDITOR_LABELS.ink.convert(strokes.length),
+      result,
+      result.ok ? [...rest, ...(result.ids ?? [])] : undefined,
+    );
+  }
+
+  private startErasing(board: WhiteboardBoard, input: PointerInput): void {
+    const strokes = erasableStrokes(board).flatMap((ink) => {
+      const box = unitBounds(board, ink.id);
+      return box ? [{ ink, box }] : [];
+    });
+    const gesture = {
+      kind: "erase" as const,
+      strokes,
+      ids: new Set<string>(),
+      last: input.point,
+    };
+    this.gesture = gesture;
+    this.eraseAlong(gesture, input);
+  }
+
+  private eraseAlong(
+    gesture: Extract<Gesture, { kind: "erase" }>,
+    input: PointerInput,
+  ): void {
+    this.ink.eraserAt(input.screen);
+    const path = [
+      gesture.last,
+      ...(input.samples ?? [penSample(input)]).map(({ point }) => point),
+    ];
+    gesture.last = path.at(-1)!;
+    const radius = ERASER_RADIUS / this.store.getCamera().k;
+    const swept = spanOf(path)!;
+    const near = gesture.strokes.flatMap(({ ink, box }) =>
+      !gesture.ids.has(ink.id) &&
+      box.x <= swept.x + swept.w + radius &&
+      swept.x - radius <= box.x + box.w &&
+      box.y <= swept.y + swept.h + radius &&
+      swept.y - radius <= box.y + box.h
+        ? [ink]
+        : [],
+    );
+    if (near.length === 0) return;
+    for (const id of eraseWhiteboardStrokes(near, path, radius))
+      gesture.ids.add(id);
+    this.store.setErasing(gesture.ids);
   }
 
   /** The area-select toggle of the tool row (touch only): a finger's drag draws the marquee. */
@@ -1210,6 +1476,8 @@ export class EditorController {
     this.store.setMarquee(null);
     this.store.setDraft(null);
     if (gesture.kind === "pan") this.store.setTool({ panning: false });
+    if (gesture.kind === "ink") this.ink.cancel();
+    if (gesture.kind === "erase") this.store.setErasing([]);
     // A move keeps what the press selected (the object in hand); a marquee gives back the old set.
     if (gesture.kind === "marquee")
       this.store.setSelection(gesture.startSelection);
@@ -1996,7 +2264,7 @@ export class EditorController {
       case "tidy":
         return canTidySelection(board, target.ids);
       case "line-style":
-        return objects.some(canStyle);
+        return objects.some(canStyle) || this.strokesOf(target.ids).length > 0;
       case "ungroup":
         return objects.some((o) => o.type === "group");
       case "unlock":
@@ -2117,6 +2385,14 @@ export class EditorController {
         this.setTool(tool);
         return true;
       }
+      const width =
+        this.tool === "pen" &&
+        (/^(?:Digit|Numpad)([1-4])$/.exec(input.code ?? "") ??
+          /^([1-4])$/.exec(key));
+      if (width) {
+        this.ink.pickWidth(Number(width[1]));
+        return true;
+      }
       if (key === "Enter" && isCreationTool(this.tool)) {
         this.place(this.tool);
         return true;
@@ -2128,6 +2404,10 @@ export class EditorController {
           this.beginText(only) || (key === "Enter" && this.openAsset(only))
         );
       }
+    }
+    if (!mod && !alt && shift && lower === "d" && this.tool === "pen") {
+      this.ink.nextBrush();
+      return true;
     }
     if (mod && !alt && !shift && (key === "0" || key === "1")) {
       if (key === "0") this.zoomToFit();
@@ -2272,7 +2552,10 @@ export class EditorController {
   }
 }
 
-/** The tool letters (V H N T R C F), from the tool row's own list. */
+const penSample = ({ point, screen, pressure }: PointerInput): PenSample =>
+  pressure === undefined ? { point, screen } : { point, screen, pressure };
+
+/** The tool letters, from the tool row's own list. */
 const TOOL_KEYS: Record<string, EditorTool> = Object.fromEntries(
   TOOLS.map(({ tool, key }) => [key.toLowerCase(), tool]),
 );
@@ -2307,11 +2590,7 @@ function boundsOfItems(store: EditorStore): Rect | null {
   let rect: Rect | null = null;
   for (const item of store.drawnItems()) {
     const box =
-      item.kind === "connector"
-        ? spanOf([item.from, item.to])
-        : item.kind === "ink"
-          ? spanOf(item.points)
-          : item.box;
+      item.kind === "connector" ? spanOf([item.from, item.to]) : item.box;
     if (!box) continue;
     rect = rect ? unite(rect, box) : box;
   }

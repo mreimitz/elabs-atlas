@@ -309,12 +309,13 @@ test("E1 (P3): unit bounds of a box, a connector, ink and a group", () => {
     from: { x: 1000, y: 180 },
     to: { x: 1000.5, y: 460.25 },
   });
-  // Ink: `at` (-180, 380) plus points, widened by half the default width 2.
+  // Ink: `at` (-180, 380) plus points, widened by half the drawn width: the
+  // default width 2, which a marker draws twice as wide (DG-535).
   assert.deepEqual(unitBounds(board, "i-mark"), {
-    x: -181,
-    y: 379,
-    w: 94,
-    h: 8.25,
+    x: -182,
+    y: 378,
+    w: 96,
+    h: 10.25,
   });
   assert.deepEqual(unitBounds(board, "g-pair"), {
     x: -160,
@@ -331,15 +332,15 @@ test("E1 (P3): unit bounds of a box, a connector, ink and a group", () => {
   assert.equal(boundsOf(board, []), null);
 });
 
-test("E1 (P3): a click hits the topmost unit; connectors within 6 units, ink within 6 plus half its width", () => {
+test("E1 (P3): a click hits the topmost unit; connectors within 6 units, ink within 6 plus half its drawn width", () => {
   const board = fixture();
   assert.equal(HIT_TOLERANCE, 6);
   assert.deepEqual(selectAt(board, { x: 490, y: 106 }).ids, ["c-calls"]);
   assert.deepEqual(selectAt(board, { x: 490, y: 106.01 }).ids, []);
   // Past the segment's end the distance is to the end point.
   assert.deepEqual(selectAt(board, { x: 700, y: 100 }).ids, ["s-db"]);
-  assert.deepEqual(selectAt(board, { x: -180, y: 373 }).ids, ["i-mark"]);
-  assert.deepEqual(selectAt(board, { x: -180, y: 372.99 }).ids, []);
+  assert.deepEqual(selectAt(board, { x: -180, y: 372 }).ids, ["i-mark"]);
+  assert.deepEqual(selectAt(board, { x: -180, y: 371.99 }).ids, []);
   assert.deepEqual(selectAt(board, { x: 490, y: 110 }, { tolerance: 10 }).ids, [
     "c-calls",
   ]);

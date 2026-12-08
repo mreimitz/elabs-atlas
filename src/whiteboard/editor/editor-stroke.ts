@@ -25,6 +25,10 @@ export const canStyle = (
 ): object is Extract<WhiteboardObject, { type: "shape" | "connector" }> =>
   !object.locked && (object.type === "shape" || object.type === "connector");
 
+/** The line style popover has something to set: a line style, or a stroke's ink (DG-535). */
+export const hasStroke = (object: WhiteboardObject): boolean =>
+  canStyle(object) || (object.type === "ink" && !object.locked);
+
 export function hasStrokeOverride(
   text: string,
   ids: ReadonlySet<string>,

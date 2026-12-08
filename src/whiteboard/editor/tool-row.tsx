@@ -1,6 +1,6 @@
 /**
  * DG-534: the whiteboard editor's tool row (Select, Hand, Sticky, Text, Shape, Connector,
- * Frame), in the board's own bar. D2c-2: the bar (`src/shell/top-bar.tsx`, drawn by `AssetBar`)
+ * Frame; DG-535: Pen, Eraser), in the board's own bar. D2c-2: the bar (`src/shell/top-bar.tsx`, drawn by `AssetBar`)
  * offers a whiteboard an empty target in its views slot (`src/shell/asset-bar-slot.tsx`), and the
  * editor renders this row into it with a portal, so the board has one bar and no strip under it.
  * The read-only view renders no row. It is a named group, not a toolbar: Tab visits the buttons
@@ -26,10 +26,12 @@ import {
   Circle,
   Cylinder,
   Diamond,
+  Eraser,
   Frame,
   Hand,
   MousePointer2,
   PackagePlus,
+  Pen,
   Redo2,
   Spline,
   Square,
@@ -47,7 +49,10 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
+  Tooltip,
+  TooltipContent,
   TooltipProvider,
+  TooltipTrigger,
   cn,
 } from "@elabs-ai/components-ui";
 import type { ShapeKind } from "../../spec/whiteboard-source.mjs";
@@ -65,6 +70,8 @@ const TOOL_ICONS: Record<Exclude<EditorTool, "shape">, ReactNode> = {
   text: <Type />,
   connector: <Spline />,
   frame: <Frame />,
+  pen: <Pen />,
+  eraser: <Eraser />,
 };
 
 export const SHAPE_ICONS: Record<ShapeKind, ReactNode> = {
@@ -165,6 +172,14 @@ export const ToolRow = memo(function ToolRow({
                 </DropdownMenuRadioGroup>
               </DropdownMenuContent>
             </DropdownMenu>
+          ) : entry === "pen" ? (
+            <PenButton
+              key={entry}
+              controller={controller}
+              pressed={tool === entry}
+              shortcut={key}
+              onClick={() => pick(entry)}
+            />
           ) : (
             <WithTooltip
               key={entry}
@@ -216,6 +231,59 @@ export const ToolRow = memo(function ToolRow({
         <HistoryButtons controller={controller} focusCanvas={focusCanvas} />
       </div>
     </TooltipProvider>
+  );
+});
+
+/**
+ * The pen. It reads the board channel for one answer, whether the board takes another stroke.
+ * On a full board it keeps its focus and says why it does nothing.
+ */
+const PenButton = memo(function PenButton({
+  controller,
+  pressed,
+  shortcut,
+  onClick,
+}: {
+  controller: EditorController;
+  pressed: boolean;
+  shortcut: string;
+  onClick: () => void;
+}) {
+  const full = useSyncExternalStore(
+    controller.store.subscribeBoard,
+    () => controller.strokesFull,
+  );
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          data-tool="pen"
+          aria-label={EDITOR_LABELS.tools.pen}
+          aria-description={full ? EDITOR_LABELS.ink.tooMany : undefined}
+          aria-pressed={pressed}
+          aria-disabled={full}
+          aria-keyshortcuts={shortcut}
+          onClick={onClick}
+          className={cn(
+            "aria-disabled:opacity-50 pointer-coarse:size-11",
+            pressed && PRESSED,
+          )}
+        >
+          {TOOL_ICONS.pen}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent side="bottom">
+        {full ? EDITOR_LABELS.ink.tooMany : EDITOR_LABELS.tools.pen}
+        {full ? null : (
+          <span data-tooltip-shortcut className="ms-2 text-background/70">
+            {shortcut}
+          </span>
+        )}
+      </TooltipContent>
+    </Tooltip>
   );
 });
 

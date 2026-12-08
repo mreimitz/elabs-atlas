@@ -129,6 +129,15 @@ export const SURFACES = {
         box: b && [b.x, b.y, b.w, b.h].map(Math.round).join(","),
         size: b && [b.w, b.h].map(Math.round).join(","),
         marquee: !!marquee && marquee.w > 20 && marquee.h > 20,
+        /** The stroke being drawn, as its path at the pen. */
+        ink: await page.evaluate(
+          () =>
+            document
+              .querySelector(
+                '[data-slot="whiteboard-live-ink"] path:last-child',
+              )
+              ?.getAttribute("d") ?? null,
+        ),
       };
     },
   },

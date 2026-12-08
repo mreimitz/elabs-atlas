@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Whiteboards"
 description: "Hosted whiteboards: the whiteboard source format, the whiteboard asset kind with its scopes, search, create and board view, its MCP tools, and the later drawing, collaboration and placement work of the Whiteboards track."
 tags: ["documentation", "DC-10"]
-timestamp: "2026-12-07T22:43:31Z"
+timestamp: "2026-12-08T03:03:15Z"
 status: "current"
 ---
 
@@ -63,6 +63,24 @@ Completed 2026-12-07. Roadmap item: [DG-534](/Roadmap/completed/DG-534-whiteboar
 
 - `src/whiteboard/`
 - `src/managed/editing/`
+- `server/managed/whiteboard-operations.mjs`
+
+### DG-535 — Whiteboard ink and Smart assist
+
+Completed 2026-12-08. Roadmap item: [DG-535](/Roadmap/completed/DG-535-whiteboard-ink/item.md).
+
+**Shipped:** People draw on a whiteboard with a fine pen, a marker and a highlighter in four widths and six theme colours, erase whole strokes, and let Smart assist turn a rough line, arrow or shape into a clean one, with the drawn stroke one undo away. Assistants draw and erase with the same calculations (MCP 4.57.0). Proof: whiteboardInkWalk, whiteboardEditWalk, whiteboardMediaWalk and toolbarsWalk (1,255 checks), managed-mcp 35 of 35, managed-mcp-assets 10 of 10, and a mouse stroke at a frame interval p95 of 16.7 to 16.8 ms (limit 20).
+
+**Planned vs delivered:** Width is a group of four choices instead of a stepper, and the ink preferences are remembered in the browser, not per account.; The 20 strokes that check Smart assist are generated, not recorded from a hand.; Two of the three timing runs had too few frames by the script's own rule; in the 25-stroke run the Mac's power log explains all three stalls, and every stroke was complete.
+
+**Known gaps:** The session on a physical tablet with its pen (palm, feel, stylus speed, strokes drawn by hand) is the owner's step in DG-456.; Not tested: WebKit, Firefox, real touch and pen, and a screen reader. Slow frames right after the pen is lifted are not explained.; Whole strokes only can be erased; fitted shapes are upright and have the standard outline.
+
+**Where the code lives:**
+
+- `src/whiteboard/ink/`
+- `src/spec/whiteboard-ink.mjs`
+- `src/spec/whiteboard-assist.mjs`
+- `src/spec/whiteboard-ink-edit.mjs`
 - `server/managed/whiteboard-operations.mjs`
 
 ### DG-537 — Whiteboard governed asset placement

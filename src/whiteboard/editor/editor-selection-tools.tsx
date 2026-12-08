@@ -39,7 +39,7 @@ import {
 } from "./editor-arranging";
 import { EDITOR_LABELS as labels } from "./editor-labels";
 import { RULER_SIZE } from "./editor-rulers";
-import { canStyle } from "./editor-stroke";
+import { hasStroke } from "./editor-stroke";
 import { SelectionStrokeMenu } from "./editor-stroke-controls";
 
 const canUseNarrow = () => typeof window !== "undefined" && !!window.matchMedia;
@@ -131,8 +131,17 @@ export interface SelectionPanel {
   selection: readonly string[];
 }
 
-/** The room the Tidy popover needs above the bar. */
-const TIDY_PANEL_HEIGHT = 200;
+/** The room each popover needs above the bar. */
+const PANEL_HEIGHT: Record<SelectionPanel["kind"], number> = {
+  tidy: 200,
+  style: 250,
+};
+
+/** A popover opens away from the selection, so it does not cover what it changes. */
+function panelSide(kind: SelectionPanel["kind"], top: number, rect: Rect) {
+  if (top > rect.y) return "bottom";
+  return top >= PANEL_HEIGHT[kind] ? "top" : "left";
+}
 
 function toolbarTop(rect: Rect, clearance: number, height: number): number {
   const edge = RULER_SIZE + 4;
@@ -219,7 +228,7 @@ export const EditorSelectionTools = memo(function EditorSelectionTools({
     (panel.kind === "tidy"
       ? canTidy
       : board?.objects.some(
-          (object) => selection.includes(object.id) && canStyle(object),
+          (object) => selection.includes(object.id) && hasStroke(object),
         ));
   const open = !!active && panel.kind === "tidy";
   const styleOpen = !!active && panel.kind === "style";
@@ -248,8 +257,9 @@ export const EditorSelectionTools = memo(function EditorSelectionTools({
   const edge = RULER_SIZE + 4;
   const height = canvas.current?.clientHeight || Infinity;
   const gripClearance = touching ? 29 : 6;
-  const stroke = (
+  const strokeMenu = (top: number) => (
     <SelectionStrokeMenu
+      side={panelSide("style", top, rect)}
       controller={controller}
       board={board}
       selection={selection}
@@ -261,7 +271,7 @@ export const EditorSelectionTools = memo(function EditorSelectionTools({
     />
   );
   if (selection.length === 1) {
-    if (!selected || !canStyle(selected)) return null;
+    if (!selected || !hasStroke(selected)) return null;
     const clearance =
       selected.type === "shape"
         ? connectedOffset(touching) + (touching ? 22 : 16) + 6
@@ -282,7 +292,7 @@ export const EditorSelectionTools = memo(function EditorSelectionTools({
           className="pointer-events-auto absolute z-[1] flex rounded-md bg-surface-elevated p-1 shadow-ring-sm"
           style={{ left: Math.max(edge, rect.x), top }}
         >
-          {stroke}
+          {strokeMenu(top)}
         </div>
       </TooltipProvider>
     );
@@ -292,9 +302,6 @@ export const EditorSelectionTools = memo(function EditorSelectionTools({
     Math.min(rect.x, (canvas.current?.clientWidth || Infinity) - 228),
   );
   const top = toolbarTop(rect, gripClearance, height);
-  // The popover opens away from the selection, so it does not cover its own preview.
-  const tidySide =
-    top > rect.y ? "bottom" : top >= TIDY_PANEL_HEIGHT ? "top" : "left";
   const trigger = (
     <Button
       type="button"
@@ -428,7 +435,7 @@ export const EditorSelectionTools = memo(function EditorSelectionTools({
           <Popover open={open} onOpenChange={changeOpen}>
             <PopoverTrigger asChild>{trigger}</PopoverTrigger>
             <PopoverContent
-              side={tidySide}
+              side={panelSide("tidy", top, rect)}
               align="start"
               className="w-48 p-3"
               data-slot="whiteboard-precision-control"
@@ -453,7 +460,7 @@ export const EditorSelectionTools = memo(function EditorSelectionTools({
           <Group aria-hidden="true" />
           {labels.groupSelection}
         </Button>
-        {stroke}
+        {strokeMenu(top)}
       </div>
     </TooltipProvider>
   );

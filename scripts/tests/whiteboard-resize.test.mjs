@@ -417,11 +417,12 @@ test("E2 (fix 2): every handle, aspect and crossing on a layout leaves a valid b
 test("E2: ink scales `at` and its points from its bounds; its width stays", () => {
   const board = fixture();
   const from = unitBounds(board, "i-mark");
-  assert.deepEqual(from, box(-181, 379, 94, 8.25));
-  const to = resizeBox(from, "se", { x: 94, y: 0 });
-  assert.deepEqual(to, box(-181, 379, 188, 8.25));
+  // A marker of width 2 draws 4 units wide (DG-535).
+  assert.deepEqual(from, box(-182, 378, 96, 10.25));
+  const to = resizeBox(from, "se", { x: 96, y: 0 });
+  assert.deepEqual(to, box(-182, 378, 192, 10.25));
   assert.deepEqual(scaleObjects(board, ["i-mark"], from, to).get("i-mark"), {
-    at: { x: -179, y: 380 },
+    at: { x: -178, y: 380 },
     points: [
       [0, 0, 0.5],
       [81, 6.25, 0.6],
@@ -429,11 +430,11 @@ test("E2: ink scales `at` and its points from its bounds; its width stays", () =
     ],
   });
   // Dragging the west handle across the east edge: points keep their order and scale by 1.
-  const flipped = resizeBox(from, "w", { x: 188, y: 0 });
-  assert.deepEqual(flipped, box(-87, 379, 94, 8.25));
+  const flipped = resizeBox(from, "w", { x: 192, y: 0 });
+  assert.deepEqual(flipped, box(-86, 378, 96, 10.25));
   const patch = scaleObjects(board, ["i-mark"], from, flipped).get("i-mark");
   assert.deepEqual(patch, {
-    at: { x: -86, y: 380 },
+    at: { x: -84, y: 380 },
     points: [
       [0, 0, 0.5],
       [40.5, 6.25, 0.6],

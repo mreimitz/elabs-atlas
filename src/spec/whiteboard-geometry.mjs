@@ -8,12 +8,13 @@
  *   independent units. Every unit not inside a group is listed in `objects`, so the unit's own
  *   place there is its z position (later is on top).
  * - Unit bounds: a box; a connector is the bounding box of its two resolved ends; ink is the
- *   bounding box of `at` plus its points, widened by half the stroke width on every side; a group is
+ *   bounding box of `at` plus its points, widened on every side by half the width its brush draws
+ *   (`inkReach`); a group is
  *   the union of its members' bounds.
  * - Marquee: `touching` takes a unit whose bounds meet the rectangle, `enclosing` one whose bounds
  *   lie inside it, edges inclusive in both. A frame or layout needs the whole box enclosed in both
  *   modes. A click hits the topmost object: a boxed object inside its box (edges inclusive), a
- *   connector within 6 units of its segment or on its label (where the caller says it is drawn), ink within 6 units plus half its width of its
+ *   connector within 6 units of its segment or on its label (where the caller says it is drawn), ink within 6 units plus half the drawn width of its
  *   polyline, a frame or layout only on its title band (the top 32 units of its box). Elsewhere
  *   a click on a frame or layout falls through to what lies under it.
  * - A unit is excluded with reason `locked` when its object, or any group member inside it, has
@@ -36,6 +37,8 @@
  * The structural index (IDs, z positions, group parents) is cached per board object: treat a board
  * as immutable and derive a new one (as `withPatches` does) instead of editing it in place.
  */
+
+import { inkReach } from "./whiteboard-ink.mjs";
 
 /** Smallest width or height a resize leaves, in board units. */
 export const MIN_SIZE = 8;
@@ -201,7 +204,7 @@ function objectBounds(board, object, depth = 0) {
       return ends ? pointsRect([ends.from, ends.to]) : null;
     }
     case "ink":
-      return pointsRect(inkPoints(object), (object.width ?? 0) / 2);
+      return pointsRect(inkPoints(object), inkReach(object));
     case "group":
       return union(
         object.members.map((id) => {
@@ -343,7 +346,7 @@ function hits(board, object, point, { tolerance, labelBox }) {
     const points = inkPoints(object);
     return (
       points.length > 0 &&
-      polylineDistance(point, points) <= tolerance + (object.width ?? 0) / 2
+      polylineDistance(point, points) <= tolerance + inkReach(object)
     );
   }
   return false;

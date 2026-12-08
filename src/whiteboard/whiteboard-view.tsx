@@ -27,6 +27,7 @@ import {
 import type { Point, Rect } from "../spec/whiteboard-source.mjs";
 import { unitBounds } from "../spec/whiteboard-geometry.mjs";
 import { BOARD_INK, glideMs } from "./board-style";
+import { inkOpacity, inkPath } from "./ink/ink-path";
 import {
   BODY,
   cutLine,
@@ -874,18 +875,12 @@ export function SceneShape({ item }: { item: SceneItem }) {
     }
     case "ink":
       return (
-        <polyline
+        <path
           data-whiteboard-item="ink"
           data-id={item.id}
-          points={item.points.map((p) => `${p.x},${p.y}`).join(" ")}
-          style={{
-            fill: "none",
-            stroke: item.stroke,
-            strokeWidth: item.width,
-            strokeLinecap: "round",
-            strokeLinejoin: "round",
-            opacity: item.opacity,
-          }}
+          d={inkPath(item.points, item.brush, item.width)}
+          transform={`translate(${item.at.x} ${item.at.y})`}
+          style={{ fill: item.stroke, opacity: inkOpacity(item.brush) }}
         />
       );
     case "placeholder":

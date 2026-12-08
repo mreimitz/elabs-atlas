@@ -52,12 +52,19 @@
  * object was outlined) and went away again over empty space. The scenes are drawn without a render
  * service, so a story's tile shows the scene's own words.
  *
+ * `ink` (DG-535 I12) is the editor's alone too: the mouse draws one stroke with the pen over the
+ * board. A run counts only when the line was drawn under way and the board then held one stroke
+ * more. As a feedback action it is the first move with the pen down, until the line shows.
+ *
  *   node scripts/tests/whiteboard-timing.mjs [options]
  *     --surface study|editor                           what is measured (default study)
  *     --fixture wb-small,representative-v2,stress-v2   boards (default representative-v2)
  *     --theme light,dark                               themes (default light)
  *     --zoom 0.25,1,4                                  gesture zoom levels (default 1)
- *     --gestures pan,zoom,drag,marquee,resize,hover    (default all; the study has no hover)
+ *     --gestures pan,zoom,drag,marquee,resize,hover,ink    (default all; the study has no hover
+ *                            and no ink)
+ *     --actions select,key-move,drag-begin,create,type,ink  feedback actions (default all; the
+ *                            study has no ink)
  *     --require-snap-guide  editor drag follows a ruler guide and fails without visible snap frames
  *     --reps 5               gesture runs per fixture, theme, zoom and gesture (default 5)
  *     --gesture-ms 3600      length of one gesture (200 frames at 60 Hz need 3333 ms)
@@ -107,6 +114,7 @@ import {
   withUuidAssets,
 } from "./helpers/whiteboard-hold-previews.mjs";
 import {
+  actionsFor,
   addStarterContent,
   apiOf,
   expectedPreviews,
@@ -163,6 +171,7 @@ const { values } = parseArgs({
     theme: { type: "string", default: "light" },
     zoom: { type: "string", default: "1" },
     gestures: { type: "string" },
+    actions: { type: "string" },
     "require-snap-guide": { type: "boolean" },
     reps: { type: "string", default: "5" },
     "gesture-ms": { type: "string", default: "3600" },
@@ -196,6 +205,7 @@ const config = {
   themes: list(values.theme),
   zooms: list(values.zoom).map(Number),
   gestures: gesturesFor(values.surface, values.gestures),
+  actions: actionsFor(values.surface, values.actions),
   ...(values["require-snap-guide"] && { requireSnapGuide: true }),
   reps: Number(values.reps),
   gestureMs: Number(values["gesture-ms"]),
@@ -718,13 +728,7 @@ async function main() {
                 )}; API reads seen: ${held.seen.join(", ")}`,
               );
           }
-          for (const action of [
-            "select",
-            "key-move",
-            "drag-begin",
-            "create",
-            "type",
-          ]) {
+          for (const action of config.actions) {
             const samples = await feedbackSamples(
               page,
               canvas,
@@ -1070,6 +1074,8 @@ async function paneStart(page) {
   return panePoint(page);
 }
 
+const INK = '[data-slot="whiteboard-editor"] [data-whiteboard-item="ink"]';
+
 /** What a gesture changed: the viewport, the subject's box and whether a marquee is drawn. */
 const probe = (page, id) =>
   editor
@@ -1105,6 +1111,8 @@ function noEffect(gesture, before, during, after) {
     return `the ${gesture} did not move the view`;
   if (gesture === "marquee" && !during.marquee)
     return "no selection rectangle was drawn";
+  if (gesture === "ink" && (!during.ink || after.ink === during.ink))
+    return "no stroke was drawn under the pointer";
   return null;
 }
 
@@ -1142,6 +1150,18 @@ async function runGesture(
       .catch(() => null);
     if (!box) return { skipped: "no resize handle (object not selected)" };
     start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  }
+  const strokes = () => page.locator(INK).count();
+  let drawn = null;
+  if (gesture === "ink") {
+    const had = await strokes();
+    await canvas.focus();
+    await page.keyboard.press("d");
+    after = async () => {
+      await frames(page, 3);
+      drawn = (await strokes()) - had;
+      await page.keyboard.press("v");
+    };
   }
   let hover = null;
   if (gesture === "hover") {
@@ -1257,7 +1277,7 @@ async function runGesture(
         .map((m) => m.duration)[0],
     };
   });
-  if (!editor || gesture === "drag" || gesture === "resize")
+  if (!editor || ["drag", "resize", "ink"].includes(gesture))
     await page.keyboard.press("Control+z").catch(() => {});
   await frames(page, 2);
   const snapFrames =
@@ -1271,7 +1291,9 @@ async function runGesture(
     };
   const missed = hover
     ? hoverMissed(data.hover, hover.wants)
-    : noEffect(gesture, before, during ?? end, end);
+    : drawn !== null && drawn !== 1
+      ? `the pen left ${drawn} strokes, not one`
+      : noEffect(gesture, before, during ?? end, end);
   if (missed) return { skipped: missed, ...snapFrames };
   const gaps = data.frames.slice(1).map((t, i) => t - data.frames[i]);
   return {
@@ -1408,6 +1430,23 @@ async function feedbackSamples(page, canvas, action, subject) {
           "the drag moved nothing",
         );
         await page.mouse.up();
+        await page.keyboard.press("Control+z");
+      } else if (action === "ink") {
+        await page.keyboard.press("Escape");
+        await page.keyboard.press("d");
+        await page.mouse.move(b.x, b.y);
+        await page.mouse.down();
+        await frames(page, 3);
+        await effective(
+          async () => (await probe(page, b.id)).ink,
+          async () => {
+            await arm(true);
+            await page.mouse.move(b.x + 14, b.y + 6, { steps: 1 });
+          },
+          "the pen drew nothing",
+        );
+        await page.mouse.up();
+        await page.keyboard.press("v");
         await page.keyboard.press("Control+z");
       } else if (action === "create") {
         await page.keyboard.press("Escape");

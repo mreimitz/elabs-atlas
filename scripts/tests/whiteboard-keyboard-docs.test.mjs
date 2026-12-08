@@ -148,7 +148,7 @@ test("Enter's two meanings and the Outline's Shift+Enter are listed, each once",
 });
 
 test("every tool letter the editor binds is in the keymap", () => {
-  assert.equal(TOOLS.length, 7);
+  assert.equal(TOOLS.length, 9);
   for (const { tool, key } of TOOLS) {
     const entry = entries.find((e) => e.id === `whiteboard-${tool}`);
     assert.ok(entry, `whiteboard-${tool} is listed`);

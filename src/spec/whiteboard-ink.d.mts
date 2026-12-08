@@ -13,6 +13,10 @@ export interface ErasableStroke {
 }
 
 export declare const WHITEBOARD_INK_POINT_LIMIT: 2000;
+export declare function inkReach(stroke: {
+  brush?: Brush;
+  width?: number;
+}): number;
 export declare function simplifyInkPoints(
   samples: readonly (readonly number[])[],
 ): InkPoint[];

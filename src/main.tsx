@@ -39,6 +39,12 @@ provideLinkLayer(AtlasAwareLink);
 // DG-116: frames drawing another kind's diagram (the hosts may not import their renderer).
 provideFrameView(() => import("./nodes/frame-view"));
 
+// DG-579: the gate asks once whether this is the account's first workspace visit.
+const claimGuideVisit = (signal: AbortSignal) =>
+  import("./managed/store").then(({ managedClient }) =>
+    signal.aborted ? false : managedClient().claimGuideVisit(signal),
+  );
+
 function render() {
   createRoot(document.getElementById("root")!).render(
     <StrictMode>
@@ -49,7 +55,7 @@ function render() {
       >
         <ThemePreferenceSync />
         <PageCacheProvider>
-          <SessionGate>
+          <SessionGate claimGuideVisit={claimGuideVisit}>
             <App />
           </SessionGate>
         </PageCacheProvider>

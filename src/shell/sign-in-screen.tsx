@@ -350,8 +350,14 @@ export function SessionGate({
   probe = getSession,
   methods: askMethods = signInMethods,
   startSignIn = goToLogin,
+  claimGuideVisit,
 }: {
   children: ReactNode;
+  /**
+   * DG-579: claims this account's first workspace visit. Handed in by `main.tsx`: the published
+   * viewer reaches this file, and it must not reach the hosted store.
+   */
+  claimGuideVisit: (signal: AbortSignal) => Promise<boolean>;
   probe?: (signal?: AbortSignal) => Promise<AtlasSession>;
   methods?: () => Promise<SignInMethods | null>;
   /** Test seam: starts the login attempt (by default `/api/auth/login`). */
@@ -425,14 +431,7 @@ export function SessionGate({
           once: true,
           signal: controller.signal,
         });
-        void import("../managed/store")
-          .then(({ managedClient }) =>
-            controller.signal.aborted || deadline.aborted
-              ? false
-              : managedClient().claimGuideVisit(
-                  AbortSignal.any([controller.signal, deadline]),
-                ),
-          )
+        void claimGuideVisit(AbortSignal.any([controller.signal, deadline]))
           .catch(() => false)
           .then((firstVisit) => {
             deadline.removeEventListener("abort", fallBack);
@@ -445,7 +444,7 @@ export function SessionGate({
       (error: unknown) => settle({ error }),
     );
     return () => controller.abort();
-  }, [probe, notice, probeNow]);
+  }, [probe, notice, probeNow, claimGuideVisit]);
   // DG-278: a session that ends while the app is open shows the sign-in screen, once.
   const managed = state.kind === "app" && state.session !== null;
   useEffect(() => {

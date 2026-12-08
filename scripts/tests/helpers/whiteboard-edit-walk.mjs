@@ -1530,8 +1530,10 @@ export async function whiteboardEditWalk(
           return visited;
         };
         /**
-         * Tab to the Edit button, then Enter. From here on every pointer event is a failure: E4
-         * uses none. (A click the keyboard makes has detail 0.)
+         * To the Edit button by keys, then Enter. The way past the Library is the skip link: the
+         * tree has two to four Tab stops a row, so Tab through it depends on what the library
+         * holds. From here on every pointer event is a failure: E4 uses none. (A click the
+         * keyboard makes has detail 0.)
          */
         const byKeys = async (edit) => {
           await author.evaluate(() => {
@@ -1556,7 +1558,17 @@ export async function whiteboardEditWalk(
           });
           // Every control as it looks at rest, before the keys reach it.
           await focusRing(author);
-          await pressUntil("Tab", () => focused(edit), "the Edit button", 120);
+          const skip = author.getByRole("link", {
+            name: "Skip to diagram",
+            exact: true,
+          });
+          await pressUntil("Tab", () => focused(skip), "the skip link", 1);
+          await press("Enter", "Enter on the skip link");
+          await verify(`${tag}: the skip link moves focus to the board`, () =>
+            expect(author.locator("#diagram-workspace")).toBeFocused(),
+          );
+          // The board's bar stands right before the board.
+          await pressUntil("Shift+Tab", () => focused(edit), "the Edit button");
           await author.keyboard.press("Enter");
         };
         const noPointer = async (when) => {

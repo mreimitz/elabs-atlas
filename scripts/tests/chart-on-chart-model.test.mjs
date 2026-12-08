@@ -129,6 +129,35 @@ test("an arrow key moves the end of a range, with Shift its start, never past th
   assert.equal(markKeyPatch(chart, band, "ArrowDown"), null);
 });
 
+test("an arrow key moves an end outside the period to the next value shown, never across the chart", () => {
+  const early = chartOf({ window: { to: "2026-02" } });
+  const late = chartOf({ window: { from: "2026-03" } });
+  const range = {
+    id: "r",
+    kind: "range",
+    axis: "x",
+    from: "2026-01",
+    to: "2026-04",
+  };
+  assert.equal(markKeyPatch(early, range, "ArrowRight"), null);
+  assert.deepEqual(markKeyPatch(early, range, "ArrowLeft"), { to: "2026-02" });
+  assert.equal(markKeyPatch(late, range, "ArrowLeft", true), null);
+  assert.deepEqual(markKeyPatch(late, range, "ArrowRight", true), {
+    from: "2026-03",
+  });
+  const after = { ...range, from: "2026-03" };
+  assert.equal(
+    markKeyPatch(early, after, "ArrowLeft"),
+    null,
+    "the end stays behind a start that is not shown",
+  );
+  const note = { id: "n", kind: "note", at: { x: "2026-04", series: "south" } };
+  assert.equal(markKeyPatch(early, note, "ArrowRight"), null);
+  assert.deepEqual(markKeyPatch(early, note, "ArrowLeft"), {
+    at: { x: "2026-02" },
+  });
+});
+
 test("an edit on the chart writes to the step that is shown, else to the chart", () => {
   const chart = chartOf();
   const pick = { mode: "pick", pick: "south" };

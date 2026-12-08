@@ -8,6 +8,8 @@
  *   (`chart-plot-overlay.tsx`): where it stands by itself is known only there.
  * - A range moves its end, with Shift its start: along the x values, or along the value axis.
  *   The two never pass each other.
+ * - A place outside the period the chart shows moves to the next value shown in that direction,
+ *   or stays when there is none.
  *
  * Export: `markKeyPatch(chart, mark, key, shift)`, the fields to change, or null when the key
  * does nothing to this mark.
@@ -39,15 +41,21 @@ function stepped(value, by, step) {
   return Number(((Math.round(value / step) + by) * step).toFixed(decimals)) + 0;
 }
 
-/** The x values the chart shows, in the order of the axis. */
-function axisXValues(chart) {
-  const shown = windowChart(chart);
-  const values = chartXValues(shown);
+/** The place of an x value on the axis, also of one outside the period shown. */
+function axisRank(chart) {
   const type = chart.data.columns.find(
     (column) => column.key === chart.encoding.x,
   )?.type;
-  const rank = xRank(type ?? "text", values);
-  return values.sort((a, b) => (rank(a) < rank(b) ? -1 : 1));
+  return xRank(type ?? "text", chartXValues(chart));
+}
+
+/** The next of `values` after (`by` 1) or before (`by` -1) `x` on the axis, if any. */
+function nextX(chart, values, x, by) {
+  const rank = axisRank(chart);
+  const sorted = [...values].sort((a, b) => (rank(a) < rank(b) ? -1 : 1));
+  return by > 0
+    ? sorted.find((value) => rank(value) > rank(x))
+    : sorted.findLast((value) => rank(value) < rank(x));
 }
 
 function notePatch(chart, mark, key) {
@@ -59,9 +67,8 @@ function notePatch(chart, mark, key) {
     series.find((item) => item.points.some((point) => point.x === mark.at.x));
   if (!own) return null;
   if (key === "ArrowLeft" || key === "ArrowRight") {
-    const has = new Set(own.points.map((point) => point.x));
-    const values = axisXValues(chart).filter((x) => has.has(x));
-    const next = values[values.indexOf(mark.at.x) + by];
+    const values = own.points.map((point) => point.x);
+    const next = nextX(chart, values, mark.at.x, by);
     return next === undefined ? null : { at: { x: next } };
   }
   const here = series
@@ -83,12 +90,12 @@ function rangePatch(chart, mark, key, shift) {
     return (shift ? next < other : next > other) ? { [end]: next } : null;
   }
   if (!along) return null;
-  const values = axisXValues(chart);
-  const at = values.indexOf(mark[end]) + FORWARD[key];
-  const limit = values.indexOf(other);
-  if (at < 0 || at >= values.length) return null;
-  if (limit >= 0 && (shift ? at > limit : at < limit)) return null;
-  return { [end]: values[at] };
+  const shown = chartXValues(windowChart(chart));
+  const next = nextX(chart, shown, mark[end], FORWARD[key]);
+  if (next === undefined) return null;
+  const rank = axisRank(chart);
+  if (shift ? rank(next) > rank(other) : rank(next) < rank(other)) return null;
+  return { [end]: next };
 }
 
 export function markKeyPatch(chart, mark, key, shift = false) {

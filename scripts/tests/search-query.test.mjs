@@ -911,7 +911,7 @@ test("DG-515: a reference target leaves out itself and every document that inclu
   // Both part rows and whole documents are left out.
   assert.match(sql, /x\.document_id NOT IN \(SELECT id FROM reach\)/);
   assert.match(sql, /t\.document_id NOT IN \(SELECT id FROM reach\)/);
-  // `asset` answers whole documents of every pickable kind, images and charts.
+  // `asset` answers whole documents of every pickable kind, images, charts and whiteboards.
   assert.deepEqual(searchQuery.ASSET_KINDS, [
     "diagram",
     "component",
@@ -921,6 +921,7 @@ test("DG-515: a reference target leaves out itself and every document that inclu
     "story",
     "image",
     "chart",
+    "whiteboard",
   ]);
   assert.ok(
     values.some(

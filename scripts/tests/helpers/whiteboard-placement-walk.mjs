@@ -11,6 +11,8 @@
  *   While it is dragged, the outline has the tile's size and name. A drag ended with Escape and a
  *   dragged folder place nothing.
  * - Chart: a drag places it live, whole and at its own size.
+ * - Another board: from the picker's search, from its list without a search, and from its pasted
+ *   link; each way stores one live placement of the whole board.
  * - Reader: a published document of Alex's, which Chris may not move: no folder takes its row, his
  *   board does, and it stays where it is.
  * - Scene: the picker places one scene of a story. A dragged story shows "Choose scene…" without
@@ -480,6 +482,46 @@ export async function whiteboardPlacementWalk(
     type: (field, title) => field.fill(title),
     take: (row) => row.click(),
   };
+  /**
+   * Opens the folders `path` in the picker's "Personal" list, without a search, and takes the
+   * document there. Answers the "Place on board" button.
+   */
+  const browse = async (page, path, documentId) => {
+    const row = (id) =>
+      page.locator(
+        `${PICKER} [data-slot="reference-tree"] [data-tree-id="${id}"]`,
+      );
+    for (const id of [
+      "section:personal",
+      ...path.map((folder) => `personal/folder:${folder}`),
+    ]) {
+      await expect(row(id)).toBeVisible({ timeout: 60000 });
+      if ((await row(id).getAttribute("aria-expanded")) !== "true")
+        await row(id).click();
+    }
+    await row(`personal/ws:${documentId}`).click({ timeout: 30000 });
+    const place = page.locator(`${PICKER} [data-slot="reference-choose"]`);
+    await expect(place).toHaveText(WORDS.place);
+    await expect(place).toBeEnabled({ timeout: 30000 });
+    return place;
+  };
+  /** Pastes the document's link on the canvas. */
+  const pasteLink = async (page, documentId) => {
+    const canvas = page.locator(EDITOR);
+    await canvas.focus();
+    // Pasted without the machine's clipboard, which belongs to whoever sits there.
+    await canvas.evaluate((element, link) => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData("text/plain", link);
+      element.dispatchEvent(
+        new ClipboardEvent("paste", {
+          bubbles: true,
+          cancelable: true,
+          clipboardData,
+        }),
+      );
+    }, `${origin}/#m/doc/${documentId}`);
+  };
   const pickScene = async (page, title) => {
     await page.locator(`${PICKER} [data-slot="choose-scene"]`).click();
     await page.getByRole("option").filter({ hasText: title }).click();
@@ -683,20 +725,7 @@ export async function whiteboardPlacementWalk(
         );
         await shot(author, "whiteboard-asset-dragged-light");
 
-        const canvas = author.locator(EDITOR);
-        await canvas.focus();
-        // Pasted without the machine's clipboard, which belongs to whoever sits there.
-        await canvas.evaluate((element, link) => {
-          const clipboardData = new DataTransfer();
-          clipboardData.setData("text/plain", link);
-          element.dispatchEvent(
-            new ClipboardEvent("paste", {
-              bubbles: true,
-              cancelable: true,
-              clipboardData,
-            }),
-          );
-        }, `${origin}/#m/doc/${diagram}`);
+        await pasteLink(author, diagram);
         const [linked, ...besides] = fresh(
           twice,
           await settled(author, id, saves),
@@ -739,6 +768,46 @@ export async function whiteboardPlacementWalk(
         );
       });
     });
+
+    const otherTitle = `Srcboard ${stamp}`;
+    const other = await store(
+      author,
+      folderId,
+      "whiteboard",
+      otherTitle,
+      SMALL,
+    );
+    for (const [way, choose] of [
+      ["search", () => find(author, otherTitle, other, byPointer)],
+      ["list", () => browse(author, [folderId], other)],
+      ["link", null],
+    ])
+      await part(`Another board, ${way}`, author, async () => {
+        const id = await board(`other ${way}`);
+        await withSaves(author, id, async (saves) => {
+          await openEditor(author, id);
+          if (choose) {
+            await author.locator(ADD).click();
+            const place = await choose();
+            await shot(author, `whiteboard-other-board-${way}`);
+            await place.click();
+            await expect(author.locator(PICKER)).toHaveCount(0);
+          } else await pasteLink(author, other);
+          const [placed, ...others] = fresh(
+            small,
+            await settled(author, id, saves),
+          );
+          check(
+            `${who} (another board, ${way}): one live placement of the whole board`,
+            others.length === 0 &&
+              placed?.type === "placement" &&
+              placed.asset === other &&
+              placed.resolution === "live" &&
+              (placed.part ?? null) === null,
+            JSON.stringify(placed),
+          );
+        });
+      });
 
     await part("Chart colours", author, async () => {
       const charts = [
@@ -1539,7 +1608,8 @@ export async function whiteboardPlacementWalk(
     const boardsOnBoards = async (label, on) => {
       const made = [];
       for (const [n] of on.entries()) {
-        const title = `Ring ${stamp} ${label} ${n + 1}`;
+        // A card may cut its name, so the names differ from their first letter.
+        const title = `${n + 1} ${label} ring ${stamp}`;
         made.push({
           title,
           id: await store(admin, readable, "whiteboard", title, SMALL),

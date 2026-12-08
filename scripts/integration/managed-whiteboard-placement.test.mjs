@@ -36,6 +36,7 @@ import {
   principalInspection,
 } from "../../server/managed/identity.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
+import { ASSET_KIND_IDS } from "../../server/managed/asset-kinds.mjs";
 import { validateIdentityConfig } from "../../server/managed/identity-config.mjs";
 import { eligibilityVersion } from "../../server/managed/directory.mjs";
 import { FACTS_READ_BUDGET } from "../../server/managed/facts.mjs";
@@ -73,6 +74,8 @@ import {
  * - A source over the read budget of one document is `restricted`, and takes no other source's
  *   answer away.
  * - The search a board's picker asks (`partTypes=asset`) finds a chart, and counts no whiteboard.
+ *   It finds another whiteboard, also one that places the asking board, but not the board itself
+ *   nor one the person may not open. The kinds the other pickers ask for find no whiteboard.
  * - A board of 200 sources is read by a reader and an author on both paths; the times are printed
  *   as diagnostics and not asserted.
  *
@@ -1141,6 +1144,106 @@ test("DG-537: documents placed on a whiteboard are shown, hidden, placed and ind
           [{ id: chart, kind: "chart", usedIn: 0 }],
         );
       }
+    },
+  );
+
+  await t.test(
+    "the search of a board's picker finds other whiteboards; no other picker's search does",
+    async () => {
+      const word = "Tarnwell";
+      const plain = await create("whiteboard", `${word} plain`, boardText());
+      const first = await create("whiteboard", `${word} first`, boardText());
+      const second = await create(
+        "whiteboard",
+        `${word} second`,
+        boardText([{ id: "p-board", asset: first }]),
+      );
+      await w.save(
+        author,
+        first,
+        boardText([{ id: "p-board", asset: second }]),
+      );
+      const hidden = await create(
+        "whiteboard",
+        `${word} hidden`,
+        boardText(),
+        closed,
+      );
+      const diagram = await create(
+        "diagram",
+        `${word} diagram`,
+        diagramText(`${word} diagram`),
+      );
+      const all = [plain, first, second, hidden, diagram];
+      for (const id of all) await publish(id);
+      await backfillSearchText(w.store);
+      for (const role of ["head", "publication"]) {
+        assert.equal((await edges(first, role))[0]?.target, second, role);
+        assert.equal((await edges(second, role))[0]?.target, first, role);
+      }
+
+      const search = async (who, kinds, target) => {
+        const found = await get(
+          who,
+          `/api/v1/search?objective=reference&partTypes=asset&query=${word}${kinds ? `&kinds=${kinds.join()}` : ""}${target ? `&target=${target}` : ""}`,
+        );
+        assert.equal(found.status, 200, found.body);
+        return found.json.items.map(({ id }) => id).sort();
+      };
+      // The board's picker names every kind, and its own board as the target.
+      for (const [name, who, readable] of [
+        ["reader", reader, all.filter((id) => id !== hidden)],
+        ["writer", writer, all.filter((id) => id !== hidden)],
+        ["author", author, all],
+      ]) {
+        for (const self of [plain, first, second])
+          assert.deepEqual(
+            await search(who, ASSET_KIND_IDS, self),
+            readable.filter((id) => id !== self).sort(),
+            `${name}, from ${self}`,
+          );
+        for (const [picker, kinds] of [
+          // `documentKindsFor("any")`, src/managed/authoring/items.ts.
+          [
+            "a document or a story",
+            ["diagram", "component", "doc", "story", "project", "product"],
+          ],
+          // `IDENTITY_KINDS` and `LINK_KINDS`.
+          ["a diagram's element", ["diagram", "component", "product"]],
+          [
+            "a diagram's link",
+            ["diagram", "doc", "image", "project", "product"],
+          ],
+        ])
+          assert.deepEqual(
+            await search(who, kinds),
+            [diagram],
+            `${name}, ${picker}`,
+          );
+      }
+
+      // MCP: a reference search offers what a directive inserts, so a whiteboard only when asked.
+      const mcp = async (who, args) => {
+        const answer = await tool(who, "find", {
+          verb: "search",
+          query: word,
+          partTypes: ["asset"],
+          ...args,
+        });
+        assert.ok(answer.ok, answer.body);
+        return answer.value.items;
+      };
+      for (const who of [reader, author])
+        assert.deepEqual(
+          (await mcp(who, {})).map(({ id }) => id),
+          [diagram],
+        );
+      const asked = await mcp(reader, { kind: "whiteboard", target: first });
+      assert.deepEqual(
+        asked.map(({ id }) => id).sort(),
+        [plain, second].sort(),
+      );
+      for (const item of asked) assert.equal(item.directive, undefined);
     },
   );
 

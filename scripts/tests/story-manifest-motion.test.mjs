@@ -524,7 +524,8 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // 1.78.0 (DG-560) that link opens with a personal API key too.
   // 1.79.0 (DG-574) charts that belong to a document, story or whiteboard.
   // 1.80.0 (DG-579) the browser's first workspace visit.
-  assert.equal(contract.info.version, "1.80.0");
+  // 1.81.0 (DG-537) the asset search finds whiteboards.
+  assert.equal(contract.info.version, "1.81.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

@@ -203,7 +203,8 @@ test("every answer fits the contract's DocumentChangedSinceVisit", () => {
   // 1.78.0 (DG-560) that link opens with a personal API key too.
   // 1.79.0 (DG-574) charts that belong to a document, story or whiteboard.
   // 1.80.0 (DG-579) the browser's first workspace visit.
-  assert.equal(managedContract.info.version, "1.80.0");
+  // 1.81.0 (DG-537) the asset search finds whiteboards.
+  assert.equal(managedContract.info.version, "1.81.0");
   const tool = managedContract["x-managed-mcp"].tools.find(
     (entry) => entry.name === "document_changed_since_visit",
   );

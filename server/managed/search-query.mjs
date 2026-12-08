@@ -781,8 +781,9 @@ export function evidenceStatement(hits, query) {
 /**
  * DG-515 (contract 3, section 3): the kinds a whole-document item of part
  * type `asset` may have: the kinds a reference may point at (the picker's
- * `PICKABLE`, src/managed/reference-picker/model.ts), Image assets and
- * charts (DG-537: a whiteboard's picker finds them).
+ * `PICKABLE`, src/managed/reference-picker/model.ts), Image assets, charts and
+ * whiteboards (DG-537: a whiteboard's picker finds them). A caller that takes
+ * fewer kinds names its own in `kinds`.
  */
 export const ASSET_KINDS = Object.freeze([
   "diagram",
@@ -793,6 +794,7 @@ export const ASSET_KINDS = Object.freeze([
   "story",
   "image",
   "chart",
+  "whiteboard",
 ]);
 
 /**

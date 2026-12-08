@@ -14,11 +14,13 @@ import {
   acquireSlot,
   buildGraph,
   planGate,
+  suiteResult,
   testConcurrency,
   treeHash,
 } from "../gate-plan.mjs";
 import { keepAwake, proofRefusal } from "../heavy-lock.mjs";
 import { historyCheckFiles } from "../pack-checks.mjs";
+import { findAfterFullStamp, findFullStamp } from "../release/release.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -506,6 +508,220 @@ test("a failed heavy run on an unchanged tree is refused; a walk that never star
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(`${dir}-runs.log`, { force: true });
+  }
+});
+
+/** The end of a whole-suite log: one failed test per `[file, name]`, then the counts. */
+function suiteLog(cwd, failures, counts = {}) {
+  const totals = {
+    tests: 40,
+    pass: 40 - failures.length,
+    fail: failures.length,
+  };
+  return [
+    "ok 1 - something else",
+    ...failures.flatMap(([file, name], at) => [
+      `not ok ${at + 2} - ${name}`,
+      "  ---",
+      "  duration_ms: 1.5",
+      "  type: 'test'",
+      `  location: '${cwd}/${file}:20:1'`,
+      "  ...",
+    ]),
+    ...Object.entries({ ...totals, cancelled: 0, skipped: 0, ...counts }).map(
+      ([key, value]) => `# ${key} ${value}`,
+    ),
+    "",
+  ].join("\n");
+}
+
+test("a whole-suite log names its failed files, or nothing when the suite did not finish", () => {
+  const failures = [
+    ["scripts/tests/b.test.mjs", "one"],
+    ["scripts/tests/a.test.mjs", "two"],
+    ["scripts/tests/b.test.mjs", "three"],
+  ];
+  const log = suiteLog("/w", failures);
+  assert.deepEqual(suiteResult(log, "/w/"), {
+    tests: 40,
+    pass: 37,
+    fail: 3,
+    cancelled: 0,
+    skipped: 0,
+    files: ["scripts/tests/a.test.mjs", "scripts/tests/b.test.mjs"],
+  });
+  const refused = {
+    "no summary": log.slice(0, log.indexOf("# tests")),
+    "cancelled tests": suiteLog("/w", failures, { cancelled: 2 }),
+    "a failure without its file": log.replace(/ {2}location.*\n/, ""),
+    "a failure outside the checkout": log.replace("'/w/", "'/elsewhere/"),
+    "fewer failures named than counted": suiteLog("/w", failures, { fail: 4 }),
+  };
+  for (const [label, text] of Object.entries(refused))
+    assert.equal(suiteResult(text, "/w"), null, label);
+});
+
+test("after a full run that failed, --after-full runs what changed and what failed there, and the release accepts its stamp", () => {
+  const dir = fs.realpathSync(scratch());
+  try {
+    const git = (...args) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@t", ...args],
+        {
+          cwd: dir,
+          encoding: "utf8",
+        },
+      ).trim();
+    const write = (file, text, mode) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), text, { mode });
+    };
+    const commit = () => {
+      git("add", ".");
+      git("commit", "--quiet", "-m", "x");
+      return git("rev-parse", "HEAD");
+    };
+    for (const file of [
+      "scripts/gate.mjs",
+      "scripts/gate-plan.mjs",
+      "scripts/heavy-lock.mjs",
+      "scripts/pack-checks.mjs",
+    ])
+      write(file, fs.readFileSync(path.join(root, file), "utf8"));
+    write(
+      "server/organization-pack.mjs",
+      'export const resolvePackId = () => ({ id: "none" });\n',
+    );
+    // The checks themselves are stand-ins; the unit tests and the build record that they ran.
+    for (const file of [
+      "check-organization-words",
+      "fork-check",
+      "audit-ui",
+      "ensure-managed-engine",
+      "register-css-test-loader",
+    ])
+      write(`scripts/${file}.mjs`, "");
+    for (const name of ["prettier", "eslint"])
+      write(`node_modules/.bin/${name}`, "#!/bin/sh\nexit 0\n", 0o755);
+    write("node_modules/.bin/pnpm", '#!/bin/sh\necho "$3" >> .ran\n', 0o755);
+    write("package.json", "{}\n");
+    write(".gitignore", "node_modules/\n.ran\n");
+    const unit = (name, pass = true) =>
+      `import fs from "node:fs";\nimport test from "node:test";\nimport "../../src/${name}.mjs";\ntest("${name}", () => {\n  fs.appendFileSync(".ran", "${name}\\n");\n  if (!${pass}) throw new Error("red");\n});\n`;
+    for (const name of ["touched", "failed", "other", "another"]) {
+      write(`src/${name}.mjs`, "export {};\n");
+      write(`scripts/tests/${name}.test.mjs`, unit(name));
+    }
+    git("init", "--quiet", "--initial-branch=main");
+    const base = commit();
+    const baseTree = git("rev-parse", `${base}^{tree}`);
+    write("src/touched.mjs", "export const changed = 1;\n");
+    commit();
+
+    const env = {
+      ...process.env,
+      ATLAS_PROOF: "1",
+      PATH: `${path.join(dir, "node_modules/.bin")}:${process.env.PATH}`,
+    };
+    // The test runner marks its children; a nested run would then report to it and run nothing.
+    for (const name of ["NODE_TEST_CONTEXT", "ATLAS_HEAVY_LOCK_HELD"])
+      delete env[name];
+    const gate = (from, more = {}) => {
+      fs.rmSync(path.join(dir, ".ran"), { force: true });
+      const result = spawnSync(
+        process.execPath,
+        ["scripts/gate.mjs", "--after-full", from],
+        { cwd: dir, encoding: "utf8", env: { ...env, ...more } },
+      );
+      const ran = fs.existsSync(path.join(dir, ".ran"))
+        ? fs.readFileSync(path.join(dir, ".ran"), "utf8").trim().split("\n")
+        : [];
+      return { ...result, ran: ran.sort() };
+    };
+    const state = path.join(dir, ".git/atlas-gate");
+    const log = path.join(dir, "node_modules/full.log");
+    const record = (step = "check") => {
+      fs.mkdirSync(path.join(state, "failed"), { recursive: true });
+      fs.writeFileSync(
+        path.join(state, "failed", `full-${baseTree}-${process.version}.json`),
+        JSON.stringify({
+          command: "--full",
+          step,
+          log,
+          finished: "2026-12-08T10:15:00.000Z",
+          cwd: `${dir}/`,
+        }),
+      );
+    };
+    const refuses = (pattern, from = base) => {
+      const result = gate(from);
+      assert.equal(result.status, 2, result.stdout + result.stderr);
+      assert.match(result.stderr, pattern);
+      assert.deepEqual(result.ran, []);
+    };
+
+    refuses(/No `--full` run is recorded/);
+    record("planning:check");
+    refuses(/stopped at planning:check, before the unit tests/);
+    record();
+    refuses(/log of the `--full` run is gone/);
+    fs.writeFileSync(log, "not ok 1 - cut off\n");
+    refuses(/did not run to their end/);
+    fs.writeFileSync(
+      log,
+      suiteLog(dir, [["scripts/tests/failed.test.mjs", "failed"]]),
+    );
+    const unmarked = gate(base, { ATLAS_PROOF: "", CI: "" });
+    assert.equal(unmarked.status, 2);
+    assert.match(unmarked.stderr, /is a proof run/);
+
+    const stamps = path.join(state, "stamps");
+    const disk = {
+      readdir: (folder) => fs.readdirSync(folder),
+      read: (file) => fs.readFileSync(file, "utf8"),
+    };
+    const stampNow = () =>
+      findAfterFullStamp(stamps, git("rev-parse", "HEAD^{tree}"), disk);
+
+    // Still red: no stamp, and the other steps ran all the same.
+    write("scripts/tests/failed.test.mjs", unit("failed", false));
+    commit();
+    const red = gate(base);
+    assert.equal(red.status, 1, red.stdout + red.stderr);
+    assert.deepEqual(red.ran, ["build", "failed", "touched"]);
+    assert.equal(stampNow(), null);
+
+    // The file that failed is back as it was: only the earlier run's failure selects it.
+    write("scripts/tests/failed.test.mjs", unit("failed"));
+    const head = commit();
+    const green = gate(base);
+    assert.equal(green.status, 0, green.stdout + green.stderr);
+    assert.deepEqual(green.ran, ["build", "failed", "touched"]);
+    const stamp = stampNow();
+    assert.equal(stamp.head, head);
+    assert.deepEqual(stamp.changed, ["src/touched.mjs"]);
+    assert.deepEqual(stamp.unitFiles, [
+      "scripts/tests/failed.test.mjs",
+      "scripts/tests/touched.test.mjs",
+    ]);
+    assert.equal(stamp.after.commit, base);
+    assert.equal(stamp.after.result, "failed");
+    assert.equal(stamp.after.pass, 39);
+    assert.equal(stamp.after.tests, 40);
+    assert.deepEqual(stamp.after.failedFiles, [
+      "scripts/tests/failed.test.mjs",
+    ]);
+    assert.equal(findFullStamp(stamps, stamp.tree, disk), null);
+
+    // A toolchain change needs the whole suite: refused, never run in its place.
+    write("package.json", '{"private":true}\n');
+    const toolchain = commit();
+    refuses(/needs the whole unit suite \(package\.json\)/);
+    git("checkout", "--quiet", head);
+    refuses(/is not an ancestor of HEAD/, toolchain);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 

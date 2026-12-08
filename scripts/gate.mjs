@@ -8,6 +8,9 @@
 //   pnpm gate --plan          print what would run, run nothing
 //   pnpm gate --full          the CI verify job (format:check, lint:claude, planning:check,
 //                             hooks:test, check), supervisor only; writes a green stamp
+//   pnpm gate --after-full <commit>
+//                             after a fix: what changed since <commit>, where --full already
+//                             ran, plus what failed there; supervisor only; writes a stamp
 //   pnpm gate --db [all]      the affected DB integration suites (or all of them)
 //   pnpm gate --walk [-- …]   the hosted browser walk, arguments after -- passed through
 //   pnpm gate --status        what holds the machine-wide lock and which heavy runs wait
@@ -30,7 +33,14 @@
 // how loaded the machine was when it failed. A walk that never started (exit 75: the machine
 // stayed overloaded or the app did not load) is not remembered, since no check failed.
 //
-// `--full`, `--db all`, an affected `--db` run of more than eight suites and the walk without
+// `--after-full <commit>` is the proof after a small fix (owner decision 2026-12-08: never run
+// 17,000 tests again because 3 failed). It needs a `--full` run on <commit> whose unit suite
+// ran to its end, green or with failures. It then runs the changed-file checks and the unit
+// tests reached since <commit>, every test file that failed there, the production build and
+// the UI audit. Its stamp names that run, its counts and its failures, so the release record
+// never reads as one green full run. It refuses when the change needs the whole suite.
+//
+// `--full`, `--after-full`, `--db all`, an affected `--db` run of more than eight suites and the walk without
 // --only are proof runs: they exit 2 unless the test supervisor started them (ATLAS_PROOF=1;
 // scripts/heavy-lock.mjs says why).
 import { spawn, execFileSync } from "node:child_process";
@@ -44,6 +54,7 @@ import {
   buildGraph,
   lockQueue,
   planGate,
+  suiteResult,
   testConcurrency,
   treeHash,
   walkRerun,
@@ -72,11 +83,13 @@ const option = (name) => {
 };
 const mode = flag("--full")
   ? "full"
-  : flag("--db")
-    ? "db"
-    : flag("--walk")
-      ? "walk"
-      : "fast";
+  : flag("--after-full")
+    ? "after"
+    : flag("--db")
+      ? "db"
+      : flag("--walk")
+        ? "walk"
+        : "fast";
 const dbAll = mode === "db" && option("--db") === "all";
 
 const shared = path.resolve(root, git("rev-parse", "--git-common-dir"));
@@ -134,13 +147,66 @@ function changes(base) {
 }
 
 function baseRef() {
-  const asked = option("--base");
+  const asked = mode === "after" ? option("--after-full") : option("--base");
   if (asked) return git("rev-parse", "--verify", `${asked}^{commit}`);
   try {
     return git("merge-base", "main", "HEAD");
   } catch {
     return git("rev-parse", "HEAD");
   }
+}
+
+/**
+ * The `--full` run a follow-up builds on: what it found on the commit's tree, or why it does
+ * not count.
+ */
+function fullRun(commit) {
+  const no = (reason) => ({
+    refusal: `${reason} Run \`pnpm gate --full\` instead.`,
+  });
+  try {
+    git("merge-base", "--is-ancestor", commit, "HEAD");
+  } catch {
+    return no(`${commit} is not an ancestor of HEAD.`);
+  }
+  const tree = git("rev-parse", `${commit}^{tree}`);
+  const green = readJson(stampFile("full", tree), null);
+  if (green)
+    return {
+      commit,
+      tree,
+      result: "green",
+      finished: green.finished,
+      failedFiles: [],
+    };
+  const failed = readJson(failedFile("full", tree), null);
+  if (!failed)
+    return no(`No \`--full\` run is recorded for ${commit} (tree ${tree}).`);
+  if (failed.step !== "check")
+    return no(
+      `The \`--full\` run on ${commit} stopped at ${failed.step}, before the unit tests.`,
+    );
+  let log = "";
+  try {
+    log = fs.readFileSync(failed.log, "utf8");
+  } catch {
+    return no(`The log of the \`--full\` run is gone (${failed.log}).`);
+  }
+  const suite = suiteResult(log, failed.cwd);
+  if (!suite)
+    return no(
+      `The unit tests of the \`--full\` run on ${commit} did not run to their end, or a failure names no test file (${failed.log}).`,
+    );
+  const { files, ...counts } = suite;
+  return {
+    commit,
+    tree,
+    result: "failed",
+    finished: failed.finished,
+    ...counts,
+    failedFiles: files,
+    log: failed.log,
+  };
 }
 
 let child = null;
@@ -316,6 +382,7 @@ const DB_SUITES_PER_RUN = 8;
 /** What makes this a proof run (scripts/heavy-lock.mjs), or null for a focused one. */
 function proofRunName(steps) {
   if (mode === "full") return "`pnpm gate --full`";
+  if (mode === "after") return "`pnpm gate --after-full`";
   if (dbAll) return "`pnpm gate --db all`";
   if (mode === "db") {
     const count = steps[0].args.at(-1).split(",").length;
@@ -383,7 +450,16 @@ const FULL = [
 
 async function main() {
   if (flag("--status")) return status();
+  if (mode === "after" && !/^[^-]/.test(option("--after-full") ?? "")) {
+    console.error("gate: --after-full needs the commit the full run was on.");
+    return 2;
+  }
   const base = baseRef();
+  const after = mode === "after" ? fullRun(base) : null;
+  if (after?.refusal) {
+    console.error(`gate: ${after.refusal}`);
+    return 2;
+  }
   const { changed, deleted } = changes(base);
   const files = git(
     "ls-files",
@@ -402,8 +478,23 @@ async function main() {
     changed,
     deleted,
     // Only the change-aware unit run selects pack checks (the pack loader needs dependencies).
-    packId: mode === "fast" ? await activePackId({ root }) : undefined,
+    packId: mode === "fast" || after ? await activePackId({ root }) : undefined,
   });
+  if (after) {
+    if (plan.unit.mode === "full") {
+      console.error(
+        `gate: the change since ${base} needs the whole unit suite (${plan.unit.reason}). ` +
+          "Run `pnpm gate --full` instead.",
+      );
+      return 2;
+    }
+    plan.unit.files = [
+      ...new Set([...plan.unit.files, ...after.failedFiles]),
+    ].sort();
+    if (plan.unit.files.length) plan.unit.mode = "some";
+    // `check` ends with the build and the UI audit; a run that failed before has neither.
+    plan.uiAudit = true;
+  }
   const head = `${changed.length + deleted.length} changed files against ${base.slice(0, 8)}`;
 
   let steps;
@@ -462,12 +553,28 @@ async function main() {
     stampKind = passthrough.length ? null : "walk";
   } else {
     steps = fastSteps(plan);
+    if (after) {
+      steps.push({
+        key: "build",
+        label: "production build",
+        heavy: true,
+        ...pnpm("build"),
+      });
+      stampKind = "after-full";
+    }
   }
 
   if (flag("--plan") || flag("--dry-run")) {
     console.log(`gate --plan (${mode}): ${head}`);
+    if (after)
+      console.log(
+        `  the full run there: ${after.result}` +
+          (after.failedFiles.length
+            ? `, ${after.pass} of ${after.tests} tests passed; failed in ${after.failedFiles.join(", ")}`
+            : ""),
+      );
     for (const step of steps) console.log(`  ${step.label}`);
-    if (mode === "fast" && plan.unit.mode === "some")
+    if ((mode === "fast" || after) && plan.unit.mode === "some")
       for (const file of plan.unit.files) console.log(`    ${file}`);
     if (plan.uncovered.length)
       console.log(`  no test reaches: ${plan.uncovered.join(", ")}`);
@@ -487,7 +594,7 @@ async function main() {
   }
   const tree = treeHash(root);
   const proof = (kind) => readJson(stampFile(kind, tree), null);
-  const already = proof(stampKind ?? "full");
+  const already = (after && proof("full")) || proof(stampKind ?? "full");
   if (already && !flag("--force") && (stampKind || mode === "fast")) {
     console.log(
       `gate: already green: \`pnpm gate ${already.command}\` passed on this exact tree ` +
@@ -605,7 +712,7 @@ async function main() {
             `gate: the walk's failed steps: ${rerun.steps.join(", ")}. Run only them with:\n` +
               `  ${rerun.command}`,
           );
-        if (mode !== "fast") break;
+        if (mode !== "fast" && !after) break;
       }
     }
   } finally {
@@ -632,6 +739,12 @@ async function main() {
         head: git("rev-parse", "HEAD"),
         finished: new Date().toISOString(),
         seconds,
+        ...(after && {
+          after,
+          changed: [...changed, ...deleted].sort(),
+          steps: steps.map((step) => step.label),
+          unitFiles: plan.unit.files,
+        }),
       }),
     );
   }

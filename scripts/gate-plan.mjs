@@ -290,6 +290,39 @@ export function planGate({
 }
 
 /**
+ * What a whole-suite log says: its counts and the test files that failed, relative to `cwd`.
+ * Null when the suite did not finish (no summary, cancelled tests) or a failure names no file
+ * of that checkout: nobody can then say what has to run again.
+ * @param {string} log
+ * @param {string} cwd the checkout the suite ran in
+ */
+export function suiteResult(log, cwd) {
+  const counts = {};
+  for (const key of ["tests", "pass", "fail", "cancelled", "skipped"]) {
+    const found = [...log.matchAll(new RegExp(`^# ${key} (\\d+)$`, "gm"))];
+    if (found.length !== 1) return null;
+    counts[key] = Number(found[0][1]);
+  }
+  if (!counts.tests || counts.cancelled) return null;
+  const prefix = cwd.endsWith("/") ? cwd : `${cwd}/`;
+  const lines = log.split("\n");
+  const files = new Set();
+  let failures = 0;
+  for (const [at, line] of lines.entries()) {
+    if (!/^\s*not ok \d+/.test(line) || /# (TODO|SKIP)\b/.test(line)) continue;
+    const location = lines
+      .slice(at + 1, at + 8)
+      .map((next) => /^\s*location: '(.+?)(:\d+:\d+)?'$/.exec(next)?.[1])
+      .find(Boolean);
+    if (!location?.startsWith(prefix)) return null;
+    files.add(location.slice(prefix.length));
+    failures++;
+  }
+  if (failures < counts.fail) return null;
+  return { ...counts, files: [...files].sort() };
+}
+
+/**
  * A tree id for the whole working tree as it is now: committed, staged, unstaged and
  * untracked (not ignored) files. Built in a throwaway index so the real one is untouched.
  */

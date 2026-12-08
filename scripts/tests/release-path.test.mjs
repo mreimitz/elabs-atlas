@@ -651,8 +651,62 @@ test("below 1.0.0 a staging registry builds and pushes both platforms (owner dec
   assert.deepEqual(push[1].slice(-2), ["--source-registry", staging]);
 });
 
+const afterStamp = {
+  ...fullStamp,
+  command: `--after-full ${"c".repeat(40)}`,
+  after: {
+    commit: "c".repeat(40),
+    tree: "d".repeat(40),
+    result: "failed",
+    tests: 17023,
+    pass: 17002,
+    fail: 3,
+    cancelled: 0,
+    skipped: 18,
+    failedFiles: ["scripts/tests/a.test.mjs"],
+  },
+  changed: ["src/a.ts"],
+  unitFiles: ["scripts/tests/a.test.mjs", "scripts/tests/b.test.mjs"],
+};
+
+test("a full run on an earlier commit plus the --after-full run is proof, and is recorded and shown as that", async () => {
+  const w = world({
+    stampFiles: { [`after-full-${tree}-v22.22.0.json`]: afterStamp },
+  });
+  const lines = [];
+  await release({
+    ...base,
+    confirm: "0.4.0",
+    runner: w.runner,
+    fs: w.fs,
+    log: (line) => lines.push(line),
+  });
+  const record = JSON.parse(writes(w.events)[2][2]);
+  assert.deepEqual(record.proof, {
+    file: `after-full-${tree}-v22.22.0.json`,
+    ...afterStamp,
+  });
+  assert.match(
+    lines.join("\n"),
+    /the full run on c{40} was failed \(17002 of 17023 tests passed, 3 failed in scripts\/tests\/a\.test\.mjs\)/,
+  );
+});
+
 test("without green --full evidence for the commit's tree nothing runs past step 1", async () => {
+  const after = `after-full-${tree}-v22.22.0.json`;
   const cases = {
+    "an --after-full stamp of another tree": {
+      [`after-full-${"a".repeat(40)}-v22.22.0.json`]: {
+        ...afterStamp,
+        tree: "a".repeat(40),
+      },
+    },
+    "an --after-full stamp that names no full run": {
+      [after]: { ...afterStamp, after: undefined },
+    },
+    "an --after-full stamp that did not repeat a failed file": {
+      [after]: { ...afterStamp, unitFiles: ["scripts/tests/b.test.mjs"] },
+    },
     "no stamp": {},
     "a stamp of another tree": {
       [`full-${"a".repeat(40)}-v22.22.0.json`]: {

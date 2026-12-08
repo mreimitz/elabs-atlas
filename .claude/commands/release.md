@@ -90,8 +90,9 @@ steps below apply to it unchanged; the merged history newest first is what About
 ## 2. Proof
 
 `pnpm release` refuses unless the checkout is clean, at the commit, and a green
-`pnpm gate --full` stamp exists for that commit's tree (`docs/release-artifacts.md`,
-"Release path", step 1). Proof runs belong to the test supervisor (owner decision 2026-11-01):
+`pnpm gate --full` stamp exists for that commit's tree, or a green
+`pnpm gate --after-full <commit>` stamp: a full run on an earlier commit plus what changed since
+and what failed there (`docs/release-artifacts.md`, "Release path", step 1). Proof runs belong to the test supervisor (owner decision 2026-11-01):
 this command never runs them and never sets the proof mark. Check first, without building
 anything:
 
@@ -107,8 +108,10 @@ out literally wherever a later command says `$SHA`.
 Then, in that checkout, the same `pnpm release` invocation as step 3 with `--dry-run` added. It
 runs the proof and version steps (git reads and the stamp lookup only), prints the plan and
 writes nothing. A missing stamp (`release_proof_missing`): stop, and ask the test supervisor to
-run the full proof on that commit; publish only after its stamp exists. Never weaken a test to
-get one.
+prove that commit; publish only after its stamp exists. When a full run on an earlier commit
+ended and only small fixes followed, ask for `pnpm gate --after-full <that commit>`, never for a
+second full run (owner decision 2026-12-08), and write both runs into the release record. Never
+weaken a test to get a stamp.
 
 ## 3. Publish
 

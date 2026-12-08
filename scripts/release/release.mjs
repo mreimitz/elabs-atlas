@@ -15,7 +15,10 @@
  * Steps (each one runs only when the one before it passed):
  *   1. Proof runs. This script never runs them; the test supervisor does, on merged main.
  *      It refuses unless the gate stamps hold a green `pnpm gate --full` for the commit's
- *      tree. scripts/gate.mjs stamps `<git common dir>/atlas-gate/stamps/full-<tree>-<node>.json`
+ *      tree, or a green `pnpm gate --after-full <commit>`: a full run on an earlier commit plus
+ *      what changed since and what failed there (owner decision 2026-12-08: a small fix never
+ *      needs a second full run). The second kind names the earlier run, its counts and its
+ *      failures, and the log says so; it is never shown as one green full run. scripts/gate.mjs stamps `<git common dir>/atlas-gate/stamps/full-<tree>-<node>.json`
  *      where <tree> is the working tree written as a git tree; for a clean checkout of the
  *      commit that is exactly `git rev-parse <commit>^{tree}`, so the stamp is keyed to the
  *      tree. The stamp is a plain file in trusted local state: whoever can write that
@@ -166,13 +169,39 @@ export function proposeBump(previousVersion, changes) {
  * @param {{readdir: Function, read: Function}} fs
  */
 export function findFullStamp(stampsDir, tree, fs) {
+  return findStamp(stampsDir, tree, fs, "full", () => true);
+}
+
+/**
+ * The green `pnpm gate --after-full <commit>` stamp for a tree, or null. It counts only when it
+ * names the full run it builds on and repeated every test file that failed there.
+ * @param {string} stampsDir
+ * @param {string} tree
+ * @param {{readdir: Function, read: Function}} fs
+ */
+export function findAfterFullStamp(stampsDir, tree, fs) {
+  return findStamp(
+    stampsDir,
+    tree,
+    fs,
+    "after-full",
+    ({ after, unitFiles }) =>
+      /^[0-9a-f]{40}$/.test(after?.commit ?? "") &&
+      ["green", "failed"].includes(after.result) &&
+      Array.isArray(after.failedFiles) &&
+      Array.isArray(unitFiles) &&
+      after.failedFiles.every((file) => unitFiles.includes(file)),
+  );
+}
+
+function findStamp(stampsDir, tree, fs, kind, counts) {
   let names;
   try {
     names = fs.readdir(stampsDir);
   } catch {
     return null;
   }
-  const prefix = `full-${tree}-`;
+  const prefix = `${kind}-${tree}-`;
   for (const name of [...names].sort()) {
     if (!name.startsWith(prefix) || !name.endsWith(".json")) continue;
     let stamp;
@@ -185,7 +214,8 @@ export function findFullStamp(stampsDir, tree, fs) {
       stamp?.tree === tree &&
       String(stamp.command ?? "")
         .split(/\s+/)
-        .includes("--full")
+        .includes(`--${kind}`) &&
+      counts(stamp)
     ) {
       return { file: name, ...stamp };
     }
@@ -425,11 +455,24 @@ export async function release({
   const tree = git(runner, "rev-parse", `${head}^{tree}`);
   const common = resolve(root, git(runner, "rev-parse", "--git-common-dir"));
   const stampsDir = join(common, "atlas-gate", "stamps");
-  const proof = findFullStamp(stampsDir, tree, fs);
+  const proof =
+    findFullStamp(stampsDir, tree, fs) ??
+    findAfterFullStamp(stampsDir, tree, fs);
   if (!proof) {
     throw refuse(
       "release_proof_missing",
-      `No green \`pnpm gate --full\` stamp for tree ${tree} (commit ${head}) in ${stampsDir}. The test supervisor runs the proof on merged main; this script never runs it.`,
+      `No green \`pnpm gate --full\` or \`pnpm gate --after-full <commit>\` stamp for tree ${tree} (commit ${head}) in ${stampsDir}. The test supervisor runs the proof on merged main; this script never runs it.`,
+    );
+  }
+
+  if (proof.after) {
+    const { after, unitFiles } = proof;
+    log(
+      `Proof: the full run on ${after.commit} was ${after.result}` +
+        (after.result === "failed"
+          ? ` (${after.pass} of ${after.tests} tests passed, ${after.fail} failed in ${after.failedFiles.join(", ")})`
+          : "") +
+        `; what changed since and what failed there passed on ${proof.head} (${unitFiles.length} test files, build, UI audit).`,
     );
   }
 

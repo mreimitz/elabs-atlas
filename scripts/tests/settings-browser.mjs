@@ -36,6 +36,9 @@
  * a running server). `sessionlessPreview` opens `#dev/settings-preview`, which a development
  * server (`vite`, `pnpm dev`) serves; a production build has no such page:
  *
+ * Run it against plain `vite`. On `pnpm dev` the requests the mocks do not answer reach the real
+ * server, whose 401 ends the mocked session: Settings then gives way to the sign-in screen.
+ *
  *   pnpm exec vite --port <any free port> --strictPort &
  *   ATLAS_URL=http://localhost:5261 ATLAS_EVIDENCE=.local/evidence/settings node scripts/tests/settings-browser.mjs
  *
@@ -334,7 +337,7 @@ async function sessionlessPreview(browser) {
     check(
       `${label}: the sample administrator sees every section`,
       names.join("|") ===
-        "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Audit|Updates|GitHub backup",
+        "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Sign-in|Audit|Updates|GitHub backup",
       names.join("|"),
     );
     if (size === "phone") {
@@ -511,6 +514,8 @@ function homeNeeds(data) {
 
 /** Home's Since your last visit rows (`SinceRow`, DG-488): a colleague shared a diagram. */
 function homeSince(data) {
+  // A scenario with fewer documents has no shared one to name.
+  if (!data.docs[2]) return [];
   return [
     {
       kind: "document-shared",
@@ -2042,7 +2047,7 @@ async function managedAdministrator(browser) {
   check(
     `${label}: Administration sections for an administrator`,
     names.join("|") ===
-      "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Audit",
+      "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Sign-in|Audit",
     names.join("|"),
   );
   check(
@@ -3528,7 +3533,7 @@ async function managedFolderActions(browser) {
       menus.personal ===
         "show-in-explorer new-diagram import-file import-folder new-folder new-project new-product new-product-from-catalog" &&
         menus.architecture ===
-          "show-in-explorer rename move new-diagram import-file import-folder new-folder new-project new-product new-product-from-catalog share publish-folder delete" &&
+          "show-in-explorer pin rename move new-diagram import-file import-folder new-folder new-project new-product new-product-from-catalog share publish-folder delete" &&
         menus.team ===
           "show-in-explorer rename move new-diagram import-file import-folder new-folder share delete shared-move" &&
         menus.colleague ===
@@ -4088,7 +4093,7 @@ async function managedLayout(browser) {
     check(
       `${label}: every section, Administration included`,
       names.join("|") ===
-        "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Audit",
+        "Personal|Activity|MCP connection|Access|Shortcuts|About Atlas|Users|Statistics|Feedback|Announcements|Sign-in|Audit",
       names.join("|"),
     );
     check(

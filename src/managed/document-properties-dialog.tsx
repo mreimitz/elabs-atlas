@@ -27,6 +27,7 @@ import { focusFileMenu } from "../io/document-controls";
 import { PropertiesPanelLoading } from "./design-block-loading";
 import { DocumentFieldsPanel } from "./document-fields-panel";
 import { findPlaceholders } from "./document-placeholders";
+import { StoryWaitingScreenLoading } from "./story-waiting-screen-section";
 import {
   managedDocumentActions,
   managedDocumentStore,
@@ -254,14 +255,6 @@ export function DocumentPropertiesDialog({
               loadDesigns={loadDesigns}
             />
           ) : null}
-          {storyId ? (
-            <StoryWaitingScreenPanel
-              documentId={storyId}
-              text={text}
-              onChange={onChange}
-              readOnly={!canFill}
-            />
-          ) : null}
           {isDocument ? (
             <DocumentDesignPanel
               text={text}
@@ -281,6 +274,21 @@ export function DocumentPropertiesDialog({
             />
           ) : null}
         </Suspense>
+        {/* Its own wait: the slide editor it brings is large, and the Design above needs none of it. */}
+        {storyId ? (
+          <Suspense
+            fallback={
+              <StoryWaitingScreenLoading text={text} readOnly={!canFill} />
+            }
+          >
+            <StoryWaitingScreenPanel
+              documentId={storyId}
+              text={text}
+              onChange={onChange}
+              readOnly={!canFill}
+            />
+          </Suspense>
+        ) : null}
         {isDiagram || designOnly ? null : (
           <DocumentFieldsPanel
             text={text}

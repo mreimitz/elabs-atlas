@@ -1,11 +1,5 @@
 /** A story override uses the document's existing source, undo, autosave and permissions. */
-import {
-  Alert,
-  AlertDescription,
-  Badge,
-  Button,
-  Dialog,
-} from "@elabs-ai/components-ui";
+import { Alert, AlertDescription, Dialog } from "@elabs-ai/components-ui";
 import { useRef, useState, useSyncExternalStore } from "react";
 import { parsePresentation } from "../../server/managed/story-source.mjs";
 import { DialogShell } from "../shell/dialog-shell";
@@ -20,6 +14,7 @@ import {
   waitingScreenStarter,
 } from "../story-editor/waiting-screen-editor";
 import { useStoryTemplate } from "../story-editor/template-load";
+import { StoryWaitingScreenSection } from "./story-waiting-screen-section";
 
 const phoneQuery = "(max-width: 639px)";
 const subscribePhone = (changed: () => void) => {
@@ -85,58 +80,28 @@ export function StoryWaitingScreenPanel({
     if (apply(waitingScreenStarter(ownTemplate.template))) setOpen(true);
   };
   return (
-    <section
-      data-slot="story-waiting-screen-panel"
-      className="flex flex-col gap-3 border-t border-border pt-4"
+    <StoryWaitingScreenSection
+      custom={custom}
+      readOnly={readOnly}
+      opener={opener}
+      onOpen={
+        template.status !== "ready" || (custom && !source)
+          ? undefined
+          : () => setOpen(true)
+      }
+      onUseDefault={() => apply(null)}
+      onCustomize={ownTemplate.status === "ready" ? customize : undefined}
+      notice={
+        problem || (custom && !source) ? (
+          <Alert variant="destructive">
+            <AlertDescription>
+              {problem ??
+                "This waiting screen cannot be read. Fix it in Source or use the Atlas default."}
+            </AlertDescription>
+          </Alert>
+        ) : null
+      }
     >
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-body font-semibold">Waiting screen</h3>
-        <Badge variant="outline">
-          {custom ? "Story override" : "Atlas default"}
-        </Badge>
-      </div>
-      <p className="text-caption text-muted-foreground">
-        {custom
-          ? "This story shows its own waiting screen while you prepare the next slide."
-          : "This story follows the shared waiting screen maintained in Design."}
-      </p>
-      {problem || (custom && !source) ? (
-        <Alert variant="destructive">
-          <AlertDescription>
-            {problem ??
-              "This waiting screen cannot be read. Fix it in Source or use the Atlas default."}
-          </AlertDescription>
-        </Alert>
-      ) : null}
-      <div className="flex flex-wrap gap-2">
-        <Button
-          ref={opener}
-          variant="outline"
-          size="sm"
-          onClick={() => setOpen(true)}
-          disabled={template.status !== "ready" || (custom && !source)}
-        >
-          {custom && !readOnly
-            ? "Edit waiting screen"
-            : "Preview waiting screen"}
-        </Button>
-        {!readOnly ? (
-          custom ? (
-            <Button variant="ghost" size="sm" onClick={() => apply(null)}>
-              Use Atlas default
-            </Button>
-          ) : (
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={ownTemplate.status !== "ready"}
-              onClick={customize}
-            >
-              Customize for this story
-            </Button>
-          )
-        ) : null}
-      </div>
       {template.status === "failed" ? (
         <p role="status" className="text-caption text-muted-foreground">
           {template.message}
@@ -191,6 +156,6 @@ export function StoryWaitingScreenPanel({
           )}
         </DialogShell>
       </Dialog>
-    </section>
+    </StoryWaitingScreenSection>
   );
 }

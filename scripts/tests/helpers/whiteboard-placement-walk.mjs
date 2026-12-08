@@ -21,6 +21,9 @@
  * - A11: page 2 saves while page 1 places an asset: the conflict banner; "Keep mine" stores one.
  * - A3: the board is used while every source is held back; a tile's box is the same once it loads.
  * - A4: a source placed twice is read once, also when one of the two shows only a part.
+ * - Boards on boards: a board that stands on itself, and two that stand on each other, as Alex
+ *   edits them and as Chris reads their approved versions. Each placed board is one named card,
+ *   never its own content, and the requests stop: a save asks again once, not for ever.
  * - A5: of two placements of one approved diagram, one takes "Use approved version" from its menu.
  *   Once a newer version is saved and not approved, the other shows it and this one does not.
  * - A6: a source Chris may not read: a placeholder, and no title, search hit, kind or content.
@@ -1493,10 +1496,8 @@ export async function whiteboardPlacementWalk(
       ]);
     });
 
-    await part("A5 approved and latest", admin, async () => {
-      const tag = `${owner} (A5, ${light})`;
-      const title = `Approved once ${stamp}`;
-      const asset = await source(readable, title);
+    /** Alex approves the latest version of `asset`, never approved before; the document after it. */
+    const approve = async (asset, whose) => {
       const read = () => api(admin, "GET", `/api/v1/documents/${asset}`);
       const revision = (await read()).body.headRevisionId;
       const proposal = await api(admin, "POST", "/api/v1/proposals", {
@@ -1524,10 +1525,174 @@ export async function whiteboardPlacementWalk(
       );
       const approved = await read();
       check(
-        `Setup: the source's first version is approved`,
+        `Setup: ${whose} first version is approved`,
         approval.status < 300 && Boolean(approved.body?.publicationId),
         `${proposal.status}/${approval.status} ${approval.body?.code ?? ""}`,
       );
+      return approved;
+    };
+
+    /**
+     * New boards, one for each entry of `on`, which lists the boards placed on it by their place in
+     * `on`. Saved with their placements and approved. Answers their IDs and titles.
+     */
+    const boardsOnBoards = async (label, on) => {
+      const made = [];
+      for (const [n] of on.entries()) {
+        const title = `Ring ${stamp} ${label} ${n + 1}`;
+        made.push({
+          title,
+          id: await store(admin, readable, "whiteboard", title, SMALL),
+        });
+      }
+      for (const [n, placed] of on.entries()) {
+        const head = await api(admin, "GET", `/api/v1/documents/${made[n].id}`);
+        const text = parseDocument(SMALL);
+        placed.forEach((at, k) =>
+          text.addIn(["objects"], {
+            id: `p-board-${k}`,
+            type: "placement",
+            asset: made[at].id,
+            resolution: "live",
+            box: { x: -200 + k * 520, y: 480, w: 480, h: 320 },
+          }),
+        );
+        const saved = await api(
+          admin,
+          "POST",
+          `/api/v1/documents/${made[n].id}/revisions`,
+          {
+            expectedRevisionId: head.body.headRevisionId,
+            yaml: String(text),
+            schemaVersion: "1",
+            dependencySelections: [],
+            summary: "Boards placed on boards.",
+          },
+          { "If-Match": head.etag },
+        );
+        check(
+          `Setup: "${made[n].title}" is saved with its placed boards`,
+          saved.status === 201,
+          `${saved.status} ${saved.body?.code ?? ""}`,
+        );
+      }
+      for (const { id, title } of made) await approve(id, `"${title}", its`);
+      return made;
+    };
+    /** Every API request of `page` that names one of `boards`, as "METHOD address". */
+    const watchBoards = (page, boards) => {
+      const asked = [];
+      const onRequest = (request) => {
+        const { pathname, search } = new URL(request.url());
+        if (
+          pathname.startsWith("/api/") &&
+          boards.some(({ id }) => pathname.includes(id) || search.includes(id))
+        )
+          asked.push(`${request.method()} ${pathname}${search}`);
+      };
+      page.on("request", onRequest);
+      return { asked, stop: () => page.off("request", onRequest) };
+    };
+    const BOARD_QUIET_MS = 5_000;
+    /** Waits until `watched` has asked nothing for a while; more than `most` requests fail at once. */
+    const quiet = async (page, watched, most) => {
+      let before = -1;
+      for (let n = 0; n < 6 && watched.asked.length !== before; n += 1) {
+        before = watched.asked.length;
+        await page.waitForTimeout(BOARD_QUIET_MS);
+      }
+      const { length } = watched.asked;
+      if (length !== before || length > most)
+        throw new Error(
+          `${length} requests, ${length === before ? `more than ${most}` : "and still asking"}: ${watched.asked.slice(-12).join(", ")}`,
+        );
+      return length;
+    };
+
+    for (const [label, what, on] of [
+      ["self", "a board placed on itself", [[0]]],
+      ["pair", "two boards placed on each other", [[1], [0]]],
+    ])
+      await part(`Boards on boards, ${label}`, admin, async () => {
+        const made = await boardsOnBoards(label, on);
+        const [first] = made;
+        const onFirst = on[0].map((at) => made[at]);
+        /** One card for each placed board, with its name, and nothing of what stands on that board. */
+        const cards = (page, tag) =>
+          verify(
+            `${tag}: each placed board is one card with its name`,
+            async () => {
+              const tiles = page.locator('[data-whiteboard-item="tile"]');
+              // `wb-small` has a placement of its own.
+              await expect(tiles).toHaveCount(
+                onFirst.length +
+                  small.filter(({ type }) => type === "placement").length,
+                { timeout: 60000 },
+              );
+              for (const [k, { title }] of onFirst.entries()) {
+                await inState(page, `p-board-${k}`, "ready");
+                const card = tile(page, `p-board-${k}`);
+                await expect(card).toHaveAttribute(
+                  "data-tile-kind",
+                  "whiteboard",
+                );
+                await expect(card.locator("[data-tile-title]")).toHaveCount(1);
+                await expect(
+                  card.locator("[data-whiteboard-item], [data-tile-preview]"),
+                ).toHaveCount(0);
+                expect(
+                  (
+                    await card.locator("[data-tile-title]").textContent()
+                  ).startsWith(title.slice(0, 4)),
+                ).toBe(true);
+              }
+            },
+          );
+        for (const [page, name, edits] of [
+          [author, who, false],
+          [admin, owner, true],
+        ]) {
+          const tag = `${name} (${what}, ${edits ? "editing" : "reading"})`;
+          const watched = watchBoards(page, made);
+          try {
+            if (edits) await openEditor(page, first.id);
+            else await openBoard(page, first.id);
+            await cards(page, tag);
+            let opened = 0;
+            await verify(`${tag}: the requests stop`, async () => {
+              opened = await quiet(page, watched, 40);
+            });
+            if (edits)
+              await withSaves(page, first.id, async (saves) => {
+                await page.locator(EDITOR).focus();
+                await page.keyboard.press("ControlOrMeta+A");
+                await page.keyboard.press("ArrowDown");
+                await settled(page, first.id, saves);
+                await quiet(page, watched, opened + 20);
+                check(
+                  `${tag}: the board is edited, saved once, and the requests stop again`,
+                  saves.sent.length === 1,
+                  `${saves.sent.length} saves, ${watched.asked.length - opened} requests`,
+                );
+              });
+            await cards(page, `${tag}, at the end`);
+            await shot(
+              page,
+              `whiteboard-on-board-${label}-${edits ? "edit" : "read"}`,
+            );
+          } finally {
+            watched.stop();
+          }
+        }
+      });
+
+    await part("A5 approved and latest", admin, async () => {
+      const tag = `${owner} (A5, ${light})`;
+      const title = `Approved once ${stamp}`;
+      const asset = await source(readable, title);
+      const read = () => api(admin, "GET", `/api/v1/documents/${asset}`);
+      const revision = (await read()).body.headRevisionId;
+      const approved = await approve(asset, "the source's");
 
       const placed = ["p-latest", "p-approved"];
       const id = await placedBoard(

@@ -88140,6 +88140,20 @@ async function deckRebuildWalk(origin, { admin }) {
     await presenting.setViewportSize({ width: 1920, height: 1200 });
     const crashes = [];
     presenting.on("pageerror", (error) => crashes.push(error.message));
+    // What did not load, so a slide that never opens says why (2026-12-08: the app never started
+    // on the twentieth reload, and nothing recorded the reason).
+    const unloaded = [];
+    presenting.on("requestfailed", (request) =>
+      unloaded.push(
+        `${request.failure()?.errorText} ${new URL(request.url()).pathname}`,
+      ),
+    );
+    presenting.on("response", (response) => {
+      if (response.status() >= 500)
+        unloaded.push(
+          `${response.status()} ${new URL(response.url()).pathname}`,
+        );
+    });
     const RAW_MARKUP = /\{#s-|::slot|--- \{|:::|<div/;
     const STAGE =
       '[data-slot="present-stage"] [data-story-stage]:not([hidden]):not([data-stage-layer="leave"]):not([inert])';
@@ -88155,6 +88169,7 @@ async function deckRebuildWalk(origin, { admin }) {
             waitUntil: "domcontentloaded",
           },
         );
+        unloaded.length = 0;
         await presenting.reload({ waitUntil: "domcontentloaded" });
         const stage = presenting.locator(STAGE).first();
         const fine = await expect(stage)
@@ -88163,8 +88178,21 @@ async function deckRebuildWalk(origin, { admin }) {
             () => true,
             () => false,
           );
+        if (!fine) {
+          const path = join(out, `dg433-slide-${id.slice(2)}-not-open.png`);
+          await presenting.screenshot({ path });
+          report.screenshots.push(path);
+          shown.push({
+            id,
+            fine: false,
+            page: (await presenting.locator("body").innerText()).slice(0, 200),
+            unloaded: unloaded.slice(0, 5),
+            crashes: crashes.slice(0, 3),
+          });
+          continue;
+        }
         await presenting.waitForTimeout(800);
-        const words = fine ? await stage.innerText() : "";
+        const words = await stage.innerText();
         // The slide itself, without the stage's letterbox, to sit next to its reference.
         const slide = stage.locator(".pr-slide").first();
         await (
@@ -88173,7 +88201,7 @@ async function deckRebuildWalk(origin, { admin }) {
             : presenting.locator('[data-slot="present-stage-frame"]')
         ).screenshot({ path: join(out, `dg433-slide-${id.slice(2)}.png`) });
         report.screenshots.push(join(out, `dg433-slide-${id.slice(2)}.png`));
-        shown.push({ id, fine: fine && !RAW_MARKUP.test(words) });
+        shown.push({ id, fine: !RAW_MARKUP.test(words) });
       }
     } finally {
       await presenting.close();

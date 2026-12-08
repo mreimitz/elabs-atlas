@@ -207,8 +207,9 @@ const hex = (rgb) =>
   rgb ? `#${rgb.map((v) => v.toString(16).padStart(2, "0")).join("")}` : null;
 
 /**
- * Reads pictures in `reader`. Each is a data URL, or `{ src, against }` with a second picture to
- * compare it with. For each: its background (the commonest border colour), its grey spread (0 to
+ * Reads pictures in `reader`. Each is a data URL, or `{ src, against, ground }`: `against` is a
+ * second picture to compare it with, `ground` the picture whose background its ink is read from
+ * (its own without one). For each: its background (the commonest border colour), its grey spread (0 to
  * 255), its silhouette on a 100 by 80 grid (pixels apart from the background) and, with `against`,
  * the share of its pixels that differ from that picture's (drawn at the same size).
  */
@@ -228,10 +229,8 @@ async function readPictures(reader, pictures) {
       await image.decode();
       return image;
     };
-    const out = [];
-    for (const item of pictures) {
-      const { src, against } = typeof item === "string" ? { src: item } : item;
-      const image = await decode(src);
+    /** A picture's pixels, and its background: the commonest colour of its border. */
+    const readBackground = (image) => {
       const [w, h] = [image.naturalWidth, image.naturalHeight];
       canvas.width = w;
       canvas.height = h;
@@ -248,7 +247,23 @@ async function readPictures(reader, pictures) {
       for (let x = 0; x < w; x += 1) [0, h - 1].forEach((y) => border(x, y));
       for (let y = 0; y < h; y += 1) [0, w - 1].forEach((x) => border(x, y));
       const top = [...counts.values()].sort((a, b) => b.n - a.n)[0];
-      const background = [data[top.at], data[top.at + 1], data[top.at + 2]];
+      return {
+        w,
+        h,
+        data,
+        background: [data[top.at], data[top.at + 1], data[top.at + 2]],
+      };
+    };
+    const out = [];
+    for (const item of pictures) {
+      const { src, against, ground } =
+        typeof item === "string" ? { src: item } : item;
+      const inkGround = ground
+        ? readBackground(await decode(ground)).background
+        : null;
+      const image = await decode(src);
+      const { w, h, data, background } = readBackground(image);
+      const inkBackground = inkGround ?? background;
       let sum = 0;
       let squares = 0;
       for (let at = 0; at < data.length; at += 4) {
@@ -300,10 +315,10 @@ async function readPictures(reader, pictures) {
             Math.min(data[at], data[at + 1], data[at + 2]);
           cell[2] += 1;
         }
-      const backgroundLum = lumOf(...background);
+      const backgroundLum = lumOf(...inkBackground);
       const towards = backgroundLum > 128 ? 1 : -1;
       const backgroundChroma =
-        Math.max(...background) - Math.min(...background);
+        Math.max(...inkBackground) - Math.min(...inkBackground);
       const ink = cells
         .map(([lum, chroma, count]) =>
           count &&
@@ -514,8 +529,16 @@ export async function runFigureStylesWalk(origin, { admin, adminName }, deps) {
               ? await stillPicture(page)
               : null;
           const before = taken[`${style.id}|${theme}|theme`];
+          // The live figure lies on white with one line of the still's grey plate at its top and
+          // left edge: its border is half one, half the other, and a few of the plate's dots there
+          // decide which is commoner. Both inks are read from the still's background, so the same
+          // two drawings always give the same overlap.
           const items = [
-            before ? { src: live, against: before.live } : live,
+            {
+              src: live,
+              ...(before ? { against: before.live } : {}),
+              ...(still ? { ground: still } : {}),
+            },
             ...(still
               ? [before?.still ? { src: still, against: before.still } : still]
               : []),

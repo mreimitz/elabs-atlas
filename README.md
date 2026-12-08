@@ -169,16 +169,16 @@ Every picture is a real Atlas asset, drawn in the hosted app. Atlas also draws t
 
 ## Try it on Docker Desktop with one prompt
 
-The current published candidate is **[0.1.0-rc.4](docs/releases/0.1.0-rc.4/release-note.md)**. Its [release manifest](docs/releases/0.1.0-rc.4/release-manifest.json) records the exact source and image digests.
+The current published candidate is **[0.1.0-rc.5](docs/releases/0.1.0-rc.5/release-note.md)**. Its [release manifest](docs/releases/0.1.0-rc.5/release-manifest.json) records the exact source and image digests.
 
 You need Docker Desktop and Chrome or Edge; no checkout, no Node.js, no build, no account. Paste this into an AI assistant that can run commands on your computer (Claude Code, for example):
 
-> Set up Atlas on my Docker Desktop from its published images. Make a folder named `atlas` in my home folder and download https://raw.githubusercontent.com/mreimitz/elabs-atlas/main/deploy/docker-desktop/compose.yaml into it. From that folder, start it with the environment variable `ATLAS_VERSION=0.1.0-rc.4` set: `docker compose up -d`. Do not clone the repository or build anything. Wait until http://localhost:6190 answers, then open it in my browser.
+> Set up Atlas on my Docker Desktop from its published images. Make a folder named `atlas` in my home folder and download https://raw.githubusercontent.com/mreimitz/elabs-atlas/main/deploy/docker-desktop/compose.yaml into it. From that folder, start it with the environment variable `ATLAS_VERSION=0.1.0-rc.5` set: `docker compose up -d`. Do not clone the repository or build anything. Wait until http://localhost:6190 answers, then open it in my browser.
 
 Or do the same by hand, in an empty folder holding that file:
 
 ```sh
-ATLAS_VERSION=0.1.0-rc.4 docker compose up -d    # Windows PowerShell: $env:ATLAS_VERSION="0.1.0-rc.4"; docker compose up -d
+ATLAS_VERSION=0.1.0-rc.5 docker compose up -d    # Windows PowerShell: $env:ATLAS_VERSION="0.1.0-rc.5"; docker compose up -d
 docker compose down                              # stop; your diagrams stay
 docker compose down -v                           # stop and delete everything
 ```

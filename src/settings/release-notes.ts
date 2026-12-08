@@ -54,6 +54,7 @@ export interface ReleaseNote {
 const BASE_RELEASE_NOTES: readonly ReleaseNote[] = [
   {
     date: "2026-12-08",
+    version: "1.261208.154055",
     title: "Whiteboards and charts",
     changes: [
       {

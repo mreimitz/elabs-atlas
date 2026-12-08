@@ -1,0 +1,29 @@
+{
+  "version": "0.1.0-rc.5",
+  "build": "1.261208.154055",
+  "commit": "f539e646c8a8eca2c88f426f3a18d3cafc3c2000",
+  "channel": "rc",
+  "schema": 137,
+  "packContract": {
+    "oldest": 2,
+    "current": 2
+  },
+  "runtimeBase": "node:22-bookworm-slim@sha256:43ac6c60b8f89723f746e8a92ce91abd5017e627ce1ddfe4238355d3a30b772c",
+  "migration": {
+    "added": [130, 131, 132, 133, 134, 135, 136, 137],
+    "previousReleaseRuns": true
+  },
+  "contractChanges": {
+    "pack": "breaking: pack test kit 2.0.0 removes SHIPPED_SLIDE_KINDS, StoryPlaceholderList, StorySlideKind, StoryStarterPicker and storyPlaceholders from the Vite surface story-create-entry; a pack check that imports one must drop it. The wording key erd.createNote is no longer read and is harmless if set. The pack contract stays 2.",
+    "api": "added: 1.81.0 adds the kinds whiteboard and chart, a chart's render image, charts that belong to a parent (local-copy, move-to-library), document placements and the How to build visit; no path is removed.",
+    "mcp": "added: 4.57.0 adds the tools whiteboard and chart and their API key groups, which each key must allow, chart placement in documents, stories and whiteboards, and design read and write for design owners. An assistant can no longer approve a design proposal, or publish a folder that creates or changes a story design; a person does this in Atlas.",
+    "environment": "none"
+  },
+  "images": {
+    "atlas": "sha256:834b0d3bff30ef5e8c3d14a03570098f331bd6c562b017689ab9e95b8fbec68c",
+    "atlas-ops": "sha256:c1ee00a150f07bee9560acfb215a0ee4bb73096cdbb005f9130984b50e89065c",
+    "atlas-render": "sha256:444f4fff9104575df7d5f11358c728e47c764b7360025bc33c3bc6676f89eb61",
+    "atlas-builder": "sha256:53aa6f231b636d4fb29b24d1026e5c1567a17078a5458876477e9cf7dddd092a",
+    "atlas-local": "sha256:6301fd82c9a653c95694a4bbe679db7fb27566db1f4477efd8089b38c914769e"
+  }
+}

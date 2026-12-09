@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-08T08:53:09Z"
+timestamp: "2026-12-09T00:35:22Z"
 status: "active"
 ---
 
@@ -104,6 +104,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-573-design-releases-without-limit](DG-573-design-releases-without-limit/item.md) — A design can be released any number of times · `planned`
 * [DG-577-source-editor-first-character](DG-577-source-editor-first-character/item.md) — Source editor keeps the first typed character · `planned`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `planned`
+* [DG-581-closing-band-artwork](DG-581-closing-band-artwork/item.md) — A document design decorates the closing band · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 

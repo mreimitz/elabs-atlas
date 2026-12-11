@@ -1181,6 +1181,33 @@ test("the composed log reports whether the change stream is served", async (t) =
   }
 });
 
+test("the change stream lifetime setting reaches the stream hub", (t) => {
+  for (const [eventStreamLifetimeMs, expected] of [
+    [undefined, 30 * 60 * 1000],
+    [600_000, 600_000],
+  ]) {
+    const { seams } = switchSeams();
+    const composed = composeManagedServices({
+      services: {
+        identity: configInput,
+        cursorKeys,
+        eventStreamEnabled: true,
+        ...(eventStreamLifetimeMs === undefined
+          ? {}
+          : { eventStreamLifetimeMs }),
+      },
+      seams,
+    });
+    t.after(() => composed.close());
+    assert.equal(composed.dependencies.events.limits.lifetimeMs, expected);
+    assert.equal(
+      composed.dependencies.events.limits.heartbeatMs,
+      10_000,
+      "only the lifetime changes",
+    );
+  }
+});
+
 test("every issued API key secret passes the MCP bearer parser", () => {
   for (let i = 0; i < 2000; i++) {
     const keyId = randomUUID();

@@ -50,6 +50,12 @@ import {
   fillCell,
   removeLayout,
 } from "../../src/spec/whiteboard-layout-edit.mjs";
+import {
+  WHITEBOARD_STICKIES_MAX,
+  WHITEBOARD_STICKY_SPLITS,
+  splitStickies,
+  stickyObjects,
+} from "../../src/spec/whiteboard-stickies.mjs";
 import { isMediaId } from "./whiteboard-media.mjs";
 
 /**
@@ -121,13 +127,20 @@ import { isMediaId } from "./whiteboard-media.mjs";
  * DG-536 adds `image`, the pictures of the board's own Media (`mediaId` is the
  * `assetId` of the `media` tool):
  *
- * - `{op: "image", mediaId, box? | at?, alt?, frameId?, ref?}`: a new image
+ * - `{op: "image", mediaId, box? | at?, crop?, alt?, frameId?, ref?}`: a new image
  *   object on top. Exactly one of `box` and `at`; with `at` it is 480x360: the
  *   server stores no picture's pixel size, so a caller who knows it gives a
- *   `box`. `alt` defaults to the picture's name, as in the browser.
- * - `{op: "image", mediaId, replace, alt?}`: shows another picture in the image
- *   object `replace`, which keeps its ID, box, layer and, without `alt`, its
- *   alt text. A locked object is refused.
+ *   `box`. `alt` defaults to the picture's name, as in the browser. `crop` is the
+ *   part of the picture the box shows, `{x, y, w, h}` in fractions of it.
+ * - `{op: "image", mediaId, replace, crop?, alt?}`: shows another picture in the
+ *   image object `replace`, which keeps its ID, box, layer and, without `alt`, its
+ *   alt text, but not its crop: that was a part of the picture before. A locked
+ *   object is refused.
+ * - `{op: "stickies", text, split?, at, columns?, frameId?}`: the text as sticky
+ *   notes, by the rule of the browser's "Paste as stickies"
+ *   (src/spec/whiteboard-stickies.mjs): one per line, or with `split: "cells"`
+ *   one per cell of tab-separated text. `at` is the grid's top-left corner. The
+ *   result's preview names the notes, in the order of the text.
  *
  * Whether the board may show the picture is decided by the save that follows,
  * for every way to write one; `options.alts` holds the alt texts the caller of
@@ -198,6 +211,7 @@ export const WHITEBOARD_OPERATION_NAMES = Object.freeze([
   "connect",
   "place",
   "image",
+  "stickies",
   "tidy",
   "connected",
   "style",
@@ -416,7 +430,18 @@ const TYPED_KEYS = {
     "frameId",
     "ref",
   ],
-  image: ["mediaId", "box", "at", "cell", "alt", "frameId", "ref", "replace"],
+  image: [
+    "mediaId",
+    "box",
+    "at",
+    "cell",
+    "crop",
+    "alt",
+    "frameId",
+    "ref",
+    "replace",
+  ],
+  stickies: ["text", "split", "at", "columns", "frameId"],
   ink: ["points", "brush", "width", "color", "assist", "ref"],
   erase: ["ids", "rect", "mode"],
   layout: [
@@ -1035,14 +1060,21 @@ function typed(name, text, op, call) {
         if (object && object.type !== "image")
           refuse("wrong-type", `"${id}" is not an image object.`);
         const alt = op.alt === undefined ? {} : { alt: op.alt };
+        // The old crop was a part of the old picture; null takes it away.
+        const crop = op.crop ?? null;
         // An unknown ID is the command's own not-found.
-        result = updateObjects(text, [{ id, set: { media, ...alt } }], options);
+        result = updateObjects(
+          text,
+          [{ id, set: { media, crop, ...alt } }],
+          options,
+        );
         break;
       }
       requirePlace(op);
+      const crop = op.crop == null ? {} : { crop: op.crop };
       const alt = op.alt ?? call.alts.get(media) ?? pictureAlt();
       if (op.cell !== undefined) {
-        const image = { type: "image", media, alt };
+        const image = { type: "image", media, alt, ...crop };
         result = intoCell(text, op.cell, image, named, call, options);
         break;
       }
@@ -1054,6 +1086,7 @@ function typed(name, text, op, call) {
             media,
             box: op.box ?? { ...op.at, ...placementSize("image") },
             alt,
+            ...crop,
           },
         ],
         {
@@ -1061,6 +1094,38 @@ function typed(name, text, op, call) {
           ...(op.frameId === undefined ? {} : { frame: named(op.frameId) }),
         },
       );
+      break;
+    }
+    case "stickies": {
+      if (typeof op.text !== "string")
+        refuse("bad-argument", "text must be the text to split into notes.");
+      if (op.split !== undefined)
+        choice(op.split, WHITEBOARD_STICKY_SPLITS, "split");
+      if (
+        op.columns !== undefined &&
+        (!Number.isInteger(op.columns) ||
+          op.columns < 1 ||
+          op.columns > WHITEBOARD_STICKIES_MAX)
+      )
+        refuse(
+          "bad-argument",
+          `columns must be a whole number from 1 to ${WHITEBOARD_STICKIES_MAX}.`,
+        );
+      if (op.at === undefined)
+        refuse("bad-argument", "at must be {x, y}, the top-left corner.");
+      requirePlace(op, ["at"]);
+      const split = splitStickies(op.text, {
+        split: op.split,
+        columns: op.columns,
+      });
+      if (!split.ok) refuseResult(split);
+      result = insertObjects(text, stickyObjects(split.notes, op.at), {
+        ...options,
+        ...(op.frameId === undefined ? {} : { frame: named(op.frameId) }),
+      });
+      if (!result.ok) break;
+      call.preview = true;
+      for (const id of result.ids) call.boxIds.add(id);
       break;
     }
     case "arrange":
@@ -1197,9 +1262,15 @@ function typed(name, text, op, call) {
   }
   // What the operation made: ungroup's ids are released members, an existing frame's its own.
   const made =
-    ["insert", "connect", "connected", "group", "place", "ink"].includes(
-      name,
-    ) ||
+    [
+      "insert",
+      "connect",
+      "connected",
+      "group",
+      "place",
+      "stickies",
+      "ink",
+    ].includes(name) ||
     (name === "guide" && op.action === "add") ||
     (name === "image" && op.replace === undefined) ||
     (["frame", "layout"].includes(name) && op.id === undefined) ||

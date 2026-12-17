@@ -545,3 +545,68 @@ test("DG-534: rounded, triangle and cylinder are shapes; an unknown shape is not
     false,
   );
 });
+
+test("DG-536: an image's crop is a window inside its picture, in fractions with four decimals", () => {
+  const ajv = new Ajv2020({
+    strict: false,
+    allErrors: true,
+    multipleOfPrecision: 8,
+  });
+  const check = ajv.compile(whiteboardSchema);
+  const board = (crop) =>
+    `whiteboard: 1\ntitle: Crop\nobjects:\n  - { id: p1, type: image, media: m1, box: { x: 0, y: 0, w: 100, h: 50 }${crop} }\n`;
+  const found = (crop) => {
+    const text = board(`, crop: ${crop}`);
+    const { diagnostics } = loadWhiteboard(text);
+    return [
+      diagnostics.map(({ code, path }) => [code, path]),
+      check(parseWhiteboard(text).value),
+    ];
+  };
+
+  const { board: cropped } = loadWhiteboard(
+    board(", crop: { x: 0.7001, y: 0.25, w: 0.2999, h: 0.75 }"),
+  );
+  assert.deepEqual(cropped.objects[0].crop, {
+    x: 0.7001,
+    y: 0.25,
+    w: 0.2999,
+    h: 0.75,
+  });
+  for (const whole of ["", ", crop: null"])
+    assert.ok(
+      !("crop" in loadWhiteboard(board(whole)).board.objects[0]),
+      "a whole picture has no crop",
+    );
+
+  assert.deepEqual(found("{ x: 0.1, y: 0.2, w: 0.9, h: 0.8 }"), [[], true]);
+  for (const [crop, code, path, shape = false] of [
+    ["{ x: -0.1, y: 0, w: 0.5, h: 0.5 }", "bad-geometry", "crop.x"],
+    ["{ x: 0, y: 0, w: 0, h: 0.5 }", "bad-geometry", "crop.w"],
+    ["{ x: 0, y: 0, w: 0.5, h: 1.2 }", "bad-geometry", "crop.h"],
+    ["{ x: 0.12345, y: 0, w: 0.5, h: 0.5 }", "bad-geometry", "crop.x"],
+    ["{ x: 0, y: 25%, w: 0.5, h: 0.5 }", "bad-geometry", "crop.y"],
+    ["{ x: 0, y: 0, w: 0.5 }", "missing-prop", "crop.h"],
+    ["{ x: 0, y: 0, w: 0.5, h: 0.5, r: 1 }", "unknown-prop", "crop.r"],
+    ["0,0,0.5,0.5", "wrong-type", "crop"],
+    // The schema knows each number alone, not that two of them fit into the picture together.
+    ["{ x: 0.6, y: 0, w: 0.5, h: 1 }", "out-of-range", "crop.w", true],
+    ["{ x: 0, y: 0.0001, w: 1, h: 1 }", "out-of-range", "crop.h", true],
+  ])
+    assert.deepEqual(
+      found(/^\d/.test(crop) ? `"${crop}"` : crop),
+      [[[code, `objects[0].${path}`]], shape],
+      crop,
+    );
+
+  const note = board("").replace(
+    "type: image, media: m1",
+    "type: text, text: a",
+  );
+  assert.deepEqual(
+    loadWhiteboard(
+      note.replace(" } }", " }, crop: { x: 0, y: 0, w: 1, h: 1 } }"),
+    ).diagnostics.map(({ code }) => code),
+    ["unknown-prop"],
+  );
+});

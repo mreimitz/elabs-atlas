@@ -280,7 +280,7 @@ function CellPlus({
     ["text", EDITOR_LABELS.tools.text, TOOL_ICONS.text],
     ["shape", EDITOR_LABELS.tools.shape, SHAPE_ICONS.rect],
     ...(controller.canAddImage
-      ? ([["image", EDITOR_LABELS.imageFile, <Image />]] as const)
+      ? ([["image", EDITOR_LABELS.cellImage, <Image />]] as const)
       : []),
     ...(controller.canPick
       ? ([["asset", EDITOR_LABELS.addAsset, <PackagePlus />]] as const)

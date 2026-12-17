@@ -1050,6 +1050,8 @@ export function createFactsLoader(config) {
         };
         return run.publicationId;
       }
+      const ownedMediaBytes = (documentId) =>
+        assetKind(facts.documents[documentId].kind)?.ownedMediaBytes ?? null;
       // `selected`: the caller chose this revision ID (the request's revision
       // or compare base), so a revision of another document is an ordinary
       // missing resource. For IDs read from stored records (pins, lineage,
@@ -1118,6 +1120,9 @@ export function createFactsLoader(config) {
           // B1 local depth1 equals policy traversal depth0. At the inclusive last
           // traversal level the local immutable read remains permitted.
           remaining.depth = 1;
+          // DG-536: a kind with a picture limit of its own is held to that.
+          const ownBytes = ownedMediaBytes(documentId);
+          if (ownBytes !== null) remaining.assetBytes = String(ownBytes);
           const loaded = await reads.revisions.getCompleteRecord({
             tenantId: facts.tenantId,
             documentId,
@@ -1127,7 +1132,9 @@ export function createFactsLoader(config) {
           chargeHeaders();
           for (const k of counters) {
             const n = amount(loaded.consumption[k]);
-            if (n > budget[k]) factFailure("read-budget-exceeded");
+            const most =
+              k === "assetBytes" ? BigInt(remaining.assetBytes) : budget[k];
+            if (n > most) factFailure("read-budget-exceeded");
             // Image sizes are charged per distinct image below (DG-139).
             if (k === "assetBytes") continue;
             budget[k] -= n;
@@ -1255,7 +1262,10 @@ export function createFactsLoader(config) {
           // are read, so the allowance is per load: `budget.assetBytes` is
           // not drawn down and a request's later load (the recheck under
           // lock) gets the same allowance.
-          consumed.assetBytes += size;
+          // DG-536: pictures under their kind's own limit were held to it,
+          // per revision, as the record was read.
+          if (ownedMediaBytes(r.documentId) === null)
+            consumed.assetBytes += size;
           if (consumed.assetBytes > budget.assetBytes)
             factFailure("read-budget-exceeded");
           facts.assets[id] = {

@@ -236,6 +236,8 @@ export class EditorStore {
     value: boolean;
   } | null = null;
   private status = "";
+  /** How long the status line shows the present status. */
+  statusMs = 5000;
   private toolSnapshot: ToolSnapshot = {
     tool: "select",
     shape: "rect",
@@ -598,9 +600,11 @@ export class EditorStore {
     this.touchOverlay();
   }
 
-  setStatus(status: string): void {
+  /** Shows `status` for `ms`; a confirmation goes sooner than a refusal, which takes reading. */
+  setStatus(status: string, ms = 5000): void {
     if (status === this.status) return;
     this.status = status;
+    this.statusMs = ms;
     for (const listener of [...this.statusListeners]) listener();
   }
 

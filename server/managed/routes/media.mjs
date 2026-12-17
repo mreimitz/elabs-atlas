@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { json, logSafely } from "../http.mjs";
+import { ImageFetchError } from "../image-fetch.mjs";
+import { MAX_LINK_URL_LENGTH } from "../link-info.mjs";
 import { defineRoutes, MAX_UPLOAD_BODY_BYTES } from "./table.mjs";
 import {
   TransportError,
@@ -21,7 +23,8 @@ import {
 
 /**
  * DG-157: a Markdown document's Media folder over HTTP, contract operations
- * `listMedia`, `uploadMedia`, `updateMediaItem`, `deleteMediaItem`,
+ * `listMedia`, `uploadMedia`, `importMediaFromLink` (DG-536),
+ * `updateMediaItem`, `deleteMediaItem`,
  * `createMediaFolder`, `updateMediaFolder` and `deleteMediaFolder`
  * (schema/managed-api.v1.json; docs/managed-platform-contract.md, Document
  * Media). Mounted from `routes/index.mjs` over `dependencies.media`; while
@@ -165,13 +168,49 @@ const unavailable = () =>
   );
 
 /**
- * Media command failures: the picture validator's own refusal (400, 413 or
+ * DG-536: a refused download of `importMediaFromLink`'s address. `link-not-public`
+ * is decided from an address as it is written; a name that resolves to a private
+ * address answers like one that does not resolve, so nobody learns which internal
+ * names exist.
+ */
+const LINK_FAILURES = Object.freeze({
+  disallowed: [400, "link-not-public", "This link is not a public image link."],
+  unreachable: [
+    422,
+    "link-unreachable",
+    "The image could not be fetched. Try again.",
+  ],
+  "not-image": [
+    422,
+    "validation-failed",
+    "This file type is not supported. Use PNG, JPEG, WebP or SVG.",
+  ],
+  "too-large": [413, "request-too-large", "The image is larger than 12 MB."],
+  "rate-limited": [
+    429,
+    "capacity-exceeded",
+    "Too many imports. Wait a minute and try again.",
+  ],
+  busy: [
+    429,
+    "capacity-exceeded",
+    "Too many imports. Wait a minute and try again.",
+  ],
+});
+
+/**
+ * Media command failures: a refused download (`LINK_FAILURES`), the picture
+ * validator's own refusal (400, 413 or
  * 422), a non-empty folder as the workspace folder delete answers it (409
  * `conflict`, "The folder is not empty."), then `writeError`, which maps the
  * Media codes `media-in-use`, `media-name-taken`, `media-full` and
  * `media-move-invalid`.
  */
 export function mediaError(error) {
+  if (error instanceof ImageFetchError)
+    return new TransportError(
+      ...(LINK_FAILURES[error.code] ?? LINK_FAILURES.unreachable),
+    );
   if (error?.name === "StoreError" && error.code === "invalid-upload") {
     const { status, code, message } = error.upload ?? {};
     if ([400, 413, 422].includes(status) && code && message)
@@ -309,6 +348,95 @@ async function uploadMedia({
     if (etag) res.setHeader("ETag", etag);
     json(req, res, 201, value);
   } catch (error) {
+    throw clearOn401(res, mediaError(error));
+  }
+}
+
+/** The body of `importMediaFromLink`: exactly `url` and `name`, optionally `folderId`. */
+function linkInput(input) {
+  const { url, name, folderId = null, ...others } = input ?? {};
+  if (
+    Object.keys(others).length > 0 ||
+    typeof url !== "string" ||
+    url === "" ||
+    url.length > MAX_LINK_URL_LENGTH ||
+    typeof name !== "string" ||
+    (folderId !== null &&
+      !(typeof folderId === "string" && UUID.test(folderId)))
+  )
+    throw invalid();
+  return { url, name, folderId };
+}
+
+/**
+ * POST .../media/items/from-link (importMediaFromLink, DG-536): the server
+ * downloads one picture from a public https address and files it as
+ * `uploadMedia` does, with the same checks in the same order. The download is
+ * image-fetch.mjs's, shared with `image_create` and the MCP `media` tool: its
+ * address checks on every hop, its byte and time limits and one allowance per
+ * person. `asset.write` is decided before the body is read, so a reader, a
+ * non-member and an unknown document make no outside request. The address is
+ * neither stored nor logged. 503 while the deployment has no downloader.
+ */
+async function importMedia({
+  req,
+  res,
+  params = {},
+  dependencies,
+  requestId,
+  bodyLimit,
+  logger,
+}) {
+  const cookies = managedCookies(req);
+  if (!cookies.session) throw anonymous();
+  const { identity, media, imageFetch } = dependencies ?? {};
+  if (
+    typeof identity?.authenticate !== "function" ||
+    typeof identity?.authenticateUnsafe !== "function" ||
+    typeof media?.upload !== "function" ||
+    typeof media?.authorizeUpload !== "function" ||
+    typeof imageFetch !== "function" ||
+    !Number.isSafeInteger(bodyLimit)
+  )
+    throw unavailable();
+  try {
+    const actor = await unsafeActor(req, identity, cookies.session);
+    canonical(params, req.url);
+    if (singleHeader(req, "idempotency-key") !== undefined) throw invalid();
+    if (singleHeader(req, "if-match") !== undefined) throw invalid();
+    requireJsonContentType(req);
+    try {
+      await media.authorizeUpload({ actor, documentId: params.documentId });
+    } catch (error) {
+      req.on("error", () => {});
+      req.resume();
+      throw error;
+    }
+    const { url, name, folderId } = linkInput(
+      await readJsonBody(req, bodyLimit),
+    );
+    const { bytes, contentType } = await imageFetch({ actor, url });
+    const auditRequestId = randomUUID();
+    const { value, etag, repeated } = await media.upload({
+      actor,
+      documentId: params.documentId,
+      folderId,
+      name,
+      contentType,
+      bytes,
+      requestId: auditRequestId,
+    });
+    if (logger && !repeated)
+      logSafely(logger, {
+        event: "command-audited",
+        requestId,
+        auditRequestId,
+      });
+    if (etag) res.setHeader("ETag", etag);
+    json(req, res, 201, value);
+  } catch (error) {
+    if (error instanceof ImageFetchError && error.retryAfterSeconds)
+      res.setHeader("Retry-After", String(error.retryAfterSeconds));
     throw clearOn401(res, mediaError(error));
   }
 }
@@ -468,6 +596,13 @@ export const mediaRoutes = defineRoutes([
     upload: true,
     maxBodyBytes: MAX_UPLOAD_BODY_BYTES,
     handler: uploadMedia,
+  },
+  {
+    name: "media-items-from-link",
+    method: "POST",
+    path: "/api/v1/documents/{documentId}/media/items/from-link",
+    maxBodyBytes: MEDIA_BODY_BYTES,
+    handler: importMedia,
   },
   {
     name: "media-items-update",

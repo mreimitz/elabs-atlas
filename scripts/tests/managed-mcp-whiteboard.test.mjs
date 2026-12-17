@@ -1567,6 +1567,42 @@ test("DG-536 M12: image saves one image object with the picture's name, a repeat
   );
 });
 
+test("DG-536 M12: stickies: validate answers the boxes and stores nothing; a write repeated with its key is one revision", async () => {
+  const { call, board, first, tag, saves, docs } = await whiteboardWorld();
+  const text = Array.from({ length: 10 }, (_, i) => `Note ${i + 1}`).join("\n");
+  const operations = [{ op: "stickies", text, at: { x: 0, y: 900 } }];
+  const shown = await call({ verb: "validate", documentId: board, operations });
+  assert.equal(shown.ok, true, JSON.stringify(shown.value));
+  assert.equal(shown.value.valid, true);
+  const boxes = Object.values(shown.value.boxes);
+  assert.equal(boxes.length, 10);
+  assert.deepEqual(boxes[5], { x: 0, y: 1076, w: 160, h: 160 });
+  assert.equal(saves.length, 0);
+  assert.equal(docs.get(board).headRevisionId, first);
+  const keyed = {
+    verb: "write",
+    documentId: board,
+    etag: tag(first),
+    expectedRevisionId: first,
+    operations,
+    idempotencyKey: "0f8fad5b-d9cb-469f-a165-70867728950f",
+  };
+  const once = await call(keyed);
+  assert.equal(once.ok, true, JSON.stringify(once.value));
+  assert.equal((await call(keyed)).value.replayed, true);
+  assert.equal(saves.length, 1);
+  // What validate showed is what the write stored.
+  assert.deepEqual(once.value.boxes, shown.value.boxes);
+  const { loadWhiteboard } =
+    await import("../../src/spec/whiteboard-source.mjs");
+  assert.deepEqual(
+    loadWhiteboard(saves[0])
+      .board.objects.filter((o) => Object.hasOwn(once.value.boxes, o.id))
+      .map((o) => [o.type, o.text]),
+    text.split("\n").map((line) => ["sticky", line]),
+  );
+});
+
 test("DG-536: a picture this person may not use here is refused as an unknown one, added or replaced; nothing is saved", async () => {
   const { call, board, first, tag, saves, pictures, append } =
     await whiteboardWorld();
@@ -1623,7 +1659,7 @@ test("DG-536: a board whose pictures pass the limit together is refused in the b
     operations: [{ op: "image", mediaId: ID(620), box: PLACED_BOX }],
   };
   const pattern =
-    /^The image "[\w-]+": This board's images are larger than 12 MB together\. Remove an image or use a smaller one\.$/;
+    /^The image "[\w-]+": This board's images are larger than 60 MB together\. Remove an image or use a smaller one\.$/;
   const checked = await call({ verb: "validate", ...args });
   assert.match(checked.value.diagnostics[0].message, pattern);
   const written = await call({
@@ -1637,7 +1673,7 @@ test("DG-536: a board whose pictures pass the limit together is refused in the b
   // The refusal's own sentence, the HTTP save's, says the same.
   assert.equal(
     written.value.error,
-    `Content failed validation: The image "im1": This board's images are larger than 12 MB together. Remove an image or use a smaller one.`,
+    `Content failed validation: The image "im1": This board's images are larger than 60 MB together. Remove an image or use a smaller one.`,
   );
   assert.equal(saves.length, 0);
 });

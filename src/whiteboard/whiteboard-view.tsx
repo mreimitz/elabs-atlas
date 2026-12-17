@@ -898,6 +898,7 @@ function Placeholder({
         box={item.box}
         source={item.source}
         alt={item.source.type === "image" ? item.label : ""}
+        crop={item.crop}
       />
     );
   return (

@@ -7,6 +7,7 @@
  * source revision counted in, which never changes, so that is read once.
  */
 import {
+  importOwnedPicture,
   pictureSize,
   uploadOwnedPicture,
 } from "../../managed/authoring/images";
@@ -19,13 +20,14 @@ import type { BoardImages, StoredImages } from "./board-images";
 type Client = Pick<
   ManagedClient,
   | "uploadMediaPicture"
+  | "importMediaPicture"
   | "listDocumentMedia"
   | "getDocument"
   | "getRevisionSnapshot"
   | "getPublicationSnapshot"
 >;
 
-const NO_SOURCE: StoredImages["source"] = { textBytes: 0, media: [] };
+const NO_SOURCE: StoredImages["source"] = { media: [] };
 
 export function managedBoardImages(
   boardId: string,
@@ -45,10 +47,7 @@ export function managedBoardImages(
       signal,
     );
     note(snapshot.assets);
-    return {
-      textBytes: new TextEncoder().encode(snapshot.root.yaml).length,
-      media: snapshot.assets.map(({ id }) => id),
-    };
+    return { media: snapshot.assets.map(({ id }) => id) };
   };
   return {
     measure: pictureSize,
@@ -62,6 +61,10 @@ export function managedBoardImages(
       );
       return mediaId;
     },
+    fromLink: (url, signal) =>
+      importOwnedPicture(client(), { id: boardId, kind: "whiteboard" }, url, {
+        signal,
+      }),
     async stored(media, signal) {
       const listing = await client().listDocumentMedia(boardId, signal);
       note(

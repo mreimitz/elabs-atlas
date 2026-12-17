@@ -86,6 +86,11 @@ import {
   removeLayout,
 } from "../../spec/whiteboard-layout-edit.mjs";
 import { cellAt, cellBounds } from "../../spec/whiteboard-layout.mjs";
+import {
+  splitStickies,
+  stickiesSpan,
+  stickyObjects,
+} from "../../spec/whiteboard-stickies.mjs";
 import { fieldBreaks, labelBox } from "../board-text";
 import { createHistory, type History } from "../history";
 import { noteThings } from "../returned-things";
@@ -140,7 +145,21 @@ import {
   resizePlan,
   type ResizePlan,
 } from "./editor-commands";
-import { ERASER_RADIUS, InkSession, type PenSample } from "../ink/ink-session";
+import {
+  Channel,
+  ERASER_RADIUS,
+  InkSession,
+  type PenSample,
+} from "../ink/ink-session";
+import {
+  cropView,
+  movedWindow,
+  sizedWindow,
+  storedCrop,
+  type CropView,
+} from "../picture-crop";
+import { sceneOfText, type SceneItem } from "../scene";
+import type { TilePicture } from "../tiles/tile-model";
 import type { BoardTiles } from "../tiles/tiles-context";
 import type { BoardAssets } from "./board-assets";
 import {
@@ -282,13 +301,21 @@ export interface EditorHost {
   /** DG-537: the board's tiles, which know what this person may read; null where nothing loads them. */
   tiles?:
     | (Pick<BoardTiles, "canOpen" | "openAsset" | "kindOf"> &
-        Partial<Pick<BoardTiles, "hasApproved">>)
+        Partial<Pick<BoardTiles, "hasApproved" | "pictureOf">>)
     | null;
   /** DG-537: opens the asset picker (`assets.Picker`) for `request`. */
   openPicker?(request: PickerRequest): void;
   /** DG-536: asks for image files for board point `at`; absent where the board takes none. */
-  readonly chooseImages?: (at: Point) => void;
+  readonly chooseImages?: (at: Point | null) => void;
+  /** DG-536: asks for an image's link for board point `at`; absent where the board takes none. */
+  readonly askImageLink?: (at: Point | null) => void;
+  /** DG-536: pastes what the clipboard holds at board point `at` (null: the view's centre). */
+  paste?(request: { at: Point | null; stickies: boolean }): void;
 }
+
+/** The menu's entries that make something new where it was opened: on empty canvas only. */
+const INSERTS = /^(add-|select-all$|fit$)/;
+const SHAPE_COMMAND = /^add-shape-/;
 
 /** DG-537: an asset to place at a board point (null: the view's centre), or a story's scene. */
 export type PickerRequest =
@@ -349,6 +376,14 @@ type Gesture =
       waitFrom: Point | null;
     }
   | { kind: "pan"; last: Point }
+  | {
+      /** DG-536: the crop window in hand, by a handle or (null) as a whole. */
+      kind: "crop";
+      start: Point;
+      handle: ResizeHandle | null;
+      from: CropView;
+      waitFrom: Point | null;
+    }
   | { kind: "ink" }
   | {
       kind: "erase";
@@ -374,12 +409,44 @@ type Gesture =
       slop: number;
     };
 
+/**
+ * DG-536: what stands on the board without being part of it, until `keepPending` or `dropPending`.
+ * Nothing of it is in the board's text, its history or a save.
+ */
+export type Pending = PendingStickies | PendingCrop;
+
+export interface PendingStickies {
+  readonly kind: "stickies";
+  /** The new objects as they would be drawn. */
+  readonly items: readonly SceneItem[];
+  /** Writes them on the board as it is then. */
+  readonly keep: () => void;
+  /** What was selected before. */
+  readonly before: readonly string[];
+}
+
+/** The crop of one image: it stays selected, and its box is shown as the window. */
+export interface PendingCrop {
+  readonly kind: "crop";
+  readonly id: string;
+  readonly picture: TilePicture;
+  readonly view: CropView;
+  /** The view the crop began with. */
+  readonly first: CropView;
+}
+
+/** The keys of commands a pending content leaves unused, which the browser must not take either. */
+const HELD_KEYS = new Set(["a", "d", "g", "[", "]"]);
+
+const tooLong = (source: string) =>
+  new TextEncoder().encode(source).length > WHITEBOARD_LIMITS.bytes;
+
 /** What the context menu acts on (`menuTargetAt`). */
 export interface BoardMenuTarget {
   kind: "board-object" | "board-selection" | "board-canvas";
   /** The units the entries act on: the selection, or the one locked object pressed. */
   ids: readonly string[];
-  /** Where the menu opened, in board units (Add sticky here). */
+  /** Where the menu opened, in board units: what it pastes or adds goes there. */
   point: Point;
   /** The pressed object is locked: the menu offers Unlock only. */
   locked: boolean;
@@ -389,6 +456,7 @@ export interface BoardMenuTarget {
 export type BoardMenuCommand =
   | "edit-text"
   | "open-asset"
+  | "crop"
   | "choose-scene"
   | VersionCommand
   | "duplicate"
@@ -407,6 +475,11 @@ export type BoardMenuCommand =
   | "add-text"
   | "add-asset"
   | "add-image"
+  | "add-image-link"
+  | `add-shape-${ShapeKind}`
+  | "add-frame"
+  | "paste"
+  | "paste-stickies"
   | "select-all"
   | "fit";
 
@@ -462,6 +535,8 @@ export class EditorController {
   private tidyRun: object | null = null;
   /** DG-535: a pen was used on this board: from then on one finger pans while a pen tool is on. */
   private penSeen = false;
+  /** DG-536: what waits for its place to be confirmed. */
+  readonly pending = new Channel<Pending | null>(null);
   /** The text Smart assist wrote last, while nothing has changed since. */
   private fittedText: string | null = null;
 
@@ -556,7 +631,7 @@ export class EditorController {
    */
   load(text: string): void {
     if (text === this.store.text) return;
-    this.cancel();
+    this.cancelGesture();
     this.history.clear();
     if (this.fittedText !== null) {
       this.fittedText = null;
@@ -570,6 +645,7 @@ export class EditorController {
     if (this.store.setText(text))
       noteThings(text, declaredThings(this.store.board));
     this.rememberIds(declaredIds(this.store.board));
+    this.reshowCrop();
   }
 
   /** New IDs never reuse one of `ids`. */
@@ -597,7 +673,9 @@ export class EditorController {
     const before = this.store.text;
     this.history.record({ label, before, after: result.text });
     this.commit(result.text);
-    if (select) this.store.setSelection(select);
+    // What arrives during a crop (an upload) leaves the cropped image selected.
+    if (select && this.pending.get()?.kind !== "crop")
+      this.store.setSelection(select);
     return true;
   }
 
@@ -611,6 +689,8 @@ export class EditorController {
   }
 
   undo(): void {
+    // The last thing done is the preview: the first undo takes that back.
+    if (this.dropPending()) return;
     this.cancel();
     const entry = this.history.undo();
     if (!entry) {
@@ -635,6 +715,13 @@ export class EditorController {
   // ── Selection ────────────────────────────────────────────────────────────
 
   select(units: readonly string[]): void {
+    const pending = this.pending.get();
+    // The window's handles are the selection's: another selection (the outline) ends the crop.
+    if (
+      pending?.kind === "crop" &&
+      (units.length > 1 || units[0] !== pending.id)
+    )
+      this.dropPending();
     this.leftLocked = [];
     this.store.setSelection(units);
   }
@@ -852,6 +939,27 @@ export class EditorController {
       this.store.setTool({ panning: true });
       return;
     }
+    const pending = this.pending.get();
+    if (pending) {
+      if (
+        pending.kind === "crop" &&
+        (input.handle || within(pending.view.window, input.point))
+      ) {
+        this.gesture = {
+          kind: "crop",
+          start: input.point,
+          handle: input.handle ?? null,
+          from: pending.view,
+          waitFrom: touch ? input.screen : null,
+        };
+        return;
+      }
+      // Else only the view moves while something waits.
+      if (!touch) return;
+      this.animation += 1;
+      this.gesture = { kind: "pan", last: input.screen };
+      return;
+    }
     if (isInkTool(tool)) {
       if (touch && this.penSeen) {
         // The pen draws; a finger moves the board.
@@ -955,7 +1063,7 @@ export class EditorController {
     }
     const gesture = this.gesture;
     if (!gesture) {
-      if (touch) return;
+      if (touch || this.pending.get()) return;
       const { tool, spaceHand } = this.store.getTool();
       if (isInkTool(tool)) {
         if (spaceHand) this.ink.mark.set(null);
@@ -1134,6 +1242,26 @@ export class EditorController {
         this.store.preview(drag && drag.patches);
         return;
       }
+      case "crop": {
+        if (
+          gesture.waitFrom &&
+          Math.hypot(
+            input.screen.x - gesture.waitFrom.x,
+            input.screen.y - gesture.waitFrom.y,
+          ) < TOUCH_DRAG_THRESHOLD
+        )
+          return;
+        gesture.waitFrom = null;
+        const { from, handle, start } = gesture;
+        const delta = {
+          x: input.point.x - start.x,
+          y: input.point.y - start.y,
+        };
+        this.showCrop(
+          handle ? sizedWindow(from, handle, delta) : movedWindow(from, delta),
+        );
+        return;
+      }
       case "marquee": {
         const rect = dragRect(gesture.start, input.point);
         const result = marqueeSelection(board, rect, marqueeMode(input.alt));
@@ -1237,6 +1365,7 @@ export class EditorController {
     if (!gesture) return;
     switch (gesture.kind) {
       case "pinch":
+      case "crop":
         return;
       case "pan":
         this.store.setTool({ panning: false });
@@ -1342,7 +1471,7 @@ export class EditorController {
         ? gesture.a.id === id || gesture.b.id === id
         : !gesture || this.owner === null || this.owner === id;
     if (input?.pointerType === "touch") this.touches.delete(id);
-    if (takes) this.cancel();
+    if (takes) this.cancelGesture();
     if (this.touches.size === 0) this.spent = false;
   }
 
@@ -1506,7 +1635,7 @@ export class EditorController {
   /** Two fingers: the one-finger gesture is undone and the camera follows both. */
   private startPinch(): void {
     this.clearLongPress();
-    this.cancel();
+    this.cancelGesture();
     const [a, b] = [...this.touches];
     this.animation += 1;
     this.owner = null;
@@ -1531,7 +1660,7 @@ export class EditorController {
 
   /** A palm's touches before a pen: whatever they started is undone, and they are forgotten. */
   private dropTouches(): void {
-    if (this.ownerTouch || this.gesture?.kind === "pinch") this.cancel();
+    if (this.ownerTouch || this.gesture?.kind === "pinch") this.cancelGesture();
     this.touches.clear();
     this.spent = false;
   }
@@ -1585,8 +1714,17 @@ export class EditorController {
       this.store.preview(null);
   }
 
-  /** Escape mid-gesture: the start geometry and selection come back; nothing is written. */
+  /**
+   * Escape, and the start of anything else: the gesture in progress and what waits for its place
+   * (`pending`) both end, and nothing is written.
+   */
   cancel(): boolean {
+    const ended = this.cancelGesture();
+    return this.dropPending() || ended;
+  }
+
+  /** The start geometry and selection come back. */
+  private cancelGesture(): boolean {
     const gesture = this.gesture;
     const stoppedTidy = this.stopTidyMotion();
     this.clearLongPress();
@@ -1608,6 +1746,7 @@ export class EditorController {
     // A move keeps what the press selected (the object in hand); a marquee gives back the old set.
     if (gesture.kind === "marquee")
       this.store.setSelection(gesture.startSelection);
+    this.reshowCrop(gesture.kind === "crop" ? gesture.from.window : undefined);
     return true;
   }
 
@@ -1910,7 +2049,8 @@ export class EditorController {
    */
   doubleClick(point: Point): void {
     const board = this.store.board;
-    if (!board || this.tool !== "select" || this.gesture) return;
+    if (!board || this.tool !== "select" || this.gesture || this.pending.get())
+      return;
     const target = this.textTargetAt(point);
     if (target) {
       this.beginText(target);
@@ -2127,6 +2267,18 @@ export class EditorController {
     return !!this.host.chooseImages;
   }
 
+  /** Pastes the clipboard at the view's centre: the touch screen's button, which has no keys. */
+  get paste(): (() => void) | undefined {
+    const { paste } = this.host;
+    return paste && (() => paste({ at: null, stickies: false }));
+  }
+
+  /** Chooses image files for the view's centre; absent where images cannot be stored. */
+  get chooseImages(): (() => void) | undefined {
+    const { chooseImages } = this.host;
+    return chooseImages && (() => chooseImages(null));
+  }
+
   get canPick(): boolean {
     return !!this.host.openPicker && !!this.host.assets?.Picker;
   }
@@ -2207,8 +2359,6 @@ export class EditorController {
     this.finishText(this.typed?.() ?? null);
     const board = this.store.board;
     if (!board) return null;
-    const tooLong = (source: string) =>
-      new TextEncoder().encode(source).length > WHITEBOARD_LIMITS.bytes;
     const refuse = () => {
       this.store.setStatus(EDITOR_LABELS.pasteTooLong);
       return null;
@@ -2235,12 +2385,196 @@ export class EditorController {
       : null;
   }
 
+  // ── Paste as stickies (DG-536) ───────────────────────────────────────────
+
+  /**
+   * Shows the sticky notes `pasted` makes (`splitStickies`) where they would go, their grid centred
+   * on `at` (null: the view's centre) as any paste is, until Place or Cancel. Returns false, with
+   * the reason in the status, when they cannot be added. Pasting again replaces the preview.
+   */
+  previewStickies(pasted: string, at: Point | null): boolean {
+    this.cancel();
+    this.finishText(this.typed?.() ?? null);
+    const board = this.store.board;
+    if (!board) return false;
+    const split = splitStickies(pasted);
+    if (!split.ok) {
+      this.store.setStatus(split.detail);
+      return false;
+    }
+    const { notes, columns } = split;
+    const span = stickiesSpan(notes, columns);
+    const centre =
+      at === null && notes.length === 1 && this.emptyCell()
+        ? this.home()
+        : freePoint(board, [span], at ?? this.viewCentre());
+    const box = tileRow([span], centre)[0]!;
+    const objects = stickyObjects(notes, box);
+    const written = (on: WhiteboardBoard): EditResult => {
+      const result = this.inserted(on, objects, box);
+      return result.ok && tooLong(result.text)
+        ? {
+            ok: false,
+            reason: "invalid",
+            detail: EDITOR_LABELS.pasteTooLong,
+            diagnostics: [],
+          }
+        : result;
+    };
+    // Written once for the preview, so what is shown is what Place writes, and a board that
+    // cannot take the notes says so now.
+    const tried = written(board);
+    const drawn = tried.ok ? sceneOfText(tried.text) : null;
+    if (!tried.ok || !drawn?.ok) {
+      this.store.setStatus(
+        tried.ok ? EDITOR_LABELS.pasteTooLong : tried.detail,
+      );
+      return false;
+    }
+    const ids = new Set(tried.ids);
+    const before = this.store.getSelection();
+    this.setPending([], {
+      kind: "stickies",
+      before,
+      items: drawn.scene.items.filter(({ id }) => ids.has(id)),
+      keep: () => {
+        const now = this.store.board;
+        if (!now) return;
+        const result = written(now);
+        const made = result.ok ? [...(result.ids ?? [])] : [];
+        this.store.markFresh(made);
+        this.run(EDITOR_LABELS.pasteStickies(notes.length), result, made);
+      },
+    });
+    return true;
+  }
+
+  private setPending(selection: readonly string[], next: Pending): void {
+    this.store.setTool({ tool: "select" });
+    this.store.setHover(null);
+    this.store.setCellHover(null);
+    this.select(selection);
+    this.pending.set(next);
+  }
+
+  /** The bar's second button or Enter: what waits is written as one history step. */
+  keepPending(): boolean {
+    const pending = this.pending.get();
+    if (!pending) return false;
+    this.cancelGesture();
+    this.pending.set(null);
+    if (pending.kind === "crop") this.keepCrop(pending);
+    else pending.keep();
+    return true;
+  }
+
+  /** "Cancel" or Escape: it goes, and what was selected before it is selected again. */
+  dropPending(): boolean {
+    const pending = this.pending.get();
+    if (!pending) return false;
+    this.pending.set(null);
+    if (pending.kind === "crop") {
+      this.endCrop();
+      return true;
+    }
+    const board = this.store.board;
+    if (this.store.getSelection().length === 0)
+      this.select(
+        pending.before.filter((id) => board?.objects.some((o) => o.id === id)),
+      );
+    return true;
+  }
+
+  // ── Crop (DG-536) ────────────────────────────────────────────────────────
+
+  /** The image `id` with its picture, when it can be cropped: unlocked, and its picture is there. */
+  private croppable(id: string | undefined) {
+    const object = this.store.board?.objects.find((o) => o.id === id);
+    if (object?.type !== "image" || object.locked) return null;
+    const picture = this.host.tiles?.pictureOf?.(object);
+    return picture ? { object, picture } : null;
+  }
+
+  /**
+   * Shows the whole picture around an image, and the image's box as the window on it, until Apply or
+   * Cancel: a drag or the arrow keys move the window, a handle or Mod and the arrow keys size it.
+   */
+  beginCrop(id: string): boolean {
+    this.cancel();
+    this.finishText(this.typed?.() ?? null);
+    const found = this.croppable(id);
+    if (!found) return false;
+    const { object, picture } = found;
+    const view = cropView(object.box, object.crop, picture);
+    this.setPending([id], { kind: "crop", id, picture, view, first: view });
+    this.showCrop(view.window);
+    return true;
+  }
+
+  /** The crop window as it is now: the image is drawn with it, nothing is written. */
+  private showCrop(window: Rect): void {
+    const pending = this.pending.get();
+    if (pending?.kind !== "crop") return;
+    const { whole } = pending.view;
+    const view =
+      window === pending.view.window ? pending.view : { whole, window };
+    if (view !== pending.view) this.pending.set({ ...pending, view });
+    const { box, crop } = storedCrop(view);
+    this.store.setTransforming(true);
+    this.store.preview(
+      new Map([[pending.id, { box, crop: crop ?? undefined }]]),
+    );
+  }
+
+  /** After the board or a gesture has changed under a crop: shown again, or over with its image. */
+  private reshowCrop(window?: Rect): void {
+    const pending = this.pending.get();
+    if (pending?.kind !== "crop") return;
+    if (this.croppable(pending.id))
+      this.showCrop(window ?? pending.view.window);
+    else this.dropPending();
+  }
+
+  private endCrop(): void {
+    this.store.preview(null);
+    this.store.setTransforming(false);
+  }
+
+  private keepCrop({ id, view, first }: PendingCrop): void {
+    this.endCrop();
+    if (view === first) return;
+    const { box, crop } = storedCrop(view);
+    this.run(
+      EDITOR_LABELS.crop.name,
+      updateObjects(
+        this.store.text,
+        [{ id, set: { box, crop } }],
+        this.options(),
+      ),
+      [id],
+    );
+  }
+
+  private cropKey({ key, shift, mod, alt }: KeyInput): boolean {
+    const pending = this.pending.get();
+    const arrow = ARROWS[key];
+    if (pending?.kind !== "crop" || !arrow || alt) return false;
+    const by = shift ? ARROW_FINE : ARROW_STEP;
+    const delta = { x: arrow[0] * by, y: arrow[1] * by };
+    this.showCrop(
+      mod
+        ? sizedWindow(pending.view, "se", delta)
+        : movedWindow(pending.view, delta),
+    );
+    return true;
+  }
+
   // ── Images (DG-536) ──────────────────────────────────────────────────────
 
   /**
    * Puts one stored picture on the board in `box`, as one history step, and returns null; or
-   * changes nothing and returns the sentence that says why. `refuse` sees the text that would be
-   * written and the distinct pictures it would show.
+   * changes nothing and returns the sentence that says why. `refuse` sees the distinct pictures the
+   * board would show.
    *
    * It comes when an upload ends, not when a hand asks for it, so it takes nothing away: the tool,
    * the selection, the focus and an open text field stay. What is typed there so far is written
@@ -2253,7 +2587,7 @@ export class EditorController {
       refuse,
       select = false,
     }: {
-      refuse?: (text: string, media: ReadonlySet<string>) => string | null;
+      refuse?: (media: ReadonlySet<string>) => string | null;
       select?: boolean;
     } = {},
   ): string | null {
@@ -2269,7 +2603,7 @@ export class EditorController {
     const shown = new Set([media]);
     for (const object of board.objects)
       if (object.type === "image") shown.add(object.media);
-    const refused = refuse?.(result.text, shown) ?? null;
+    const refused = refuse?.(shown) ?? null;
     if (refused !== null) return refused;
     const free =
       select &&
@@ -2618,18 +2952,14 @@ export class EditorController {
     const board = this.store.board;
     if (!board) return false;
     if (target.locked) return command === "unlock";
-    if (
-      command === "add-sticky" ||
-      command === "add-text" ||
-      command === "add-asset" ||
-      command === "add-image" ||
-      command === "select-all" ||
-      command === "fit"
-    )
+    if (command === "paste" || command === "paste-stickies")
+      return !!this.host.paste;
+    if (INSERTS.test(command))
       return (
         target.kind === "board-canvas" &&
         (command !== "add-asset" || this.canPick) &&
-        (command !== "add-image" || !!this.host.chooseImages)
+        (command !== "add-image" || !!this.host.chooseImages) &&
+        (command !== "add-image-link" || !!this.host.askImageLink)
       );
     const objects = target.ids
       .map((id) => board.objects.find((o) => o.id === id))
@@ -2645,6 +2975,8 @@ export class EditorController {
       }
       case "choose-scene":
         return objects.length === 1 && this.canChooseScene(objects[0]!.id);
+      case "crop":
+        return objects.length === 1 && this.croppable(objects[0]!.id) !== null;
       case "use-approved":
       case "use-latest":
         return this.versionPatches(command, target.ids) !== null;
@@ -2665,8 +2997,9 @@ export class EditorController {
 
   /**
    * Runs a menu entry on `target`: an entry with a key runs that key (one history step, the same
-   * path); Edit text opens the text as Enter does; Lock and Unlock are one step each; Add sticky
-   * and Add text here place the object where the menu opened, as the tools' click does.
+   * path); Edit text opens the text as Enter does; Lock and Unlock are one step each; a sticky
+   * note, a text, a shape and a frame are placed where the menu opened, as the tools' click does,
+   * and a paste goes there too.
    */
   menuRun(command: BoardMenuCommand, target: BoardMenuTarget): boolean {
     if (!this.menuApplies(command, target)) return false;
@@ -2688,6 +3021,8 @@ export class EditorController {
         return this.openAsset(target.ids[0]!);
       case "choose-scene":
         return this.chooseScene(target.ids[0]!);
+      case "crop":
+        return this.beginCrop(target.ids[0]!);
       case "use-approved":
       case "use-latest":
         return this.run(
@@ -2705,6 +3040,9 @@ export class EditorController {
         return this.addAsset(target.point);
       case "add-image":
         this.host.chooseImages?.(target.point);
+        return true;
+      case "add-image-link":
+        this.host.askImageLink?.(target.point);
         return true;
       case "lock":
       case "unlock": {
@@ -2725,8 +3063,22 @@ export class EditorController {
         return this.create("sticky", target.point, null) !== null;
       case "add-text":
         return this.create("text", target.point, null) !== null;
+      case "add-frame":
+        return this.create("frame", target.point, null) !== null;
+      case "paste":
+      case "paste-stickies":
+        this.host.paste?.({
+          at: target.point,
+          stickies: command === "paste-stickies",
+        });
+        return true;
       default:
-        return false;
+        if (!SHAPE_COMMAND.test(command)) return false;
+        // R picks it again, as after a choice in the tool row.
+        this.store.setTool({
+          shape: command.replace(SHAPE_COMMAND, "") as ShapeKind,
+        });
+        return this.create("shape", target.point, null) !== null;
     }
   }
 
@@ -2757,6 +3109,16 @@ export class EditorController {
       return true;
     }
     if (this.gesture) return false;
+    if (this.pending.get()) {
+      if (key === "Enter" && !mod && !alt && !shift) return this.keepPending();
+      if (mod && !alt && !shift && key.toLowerCase() === "z")
+        return this.dropPending();
+      return (
+        this.cropKey(input) ||
+        this.zoomKey(input) ||
+        (mod && !alt && HELD_KEYS.has(key.toLowerCase()))
+      );
+    }
     const guide = this.store.getGuideSelection();
     if (
       guide &&
@@ -2817,19 +3179,7 @@ export class EditorController {
       this.ink.nextBrush();
       return true;
     }
-    if (mod && !alt && !shift && (key === "0" || key === "1")) {
-      if (key === "0") this.zoomToFit();
-      else this.zoomBy("actual");
-      return true;
-    }
-    if (mod && !alt && (key === "=" || key === "+")) {
-      this.zoomBy(ZOOM_STEP);
-      return true;
-    }
-    if (mod && !alt && (key === "-" || key === "_")) {
-      this.zoomBy(1 / ZOOM_STEP);
-      return true;
-    }
+    if (this.zoomKey(input)) return true;
     if (mod && !alt && lower === "g") {
       if (shift) {
         const groups = selection.filter(
@@ -2939,6 +3289,16 @@ export class EditorController {
     return false;
   }
 
+  private zoomKey({ key, shift, mod, alt }: KeyInput): boolean {
+    if (!mod || alt) return false;
+    if (key === "0" && !shift) this.zoomToFit();
+    else if (key === "1" && !shift) this.zoomBy("actual");
+    else if (key === "=" || key === "+") this.zoomBy(ZOOM_STEP);
+    else if (key === "-" || key === "_") this.zoomBy(1 / ZOOM_STEP);
+    else return false;
+    return true;
+  }
+
   /**
    * Tab and Shift+Tab: the next or previous unit in outline order, brought into view; past the end,
    * focus leaves.
@@ -2999,6 +3359,9 @@ const CELL_ARROWS: Partial<Record<string, CellDirection>> = {
   ArrowUp: "up",
   ArrowDown: "down",
 };
+
+const within = ({ x, y, w, h }: Rect, point: Point): boolean =>
+  point.x >= x && point.x <= x + w && point.y >= y && point.y <= y + h;
 
 const centreOf = ({ x, y, w, h }: Rect): Point => ({
   x: x + w / 2,

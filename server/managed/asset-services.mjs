@@ -40,7 +40,7 @@ export const WHITEBOARD_IMAGE_MESSAGES = Object.freeze({
     "This image is not available to this whiteboard: upload it again in this whiteboard.",
   tooMany: `A whiteboard can show at most ${MAX_DOCUMENT_IMAGES} different images.`,
   tooLarge:
-    "This board's images are larger than 12 MB together. Remove an image or use a smaller one.",
+    "This board's images are larger than 60 MB together. Remove an image or use a smaller one.",
 });
 
 /**
@@ -63,6 +63,8 @@ const IMAGE_SOURCES = Object.freeze({
   whiteboard: {
     references: whiteboardImageReferences,
     messages: WHITEBOARD_IMAGE_MESSAGES,
+    // Its pictures are counted on their own, not with the text.
+    maxBytes: assetKind("whiteboard").ownedMediaBytes,
     missing: ({ label }) => `${label}: ${WHITEBOARD_IMAGE_MESSAGES.missing}`,
     tooLarge: ({ label }) => `${label}: ${WHITEBOARD_IMAGE_MESSAGES.tooLarge}`,
   },
@@ -284,11 +286,16 @@ export function createDocumentImages(c) {
     }
     // The revision's closure as the policy counts it: its own source bytes,
     // a copy's source revision with its images, and every linked image, each
-    // distinct image once.
-    let bytes = sourceBytes;
+    // distinct image once. DG-536: a whiteboard's images are counted alone,
+    // against a limit of their own.
+    const separate = source.maxBytes !== undefined;
+    const maxBytes = separate
+      ? source.maxBytes
+      : (c.settings.limits ?? FACTS_LIMITS).maxClosureBytes;
+    let bytes = separate ? 0 : sourceBytes;
     const counted = new Set();
     if (lineage) {
-      bytes += byteCount(lineage.byteLength);
+      if (!separate) bytes += byteCount(lineage.byteLength);
       const inheritedLengths = await tx.assetUploads.byteLengths(
         lineage.assetIds,
       );
@@ -301,10 +308,7 @@ export function createDocumentImages(c) {
     const kept = [];
     for (const id of linked) {
       const length = counted.has(id) ? 0 : byteCount(lengths[id]);
-      if (
-        bytes + length >
-        (c.settings.limits ?? FACTS_LIMITS).maxClosureBytes
-      ) {
+      if (bytes + length > maxBytes) {
         report(id, source.tooLarge, "out-of-range");
         continue;
       }

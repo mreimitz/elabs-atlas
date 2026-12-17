@@ -39,6 +39,13 @@ import { editorRenderProbe } from "./render-probe";
 /** A failed tile's buttons; the canvas leaves their pointer and key events to them. */
 export const UPLOAD_ACTION = "whiteboard-upload-action";
 
+/**
+ * The area of a failed tile: it covers what is under it, so the reason and the buttons can be read
+ * over a picture or words. Stronger than `SOFT`, which would be the colour of a frame here.
+ */
+const OPAQUE =
+  "color-mix(in oklab, var(--muted-foreground) 16%, var(--canvas))";
+
 /** The ring's diameter; it shrinks with a small tile. */
 const RING = 40;
 
@@ -142,7 +149,10 @@ function Tile({
       data-slot="whiteboard-upload"
       data-state={tile.state}
       className="absolute top-0 left-0 flex items-center justify-center overflow-hidden rounded-sm"
-      style={{ ...place(box), background: SOFT }}
+      style={{
+        ...place(box),
+        background: tile.state === "failed" ? OPAQUE : SOFT,
+      }}
     >
       {tile.state === "failed" ? (
         <Failed tile={tile} box={box} onRetry={onRetry} onRemove={onRemove} />

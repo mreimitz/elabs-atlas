@@ -676,6 +676,17 @@ test("DG-500: every statement's scope leaves out a row whose stored closure the 
       limit("closure_bytes", "bigint"),
       FACTS_LIMITS.maxClosureBytes,
     );
+    // DG-536: only a whiteboard's row may be larger, by its pictures' limit.
+    const larger =
+      /AND \(t\.closure_bytes<=\$\d+::bigint OR t\.closure_bytes<=\$(\d+)::bigint AND EXISTS\(SELECT 1 FROM documents k WHERE k\.id=t\.document_id AND k\.kind=\$(\d+)\)\)/.exec(
+        sql,
+      );
+    assert.ok(larger, label);
+    assert.deepEqual(
+      [values[larger[1] - 1], values[larger[2] - 1]],
+      [72_000_000, "whiteboard"],
+      label,
+    );
     // Each part the walk reached, checked against the caller's folders
     // now: once per statement for the rows' distinct parts (`closure_bad`),
     // then each row compares its arrays with the denied ones.

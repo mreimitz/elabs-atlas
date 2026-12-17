@@ -115,7 +115,7 @@ const WORDS = {
     text: "Text",
     shape: "Shape",
     connector: "Connector",
-    frame: "Frame",
+    layout: "Layout",
     pen: "Pen",
     eraser: "Eraser",
   },
@@ -132,6 +132,8 @@ const WORDS = {
   nothingToRedo: "Nothing to redo.",
   outline: "Outline",
   touchMarquee: "Drag to select",
+  touchImage: "Image",
+  touchPaste: "Paste",
   addAsset: "Add Atlas asset",
   undo: "Undo",
   redo: "Redo",
@@ -150,7 +152,7 @@ const WORDS = {
   },
 };
 
-/** The tool letters of the keyboard map, in the tool row's order. */
+/** The tool letters of the keyboard map, in the tool row's order; F presses the Layout tool. */
 const LETTERS = [
   ["V", "select"],
   ["H", "hand"],
@@ -158,7 +160,7 @@ const LETTERS = [
   ["T", "text"],
   ["R", "shape"],
   ["C", "connector"],
-  ["F", "frame"],
+  ["F", "layout"],
   ["D", "pen"],
   ["X", "eraser"],
 ];
@@ -173,12 +175,18 @@ const OBJECT_ENTRIES = [
   "board-front",
   "board-back",
   "board-lock",
+  "board-paste",
+  "board-paste-stickies",
 ];
 const CANVAS_ENTRIES = [
+  "board-paste",
+  "board-paste-stickies",
   "board-add-sticky",
   "board-add-text",
+  "board-shape",
+  "board-add-frame",
   "board-add-asset",
-  "board-add-image",
+  "board-image",
   "board-select-all",
   "board-fit",
 ];
@@ -987,18 +995,14 @@ export async function whiteboardEditWalk(
         // Room below the fixture for two rows of new objects.
         await showRegion(author, { x: -240, y: -120, w: 1440, h: 1100 });
         const made = {};
-        /** Picks a tool by pointer (a shape from the Shape menu) and clicks or drags on the board. */
-        const create = async (key, tool, at, to = null, shape = null) => {
+        /** Picks a tool by pointer (`choice` from its menu) and clicks or drags on the board. */
+        const create = async (key, tool, at, to = null, choice = null) => {
           const before = await drawnIds(author);
           await toolButton(author, tool).click();
-          if (shape) {
+          if (choice)
             await author
-              .getByRole("menuitemradio", {
-                name: WORDS.shapes[shape],
-                exact: true,
-              })
+              .getByRole("menuitemradio", { name: choice, exact: true })
               .click();
-          }
           await verify(`${tag}: the ${key} tool is pressed`, () =>
             expect(toolButton(author, tool)).toHaveAttribute(
               "aria-pressed",
@@ -1051,11 +1055,17 @@ export async function whiteboardEditWalk(
           cylinder: { x: 940, y: 860 },
         };
         for (const [kind, at] of Object.entries(row))
-          await create(kind, "shape", at, null, kind);
+          await create(kind, "shape", at, null, WORDS.shapes[kind]);
         // A connector dragged from the rectangle to the ellipse binds both ends.
         await create("connector", "connector", row.rect, row.ellipse);
         // A frame dragged around the triangle and the cylinder takes them in; it opens for its name.
-        await create("frame", "frame", { x: 560, y: 780 }, { x: 1080, y: 940 });
+        await create(
+          "frame",
+          "layout",
+          { x: 560, y: 780 },
+          { x: 1080, y: 940 },
+          /^Frame/,
+        );
         await type("frame", "Edit walk frame");
         // A text edited in place: a double-click on the fixture's text.
         await author.mouse.dblclick(
@@ -2734,8 +2744,8 @@ export async function whiteboardEditWalk(
   }
 
   /**
-   * E5, the bar at the touch size: every tool, the "Drag to select" toggle, Undo, Redo and the
-   * bar's other controls lie inside the bar and the window, 44 px tools and Outline button, the
+   * E5, the bar at the touch size: every tool, the "Drag to select" toggle, Image, Paste, Undo,
+   * Redo and the bar's other controls lie inside the bar and the window, 44 px tools and Outline button, the
    * three slots side by side, the breadcrumb inside its own width, nothing over a tool and nothing to scroll. The zoom control's buttons
    * are 44 px, inside the canvas.
    */
@@ -2743,6 +2753,8 @@ export async function whiteboardEditWalk(
     for (const name of [
       ...Object.values(WORDS.tools),
       WORDS.touchMarquee,
+      WORDS.touchImage,
+      WORDS.touchPaste,
       WORDS.undo,
       WORDS.redo,
     ])

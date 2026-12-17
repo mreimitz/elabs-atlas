@@ -526,8 +526,8 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // 1.80.0 (DG-579) the browser's first workspace visit.
   // 1.81.0 (DG-537) the asset search finds whiteboards.
   // 1.82.0 (DG-547) theme packages.
-  // 1.83.0 (DG-548) designs and packages started empty or as a separate copy.
-  assert.equal(contract.info.version, "1.83.0");
+  // 1.84.0 (DG-536) a Media picture imported from a link.
+  assert.equal(contract.info.version, "1.84.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

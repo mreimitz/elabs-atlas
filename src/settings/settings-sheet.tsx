@@ -175,6 +175,7 @@ export const SHORTCUT_GROUPS: Record<
     "whiteboard-escape",
     "whiteboard-duplicate",
     "whiteboard-paste",
+    "whiteboard-paste-stickies",
     "whiteboard-delete",
     "whiteboard-group",
     "whiteboard-ungroup",

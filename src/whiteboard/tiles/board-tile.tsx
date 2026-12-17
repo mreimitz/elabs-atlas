@@ -46,6 +46,7 @@ import {
   useFontsVersion,
   wrapLines,
 } from "../board-text";
+import { cropView } from "../picture-crop";
 import { SOFT } from "./soft";
 import { tilePlace, watchCamera, whenStill } from "./tile-camera";
 import {
@@ -127,12 +128,15 @@ export function BoardTile({
   box,
   source,
   alt,
+  crop,
 }: {
   readonly id: string;
   readonly box: Rect;
   readonly source: TileSource;
   /** A board-owned picture's own words. */
   readonly alt: string;
+  /** The part of a board-owned picture that is shown; absent for all of it. */
+  readonly crop?: Rect;
 }) {
   const { loader } = useContext(BoardTilesContext)!;
   // A drag makes a new item per frame with an equal source.
@@ -193,6 +197,7 @@ export function BoardTile({
         approved={tileApproved(held)}
         own={held.type === "image"}
         alt={alt}
+        crop={crop}
       />
     </g>
   );
@@ -208,6 +213,7 @@ export interface TileFaceProps {
   /** A picture the board owns: it has no name of an asset. */
   readonly own?: boolean;
   readonly alt?: string;
+  readonly crop?: Rect;
 }
 
 /** What a tile of `w` by `h` board units shows, from its own origin. */
@@ -219,6 +225,7 @@ export const TileFace = memo(function TileFace({
   approved = false,
   own = false,
   alt = "",
+  crop,
 }: TileFaceProps) {
   // Only the first preview fades in: an update swaps, and a tile coming back is just there.
   const [hadBody] = useState("body" in view);
@@ -290,7 +297,7 @@ export const TileFace = memo(function TileFace({
     <>
       <Surface w={w} h={h} />
       {body.kind === "picture" ? (
-        <Picture picture={body.picture} w={w} h={h} fade={fade} />
+        <Picture picture={body.picture} w={w} h={h} fade={fade} crop={crop} />
       ) : (
         <svg width={w} height={h} className={fade ? "wb-tile-in" : undefined}>
           {body.kind === "excerpt" ? (
@@ -348,6 +355,7 @@ function Picture({
   w,
   h,
   fade,
+  crop,
 }: {
   picture: TilePicture;
   x?: number;
@@ -355,7 +363,33 @@ function Picture({
   w: number;
   h: number;
   fade: boolean;
+  crop?: Rect;
 }) {
+  if (crop) {
+    const { whole, window } = cropView({ x, y, w, h }, crop, picture);
+    // Its own small drawing, so that nothing of the picture shows outside the window.
+    return (
+      <svg
+        data-tile-crop=""
+        x={window.x}
+        y={window.y}
+        width={window.w}
+        height={window.h}
+        overflow="hidden"
+      >
+        <image
+          data-tile-preview=""
+          className={fade ? "wb-tile-in" : undefined}
+          href={picture.url}
+          x={whole.x - window.x}
+          y={whole.y - window.y}
+          width={whole.w}
+          height={whole.h}
+          preserveAspectRatio="none"
+        />
+      </svg>
+    );
+  }
   return (
     <image
       data-tile-preview=""

@@ -109,14 +109,14 @@ async function inTime<T>(
  * Pastes `text` at `point` (null: the view's centre): its links as placements, else as text.
  * Checking a link takes a request; after `signal` ends nothing is placed. What comes after a
  * request takes nothing away: once the author has taken another tool or selected something else,
- * both stay.
+ * both stay. The answer is whether the text was placed as text.
  */
 export async function pasteOnBoard(
   controller: EditorController,
   text: string,
   point: Point | null,
   signal: AbortSignal,
-): Promise<void> {
+): Promise<boolean> {
   const { assets } = controller;
   const links = assets?.readLinks ? atlasLinks(text, window.location) : null;
   if (
@@ -124,8 +124,7 @@ export async function pasteOnBoard(
     !links ||
     links.some(({ assetId }) => assetId === assets.selfId)
   ) {
-    controller.placeText(text, point);
-    return;
+    return controller.placeText(text, point) !== null;
   }
   // Where the paste was made, also when the board is moved meanwhile.
   const at = point ?? controller.viewCentre();
@@ -148,4 +147,5 @@ export async function pasteOnBoard(
     );
     controller.placeAssets(items, freePoint(board, sizes, at), how);
   });
+  return false;
 }

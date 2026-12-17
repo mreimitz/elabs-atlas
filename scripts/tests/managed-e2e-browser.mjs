@@ -447,6 +447,7 @@ import { whiteboardEditWalk } from "./helpers/whiteboard-edit-walk.mjs";
 import { whiteboardPlacementWalk } from "./helpers/whiteboard-placement-walk.mjs";
 import { whiteboardLayoutWalk } from "./helpers/whiteboard-layout-walk.mjs";
 import { whiteboardMediaWalk } from "./helpers/whiteboard-media-walk.mjs";
+import { whiteboardPasteWalk } from "./helpers/whiteboard-paste-walk.mjs";
 import { whiteboardInkWalk } from "./helpers/whiteboard-ink-walk.mjs";
 import { whiteboardPrecisionWalk } from "./helpers/whiteboard-precision-walk.mjs";
 import { runChartCreateWalk } from "./helpers/chart-create-walk.mjs";
@@ -103610,6 +103611,24 @@ function walkSteps(origin) {
         light: LIGHT,
         dark: DARK,
         phone: PHONE,
+      }),
+    ),
+    // DG-536: the quick menu, sticky paste, the image from a link and the crop.
+    step(whiteboardPasteWalk, async (w) =>
+      whiteboardPasteWalk(origin, {
+        ...(await author(w)),
+        api: apiRaw,
+        check,
+        verify,
+        shot,
+        wearTheme,
+        keepTheme,
+        restoreTheme,
+        headOf,
+        personalRootId,
+        routedFailureHeader: ROUTED_FAILURE_HEADER,
+        light: LIGHT,
+        dark: DARK,
       }),
     ),
     admin(chartCreateWalk),

@@ -2,7 +2,7 @@
  * DG-536: image files on the real editor under jsdom, with a stand-in for the board's Media
  * (`BoardImages`) that knows a picture by its bytes, as the server does.
  *
- * - Drop, paste and "Image from file…": where the tiles land, and what stays as it was.
+ * - Drop, paste and "From file…": where the tiles land, and what stays as it was.
  * - M4: pasted words and spreadsheet cells become one text object, as one step.
  * - M2: the tile is there at once; editing goes on; the image takes the tile's own box.
  * - M3: a failed upload and a lost answer, tried again, give one object and one stored picture.
@@ -33,8 +33,11 @@ objects:
 `;
 const FAILED = "This image was not added.";
 const TOGETHER =
-  "This board's images are larger than 12 MB together. Remove an image or use a smaller one.";
+  "This board's images are larger than 60 MB together. Remove an image or use a smaller one.";
+/** One file. */
 const LIMIT = 12_000_000;
+/** All pictures of a board. */
+const BOARD_LIMIT = 60_000_000;
 
 let window;
 let React;
@@ -189,7 +192,7 @@ function media({ sizes = {}, source } = {}) {
       await made.unread?.(signal);
       return {
         bytes: new Map([...bytes].filter(([, size]) => size !== undefined)),
-        source: source ?? { textBytes: 0, media: [] },
+        source: source ?? { media: [] },
       };
     },
   };
@@ -711,7 +714,7 @@ test("M4: a paste in a field or away from the board is not the board's", async (
 
 // ── The menu ───────────────────────────────────────────────────────────────
 
-test('"Image from file…" asks for image files and puts them at the menu\'s point', async () => {
+test('"From file…" asks for image files and puts them at the menu\'s point', async () => {
   const page = await mount();
   const input = $("whiteboard-image-files");
   let asked = 0;
@@ -898,9 +901,12 @@ test("a failed tile keeps its one surface and its box; without room for the word
   const bare = () => {
     for (const tile of tiles()) {
       assert.doesNotMatch(tile.className, /shadow|border|\bring|elevated/);
+      // A failed tile covers what is under it, so its words can be read over a picture.
       assert.match(
         tile.getAttribute("style"),
-        /background: color-mix\(in oklab, var\(--muted-foreground\) 8%, transparent\)/,
+        tile.dataset.state === "failed"
+          ? /background: color-mix\(in oklab, var\(--muted-foreground\) 16%, var\(--canvas\)\)/
+          : /background: color-mix\(in oklab, var\(--muted-foreground\) 8%, transparent\)/,
       );
       const inner = [...tile.querySelectorAll("div, p")];
       assert.ok(
@@ -1147,11 +1153,11 @@ test("a file over 12 MB is refused before any request, with Remove", async () =>
   assert.equal(page.shelf.calls.length, 0);
 });
 
-test("a picture that takes the board over 12 MB together is not inserted", async () => {
+test("a picture that takes the board over 60 MB together is not inserted", async () => {
   const there = uuid(950);
   const text = withImages(there, there);
-  const page = await mount(text, media({ sizes: { [there]: 8_000_000 } }));
-  await drop(page, [picture("more.png", { size: 4_000_000 })], 900, 700);
+  const page = await mount(text, media({ sizes: { [there]: 56_000_000 } }));
+  await drop(page, [picture("more.png", { size: 4_000_001 })], 900, 700);
   await page.shelf.calls[0].answer();
   assert.deepEqual(states(), ["failed"]);
   assert.equal(news(), `more.png: ${FAILED} ${TOGETHER}`);
@@ -1161,7 +1167,7 @@ test("a picture that takes the board over 12 MB together is not inserted", async
   await React.act(async () => action("Remove").click());
 
   // The same picture twice counts once, and one that fits beside it is inserted.
-  await drop(page, [picture("fits.png", { size: 3_990_000 })], 900, 700);
+  await drop(page, [picture("fits.png", { size: 4_000_000 })], 900, 700);
   await page.shelf.calls[1].answer();
   assert.equal(page.objects().length, 3);
 });
@@ -1169,7 +1175,7 @@ test("a picture that takes the board over 12 MB together is not inserted", async
 test("after another image is taken off the board, Try again adds the refused one", async () => {
   const many = Array.from({ length: 500 }, (_, i) => uuid(2000 + i));
   for (const [there, size, words] of [
-    [[uuid(950)], 8_000_000, TOGETHER],
+    [[uuid(950)], 58_000_000, TOGETHER],
     [many, 1, "A whiteboard can show at most 500 different images."],
   ]) {
     const sizes = Object.fromEntries(there.map((id) => [id, size]));
@@ -1203,21 +1209,16 @@ test("after another image is taken off the board, Try again adds the refused one
   }
 });
 
-test("the sum counts the text to the byte", async () => {
+test("the sum counts the pictures to the byte, and not the text", async () => {
   const there = uuid(950);
   const text = withImages(there);
-  const probe = await mount(text, media({ sizes: { [there]: 1 } }));
-  await drop(probe, [picture("a.png", { size: 1 })], 900, 700);
-  await probe.shelf.calls[0].answer();
-  const written = new TextEncoder().encode(probe.text()).length;
-  await probe.unmount();
   for (const [over, count] of [
     [0, 2],
     [1, 1],
   ]) {
     const page = await mount(
       text,
-      media({ sizes: { [there]: LIMIT - written - 1 + over } }),
+      media({ sizes: { [there]: BOARD_LIMIT - 1 + over } }),
     );
     await drop(page, [picture("a.png", { size: 1 })], 900, 700);
     await page.shelf.calls[0].answer();
@@ -1227,7 +1228,11 @@ test("the sum counts the text to the byte", async () => {
 });
 
 test("files dropped together count together: the one that no longer fits is refused", async () => {
-  const page = await mount();
+  const there = uuid(950);
+  const page = await mount(
+    withImages(there),
+    media({ sizes: { [there]: 46_000_000 } }),
+  );
   await drop(page, [
     picture("a.png", { size: 5_000_000 }),
     picture("b.png", { size: 5_000_000 }),
@@ -1238,9 +1243,9 @@ test("files dropped together count together: the one that no longer fits is refu
   for (const call of [...page.shelf.calls]) await call.answer();
   await React.act(async () => gate.open());
   await wait();
-  assert.equal(page.objects().length, 2);
+  assert.equal(page.objects().length, 3);
   assert.deepEqual(states(), ["failed"]);
-  assert.match(news(), /larger than 12 MB together/);
+  assert.match(news(), /larger than 60 MB together/);
 });
 
 test("a picture the board already shows adds nothing to the sum", async () => {
@@ -1257,13 +1262,13 @@ test("a picture the board already shows adds nothing to the sum", async () => {
 
 test("a copied board's source counts with it, its own pictures once", async () => {
   const shared = uuid(950);
-  const sizes = { [shared]: 4_000_000, [uuid(951)]: 4_000_000 };
-  const source = { textBytes: 1000, media: [shared, uuid(951)] };
+  const sizes = { [shared]: 30_000_000, [uuid(951)]: 27_000_000 };
+  const source = { media: [shared, uuid(951)] };
   const text = withImages(shared);
   const page = await mount(text, media({ sizes, source }));
   await drop(page, [picture("a.png", { size: 4_000_000 })], 900, 700);
   await page.shelf.calls[0].answer();
-  assert.equal(page.text(), text, "8 MB of the source, 4 MB more and the text");
+  assert.equal(page.text(), text, "57 MB of the source and 4 MB more");
   await page.unmount();
   const alone = await mount(text, media({ sizes }));
   await drop(alone, [picture("a.png", { size: 4_000_000 })], 900, 700);
@@ -1273,7 +1278,7 @@ test("a copied board's source counts with it, its own pictures once", async () =
 
 test("pictures the board took in while the sizes were read are asked about before the insert", async () => {
   const other = uuid(960);
-  const page = await mount(EMPTY, media({ sizes: { [other]: 9_000_000 } }));
+  const page = await mount(EMPTY, media({ sizes: { [other]: 57_000_000 } }));
   await drop(page, [picture("a.png", { size: 4_000_000 })], 900, 700);
   const gate = heldSizes(page.shelf);
   await page.shelf.calls[0].answer();

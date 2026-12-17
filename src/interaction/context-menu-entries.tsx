@@ -13,9 +13,15 @@ import {
   ArrowUpToLine,
   ChevronDown,
   ChevronUp,
+  Circle,
+  ClipboardList,
   ClipboardPaste,
   Copy,
   CopyPlus,
+  Cylinder,
+  Diamond,
+  FileImage,
+  Frame,
   Group,
   ImagePlus,
   Link,
@@ -23,7 +29,11 @@ import {
   LockOpen,
   Maximize,
   PackagePlus,
+  Shapes,
+  Square,
+  SquareRoundCorner,
   StickyNote,
+  Triangle,
   Type,
   Ungroup,
   SquareDashedMousePointer,
@@ -45,9 +55,17 @@ import {
   ContextMenuLabel,
   ContextMenuSeparator,
   ContextMenuShortcut,
+  ContextMenuSub,
+  ContextMenuSubContent,
+  ContextMenuSubTrigger,
   ContextMenuTrigger,
+  cn,
 } from "@elabs-ai/components-ui";
-import { contextActionsFor, type ContextActionGroup } from "./context-actions";
+import {
+  contextActionsFor,
+  type ContextAction,
+  type ContextActionGroup,
+} from "./context-actions";
 import type { ContextTarget } from "./context-targets";
 
 /** The icon an action shows; the comment items add theirs with their actions. */
@@ -85,10 +103,63 @@ export const CONTEXT_ACTION_ICONS: Record<string, LucideIcon> = {
   "board-add-sticky": StickyNote,
   "board-add-text": Type,
   "board-add-asset": PackagePlus,
-  "board-add-image": ImagePlus,
+  "board-image": ImagePlus,
+  "board-add-image": FileImage,
+  "board-add-image-link": Link,
+  "board-paste": ClipboardPaste,
+  "board-paste-stickies": ClipboardList,
+  "board-shape": Shapes,
+  "board-add-shape-rect": Square,
+  "board-add-shape-rounded": SquareRoundCorner,
+  "board-add-shape-ellipse": Circle,
+  "board-add-shape-diamond": Diamond,
+  "board-add-shape-triangle": Triangle,
+  "board-add-shape-cylinder": Cylinder,
+  "board-add-frame": Frame,
   "board-select-all": SquareDashedMousePointer,
   "board-fit": Maximize,
 };
+
+/** The actions of a group as the rows they are drawn in: one row for each submenu. */
+function rowsOf(actions: readonly ContextAction[]): ContextAction[][] {
+  const rows: ContextAction[][] = [];
+  for (const action of actions) {
+    const last = rows.at(-1);
+    const submenu = action.submenu?.id;
+    if (submenu && last?.[0]!.submenu?.id === submenu) last.push(action);
+    else rows.push([action]);
+  }
+  return rows;
+}
+
+function Entry({
+  action,
+  target,
+}: {
+  action: ContextAction;
+  target: ContextTarget;
+}) {
+  const Icon = CONTEXT_ACTION_ICONS[action.id];
+  return (
+    <ContextMenuItem
+      data-menu-entry={action.id}
+      className={target.board ? BOARD_ROW : undefined}
+      onSelect={() => action.run(target)}
+    >
+      {Icon ? <Icon aria-hidden="true" /> : null}
+      {action.label}
+      {action.shortcut ? (
+        <ContextMenuShortcut>{action.shortcut}</ContextMenuShortcut>
+      ) : null}
+    </ContextMenuItem>
+  );
+}
+
+// DG-534: the board's rows reach 44 px on a touch screen (its targets are at least 44 px); the
+// diagram's and the document's rows keep their height.
+const BOARD_ROW = "pointer-coarse:min-h-11";
+/** What brand-ui gives a menu item and not a submenu's row: the gap and the size of its icon. */
+const SUB_ROW = "gap-2 [&_svg]:size-4";
 
 export function ContextMenuEntries({
   target,
@@ -107,23 +178,26 @@ export function ContextMenuEntries({
       {groups.map((entry, index) => (
         <div key={entry.group} role="group" data-menu-group={entry.group}>
           {index > 0 ? <ContextMenuSeparator /> : null}
-          {entry.actions.map((action) => {
-            const Icon = CONTEXT_ACTION_ICONS[action.id];
+          {rowsOf(entry.actions).map((actions) => {
+            const { id, submenu } = actions[0]!;
+            const rows = actions.map((action) => (
+              <Entry key={action.id} action={action} target={target} />
+            ));
+            if (!submenu) return rows;
+            const Icon = CONTEXT_ACTION_ICONS[submenu.id];
             return (
-              <ContextMenuItem
-                key={action.id}
-                data-menu-entry={action.id}
-                // DG-534: the board's rows reach 44 px on a touch screen (its targets are at
-                // least 44 px); the diagram's and the document's rows keep their height.
-                className={target.board ? "pointer-coarse:min-h-11" : undefined}
-                onSelect={() => action.run(target)}
-              >
-                {Icon ? <Icon aria-hidden="true" /> : null}
-                {action.label}
-                {action.shortcut ? (
-                  <ContextMenuShortcut>{action.shortcut}</ContextMenuShortcut>
-                ) : null}
-              </ContextMenuItem>
+              <ContextMenuSub key={id}>
+                <ContextMenuSubTrigger
+                  data-menu-entry={submenu.id}
+                  className={cn(SUB_ROW, target.board && BOARD_ROW)}
+                >
+                  {Icon ? <Icon aria-hidden="true" /> : null}
+                  {submenu.label}
+                </ContextMenuSubTrigger>
+                <ContextMenuSubContent data-menu-submenu={submenu.id}>
+                  {rows}
+                </ContextMenuSubContent>
+              </ContextMenuSub>
             );
           })}
         </div>

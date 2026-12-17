@@ -294,6 +294,9 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   "src/spec/whiteboard-layout.mjs",
   // DG-538: the layout commands of the MCP whiteboard facade.
   "src/spec/whiteboard-layout-edit.mjs",
+  // DG-536: text as sticky notes, which the editor and the MCP whiteboard operations share
+  // (imports nothing).
+  "src/spec/whiteboard-stickies.mjs",
   // DG-533: the board starters the hosted MCP whiteboard facade's verb create offers
   // (server/managed/mcp/whiteboard-tools.mjs; SHARED_SPEC_RUNTIME; imports nothing).
   "src/spec/whiteboard-starters.mjs",
@@ -1183,6 +1186,9 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/spec/whiteboard-layout.mjs",
   // DG-538: the layout commands of the MCP whiteboard facade.
   "src/spec/whiteboard-layout-edit.mjs",
+  // DG-536: text as sticky notes, which the editor and the MCP whiteboard operations share
+  // (imports nothing).
+  "src/spec/whiteboard-stickies.mjs",
   // DG-533: the board starters the MCP whiteboard facade's verb create offers (imports nothing).
   "src/spec/whiteboard-starters.mjs",
   // DG-534: the browser editor's edit commands and selection rules the MCP whiteboard facade runs;

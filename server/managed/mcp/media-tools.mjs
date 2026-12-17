@@ -32,7 +32,8 @@ import {
  * (asset-kinds.mjs `ownedMedia`); nothing here asks for the kind:
  *
  * - `list` -> listMedia (`GET /api/v1/documents/{id}/media`);
- * - `upload` -> uploadMedia (`POST .../media/items`);
+ * - `upload` -> uploadMedia (`POST .../media/items`), by `url`
+ *   importMediaFromLink (`POST .../media/items/from-link`);
  * - `update-item` / `delete-item` -> updateMediaItem / deleteMediaItem;
  * - `create-folder`, `update-folder`, `delete-folder` -> createMediaFolder,
  *   updateMediaFolder, deleteMediaFolder.
@@ -239,7 +240,7 @@ export function mediaFacade({
     result:
       "`list`: `{verb, ...MediaListing}`; `upload`, `update-item`: `{verb, ...MediaItem}`; `create-folder`, `update-folder`: `{verb, ...MediaFolder}`; `delete-item`: `{verb, documentId, itemId, deleted}`; `delete-folder`: `{verb, documentId, folderId, deleted}`; `stage`: `{verb, asset, etag}` (`MediaAsset` and the document's new etag); `promote`: `{verb, document, etag, idempotencyKey}` (`Document`)",
     operation:
-      "`listMedia`, `uploadMedia`, `updateMediaItem`, `deleteMediaItem`, `createMediaFolder`, `updateMediaFolder`, `deleteMediaFolder`, `uploadAsset`, `promoteImage`",
+      "`listMedia`, `uploadMedia`, `importMediaFromLink`, `updateMediaItem`, `deleteMediaItem`, `createMediaFolder`, `updateMediaFolder`, `deleteMediaFolder`, `uploadAsset`, `promoteImage`",
     arguments:
       "**`verb`**, `documentId`, `itemId`, `folderId`, `parentId`, `name`, `etag`, `data` with `mediaType`, or `url`, `expectedRevisionId`, `fileName`, `assetId`, `title`, `alt`, `caption`, `credit`, `idempotencyKey`, `editLive`",
     title: "Document Media",

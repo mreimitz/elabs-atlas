@@ -11,6 +11,7 @@ import { runnerImport } from "vite";
 import {
   ASSET_KINDS,
   ASSET_KIND_IDS,
+  assetKind,
 } from "../../server/managed/asset-kinds.mjs";
 import {
   MAX_DOCUMENT_IMAGES,
@@ -397,11 +398,20 @@ test("a board past the image count or the byte limit is told so in a whiteboard'
     counted.diagnostics.map((d) => [d.code, d.message]),
     [["out-of-range", WHITEBOARD_IMAGE_MESSAGES.tooMany]],
   );
-  const heavy = await derive(
-    lookups({ staged: [A, B], lengths: { [A]: 50, [B]: 50 } }).tx,
-    { text: board(A, B) },
-    { maxClosureBytes: 100 },
-  );
+  // Its pictures have a limit of their own, 60 MB together: the closure limit, which counts a
+  // document's text and pictures, does not touch them, and the text is not counted with them.
+  const pair = (second, options) =>
+    derive(
+      lookups({
+        staged: [A, B],
+        lengths: { [A]: 50_000_000, [B]: second },
+      }).tx,
+      { text: board(A, B), ...options },
+      { maxClosureBytes: 100 },
+    );
+  const full = await pair(10_000_000);
+  assert.deepEqual([full.assetIds, full.diagnostics], [[A, B], []]);
+  const heavy = await pair(10_000_001);
   assert.deepEqual(heavy.assetIds, [A]);
   assert.deepEqual(
     heavy.diagnostics.map((d) => [d.code, d.message]),
@@ -412,6 +422,22 @@ test("a board past the image count or the byte limit is told so in a whiteboard'
       ],
     ],
   );
+});
+
+test("a copied board's pictures count with its source's, each once, against the same 60 MB", async () => {
+  const save = (size) =>
+    derive(
+      lookups({
+        staged: [A, B],
+        lengths: { [A]: 10_000_000, [B]: size, [C]: 30_000_000 },
+      }).tx,
+      {
+        text: board(A, B),
+        lineage: { byteLength: 2_000_000, assetIds: [A, C] },
+      },
+    );
+  assert.deepEqual((await save(20_000_000)).assetIds, [A, B]);
+  assert.deepEqual((await save(20_000_001)).assetIds, [A]);
 });
 
 test("a repeat is looked for only on a whiteboard, after its Media lock", async () => {
@@ -582,6 +608,11 @@ test("stopped while the picture is measured, nothing is sent", async () => {
 
 test("one picture may have as many bytes as a save may count, and one more is refused in words", async () => {
   assert.equal(images.PICTURE_MAX_BYTES, FACTS_LIMITS.maxClosureBytes);
+  // The most all pictures of a board may have together, the server's number too.
+  assert.equal(
+    images.BOARD_IMAGES_MAX_BYTES,
+    assetKind("whiteboard").ownedMediaBytes,
+  );
   const sized = (size) =>
     Object.defineProperty(png(), "size", { value: size, configurable: true });
   const client = answering(A);
@@ -652,6 +683,119 @@ test("trying again sends the same picture again and resolves to the stored one",
   }
 });
 
+// ── A picture from a link ───────────────────────────────────────────────────
+
+const LINK = "https://pics.example/Plans/Over%20view.png?size=2";
+const IMPORT = `POST /api/v1/documents/${BOARD}/media/items/from-link`;
+const importing = (answer) => {
+  const { fetcher, calls } = scriptedFetch({
+    "GET /api/auth/csrf": () => respond(200, { token: CSRF }),
+    [IMPORT]: answer,
+  });
+  return { client: createManagedClient(fetcher), calls };
+};
+
+test("a link is the server's to fetch: only the import is sent, named after the link's file", async () => {
+  const item = {
+    id: uuid(710),
+    folderId: null,
+    name: "Over view",
+    kind: "picture",
+    assetId: A,
+    contentType: "image/png",
+    byteLength: 321,
+    contentHash: `sha256:${"a".repeat(64)}`,
+    createdAt: "2026-12-17T08:00:00.000Z",
+    createdBy: { id: uuid(1), displayName: "Author" },
+    linkedInHead: false,
+    etag: '"item-1"',
+  };
+  const { client, calls } = importing(() =>
+    respond(201, item, { ETag: '"item-1"' }),
+  );
+  const sizes = [];
+  const run = (url) =>
+    images.importOwnedPicture(client, owner, url, {
+      measure: async (mediaId) => {
+        sizes.push(mediaId);
+        return { width: 640, height: 480 };
+      },
+    });
+  assert.deepEqual(await run(LINK), {
+    mediaId: A,
+    size: { width: 640, height: 480 },
+    byteLength: 321,
+    alt: "Over view",
+  });
+  assert.deepEqual(sizes, [A], "the stored copy's size");
+  // An address without a file name, and one whose name cannot be read.
+  assert.equal((await run("https://pics.example/")).alt, "image");
+  await run("https://pics.example/%E0%A4%A.png");
+  assert.deepEqual(
+    calls
+      .filter(({ key }) => key !== "GET /api/auth/csrf")
+      .map(({ key, body }) => [key, JSON.parse(body).name]),
+    [
+      [IMPORT, "Over view"],
+      [IMPORT, "Picture"],
+      [IMPORT, "Picture"],
+    ],
+  );
+  assert.deepEqual(JSON.parse(calls.find(({ key }) => key === IMPORT).body), {
+    url: LINK,
+    name: "Over view",
+  });
+});
+
+test("each refused link has the sentence the dialog shows", async () => {
+  const refusal = async (url, answer) => {
+    const { client, calls } = importing(answer);
+    const error = await images
+      .importOwnedPicture(client, owner, url, { measure })
+      .catch((caught) => caught);
+    assert.equal(error.name, "PictureUploadError");
+    return [error.message, calls.some(({ key }) => key === IMPORT)];
+  };
+  for (const [status, code, message] of [
+    [400, "link-not-public", "This link is not a public image link."],
+    [400, "invalid-request", "This link is not a public image link."],
+    [413, "request-too-large", "The image is larger than 12 MB."],
+    [
+      422,
+      "validation-failed",
+      "This file type is not supported. Use PNG, JPEG, WebP or SVG.",
+    ],
+    [422, "link-unreachable", "The image could not be fetched. Try again."],
+    [
+      429,
+      "capacity-exceeded",
+      "Too many imports. Wait a minute and try again.",
+    ],
+  ])
+    assert.deepEqual(
+      await refusal(LINK, () => respond(status, errorBody(code))),
+      [message, true],
+      code,
+    );
+  for (const url of ["", `https://pics.example/${"a".repeat(2048)}`])
+    assert.deepEqual(await refusal(url, () => assert.fail("no request")), [
+      "This link is not a public image link.",
+      false,
+    ]);
+  const stop = new AbortController();
+  const { client } = importing(() => {
+    stop.abort();
+    throw stop.signal.reason;
+  });
+  await assert.rejects(
+    images.importOwnedPicture(client, owner, LINK, {
+      measure,
+      signal: stop.signal,
+    }),
+    { name: "AbortError" },
+  );
+});
+
 // ── What a save of the board counts (src/whiteboard/editor/managed-board-images.ts) ──────
 
 const { managedBoardImages } = await load(
@@ -693,7 +837,7 @@ function sized({ filed = {}, head = {}, source = null } = {}) {
       calls.push("source");
       assert.equal(publication, source.publication);
       return {
-        snapshot: { root: { yaml: source.yaml }, assets: assets(source.media) },
+        snapshot: { assets: assets(source.media) },
       };
     },
   };
@@ -705,23 +849,22 @@ test("sizes come from the Media listing, and the head is read only for a picture
   const shelf = managedBoardImages(BOARD, () => client);
   const first = await shelf.stored([A], never);
   assert.equal(first.bytes.get(A), 10);
-  assert.deepEqual(first.source, { textBytes: 0, media: [] });
+  assert.deepEqual(first.source, { media: [] });
   assert.deepEqual(client.calls, ["media", "document"]);
   const second = await shelf.stored([A, B], never);
   assert.equal(second.bytes.get(B), 20);
   assert.deepEqual(client.calls.slice(2), ["media", "head"]);
 });
 
-test("a copied board's source is counted: its text in bytes and its pictures, read once", async () => {
+test("a copied board's source is counted: its pictures, read once", async () => {
   const source = {
     publication: uuid(41),
-    yaml: "title: Größe\n",
     media: { [C]: 30 },
   };
   const client = sized({ filed: { [A]: 10 }, source });
   const shelf = managedBoardImages(BOARD, () => client);
   const { bytes, source: counted } = await shelf.stored([A], never);
-  assert.deepEqual(counted, { textBytes: 15, media: [C] });
+  assert.deepEqual(counted, { media: [C] });
   assert.equal(bytes.get(C), 30);
   await shelf.stored([A], never);
   assert.equal(client.calls.filter((call) => call === "source").length, 1);

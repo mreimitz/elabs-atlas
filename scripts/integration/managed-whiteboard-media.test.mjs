@@ -5,6 +5,10 @@
  * - M3: an upload whose answer is lost, then sent again, and two equal uploads at once leave one
  *   stored picture, one Media row and one audit row; two image objects may share it. A Markdown
  *   document keeps its rule (each upload files another picture).
+ * - M6: an image from a link is downloaded by the guarded fetch and filed like an upload; private
+ *   and local addresses, redirects to them, a fourth redirect, and oversized, slow or foreign
+ *   answers are refused, nothing is stored, and no request reaches a blocked address.
+ * - A board's pictures together may take 60 MB, more than a document's; past that, the save is refused.
  * - M9: a reader of the published board reads its picture and cannot upload; an outsider gets
  *   the not-found of an unknown ID for the board and for the picture.
  * - M10: edit removed while an upload is under way refuses it, and nothing is stored.
@@ -52,6 +56,8 @@ import {
   createGroupAdministratorEvidence,
 } from "../../server/managed/facts.mjs";
 import { createMcpRetries } from "../../server/managed/mcp-retries.mjs";
+import { createImageFetch } from "../../server/managed/image-fetch.mjs";
+import { isBlockedAddress } from "../../server/managed/link-info.mjs";
 import { createBackupStore } from "../../server/managed/backup-store.mjs";
 import {
   BACKUP_MANIFEST_NAME,
@@ -375,6 +381,55 @@ test("DG-536: a whiteboard owns its uploaded pictures on PostgreSQL", async (t) 
     tenantId,
     groupObjectId: adminGroup,
   });
+  // M6: names resolve here. Only 127.0.0.1 stands in for a public address, every other address
+  // meets the production policy, and `https:` speaks plain http to this local server.
+  const linkRequests = [];
+  const LINKED = png(90);
+  const pictures = createServer((req, res) => {
+    linkRequests.push(`${req.headers.host.split(":")[0]} ${req.url}`);
+    const { pathname, searchParams } = new URL(req.url, "https://pics.example");
+    const hop = Number(/^\/hop(\d)$/.exec(pathname)?.[1] ?? 0);
+    const png = { "Content-Type": "image/png" };
+    if (searchParams.get("to"))
+      res.writeHead(302, { Location: searchParams.get("to") }).end();
+    else if (hop) res.writeHead(302, { Location: `/hop${hop - 1}` }).end();
+    else if (pathname === "/large")
+      res.writeHead(200, png).end(Buffer.alloc(13_000_000));
+    else if (pathname === "/slow") res.writeHead(200, png).write("x");
+    else if (pathname === "/page")
+      res
+        .writeHead(200, { "Content-Type": "text/html" })
+        .end("<!doctype html>");
+    else if (pathname === "/disguised")
+      res.writeHead(200, png).end("<!doctype html>");
+    else res.writeHead(200, png).end(LINKED);
+  });
+  await new Promise((resolve) => pictures.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    pictures.closeAllConnections();
+    return new Promise((resolve) => pictures.close(resolve));
+  });
+  const linkFetch = () =>
+    createImageFetch({
+      resolve: async (name) => {
+        const address = {
+          "pics.example": "127.0.0.1",
+          "intranet.example": "10.0.0.7",
+        }[name];
+        if (!address) throw new Error("not found");
+        return [{ address, family: 4 }];
+      },
+      isBlocked: (address) =>
+        address !== "127.0.0.1" && isBlockedAddress(address),
+      limits: { timeoutMs: 1500, rateCapacity: 1000 },
+      request: {
+        "https:": (input, callback) =>
+          request(
+            { ...input, protocol: "http:", port: pictures.address().port },
+            callback,
+          ),
+      },
+    });
   const composed = composeManagedServices({
     services: { store: null, identity: configInput, cursorKeys },
     seams: {
@@ -385,6 +440,7 @@ test("DG-536: a whiteboard owns its uploaded pictures on PostgreSQL", async (t) 
         throw new Error("no provider in this suite");
       },
       directory,
+      createImageFetch: linkFetch,
       createContentServices: (config) =>
         createContentServices({ ...config, ...compatibility }),
       createReviewServices: (config) =>
@@ -822,6 +878,118 @@ test("DG-536: a whiteboard owns its uploaded pictures on PostgreSQL", async (t) 
       );
       assertError(await stage(author, id, png()), 400, "invalid-request");
       assert.deepEqual(await stored(), before);
+    },
+  );
+
+  await t.test(
+    "M6: an image from a link is filed like an upload; blocked, large, slow and foreign answers store nothing",
+    async () => {
+      const id = await create();
+      const link = (who, url, documentId = id) =>
+        postJson(who, media(documentId, "/items/from-link"), {
+          url,
+          name: "Latency plan",
+        });
+      const before = await stored();
+      const added = await link(author, "https://pics.example/hop3");
+      assert.equal(added.status, 201, added.body);
+      validateManagedModel("MediaItem", added.json);
+      assert.deepEqual(await stored(), grown(before, 1));
+      const { assetId } = added.json;
+      assert.deepEqual(await mediaOf(id), {
+        [assetId]: [null, "Latency plan", author.actor.id],
+      });
+      const head = await saved(author, id, board(image(assetId)));
+      assert.deepEqual((await bytesOf(author, assetId, head)).bytes, LINKED);
+
+      const after = await stored();
+      linkRequests.length = 0;
+      const to = (url) =>
+        `https://pics.example/r?to=${encodeURIComponent(url)}`;
+      for (const [url, status, code] of [
+        ["http://pics.example/a.png", 400, "link-not-public"],
+        ["https://localhost/a.png", 400, "link-not-public"],
+        ["https://127.0.0.2/a.png", 400, "link-not-public"],
+        ["https://10.0.0.7/a.png", 400, "link-not-public"],
+        ["https://intranet.example/a.png", 422, "link-unreachable"],
+        [to("https://10.0.0.7/a.png"), 400, "link-not-public"],
+        [to("https://localhost/a.png"), 400, "link-not-public"],
+        [to("https://intranet.example/a.png"), 422, "link-unreachable"],
+        ["https://pics.example/hop4", 422, "link-unreachable"],
+        ["https://pics.example/large", 413, "request-too-large"],
+        ["https://pics.example/slow", 422, "link-unreachable"],
+        ["https://pics.example/page", 422, "validation-failed"],
+        ["https://pics.example/disguised", 422, "validation-failed"],
+      ]) {
+        const refused = await link(author, url);
+        assert.equal(refused.status, status, `${url}: ${refused.body}`);
+        assert.equal(refused.json.code, code, url);
+      }
+      assert.ok(linkRequests.length > 0);
+      assert.ok(linkRequests.every((line) => line.startsWith("pics.example ")));
+      assert.deepEqual(await stored(), after);
+
+      // M9 (import): a reader and an outsider get the not-found of an unknown board, and their
+      // address is never asked.
+      linkRequests.length = 0;
+      await publish(id, id, null);
+      const published = await stored();
+      for (const who of [reader, outsider]) {
+        const url = "https://pics.example/a.png";
+        const missing = await link(who, url, randomUUID());
+        assertError(missing, 404, "not-found");
+        assertSameRefusal(await link(who, url), missing);
+      }
+      assert.deepEqual(linkRequests, []);
+      assert.deepEqual(await stored(), published);
+    },
+  );
+
+  await t.test(
+    "a board's pictures may pass a document's limit together, up to 60 MB of their own",
+    async () => {
+      const id = await create();
+      // Five pictures of about 11.9 MB fit, a sixth does not.
+      const ids = [];
+      for (let i = 0; i < 6; i++)
+        ids.push((await uploaded(author, id, { file: png(1720) })).assetId);
+      const showing = (named) => board(...named.map((asset) => image(asset)));
+      const head = await saved(author, id, showing(ids.slice(0, 5)));
+      assert.deepEqual(await links(head), ids.slice(0, 5).sort());
+      const over = refusedContent(await save(author, id, showing(ids)));
+      assert.match(JSON.stringify(over), /larger than 60 MB together/);
+      assert.equal((await row(id)).head_revision_id, head);
+
+      // Published, it is read, listed and found like any other board.
+      await publish(id, id, null);
+      for (const [who, path] of [
+        [author, ""],
+        [reader, "/published"],
+      ]) {
+        const read = await call(port, `/api/v1/documents/${id}${path}`, {
+          headers: cookie(who),
+        });
+        assert.equal(read.status, 200, read.body);
+        assert.equal((await bytesOf(who, ids[4], head)).status, 200);
+        const found = await call(port, "/api/v1/search?query=Ingest", {
+          headers: cookie(who),
+        });
+        assert.equal(found.status, 200, found.body);
+        assert.ok(found.body.includes(id), found.body.slice(0, 400));
+      }
+
+      // A document keeps the limit it had.
+      const doc = await create({ kind: "doc", yaml: "# Notes\n" });
+      const two = [];
+      for (let i = 0; i < 2; i++)
+        two.push((await uploaded(author, doc, { file: png(1300) })).assetId);
+      refusedContent(
+        await save(
+          author,
+          doc,
+          two.map((asset) => `![x](asset:${asset})\n`).join("\n"),
+        ),
+      );
     },
   );
 

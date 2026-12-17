@@ -28,6 +28,7 @@ import {
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { FACTS_LIMITS } from "../../server/managed/facts.mjs";
 import { evaluatePolicy } from "../../server/managed/policy.mjs";
+import { assetKind } from "../../server/managed/asset-kinds.mjs";
 import { fixture, NOW } from "./managed-policy-fixtures.mjs";
 
 // DG-139 step 5: the document image extractor and the upload body reader.
@@ -622,4 +623,54 @@ test("policy: a copy's closure counts an image its source revision also links on
   assert.equal(decide(once).allowed, true, JSON.stringify(decide(once)));
   // It still counts: alone past the limit, the closure is refused.
   assert.equal(decide(limit + 1).allowed, false);
+});
+
+test("policy: a whiteboard's pictures count against their own 60 MB, apart from the closure", () => {
+  const decide = (kind, ...lengths) => asked({}, kind, ...lengths);
+  const asked = (ask, kind, ...lengths) => {
+    const f = fixture();
+    f.facts.documents.copy.kind = kind;
+    f.facts.revisions.r3.assetIds = [];
+    for (const [index, byteLength] of lengths.entries()) {
+      const id = `picture-${index}`;
+      f.facts.assets[id] = {
+        ...f.facts.assets.asset,
+        id,
+        byteLength,
+        owners: [{ documentId: "copy", revisionId: "r3" }],
+      };
+      f.facts.revisions.r3.assetIds.push(id);
+    }
+    return evaluatePolicy({
+      actor: f.actors.alice,
+      facts: f.facts,
+      now: NOW,
+      action: "document.read",
+      resource: { kind: "document", id: "copy", revisionId: "r3" },
+      operation: {},
+      ...ask,
+    });
+  };
+  const own = assetKind("whiteboard").ownedMediaBytes;
+  assert.equal(own, 60_000_000);
+  const full = decide("whiteboard", own - 5, 5);
+  assert.equal(full.allowed, true, JSON.stringify(full));
+  const over = decide("whiteboard", own - 5, 6);
+  assert.deepEqual([over.allowed, over.code], [false, decide("doc", own).code]);
+  // The bytes of a board's picture are read through its revision.
+  const read = {
+    action: "asset.read",
+    resource: {
+      kind: "asset",
+      id: "picture-1",
+      documentId: "copy",
+      revisionId: "r3",
+    },
+  };
+  const picture = asked(read, "whiteboard", own - 5, 5);
+  assert.equal(picture.allowed, true, JSON.stringify(picture));
+  // A document is held where it was.
+  const closure = fixture().facts.limits.maxClosureBytes;
+  assert.equal(decide("doc", closure - 1000).allowed, true);
+  assert.equal(decide("doc", closure + 1).allowed, false);
 });

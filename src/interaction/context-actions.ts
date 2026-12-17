@@ -10,15 +10,21 @@
  * DG-534: a whiteboard's entries are registered with `board: true` and use two more groups,
  * `arrange` (z order, lock) and `view` (Select all, Fit board), drawn after `edit`. A board action
  * applies only to a board target and every other action only to a target that is not one.
+ * DG-536 adds `paste`, `insert` and `add` for what the board's menu puts on the board, and
+ * `submenu`.
  */
 import { isBoardTarget, type ContextTarget } from "./context-targets";
 
-export type ContextGroup = "edit" | "arrange" | "view" | "comment" | "link";
+export type ContextGroup =
+  "edit" | "arrange" | "paste" | "insert" | "add" | "view" | "comment" | "link";
 
 /** The order the groups are drawn in. */
 export const CONTEXT_GROUP_ORDER: readonly ContextGroup[] = [
   "edit",
   "arrange",
+  "paste",
+  "insert",
+  "add",
   "view",
   "comment",
   "link",
@@ -35,6 +41,11 @@ export interface ContextAction {
   when?: (target: ContextTarget) => boolean;
   /** DG-534: a whiteboard entry; it applies to board targets only, and others never to them. */
   board?: boolean;
+  /**
+   * DG-536: the submenu the action is drawn in, with the actions right before and after it that
+   * name the same one. The submenu stands where the first of them would.
+   */
+  submenu?: { readonly id: string; readonly label: string };
   run: (target: ContextTarget) => void;
 }
 

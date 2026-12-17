@@ -329,6 +329,23 @@ test("a diagram, a chart, an image and a scene's picture stand on the board itse
   }
 });
 
+test("DG-536: a cropped image draws its window over the whole box, and nothing outside it", () => {
+  const html = face(named("image", { kind: "picture", picture: PICTURE }), {
+    own: true,
+    w: 320,
+    h: 240,
+    crop: { x: 0.5, y: 0.25, w: 0.5, h: 0.5 },
+  });
+  const [frame] = html.match(/<svg data-tile-crop=""[^>]*>/);
+  assert.match(
+    frame,
+    / x="0" y="0" width="320" height="240" overflow="hidden"/,
+  );
+  const [image] = html.match(/<image data-tile-preview=""[^>]*>/);
+  // The picture is twice as large each way, its right half's middle over the box.
+  assert.match(image, / x="-320" y="-120" width="640" height="480"/);
+});
+
 test("only a tile without content has a visible area, and none has an outline", () => {
   const soft = "color-mix(in oklab, var(--muted-foreground) 8%, transparent)";
   const picture = { kind: "picture", picture: PICTURE };
@@ -1416,6 +1433,70 @@ test("the editor's menu offers Open asset exactly where the tile does, also afte
   assert.equal(controller.menuApplies("open-asset", target), false);
   assert.equal(controller.openAsset("p-in"), false);
   assert.equal(b.opened.length, 1);
+});
+
+test("DG-536: Crop image shows the rest of the picture and a bar; Cancel leaves, Apply writes", async () => {
+  const b = board();
+  let controller;
+  const changes = [];
+  await mount(
+    h(WhiteboardEditor, {
+      text: BOARD,
+      onChange: (next) => changes.push(next),
+      onReady: (made) => {
+        controller = made;
+      },
+    }),
+    b.value,
+  );
+  const target = { kind: "board-object", ids: ["im1"] };
+  assert.equal(
+    controller.menuApplies("crop", { ...target, ids: ["p-open"] }),
+    false,
+    "an Atlas asset is not cropped",
+  );
+  await settle();
+  const canvas = $('[data-slot="whiteboard-editor"]');
+  const bar = () => $('[data-slot="whiteboard-pending-bar"]');
+  const press = (slot) => act(async () => $(`[data-slot="${slot}"]`).click());
+  const begin = () => act(async () => void controller.menuRun("crop", target));
+  assert.equal(controller.menuApplies("crop", target), true);
+  await begin();
+  assert.equal(bar().textContent, "Crop imageCancelApply");
+  const around = $('[data-slot="whiteboard-crop"] image');
+  assert.equal(
+    around.getAttribute("href"),
+    tile("im1").querySelector("image").getAttribute("href"),
+  );
+  assert.match(
+    $('[data-slot="whiteboard-pending-news"]').textContent,
+    /Arrow keys move the window.*Enter to apply, Escape to cancel/,
+  );
+  const handle = $('[data-handle="se"]');
+  assert.notEqual(handle.style.visibility, "hidden", "the handles are there");
+  await press("whiteboard-pending-cancel");
+  assert.equal(bar(), null);
+  assert.equal($('[data-slot="whiteboard-crop"]'), null);
+  assert.equal(document.activeElement, canvas);
+  assert.deepEqual(changes, []);
+  await begin();
+  await act(async () =>
+    canvas.dispatchEvent(
+      new window.KeyboardEvent("keydown", {
+        key: "ArrowLeft",
+        ctrlKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    ),
+  );
+  const shown = tile("im1").querySelector("[data-tile-crop]");
+  assert.ok(Number(shown.getAttribute("width")) < 320, "the tile shows it");
+  assert.deepEqual(changes, []);
+  await press("whiteboard-pending-place");
+  assert.equal(changes.length, 1);
+  assert.match(changes[0], /crop:/);
+  assert.equal(bar(), null);
 });
 
 test("the outline names a source by its title and a restricted one by the sentence", async () => {

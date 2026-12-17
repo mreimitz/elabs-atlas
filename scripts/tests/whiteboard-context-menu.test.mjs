@@ -6,7 +6,8 @@
  *   document target never takes one, and a board target never takes theirs.
  * - The entries are the product call's: on an object or selection Edit text, Duplicate, Delete,
  *   Group / Ungroup, Bring forward, Send backward, Bring to front, Send to back, Lock; on a
- *   locked object Unlock alone; on empty canvas Add sticky here, Add text here, Select all, Fit.
+ *   locked object Unlock alone; on empty canvas the quick menu (DG-536): what can be pasted and
+ *   added, then Select all and Fit board.
  * - Each keyed entry shows its keymap shortcut and runs the key's command: the same text, one
  *   history step. Lock and Unlock are one step each.
  * - A right-click, Shift+F10 and the Menu key open it; Escape closes it and focus is back on the
@@ -207,6 +208,8 @@ const OBJECT_ENTRIES = [
   "board-front",
   "board-back",
   "board-lock",
+  "board-paste",
+  "board-paste-stickies",
 ];
 
 test("a right-click on an object opens its menu with the product call's entries and their keys; the read-only view has none", async () => {
@@ -277,6 +280,8 @@ test("a selection, a group, a locked object and empty canvas each offer their ow
     "board-tidy",
     "board-line-style",
     "board-lock",
+    "board-paste",
+    "board-paste-stickies",
   ]);
   await press(document.activeElement, "Escape");
 
@@ -301,8 +306,12 @@ test("a selection, a group, a locked object and empty canvas each offer their ow
   assert.equal(menu().getAttribute("data-target-kind"), "board-canvas");
   assert.equal(header(), "Whiteboard");
   assert.deepEqual(entries(), [
+    "board-paste",
+    "board-paste-stickies",
     "board-add-sticky",
     "board-add-text",
+    "board-shape",
+    "board-add-frame",
     "board-select-all",
     "board-fit",
   ]);
@@ -342,12 +351,19 @@ test("board entries reach only board targets; diagram and document entries never
 
 test("each keyed entry runs the key's command: the same text, one history step", async () => {
   const keyed = m.BOARD_MENU.filter(
-    // These write nothing (DG-537: "open-asset" is tested with the Atlas assets).
+    // These write nothing (DG-537: "open-asset" is tested with the Atlas assets; DG-536: the two
+    // pastes are tested in whiteboard-paste-menu).
     (e) =>
       e.keys &&
-      !["edit-text", "open-asset", "select-all", "fit", "tidy"].includes(
-        e.command,
-      ),
+      ![
+        "edit-text",
+        "open-asset",
+        "select-all",
+        "fit",
+        "tidy",
+        "paste",
+        "paste-stickies",
+      ].includes(e.command),
   );
   assert.deepEqual(
     keyed.map((e) => e.command),
@@ -484,7 +500,7 @@ test("Lock and Unlock are one step each; Select all and Fit run the keys' comman
   await unmount();
 });
 
-test("Add sticky here places a note where the menu opened and leaves the caret in it", async () => {
+test("Sticky note places a note where the menu opened and leaves the caret in it", async () => {
   const { canvas, controller, changes, unmount } = await mount();
   await rightClick(canvas, EMPTY);
   await choose("board-add-sticky");

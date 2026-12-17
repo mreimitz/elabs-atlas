@@ -827,6 +827,137 @@ test("DG-536: image with replace changes the picture only: ID, box, layer, comme
   }
 });
 
+test("DG-536: image stores a crop as the browser does, in a box, in a cell and on a replaced picture", () => {
+  const crop = { x: 0.25, y: 0, w: 0.5, h: 0.75 };
+  const at = { x: 0, y: 0 };
+  const box = { x: 0, y: 0, w: 200, h: 100 };
+  const imagesIn = (result) => {
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const { board, diagnostics } = loadWhiteboard(result.text);
+    assert.deepEqual(diagnostics, []);
+    return board.objects.filter((o) => o.type === "image");
+  };
+  const made = applyWhiteboardOperations(BOARD, [
+    { op: "image", mediaId: PICTURE, box, crop },
+    { op: "image", mediaId: PICTURE, box, crop: null },
+    { op: "layout", preset: "grid", at: { x: 900, y: 0 }, ref: "grid" },
+    {
+      op: "image",
+      mediaId: PICTURE,
+      crop,
+      cell: { layoutId: "grid", cellId: 1 },
+    },
+  ]);
+  const images = imagesIn(made);
+  assert.deepEqual(
+    images.map((image) => image.crop && { ...image.crop }),
+    [crop, undefined, crop],
+  );
+  assert.equal(made.text.match(/crop:/g).length, 2);
+  // The old crop was a part of the old picture; a new one can come with the new picture.
+  const [first, , last] = images;
+  const replaced = applyWhiteboardOperations(made.text, [
+    { op: "image", mediaId: OTHER, replace: first.id },
+    { op: "image", mediaId: OTHER, replace: last.id, crop: { ...crop, x: 0 } },
+  ]);
+  assert.deepEqual(
+    imagesIn(replaced).map(({ media, crop }) => [media, crop && { ...crop }]),
+    [
+      [OTHER, undefined],
+      [PICTURE, undefined],
+      [OTHER, { ...crop, x: 0 }],
+    ],
+  );
+  // Crop and resize an image that is there: the generic update.
+  const resized = applyWhiteboardOperations(made.text, [
+    { op: "update", id: images[1].id, set: { crop, box } },
+  ]);
+  assert.deepEqual({ ...imagesIn(resized)[1].crop }, crop);
+  for (const wrong of [{ x: 0.6, y: 0, w: 0.5, h: 1 }, { w: 1 }, "left"]) {
+    const refused = applyWhiteboardOperations(BOARD, [
+      { op: "image", mediaId: PICTURE, at, crop: wrong },
+    ]);
+    assert.deepEqual(
+      [refused.ok, refused.index, refused.op, refused.reason],
+      [false, 0, "image", "invalid"],
+      JSON.stringify(refused),
+    );
+  }
+});
+
+test("DG-536 M12: stickies makes the notes the browser pastes, in order, and answers their boxes", async () => {
+  const { insertObjects } = await import("../../src/spec/whiteboard-edit.mjs");
+  const { splitStickies, stickyObjects } =
+    await import("../../src/spec/whiteboard-stickies.mjs");
+  const lines = Array.from({ length: 10 }, (_, i) => `Note ${i + 1}`);
+  const text = `${lines.join("\n\n")}\n`;
+  const at = { x: 1000, y: -40 };
+  const made = applyWhiteboardOperations(BOARD, [{ op: "stickies", text, at }]);
+  assert.equal(made.ok, true, JSON.stringify(made));
+  const pasted = insertObjects(
+    BOARD,
+    stickyObjects(splitStickies(text).notes, at),
+  );
+  assert.equal(made.text, pasted.text);
+  assert.deepEqual(made.preview, { ids: pasted.ids, lockedIds: [] });
+  assert.equal(made.preview.ids.length, 10);
+
+  // A table keeps its columns; `lines` takes the same text line by line; `columns` sets the grid.
+  const boxesOf = (op) => {
+    const result = applyWhiteboardOperations(BOARD, [
+      { op: "stickies", at: { x: 0, y: 0 }, ...op },
+    ]);
+    assert.equal(result.ok, true, JSON.stringify(result));
+    const { board } = loadWhiteboard(result.text);
+    return result.preview.ids.map((id) => {
+      const { text: words, box } = board.objects.find((o) => o.id === id);
+      return [words, box.x, box.y];
+    });
+  };
+  const table = "a\tb\nc\td";
+  assert.deepEqual(boxesOf({ text: table }), [
+    ["a", 0, 0],
+    ["b", 176, 0],
+    ["c", 0, 176],
+    ["d", 176, 176],
+  ]);
+  assert.deepEqual(boxesOf({ text: table, split: "lines", columns: 1 }), [
+    ["a\tb", 0, 0],
+    ["c\td", 0, 176],
+  ]);
+
+  // In a frame, and refused where the text or the arguments are wrong.
+  const framed = `${BOARD}  - id: f1\n    type: frame\n    box: { x: 0, y: 0, w: 900, h: 900 }\n    members: [n1]\n`;
+  const inFrame = applyWhiteboardOperations(framed, [
+    { op: "stickies", text: "x\ny", at: { x: 0, y: 0 }, frameId: "f1" },
+  ]);
+  assert.deepEqual(
+    loadWhiteboard(inFrame.text).board.objects.find((o) => o.id === "f1")
+      .members,
+    ["n1", ...inFrame.preview.ids],
+  );
+  for (const [op, reason, pattern] of [
+    [{ text: "a" }, "bad-argument", /top-left/],
+    [{ text: "a", at: { x: 1 } }, "bad-argument", /top-left/],
+    [{ text: 7, at }, "bad-argument", /text/],
+    [{ text: " \n", at }, "bad-argument", /no words/],
+    [{ text: "a", at, split: "words" }, "bad-argument", /lines, cells/],
+    [{ text: "a", at, columns: 0 }, "bad-argument", /columns/],
+    [{ text: "a", at, box: { x: 0, y: 0, w: 1, h: 1 } }, "bad-argument", /box/],
+    [{ text: "a\n".repeat(101), at }, "invalid", /at most 100 .* 101/],
+  ]) {
+    const refused = applyWhiteboardOperations(BOARD, [
+      { op: "stickies", ...op },
+    ]);
+    assert.deepEqual(
+      [refused.ok, refused.op, refused.reason],
+      [false, "stickies", reason],
+      JSON.stringify([op, refused]),
+    );
+    assert.match(refused.message, pattern);
+  }
+});
+
 test("DG-536: image refuses a wrong shape by index and reason", () => {
   const box = { x: 0, y: 0, w: 10, h: 10 };
   const at = { x: 0, y: 0 };
@@ -841,7 +972,7 @@ test("DG-536: image refuses a wrong shape by index and reason", () => {
     { mediaId: PICTURE, at: { x: 0 } },
     { mediaId: PICTURE, box, alt: 3 },
     { mediaId: PICTURE, box, alt: null },
-    { mediaId: PICTURE, box, crop: box },
+    { mediaId: PICTURE, box, split: "lines" },
     { mediaId: PICTURE, box, replace: "n1" },
     { mediaId: PICTURE, at, replace: "n1" },
     { mediaId: PICTURE, frameId: "f1", replace: "n1" },

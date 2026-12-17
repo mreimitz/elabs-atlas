@@ -353,6 +353,9 @@ export const MANAGED_ERROR_MESSAGES = {
   "media-full": "This document's Media folder is full.",
   "media-move-invalid":
     "A folder can't be moved into itself or nested more than four levels deep.",
+  // DG-536: a picture from a link.
+  "link-not-public": "This link is not a public image link.",
+  "link-unreachable": "The image could not be fetched. Try again.",
   // DG-165: a document's Blocks (the contract's sentences).
   "block-title-taken":
     "Another block of this document already has this title. Choose another title.",
@@ -807,6 +810,15 @@ export interface ManagedClient {
     documentId: string,
     input: UploadMediaPictureInput,
     options?: UploadOptions,
+  ): Promise<Tagged<MediaItem>>;
+  /**
+   * `POST /api/v1/documents/{id}/media/items/from-link` (DG-536): the server downloads the picture
+   * behind a public link and files it as `uploadMediaPicture` does. 201 with the item and its ETag.
+   */
+  importMediaPicture(
+    documentId: string,
+    input: { url: string; name: string; folderId?: string | null },
+    signal?: AbortSignal,
   ): Promise<Tagged<MediaItem>>;
   createMediaFolder(
     documentId: string,
@@ -2386,8 +2398,9 @@ export function createManagedClient(
     body: unknown,
     parse: (value: unknown) => T,
     etag?: string,
+    signal?: AbortSignal,
   ): Promise<Tagged<T>> {
-    const response = await command(method, path, { body, etag });
+    const response = await command(method, path, { body, etag, signal });
     return { value: await json(response, parse), etag: etagOf(response) };
   }
 
@@ -2406,6 +2419,15 @@ export function createManagedClient(
       const item = await uploadForm(path, form, parseMediaItem, options);
       return item;
     },
+    importMediaPicture: async (documentId, { url, name, folderId }, signal) =>
+      mediaCommand(
+        "POST",
+        `${media(documentId)}/items/from-link`,
+        { url, name, ...(folderId ? { folderId: id(folderId) } : {}) },
+        parseMediaItem,
+        undefined,
+        signal,
+      ),
     createMediaFolder: async (documentId, input) =>
       mediaCommand(
         "POST",

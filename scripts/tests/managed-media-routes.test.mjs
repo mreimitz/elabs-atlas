@@ -27,6 +27,8 @@ import {
   aggregateEtag,
 } from "../../server/managed/preconditions.mjs";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
+import { createImageFetch } from "../../server/managed/image-fetch.mjs";
+import { isBlockedAddress } from "../../server/managed/link-info.mjs";
 import { unsafeThenAuthenticate } from "./helpers/unsafe-identity.mjs";
 
 const ORIGIN = "https://atlas.example.test";
@@ -41,6 +43,7 @@ const actor = Object.freeze({ id: randomUUID(), sessionId: randomUUID() });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const BASE = `/api/v1/documents/${documentId}/media`;
 const CREATED = "2026-10-17T10:00:00.000Z";
+const LINK = "https://pics.example/overview.webp";
 
 const FOLDER = Object.freeze({
   id: folderId,
@@ -163,10 +166,21 @@ async function running(t, dependencies) {
   return { port: server.address().port, logs };
 }
 
+/** The downloader's answer: the bytes and type of one picture. */
+const fakeFetch = (state) => async (args) => {
+  state.events.push("fetch");
+  state.calls.push({ method: "fetch", args });
+  return { bytes: PICTURE, contentType: "image/webp", url: args.url };
+};
+
 async function app(t, state = newState(), dependencies) {
   const server = await running(
     t,
-    dependencies ?? { identity: fakeIdentity(state), media: fakeMedia(state) },
+    dependencies ?? {
+      identity: fakeIdentity(state),
+      media: fakeMedia(state),
+      imageFetch: fakeFetch(state),
+    },
   );
   return { ...server, state };
 }
@@ -233,6 +247,11 @@ const ROUTES = {
     path: `${BASE}/items`,
     type: `multipart/form-data; boundary=${BOUNDARY}`,
     body: () => uploadForm(),
+  },
+  fromLink: {
+    method: "POST",
+    path: `${BASE}/items/from-link`,
+    body: () => JSON.stringify({ url: LINK, name: "Overview" }),
   },
   updateItem: {
     method: "PATCH",
@@ -301,13 +320,19 @@ function assertError(response, status, code, message) {
 const serviceCalls = (state) =>
   state.events.filter((event) => MEDIA_SERVICE_METHODS.includes(event));
 
-test("the Media fragment is seven frozen routes, mounted by the managed route table", () => {
+test("the Media fragment is eight frozen routes, mounted by the managed route table", () => {
   assert.ok(Object.isFrozen(mediaRoutes));
   const id = randomUUID();
   const doc = `/api/v1/documents/${id}/media`;
   const mounted = [
     ["GET", doc, "media-list", undefined],
     ["POST", `${doc}/items`, "media-items-upload", MAX_UPLOAD_BODY_BYTES],
+    [
+      "POST",
+      `${doc}/items/from-link`,
+      "media-items-from-link",
+      MEDIA_BODY_BYTES,
+    ],
     ["PATCH", `${doc}/items/${id}`, "media-items-update", MEDIA_BODY_BYTES],
     ["DELETE", `${doc}/items/${id}`, "media-items-delete", undefined],
     ["POST", `${doc}/folders`, "media-folders-create", MEDIA_BODY_BYTES],
@@ -604,7 +629,7 @@ test("Idempotency-Key is refused on every write, If-Match on the upload and the 
       400,
       "invalid-request",
     );
-  for (const name of ["upload", "createFolder"])
+  for (const name of ["upload", "fromLink", "createFolder"])
     assertError(
       await send(port, name, { headers: { "If-Match": ETAG } }),
       400,
@@ -671,6 +696,269 @@ test("the upload decides asset.write before the body and refuses unknown or malf
     "invalid-image",
     "The picture could not be read.",
   );
+});
+
+test("a picture from a link: asset.write first, then the download, then one upload", async (t) => {
+  const { port, state, logs } = await app(t);
+  const answer = await send(port, "fromLink");
+  assert.equal(answer.status, 201, answer.body);
+  assert.deepEqual(answer.json, ITEM);
+  assert.equal(answer.headers.etag, ETAG);
+  assert.deepEqual(
+    state.events.filter((event) => event !== "csrf"),
+    ["authenticate", "authorizeUpload", "fetch", "upload"],
+  );
+  const [, fetched, { args }] = state.calls;
+  assert.deepEqual(fetched.args, { actor, url: LINK });
+  const { bytes, requestId, ...upload } = args;
+  assert.deepEqual(upload, {
+    actor,
+    documentId,
+    folderId: null,
+    name: "Overview",
+    // What the address answered, not what its name says.
+    contentType: "image/webp",
+  });
+  assert.deepEqual([...bytes], [...PICTURE]);
+  assert.match(requestId, UUID);
+  assert.equal(logs.length, 1);
+  assert.doesNotMatch(JSON.stringify(logs), /pics\.example/);
+  const filed = await send(port, "fromLink", {
+    body: JSON.stringify({ url: LINK, name: "Overview", folderId }),
+  });
+  assert.equal(filed.status, 201, filed.body);
+  assert.equal(state.calls.at(-1).args.folderId, folderId);
+});
+
+test("a refused person or a malformed body makes no outside request", async (t) => {
+  const { port, state } = await app(t);
+  state.fail.authorizeUpload = new StoreError("not-found");
+  assertError(await send(port, "fromLink"), 404, "not-found");
+  // The same answer whatever the body is: it is not read.
+  assertError(await send(port, "fromLink", { body: "{" }), 404, "not-found");
+  delete state.fail.authorizeUpload;
+  for (const body of [
+    "{",
+    "[]",
+    "null",
+    JSON.stringify({ name: "Overview" }),
+    JSON.stringify({ url: LINK }),
+    JSON.stringify({ url: "", name: "Overview" }),
+    JSON.stringify({ url: [LINK], name: "Overview" }),
+    JSON.stringify({ url: `https://${"a".repeat(2048)}`, name: "Overview" }),
+    JSON.stringify({ url: LINK, name: "Overview", folderId: "top" }),
+    JSON.stringify({ url: LINK, name: "Overview", headers: {} }),
+  ])
+    assertError(await send(port, "fromLink", { body }), 400, "invalid-request");
+  assertError(
+    await send(port, "fromLink", {
+      body: JSON.stringify({ url: LINK, name: "x".repeat(MEDIA_BODY_BYTES) }),
+    }),
+    413,
+    "request-too-large",
+  );
+  assert.ok(!state.events.includes("fetch"));
+  assert.ok(!state.events.includes("upload"));
+
+  // A deployment without the downloader, before any decision.
+  const bare = newState();
+  const { port: without } = await app(t, bare, {
+    identity: fakeIdentity(bare),
+    media: fakeMedia(bare),
+  });
+  assertError(await send(without, "fromLink"), 503, "service-unavailable");
+  assert.deepEqual(bare.events, []);
+});
+
+/**
+ * The route over the real downloader. Names resolve here; only 127.0.0.1 stands in for a public
+ * address, every other address meets the production policy, and `https:` speaks plain http to a
+ * local server that counts what reaches it.
+ */
+async function linkedApp(t, handle, { names = {}, ...options } = {}) {
+  const requests = [];
+  const pictures = createServer((req, res) => {
+    requests.push(`${req.headers.host} ${req.url}`);
+    handle(req, res);
+  });
+  await new Promise((resolve) => pictures.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    pictures.closeAllConnections();
+    return new Promise((resolve) => pictures.close(resolve));
+  });
+  const { fetchImage } = createImageFetch({
+    resolve: async (name) => {
+      const address = { "pics.example": "127.0.0.1", ...names }[name];
+      if (!address) throw new Error("not found");
+      return [{ address, family: address.includes(":") ? 6 : 4 }];
+    },
+    isBlocked: (address) =>
+      address !== "127.0.0.1" && isBlockedAddress(address),
+    allowPort: () => true,
+    request: {
+      "https:": (input, callback) =>
+        request(
+          { ...input, protocol: "http:", port: pictures.address().port },
+          callback,
+        ),
+    },
+    ...options,
+  });
+  const state = newState();
+  const server = await app(t, state, {
+    identity: fakeIdentity(state),
+    media: fakeMedia(state),
+    imageFetch: fetchImage,
+  });
+  return {
+    state,
+    requests,
+    link: (url) =>
+      send(server.port, "fromLink", {
+        body: JSON.stringify({ url, name: "Overview" }),
+      }),
+  };
+}
+
+const answerPicture = (res, bytes = PICTURE, type = "image/png") => {
+  res.writeHead(200, { "Content-Type": type });
+  res.end(bytes);
+};
+const NOT_PUBLIC = [
+  400,
+  "link-not-public",
+  "This link is not a public image link.",
+];
+const UNREACHABLE = [
+  422,
+  "link-unreachable",
+  "The image could not be fetched. Try again.",
+];
+
+test("a private or local address is refused before any request, written or resolved", async (t) => {
+  const { state, requests, link } = await linkedApp(
+    t,
+    (req, res) => answerPicture(res),
+    {
+      names: {
+        "intranet.example": "10.0.0.7",
+        "metadata.example": "169.254.169.254",
+        "six.example": "fd00::1",
+      },
+      limits: { rateCapacity: 100 },
+    },
+  );
+  for (const url of [
+    "http://pics.example/a.png",
+    "https://name:secret@pics.example/a.png",
+    "file:///etc/passwd",
+    "https://localhost/a.png",
+    "https://127.0.0.2/a.png",
+    "https://10.0.0.7/a.png",
+    "https://192.168.1.1/a.png",
+    "https://169.254.169.254/latest/meta-data",
+    "https://[::1]/a.png",
+    "https://[fd00::1]/a.png",
+    "https://0x7f000002/a.png",
+    "not a link",
+  ])
+    assertError(await link(url), ...NOT_PUBLIC);
+  // A name that resolves to a private address answers like one that does not exist.
+  for (const host of ["intranet", "metadata", "six", "nowhere"])
+    assertError(await link(`https://${host}.example/a.png`), ...UNREACHABLE);
+  assert.deepEqual(requests, []);
+  assert.ok(!serviceCalls(state).includes("upload"));
+});
+
+test("a redirect to a private or local address is refused, and so is a fourth redirect", async (t) => {
+  const { state, requests, link } = await linkedApp(
+    t,
+    (req, res) => {
+      const to = new URL(req.url, "https://pics.example").searchParams.get(
+        "to",
+      );
+      const hop = Number(/^\/hop(\d)$/.exec(req.url)?.[1] ?? -1);
+      if (to) res.writeHead(302, { Location: to }).end();
+      else if (hop > 0)
+        res.writeHead(302, { Location: `/hop${hop - 1}` }).end();
+      else answerPicture(res);
+    },
+    {
+      names: { "intranet.example": "10.0.0.7" },
+      limits: { rateCapacity: 100 },
+    },
+  );
+  const via = (to) =>
+    link(`https://pics.example/r?to=${encodeURIComponent(to)}`);
+  for (const to of [
+    "https://10.0.0.7/a.png",
+    "https://127.0.0.2/a.png",
+    "https://169.254.169.254/latest/meta-data",
+    "https://localhost/a.png",
+    "http://pics.example/a.png",
+  ])
+    assertError(await via(to), ...NOT_PUBLIC);
+  assertError(await via("https://intranet.example/a.png"), ...UNREACHABLE);
+  assertError(await link("https://pics.example/hop4"), ...UNREACHABLE);
+  // Nothing but the public host was asked.
+  assert.ok(requests.every((line) => line.startsWith("pics.example:")));
+  assert.ok(!serviceCalls(state).includes("upload"));
+  assert.equal((await link("https://pics.example/hop3")).status, 201);
+});
+
+test("an oversized, slow, failing or foreign answer is refused, and the allowance is per person", async (t) => {
+  const { state, link } = await linkedApp(
+    t,
+    (req, res) => {
+      if (req.url === "/declared")
+        res
+          .writeHead(200, {
+            "Content-Type": "image/png",
+            "Content-Length": 12_000_001,
+          })
+          .flushHeaders();
+      else if (req.url === "/streamed") {
+        res.writeHead(200, { "Content-Type": "image/png" });
+        res.end(Buffer.alloc(12_000_001));
+      } else if (req.url === "/silent") return;
+      else if (req.url === "/trickle") {
+        res.writeHead(200, { "Content-Type": "image/png" });
+        const timer = setInterval(() => res.write("x"), 20);
+        res.on("close", () => clearInterval(timer));
+      } else if (req.url === "/page")
+        answerPicture(res, "<!doctype html>", "text/html");
+      else if (req.url === "/gone") res.writeHead(404).end();
+      else answerPicture(res);
+    },
+    { limits: { timeoutMs: 400, rateCapacity: 7 } },
+  );
+  const at = (path) => link(`https://pics.example${path}`);
+  const tooLarge = [
+    413,
+    "request-too-large",
+    "The image is larger than 12 MB.",
+  ];
+  assertError(await at("/declared"), ...tooLarge);
+  assertError(await at("/streamed"), ...tooLarge);
+  assertError(await at("/silent"), ...UNREACHABLE);
+  assertError(await at("/trickle"), ...UNREACHABLE);
+  assertError(await at("/gone"), ...UNREACHABLE);
+  assertError(
+    await at("/page"),
+    422,
+    "validation-failed",
+    "This file type is not supported. Use PNG, JPEG, WebP or SVG.",
+  );
+  assert.ok(!serviceCalls(state).includes("upload"));
+  assert.equal((await at("/picture")).status, 201);
+  const limited = await at("/picture");
+  assertError(
+    limited,
+    429,
+    "capacity-exceeded",
+    "Too many imports. Wait a minute and try again.",
+  );
+  assert.ok(Number(limited.headers["retry-after"]) > 0);
 });
 
 test("the upload's text fields hold a 100-character name in any script", async (t) => {
@@ -827,7 +1115,10 @@ test("other service failures map as other commands: 404, 400, 409, 429, and 503 
     for (const [code, status, publicCode] of cases) {
       // The listing is a read: like every read, a conflict fails closed (503).
       if (name === "list" && status === 409) continue;
-      state.fail = { [name]: new StoreError(code) };
+      // A picture from a link is stored by the same upload.
+      state.fail = {
+        [name === "fromLink" ? "upload" : name]: new StoreError(code),
+      };
       assertError(await send(port, name), status, publicCode);
     }
   state.fail = { list: new IdentityError("authentication-required") };

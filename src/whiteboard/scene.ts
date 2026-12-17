@@ -139,6 +139,8 @@ export type SceneItem =
       label: string;
       /** DG-537: what the tile shows where the board's previews are loaded (`tiles/`). */
       source: TileSource;
+      /** DG-536: the part of a board-owned picture that is shown; absent for all of it. */
+      crop?: Rect;
     };
 
 export interface Scene {
@@ -277,6 +279,7 @@ function itemOf(
         box: object.box,
         label: object.alt,
         source: { type: "image", media: object.media },
+        ...(object.crop ? { crop: object.crop } : {}),
       };
     case "placement":
       return {

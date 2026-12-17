@@ -141,6 +141,38 @@
         }
       }
     },
+    "crop": {
+      "description": "The part of the picture the box shows, in fractions of the picture; it ends inside the picture.",
+      "type": "object",
+      "required": ["x", "y", "w", "h"],
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "$ref": "#/$defs/fraction"
+        },
+        "y": {
+          "$ref": "#/$defs/fraction"
+        },
+        "w": {
+          "$ref": "#/$defs/fractionSize"
+        },
+        "h": {
+          "$ref": "#/$defs/fractionSize"
+        }
+      }
+    },
+    "fraction": {
+      "type": "number",
+      "multipleOf": 0.0001,
+      "minimum": 0,
+      "maximum": 1
+    },
+    "fractionSize": {
+      "type": "number",
+      "multipleOf": 0.0001,
+      "exclusiveMinimum": 0,
+      "maximum": 1
+    },
     "point": {
       "type": "object",
       "required": ["x", "y"],
@@ -497,6 +529,9 @@
             },
             "alt": {
               "type": "string"
+            },
+            "crop": {
+              "$ref": "#/$defs/crop"
             },
             "locked": {
               "description": "A locked object stays put: edits refuse to move, resize, remove or change it until it is unlocked.",

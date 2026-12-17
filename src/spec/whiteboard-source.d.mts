@@ -145,7 +145,15 @@ export type WhiteboardObject = (
       width: number;
       color: ColorRole;
     }
-  | { id: string; type: "image"; media: string; box: Rect; alt: string }
+  | {
+      id: string;
+      type: "image";
+      media: string;
+      box: Rect;
+      alt: string;
+      /** The part of the picture shown, in fractions of it; absent: the whole picture. */
+      crop?: Rect;
+    }
   | {
       id: string;
       type: "placement";

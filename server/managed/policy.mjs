@@ -1638,6 +1638,9 @@ function traverse(
         (rev.catalogSnapshots === undefined ||
           rev.catalogSnapshots.length === 0),
     );
+  // DG-536: a whiteboard's pictures have a limit of their own, per revision.
+  const ownBytes = assetKind(doc.kind)?.ownedMediaBytes ?? null;
+  let pictureBytes = 0;
   for (const id of rev.assetIds) {
     const asset = record(ctx, "assets", id);
     requireFact(
@@ -1650,6 +1653,12 @@ function traverse(
           (owner) => owner.documentId === doc.id && owner.revisionId === rev.id,
         ),
     );
+    if (ownBytes !== null) {
+      pictureBytes += asset.byteLength;
+      withinLimit(pictureBytes <= ownBytes);
+      ctx.assetIds.add(id);
+      continue;
+    }
     // Each distinct image counts once per decision: a copy's revision and
     // its source publication's revision link the same images (DG-139).
     if (!ctx.assetIds.has(id)) ctx.bytes += asset.byteLength;

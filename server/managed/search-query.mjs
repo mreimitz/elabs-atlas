@@ -13,6 +13,7 @@
  * schema, the caller's scope and the filters; nothing is imported from the
  * spike.
  */
+import { assetKindMap } from "./asset-kinds.mjs";
 import { FACTS_LIMITS } from "./facts.mjs";
 import { inLibrarySql } from "./owned-charts.mjs";
 import { ID_PATTERN } from "../../src/spec/whiteboard-source.mjs";
@@ -286,6 +287,15 @@ function closureSql(at, scope, { shared, readable, unsettled, actor }) {
   const depth = at(limits.maxClosureDepth),
     nodes = at(limits.maxClosureNodes),
     bytes = at(limits.maxClosureBytes);
+  // DG-536: the stored size sums text and pictures. A kind whose pictures have
+  // a limit of their own (asset-kinds.mjs `ownedMediaBytes`) may hold both
+  // limits together; a save holds each on its own.
+  const withPictures = Object.entries(assetKindMap("ownedMediaBytes"))
+    .map(
+      ([kind, own]) =>
+        ` OR t.closure_bytes<=${at(limits.maxClosureBytes + own)}::bigint AND EXISTS(SELECT 1 FROM documents k WHERE k.id=t.document_id AND k.kind=${at(kind)})`,
+    )
+    .join("");
   const settled = (x) =>
     `${x}.folder_id=ANY(${readable}::uuid[]) AND NOT ${x}.folder_id=ANY(${unsettled}::uuid[])`;
   const named = (s) =>
@@ -339,7 +349,7 @@ function closureSql(at, scope, { shared, readable, unsettled, actor }) {
   const bad = (column) => `(SELECT ${column} FROM closure_bad)`;
   return {
     clause: `t.closure_revision_id=t.revision_id AND NOT t.closure_denied
-    AND t.closure_depth<=${depth}::int AND t.closure_nodes<=${nodes}::int AND t.closure_bytes<=${bytes}::bigint
+    AND t.closure_depth<=${depth}::int AND t.closure_nodes<=${nodes}::int AND (t.closure_bytes<=${bytes}::bigint${withPictures})
     AND (cardinality(t.closure_documents)=0 OR NOT (t.closure_documents && ${bad("documents")} OR t.closure_revisions && ${bad("revisions")}))
     AND (cardinality(t.closure_targets)=0 OR NOT t.closure_targets && ${bad("targets")})
     AND (cardinality(t.closure_sources)=0 OR NOT t.closure_sources && ${bad("sources")})

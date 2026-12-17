@@ -33,7 +33,7 @@
  * is the payload list in `EditorCanvas` (`board-drop.ts`); the outline of what it would place is a
  * layer of its own (`drop-outline.tsx`), so a drag over the board renders nothing else.
  *
- * Image files (DG-536) come by a drop, a paste or the menu's "Image from file…", all through
+ * Image files (DG-536) come by a drop, a paste or the menu's "From file…", all through
  * `ImageUploads`, which ends when this editor goes; their tiles are a layer too
  * (`upload-tiles.tsx`).
  *
@@ -133,14 +133,17 @@ import {
   type PenSample,
 } from "../ink/ink-session";
 import { atlasPayload } from "./atlas-drop";
-import { pasteOnBoard } from "./atlas-links";
+import { BoardPaste, type PasteRequest } from "./board-paste";
 import type { BoardAssets } from "./board-assets";
 import { createBoardDrop } from "./board-drop";
 import type { BoardImages } from "./board-images";
 import { NOTE, NOTES } from "./board-note";
 import { DropOutline } from "./drop-outline";
 import type { CellRef } from "./editor-layouts";
-import { filePayload, pastedOnBoard } from "./file-drop";
+import { filePayload } from "./file-drop";
+import { ImageLinkDialog } from "./image-link-dialog";
+import { PasteDialog } from "./paste-dialog";
+import { PENDING_BAR, PendingBar, PendingLayer } from "./pending-content";
 import { ImageUploads } from "./image-uploads";
 import {
   CELL_ADD,
@@ -215,6 +218,7 @@ export function WhiteboardEditor({
   const [cellMenu, setCellMenu] = useState<CellRef | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
+  const paster = useRef<BoardPaste | null>(null);
   /** The board point the files being chosen go to. */
   const filesAt = useRef<Point | null>(null);
   // Stable, so the memoised tool row never renders for a new text.
@@ -273,12 +277,18 @@ export function WhiteboardEditor({
       },
       get chooseImages() {
         return latest.current.images
-          ? (at: Point) => {
+          ? (at: Point | null) => {
               filesAt.current = at;
               fileInput.current?.click();
             }
           : undefined;
       },
+      get askImageLink() {
+        return latest.current.images?.fromLink
+          ? (at: Point | null) => setLinking({ at })
+          : undefined;
+      },
+      paste: (request) => void paster.current?.read(request),
     };
     const made = new EditorController(
       new EditorStore(),
@@ -291,6 +301,17 @@ export function WhiteboardEditor({
   const [uploads] = useState(
     () => new ImageUploads(controller, () => latest.current.images),
   );
+  /** The open "Add image from link" dialog, and where its image goes. */
+  const [linking, setLinking] = useState<{ at: Point | null } | null>(null);
+  const [pasting, setPasting] = useState<PasteRequest | null>(null);
+  const [paste] = useState(
+    () => new BoardPaste(controller, uploads, setPasting),
+  );
+  useEffect(() => {
+    paster.current = paste;
+    paste.open();
+    return () => paste.close();
+  }, [paste]);
   // Another board, or none: what is still on its way to this one stops.
   useEffect(() => {
     uploads.open();
@@ -303,7 +324,8 @@ export function WhiteboardEditor({
   /** Opens the board's menu at `screen` over board `point`, or (both null) at the selection. */
   function openMenu(screen: Point | null, point: Point | null): void {
     const element = canvas.current;
-    if (!element || !menu.current) return;
+    // A preview waits for its answer; the menu's commands would not act under it.
+    if (!element || !menu.current || controller.pending.get()) return;
     const target = controller.menuTargetAt(point);
     const at = screen ?? controller.menuAnchor(target);
     const rect = element.getBoundingClientRect();
@@ -392,6 +414,7 @@ export function WhiteboardEditor({
           cellMenu={cellMenu}
           setCellMenu={setCellMenu}
           uploads={uploads}
+          paste={paste}
         />
       </div>
       <input
@@ -435,6 +458,20 @@ export function WhiteboardEditor({
         onClose={() => setRemoving(null)}
         focusCanvas={focusCanvas}
       />
+      <PasteDialog
+        paste={paste}
+        request={pasting}
+        onClose={() => setPasting(null)}
+        focusCanvas={focusCanvas}
+      />
+      {linking ? (
+        <ImageLinkDialog
+          uploads={uploads}
+          at={linking.at}
+          onClose={() => setLinking(null)}
+          focusCanvas={focusCanvas}
+        />
+      ) : null}
     </div>
   );
 }
@@ -603,8 +640,13 @@ const OPENS_LATER = new Set<BoardMenuCommand>([
   "edit-text",
   "add-sticky",
   "add-text",
+  "add-frame",
   "add-asset",
   "add-image",
+  "add-image-link",
+  // The canvas has the focus again before a dialog takes it.
+  "paste",
+  "paste-stickies",
   "choose-scene",
   "open-asset",
   "tidy",
@@ -640,6 +682,7 @@ for (const entry of BOARD_MENU)
     group: entry.group,
     label: entry.label,
     shortcut: entry.keys ? menuShortcut(entry.keys) : undefined,
+    submenu: entry.submenu,
     board: true,
     when: (target) => target.board?.applies(entry.command) ?? false,
     run: (target) => target.board?.run(entry.command),
@@ -687,7 +730,7 @@ export function cursorOf(tool: ToolSnapshot): string {
 /** Inside the text field and on a button over the board, pointer and key events are their own. */
 const inField = (target: EventTarget | null) =>
   !!(target as Element | null)?.closest?.(
-    `[data-slot="whiteboard-text-field"], [data-slot="whiteboard-precision-control"], [data-slot="whiteboard-ink-bar"], [data-slot="${SCENE_BUTTON}"], [data-slot="${UPLOAD_ACTION}"], [data-slot="${CELL_ADD}"]`,
+    `[data-slot="whiteboard-text-field"], [data-slot="whiteboard-precision-control"], [data-slot="whiteboard-ink-bar"], [data-slot="${PENDING_BAR}"], [data-slot="${SCENE_BUTTON}"], [data-slot="${UPLOAD_ACTION}"], [data-slot="${CELL_ADD}"]`,
   );
 
 /** On a button of a placed asset's tile. */
@@ -716,6 +759,7 @@ const EditorCanvas = memo(function EditorCanvas({
   cellMenu,
   setCellMenu,
   uploads,
+  paste,
 }: {
   controller: EditorController;
   title?: string;
@@ -729,6 +773,7 @@ const EditorCanvas = memo(function EditorCanvas({
   cellMenu: CellRef | null;
   setCellMenu: (cell: CellRef | null) => void;
   uploads: ImageUploads;
+  paste: BoardPaste;
 }) {
   const { store } = controller;
   const host = canvas;
@@ -893,11 +938,24 @@ const EditorCanvas = memo(function EditorCanvas({
   const [pointed] = useState(createPointed);
   const [connectedPointed] = useState(createPointed);
 
+  /** Where a paste goes: to the pointer while it is over the board, else (null) to the centre. */
+  const [pastePoint] = useState(() => (): Point | null => {
+    const at = pointer.current;
+    if (!host.current || !at) return null;
+    const { width, height } = visibleCanvas(host.current);
+    const seen = at.x >= 0 && at.y >= 0 && at.x <= width && at.y <= height;
+    return seen ? controller.toBoard(at) : null;
+  });
+  const [stickyKey] = useState(() =>
+    createStickyKey(
+      () => void paste.read({ at: pastePoint(), stickies: true, keyed: true }),
+    ),
+  );
+
   // DG-536: a paste of image files or text while the board has the focus. Browsers aim the event at
   // the selection or the body, not at a focused element without text, so the document listens.
   // DG-537: Atlas links become placements; nothing does once this editor is gone.
   useEffect(() => {
-    const ended = new AbortController();
     const onPaste = (event: ClipboardEvent) => {
       const element = host.current;
       const active = document.activeElement;
@@ -908,23 +966,17 @@ const EditorCanvas = memo(function EditorCanvas({
         active?.matches("input, textarea, [contenteditable]")
       )
         return;
-      const { files, text } = pastedOnBoard(event.clipboardData);
-      if (files.length > 0 ? !uploads.enabled : text === "") return;
-      event.preventDefault();
-      const { width, height } = visibleCanvas(element);
-      const at = pointer.current;
-      const seen =
-        at && at.x >= 0 && at.y >= 0 && at.x <= width && at.y <= height;
-      const point = seen ? controller.toBoard(at) : null;
-      if (files.length > 0) void uploads.add(files, point, true);
-      else void pasteOnBoard(controller, text, point, ended.signal);
+      const stickies = stickyKey.take();
+      const request = { at: pastePoint(), stickies };
+      if (paste.give(event.clipboardData, request)) event.preventDefault();
+      else if (stickies) paste.nothing();
     };
     document.addEventListener("paste", onPaste);
     return () => {
-      ended.abort();
+      stickyKey.take();
       document.removeEventListener("paste", onPaste);
     };
-  }, [controller, uploads, host]);
+  }, [paste, stickyKey, pastePoint, host]);
 
   // Created once: the canvas's props never change per tool or per gesture.
   const [handlers] = useState(() => {
@@ -1119,6 +1171,16 @@ const EditorCanvas = memo(function EditorCanvas({
           openMenu(null, null);
           return;
         }
+        if (
+          event.key.toLowerCase() === "v" &&
+          event.shiftKey &&
+          !event.altKey &&
+          (event.metaKey || event.ctrlKey)
+        ) {
+          // Paste as stickies: the browser's paste follows this key, except in Safari.
+          if (!event.repeat) stickyKey.press();
+          return;
+        }
         if (event.key === " " && !event.metaKey && !event.ctrlKey) {
           // Held Space: the Hand for as long as it is down.
           event.preventDefault();
@@ -1140,13 +1202,16 @@ const EditorCanvas = memo(function EditorCanvas({
           // DG-537: the selected story's own button comes before the next object.
           // DG-536: with nothing selected, a failed image's buttons come before the first one.
           // DG-538: from an empty cell, the plus that fills it.
-          const slot = store.getCell()
-            ? CELL_ADD
-            : store.getSelection().length > 0
-              ? SCENE_BUTTON
-              : UPLOAD_ACTION;
+          // DG-536: what waits for its place comes before all of them.
+          const slot = controller.pending.get()
+            ? PENDING_BAR
+            : store.getCell()
+              ? CELL_ADD
+              : store.getSelection().length > 0
+                ? SCENE_BUTTON
+                : UPLOAD_ACTION;
           const button = event.currentTarget.querySelector<HTMLElement>(
-            `[data-slot="${slot}"]`,
+            `[data-slot="${slot}"]${slot === PENDING_BAR ? " button" : ""}`,
           );
           if (button) {
             event.preventDefault();
@@ -1199,6 +1264,7 @@ const EditorCanvas = memo(function EditorCanvas({
         <g ref={camera} data-slot="whiteboard-camera">
           <ObjectLayer store={store} />
           <LiveInkLayer ink={controller.ink} />
+          <PendingLayer controller={controller} />
         </g>
         <InkMarkLayer ink={controller.ink} />
       </svg>
@@ -1230,6 +1296,7 @@ const EditorCanvas = memo(function EditorCanvas({
 
       <EditorTiles controller={controller} pointed={pointed} />
       <InkBar controller={controller} focusCanvas={focusCanvas} />
+      <PendingBar controller={controller} focusCanvas={focusCanvas} />
       <TextField controller={controller} focusCanvas={focusCanvas} />
       <SceneButton controller={controller} focusCanvas={focusCanvas} />
       <DropOutline store={store} />
@@ -1245,6 +1312,30 @@ const EditorCanvas = memo(function EditorCanvas({
 });
 
 const NO_TILES: readonly TileSpot[] = [];
+
+/**
+ * Mod+Shift+V. Chrome and Firefox follow it with a paste event, which `take` turns into a paste as
+ * stickies; Safari sends none on a canvas, so after a moment `read` asks for the clipboard.
+ */
+function createStickyKey(read: () => void) {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const take = (): boolean => {
+    if (timer === null) return false;
+    clearTimeout(timer);
+    timer = null;
+    return true;
+  };
+  return {
+    take,
+    press() {
+      take();
+      timer = setTimeout(() => {
+        timer = null;
+        read();
+      }, 150);
+    },
+  };
+}
 
 /** The topmost object at a point, a group's member as itself. */
 const objectAt = (store: EditorStore, point: Point): string | null => {
@@ -1652,7 +1743,7 @@ function StatusLine({ store }: { store: EditorStore }) {
   );
   useEffect(() => {
     if (!status) return;
-    const timer = setTimeout(() => store.setStatus(""), 5000);
+    const timer = setTimeout(() => store.setStatus(""), store.statusMs);
     return () => clearTimeout(timer);
   }, [status, store]);
   return (

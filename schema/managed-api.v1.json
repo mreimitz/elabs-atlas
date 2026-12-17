@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.83.0",
+    "version": "1.84.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -10869,6 +10869,112 @@
                 },
                 "required": ["file", "contentType", "name"],
                 "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Filed.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              },
+              "ETag": {
+                "schema": {
+                  "$ref": "#/components/schemas/MutationETag"
+                },
+                "description": "The picture's strong opaque ETag; the same value as the body's etag."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaItem"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/documents/{documentId}/media/items/from-link": {
+      "post": {
+        "operationId": "importMediaFromLink",
+        "summary": "import Media picture from a link",
+        "description": "DG-536 (1.84.0): the server downloads one picture from a public https address and files it as uploadMedia does, for the same people and documents. Order: session (401), Media services and the downloader present (503), exact Origin and session-bound X-CSRF-Token (403 csrf-invalid), identity recheck, canonical UUIDs and an empty query (400), Idempotency-Key and If-Match refused (400), a JSON Content-Type (400), then asset.write on the document decided before the body is read and before any outside request (a reader, a non-member and an unknown document are the same 404), then the ImportMediaFromLink body of at most 16 KiB (400, 413). The download is the one of MCP image_create and media upload by url, and counts against the same allowance of 10 downloads a minute per person: https on the default port without credentials, every redirect hop checked again (at most 3), every resolved address public and the connection pinned to it, 8 seconds for everything, 12 MB. 400 link-not-public when the address itself, or one it redirects to, is not a public https address; 422 link-unreachable when it does not answer in time, answers with an error, redirects too often or is a name that resolves to a private address (deliberately the same answer as for a name that does not exist); 422 validation-failed when the answer is not a PNG, JPEG, WebP or SVG picture; 413 request-too-large past 12 MB; 429 capacity-exceeded with Retry-After past the allowance or while too many downloads run. Then everything uploadMedia says of the picture, its name, its folder, 409 media-full and the audit row holds. 201 with the MediaItem and its ETag. Safe to repeat for a whiteboard, not for a Markdown document. The address is neither stored nor logged.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-work-item": "DG-536",
+        "x-authorization-action": "asset.write",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportMediaFromLink"
               }
             }
           }
@@ -30693,7 +30799,7 @@
           "code": {
             "type": "string",
             "minLength": 1,
-            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 idempotency-conflict when an optional Idempotency-Key was already used for another request, and 409 idempotency-in-progress while the request first sent under it is still running or stopped mid-send (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail, DG-504; it frees 24 hours after the claim); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, createMediaFolder); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation). 409 email-invitations-off when a deployment with single sign-on and without Google sign-in is asked for an email invitation nothing could ever use (inviteEmail, DG-399, contract 1.48.0; directory groups decide access there; not retryable). Setup wizard (DG-401, since 1.49.0): 422 no-sign-in-method when personal sign-in has neither Google nor email and password on (putSetupSignIn, startSetupSignInTest); 422 administrator-required when email and password is the only way to sign in and completeSetup names no administrator; 409 administrator-not-offered when completeSetup names an administrator under any other sign-in.",
+            "description": "Stable machine code. HTTP 400 invalid-request for malformed input; 400 invalid-cursor for any malformed, tampered, expired or mismatched pagination cursor (restart the listing); 401 authentication-required; 403 csrf-invalid for a failed Origin or CSRF check; 403 consent-required when Microsoft has not allowed Atlas to send email for the caller (sendInvitationEmail, sendShareEmail; sign in again with GET /api/auth/login?consent=mail); 403 directory-sign-in-required: Atlas holds no Microsoft sign-in for the caller; signing in again restores it (people search, administrator member search and lookup, naming another person in a folder's access; sign in again through GET /api/auth/login; a directory outage while a sign-in is held stays 503 service-unavailable); 404 not-found for missing or inaccessible resources; 403 forbidden only when resource existence is already authorized or no resource is involved (a refused root folder bootstrap); 403 passkey-refused when the passkey plugin refuses a verified registration (betterAuthPasskeyRegistration; nothing stored, start the registration again); 409 conflict for domain/base/idempotency mismatch or a concurrent change; 409 idempotency-conflict when an optional Idempotency-Key was already used for another request, and 409 idempotency-in-progress while the request first sent under it is still running or stopped mid-send (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail, DG-504; it frees 24 hours after the claim); 409 export-parts-changed when a document export's part set differs from the server's own resolution (createExportRecord; render the export again); 409 media-in-use when a Media picture the document's head revision links is deleted (deleteMediaItem; remove it from the text and save first); 409 media-name-taken when a Media folder already holds that name (ignoring case); 409 media-full when a document's Media holds the most pictures or folders it may, or a folder would nest too deep (uploadMedia, importMediaFromLink, createMediaFolder); 400 link-not-public when an address to import a picture from is not a public https address, and 422 link-unreachable when no picture could be fetched from it (importMediaFromLink); 409 media-move-invalid for a Media folder moved into itself, into one of its sub-folders or too deep (updateMediaFolder); 412 precondition-failed for ETag; 428 precondition-required; 413 request-too-large; 422 validation-failed; 422 unknown-route when a story PDF names a route the story does not list (createStoryPdf); 409 merge-conflict when a stale suggestion's changes clash with the current publication, or merge into content that is not valid (approveProposal, DG-315; the author reconciles and suggests again, not retryable as is); 409 locked when another person holds the document's live draft lock (DG-204): the message names the holder, and the write may succeed once they hand it over or their lock expires; 429 capacity-exceeded; 503 service-unavailable; 503 events-disabled when the change stream's server setting is off (subscribeEvents, not retryable until an operator turns it on); 503 session-read-only when a state-changing request is refused because the session is in read-only directory-outage grace (G-REVOCATION): reads still work, nothing was written, and the same request may be retried once identity can be verified again; it names no outage cause or evidence time. 503 service-unavailable and 503 session-read-only are retryable; 503 events-disabled is not. Future codes are additive. 409 design-not-published when an administrator names a design default that no published design of that kind has (setDesignDefault). 409 design-default-in-use when a move would take the current default design of its kind out of the Design area (previewfoldersMove, movefolders, previewdocumentsMove, movedocuments). 409 block-title-taken when another live block of the document has that title (ignoring case; createBlock, renameBlock); 409 blocks-full when a document holds the most blocks it may (createBlock); 409 block-in-use when a block the document's head revision pins is deleted (deleteBlock; remove it from the text and save first); a block definition its kind refuses is 422 validation-failed with problems {path, message} (createBlock, updateBlock). 400 invitation-invalid when an invitation link is unknown, used, cancelled or wrong (betterAuthAcceptInvitation, DG-398; one answer for all; ask the administrator for a new invitation). 409 email-invitations-off when a deployment with single sign-on and without Google sign-in is asked for an email invitation nothing could ever use (inviteEmail, DG-399, contract 1.48.0; directory groups decide access there; not retryable). Setup wizard (DG-401, since 1.49.0): 422 no-sign-in-method when personal sign-in has neither Google nor email and password on (putSetupSignIn, startSetupSignInTest); 422 administrator-required when email and password is the only way to sign in and completeSetup names no administrator; 409 administrator-not-offered when completeSetup names an administrator under any other sign-in.",
             "maxLength": 4096
           },
           "requestId": {
@@ -42052,6 +42158,36 @@
         "additionalProperties": false,
         "description": "DG-157: a document's Media. A caller who may write the document gets all of it; anyone else gets only the pictures the current publication's revision links and the folders on the path to them. Folders are ordered by parent and then name, pictures by folder and then name, names compared ignoring case."
       },
+      "ImportMediaFromLink": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2048,
+            "description": "The public https address of the picture itself."
+          },
+          "name": {
+            "$ref": "#/components/schemas/MediaName"
+          },
+          "folderId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A folder of the same Media; null or absent for the top level."
+          }
+        },
+        "required": ["url", "name"],
+        "additionalProperties": false,
+        "description": "DG-536: importMediaFromLink's body."
+      },
       "CreateMediaFolder": {
         "type": "object",
         "properties": {
@@ -53175,7 +53311,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.63.0"
+      "version": "4.64.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -54172,6 +54308,7 @@
         "operations": [
           "listMedia",
           "uploadMedia",
+          "importMediaFromLink",
           "updateMediaItem",
           "deleteMediaItem",
           "createMediaFolder",
@@ -54186,7 +54323,7 @@
           "asset.write",
           "document.write"
         ],
-        "authorization": "DG-335 facade over the DG-157 document Media, of a Markdown document or (DG-536, 4.47.0) a whiteboard; promote stays with Markdown documents and profile files: list (listMedia), upload (uploadMedia), update-item (updateMediaItem), delete-item (deleteMediaItem), create-folder (createMediaFolder), update-folder (updateMediaFolder), delete-folder (deleteMediaFolder). Each verb calls the same Media service as its route, through the same media adapter, as the key's person; the Media services decide document.read (list), asset.write (upload) and document.write (folder and picture changes) in their own transactions. An unknown or unreadable document, a reader's change and a folder or picture of another document are the same not-found as on the route; anyone but a writer lists only the pictures the current publication links. upload asks authorizeUpload before any picture is downloaded or reaches the Media service, as the route does before reading its body; it takes the picture as base64 data (at most 3 MiB decoded) or a public https url fetched by the same guarded downloader as image_create (SSRF checks, byte cap, redirect and time limits, the per-person download bucket shared with image_create), and the Media service checks it as the web upload does (type, content, maxPictureBytes). Changes take the row's etag as If-Match. list maps failures through domainError, the writes through the route's mediaError (a refused download as image_create's imageCreateError). E3 adds the document image operations: stage (uploadAsset) asks the same asset services' authorizeUpload before the picture is decoded and then calls their upload, as the key's person, with the document's head revision (expectedRevisionId) and etag (If-Match) as the route requires; it takes the picture as base64 data (at most 3 MiB decoded, the tool-call envelope's bound; the route's own limit is larger), the asset services check it as the web upload does, and failures map through the route's uploadError. promote (promoteImage) calls the same image asset adapter as the route, whose service decides document.write on the source document and document.create in the target folder; its idempotencyKey is the route's Idempotency-Key (generated and returned, also with errors, when omitted, so a retry with it replays), failures map through the route's writeError, and a target folder in Public needs editLive (the Public guard, as image_create). upload, stage, update-item, delete-item, create-folder, update-folder and delete-folder of a document in Public also need editLive, and with it an author of the document: its Media has no Personal copy (the Public guard, as document_block_put; DG-452 added the item and folder verbs at 4.3.0); without editLive they answer conflict public-live-edit-required, and a non-author with editLive forbidden public-live-edit-refused, before any write. Without the asset services or the image asset adapter the verb answers service-unavailable, as its route answers 503. Reading picture bytes stays excluded (raw-bytes). Retry: optional idempotencyKey on the write verbs upload, update-item, delete-item, create-folder, update-folder, delete-folder and stage (DG-343, 4.10.0, the generic MCP key; a read verb refuses it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person (delete-item and delete-folder: the gate decides a replay again, and the item removed is not read again); another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
+        "authorization": "DG-335 facade over the DG-157 document Media, of a Markdown document or (DG-536, 4.47.0) a whiteboard; promote stays with Markdown documents and profile files: list (listMedia), upload (uploadMedia, by url importMediaFromLink), update-item (updateMediaItem), delete-item (deleteMediaItem), create-folder (createMediaFolder), update-folder (updateMediaFolder), delete-folder (deleteMediaFolder). Each verb calls the same Media service as its route, through the same media adapter, as the key's person; the Media services decide document.read (list), asset.write (upload) and document.write (folder and picture changes) in their own transactions. An unknown or unreadable document, a reader's change and a folder or picture of another document are the same not-found as on the route; anyone but a writer lists only the pictures the current publication links. upload asks authorizeUpload before any picture is downloaded or reaches the Media service, as the route does before reading its body; it takes the picture as base64 data (at most 3 MiB decoded) or a public https url fetched by the same guarded downloader as image_create (SSRF checks, byte cap, redirect and time limits, the per-person download bucket shared with image_create), and the Media service checks it as the web upload does (type, content, maxPictureBytes). Changes take the row's etag as If-Match. list maps failures through domainError, the writes through the route's mediaError (a refused download as image_create's imageCreateError). E3 adds the document image operations: stage (uploadAsset) asks the same asset services' authorizeUpload before the picture is decoded and then calls their upload, as the key's person, with the document's head revision (expectedRevisionId) and etag (If-Match) as the route requires; it takes the picture as base64 data (at most 3 MiB decoded, the tool-call envelope's bound; the route's own limit is larger), the asset services check it as the web upload does, and failures map through the route's uploadError. promote (promoteImage) calls the same image asset adapter as the route, whose service decides document.write on the source document and document.create in the target folder; its idempotencyKey is the route's Idempotency-Key (generated and returned, also with errors, when omitted, so a retry with it replays), failures map through the route's writeError, and a target folder in Public needs editLive (the Public guard, as image_create). upload, stage, update-item, delete-item, create-folder, update-folder and delete-folder of a document in Public also need editLive, and with it an author of the document: its Media has no Personal copy (the Public guard, as document_block_put; DG-452 added the item and folder verbs at 4.3.0); without editLive they answer conflict public-live-edit-required, and a non-author with editLive forbidden public-live-edit-refused, before any write. Without the asset services or the image asset adapter the verb answers service-unavailable, as its route answers 503. Reading picture bytes stays excluded (raw-bytes). Retry: optional idempotencyKey on the write verbs upload, update-item, delete-item, create-folder, update-folder, delete-folder and stage (DG-343, 4.10.0, the generic MCP key; a read verb refuses it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person (delete-item and delete-folder: the gate decides a replay again, and the item removed is not read again); another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "people",

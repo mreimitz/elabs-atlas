@@ -1213,8 +1213,17 @@ export async function whiteboardPlacementWalk(
         await expect(entry).toContainText(WORDS.add);
         const isActive = () =>
           entry.evaluate((node) => node === node.ownerDocument.activeElement);
-        for (let n = 0; n < 12 && !(await isActive()); n += 1)
+        // The menu moves its highlight in a task of its own: a key before that is lost.
+        const on = () =>
+          author
+            .locator(`${MENU} [data-highlighted]`)
+            .evaluateAll((rows) => rows.map((row) => row.textContent).join());
+        await expect.poll(on).not.toBe("");
+        for (let n = 0; n < 12 && !(await isActive()); n += 1) {
+          const was = await on();
           await author.keyboard.press("ArrowDown");
+          await expect.poll(on).not.toBe(was);
+        }
         await expect(entry).toBeFocused();
         await author.keyboard.press("Enter");
         const place = await find(author, diagramTitle, diagram, {

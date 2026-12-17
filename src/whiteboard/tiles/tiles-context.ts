@@ -12,7 +12,13 @@ import {
 import type { DocumentKind } from "../../managed/guards";
 import type { WhiteboardObject } from "../../spec/whiteboard-source.mjs";
 import type { TileLoader } from "./tile-loader";
-import { tileName, tileOpens, tileShape, type TileSource } from "./tile-model";
+import {
+  tileName,
+  tileOpens,
+  tileShape,
+  type TilePicture,
+  type TileSource,
+} from "./tile-model";
 
 export interface BoardTilesValue {
   readonly loader: TileLoader;
@@ -49,6 +55,8 @@ export interface BoardTiles {
    * one. Null while it is not known, and for an object that is no tile.
    */
   nameOf(object: WhiteboardObject): string | null;
+  /** The loaded picture of an image the board owns; null before that, or when it names no size. */
+  pictureOf(object: WhiteboardObject): TilePicture | null;
   /** Loads a failed preview again. */
   retry(object: WhiteboardObject): void;
   /** Asks the sources again: the ones named, else every one held. */
@@ -86,6 +94,16 @@ export function useBoardTiles(): BoardTiles | null {
         if (!source) return null;
         if (object.type === "image") return object.alt || null;
         return tileName(loader.view(source), source);
+      },
+      pictureOf(object) {
+        if (object.type !== "image") return null;
+        const view = loader.view(
+          { type: "image", media: object.media },
+          tileShape(object.box.w, object.box.h),
+        );
+        if (!("body" in view) || view.body.kind !== "picture") return null;
+        const { picture } = view.body;
+        return picture.width > 0 && picture.height > 0 ? picture : null;
       },
       retry(object) {
         const source = tileSourceOf(object);

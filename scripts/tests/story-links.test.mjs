@@ -254,8 +254,8 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   // 1.80.0 (DG-579) the browser's first workspace visit.
   // 1.81.0 (DG-537) the asset search finds whiteboards.
   // 1.82.0 (DG-547) theme packages.
-  // 1.83.0 (DG-548) designs and packages started empty or as a separate copy.
-  assert.equal(contract.info.version, "1.83.0");
+  // 1.84.0 (DG-536) a Media picture imported from a link.
+  assert.equal(contract.info.version, "1.84.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

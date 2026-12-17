@@ -40,6 +40,8 @@ export type MarqueeMode = "touching" | "enclosing";
 /** The geometry a scale writes into one object. */
 export type GeometryPatch =
   | { box: Rect }
+  /** An image's window on its picture, with the box that shows it (DG-536). */
+  | { box: Rect; crop: Rect | undefined }
   /** A layout's tracks or gap: its cells follow (DG-538). */
   | {
       columns?: number[];

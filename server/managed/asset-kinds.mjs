@@ -113,6 +113,11 @@
  *   Media): the Media operations accept it, and every create and save derives
  *   the revision's linked images from the pictures its source names. Set for
  *   a Markdown document and a whiteboard; absent means false.
+ * - `ownedMediaBytes` (DG-536): the most bytes the distinct pictures of one
+ *   revision of the kind may have together. They are then counted apart from
+ *   the closure byte limit, which still holds for everything else. Absent
+ *   means null: the kind's pictures count in the closure like its text. One
+ *   picture keeps the upload limit either way.
  *
  * A new kind is one more entry; the consumers stay unchanged unless the kind
  * brings a new `format` or `compare` mode.
@@ -449,8 +454,11 @@ const ENTRIES = [
     dependencySource: null,
     schemaVersion: "1",
     compare: "whiteboard",
-    // DG-536: its image objects name pictures of its own Media.
+    // DG-536: its image objects name pictures of its own Media, 60 MB of
+    // them together (the browser's `BOARD_IMAGES_MAX_BYTES`; a test keeps
+    // the two equal).
     ownedMedia: true,
+    ownedMediaBytes: 60_000_000,
     exportRoot: "whiteboards",
     exportExtension: ".yaml",
     proposalSlots: OPEN_PROPOSAL_SLOTS,
@@ -524,6 +532,7 @@ export const ASSET_KINDS = Object.freeze(
       refusedOwnSlots: Object.freeze([...(entry.refusedOwnSlots ?? [])]),
       fragments: entry.fragments && Object.freeze([...entry.fragments]),
       ownedMedia: entry.ownedMedia === true,
+      ownedMediaBytes: entry.ownedMediaBytes ?? null,
     }),
   ),
 );
@@ -555,6 +564,11 @@ export function assetKind(id) {
  */
 export const MAX_ASSET_SOURCE_BYTES = Math.max(
   ...ASSET_KINDS.map((k) => k.maxBytes),
+);
+
+/** DG-536: the largest `ownedMediaBytes` of any kind. */
+export const MAX_OWNED_MEDIA_BYTES = Math.max(
+  ...ASSET_KINDS.map((k) => k.ownedMediaBytes ?? 0),
 );
 
 /** `{ [kind]: value }` for every kind whose `field` is not null, frozen. */

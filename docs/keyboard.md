@@ -262,13 +262,19 @@ there, and `N`, `T` or `R` followed by `Enter`, or `Mod` `V`, put the new object
 key moves the content inside its cell; once its middle is outside, it has left the cell. `Delete`
 on the layout itself asks whether its content stays on the board.
 
-An image file (DG-536) comes onto the board with "Image from file…" in the same menu: it goes to the
-middle of the visible canvas, or to where the menu was opened with the pointer. `Mod` `V` places an
-image or text from the clipboard at the last pointer position on the canvas, else in the middle. Text
-becomes one text object with its tabs and line breaks, and so do the cells of a spreadsheet; an image
-wins over any other text beside it. In an open text a paste stays with the text. While an image could not be added and nothing is selected, `Tab`
-goes to its "Try again" and "Remove" buttons first and from there to the first object; `Esc`, and
-`Shift` `Tab` on the first button, go back to the canvas.
+The board's menu (DG-536) also has "Paste", "Paste as stickies", a sticky note, a text, the shapes, a
+frame and "Image", whose submenu has "From file…". The arrow keys move in it, `→` opens a submenu and
+`←` closes it, `Enter` chooses and `Esc` goes back to the canvas. What is chosen goes to where the menu
+was opened with the pointer, else to the middle of the visible canvas.
+
+`Mod` `V` places an image or text from the clipboard at the last pointer position on the canvas, else
+in the middle. Text becomes one text object with its tabs and line breaks, and so do the cells of a
+spreadsheet; an image wins over any other text beside it. `Mod` `Shift` `V` makes sticky notes of the
+text, one for each line or table cell: they show pale where they will be, `Enter` places them and
+`Esc` cancels, and `Tab` goes to the "Cancel" and "Place" buttons. In an open text a paste stays with
+the text. While an image could not be added and nothing is selected, `Tab` goes to its "Try again" and
+"Remove" buttons first and from there to the first object; `Esc`, and `Shift` `Tab` on the first
+button, go back to the canvas.
 
 | Keys                          | Second binding | What it does                                                                                                                                  |
 | ----------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -299,6 +305,7 @@ goes to its "Try again" and "Remove" buttons first and from there to the first o
 | `Esc`                         |                | Cancel a drag, then go back to the Select tool, then clear the selection                                                                      |
 | `Mod` `D`                     |                | Duplicate the selection, 16 units to the side                                                                                                 |
 | `Mod` `V`                     |                | Place an image or text from the clipboard at the pointer, else in the middle                                                                  |
+| `Mod` `Shift` `V`             |                | Preview the clipboard's text as sticky notes (Enter places them, Esc cancels)                                                                 |
 | `Delete`                      | `Backspace`    | Delete the selection                                                                                                                          |
 | `Mod` `G`                     |                | Group the selection                                                                                                                           |
 | `Mod` `Shift` `G`             |                | Ungroup the selected groups                                                                                                                   |

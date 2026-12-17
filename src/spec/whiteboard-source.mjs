@@ -22,7 +22,8 @@
  *         # { point: { x, y } }; a bound end never carries coordinates
  *     - { id, type: ink, at: { x, y }, points: [[x, y], [x, y, pressure], …],
  *         brush?: pen|marker|highlighter, width?, color? }      # points relative to `at`
- *     - { id, type: image, media: <media id>, box, alt? }
+ *     - { id, type: image, media: <media id>, box, alt?, crop?: { x, y, w, h } }
+ *         # crop: the part of the picture the box shows, in fractions of the picture (DG-536)
  *     - { id, type: placement, asset: <document id>, part?, resolution: live|approved, box }
  *     - { id, type: frame, box, members: [<object id>, …], title?, color? }
  *     - { id, type: group, members: [<object id>, …] }
@@ -290,7 +291,10 @@ const OBJECT_FIELDS = {
     ["at", "points"],
     ["brush", "width", "color"],
   ],
-  image: [["media", "box"], ["alt"]],
+  image: [
+    ["media", "box"],
+    ["alt", "crop"],
+  ],
   placement: [["asset", "resolution", "box"], ["part"]],
   frame: [
     ["box", "members"],
@@ -575,6 +579,48 @@ function checkRect(report, value, segments) {
     }
   }
   return ok;
+}
+
+/** An image's crop: a window inside the picture, in fractions of it with at most four decimals. */
+function checkCrop(report, value, segments) {
+  const keys = ["x", "y", "w", "h"];
+  if (!isRecord(value)) {
+    report.add(
+      "wrong-type",
+      segments,
+      `Expected a mapping { x, y, w, h }, got ${describe(value)}.`,
+    );
+    return;
+  }
+  checkKeys(report, value, segments, keys);
+  if (!requireKeys(report, value, segments, keys)) return;
+  for (const key of keys) {
+    const part = value[key];
+    const side = key === "w" || key === "h";
+    if (
+      typeof part === "number" &&
+      Number(part.toFixed(4)) === part &&
+      part <= 1 &&
+      (side ? part > 0 : part >= 0)
+    )
+      continue;
+    report.add(
+      "bad-geometry",
+      [...segments, key],
+      `${describe(part)} is no part of the picture: use a fraction ${side ? "above 0 and at most 1" : "from 0 to 1"}, with at most four decimals.`,
+    );
+    return;
+  }
+  for (const [start, side] of [
+    ["x", "w"],
+    ["y", "h"],
+  ])
+    if (Math.round((value[start] + value[side]) * 10000) > 10000)
+      report.add(
+        "out-of-range",
+        [...segments, side],
+        `The crop ends outside the picture: \`${start}\` and \`${side}\` together are at most 1.`,
+      );
 }
 
 function checkPoint(report, value, segments) {
@@ -880,6 +926,7 @@ export function validateWhiteboard(value, options = {}) {
       if (field === undefined || field === null) continue;
       const fieldAt = [...at, key];
       if (key === "box") checkRect(report, field, fieldAt);
+      else if (key === "crop") checkCrop(report, field, fieldAt);
       else if (key === "at") checkPoint(report, field, fieldAt);
       else if (key === "color") checkColor(report, field, fieldAt);
       else if (key === "points") checkInkPoints(report, field, fieldAt);
@@ -1470,6 +1517,8 @@ export function normalizeWhiteboard(value) {
     const [required, optional] = OBJECT_FIELDS[object.type];
     for (const key of [...required, ...optional]) {
       const field = object[key];
+      // An image that shows its whole picture has no crop, not an empty one.
+      if (key === "crop" && (field === undefined || field === null)) continue;
       // A layout that gives cell boxes has no tracks, not empty ones.
       if (object.type === "layout" && TRACK_KEYS.has(key)) {
         if (hasTracks(object))

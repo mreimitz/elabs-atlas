@@ -316,6 +316,12 @@ export const SHORTCUTS: readonly Shortcut[] = [
       "Whiteboard: place an image or text from the clipboard at the pointer, else in the middle",
   },
   {
+    id: "whiteboard-paste-stickies",
+    keys: ["Mod", "Shift", "V"],
+    label:
+      "Whiteboard: preview the clipboard's text as sticky notes (Enter places them, Esc cancels)",
+  },
+  {
     id: "whiteboard-delete",
     keys: ["Delete"],
     alt: ["Backspace"],

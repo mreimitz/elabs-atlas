@@ -3,18 +3,18 @@
  * `images` prop). Without it the board takes no files: no drop, no paste, no menu entry. The
  * hosted page's answers are in `managed-board-images.ts`; a test passes its own.
  */
-import type { PictureSize } from "../../managed/authoring/images";
+import type {
+  ImportedPicture,
+  PictureSize,
+} from "../../managed/authoring/images";
 import type { DocumentUploads } from "../../state/document-uploads";
 
-/** What a save of the board counts against `PICTURE_MAX_BYTES`, as far as it is stored. */
+/** What a save of the board counts against `BOARD_IMAGES_MAX_BYTES`, as far as it is stored. */
 export interface StoredImages {
   /** The bytes of the board's stored pictures, by media ID. */
   readonly bytes: ReadonlyMap<string, number>;
-  /** A copied board's source is counted with it: its text, and its pictures. */
-  readonly source: {
-    readonly textBytes: number;
-    readonly media: readonly string[];
-  };
+  /** The pictures of a copied board's source, which are counted with its own. */
+  readonly source: { readonly media: readonly string[] };
 }
 
 export interface BoardImages {
@@ -32,6 +32,11 @@ export interface BoardImages {
       onProgress: (sent: number, total: number) => void;
     },
   ): Promise<string>;
+  /**
+   * Stores the picture behind a public link with the board. Rejects with `PictureUploadError`.
+   * Absent: the menu offers no link.
+   */
+  fromLink?(url: string, signal: AbortSignal): Promise<ImportedPicture>;
   /** The stored sizes of at least `media`, where the server knows them. */
   stored(media: readonly string[], signal: AbortSignal): Promise<StoredImages>;
   /** Tells the page's unsaved-changes guards about the files, until the answer is called. */

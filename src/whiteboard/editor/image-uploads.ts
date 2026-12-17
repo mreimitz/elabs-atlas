@@ -8,18 +8,22 @@
  * that comes after Remove, after the board was left or after a newer run inserts nothing. A retry
  * sends the same file, which the server knows by its bytes.
  *
- * The board stays one that can be saved. A save counts the text and every distinct picture
- * together (`PICTURE_MAX_BYTES`), so the sum is made with the text that would be written, at the
+ * The board stays one that can be saved. A save counts every distinct picture of the
+ * board together (`BOARD_IMAGES_MAX_BYTES`), so the sum is made with the pictures it would hold, at the
  * moment it would be: files dropped together count together, and the one that no longer fits
  * stays a tile that says so. A picture already on the board adds nothing, which only its stored ID
  * tells, so nothing is refused for the sum before the upload.
  *
  * Offline, an upload stops and waits; back online it starts again.
  *
+ * A picture from a link is the server's to fetch (`fromLink`): no tile, the dialog that asked for
+ * the link waits for it. It is counted and placed by the same rules.
+ *
  * A file that is sent or waits is an unsaved change to the guards (`DocumentUploads`); one that
  * failed is not, the person has seen it.
  */
 import {
+  BOARD_IMAGES_MAX_BYTES,
   PICTURE_LABELS,
   PICTURE_MAX_BYTES,
   PictureUploadError,
@@ -48,12 +52,17 @@ export interface UploadTile {
   readonly retryable: boolean;
 }
 
+/** How long the status confirms what a paste placed. */
+export const TOLD_MS = 3000;
+
 interface Job {
   readonly file: File;
   readonly size: PictureSize | null;
   readonly images: BoardImages;
   /** The only file of its drop: it is selected when it arrives. */
   readonly alone: boolean;
+  /** Counts the images that arrived of a paste whose result the status tells. */
+  readonly told: { placed: number } | null;
   /** Stops the run in progress. */
   stop: AbortController;
 }
@@ -73,7 +82,7 @@ export class ImageUploads implements DocumentUploads {
   private queue: { id: string; job: Job; stop: AbortController }[] = [];
   private active = 0;
   private made = 0;
-  /** Files being measured, which have no tile yet. */
+  /** Files being measured and links being fetched, which have no tile. */
   private measuring = 0;
   private failed = 0;
   private moves = 0;
@@ -81,7 +90,7 @@ export class ImageUploads implements DocumentUploads {
   private session: AbortController | null = null;
   /** What the server said about stored pictures, and which it was asked about. */
   private bytes = new Map<string, number>();
-  private source: StoredImages["source"] = { textBytes: 0, media: [] };
+  private source: StoredImages["source"] = { media: [] };
   private asked = new Set<string>();
 
   constructor(
@@ -149,13 +158,16 @@ export class ImageUploads implements DocumentUploads {
   /**
    * Puts `files` on the board in a row centred on `at` (null: the view's centre). With `free` the
    * row steps past anything that has its exact place. A file of another type is left out, and
-   * the status says so; so it does when the board's text cannot be read, which takes none.
+   * the status says so; so it does when the board's text cannot be read, which takes none. With
+   * `tell` the status says how many arrived.
    */
   async add(
     files: readonly File[],
     at: Point | null,
     free = at === null,
+    tell = false,
   ): Promise<void> {
+    const told = tell ? { placed: 0 } : null;
     const images = this.images();
     const { controller, session } = this;
     if (!images || !session) return;
@@ -199,6 +211,7 @@ export class ImageUploads implements DocumentUploads {
         size: measured[i] ?? null,
         images,
         alone: taken.length === 1,
+        told,
         stop: new AbortController(),
       });
       return {
@@ -214,6 +227,66 @@ export class ImageUploads implements DocumentUploads {
     this.failed += added.filter(({ state }) => state === "failed").length;
     this.show([...this.tiles, ...added]);
     for (const { id, state } of added) if (state !== "failed") this.start(id);
+  }
+
+  /**
+   * DG-536: puts the picture behind `url` on the board, centred on `at` and stepping past anything
+   * that has its exact place, as the selected object. Answers null once it is there, and when
+   * `stopped` or the board's end came first; else the sentence that says why not.
+   */
+  async fromLink(
+    url: string,
+    at: Point | null,
+    stopped: AbortSignal,
+  ): Promise<string | null> {
+    const images = this.images();
+    const { controller, session } = this;
+    if (!images?.fromLink || !session) return null;
+    const signal = AbortSignal.any([session.signal, stopped]);
+    const centre = at ?? controller.viewCentre();
+    this.measuring += 1;
+    this.moves += 1;
+    try {
+      const picture = await images.fromLink(url, signal);
+      const { mediaId: media, byteLength } = picture;
+      await this.weigh(images, media, byteLength, signal);
+      return await new Promise<string | null>((resolve, reject) => {
+        const place = () =>
+          controller.whenIdle(() => {
+            if (signal.aborted) return resolve(null);
+            if (this.unasked()) {
+              this.weigh(images, media, byteLength, signal).then(place, reject);
+              return;
+            }
+            const { board } = controller.store;
+            if (!board) return resolve(EDITOR_LABELS.imagesUnreadable);
+            const sizes = [fileSize(picture.size)];
+            const taken = this.tiles.map(({ box }) => box);
+            const [box] = tileRow(
+              sizes,
+              freePoint(board, sizes, centre, taken),
+            );
+            resolve(
+              controller.placeImage(
+                { media, alt: picture.alt, box: box! },
+                { refuse: this.refuse, select: true },
+              ),
+            );
+          });
+        place();
+      });
+    } catch (error) {
+      if (signal.aborted) return null;
+      return error instanceof PictureUploadError
+        ? error.message
+        : EDITOR_LABELS.imageFailed;
+    } finally {
+      // `close` has set the count back already.
+      if (!session.signal.aborted) {
+        this.measuring -= 1;
+        this.moves += 1;
+      }
+    }
   }
 
   /** "Try again": one new run of a failed tile; a second press finds it running. */
@@ -268,7 +341,7 @@ export class ImageUploads implements DocumentUploads {
         },
       });
       if (signal.aborted) return;
-      await this.weigh(job, media, signal);
+      await this.weigh(job.images, media, job.file.size, signal);
       this.arrive(id, job, media, signal);
     } catch (error) {
       this.fail(id, error, signal);
@@ -277,15 +350,16 @@ export class ImageUploads implements DocumentUploads {
 
   /** Reads the stored sizes of `media` and of every picture the board shows now. */
   private async weigh(
-    job: Job,
+    images: BoardImages,
     media: string,
+    size: number,
     signal: AbortSignal,
   ): Promise<void> {
     const ask = [...new Set([...this.onBoard(), media])];
-    const { bytes, source } = await job.images.stored(ask, signal);
+    const { bytes, source } = await images.stored(ask, signal);
     if (signal.aborted) return;
     for (const [id, size] of bytes) this.bytes.set(id, size);
-    if (!this.bytes.has(media)) this.bytes.set(media, job.file.size);
+    if (!this.bytes.has(media)) this.bytes.set(media, size);
     for (const id of ask) this.asked.add(id);
     this.source = source;
   }
@@ -295,6 +369,11 @@ export class ImageUploads implements DocumentUploads {
     return (board?.objects ?? []).flatMap((object) =>
       object.type === "image" ? [object.media] : [],
     );
+  }
+
+  /** The board took in another text meanwhile, with pictures nobody has asked about. */
+  private unasked(): boolean {
+    return this.onBoard().some((shown) => !this.asked.has(shown));
   }
 
   /** The picture is stored: it takes its tile's place, once no gesture is in progress. */
@@ -307,9 +386,8 @@ export class ImageUploads implements DocumentUploads {
     this.controller.whenIdle(() => {
       const tile = this.tiles.find((t) => t.id === id);
       if (signal.aborted || !tile) return;
-      // The board took in another text meanwhile, with pictures nobody has asked about.
-      if (this.onBoard().some((shown) => !this.asked.has(shown))) {
-        this.weigh(job, media, signal).then(
+      if (this.unasked()) {
+        this.weigh(job.images, media, job.file.size, signal).then(
           () => this.arrive(id, job, media, signal),
           (error: unknown) => this.fail(id, error, signal),
         );
@@ -319,23 +397,27 @@ export class ImageUploads implements DocumentUploads {
         { media, alt: altTextOf(job.file.name), box: tile.box },
         { refuse: this.refuse, select: job.alone },
       );
-      if (refused === null) this.remove(id);
+      if (refused === null) {
+        this.remove(id);
+        if (job.told)
+          this.controller.store.setStatus(
+            EDITOR_LABELS.imagesPlaced((job.told.placed += 1)),
+            TOLD_MS,
+          );
+      }
       // Another image can be taken off the board, and then this one fits.
       else
         this.patch(id, { state: "failed", detail: refused, retryable: true });
     });
   }
 
-  /** Why a save of `text` with these pictures would be refused, or null. */
-  private refuse = (
-    text: string,
-    media: ReadonlySet<string>,
-  ): string | null => {
+  /** Why a save of the board with these pictures would be refused, or null. */
+  private refuse = (media: ReadonlySet<string>): string | null => {
     if (media.size > MAX_IMAGES) return EDITOR_LABELS.imagesTooMany;
-    let total = new TextEncoder().encode(text).length + this.source.textBytes;
+    let total = 0;
     for (const id of new Set([...media, ...this.source.media]))
       total += this.bytes.get(id) ?? 0;
-    return total > PICTURE_MAX_BYTES ? EDITOR_LABELS.imagesTooLarge : null;
+    return total > BOARD_IMAGES_MAX_BYTES ? EDITOR_LABELS.imagesTooLarge : null;
   };
 
   private fail(id: string, error: unknown, signal: AbortSignal): void {

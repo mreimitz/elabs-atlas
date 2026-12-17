@@ -16,11 +16,17 @@ import {
 } from "../client";
 import {
   altTextOf,
+  documentAssetUrl,
   imageMarkdown,
   isAssetContentType,
   type StagedAsset,
 } from "../document-assets";
-import type { Tagged, UploadMediaPictureInput, UploadOptions } from "../client";
+import type {
+  ManagedClient,
+  Tagged,
+  UploadMediaPictureInput,
+  UploadOptions,
+} from "../client";
 import { MEDIA_NAME_MAX, type MediaItem } from "../document-media";
 
 /** The sentences the editor shows for images (existing toast, no new surface). */
@@ -309,11 +315,16 @@ export function defaultMediaName(fileName: string): string {
 // ── DG-536: one picture for an asset that owns pictures (a whiteboard) ──────────────────
 
 /**
- * The largest picture an asset can hold, and the most its text and all its pictures may have
- * together. The server takes a larger upload (`maxPictureBytes`) but no save that names it: a save
- * counts the text and every distinct picture against `maxClosureBytes` (server/managed/facts.mjs).
+ * The largest picture an asset can hold (`maxClosureBytes`, server/managed/facts.mjs, the limit of
+ * one upload).
  */
 export const PICTURE_MAX_BYTES = 12_000_000;
+
+/**
+ * The most bytes a whiteboard's distinct pictures may have together; its text is not counted with
+ * them (`ownedMediaBytes`, server/managed/asset-kinds.mjs).
+ */
+export const BOARD_IMAGES_MAX_BYTES = 60_000_000;
 
 /** The sentences for a picture refused before or by the upload. */
 export const PICTURE_LABELS = {
@@ -368,6 +379,28 @@ export interface PictureSize {
   height: number;
 }
 
+/** The natural size of the picture at `url`; `null` without one, or once `signal` stopped it. */
+function naturalSize(
+  url: string,
+  signal?: AbortSignal,
+): Promise<PictureSize | null> {
+  return new Promise((resolve) => {
+    const picture = new Image();
+    const stop = () => resolve(null);
+    picture.onload = () => {
+      signal?.removeEventListener("abort", stop);
+      const { naturalWidth: width, naturalHeight: height } = picture;
+      resolve(width > 0 && height > 0 ? { width, height } : null);
+    };
+    picture.onerror = () => {
+      signal?.removeEventListener("abort", stop);
+      resolve(null);
+    };
+    signal?.addEventListener("abort", stop, { once: true });
+    picture.src = url;
+  });
+}
+
 /**
  * The picture's natural size in pixels, read by the browser from the file itself; `null` when it
  * cannot draw it or the picture has no size of its own (an SVG without one).
@@ -375,15 +408,7 @@ export interface PictureSize {
 export async function pictureSize(file: Blob): Promise<PictureSize | null> {
   const url = URL.createObjectURL(file);
   try {
-    return await new Promise((resolve) => {
-      const picture = new Image();
-      picture.onload = () => {
-        const { naturalWidth: width, naturalHeight: height } = picture;
-        resolve(width > 0 && height > 0 ? { width, height } : null);
-      };
-      picture.onerror = () => resolve(null);
-      picture.src = url;
-    });
+    return await naturalSize(url);
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -443,6 +468,105 @@ export async function uploadOwnedPicture(
   } catch (error) {
     if (isAbort(error)) throw error;
     throw pictureUploadError(error);
+  }
+}
+
+/** The sentences for a picture a link did not give. */
+const LINK_LABELS = {
+  notPublic: "This link is not a public image link.",
+  unreachable: "The image could not be fetched. Try again.",
+  tooMany: "Too many imports. Wait a minute and try again.",
+} as const;
+
+/** The longest link the server takes (`MAX_LINK_URL_LENGTH`). */
+const LINK_MAX = 2048;
+
+/** A refused import as its typed reason: what differs from an upload is what the link gave. */
+function linkImportError(error: unknown): PictureUploadError {
+  const fail = (
+    reason: PictureFailureReason,
+    retryable: boolean,
+    message: string,
+  ) => new PictureUploadError(reason, retryable, message, { cause: error });
+  switch (isManagedApiError(error) ? error.code : null) {
+    case "link-not-public":
+    case "invalid-request":
+      return fail("wrong-type", false, LINK_LABELS.notPublic);
+    case "link-unreachable":
+      return fail("server", true, LINK_LABELS.unreachable);
+    case "validation-failed":
+      return fail("wrong-type", false, PICTURE_LABELS.type);
+    case "capacity-exceeded":
+      return fail("server", true, LINK_LABELS.tooMany);
+    default:
+      return pictureUploadError(error);
+  }
+}
+
+/** The file name a link ends in; empty when it names none. */
+function linkFileName(url: string): string {
+  try {
+    return decodeURIComponent(
+      new URL(url).pathname.split("/").filter(Boolean).at(-1) ?? "",
+    );
+  } catch {
+    return "";
+  }
+}
+
+export interface ImportedPicture extends UploadedPicture {
+  byteLength: number;
+  /** The alt text made from the file name in the link. */
+  alt: string;
+}
+
+/**
+ * DG-536: the server downloads the picture behind a public link into the Media of `owner`, filed
+ * under the file name in the link. Nothing here asks the link's own address; the size is read from
+ * the stored copy. Sent again, the same picture resolves to the one already stored.
+ *
+ * Rejects with `PictureUploadError`, or with the `AbortError` when `signal` stopped it.
+ */
+export async function importOwnedPicture(
+  client: Pick<ManagedClient, "importMediaPicture">,
+  owner: { id: string; kind: DocumentKind },
+  url: string,
+  {
+    signal,
+    measure = (mediaId, stopped) =>
+      naturalSize(documentAssetUrl(mediaId), stopped),
+  }: {
+    signal?: AbortSignal;
+    /** Reads the stored picture's natural size (tests supply their own). */
+    measure?: (
+      mediaId: string,
+      signal?: AbortSignal,
+    ) => Promise<PictureSize | null>;
+  } = {},
+): Promise<ImportedPicture> {
+  if (!ownsMedia(owner.kind))
+    throw new TypeError(`A ${owner.kind} owns no pictures.`);
+  signal?.throwIfAborted();
+  if (url === "" || url.length > LINK_MAX)
+    throw new PictureUploadError("wrong-type", false, LINK_LABELS.notPublic);
+  const fileName = linkFileName(url);
+  try {
+    const { value } = await client.importMediaPicture(
+      owner.id,
+      { url, name: defaultMediaName(fileName) },
+      signal,
+    );
+    const size = await measure(value.assetId, signal).catch(() => null);
+    signal?.throwIfAborted();
+    return {
+      mediaId: value.assetId,
+      size,
+      byteLength: value.byteLength,
+      alt: altTextOf(fileName),
+    };
+  } catch (error) {
+    if (isAbort(error)) throw error;
+    throw linkImportError(error);
   }
 }
 

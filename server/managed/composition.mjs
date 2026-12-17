@@ -1496,10 +1496,12 @@ function composeWith({
       );
       // DG-313 and DG-335: one guarded picture downloader (image-fetch.mjs:
       // its SSRF checks, byte cap and per-person download bucket), shared by
-      // image_create's service and the MCP media facade's uploads by url, so
-      // both count against the same per-person limit.
+      // image_create's service, the MCP media facade's uploads by url and the
+      // browser's "From link" (DG-536), so all count against the same
+      // per-person limit.
       const imageFetch = (seams.createImageFetch ?? createImageFetch)()
         .fetchImage;
+      dependencies.imageFetch = imageFetch;
       // DG-165 document Blocks: the chart, table and other block assets of
       // a Markdown document, each with its own revision log.
       dependencies.blocks = blockAdapter(

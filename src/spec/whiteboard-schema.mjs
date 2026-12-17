@@ -142,6 +142,31 @@ const schema = {
         h: ref("size"),
       },
     },
+    crop: {
+      description:
+        "The part of the picture the box shows, in fractions of the picture; it ends inside the picture.",
+      type: "object",
+      required: ["x", "y", "w", "h"],
+      additionalProperties: false,
+      properties: {
+        x: ref("fraction"),
+        y: ref("fraction"),
+        w: ref("fractionSize"),
+        h: ref("fractionSize"),
+      },
+    },
+    fraction: {
+      type: "number",
+      multipleOf: 0.0001,
+      minimum: 0,
+      maximum: 1,
+    },
+    fractionSize: {
+      type: "number",
+      multipleOf: 0.0001,
+      exclusiveMinimum: 0,
+      maximum: 1,
+    },
     point: {
       type: "object",
       required: ["x", "y"],
@@ -273,7 +298,7 @@ const schema = {
         objectType(
           "image",
           ["media", "box"],
-          { media: name, box: ref("rect"), alt: text },
+          { media: name, box: ref("rect"), alt: text, crop: ref("crop") },
           "An image the board owns.",
         ),
         objectType(

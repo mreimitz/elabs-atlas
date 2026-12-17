@@ -14,8 +14,8 @@
  * - M4 (Dark): Mod+V places a copied image at the pointer, and copied spreadsheet cells as one text
  *   object there, which one undo takes away. A paste in an open text field, words or image, stays
  *   with that field.
- * - M9: Alex adds an image by keyboard ("Image from file…"). Chris, a reader of that folder, sees
- *   it and has no way to add one, on a desktop and on a phone; the server refuses his upload. Then
+ * - M9: Alex adds an image by keyboard ("From file…"). Chris, a reader of that folder, sees
+ *   it and has no way to add one, on a desktop and on a phone; the server refuses his upload and his link. Then
  *   Alex takes him off the folder: to the Outsider the board, its pictures and the image do not exist,
  *   and neither does a place to upload to.
  * - M10: Chris's upload is held while Alex makes him a reader. Released, it is refused: the tile
@@ -43,7 +43,7 @@ const WORDS = {
   failed: "This image was not added.",
   retry: "Try again",
   remove: "Remove",
-  fromFile: "Image from file…",
+  fromFile: "From file…",
 };
 
 const EDITOR = '[data-slot="whiteboard-editor"]';
@@ -229,6 +229,15 @@ export async function whiteboardMediaWalk(
       },
       { path: uploadPath(id), bytes: noisePng(20, 20).toString("base64") },
     );
+
+  /** The same for an image from a link: a reader must be stopped before anything is downloaded. */
+  const sendLink = async (page, id) =>
+    (
+      await api(page, "POST", `${uploadPath(id)}/from-link`, {
+        url: "https://127.0.0.1/not-mine.png",
+        name: "Not mine",
+      })
+    ).status;
 
   /** The failed `upload` tile offers `names` and no more, all of it inside the tile's own box. */
   const failedTile = async (page, tag, upload, names) => {
@@ -658,6 +667,9 @@ export async function whiteboardMediaWalk(
       });
     });
 
+    // From here in the other theme: the tile's states are seen in both.
+    await wearTheme(author, origin, dark);
+
     await part("M3 answer lost", author, async () => {
       const tag = `${who} (M3, answer lost)`;
       const id = await store(author, folderId, "M3 lost");
@@ -691,6 +703,7 @@ export async function whiteboardMediaWalk(
             DROP,
           );
           await failedTile(author, tag, upload, [WORDS.retry, WORDS.remove]);
+          await shot(author, "whiteboard-image-failed-dark");
         } finally {
           await cdp.detach();
         }
@@ -740,7 +753,7 @@ export async function whiteboardMediaWalk(
               await expect(author.getByRole("alertdialog")).toHaveCount(0);
             },
           );
-          await shot(author, "whiteboard-image-done-waits-light");
+          await shot(author, "whiteboard-image-done-waits-dark");
           await done.click();
           const ask = author.getByRole("alertdialog");
           await verify(`${tag}: a second Done asks`, () =>
@@ -772,8 +785,6 @@ export async function whiteboardMediaWalk(
         }
       });
     });
-
-    await wearTheme(author, origin, dark);
 
     await part("M4 paste", author, async () => {
       const tag = `${who} (M4, ${dark})`;
@@ -940,7 +951,10 @@ export async function whiteboardMediaWalk(
         await camera(admin);
         await admin.locator(EDITOR).focus();
         await admin.keyboard.press("Shift+F10");
-        const entry = admin.locator(`${MENU} ${FROM_FILE}`);
+        await admin
+          .locator(`${MENU} [data-menu-entry="board-image"]`)
+          .press("ArrowRight");
+        const entry = admin.locator(`[role="menu"] ${FROM_FILE}`);
         await expect(entry).toContainText(WORDS.fromFile);
         const chooser = admin.waitForEvent("filechooser", { timeout: 15000 });
         const [files] = await Promise.all([chooser, entry.press("Enter")]);
@@ -966,11 +980,13 @@ export async function whiteboardMediaWalk(
       await openBoard(author, id);
       await addsNothing(author, reader, id);
       const refused = await sendPicture(author, id);
+      const refusedLink = await sendLink(author, id);
       const stored = await pictures(admin, id);
       check(
-        `${reader}: the server refuses his upload and stores nothing`,
-        (refused === 403 || refused === 404) && stored.length === 1,
-        `${refused}, ${stored.length} stored`,
+        `${reader}: the server refuses his upload and his link, and stores nothing`,
+        [refused, refusedLink].every((code) => code === 403 || code === 404) &&
+          stored.length === 1,
+        `${refused} ${refusedLink}, ${stored.length} stored`,
       );
 
       const touch = `${who} (M9, phone ${phone.width}x${phone.height})`;
@@ -1032,11 +1048,12 @@ export async function whiteboardMediaWalk(
         asOutsider,
       );
       const turnedAway = await sendPicture(author, id);
+      const turnedLink = await sendLink(author, id);
       const kept = await pictures(admin, id);
       check(
-        `${outsider}: there is no place for his upload and nothing is stored`,
-        turnedAway === 404 && kept.length === 1,
-        `${turnedAway}, ${kept.length} stored`,
+        `${outsider}: there is no place for his upload or his link and nothing is stored`,
+        turnedAway === 404 && turnedLink === 404 && kept.length === 1,
+        `${turnedAway} ${turnedLink}, ${kept.length} stored`,
       );
       await author.reload({ waitUntil: "domcontentloaded" });
       await verify(

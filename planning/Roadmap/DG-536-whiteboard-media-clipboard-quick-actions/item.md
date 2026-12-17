@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard images, clipboard and quick actions"
 description: "Authors bring content onto a board fast: external image drops and paste, plain text paste, Paste as stickies with a preview, a stored copy from a public image link, and the same insert commands from right-click, keyboard and tablet quick actions, all reusing the managed media pipeline and its fetch protections."
 tags: ["roadmap", "DG-536"]
-timestamp: "2026-12-07T22:43:28Z"
+timestamp: "2026-12-17T19:30:00Z"
 status: "active"
 depends_on: ["DG-534"]
 mcp: "in-item"
@@ -22,12 +22,12 @@ Capture speed decides whether a board is used for real review work. Reusing the 
 ## Milestones
 
 - [x] Boards own media: the media pipeline accepts a whiteboard as owner, with the same staging, limits and read policy as a document
-- [ ] External image drop and image paste placed at the board point, with editing possible while the upload runs; failed uploads retry without duplicates
-- [ ] Plain paste stays editable text; Paste as stickies previews count and order before one commit
-- [ ] Public image link import stores a copy through the existing fetch protections; blocked and oversize links give a clear reason
-- [ ] Quick actions from right-click, keyboard and tablet run the same insert commands as the toolbar
-- [ ] MCP: stage images by bytes or public image link, attach, crop, resize, replace or remove; Paste as stickies with the same preview and result
-- [ ] Craft review: a named reviewer checks the quick menu, the paste dialog and upload states against the mocks in Light and Dark, on desktop and tablet, before READY
+- [x] External image drop and image paste placed at the board point, with editing possible while the upload runs; failed uploads retry without duplicates
+- [x] Plain paste stays editable text; Paste as stickies previews count and order before one commit
+- [x] Public image link import stores a copy through the existing fetch protections; blocked and oversize links give a clear reason
+- [x] Quick actions from right-click, keyboard and tablet run the same insert commands as the toolbar
+- [x] MCP: stage images by bytes or public image link, attach, crop, resize, replace or remove; Paste as stickies with the same preview and result
+- [x] Craft review: a named reviewer checks the quick menu, the paste dialog and upload states against the mocks in Light and Dark, on desktop and tablet, before READY
 
 ## Scope
 
@@ -68,7 +68,7 @@ experience-engineer for the editor; platform-engineer for import and MCP.
 
 - Placed images keep their natural size, capped at 480×360 board units and at least 16 units a side, before the author resizes them; a small image is never enlarged.
 - Paste as stickies: one sticky per line, or per cell for tab-separated text, at most 100 per paste; laid out as a grid with the columns of the table, or 5 columns for plain lines, 16-unit gap.
-- Upload limits and types are the media pipeline's own: 12,000,000 bytes for one image, and 12,000,000 bytes for all images of a board together with its text.
+- Upload types and the limit for one image are the media pipeline's own (12,000,000 bytes). All images of a board together may have 60,000,000 bytes, a limit of the whiteboard's own.
 
 ## Open decisions
 

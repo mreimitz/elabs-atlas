@@ -18,7 +18,11 @@ import {
 import { DEPENDENCY_COLUMNS } from "./content.mjs";
 import { StoreError, withBudget } from "../store-errors.mjs";
 import { validateCatalogSourceDescriptor } from "../catalog-compatibility.mjs";
-import { assetKind, PERSONAL_ROOT_MARK } from "../asset-kinds.mjs";
+import {
+  assetKind,
+  MAX_OWNED_MEDIA_BYTES,
+  PERSONAL_ROOT_MARK,
+} from "../asset-kinds.mjs";
 import { OWNED_IDS_SQL, inLibrarySql } from "../owned-charts.mjs";
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 // The additive counters of a read budget and of its consumption (`depth`,
@@ -33,6 +37,17 @@ export const READ_BUDGET_COUNTERS = Object.freeze([
   "assetBytes",
 ]);
 const counters = READ_BUDGET_COUNTERS;
+// DG-536: a kind may hold its pictures to a limit of its own, above the
+// budget's. A prefetch does not know the kind, so it compares the sizes with
+// the largest of these limits; the revision's own read still applies the
+// right one, so this only decides how much is read ahead.
+const MOST_PICTURE_BYTES = BigInt(MAX_OWNED_MEDIA_BYTES);
+const passes = (cost, left) =>
+  counters.some(
+    (k) =>
+      cost[k] > left[k] &&
+      !(k === "assetBytes" && cost[k] <= MOST_PICTURE_BYTES),
+  );
 const bad = () => {
   throw new StoreError("invalid-input");
 };
@@ -2192,7 +2207,7 @@ export function readModelRepositories(
           BigInt(light.get(doc).bytes),
         assetBytes: BigInt(c.asset_bytes),
       };
-      if (counters.some((k) => cost[k] > running[k])) break;
+      if (passes(cost, running)) break;
       for (const k of counters) if (k !== "assetBytes") running[k] -= cost[k];
       // A candidate read on its own, or past the allowance: this revision
       // is read on its own, the rest still in the batch.
@@ -2749,7 +2764,7 @@ export function readModelRepositories(
               h.row,
             assetBytes: BigInt(c.asset_bytes),
           };
-          if (counters.some((k) => cost[k] > running[k])) break;
+          if (passes(cost, running)) break;
           for (const k of counters)
             if (k !== "assetBytes") running[k] -= cost[k];
           const bytes = BigInt(c.batch_content);
@@ -2779,7 +2794,7 @@ export function readModelRepositories(
             BigInt(r.header_bytes) + BigInt(c.child_bytes) + answered.get(doc),
           assetBytes: BigInt(c.asset_bytes),
         };
-        if (counters.some((k) => cost[k] > budget[k])) continue;
+        if (passes(cost, budget)) continue;
         const bytes = BigInt(c.batch_content);
         if (bytes > allowance) continue;
         allowance -= bytes;

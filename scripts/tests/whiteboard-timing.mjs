@@ -1133,6 +1133,8 @@ async function runGesture(
   let after = async () => {};
   if (gesture === "marquee" || gesture === "pan") {
     start = await (editor ? panePoint(page) : paneStart(page));
+    // The Hand tool pans from anywhere, so a board that covers the whole screen is no obstacle.
+    if (!start && editor && gesture === "pan") start = at;
     if (!start) return { skipped: "no empty pane point to start from" };
     if (gesture === "pan") {
       await page.keyboard.press("h");

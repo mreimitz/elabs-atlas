@@ -21,17 +21,22 @@
  *
  * "Add Atlas asset" (DG-537) opens the asset picker; it is no tool, so it is never pressed.
  *
+ * "Image" and "Paste" (DG-536) are there on a touch screen only, as "Select several": without them
+ * nothing there reaches a file or the clipboard but the menu of a long-press.
+ *
  * Undo and Redo end the row (item design, DG-532 study): the same history Mod+Z and Shift+Mod+Z
  * step. They replace no control; undo had keys only, which a touch screen does not have.
  */
 import { memo, useSyncExternalStore, type ReactNode } from "react";
 import {
   Circle,
+  ClipboardPaste,
   Cylinder,
   Diamond,
   Eraser,
   Frame,
   Hand,
+  ImagePlus,
   LayoutDashboard,
   MousePointer2,
   PackagePlus,
@@ -337,6 +342,43 @@ export const ToolRow = memo(function ToolRow({
             </Button>
           </WithTooltip>
         ) : null}
+        {/* DG-536: a touch screen has neither the keys nor a file to drag. */}
+        {touch
+          ? (
+              [
+                [
+                  EDITOR_LABELS.image,
+                  "whiteboard-touch-image",
+                  <ImagePlus />,
+                  controller.chooseImages,
+                ],
+                [
+                  EDITOR_LABELS.paste,
+                  "whiteboard-touch-paste",
+                  <ClipboardPaste />,
+                  controller.paste,
+                ],
+              ] as const
+            ).map(([label, slot, icon, act]) =>
+              act ? (
+                <WithTooltip key={slot} label={label}>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    data-slot={slot}
+                    onClick={() => {
+                      focusCanvas();
+                      act();
+                    }}
+                    className="pointer-coarse:size-11"
+                  >
+                    {icon}
+                  </Button>
+                </WithTooltip>
+              ) : null,
+            )
+          : null}
         <HistoryButtons controller={controller} focusCanvas={focusCanvas} />
       </div>
     </TooltipProvider>

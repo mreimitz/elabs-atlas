@@ -5,6 +5,7 @@
 import { isMacPlatform } from "../../shell/keymap";
 import { CELL_FULL } from "../../spec/whiteboard-layout-edit.mjs";
 import type { BoardMenuCommand } from "./editor-controller";
+import { SHAPE_KINDS } from "./editor-tools";
 
 export const EDITOR_LABELS = Object.freeze({
   snap: "Snap",
@@ -68,11 +69,60 @@ export const EDITOR_LABELS = Object.freeze({
     `A whiteboard holds at most ${limit} Atlas assets and this one has ${have}. Nothing was added.`,
   /** DG-536: text pasted on the board: the history's name, then the refusal. */
   pasteText: "Paste a text",
+  /** DG-536: "Paste as stickies": the history's name, the bar's words and its two buttons. */
+  pasteStickies: (n: number) =>
+    n === 1 ? "Paste 1 sticky note" : `Paste ${n} sticky notes`,
+  stickies: {
+    bar: "Paste as stickies",
+    count: (n: number) => (n === 1 ? "1 note" : `${n} notes`),
+    cancel: "Cancel",
+    place: "Place",
+    /** For a screen reader, which does not see the pale notes. */
+    news: (count: string) =>
+      `${count} to place. Press Enter to place, Escape to cancel.`,
+  },
+  /** DG-536: the crop of an image: the menu's entry and the history's name, then the bar's words. */
+  crop: {
+    name: "Crop image",
+    cancel: "Cancel",
+    apply: "Apply",
+    /** For a screen reader: the keys, which the bar does not show. */
+    news: (mod: string) =>
+      `Crop image. Arrow keys move the window, ${mod} and arrow keys size it. Press Enter to apply, Escape to cancel.`,
+  },
+  /** The menu's two ways to paste, and the dialog for a browser that keeps the clipboard shut. */
+  paste: "Paste",
+  pasteAsStickies: "Paste as stickies",
+  pasteDialog: {
+    title: "Paste here",
+    note: (key: string, place: string) =>
+      `Press ${key} or use your device's Paste action. Atlas will place the content ${place}.`,
+    atMenu: "where you opened the menu",
+    atPointer: "where your pointer was",
+    inView: "in the middle of the view",
+    field: "Paste text or an image here",
+  },
+  pasteEmpty: "There is nothing to paste here.",
+  textPlaced: "Text placed",
+  imagesPlaced: (n: number) =>
+    n === 1 ? "1 image placed" : `${n} images placed`,
   pasteTooLong:
     "The text was not added: a whiteboard holds at most 2 MB of text.",
   /** DG-536: image files on the board. The history's name, then the menu's entry. */
   addImage: "Add an image",
-  imageFile: "Image from file…",
+  image: "Image",
+  imageFile: "From file…",
+  imageLink: "From link…",
+  linkDialog: {
+    title: "Add image from link",
+    note: "Atlas stores a copy of the image with this board.",
+    field: "Image link",
+    cancel: "Cancel",
+    add: "Add",
+    adding: "Adding…",
+  },
+  /** The same in a cell's plus menu, which has no "Image" submenu around it. */
+  cellImage: "Image from file…",
   dropImage: "Drop to place the image here",
   imageUploading: "Adding the image",
   imageFailed: "This image was not added.",
@@ -85,7 +135,7 @@ export const EDITOR_LABELS = Object.freeze({
   imagesWaiting: (n: number) =>
     n === 1 ? "Waiting to upload 1 image" : `Waiting to upload ${n} images`,
   imagesTooLarge:
-    "This board's images are larger than 12 MB together. Remove an image or use a smaller one.",
+    "This board's images are larger than 60 MB together. Remove an image or use a smaller one.",
   imagesTooMany: "A whiteboard can show at most 500 different images.",
   /** The tool row's button and the menu's entry. */
   addAsset: "Add Atlas asset",
@@ -242,12 +292,16 @@ export const EDITOR_LABELS = Object.freeze({
  * own key (`scripts/tests/whiteboard-context-menu.test.mjs` keeps the two in step); an entry
  * without `keys` has no key.
  */
+const IMAGE_SUBMENU = { id: "board-image", label: EDITOR_LABELS.image };
+
 export const BOARD_MENU: readonly {
   command: BoardMenuCommand;
-  group: "edit" | "arrange" | "view";
+  group: "edit" | "arrange" | "paste" | "insert" | "add" | "view";
   label: string;
   keys?: readonly string[];
   keymap?: string;
+  /** The entry is drawn in this submenu, with the entries beside it that name the same one. */
+  submenu?: { readonly id: string; readonly label: string };
 }[] = [
   {
     command: "edit-text",
@@ -270,6 +324,7 @@ export const BOARD_MENU: readonly {
   },
   { command: "use-approved", group: "edit", label: EDITOR_LABELS.useApproved },
   { command: "use-latest", group: "edit", label: EDITOR_LABELS.useLatest },
+  { command: "crop", group: "edit", label: EDITOR_LABELS.crop.name },
   {
     command: "duplicate",
     group: "edit",
@@ -298,10 +353,6 @@ export const BOARD_MENU: readonly {
     keys: ["Mod", "Shift", "G"],
     keymap: "whiteboard-ungroup",
   },
-  { command: "add-sticky", group: "edit", label: "Add sticky here" },
-  { command: "add-text", group: "edit", label: "Add text here" },
-  { command: "add-asset", group: "edit", label: EDITOR_LABELS.addAsset },
-  { command: "add-image", group: "edit", label: EDITOR_LABELS.imageFile },
   {
     command: "forward",
     group: "arrange",
@@ -344,6 +395,47 @@ export const BOARD_MENU: readonly {
   },
   { command: "lock", group: "arrange", label: "Lock" },
   { command: "unlock", group: "arrange", label: "Unlock" },
+  // DG-536: the quick menu. A paste and an insert go where the menu was opened.
+  {
+    command: "paste",
+    group: "paste",
+    label: EDITOR_LABELS.paste,
+    keys: ["Mod", "V"],
+    keymap: "whiteboard-paste",
+  },
+  {
+    command: "paste-stickies",
+    group: "paste",
+    label: EDITOR_LABELS.pasteAsStickies,
+    keys: ["Mod", "Shift", "V"],
+    keymap: "whiteboard-paste-stickies",
+  },
+  {
+    command: "add-sticky",
+    group: "insert",
+    label: EDITOR_LABELS.tools.sticky,
+  },
+  { command: "add-text", group: "insert", label: EDITOR_LABELS.tools.text },
+  ...SHAPE_KINDS.map((kind) => ({
+    command: `add-shape-${kind}` as const,
+    group: "insert" as const,
+    label: EDITOR_LABELS.shapes[kind],
+    submenu: { id: "board-shape", label: EDITOR_LABELS.tools.shape },
+  })),
+  { command: "add-frame", group: "insert", label: EDITOR_LABELS.kinds.frame! },
+  { command: "add-asset", group: "add", label: EDITOR_LABELS.addAsset },
+  {
+    command: "add-image",
+    group: "add",
+    label: EDITOR_LABELS.imageFile,
+    submenu: IMAGE_SUBMENU,
+  },
+  {
+    command: "add-image-link",
+    group: "add",
+    label: EDITOR_LABELS.imageLink,
+    submenu: IMAGE_SUBMENU,
+  },
   {
     command: "select-all",
     group: "view",

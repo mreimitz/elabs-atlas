@@ -139,6 +139,7 @@ export function planProbes({
   valueAxis,
   stacked,
   scale,
+  range,
 }: {
   panel: SheetPanel;
   type: PlotGeometry["type"];
@@ -150,6 +151,8 @@ export function planProbes({
   valueAxis: boolean;
   stacked: boolean;
   scale: ProbePlan["scale"];
+  /** The ends of the value axis, where the values alone do not say them (DG-557). */
+  range: readonly [number, number] | null;
 }): ProbePlan {
   const series = panel.series.map((item) => ({
     key: item.key,
@@ -163,7 +166,8 @@ export function planProbes({
     .filter((value) => value !== null && (scale !== "log" || value > 0))
     .map(Number);
   let ends: ProbePlan["ends"] = null;
-  if (valueAxis && all.length > 0) {
+  if (range) ends = range;
+  else if (valueAxis && all.length > 0) {
     const high = all.reduce((a, b) => Math.max(a, b));
     const low = all.reduce((a, b) => Math.min(a, b));
     // Bars and stacks stand on zero, which is always on their axis.

@@ -1,11 +1,13 @@
 /**
  * DG-557: the chart forms and settings that take over from the older charts, in a document.
  *
- * An author saves four charts and a document that places them. The stacked bars with
+ * An author saves five charts and a document that places them. The stacked bars with
  * `design.shares` are drawn as shares of 100 % while the chart's data keeps the amounts; the donut
  * has the sum of its values in the middle; each key figure has a tile with its figure and the
- * change from the figure before; the line writes its values, and two rows of one name are two
- * points under that name. The same is drawn on a phone.
+ * change from the figure before; the line writes its values on an axis from 0
+ * (`design.axes.y.zero`), and two rows of one name are two points under that name; lying stacked
+ * bars from a middle line hold the first half of the answers on the left, each with its value. The
+ * same is drawn on a phone.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
@@ -83,7 +85,25 @@ const CHARTS = {
       ["Q1", 2430],
     ],
     encoding: "x: quarter, y: sales",
-    design: "labels: { values: { placement: all } }",
+    design:
+      "labels: { values: { placement: all } }, axes: { y: { zero: true } }",
+  }),
+  answers: chartText({
+    title: "Most people agree",
+    form: "stacked-bars",
+    columns: [
+      "key: question, label: Question, type: text",
+      "key: no, label: Disagree, type: number",
+      "key: none, label: Neutral, type: number",
+      "key: yes, label: Agree, type: number",
+    ],
+    rows: [
+      ["Pay", 34, 22, 44],
+      ["Team", 28, 21, 51],
+    ],
+    encoding: "x: question, y: [no, none, yes]",
+    design:
+      "diverging: true, orientation: horizontal, labels: { values: { placement: all } }",
   }),
 };
 
@@ -145,7 +165,7 @@ export async function runChartFormsWalk(
       .join("\n\n")}\n`,
   );
   check(
-    `Setup: ${who} saves a document that places the four charts`,
+    `Setup: ${who} saves a document that places the five charts`,
     doc.status === 201,
     `${doc.status} ${doc.body?.code ?? ""} ${doc.body?.message ?? ""}`,
   );
@@ -204,13 +224,14 @@ export async function runChartFormsWalk(
       },
     );
     await verify(
-      `${who}: ${where} the line writes each value, and both rows named Q1 have their point`,
+      `${who}: ${where} the line writes each value on an axis from 0, and both rows named Q1 have their point`,
       async () => {
         const headline = "Two first quarters";
         for (const value of ["1,210", "3,170", "2,430"])
           await expect(drawn(headline, value).first()).toBeVisible({
             timeout: 60000,
           });
+        await expect(drawn(headline, "0").first()).toBeVisible();
         const names = await drawn(headline, "Q1[\\u2060\\u2063]*").evaluateAll(
           (nodes) =>
             nodes
@@ -219,6 +240,44 @@ export async function runChartFormsWalk(
         );
         expect(names).toHaveLength(2);
         expect(Math.abs(names[0] - names[1])).toBeGreaterThan(60);
+      },
+    );
+    await verify(
+      `${who}: ${where} the answers lie on both sides of one middle line, each with its value`,
+      async () => {
+        const headline = "Most people agree";
+        const middleOf = async (text) => {
+          const shown = drawn(headline, text).first();
+          await expect(shown).toBeVisible({ timeout: 60000 });
+          return shown.evaluate((node) => {
+            const box = node.getBoundingClientRect();
+            return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+          });
+        };
+        const rows = [];
+        for (const values of [
+          ["34", "22", "44"],
+          ["28", "21", "51"],
+        ]) {
+          const row = [];
+          for (const value of values) row.push(await middleOf(value));
+          rows.push(row);
+        }
+        for (const [no, none, yes] of rows) {
+          expect(Math.abs(no.y - yes.y)).toBeLessThan(2);
+          expect(no.x).toBeLessThan(none.x);
+          expect(none.x).toBeLessThan(yes.x);
+        }
+        // A part's value stands in its middle, so the middle line is where half of the part on
+        // each side ends: the same place in both rows, between Disagree and Neutral.
+        const [pay, team] = rows.map(
+          ([no, none], index) =>
+            no.x +
+            ((none.x - no.x) * [34, 28][index]) /
+              ([34, 28][index] + [22, 21][index]),
+        );
+        expect(Math.abs(pay - team)).toBeLessThan(3);
+        expect(Math.abs(rows[0][0].y - rows[1][0].y)).toBeGreaterThan(20);
       },
     );
   };

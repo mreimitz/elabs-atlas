@@ -1,7 +1,7 @@
 /**
  * DG-562: "Values on the chart" writes values on bars, which read it as lines and areas do:
- * the last, the first, the highest or every value of each series. Bars on top of each other are
- * not offered it, and no bars are offered "Date labels", which a bar axis never reads.
+ * the last, the first, the highest or every value of each series. No bars are offered "Date
+ * labels", which a bar axis never reads. Values inside a stack: chart-stacked-bars.test.mjs.
  *
  * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/chart-bar-values.test.mjs
  */
@@ -90,11 +90,7 @@ test("bars are offered only what they read", () => {
   assert.ok(bars.length >= 4);
   for (const { id } of bars) {
     assert.ok(!offered(id).includes("date-format"), `${id}: date labels`);
-    assert.equal(
-      offered(id).includes("value-labels"),
-      id !== "stacked-bars",
-      `${id}: values`,
-    );
+    assert.ok(offered(id).includes("value-labels"), `${id}: values`);
   }
   assert.ok(offered("area").includes("date-format"));
 });

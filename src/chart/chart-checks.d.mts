@@ -10,6 +10,7 @@ export type ChartCheckId =
   | "bars-from-zero"
   | "pie-negative"
   | "shares-negative"
+  | "middle-negative"
   | "source-missing"
   | "screen-reader-description"
   | "colours-distinct"

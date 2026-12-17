@@ -1,14 +1,21 @@
 /**
  * DG-557: what an older chart wrote, a converted one can write too. A line writes its values and
  * its name at its end, also when it is the only one; two dates close together are not written over
- * each other; the grid lines of shares stand at their labels; a ranking has no key beside names.
+ * each other; its axis holds 0 where the chart asks for it; the grid lines of shares stand at their labels; a ranking has no key beside names.
  *
  * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/chart-line-labels.test.mjs
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { designOptionsFor } from "../../src/chart/chart-design-options.mjs";
-import { spacedDates } from "../../src/chart/chart-sheet-model.mjs";
+import {
+  designAxisOptions,
+  designOptionsFor,
+  designSpec,
+} from "../../src/chart/chart-design-options.mjs";
+import {
+  chartSheetModel,
+  spacedDates,
+} from "../../src/chart/chart-sheet-model.mjs";
 import { GROWN, chartFrom, readSheet } from "./helpers/chart-sheet-mount.mjs";
 
 const chartOf = (form, design, { x = "text", y = "orders", rows } = {}) =>
@@ -62,6 +69,42 @@ test("a line writes the values the setting names, in their column's number forma
   ]);
 });
 
+test("a line chart that starts at 0 draws that grid line and keeps its 0 off the x axis", async () => {
+  const drawn = (design, more) =>
+    readSheet(
+      chartOf("line", design, more),
+      900,
+      (sheet) => {
+        const line = sheet.querySelector('[data-part="chart-zero-line"] line');
+        return line
+          ? {
+              flat: line.getAttribute("y1") === line.getAttribute("y2"),
+              dashes: line.getAttribute("stroke-dasharray"),
+              below:
+                Number(line.closest("svg").getAttribute("height")) -
+                Number(line.getAttribute("y1")),
+            }
+          : null;
+      },
+      GROWN,
+    );
+  const zero = { axes: { y: { zero: true } } };
+  // Over the drawing stand 12 pixels, and 42 under its base: 10 more than a line chart had.
+  assert.deepEqual(await drawn(zero), {
+    flat: true,
+    dashes: "4,4",
+    below: 12 + 42,
+  });
+  // An axis that starts elsewhere has no base to show, and a chart without grid lines has none.
+  const away = [
+    ["Jan", 1210, 330],
+    ["Feb", 1250, 210],
+  ];
+  assert.equal(await drawn(undefined, { rows: away }), null);
+  for (const gridMode of ["ticks", "off"])
+    assert.equal(await drawn({ axes: { y: { zero: true, gridMode } } }), null);
+});
+
 test("the Legend setting shows or hides the name at a line's end", async () => {
   const names = async (...args) =>
     (await read(chartOf("line", ...args))).filter((text) =>
@@ -79,6 +122,81 @@ test("the Legend setting shows or hides the name at a line's end", async () => {
   assert.ok(offered(chart).includes("legend"));
   const split = { ...chart, panels: { by: "when" } };
   assert.ok(!offered(split).includes("legend"), "panels always name lines");
+});
+
+test("a line's value axis holds 0 where the chart asks for it", async () => {
+  const zero = { axes: { y: { zero: true } } };
+  const rows = [
+    ["Jan", 1210, 33],
+    ["Feb", 1270, 31],
+    ["Mar", 1240, 37],
+  ];
+  const lows = (chart, options) =>
+    chartSheetModel(chart, options).plot.panels.map(({ y }) => y.domain[0]);
+  assert.ok(lows(chartOf("line", undefined, { rows }))[0] > 1000);
+  assert.deepEqual(lows(chartOf("line", zero, { rows })), [0]);
+  const off = { axes: { y: { zero: false } } };
+  assert.ok(lows(chartOf("line", off, { rows }))[0] > 1000);
+  // Values below 0 have their axis up to 0.
+  const below = chartOf("line", zero, {
+    rows: [
+      ["Jan", -24, 1],
+      ["Feb", -21, 1],
+    ],
+  });
+  assert.equal(chartSheetModel(below).plot.panels[0].y.domain.at(-1), 0);
+  // Written on the sheet, and not handed on as an option of the drawing library.
+  const written = async (design) =>
+    (await read(chartOf("line", design, { rows }))).includes("0");
+  assert.deepEqual(
+    [await written(undefined), await written(zero)],
+    [false, true],
+  );
+  const chart = chartOf("line", zero, { rows });
+  assert.equal(designSpec(chart).axes, undefined);
+  // The setting belongs to the value axis of lines, also in panels, and to no other form.
+  const offered = (item) =>
+    designAxisOptions(item, "value").map(({ id }) => id);
+  assert.ok(offered(chart).includes("line-zero"));
+  assert.ok(
+    offered({ ...chart, panels: { by: "when" } }).includes("line-zero"),
+  );
+  for (const form of ["columns", "area", "scatter"])
+    assert.ok(!offered({ ...chart, form }).includes("line-zero"), form);
+});
+
+test("the panels of a split line chart hold 0 too, on one scale or each on its own", () => {
+  const split = (sharedScale, design) =>
+    chartFrom({
+      chart: 1,
+      title: "Orders",
+      form: "line",
+      data: {
+        columns: [
+          { key: "when", label: "When", type: "text" },
+          { key: "orders", label: "Orders", type: "number" },
+          { key: "place", label: "Place", type: "text" },
+        ],
+        rows: [
+          ["Jan", 1910, "North"],
+          ["Feb", 1940, "North"],
+          ["Jan", 2100, "South"],
+          ["Feb", 2400, "South"],
+        ],
+      },
+      encoding: { x: "when", y: "orders" },
+      panels: { by: "place", sharedScale },
+      text: { headline: { text: "South leads" } },
+      parts: [{ id: "chart", kind: "chart", width: "full" }],
+      ...(design ? { design } : {}),
+    });
+  const lows = (...args) =>
+    chartSheetModel(split(...args)).plot.panels.map(({ y }) => y.domain[0]);
+  const zero = { axes: { y: { zero: true } } };
+  assert.ok(lows(false).every((low) => low > 100));
+  assert.deepEqual(lows(false, zero), [0, 0]);
+  assert.ok(lows(true)[0] > 0);
+  assert.deepEqual(lows(true, zero), [0, 0]);
 });
 
 test("dates are written by their distance where counted ones would touch", () => {

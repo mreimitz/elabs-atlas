@@ -359,6 +359,20 @@ differ; the ten questions, the three ways in and the four devices themselves sta
 - The add controls open a short menu with one line of explanation per entry (Parts: key figure,
   short text, second chart; On the chart: reference line, shaded range, note at a point).
 
+Conversion round (owner, 2026-12-17, on the before-and-after pictures of the old charts).
+
+- A chart with two value axes becomes two drawings, one above the other, each with its own scale.
+  No form with two axes in one drawing is added.
+- A converted line chart keeps a value axis that starts at 0 where it had one. Starting at 0 is a
+  setting of every line chart; a new line chart keeps an axis that fits its values.
+- Accepted as they are: straight lines in one colour with the name at the end, smaller pies, rings
+  and radars, larger calendars, full numbers (1,500) for short ones (1.5K), and the chart types
+  that drew nothing before and draw now.
+- Product calls with it: the measures of a former two-axis chart are columns with the last one as
+  a line, and all lines from 31 periods on or on uneven dates; at most six measures.
+- Lead decision, not the owner's: more than two measures also get one drawing each. The owner was
+  asked about two.
+
 
 The owner also asked that the design think like someone who makes all sorts of charts and tells
 stories with them, and use the full breadth of the library and the public gallery.

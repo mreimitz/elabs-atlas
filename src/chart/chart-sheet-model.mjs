@@ -50,6 +50,7 @@ import {
   designAxes,
   designColumnField,
   designSpec,
+  linesFromZero,
 } from "./chart-design-options.mjs";
 import { libraryInput } from "./chart-encoding.mjs";
 import {
@@ -57,7 +58,7 @@ import {
   partColouredBySeries,
   seriesNameRuns,
 } from "./chart-linked.mjs";
-import { niceScale, stackDomain } from "./chart-value-scale.mjs";
+import { fromMiddle, niceScale, stackDomain } from "./chart-value-scale.mjs";
 import { sizeLayout } from "./chart-sizes.mjs";
 import {
   chartFigure,
@@ -82,7 +83,7 @@ import {
   xWriting,
 } from "../spec/chart-values.mjs";
 import { chartWords, hasWriting, sayChart } from "../spec/chart-language.mjs";
-import { sharesChart } from "../spec/chart-shares.mjs";
+import { sharesChart, standsFromMiddle } from "../spec/chart-shares.mjs";
 
 export { niceScale };
 
@@ -652,9 +653,18 @@ function heldRange(chart, series, marks, covered) {
   ];
   if (stacked) {
     const atX = new Map();
-    for (const { points } of series)
-      for (const { x, y } of points) atX.set(x, [...(atX.get(x) ?? []), y]);
-    return stackDomain([...atX.values()], others);
+    series.forEach(({ points }, index) => {
+      for (const { x, y } of points) {
+        const stack = atX.get(x) ?? series.map(() => null);
+        stack[index] = y;
+        atX.set(x, stack);
+      }
+    });
+    const stacks = [...atX.values()];
+    return stackDomain(
+      standsFromMiddle(chart) ? stacks.map(fromMiddle) : stacks,
+      others,
+    );
   }
   const span = extent([
     ...others,
@@ -738,8 +748,7 @@ function buildPanel({
     !linked &&
     designSpec(chart).colorBy === undefined &&
     (held || (stepShowsData(chart.form) && emphasises(chart)));
-  const drawn = series.flatMap((item, index) => {
-    if (show.series && !show.series.includes(item.key)) return [];
+  const itemOf = (item, index) => {
     const emphasised = emphasisKey !== null && item.key === emphasisKey;
     const points = show.period
       ? item.points.filter((point) => show.period.shown.has(point.x))
@@ -771,7 +780,18 @@ function buildPanel({
         : {}),
       points,
     };
-  });
+  };
+  const shows = (item) => !show.series || show.series.includes(item.key);
+  const drawn = series.flatMap((item, index) =>
+    shows(item) ? itemOf(item, index) : [],
+  );
+  // DG-557: which side of a middle line a series is on depends on all of them, so one a step
+  // leaves out is handed over without its values.
+  const stacked = standsFromMiddle(chart)
+    ? series.map((item, index) =>
+        itemOf(shows(item) ? item : { ...item, points: [] }, index),
+      )
+    : drawn;
   const byX = drawn.map(
     (item) => new Map(item.points.map((point) => [point.x, point.y])),
   );
@@ -869,7 +889,7 @@ function buildPanel({
     emphasised: drawn.some((item) => item.emphasised),
     series: drawn.map(({ points: _points, ...item }) => item),
     data,
-    library: library ? libraryInput(chart, drawn, data) : null,
+    library: library ? libraryInput(chart, stacked, data) : null,
     range: library ? heldRange(chart, onScale, onAxis, show.covered) : null,
     named: series.length > 1,
     marks: { referenceLines, ranges, notes },
@@ -1039,13 +1059,17 @@ export function chartSheetModel(authoredChart, options = {}) {
       ];
 
   const shared = !split || state.panels.sharedScale;
-  const all = extent(built.flatMap((panel) => panel.values));
+  // DG-557: lines fit their axis to the values, unless the chart asks for 0 on it.
+  const zero = linesFromZero(chart) ? [0] : [];
+  const spanOf = (numbers) =>
+    numbers.length > 0 ? extent([...numbers, ...zero]) : null;
+  const all = spanOf(built.flatMap((panel) => panel.values));
   const sharedScale = all ? niceScale(all[0], all[1]) : niceScale(0, 1);
   const shownPanels = split
     ? built.filter((_panel, index) => groups[index].drawnHere)
     : built;
   const panels = shownPanels.map(({ values: own, ...panel }) => {
-    const span = shared ? null : extent(own);
+    const span = shared ? null : spanOf(own);
     const scale = span ? niceScale(span[0], span[1]) : sharedScale;
     return {
       ...panel,
@@ -1101,8 +1125,13 @@ export function chartSheetModel(authoredChart, options = {}) {
       stacked: chart.form.startsWith("stacked-"),
       // DG-557: each stack fills 100 %.
       shares: Boolean(chart.amounts),
-      // `bars` lie, every other bar form stands (docs/chart-format.md).
-      lying: chart.form === "bars",
+      // DG-557: the stacks grow from a middle line to both sides.
+      middle: standsFromMiddle(chart),
+      // `bars` lie; grouped and stacked bars do where the chart asks for it (DG-557).
+      lying:
+        chart.form === "bars" ||
+        (form?.draws === "bar" &&
+          designSpec(chart).orientation === "horizontal"),
       // The drawing options of `design` the form reads (chart-design-options.mjs).
       // DG-559: a format of the value column wins over the chart-wide number format.
       design: { ...designSpec(chart), ...columnFormats(chart) },

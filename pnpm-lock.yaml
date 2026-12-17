@@ -9,7 +9,7 @@ overrides:
 
 patchedDependencies:
   '@elabs-ai/components-charts@6.0.0':
-    hash: uzirgxveuiovhziqbc3aczzph4
+    hash: q6qosnaomhafw4zyespgxov2pa
     path: patches/@elabs-ai__components-charts@6.0.0.patch
   '@elabs-ai/components-editor@6.0.0':
     hash: bxdah36hul4fksxcyxwc3hleca
@@ -39,7 +39,7 @@ importers:
         version: 6.0.0(@elabs-ai/components-icons@6.0.0(react@19.3.0))(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@elabs-ai/components-ui@6.0.0(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(motion@12.43.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@types/mdast@4.0.4)(@types/react@19.3.0)(@xyflow/react@12.11.1(patch_hash=2nkf7mcj7ca7ycaztbao4uppja)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(mermaid@11.17.2)(micromark-util-types@2.0.3)(micromark@4.0.3)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(unified@11.0.5)
       '@elabs-ai/components-charts':
         specifier: 6.0.0
-        version: 6.0.0(patch_hash=uzirgxveuiovhziqbc3aczzph4)(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@elabs-ai/components-ui@6.0.0(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(motion@12.43.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+        version: 6.0.0(patch_hash=q6qosnaomhafw4zyespgxov2pa)(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@elabs-ai/components-ui@6.0.0(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(motion@12.43.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@elabs-ai/components-data':
         specifier: 6.0.0
         version: 6.0.0(@elabs-ai/components-icons@6.0.0(react@19.3.0))(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@elabs-ai/components-ui@6.0.0(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(motion@12.43.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -5315,7 +5315,7 @@ snapshots:
       - supports-color
       - unified
 
-  '@elabs-ai/components-charts@6.0.0(patch_hash=uzirgxveuiovhziqbc3aczzph4)(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@elabs-ai/components-ui@6.0.0(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(motion@12.43.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
+  '@elabs-ai/components-charts@6.0.0(patch_hash=q6qosnaomhafw4zyespgxov2pa)(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@elabs-ai/components-ui@6.0.0(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(motion@12.43.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)':
     dependencies:
       '@elabs-ai/components-tokens': 6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3)
       '@elabs-ai/components-ui': 6.0.0(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(motion@12.43.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)

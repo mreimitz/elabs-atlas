@@ -32,7 +32,12 @@ import {
   computeChartValues,
   windowChart,
 } from "../spec/chart-values.mjs";
-import { asksForShares, sharesChart } from "../spec/chart-shares.mjs";
+import {
+  asksForMiddle,
+  asksForShares,
+  sharesChart,
+  standsFromMiddle,
+} from "../spec/chart-shares.mjs";
 import {
   DESIGN_OPTIONS,
   designSpec,
@@ -93,6 +98,13 @@ export const CHART_CHECKS = Object.freeze(
       severity: "blocking",
       label: "Shares of 100 % have no negative amount",
       applies: "Stacked areas and stacked bars drawn as shares of 100 %.",
+    },
+    {
+      id: "middle-negative",
+      group: "form",
+      severity: "blocking",
+      label: "Bars from a middle line have no negative amount",
+      applies: "Stacked bars drawn from a middle line.",
     },
     {
       id: "source-missing",
@@ -622,6 +634,31 @@ function negativeShares(chart) {
 }
 
 /**
+ * DG-557: the side of a middle line says which series an amount belongs to, so a negative one has
+ * no place on it and the chart draws ordinary stacks.
+ */
+function negativeFromMiddle(chart) {
+  if (
+    !asksForMiddle(chart) ||
+    standsFromMiddle(chart) ||
+    !drawings(chart).some((drawing) => drawing.chart.form === chart.form)
+  )
+    return [];
+  const below = chartSeries(chart).filter((item) =>
+    item.points.some((point) => point.y < 0),
+  );
+  if (below.length === 0) return [];
+  return [
+    result(
+      "middle-negative",
+      `Bars from a middle line cannot show the negative values of ${listed(below.map((item) => String(item.name)))}, so this chart still draws ordinary stacks: write these numbers without a minus sign, since the side says what they are, or switch off From a middle line.`,
+      { view: "chart", setting: "stack-middle" },
+      { series: below.map((item) => item.key) },
+    ),
+  ];
+}
+
+/**
  * Checks a normalized chart. `results` lists what to fix, the most severe first, then in
  * catalogue order; `notRun` lists the checks that apply but could not run, with the reason
  * (`no-palette`, `palette-unread`).
@@ -636,7 +673,7 @@ export function checkChart(chart, options = {}) {
       chart.text.description.text.trim() === ""
     )
       results.push(descriptionResult());
-    const found = negativeShares(chart);
+    const found = [...negativeShares(chart), ...negativeFromMiddle(chart)];
     const skipped = [];
     const linked = linkedSeries(chart) !== null;
     // DG-556: a chart is judged by the part of its data it shows.

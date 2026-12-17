@@ -18,3 +18,37 @@ index edee5251cb9ef179e09087022f8751ca5b16596a..e46b3da56aafd4d321d1e657e4d5077a
    const isStacked = Boolean(stackConfig && ownBand && stackScale);
    const gradientToOpacity = resolveGradientToOpacity(gradientToOpacityProp, isStacked, fillOpacity);
    const seamOwnsEdge = resolveSeamOwnsEdge(isStacked, stackConfig?.seams);
+diff --git a/dist/chunk-KDAQCRXN.js b/dist/chunk-KDAQCRXN.js
+index f251e859fff7a4c315b4d180201957fcf0d2368e..05fa1409874990ce9ce1bfad5755cf364fc93053 100644
+--- a/dist/chunk-KDAQCRXN.js
++++ b/dist/chunk-KDAQCRXN.js
+@@ -432,7 +432,14 @@ var ChartCore = memo(function ChartCore2({
+   const isHorizontal = orientation === "horizontal";
+   const isLoadingStatus = chartStatus === "loading";
+   const stackMode = resolveStackMode(stacked);
+-  const richLayout = Boolean(stackMode && (stackMode !== "stacked" || stackOrder !== "data" || showTotals)) || Boolean(overlays && overlays.length > 0) || Boolean(comparison) || Boolean(track);
++  // Atlas patch: the plain stack's own geometry is right only for standing bars from zero up with no
++  // values written in them. Every other plain stack is drawn from the stack layout, as the other
++  // stack modes are.
++  const plainStackNeedsLayout = stackMode === "stacked" && (isHorizontal || Children.toArray(childrenProp).some((child) => {
++    const bar = isValidElement(child) ? child.props : null;
++    return typeof bar?.dataKey === "string" && (Boolean(bar.labels ?? bar.showValues) || dataProp.some((row) => typeof row[bar.dataKey] === "number" && row[bar.dataKey] < 0));
++  }));
++  const richLayout = plainStackNeedsLayout || Boolean(stackMode && (stackMode !== "stacked" || stackOrder !== "data" || showTotals)) || Boolean(overlays && overlays.length > 0) || Boolean(comparison) || Boolean(track);
+   const facet = useChartFacetScope();
+   const scopedChildren = useFacetScopedChildren(childrenProp, { baseline: false });
+   const children = useMemo(
+diff --git a/dist/chunk-U3M2SGAU.js b/dist/chunk-U3M2SGAU.js
+index 4e880e404aa443f5c4d25126464cacb8990055c5..0a75df42bd651f127defc20727c23103149c5415 100644
+--- a/dist/chunk-U3M2SGAU.js
++++ b/dist/chunk-U3M2SGAU.js
+@@ -480,7 +480,8 @@ var BarInner = memo(function BarInner2({
+     }
+     const barOutline = useHatch && !isLoadingPhase && barFill === resolvedFill ? fill : void 0;
+     const barOutlineWidth = barOutline ? HAIRLINE_HATCH_OUTLINE_WIDTH : void 0;
+-    const applyRounding = !bar.extent && (!stacked || stackGap > 0 || isLastSeries);
++    // Atlas patch: a plain stack keeps its rounded end also where it is drawn from the stack layout.
++    const applyRounding = (!bar.extent || stackMode === "stacked") && (!stacked || stackGap > 0 || isLastSeries);
+     const effectiveRx = applyRounding ? cornerRadius : 0;
+     const effectiveRy = applyRounding ? cornerRadius : 0;
+     const useUnitMode = Boolean(unit && unit > 0) && !isLoadingPhase;

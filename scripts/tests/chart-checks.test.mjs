@@ -120,6 +120,7 @@ test("every check has an id, a group, a severity from the list and words for the
       "bars-from-zero": "blocking",
       "pie-negative": "blocking",
       "shares-negative": "blocking",
+      "middle-negative": "blocking",
       "source-missing": "warning",
       "screen-reader-description": "warning",
       "colours-distinct": "warning",

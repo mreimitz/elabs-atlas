@@ -58,7 +58,8 @@ import { inputObject } from "./schemas.mjs";
 // 4.58.0: DG-547 (theme packages in the design and proposal tools).
 // 4.59.0: DG-557 (donut and key-figure charts are drawn; a chart design's shares).
 // 4.60.0: DG-538 (whiteboard operations layout and cell, cell on place and image, keepContent on remove).
-export const MCP_CONTRACT_VERSION = "4.60.0";
+// 4.61.0: DG-557 (chart design orientation, diverging and axes.y.zero; text only, no argument).
+export const MCP_CONTRACT_VERSION = "4.61.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

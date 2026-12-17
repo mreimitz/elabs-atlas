@@ -257,6 +257,8 @@ export interface ChartSheetModel {
     stacked: boolean;
     /** DG-557: the stacks are shares, each filling 100 %. */
     shares: boolean;
+    /** DG-557: the first half of the series stands on one side of a middle line, the rest on the other. */
+    middle: boolean;
     /** Bars drawn from left to right, their names down the side. */
     lying: boolean;
     /**

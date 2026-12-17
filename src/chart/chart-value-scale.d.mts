@@ -9,5 +9,8 @@ export declare function stackDomain(
   stacks: readonly (readonly unknown[])[],
   others?: readonly unknown[],
 ): [number, number];
+export declare function fromMiddle(
+  amounts: readonly (number | null)[],
+): (number | null)[];
 export declare const NO_VALUE_AXIS: string;
 export declare function withoutValueAxis(spec: ChartSpec): ChartSpec;

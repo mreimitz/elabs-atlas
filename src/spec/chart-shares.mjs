@@ -11,7 +11,12 @@
  * - `sharesChart(chart)` the chart in percent, with the chart of the amounts as `amounts`; the
  *   chart itself when it asks for no shares, is already in percent, or holds a negative amount
  *   (which has no share of a whole: the amounts are drawn, and a check says so).
+ * - `asksForMiddle(chart)` whether stacked bars ask to grow from a middle line
+ *   (`design.diverging: true`), and `standsFromMiddle(chart)` whether they do: a negative amount
+ *   has no side of its own there, and one series has nothing on the other side.
  */
+
+import { distinctNames } from "./chart-values.mjs";
 
 /** The forms whose values stand on each other, so that they can fill 100 %. */
 const STACKED_FORMS = ["stacked-area", "stacked-bars"];
@@ -55,12 +60,31 @@ function stacksOf(chart) {
   return { stacks, values };
 }
 
+/** Whether one of the columns holds a negative amount, anywhere in the data. */
+const negativeIn = (chart, columns) =>
+  chart.data.rows.some((row) => columns.some((column) => row[column] < 0));
+
+export const asksForMiddle = (chart) =>
+  chart.form === "stacked-bars" &&
+  chart.design?.diverging === true &&
+  !chart.amounts &&
+  !asksForShares(chart);
+
+export function standsFromMiddle(chart) {
+  if (!asksForMiddle(chart)) return false;
+  const { stacks, values } = stacksOf(chart);
+  const series = new Set(
+    [...stacks.values()].flatMap((stack) => [...stack.keys()]),
+  );
+  return series.size > 1 && !negativeIn(chart, values);
+}
+
 export function sharesChart(chart) {
   if (chart.amounts || !asksForShares(chart)) return chart;
-  const { stacks, values } = stacksOf(chart);
+  // Two rows of one name are drawn as two stacks, so each has its own whole.
+  const { stacks, values } = stacksOf(distinctNames(chart));
   const { rows } = chart.data;
-  if (rows.some((row) => values.some((column) => row[column] < 0)))
-    return chart;
+  if (negativeIn(chart, values)) return chart;
   const shared = rows.map((row) =>
     row.map((cell, column) => (values.includes(column) ? null : cell)),
   );

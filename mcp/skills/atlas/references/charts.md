@@ -231,6 +231,13 @@ Rules worth knowing:
   and not the size. Write the amounts in `data`, never percentages: Atlas works out the shares. The
   axis, key figures and placeholders are then in percent, a reference line at half is `value: 50`,
   and only `total` stays an amount. A negative value has no share, and the chart draws amounts.
+- `design: {orientation: horizontal}` lays `grouped-bars` and `stacked-bars` down, for long names or
+  many rows. `design: {diverging: true}` draws `stacked-bars` from a middle line, for survey answers:
+  write the series in order (strongly disagree to strongly agree) with plain amounts, never negative
+  ones; the first half grows to one side and the rest to the other.
+  `design: {labels: {values: {placement: all}}}` writes the values on the bars.
+- `design: {axes: {y: {zero: true}}}` makes the value axis of a `line` start at 0. Without it the axis
+  fits the values. Use it when the size of the values matters as much as their change.
 
 A comparison with bars:
 

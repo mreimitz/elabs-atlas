@@ -53,6 +53,8 @@ export function checkDesignValue(
   chart?: Chart,
 ): string | null;
 export function designSpec(chart: Chart): Record<string, unknown>;
+/** Whether the chart draws lines whose value axis has to hold 0. */
+export function linesFromZero(chart: Chart): boolean;
 /** The keys of the columns the chart's `column` options name. */
 export function designColumns(chart: Chart): string[];
 /** The row field a column's values are under in what the sheet hands the library. */

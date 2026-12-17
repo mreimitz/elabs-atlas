@@ -529,6 +529,7 @@ test("a form the library draws is one chart, never panels", () => {
     // DG-557: amounts, not shares of 100 %.
     shares: false,
     lying: false,
+    middle: false,
     design: {},
     // DG-555: both axes have options of their own, so a selection can name them.
     axes: ["value", "category"],

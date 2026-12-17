@@ -68,6 +68,17 @@ export function stackDomain(stacks, others = []) {
 }
 
 /**
+ * DG-557: one stack from a middle line: the first half of its series on the near side of zero, the
+ * rest on the far side, as the chart library splits them. Amounts in, places on the axis out.
+ */
+export const fromMiddle = (amounts) =>
+  amounts.map((amount, index) =>
+    index < Math.floor(amounts.length / 2) && typeof amount === "number"
+      ? -amount
+      : amount,
+  );
+
+/**
  * A stream shifts its bands at every x value, so no height on it is a value and no axis beside it
  * is right. The chart library always draws one, made for the single values, with its grid lines,
  * and has no setting to leave them out: these classes go on an element around the drawing.

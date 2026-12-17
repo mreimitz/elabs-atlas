@@ -74,7 +74,11 @@ test("every old chart type maps to its new form or to a reason", () => {
     });
     if (TYPE_FORMS[type] === null) {
       assert.equal(result.asset, null, type);
-      assert.match(result.reason, /has no .* form|cannot convert/, type);
+      assert.match(
+        result.reason,
+        /has no .* form|cannot convert|cannot draw/,
+        type,
+      );
       continue;
     }
     assert.equal(result.reason, null, `${type}: ${result.reason}`);
@@ -90,8 +94,8 @@ test("every old chart type maps to its new form or to a reason", () => {
   }
 });
 
-test("the three types without a new form do not convert", () => {
-  for (const type of ["diverging-bar", "dual-axis", "scale"]) {
+test("the two types without a new form do not convert", () => {
+  for (const type of ["choropleth", "scale"]) {
     const result = convertOldChart({ type, body: GENERIC });
     assert.equal(result.asset, null);
     assert.equal(result.targetForm, null);
@@ -147,21 +151,269 @@ test("bar and area choose their form from direction, stacking and series", () =>
   assert.equal(reads(funnel.asset).design.orientation, "horizontal");
 });
 
+test("a converted line keeps the axis the old one had: from 0 unless a value is below it", () => {
+  const start = (csv, head = null) => {
+    const result = convert("line", head, csv);
+    assert.deepEqual(result.refusals, []);
+    const chart = reads(result.asset);
+    return {
+      zero: chart.design?.axes?.y?.zero,
+      low: chartSheetModel(chart).plot.panels[0].y.domain[0],
+    };
+  };
+  const far = "Month,Margin\nJan,21\nFeb,24\nMar,\n";
+  assert.deepEqual(start(far), { zero: true, low: 0 });
+  // The title of the same axis stays beside it.
+  assert.deepEqual(start(far, "axes: { y: { title: Percent } }"), {
+    zero: true,
+    low: 0,
+  });
+  const below = start("Month,Change\nJan,-24\nFeb,-21\n");
+  assert.equal(below.zero, undefined);
+  assert.ok(below.low < -20 && below.low >= -30, String(below.low));
+  // Other forms have no such setting.
+  for (const type of ["area", "bar", "scatter"])
+    assert.equal(
+      reads(
+        convert(type, null, "Day,Margin\n2026-01-01,21\n2026-01-02,24\n").asset,
+      ).design?.axes,
+      undefined,
+      type,
+    );
+});
+
+test("a chart with two value axes becomes one drawing per measure, each with its own axis", () => {
+  const DUAL = "Month,Revenue,Margin\nJan,4000,21\nFeb,4400,22\nMar,5200,24\n";
+  const result = convert("dual-axis", "y2: Margin", DUAL);
+  assert.deepEqual(result.refusals, []);
+  assert.deepEqual(result.unknownKeys, []);
+  const chart = reads(result.asset);
+  assert.deepEqual(
+    chart.parts.map(({ form, series, width }) => [form, series, width]),
+    [
+      ["columns", "revenue", "full"],
+      [undefined, "margin", "full"],
+    ],
+  );
+  const drawn = (asset) =>
+    chartSheetModel(reads(asset)).parts.map(({ view }) => [
+      view.form.id,
+      view.plot.title,
+      // The library gives columns their axis, which starts at 0 by itself.
+      ...(view.form.id === "line" ? [view.plot.panels[0].y.domain[0]] : []),
+    ]);
+  assert.deepEqual(drawn(result.asset), [
+    ["columns", "Revenue"],
+    ["line", "Margin", 0],
+  ]);
+  // `y2` names the line, wherever its column stands; without it the last measure is.
+  assert.deepEqual(
+    drawn(convert("dual-axis", "y2: Revenue", DUAL).asset).map(([, n]) => n),
+    ["Margin", "Revenue"],
+  );
+  assert.deepEqual(
+    drawn(convert("dual-axis", null, DUAL).asset),
+    drawn(result.asset),
+  );
+  assert.deepEqual(convert("dual-axis", "y2: Other", DUAL).unknownKeys, [
+    "head.y2",
+  ]);
+  // Uneven dates and many periods: columns would not stand over the points of the line.
+  const forms = (csv) =>
+    drawn(convert("dual-axis", null, csv).asset).map(([form]) => form);
+  const dated = (days) =>
+    `Day,Revenue,Margin\n${days.map((day, n) => `2026-01-${day},${n + 1},${n + 2}`).join("\n")}\n`;
+  assert.deepEqual(forms(dated(["01", "02", "03"])), ["columns", "line"]);
+  assert.deepEqual(forms(dated(["01", "02", "20"])), ["line", "line"]);
+  assert.deepEqual(
+    forms(
+      `Run,Revenue,Margin\n${Array.from({ length: 31 }, (_, n) => `R${n},${n},${n}`).join("\n")}\n`,
+    ),
+    ["line", "line"],
+  );
+  // A line with values below 0 keeps its own start.
+  const negative = reads(
+    convert("dual-axis", null, "Month,Revenue,Margin\nJan,4,-21\nFeb,5,-22\n")
+      .asset,
+  );
+  assert.equal(negative.design?.axes, undefined);
+  // One measure is one line; four stand two by two; seven are more than a chart holds.
+  const many = (count) => {
+    const names = Array.from({ length: count }, (_, n) => `M${n + 1}`);
+    return `Month,${names.join(",")}\nJan,${names.map((_, n) => n + 1).join(",")}\nFeb,${names.map((_, n) => n + 2).join(",")}\n`;
+  };
+  const single = reads(convert("dual-axis", null, many(1)).asset);
+  assert.deepEqual(single.parts, [
+    { id: "chart", kind: "chart", width: "full" },
+  ]);
+  assert.equal(single.design.legend, true);
+  assert.deepEqual(
+    reads(convert("dual-axis", null, many(4)).asset).parts.map((p) => p.width),
+    ["half", "half", "half", "half"],
+  );
+  assert.equal(
+    reads(convert("dual-axis", null, many(6)).asset).parts.length,
+    6,
+  );
+  assert.deepEqual(refused(convert("dual-axis", null, many(7))), ["measures"]);
+  // The title of the value axis named the first axis: every drawing of that axis carries it.
+  const titled = (title, csv = DUAL) =>
+    convert("dual-axis", `axes: { y: { title: ${title} } }`, csv);
+  assert.deepEqual(titled("Euro").refusals, []);
+  assert.deepEqual(titled("Euro").unknownKeys, []);
+  assert.deepEqual(drawn(titled("Euro").asset), [
+    ["columns", "Revenue (Euro)"],
+    ["line", "Margin", 0],
+  ]);
+  assert.deepEqual(
+    drawn(titled("Euro", many(3)).asset).map(([, name]) => name),
+    ["M1 (Euro)", "M2 (Euro)", "M3"],
+  );
+  assert.deepEqual(drawn(titled("Revenue").asset), drawn(result.asset));
+  assert.equal(
+    reads(titled("Euro", many(1)).asset).design.axes.y.title,
+    "Euro",
+  );
+  assert.deepEqual(refused(titled("E".repeat(200))), ["tooLong"]);
+});
+
+test("lying bars, stacks with values and bars from a middle line keep their drawing", () => {
+  const LYING = "orientation: horizontal";
+  const negative = "Quarter,North,South\nQ1,-1,2\nQ2,3,4\n";
+  const all = { values: { placement: "all" } };
+  const cases = [
+    ["bar", LYING, TWO, "grouped-bars", { orientation: "horizontal" }],
+    [
+      "bar",
+      `${LYING}, stacking: stacked`,
+      TWO,
+      "stacked-bars",
+      { orientation: "horizontal" },
+    ],
+    [
+      "bar",
+      `${LYING}, stacking: percent`,
+      TWO,
+      "stacked-bars",
+      { shares: true, orientation: "horizontal" },
+    ],
+    ["bar", "stacking: diverging", TWO, "stacked-bars", { diverging: true }],
+    ["bar", "stacking: diverging", GENERIC, "columns", { legend: true }],
+    // The old area stacked whatever asked for a stack.
+    ["area", "stacking: diverging", TWO, "stacked-area", undefined],
+    // The old diverging bar wrote every value, and always laid its stacks down.
+    ["diverging-bar", null, GENERIC, "columns", { legend: true, labels: all }],
+    ["diverging-bar", LYING, GENERIC, "bars", { legend: true, labels: all }],
+    ["diverging-bar", null, negative, "grouped-bars", { labels: all }],
+    [
+      "diverging-bar",
+      "stacking: diverging",
+      TWO,
+      "stacked-bars",
+      { diverging: true, orientation: "horizontal" },
+    ],
+  ];
+  for (const [type, direction, csv, form, design] of cases) {
+    const name = `${type} ${direction} ${csv}`;
+    const result = convert(
+      type,
+      direction && `direction: { ${direction} }`,
+      csv,
+    );
+    assert.deepEqual(result.refusals, [], name);
+    assert.deepEqual(result.unknownKeys, [], name);
+    const chart = reads(result.asset);
+    assert.equal(chart.form, form, name);
+    assert.deepEqual(chart.design ?? undefined, design, name);
+    // What is asked for is what is drawn.
+    const { lying, middle } = chartSheetModel(chart).form;
+    assert.equal(
+      Boolean(lying),
+      design?.orientation === "horizontal" || form === "bars",
+      name,
+    );
+    assert.equal(Boolean(middle), design?.diverging === true, name);
+  }
+  const valued = convert(
+    "bar",
+    "direction: { stacking: stacked }\nseries: [{ key: North, labels: outside }, { key: South, labels: outside }]",
+    TWO,
+  );
+  assert.deepEqual(reads(valued.asset).design, { labels: all });
+  for (const type of ["bar", "diverging-bar"])
+    assert.deepEqual(
+      refused(convert(type, "direction: { stacking: diverging }", negative)),
+      ["negativeMiddle"],
+      type,
+    );
+});
+
+test("a date twice, and times of day, become text only where they stand evenly", () => {
+  const line = (days, type = "line") =>
+    convert(
+      type,
+      null,
+      `Day,A\n${days.map((day, index) => `${day},${index + 1}\n`).join("")}`,
+    );
+  const even = [
+    // Days, months, month ends, quarters, years and hours; the rows in the order of time.
+    ["2026-01-03", "2026-01-01", "2026-01-02", "2026-01-01"],
+    ["2026-01-01", "2026-01-01", "2026-02-01", "2026-03-01", "2026-04-01"],
+    ["2026-01-31", "2026-02-28", "2026-03-31", "2026-03-31"],
+    ["2025-10-01", "2026-01-01", "2026-04-01", "2026-04-01"],
+    ["2023-01-01", "2024-01-01", "2025-01-01", "2025-01-01"],
+    ["2026-01-01T10:00", "2026-01-01T11:00", "2026-01-01T12:00"],
+    ["2026-01-01", "2026-01-01T12:00", "2026-01-02 00:00:00"],
+    ["2026-01-01T10:00Z", "2026-01-01T13:00+0200", "2026-01-01T12:00Z"],
+  ];
+  for (const days of even)
+    for (const type of ["line", "area", "stream"]) {
+      const { asset, refusals, warnings } = line(days, type);
+      assert.deepEqual(refusals, [], `${type} ${days}`);
+      assert.ok(
+        warnings.some((warning) => warning.includes("evenly spaced text")),
+        `the report names it: ${days}`,
+      );
+      const chart = reads(asset);
+      assert.equal(chart.data.columns[0].type, "text");
+      assert.equal(
+        chartSheetModel(chart).plot.panels[0].data.length,
+        days.length,
+      );
+    }
+  assert.deepEqual(
+    reads(line(even[0]).asset).data.rows,
+    [
+      ["2026-01-01", 2],
+      ["2026-01-01", 4],
+      ["2026-01-02", 3],
+      ["2026-01-03", 1],
+    ],
+    "two rows of one day keep their order",
+  );
+  for (const [days, key] of [
+    [["2026-01-01", "2026-01-02", "2026-01-02", "2026-01-09"], "repeatedNames"],
+    [["2026-01-01", "2026-02-01", "2026-02-01", "2026-04-01"], "repeatedNames"],
+    [["2026-01-15", "2026-02-15", "2026-03-20", "2026-03-20"], "repeatedNames"],
+    [["2026-01-01T10:00", "2026-01-01T11:00", "2026-01-01T15:00"], "clock"],
+    [["2026-01-01T10:00", "2026-01-01T25:00"], "clock"],
+    [["2026-01-01T10:00Z", "2026-01-01T11:00"], "clock"],
+    [["2026-01-01", "2026-01-02x"], "clock"],
+  ])
+    assert.deepEqual(refused(line(days)), [key], String(days));
+  // Without a date twice the time axis stays, evenly spaced or not.
+  const dated = line(["2026-01-01", "2026-01-02", "2026-01-09"]);
+  assert.equal(reads(dated.asset).data.columns[0].type, "date");
+  assert.ok(!dated.warnings.some((warning) => warning.includes("evenly")));
+});
+
 test("what the new chart could not show refuses the chart, with its reason", () => {
   const lying = "direction: { orientation: horizontal }";
   const note = "notes: [{ at: { category: Q2, series: North }, text: Peak }]";
   const cases = [
-    ["bar", lying, TWO, ["lying"]],
-    ["bar", "direction: { stacking: diverging }", TWO, ["diverging"]],
     ["bar", note, TWO, ["markOnForm"]],
     ["bar", "hero: Q1", TWO, ["hero"]],
     ["bar", `hero: Q1\n${note}`, TWO, ["hero", "markOnForm"]],
-    [
-      "bar",
-      "direction: { stacking: stacked }\nseries: [{ key: North, labels: outside }]",
-      TWO,
-      ["stackLabels"],
-    ],
     [
       "bar",
       "direction: { stacking: percent }",
@@ -190,13 +442,6 @@ test("what the new chart could not show refuses the chart, with its reason", () 
     ["line", null, "Month,A\nJan,1\nFeb,n/a\n", ["mixedColumn"]],
     ["line", null, "Month,A,A\nJan,1,2\n", ["duplicateColumn"]],
     ["line", null, "Month,A\nJan,1\nFeb,2,3\n", ["raggedRows"]],
-    [
-      "line",
-      null,
-      "Day,A\n2026-01-01,1\n2026-01-01,2\n2026-01-02,3\n",
-      ["repeatedNames"],
-    ],
-    ["line", null, "At,A\n2026-01-01T10:00,1\n", ["clock"]],
     ["pie", null, "Part,Note,Share\nA,x,1\n", ["firstMeasure"]],
     ["scatter", null, "Team,Return\nA,2\n", ["scatterX"]],
     ["kpi", null, "Metric,Value\nRevenue,high\n", ["kpiText"]],

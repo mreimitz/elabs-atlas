@@ -98,6 +98,55 @@ test("a series named in a column is divided by period too, the last of two rows 
   );
 });
 
+test("a name written twice is two stacks, in the drawing and in what is read of them", () => {
+  const twice = [
+    ["Q1", 20, 60],
+    ["Q2", 30, 30],
+    ["Q1", 90, 10],
+  ];
+  const shares = [
+    [25, 75],
+    [50, 50],
+    [90, 10],
+  ];
+  const named = (type, rows, more = {}) =>
+    wide(rows, {
+      form: "stacked-bars",
+      data: {
+        columns: [{ key: "year", label: "Quarter", type }, ...COLUMNS.slice(1)],
+        rows,
+      },
+      ...more,
+    });
+  const chart = named("text", twice);
+  assert.deepEqual(cells(chart), shares);
+  const drawn = chartSheetModel(chart).plot.panels[0].library.data;
+  assert.deepEqual(
+    drawn.map((row) => [row.Solar, row.Wind]),
+    shares,
+  );
+  const peak = chartFigure(sharesChart(chart), "peak", { series: "wind" });
+  assert.equal(peak.value, "75 %");
+  const seen = named("text", twice, { window: { from: "Q1", to: "Q1" } });
+  assert.deepEqual(
+    windowChart(seen).data.rows.map((row) => row.slice(1)),
+    [shares[0], shares[2]],
+  );
+  // Two rows for one number on the axis stay one place: there the last one counts.
+  assert.deepEqual(
+    cells(
+      named("number", [
+        [1, 20, 60],
+        [1, 90, 10],
+      ]),
+    ),
+    [
+      [null, null],
+      [90, 10],
+    ],
+  );
+});
+
 test("a missing amount leaves the others the whole; nothing or zero alone is a gap", () => {
   assert.deepEqual(
     cells(

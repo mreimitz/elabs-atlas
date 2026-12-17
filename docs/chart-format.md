@@ -564,8 +564,10 @@ Marks, parts and steps share one set of IDs: a letter, then letters, digits, `_`
 
 ### design
 
-`design` is passed through as written; the format modules interpret one setting of it, `shares`
-([Shares of 100 %](#shares-of-100-)). It holds mappings, lists, text, finite numbers, booleans and
+`design` is passed through as written; the format modules interpret three settings of it, `shares`
+([Shares of 100 %](#shares-of-100-)), `diverging`
+([Direction, middle line and values of bars](#direction-middle-line-and-values-of-bars)) and
+`axes.y.zero` ([The value axis of lines](#the-value-axis-of-lines)). It holds mappings, lists, text, finite numbers, booleans and
 `null` only. It is refused when
 
 - a text value contains markup (`<` directly followed by a letter, `/`, `!` or `?`) or script
@@ -583,7 +585,8 @@ A column's `format` wins over the number, currency and date options here
 chart's options.
 
 - The data keeps the amounts. Atlas works out the shares of each x value from the rows of `data`;
-  when several rows name the same x value and series, the last one counts.
+  when several rows hold the same date or number and series, the last one counts. Two rows of one
+  name (text) are two stacks, each with a whole of its own, in the drawing and in every figure.
 - Everything a reader sees is in percent: the axis from 0 to 100 %, key figures, placeholders, the
   emphasis rule and the checks. The tooltip adds the amount, `25 % (20 GWh)`. `total` stays the
   total of the amounts, because shares of different x values do not add up. The data table and the
@@ -596,6 +599,34 @@ chart's options.
 - A step that shows some of the series keeps their shares of the whole, so the room of the others
   stays empty. A chart part with a `form` of its own draws the amounts, without the value-axis
   marks.
+
+#### Direction, middle line and values of bars
+
+- `orientation: horizontal` lays `grouped-bars` and `stacked-bars` down: names on the left, values
+  along the bottom, and the drawing grows with the number of bars. With one series the form says the
+  direction: `columns` stand and `bars` lie. The axis settings keep their meaning: `axes.y` is the
+  value axis, also where it lies.
+- `diverging: true` draws `stacked-bars` from a middle line, as survey answers are drawn. The first
+  half of the series in `encoding.y` grows to one side and the rest to the other, the series nearest
+  the middle first; with an odd number the middle one belongs to the second half. The data holds
+  plain amounts and the axis writes none with a minus sign, because the side says which series it is.
+  Write the series in order, from one end of the answers to the other.
+- A step that shows some of the series keeps each on its side. With `shares: true` the middle line is
+  ignored. One series has nothing on the other side, and a negative amount has no side: such a chart
+  draws ordinary stacks, and the check `middle-negative` says which series is in the way.
+- `labels: {values: {placement: all}}` writes the values, in `stacked-bars` in the middle of each
+  part and only where the part has room for the number.
+
+#### The value axis of lines
+
+A `line` fits its value axis to the values and the marks, so that a small change can be seen.
+`axes: {y: {zero: true}}` makes the axis hold 0: it starts there when every value is above 0, and
+ends there when every value is below. Panels follow it on a shared scale and on scales of their own.
+An axis that starts at 0 shows its grid line there, like the other grid lines.
+Other forms ignore it: bars and areas have 0 on their axis already, and the drawing library chooses
+the axis of the rest. In the editor it is "Start at zero" among the settings of the value axis. A chart part with a `form` of its own does
+not read the chart's `design`, so a part drawn as a line inside a chart of another form fits its axis;
+make the chart a `line` and give the other parts their form to have it start at 0.
 
 ## Forms
 

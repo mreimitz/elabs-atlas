@@ -8,9 +8,9 @@
  *   the axis pinned to the model's scale. The marks (reference line, its shade and label,
  *   ranges, notes) are drawn here inside the chart's plot, because the library's own reference
  *   line cannot put its label under the line.
- * - a form the library's general drawing takes: `AutoChart`; bars that are not stacked are
- *   put together here from the library's bar parts, because its general drawing gives lying
- *   bars no value axis and draws no bars at all where many x values leave them little room.
+ * - a form the library's general drawing takes: `AutoChart`; bars are put together here from
+ *   the library's bar parts, because its general drawing gives lying bars no value axis, writes no
+ *   values in a stack and draws no bars at all where many x values leave them little room.
  * - a stacked form whose stacks are shares of 100 % (DG-557): put together from the library's
  *   parts too, bars here and areas in chart-shares-area.tsx, with the amount behind each share.
  * - any other form: a quiet "not drawn yet" state.
@@ -57,6 +57,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   AutoChart,
   Bar,
@@ -64,6 +65,7 @@ import {
   BarValueAxis,
   BarXAxis,
   BarYAxis,
+  CHART_HAIRLINE_WIDTH,
   ChartAnnotations,
   ChartConfigProvider,
   ChartTooltip,
@@ -74,6 +76,8 @@ import {
   resolvePalette,
   StaticChartPreviewProvider,
   useChart,
+  useChartStable,
+  useChartValueSetFormatter,
   withAnnotationDescription,
   XAxis,
   YAxis,
@@ -137,7 +141,11 @@ import {
 } from "./chart-sheet-shared";
 import { FigureTiles } from "./chart-figure-tiles";
 import { SHARE_TICKS, SharesArea } from "./chart-shares-area";
-import { NO_VALUE_AXIS, withoutValueAxis } from "./chart-value-scale.mjs";
+import {
+  niceScale,
+  NO_VALUE_AXIS,
+  withoutValueAxis,
+} from "./chart-value-scale.mjs";
 
 /** The height of the chart's box, in pixels: a panel, and one chart at each width. */
 const PANEL_HEIGHT = 144;
@@ -912,6 +920,45 @@ function lineValues(
   };
 }
 
+/**
+ * The grid line at 0 of an axis that starts there. The library cuts its lowest grid line off at
+ * the edge of the drawing, so this one is drawn here with the look of the others.
+ */
+function ZeroLine() {
+  const { yScale, innerWidth } = useChart();
+  const fade = useId();
+  const y = yScale(0) ?? 0;
+  const clear = { stopColor: "var(--chart-grid)", stopOpacity: 0 };
+  const full = { stopColor: "var(--chart-grid)", stopOpacity: 1 };
+  return (
+    <g data-part="chart-zero-line">
+      {/* A flat line has no box for a gradient to fill, so it runs across the drawing. */}
+      <linearGradient
+        id={fade}
+        gradientUnits="userSpaceOnUse"
+        x1={0}
+        x2={innerWidth}
+        y1={0}
+        y2={0}
+      >
+        <stop offset="0%" style={clear} />
+        <stop offset="10%" style={full} />
+        <stop offset="90%" style={full} />
+        <stop offset="100%" style={clear} />
+      </linearGradient>
+      <line
+        x1={0}
+        x2={innerWidth}
+        y1={y}
+        y2={y}
+        stroke={`url(#${fade})`}
+        strokeWidth={CHART_HAIRLINE_WIDTH}
+        strokeDasharray="4,4"
+      />
+    </g>
+  );
+}
+
 /** One chart: a panel, or the whole chart when it is not split. */
 function PanelChart({
   model,
@@ -948,6 +995,7 @@ function PanelChart({
       : ((model.form.design.legend as boolean | undefined) ?? panel.named);
   const { atOnce } = useContext(PlotContext);
   const under = { panel, xType: plot.x.type, still, selected, onSelect };
+  const fromZero = panel.y.ticks[0] === 0;
   const xDomain = useMemo(
     () =>
       plot.x.type === "date"
@@ -975,8 +1023,9 @@ function PanelChart({
           top: titles?.y ? 30 : 12,
           // Room for the series' names at the end of the lines, or for half of the last date.
           right: several ? 76 : 22,
-          // The x axis sits under the value axis' lowest label, not on it.
-          bottom: titles?.x ? 56 : 32,
+          // The x axis sits under the value axis' lowest label, not on it: a 0 stands at the very
+          // bottom, right above the first label of the x axis.
+          bottom: titles?.x ? 56 : fromZero ? 42 : 32,
           left: valueLabelRoom(plot, panel.y.ticks, plot.split ? 30 : 48),
         }}
         plotHeight={drawnHeight(model)}
@@ -991,6 +1040,7 @@ function PanelChart({
           rowTickValues={panel.y.ticks}
           mode={axes?.y?.gridMode}
         />
+        {fromZero && (axes?.y?.gridMode ?? "lines") === "lines" && <ZeroLine />}
         <MarksUnder {...under} />
         {series.map((item) => (
           <Line
@@ -1146,14 +1196,87 @@ function LyingRange(_props: { domain: [number, number] }) {
 LyingRange.displayName = "YAxis";
 
 /**
+ * DG-557: the value axis of lying bars that grow from a middle line. A number on either side of
+ * the line is an amount, so none has a minus sign; the library's own axis writes them signed and
+ * takes no other text. Its ticks stand where the library's grid lines are.
+ */
+function AmountAxis({
+  title,
+  valueFormat,
+}: {
+  title?: string;
+  valueFormat: ChartSpec["valueFormat"];
+}) {
+  const { containerRef } = useChartStable();
+  const { yScale, margin, innerWidth, innerHeight } = useChart();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+  const ticks = useMemo(
+    () => yScale.ticks(innerWidth < 320 ? 3 : 5),
+    [innerWidth, yScale],
+  );
+  const format = useChartValueSetFormatter(ticks.map(Math.abs), valueFormat);
+  const container = containerRef.current;
+  if (!mounted || !container || innerWidth <= 0) return null;
+  return createPortal(
+    <div
+      aria-hidden="true"
+      data-slot="bar-value-axis"
+      className="pointer-events-none absolute"
+      style={{
+        left: margin.left,
+        width: innerWidth,
+        top: margin.top + innerHeight + 6,
+      }}
+    >
+      {ticks.map((tick) => (
+        <span
+          key={tick}
+          className="absolute -translate-x-1/2 text-meta whitespace-nowrap tabular-nums"
+          style={{ left: yScale(tick), color: "var(--chart-label)" }}
+        >
+          {format(Math.abs(tick))}
+          {title && tick === ticks.at(-1) ? ` ${title}` : null}
+        </span>
+      ))}
+    </div>,
+    container,
+  );
+}
+
+/** Tells the bars how many pixels long their value axis is, which only the drawing knows. */
+function AxisLength({
+  lying,
+  onLength,
+}: {
+  lying: boolean;
+  onLength: (length: number) => void;
+}) {
+  const { innerWidth, innerHeight } = useChart();
+  const length = lying ? innerWidth : innerHeight;
+  useEffect(() => onLength(length), [length, onLength]);
+  return null;
+}
+
+/**
+ * The room a value needs inside its part of a stack, in pixels: a line standing, its own width
+ * lying. The library writes it into a part of any size, over the parts beside it.
+ */
+const valueRoom = (text: string, lying: boolean) =>
+  lying ? text.length * 7 + 12 : 22;
+
+/** How stacked bars stand: their amounts on each other, filling 100 %, or from a middle line. */
+type BarStack = "amounts" | "shares" | "middle";
+
+/**
  * Around standing bars, as around the lines beside them: the library's own 40 pixels on every side
  * leave a low chart almost no height.
  */
 const STANDING_MARGIN = { top: 16, right: 12, bottom: 32, left: 40 };
 
 /**
- * Bars beside each other, standing or lying, from the same parts and the same spec as the
- * general drawing's bars. Lying, their values run along x and their names along y.
+ * Bars beside each other or on each other, standing or lying, from the same parts and the same
+ * spec as the general drawing's bars. Lying, their values run along x and their names along y.
  */
 function Bars({
   spec,
@@ -1163,7 +1286,7 @@ function Bars({
   plotHeight: usualHeight,
   unit,
   write,
-  shares,
+  stack,
   selectionStates,
   onDatapointClick,
   atOnce,
@@ -1179,8 +1302,8 @@ function Bars({
   unit: string | null;
   /** Given, how each series writes its values: in its own unit and format. */
   write?: ((value: number, x: unknown) => string)[];
-  /** DG-557: the bars of one x value stand on each other and fill 100 %. */
-  shares: boolean;
+  /** DG-557: how the bars of one x value stand on each other; null for bars beside each other. */
+  stack: BarStack | null;
   /** Given, the bars of the other x values are marked as left out (`AutoDrawing`). */
   selectionStates?: ChartSelectionStatesResolver;
   /** DG-556: given while the chart is edited, which bar was clicked. */
@@ -1210,30 +1333,65 @@ function Bars({
   const groups = groupBy
     ? new Set(spec.data.map((row) => row[groupBy])).size
     : 0;
+  const abreast = stack ? 1 : series.length;
   const plotHeight = lying
-    ? lyingHeight(usualHeight, spec.data.length + groups, series.length)
+    ? lyingHeight(usualHeight, spec.data.length + groups, abreast)
     : usualHeight;
   const groupGap = barGap(
     lying ? plotHeight : width,
     spec.data.length,
-    shares ? 1 : series.length,
+    abreast,
   );
   const valueFormat =
     spec.valueFormat === "currency" && currency
       ? ({ style: "currency", abbreviate: "auto", currency } as const)
       : spec.valueFormat;
   const placement = spec.labels?.values?.placement;
-  const shareTicks = shares && range?.[1] === 100 ? SHARE_TICKS : undefined;
+  const middleTicks = useMemo(
+    () =>
+      stack === "middle" && range ? niceScale(range[0], range[1]).ticks : [],
+    [stack, range],
+  );
+  const amountOf = useChartValueSetFormatter(
+    middleTicks.map(Math.abs),
+    valueFormat,
+  );
+  const ticks =
+    stack === "shares" && range?.[1] === 100
+      ? SHARE_TICKS
+      : middleTicks.length > 0
+        ? middleTicks
+        : undefined;
+  const [axisLength, setAxisLength] = useState(0);
+  const labelText = useChartValueSetFormatter(
+    spec.data
+      .flatMap((row) => series.map((item) => row[item.key]))
+      .filter((value) => typeof value === "number"),
+    valueFormat,
+  );
+  /** Whether a value fits in its part of a stack. */
+  const fits = (value: unknown) =>
+    !stack ||
+    (typeof value === "number" &&
+      range !== null &&
+      (Math.abs(value) / (range[1] - range[0])) * axisLength >=
+        valueRoom(labelText(value), lying));
+  const labelFilter = (key: string, at: string) => {
+    const picked = labelledRow(spec.data, key, at);
+    return (row: Record<string, unknown>) => picked(row) && fits(row[key]);
+  };
   return (
     <div ref={box}>
       <BarChart
         data={spec.data}
         xDataKey={spec.x}
-        stacked={shares}
+        // Shares are worked out before (`sharesChart`), so they stand on each other like amounts.
+        stacked={stack === "middle" ? "diverging" : stack !== null}
         orientation={lying ? "horizontal" : "vertical"}
         plotHeight={plotHeight}
         margin={
-          lying
+          // Stacked amounts keep the library's own room around them, as they always had.
+          lying || stack === "amounts" || stack === "middle"
             ? undefined
             : // The title of the axis stands under dates in two lines.
               { ...STANDING_MARGIN, ...(axes?.x?.title ? { bottom: 56 } : {}) }
@@ -1259,7 +1417,7 @@ function Bars({
           horizontal={!lying}
           vertical={lying}
           mode={axes?.y?.gridMode}
-          rowTickValues={shareTicks}
+          rowTickValues={ticks}
         />
         {series.map((item, index) => (
           <Bar
@@ -1272,8 +1430,8 @@ function Bars({
             valueFormat={valueFormat}
             labels={
               placement && {
-                placement: "outside",
-                filter: labelledRow(spec.data, item.key, placement),
+                placement: stack ? "inside" : "outside",
+                filter: labelFilter(item.key, placement),
               }
             }
           />
@@ -1287,17 +1445,27 @@ function Bars({
             fit={dates ? "wrap" : undefined}
           />
         )}
-        {lying ? (
+        {lying && stack === "middle" ? (
+          <AmountAxis title={axes?.y?.title} valueFormat={valueFormat} />
+        ) : lying ? (
           <BarValueAxis title={axes?.y?.title} valueFormat={valueFormat} />
         ) : (
           <YAxis
             title={axes?.y?.title}
             valueFormat={valueFormat}
+            formatValue={
+              stack === "middle"
+                ? (tick) => amountOf(Math.abs(tick))
+                : undefined
+            }
             domain={range ?? undefined}
-            ticks={shareTicks}
+            ticks={ticks}
           />
         )}
         {lying && range ? <LyingRange domain={range} /> : null}
+        {stack && placement ? (
+          <AxisLength lying={lying} onLength={setAxisLength} />
+        ) : null}
         {annotations?.length ? (
           <ChartAnnotations annotations={annotations as ChartAnnotation[]} />
         ) : null}
@@ -1384,6 +1552,7 @@ function AutoDrawing({
       valueAxis: draws !== "stream",
       stacked: stacked || draws === "stream",
       scale: scale === "log" || scale === "sqrt" ? scale : "linear",
+      range: model.form.middle ? panel.range : null,
     });
   }, [isEdited, model.form, panel, plot, xTexts]);
   const spec = useMemo<ChartSpec>(() => {
@@ -1582,7 +1751,7 @@ function AutoDrawing({
           onDatapointClick={pick}
           {...(linksHover ? { hoverCategory, onHoverCategory } : {})}
         />
-      ) : draws === "bar" && (!model.form.stacked || model.form.shares) ? (
+      ) : draws === "bar" ? (
         <Bars
           key={drawingKey}
           atOnce={atOnce}
@@ -1592,7 +1761,15 @@ function AutoDrawing({
           range={panel.range}
           plotHeight={drawnHeight(model)}
           unit={plot.unit}
-          shares={model.form.shares}
+          stack={
+            !model.form.stacked
+              ? null
+              : model.form.shares
+                ? "shares"
+                : model.form.middle
+                  ? "middle"
+                  : "amounts"
+          }
           write={
             model.form.shares
               ? panel.series.map(
@@ -1600,9 +1777,14 @@ function AutoDrawing({
                 )
               : writesApart(panel.series) &&
                   typeof spec.valueFormat !== "string"
-                ? panel.series.map(
-                    (item) => (value) => sheetValueText(plot, item, value),
-                  )
+                ? library.series.map(({ key }) => {
+                    // A step can leave series out of the panel that the drawing still knows.
+                    const item = panel.series.find(
+                      (one) => one.name === key || one.dataKey === key,
+                    );
+                    return (value) =>
+                      item ? sheetValueText(plot, item, value) : "";
+                  })
                 : undefined
           }
           selectionStates={linksBars ? selectionStates : undefined}

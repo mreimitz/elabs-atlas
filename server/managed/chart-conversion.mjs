@@ -90,9 +90,11 @@ export const TYPE_FORMS = Object.freeze({
   strip: "strip",
   bump: "rank-over-time",
   stream: "stream",
-  "diverging-bar": null,
-  "dual-axis": null,
-  choropleth: "filled-map",
+  "diverging-bar": "columns",
+  // The measures above each other, each with a value axis of its own (`measureParts`).
+  "dual-axis": "line",
+  // The chart format knows the form, and nothing draws it before DG-566 brings the borders.
+  choropleth: null,
   scale: null,
 });
 
@@ -111,13 +113,18 @@ const ONE_NAMED = new Set([
   "line",
   "area",
   "bar",
+  "diverging-bar",
   "scatter",
   "funnel",
   "waterfall",
   "histogram",
   "radar",
   "stream",
+  "dual-axis",
 ]);
+
+/** The old types that drew lines, on an axis from 0 unless a value was below it. */
+const OLD_LINES = new Set(["line", "dual-axis"]);
 
 /**
  * Why a chart does not convert. The sentences hold no word of the document: the report counts them
@@ -131,10 +138,9 @@ export const REFUSALS = Object.freeze({
   storyOpen: "The chart is not closed with a ::: line before its slide ends.",
   noType: "The chart names no type.",
   badType: "The chart's type is no chart type.",
-  "diverging-bar":
-    "The chart format has no diverging bar form: bars that grow both ways from a middle line.",
-  "dual-axis":
-    "The chart format has no form with two value axes; a dual-axis chart cannot convert.",
+  measures:
+    "A chart with two value axes has more measures than a chart asset has drawings.",
+  choropleth: "Atlas cannot draw a filled map from a chart asset yet.",
   scale:
     "The chart format has no scale form (segments along one axis with tones); a scale chart cannot convert.",
   head: "The chart's design head is not a readable YAML mapping.",
@@ -155,23 +161,20 @@ export const REFUSALS = Object.freeze({
   scatterX:
     "The first column of a scatter chart is neither all numbers nor all dates.",
   clock:
-    "The first column holds times of day, which the chart format does not take.",
+    "The first column holds times of day that are not evenly spaced, or cannot be read; the chart format has no axis for them.",
   candlestick:
     "A candlestick chart needs a first column of dates and the columns open, high, low and close.",
   heatColumns: "A heatmap needs a row name, a column name and a value.",
   kpiText: "A key figure holds text where the new chart needs a number.",
   negativeShares:
     "The parts of a 100 % chart hold a negative amount, so there are no shares to draw.",
+  negativeMiddle:
+    "Bars that grow both ways from a middle line hold a negative amount; there the side says which answer it is, so an amount has no sign.",
   tooLong: "A text of the chart is longer than the chart format takes.",
   tooLarge: "The chart has more data than the chart format takes.",
   placeholder:
     "A text of the chart holds braces the chart format would read as a computed value.",
-  lying:
-    "The chart format has no lying form for bars of several series, side by side or stacked.",
-  diverging:
-    "The chart format has no form for series that grow both ways from a middle line.",
   lyingForm: "The chart format draws this type standing only.",
-  stackLabels: "The chart format writes no values on stacked bars.",
   markOnForm:
     "The old chart draws reference lines or notes on a type the new chart draws none on.",
   shareLine: "A reference line of a 100 % chart lies outside the chart.",
@@ -287,6 +290,54 @@ function isDate(cell) {
   const d = Number(day);
   const last = new Date(Date.UTC(Number(year), m, 0)).getUTCDate();
   return d >= 1 && d <= last;
+}
+
+const DAY_MS = 86_400_000;
+const MOMENT =
+  /^(\d{4}-\d{2}-\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$/;
+
+/**
+ * When a first column of whole dates or of times stands at, in milliseconds (a time without a
+ * zone as if it were UTC), or null when a cell is neither, or only some times name a zone.
+ */
+function momentsOf(cells) {
+  const zones = new Set();
+  const moments = cells.map((cell) => {
+    const [, day, hour, minute, second = "00", zone] = MOMENT.exec(cell) ?? [];
+    if (!day || !isDate(day)) return null;
+    if (hour === undefined) return Date.parse(`${day}T00:00:00Z`);
+    zones.add(zone !== undefined);
+    const colon = zone?.replace(/^([+-]\d{2})(\d{2})$/, "$1:$2") ?? "Z";
+    const at = Date.parse(`${day}T${hour}:${minute}:${second}${colon}`);
+    return Number.isNaN(at) ? null : at;
+  });
+  return moments.includes(null) || zones.size > 1 ? null : moments;
+}
+
+/**
+ * Whether moments stand at equal distances: the same time between each two, or the same day of
+ * consecutive months, quarters or years (the last day of each month counts as the same day).
+ * Only then does text, which stands evenly spaced, look as the time axis did.
+ */
+function evenlySpaced(moments) {
+  const distinct = [...new Set(moments)].sort((a, b) => a - b);
+  if (distinct.length < 3) return true;
+  const steps = (values) =>
+    new Set(values.slice(1).map((value, index) => value - values[index]));
+  if (steps(distinct).size === 1) return true;
+  const dates = distinct.map((moment) => new Date(moment));
+  if (distinct.some((moment) => moment % DAY_MS !== 0)) return false;
+  const lastDay = (date) =>
+    new Date(date.getTime() + DAY_MS).getUTCDate() === 1;
+  const sameDay =
+    new Set(dates.map((date) => date.getUTCDate())).size === 1 ||
+    dates.every(lastDay);
+  const apart = [
+    ...steps(
+      dates.map((date) => date.getUTCFullYear() * 12 + date.getUTCMonth()),
+    ),
+  ];
+  return sameDay && apart.length === 1 && [1, 3, 12].includes(apart[0]);
 }
 
 const textOf = (value) =>
@@ -588,21 +639,47 @@ function tableOf(type, csv, head) {
   if (drawn.refuse) return drawn;
 
   const first = rows.map((row) => row[0]);
+  const warnings = [];
+  // The rows as the drawing reads them, from left to right.
+  let ordered = rows;
   let xType = "text";
   if (type === "scatter") {
     if (numeric[0] && filled[0].length === rows.length) xType = "number";
     else if (first.every((cell) => DAY.test(cell) && isDate(cell)))
       xType = "date";
     else return no("scatterX");
-  } else if (["line", "area", "stream", "candlestick"].includes(type)) {
+  } else if (
+    ["line", "dual-axis", "area", "stream", "candlestick"].includes(type)
+  ) {
     // Only a whole date put the old chart on a time axis; months and years stood side by side.
     if (first.every((cell) => DAY.test(cell))) {
-      if (!first.every(isDate)) return no("clock");
-      xType = "date";
+      const dates = first.every(isDate);
+      const again = new Set(first).size < first.length;
+      const panels = head.facetBy !== null && head.multiples;
+      if (dates && (!again || panels || type === "candlestick")) xType = "date";
+      else {
+        const moments = type === "candlestick" ? null : momentsOf(first);
+        if (moments === null || !evenlySpaced(moments))
+          return dates
+            ? no(
+                "repeatedNames",
+                `${first.length - new Set(first).size} of ${first.length}`,
+              )
+            : no("clock");
+        // As names, every row keeps a place of its own, in the order of time.
+        ordered = rows
+          .map((row, index) => ({ row, at: moments[index] }))
+          .sort((a, b) => a.at - b.at)
+          .map(({ row }) => row);
+        warnings.push(
+          dates
+            ? "Two rows have the same date: the dates became evenly spaced text, so that both are drawn."
+            : "The times of day became evenly spaced text.",
+        );
+      }
     } else if (type === "candlestick") return no("candlestick");
   } else if (type === "calendar" && first.every(isDate)) xType = "date";
 
-  const warnings = [];
   const undrawn = header.filter(
     (_, k) => k > 0 && !drawn.y.includes(k) && k !== drawn.series,
   );
@@ -630,7 +707,7 @@ function tableOf(type, csv, head) {
   return {
     data: {
       columns,
-      rows: rows.map((row) =>
+      rows: ordered.map((row) =>
         row.map((cell, k) =>
           columns[k].type === "number"
             ? cell === ""
@@ -651,32 +728,78 @@ function tableOf(type, csv, head) {
   };
 }
 
-/** The new form of an old type, or `{ refuse }`. */
+/** The new form of an old type and the settings that go with it, or `{ refuse }`. */
 function formOf(type, head, table) {
   const several = table.yPlaces.length > 1;
   const lying = head.orientation === "horizontal";
   const { stacking } = head;
   const negative = () =>
     table.data.rows.some((row) => table.yPlaces.some((k) => row[k] < 0));
-  if (type === "bar" || type === "area") {
-    if (stacking === "diverging") return { refuse: "diverging" };
-    if (stacking === "percent" && negative())
-      return { refuse: "negativeShares" };
-    if (type === "area")
-      return stacking === "percent"
-        ? { form: "stacked-area", shares: true }
-        : { form: stacking === "stacked" && several ? "stacked-area" : "area" };
+  if (type === "area") {
     if (stacking === "percent")
-      return lying
-        ? { refuse: "lying" }
-        : { form: "stacked-bars", shares: true };
+      return negative()
+        ? { refuse: "negativeShares" }
+        : { form: "stacked-area", shares: true };
+    // The old area knew no middle line: it stacked whatever asked for a stack.
+    return { form: stacking !== "none" && several ? "stacked-area" : "area" };
+  }
+  if (type === "bar" || type === "diverging-bar") {
+    const middle = stacking === "diverging" && several;
+    if (middle)
+      return negative()
+        ? { refuse: "negativeMiddle" }
+        : {
+            form: "stacked-bars",
+            middle,
+            // The old diverging bar always laid its stacks down.
+            lying: lying || type === "diverging-bar",
+          };
+    if (type === "bar" && stacking === "percent")
+      return negative()
+        ? { refuse: "negativeShares" }
+        : { form: "stacked-bars", shares: true, lying };
+    // A column has a form for each direction.
     if (!several) return { form: lying ? "bars" : "columns" };
-    if (lying) return { refuse: "lying" };
-    return { form: stacking === "stacked" ? "stacked-bars" : "grouped-bars" };
+    const stacked = type === "bar" && stacking === "stacked";
+    return { form: stacked ? "stacked-bars" : "grouped-bars", lying };
   }
   if (type === "waterfall" && lying) return { refuse: "lyingForm" };
   if (type === "pie" && head.donut === true) return { form: "donut" };
   return { form: TYPE_FORMS[type] };
+}
+
+/** Columns beyond this many periods are too thin to read; a line is drawn instead. */
+const MOST_COLUMNS = 30;
+
+/**
+ * The drawings of an old chart with two value axes (owner decision 2026-12-17): one per measure,
+ * above each other, each with its own value axis; from four measures on two stand side by side.
+ * The measure of the second axis (`y2`, else the last one) is a line and the others are columns.
+ * Where the periods are many, or dates stand unevenly, columns would not stand over the points of
+ * the line, so every measure is a line.
+ */
+function measureParts(head, table) {
+  const named = table.yPlaces.find((k) => table.header[k] === head.y2);
+  const line = named ?? table.yPlaces.at(-1);
+  const { columns, rows } = table.data;
+  const even =
+    columns[0].type !== "date" ||
+    evenlySpaced(momentsOf(rows.map((row) => row[0])));
+  const asColumns = even && rows.length <= MOST_COLUMNS;
+  const first = table.yPlaces.filter((k) => k !== line);
+  const places = [...first, line];
+  return {
+    parts: places.map((k, index) => ({
+      id: `measure-${index + 1}`,
+      kind: "chart",
+      width: places.length > 3 ? "half" : "full",
+      height: "short",
+      ...(asColumns && k !== line ? { form: "columns" } : {}),
+      series: columns[k].key,
+    })),
+    first,
+    lines: asColumns ? [line] : places,
+  };
 }
 
 /**
@@ -743,6 +866,8 @@ export function convertOldChart({
   const {
     form = null,
     shares = false,
+    middle = false,
+    lying = false,
     refuse: noForm,
   } = formOf(type, head, table);
   if (noForm) {
@@ -783,15 +908,24 @@ export function convertOldChart({
     else left.add("head.annotations");
   }
   if (head.analytics.length) refuse("analytics");
-  if (head.y2 !== null && type !== "dumbbell") left.add("head.y2");
+  // One measure needs one drawing; several of a chart with two value axes get one each.
+  const measures =
+    type === "dual-axis" && table.yPlaces.length > 1
+      ? measureParts(head, table)
+      : null;
+  if (measures && measures.parts.length > CHART_LIMITS.parts)
+    refuse("measures", String(measures.parts.length));
+  const second =
+    measures && table.yPlaces.some((k) => table.header[k] === head.y2);
+  if (head.y2 !== null && type !== "dumbbell" && !second) left.add("head.y2");
   if (head.group !== null && !table.encoding.series) left.add("head.group");
   if (head.donut !== null && type !== "pie" && type !== "donut")
     left.add("head.donut");
-  if (head.stacking !== "none" && type !== "bar" && type !== "area")
+  if (head.stacking !== "none" && type !== "bar" && type !== "area" && !middle)
     left.add("head.direction.stacking");
   if (
     head.orientation === "horizontal" &&
-    !["bar", "funnel", "dumbbell"].includes(type)
+    !["bar", "diverging-bar", "funnel", "dumbbell"].includes(type)
   )
     left.add("head.direction.orientation");
 
@@ -891,7 +1025,7 @@ export function convertOldChart({
   }
   if (marks.length > CHART_LIMITS.marks) refuse("tooLarge", "marks");
   if (marks.length) chart.marks = marks;
-  chart.parts = [{ id: "chart", kind: "chart" }];
+  chart.parts = measures?.parts ?? [{ id: "chart", kind: "chart" }];
 
   // Design: the settings a design option of the new form reads, with a value it takes.
   const options = designOptionsFor(chart);
@@ -909,6 +1043,22 @@ export function convertOldChart({
     return true;
   };
   if (shares) set("shares", true);
+  if (middle) set("diverging", true);
+  if (lying) set("orientation", "horizontal");
+  // The old line chart had its axis from 0, the new one fits it to the values (owner decision
+  // 2026-12-17: a converted line keeps its start). A value below 0 gave the old axis its own start.
+  const fromZero = (places) =>
+    table.data.rows.some((row) => places.some((k) => row[k] !== null)) &&
+    table.data.rows.every((row) =>
+      places.every((k) => row[k] === null || row[k] >= 0),
+    );
+  if (
+    OLD_LINES.has(type) &&
+    (measures
+      ? measures.lines.some((k) => fromZero([k]))
+      : fromZero(table.yPlaces))
+  )
+    set("axes.y.zero", true);
   if (shares && type === "area") {
     // The old chart of 100 % always joined its values with straight lines.
     set("curve", "linear");
@@ -919,7 +1069,19 @@ export function convertOldChart({
     ["axes.x.title", head.xTitle],
     ["axes.y.title", head.yTitle],
   ]) {
-    if (value === null || set(path, value)) continue;
+    if (value === null) continue;
+    if (measures && path === "axes.y.title") {
+      // It names the first axis: each drawing of that axis carries it in its own name.
+      for (const k of measures.first) {
+        const column = table.data.columns[k];
+        if (column.label === value) continue;
+        column.label = `${column.label} (${value})`;
+        if (column.label.length > CHART_LIMITS.label)
+          refuse("tooLong", "an axis title");
+      }
+      continue;
+    }
+    if (set(path, value)) continue;
     if (optionAt(path)) refuse("tooLong", "an axis title");
     else left.add(`head.${path}`);
   }
@@ -962,12 +1124,19 @@ export function convertOldChart({
   const labelled = head.series.filter(
     (entry) => (entry.labels ?? "none") !== "none" && names.includes(entry.key),
   );
-  if (labelled.length) {
+  if (type === "diverging-bar" && !middle) {
+    // The old chart wrote the value at every bar, whatever its settings said.
+    set("labels.values", { placement: "all" });
+    if (labelled.length) left.add("head.series.labels");
+  } else if (labelled.length) {
     const bars = type === "bar";
-    if (!set("labels.values", { placement: bars ? "all" : "last" })) {
-      if (bars) refuse("stackLabels");
-      else left.add("head.series.labels");
-    } else if (
+    // The old chart with two value axes wrote no values, whatever its settings said.
+    if (
+      type === "dual-axis" ||
+      !set("labels.values", { placement: bars ? "all" : "last" })
+    )
+      left.add("head.series.labels");
+    else if (
       bars &&
       (labelled.length < names.length ||
         labelled.some((entry) => entry.labels === "inside"))

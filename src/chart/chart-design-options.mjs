@@ -18,7 +18,7 @@
  *
  * React free, no DOM. Exports: `DESIGN_OPTIONS`, `designOptionsFor(chart)`, `designSpec(chart)`,
  * `designColumns(chart)`, `designColumnField(key)`, `designColumnChoices(chart, option)`,
- * `designValue(chart, option)`,
+ * `designValue(chart, option)`, `linesFromZero(chart)`,
  * `designChoice(option, value)`, `checkDesignValue(option, value, chart?)`. The edit that
  * writes a value is `setDesign` in chart-edit.mjs.
  */
@@ -167,7 +167,6 @@ export const DESIGN_OPTIONS = Object.freeze(
         choice("all", "Every value", { placement: "all" }),
       ],
       draws: ["bar", "area", "line"],
-      except: ["stacked-bars"],
     },
     {
       id: "stack-shares",
@@ -177,6 +176,29 @@ export const DESIGN_OPTIONS = Object.freeze(
       help: "Every stack fills the height, so its parts can be compared. The data keeps the amounts.",
       draws: ["area", "bar"],
       only: ["stacked-area", "stacked-bars"],
+    },
+    {
+      id: "stack-middle",
+      path: ["diverging"],
+      label: "From a middle line",
+      kind: "switch",
+      help: "The first half of the series grows to one side of the line and the rest to the other, as survey answers are drawn.",
+      draws: ["bar"],
+      only: ["stacked-bars"],
+    },
+    {
+      id: "bar-direction",
+      path: ["orientation"],
+      label: "Direction",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("vertical", "Standing"),
+        choice("horizontal", "Lying"),
+      ],
+      // One series has a form for each direction: columns stand and bars lie.
+      draws: ["bar"],
+      only: ["grouped-bars", "stacked-bars"],
     },
     {
       id: "value-axis-title",
@@ -212,6 +234,16 @@ export const DESIGN_OPTIONS = Object.freeze(
       // A stack adds its values up, which only a linear axis can show.
       except: ["stacked-area"],
       more: true,
+    },
+    {
+      id: "line-zero",
+      axis: "value",
+      path: ["axes", "y", "zero"],
+      label: "Start at zero",
+      kind: "switch",
+      help: "The value axis holds 0, also where the lines stay far from it. Without it the axis fits the values.",
+      // Bars and areas have 0 on their axis already.
+      draws: ["line"],
     },
     {
       id: "grid",
@@ -491,6 +523,12 @@ export const DESIGN_OPTIONS = Object.freeze(
   ),
 );
 
+/**
+ * Options worked out before the drawing, so the library never gets them: the shares as values
+ * (chart-shares.mjs), the start of a line's axis as its domain (chart-sheet-model.mjs).
+ */
+const WORKED_OUT = new Set(["stack-shares", "line-zero"]);
+
 const isRecord = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -523,6 +561,7 @@ function decidedByColumn(chart) {
  * as the next, and a period without amounts is a gap.
  */
 const NOT_WITH_SHARES = Object.freeze([
+  "stack-middle",
   "value-format",
   "currency",
   "nulls",
@@ -663,8 +702,7 @@ function readOptions(chart) {
 export function designSpec(chart) {
   const out = {};
   for (const { option, value } of readOptions(chart)) {
-    // Worked out before the drawing (chart-shares.mjs): the library gets the shares as values.
-    if (option.id === "stack-shares") continue;
+    if (WORKED_OUT.has(option.id)) continue;
     let at = out;
     for (const key of option.path.slice(0, -1)) {
       if (!isRecord(at[key])) at[key] = {};
@@ -677,6 +715,13 @@ export function designSpec(chart) {
     } else at[option.path.at(-1)] = structuredClone(value);
   }
   return out;
+}
+
+/** DG-557: whether the chart draws lines whose value axis has to hold 0 (`axes.y.zero: true`). */
+export function linesFromZero(chart) {
+  return readOptions(chart).some(
+    ({ option, value }) => option.id === "line-zero" && value === true,
+  );
 }
 
 /** The keys of the columns the `column` options name, which the sheet puts on every row. */

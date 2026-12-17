@@ -405,7 +405,7 @@ export function libraryInput(chart, drawn, data) {
   const withColumns = data.map((row) => {
     const out = { x: row.x };
     for (const [at, item] of drawn.entries())
-      out[names[at]] = row[item.dataKey];
+      out[names[at]] = row[item.dataKey] ?? null;
     return { ...out, ...attach(chart, keys, rows.get(row.x)) };
   });
   if (draws === "treemap")

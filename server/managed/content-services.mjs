@@ -2741,6 +2741,7 @@ export function createContentServices(config) {
         );
       try {
         return await c.store.transaction(async (tx) => {
+          await c.authenticate(tx, actor);
           await tx.designRecords.lockPackages(c.settings.tenantId);
           const created = [];
           for (const handle of handles)

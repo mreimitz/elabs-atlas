@@ -23,6 +23,7 @@ export const FORM_CAPTIONS: Record<string, string> = {
   "area-against-threshold":
     "When a value was above the limit, and by how much.",
   "before-after": "The same things before and after one event.",
+  scale: "The zones of one measure, and what happens where.",
   pie: "A few shares of one whole.",
   donut: "Shares of one whole, with the total in the middle.",
   treemap: "Many shares of one whole, grouped.",

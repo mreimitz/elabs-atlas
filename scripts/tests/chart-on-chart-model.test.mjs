@@ -228,6 +228,7 @@ test("the marks each form draws", () => {
           "grouped-bars",
           "stacked-bars",
           "bars-against-reference",
+          "scale",
         ].map((form) => [form, both]),
         ["stream", ["range"]],
       ].map(([form, kinds]) => [form, kinds.toSorted()]),

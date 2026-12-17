@@ -17,6 +17,7 @@ export type ChartCheckId =
   | "colours-colour-blind"
   | "too-many-series"
   | "pie-too-many-slices"
+  | "scale-rows"
   | "line-unordered-categories"
   | "phone-categories"
   | "phone-long-labels";

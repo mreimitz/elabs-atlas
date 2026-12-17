@@ -1,10 +1,10 @@
 /**
  * DG-537: waits for a chart drawn off the screen, counted in the page's animation frames.
  *
- * A chart sizes its plot when the browser reports its box, and some forms (stacked bars) grow their
- * marks frame by frame even on paper. A hidden page gets neither: its markup stands still while the
- * plot is empty. So only time in which frames arrive counts here. While the page is hidden a wait simply rests; it goes on
- * with the first frame after the return, and an abort ends it at once, also while hidden.
+ * A chart sizes its plot when the browser reports its box, and draws its marks in the frames after
+ * that. A hidden page gets neither: its markup stands still while the plot is empty. So only time
+ * in which frames arrive counts here. While the page is hidden a wait simply rests; it goes on with
+ * the first frame after the return, and an abort ends it at once, also while hidden.
  */
 
 /** Nothing changed for this long: the chart stands. */

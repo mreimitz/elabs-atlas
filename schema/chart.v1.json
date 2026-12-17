@@ -41,6 +41,7 @@
             "two-point-rows",
             "bars-against-reference",
             "area-against-threshold",
+            "scale",
             "pie",
             "donut",
             "treemap",

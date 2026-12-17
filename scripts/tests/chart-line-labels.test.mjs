@@ -1,7 +1,7 @@
 /**
  * DG-557: what an older chart wrote, a converted one can write too. A line writes its values and
  * its name at its end, also when it is the only one; two dates close together are not written over
- * each other; its axis holds 0 where the chart asks for it; the grid lines of shares stand at their labels; a ranking has no key beside names.
+ * each other; a missing value is a gap, a 0 or joined across; its axis holds 0 where the chart asks for it; the grid lines of shares stand at their labels; a ranking has no key beside names.
  *
  * Run: node --import ./scripts/register-css-test-loader.mjs --test scripts/tests/chart-line-labels.test.mjs
  */
@@ -103,6 +103,76 @@ test("a line chart that starts at 0 draws that grid line and keeps its 0 off the
   assert.equal(await drawn(undefined, { rows: away }), null);
   for (const gridMode of ["ticks", "off"])
     assert.equal(await drawn({ axes: { y: { zero: true, gridMode } } }), null);
+});
+
+test("a missing value of a line is a gap, a 0 or joined across, as the chart asks", async () => {
+  const rows = [
+    ["Jan", 1210, 33],
+    ["Feb", null, 31],
+    ["Mar", 1240, 37],
+    ["Apr", null, 30],
+  ];
+  const lows = (design, more = { rows }) =>
+    chartSheetModel(chartOf("line", design, more)).plot.panels[0].y.domain[0];
+  // A line through 0 needs the 0 on its axis; without a missing value nothing moves.
+  assert.ok(lows() > 1000 && lows({ nulls: "connect" }) > 1000);
+  assert.equal(lows({ nulls: "zero" }), 0);
+  const whole = { rows: rows.filter((row) => row[1] !== null) };
+  assert.ok(lows({ nulls: "zero" }, whole) > 1000);
+  const drawn = (nulls) =>
+    readSheet(
+      chartOf("line", nulls && { nulls }, { rows }),
+      900,
+      (sheet) => {
+        const dot = sheet.querySelector('[data-part="chart-end-dots"] circle');
+        return {
+          lines: [...sheet.querySelectorAll("path.visx-linepath")].map((path) =>
+            path.getAttribute("d"),
+          ),
+          dot: {
+            x: Number(dot.getAttribute("cx")),
+            y: Number(dot.getAttribute("cy")),
+          },
+          text: sheet.textContent,
+        };
+      },
+      GROWN,
+    );
+  const gap = await drawn();
+  const zero = await drawn("zero");
+  const joined = await drawn("connect");
+  const yAt = (path) =>
+    path.match(/[\d.]+,[\d.]+/g).map((point) => Number(point.split(",")[1]));
+  assert.doesNotMatch(gap.lines[0], /L/, "a point alone is joined to nothing");
+  assert.equal(yAt(joined.lines[0]).length, 2);
+  // 0 is at the foot of the plot, under every value, and not at its top.
+  const [jan, feb, mar, apr] = yAt(zero.lines[0]);
+  assert.ok(feb > 250 && feb === apr && jan < 100 && mar < 100, zero.lines[0]);
+  // The dot stands where the line ends: at April's 0, else at March.
+  assert.ok(zero.dot.x > gap.dot.x && joined.dot.x === gap.dot.x);
+  assert.equal(zero.dot.y, feb);
+  // What is read out stays the data: the last value is March's.
+  assert.ok(zero.text.includes("to 1,240 (Mar)"), zero.text);
+});
+
+test("a missing value of an area that counts as 0 is drawn at 0, not at the top", async () => {
+  const rows = [
+    ["Jan", 1210, 33],
+    ["Feb", null, 31],
+    ["Mar", 1240, 37],
+  ];
+  const line = await readSheet(
+    chartOf("area", { nulls: "zero" }, { rows }),
+    900,
+    (sheet) => sheet.querySelector("path.visx-linepath").getAttribute("d"),
+    GROWN,
+  );
+  // The end of every curve is the drawn value: January, February, March.
+  const ends = line
+    .match(/[\d.]+,[\d.]+(?=C|$)/g)
+    .map((point) => Number(point.split(",")[1]));
+  assert.equal(ends.length, 3, line);
+  assert.ok(ends[1] > 200 && ends[0] < 100 && ends[2] < 100, line);
 });
 
 test("the Legend setting shows or hides the name at a line's end", async () => {

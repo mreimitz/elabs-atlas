@@ -372,6 +372,12 @@ Conversion round (owner, 2026-12-17, on the before-and-after pictures of the old
   a line, and all lines from 31 periods on or on uneven dates; at most six measures.
 - Lead decision, not the owner's: more than two measures also get one drawing each. The owner was
   asked about two.
+- A converted line chart with a single line takes the dark blue of new charts; no special case for
+  the old lime.
+- Product call: the old scale becomes the form `scale` of the chart asset, one bar cut into named
+  segments. It answers "How far from the goal?".
+- Product calls: a waterfall can lie and show its increases or its decreases first. A missing
+  value of a line or an area stays a gap, is bridged, or counts as 0 and is then drawn at 0.
 
 
 The owner also asked that the design think like someone who makes all sorts of charts and tells

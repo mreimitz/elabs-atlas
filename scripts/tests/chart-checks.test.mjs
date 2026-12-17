@@ -8,7 +8,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { loadChart } from "../../src/spec/chart-source.mjs";
-import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
+import {
+  CHART_FORM_STARTERS,
+  CHART_STARTERS,
+} from "../../src/spec/chart-starters.mjs";
 import { CHART_CARD_STARTERS } from "../../src/spec/chart-card-starters.mjs";
 import { chartSeries } from "../../src/spec/chart-values.mjs";
 import { DESIGN_OPTIONS } from "../../src/chart/chart-design-options.mjs";
@@ -127,6 +130,7 @@ test("every check has an id, a group, a severity from the list and words for the
       "colours-colour-blind": "warning",
       "too-many-series": "warning",
       "pie-too-many-slices": "warning",
+      "scale-rows": "warning",
       "line-unordered-categories": "warning",
       "phone-categories": "warning",
       "phone-long-labels": "hint",
@@ -137,6 +141,7 @@ test("every check has an id, a group, a severity from the list and words for the
 test("the starters pass every check", () => {
   for (const [name, text] of Object.entries({
     ...CHART_STARTERS,
+    ...CHART_FORM_STARTERS,
     ...CHART_CARD_STARTERS,
   })) {
     const { chart } = loadChart(text);
@@ -199,6 +204,29 @@ test("pie-negative: a pie with a negative value is blocked; all positive passes"
   assert.match(found.message, /“Beta”/);
   assert.deepEqual(found.route, { view: "chart", section: "form" });
   assert.ok(!ids(pie(4)).includes("pie-negative"));
+});
+
+test("scale-rows: a row without a start and a higher end is named; long names are fine", () => {
+  const scale = (rows) =>
+    build({
+      form: "scale",
+      columns: [
+        { key: "k", label: "Range", type: "text" },
+        { key: "from", label: "From", type: "number" },
+        { key: "to", label: "To", type: "number" },
+      ],
+      rows,
+      encoding: { x: "k", y: ["from", "to"] },
+    });
+  const good = ["Included in the plan you have today", 0, 10];
+  const found = find(
+    scale([good, ["Extra", 10, null], ["Back", 30, 20]]),
+    "scale-rows",
+  );
+  assert.equal(found?.severity, "warning");
+  assert.match(found.message, /^2 rows are not drawn/);
+  assert.deepEqual(found.route, { view: "data", column: "to" });
+  assert.deepEqual(ids(scale([good, ["Extra", 10, 20]])), []);
 });
 
 test("source-missing: no source line, or one hidden, is flagged; a shown source passes", () => {

@@ -18,7 +18,7 @@
  *
  * React free, no DOM. Exports: `DESIGN_OPTIONS`, `designOptionsFor(chart)`, `designSpec(chart)`,
  * `designColumns(chart)`, `designColumnField(key)`, `designColumnChoices(chart, option)`,
- * `designValue(chart, option)`, `linesFromZero(chart)`,
+ * `designValue(chart, option)`, `linesFromZero(chart)`, `scaleDesign(chart)`,
  * `designChoice(option, value)`, `checkDesignValue(option, value, chart?)`. The edit that
  * writes a value is `setDesign` in chart-edit.mjs.
  */
@@ -66,8 +66,8 @@ const choice = (id, label, value = id) => ({ id, label, value });
 /**
  * One option: `path` in `design` (and in the library's spec), `label` (the inspector's name, and
  * what the search finds), `kind` (`choice`, `switch`, `number`, `text`), `choices` for a
- * choice, `draws` (the library types that read it), `more` (behind the "More" disclosure),
- * `except` (forms of those types that do not read it), `only` (the forms that read it, where
+ * choice, `decimals` (a `number` that need not be whole), `draws` (the library types that read
+ * it), `more` (behind the "More" disclosure), `except` (forms of those types that do not read it), `only` (the forms that read it, where
  * the type alone does not say), `time` (read only when the x column
  * holds dates), `help` (a line under the field). A
  * `column` option names the column types it takes (`columns`) and may add fields beside the
@@ -137,7 +137,7 @@ export const DESIGN_OPTIONS = Object.freeze(
         choice("zero", "Draw as zero"),
         choice("connect", "Join across"),
       ],
-      draws: ["area", "stream"],
+      draws: ["line", "area", "stream"],
       more: true,
     },
     {
@@ -197,8 +197,8 @@ export const DESIGN_OPTIONS = Object.freeze(
         choice("horizontal", "Lying"),
       ],
       // One series has a form for each direction: columns stand and bars lie.
-      draws: ["bar"],
-      only: ["grouped-bars", "stacked-bars"],
+      draws: ["bar", "waterfall"],
+      only: ["grouped-bars", "stacked-bars", "waterfall"],
     },
     {
       id: "value-axis-title",
@@ -390,6 +390,21 @@ export const DESIGN_OPTIONS = Object.freeze(
       draws: ["waterfall"],
     },
     {
+      id: "waterfall-order",
+      path: ["sort"],
+      label: "Order of the changes",
+      kind: "choice",
+      choices: [
+        AUTO,
+        choice("data", "As in the data"),
+        choice("increasesFirst", "Increases first"),
+        choice("decreasesFirst", "Decreases first"),
+      ],
+      help: "Within the changes between two totals.",
+      draws: ["waterfall"],
+      more: true,
+    },
+    {
       id: "waterfall-zoom",
       path: ["zoomToDifferences"],
       label: "Zoom to the changes",
@@ -498,6 +513,54 @@ export const DESIGN_OPTIONS = Object.freeze(
       more: true,
     },
     {
+      id: "scale-tone",
+      path: ["tone", "key"],
+      label: "Tone by column",
+      kind: "column",
+      columns: ["text", "number"],
+      help: "What each segment means: positive, warning, negative or neutral, or the number of a chart colour from 1 to 12.",
+      draws: ["scale"],
+    },
+    {
+      id: "scale-stripes",
+      path: ["stripes", "key"],
+      label: "Stripes by column",
+      kind: "column",
+      columns: ["text"],
+      help: "A segment is striped where this column says hatch.",
+      draws: ["scale"],
+      more: true,
+    },
+    {
+      id: "scale-limit",
+      path: ["limit"],
+      label: "Last line is the limit",
+      kind: "switch",
+      help: "The reference line with the highest value is drawn as a thick bar: here it stops.",
+      draws: ["scale"],
+    },
+    {
+      id: "scale-shorten",
+      axis: "value",
+      path: ["axes", "y", "shortenAfter"],
+      label: "Shorten after",
+      kind: "number",
+      help: "What lies after this value takes less room, behind a drawn break.",
+      min: -1e15,
+      max: 1e15,
+      decimals: true,
+      draws: ["scale"],
+    },
+    {
+      id: "scale-labels",
+      axis: "value",
+      path: ["axes", "y", "labels"],
+      label: "Axis labels",
+      kind: "text",
+      help: "Values with their own words, apart by a semicolon: 0; 100 = full; 1000 = ten times. Without it every segment's ends are written.",
+      draws: ["scale"],
+    },
+    {
       id: "emphasis",
       path: ["emphasis"],
       label: "Drawing style",
@@ -525,9 +588,18 @@ export const DESIGN_OPTIONS = Object.freeze(
 
 /**
  * Options worked out before the drawing, so the library never gets them: the shares as values
- * (chart-shares.mjs), the start of a line's axis as its domain (chart-sheet-model.mjs).
+ * (chart-shares.mjs), the start of a line's axis as its domain (chart-sheet-model.mjs), and a
+ * scale's, which the sheet draws itself (chart-scale.mjs).
  */
-const WORKED_OUT = new Set(["stack-shares", "line-zero"]);
+const WORKED_OUT = new Set([
+  "stack-shares",
+  "line-zero",
+  "scale-tone",
+  "scale-stripes",
+  "scale-limit",
+  "scale-shorten",
+  "scale-labels",
+]);
 
 const isRecord = (value) =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -669,7 +741,9 @@ export function checkDesignValue(option, value, chart) {
   if (option.kind === "switch")
     return typeof value === "boolean" ? null : "Switch it on or off.";
   if (option.kind === "number") {
-    if (typeof value !== "number" || !Number.isInteger(value))
+    if (typeof value !== "number" || !Number.isFinite(value))
+      return option.decimals ? "Type a number." : "Type a whole number.";
+    if (!option.decimals && !Number.isInteger(value))
       return "Type a whole number.";
     if (value < option.min || value > option.max)
       return `Type a number from ${option.min} to ${option.max}.`;
@@ -678,6 +752,8 @@ export function checkDesignValue(option, value, chart) {
   if (typeof value !== "string" || value.trim() === "") return "Type a text.";
   if (option.id === "currency" && !/^[A-Z]{3}$/.test(value))
     return "Type a three-letter currency code, like EUR.";
+  if (option.id === "scale-labels" && axisLabels(value) === null)
+    return "Write values apart by semicolons, like 0; 100 = full.";
   return value.length > 200 ? "Keep it to 200 characters." : null;
 }
 
@@ -722,6 +798,46 @@ export function linesFromZero(chart) {
   return readOptions(chart).some(
     ({ option, value }) => option.id === "line-zero" && value === true,
   );
+}
+
+/**
+ * DG-557: the labels a scale's axis is given, "0; 100 = full", as `{ value, label }` (`label` null
+ * where the number itself is written); null when one of them has no number.
+ */
+function axisLabels(text) {
+  const labels = text
+    .split(";")
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .map((item) => {
+      const [, number, label] =
+        /^([+\-\u2212]?(?:\d+(?:\.\d+)?|\.\d+))(?:\s*=\s*(.+))?$/.exec(item) ??
+        [];
+      return number === undefined
+        ? null
+        : {
+            value: Number(number.replace("\u2212", "-")),
+            label: label ?? null,
+          };
+    });
+  return labels.length > 0 && labels.every(Boolean) ? labels : null;
+}
+
+/**
+ * DG-557: what a scale reads of `design`: the columns of its tones and stripes, whether its last
+ * reference line is the limit, the value its axis is shortened after and the axis' own labels.
+ */
+export function scaleDesign(chart) {
+  const set = new Map(
+    readOptions(chart).map(({ option, value }) => [option.id, value]),
+  );
+  return {
+    tone: set.get("scale-tone") ?? null,
+    stripes: set.get("scale-stripes") ?? null,
+    limit: set.get("scale-limit") === true,
+    shorten: set.get("scale-shorten") ?? null,
+    labels: axisLabels(set.get("scale-labels") ?? "") ?? [],
+  };
 }
 
 /** The keys of the columns the `column` options name, which the sheet puts on every row. */

@@ -51,6 +51,7 @@ const CSV = {
   candlestick:
     "Day,Open,High,Low,Close\n2026-01-05,1,3,0,2\n2026-01-06,2,4,1,3\n",
   dumbbell: "Team,Before,After\nA,1,3\nB,3,2\n",
+  scale: "Segment,From,To\nIncluded,0,100\nExtra,100,300\n",
 };
 const GENERIC = "Name,Value\nA,1\nB,3\n";
 
@@ -94,13 +95,11 @@ test("every old chart type maps to its new form or to a reason", () => {
   }
 });
 
-test("the two types without a new form do not convert", () => {
-  for (const type of ["choropleth", "scale"]) {
-    const result = convertOldChart({ type, body: GENERIC });
-    assert.equal(result.asset, null);
-    assert.equal(result.targetForm, null);
-    assert.ok(result.reason.length > 20);
-  }
+test("the filled map has no new form yet and does not convert", () => {
+  const result = convertOldChart({ type: "choropleth", body: GENERIC });
+  assert.equal(result.asset, null);
+  assert.equal(result.targetForm, null);
+  assert.ok(result.reason.length > 20);
 });
 
 const TWO = "Quarter,North,South\nQ1,1,2\nQ2,3,4\n";
@@ -348,6 +347,105 @@ test("lying bars, stacks with values and bars from a middle line keep their draw
     );
 });
 
+const SCALE = `Segment,From,To,Tone,Fill
+Included,0,100,positive,
+"Extra, billed later",100,1000,Warning,hatch
+Unused,,,neutral,
+`;
+
+test("an old scale keeps its segments, markers, bracket, stop, break and labels", () => {
+  const result = convert(
+    "scale",
+    `unit: " %"
+markers:
+  - { at: 80 }
+  - { at: 90, label: "90 %" }
+  - { at: 95, label: Today, callout: median of May }
+bracket: { from: 100, to: 80, label: The owner is told }
+stop: { at: 1000, label: "10 x: it stops" }
+break: { after: 100 }
+ticks:
+  - { at: 0, label: "0" }
+  - { at: 100, label: "100%" }
+  - { at: 1000, label: 10 x the plan }`,
+    SCALE,
+  );
+  assert.equal(result.reason, null);
+  assert.equal(result.targetForm, "scale");
+  assert.deepEqual(result.unknownKeys, []);
+  const chart = reads(result.asset);
+  assert.deepEqual(chart.encoding.y.length, 2);
+  assert.deepEqual(
+    chart.data.columns.map(({ label, type, unit }) => [label, type, unit]),
+    [
+      ["Segment", "text", null],
+      ["From", "number", "%"],
+      ["To", "number", "%"],
+      ["Tone", "text", null],
+      ["Fill", "text", null],
+    ],
+  );
+  // A row that was no segment stays in the data.
+  assert.equal(chart.data.rows.length, 3);
+  assert.deepEqual(
+    chart.marks.map(({ kind, value, from, to, axis, label }) =>
+      kind === "range" ? [axis, from, to, label] : [value, label],
+    ),
+    [
+      [80, ""],
+      // The number itself is written by the scale.
+      [90, ""],
+      [95, "Today: median of May"],
+      ["y", 80, 100, "The owner is told"],
+      [1000, "10 x: it stops"],
+    ],
+  );
+  assert.equal(chart.design.limit, true);
+  assert.equal(chart.design.axes.y.shortenAfter, 100);
+  assert.equal(chart.design.axes.y.labels, "0 = 0; 100; 1000 = 10 x the plan");
+  const { scale } = chartSheetModel(chart).plot;
+  assert.deepEqual(
+    scale.segments.map(({ name, from, to, tone, hatched }) => [
+      name,
+      from,
+      to,
+      tone,
+      hatched,
+    ]),
+    [
+      ["Included", 0, 100, "positive", false],
+      ["Extra, billed later", 100, 1000, "warning", true],
+    ],
+  );
+});
+
+test("a scale's break outside its values is left out; parts without a number are named", () => {
+  const { asset, unknownKeys } = convert(
+    "scale",
+    "break: { after: 5000 }\nmarkers: [{ label: No place }]\nbracket: { from: 1 }",
+    SCALE,
+  );
+  const chart = reads(asset);
+  assert.equal(chart.design.axes, undefined);
+  assert.deepEqual(chart.marks, []);
+  assert.deepEqual([...unknownKeys].sort(), [
+    "head.bracket",
+    "head.break",
+    "head.markers",
+  ]);
+});
+
+test("a scale the new form would draw differently is refused with its reason", () => {
+  assert.deepEqual(
+    refused(convert("scale", "markers: [{ at: 90 }]\nstop: { at: 80 }", SCALE)),
+    ["pastStop"],
+  );
+  assert.deepEqual(
+    refused(convert("scale", 'ticks: [{ at: 0, label: "a; b" }]', SCALE)),
+    ["axisLabels"],
+  );
+});
+
 test("a date twice, and times of day, become text only where they stand evenly", () => {
   const line = (days, type = "line") =>
     convert(
@@ -408,7 +506,6 @@ test("a date twice, and times of day, become text only where they stand evenly",
 });
 
 test("what the new chart could not show refuses the chart, with its reason", () => {
-  const lying = "direction: { orientation: horizontal }";
   const note = "notes: [{ at: { category: Q2, series: North }, text: Peak }]";
   const cases = [
     ["bar", note, TWO, ["markOnForm"]],
@@ -434,9 +531,6 @@ test("what the new chart could not show refuses the chart, with its reason", () 
     ],
     ["line", "analytics: [{ kind: trend }]", TWO, ["analytics"]],
     ["line", "annotations: [{ kind: text }]", TWO, ["annotations"]],
-    ["line", "nulls: connect", "Month,A\nJan,1\nFeb,\nMar,3\n", ["gaps"]],
-    ["waterfall", lying, GENERIC, ["lyingForm"]],
-    ["waterfall", "sort: increasesFirst", GENERIC, ["order"]],
     ["line", "dek: 'Up {chart.change}'", TWO, ["placeholder"]],
     ["line", `dek: ${"long ".repeat(130)}`, TWO, ["tooLong"]],
     ["line", null, "Month,A\nJan,1\nFeb,n/a\n", ["mixedColumn"]],
@@ -456,6 +550,35 @@ test("what the new chart could not show refuses the chart, with its reason", () 
   const named = convert("line", null, "Month,Secret\nJan,1\nFeb,n/a\n");
   assert.equal(named.refusals[0].detail, "Secret");
   assert.ok(!named.reason.includes("Secret"));
+});
+
+test("a lying waterfall, its order and a line over missing values keep their settings", () => {
+  const design = (type, head, csv) => {
+    const result = convert(type, head, csv);
+    assert.ok(result.asset, result.reason);
+    assert.deepEqual(result.unknownKeys, []);
+    return reads(result.asset).design ?? null;
+  };
+  const lying = "direction: { orientation: horizontal }";
+  const standing = design("waterfall", null, GENERIC);
+  assert.deepEqual(
+    [standing.orientation, standing.sort],
+    [undefined, undefined],
+  );
+  assert.equal(design("waterfall", lying, GENERIC).orientation, "horizontal");
+  for (const sort of ["data", "increasesFirst", "decreasesFirst"])
+    assert.equal(design("waterfall", `sort: ${sort}`, GENERIC).sort, sort);
+  const holes = "Month,A\nJan,1\nFeb,\nMar,3\n";
+  for (const nulls of ["gap", "zero", "connect"])
+    assert.equal(design("line", `nulls: ${nulls}`, holes).nulls, nulls);
+  // The old chart with two value axes left its gaps open whatever the setting said.
+  const dual = convert(
+    "dual-axis",
+    "nulls: connect",
+    "Month,A,B\nJan,1,20\nFeb,,30\nMar,3,40\n",
+  );
+  assert.equal(reads(dual.asset).design?.nulls, undefined);
+  assert.deepEqual(dual.unknownKeys, ["head.nulls"]);
 });
 
 test("a title's braces stay plain text; a computed name in braces refuses", () => {
@@ -742,9 +865,9 @@ test("several charts in one document, an internal one and one in a code fence", 
       ":::",
       "```",
       "",
-      ":::chart{type=scale}",
-      "Segment,From,To,Tone",
-      "Low,0,1,positive",
+      ":::chart{type=choropleth}",
+      "Country,Value",
+      "AUT,1",
       ":::",
       "",
     ].join("\n"),
@@ -762,7 +885,7 @@ test("several charts in one document, an internal one and one in a code fence", 
     [
       [1, "pie", 4, 8, false, placeholderChartId(1)],
       [2, "kpi", 11, 14, true, placeholderChartId(2)],
-      [3, "scale", 23, 26, false, null],
+      [3, "choropleth", 23, 26, false, null],
     ],
   );
   assert.equal(reads(charts[0].asset).title, "Sales, chart 1");
@@ -784,9 +907,9 @@ test("several charts in one document, an internal one and one in a code fence", 
         ":::",
         "```",
         "",
-        ":::chart{type=scale}",
-        "Segment,From,To,Tone",
-        "Low,0,1,positive",
+        ":::chart{type=choropleth}",
+        "Country,Value",
+        "AUT,1",
         ":::",
         "",
       ].join("\n"),
@@ -937,7 +1060,7 @@ test("other kinds hold no old chart", () => {
 test("totals count charts by form, type, new form, unknown key and reason", () => {
   const first = one(
     doc(
-      ":::chart{type=bar height=1}\nrecipe: x\n---\na,b\nx,1\n:::\n\n:::chart{type=scale}\na,b,c,d\nx,1,2,good\n:::\n",
+      ":::chart{type=bar height=1}\nrecipe: x\n---\na,b\nx,1\n:::\n\n:::chart{type=choropleth}\na,b\nAUT,1\n:::\n",
     ),
   );
   const second = inventoryCharts({
@@ -953,11 +1076,11 @@ test("totals count charts by form, type, new form, unknown key and reason", () =
     convertible: 2,
     notConvertible: 1,
     byForm: { inline: 2, story: 1 },
-    byType: { bar: 2, scale: 1 },
+    byType: { bar: 2, choropleth: 1 },
     byTargetForm: { columns: 2 },
     byUnknownKey: { "attribute.height": 1, "head.recipe": 1 },
     byReason: {
-      "The chart format has no scale form (segments along one axis with tones); a scale chart cannot convert.": 1,
+      [REFUSALS.choropleth]: 1,
     },
     placementProblems: 0,
   });

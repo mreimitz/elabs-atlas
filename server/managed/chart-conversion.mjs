@@ -93,9 +93,9 @@ export const TYPE_FORMS = Object.freeze({
   "diverging-bar": "columns",
   // The measures above each other, each with a value axis of its own (`measureParts`).
   "dual-axis": "line",
+  scale: "scale",
   // The chart format knows the form, and nothing draws it before DG-566 brings the borders.
   choropleth: null,
-  scale: null,
 });
 
 /** The old types whose new form draws every row, also when two have the same name. */
@@ -106,6 +106,7 @@ const EVERY_ROW = new Set([
   "strip",
   "heatmap",
   "treemap",
+  "scale",
 ]);
 
 /** The old types whose key named the values also when there was only one series of them. */
@@ -141,8 +142,10 @@ export const REFUSALS = Object.freeze({
   measures:
     "A chart with two value axes has more measures than a chart asset has drawings.",
   choropleth: "Atlas cannot draw a filled map from a chart asset yet.",
-  scale:
-    "The chart format has no scale form (segments along one axis with tones); a scale chart cannot convert.",
+  pastStop:
+    "The scale has a marker beyond the value where it stops; the new chart calls the highest of its lines the limit.",
+  axisLabels:
+    "The scale's own axis labels hold a semicolon, or are longer together than the chart format takes.",
   head: "The chart's design head is not a readable YAML mapping.",
   csv: "The chart's CSV cannot be read.",
   noRows: "The chart's CSV has no row with every field.",
@@ -174,7 +177,6 @@ export const REFUSALS = Object.freeze({
   tooLarge: "The chart has more data than the chart format takes.",
   placeholder:
     "A text of the chart holds braces the chart format would read as a computed value.",
-  lyingForm: "The chart format draws this type standing only.",
   markOnForm:
     "The old chart draws reference lines or notes on a type the new chart draws none on.",
   shareLine: "A reference line of a 100 % chart lies outside the chart.",
@@ -182,8 +184,6 @@ export const REFUSALS = Object.freeze({
   facets: "The chart is split into small multiples.",
   annotations: "The chart holds hand-written annotations.",
   analytics: "The chart holds hand-written analytics.",
-  order: "The chart sorts its rows in an order the new form does not offer.",
-  gaps: "The chart joins or fills its missing values, which the new form does not.",
   format: "The converted chart is not a valid chart source.",
   readBack: "The written chart source does not read back.",
 });
@@ -201,6 +201,8 @@ const FIRST_MEASURE = new Set([
   "strip",
   "choropleth",
 ]);
+// The settings only the old scale drew: its markers, bracket, stop, break and axis labels.
+const SCALE_KEYS = ["markers", "bracket", "stop", "break", "ticks"];
 // Types whose old drawing painted reference lines, notes and annotations.
 const OLD_MARKS = new Set([
   "line",
@@ -347,12 +349,57 @@ const categoryOf = (value) =>
     ? String(value)
     : textOf(value);
 
+/** What the old scale drew beside its segments; a part without its number was not drawn. */
+function readOldScale(raw, leaveOut) {
+  const at = (key) => (entry) => {
+    if (isRecord(entry) && Number.isFinite(entry.at))
+      return [
+        {
+          at: entry.at,
+          label: textOf(entry.label),
+          callout: textOf(entry.callout),
+        },
+      ];
+    leaveOut(`head.${key}`);
+    return [];
+  };
+  const listOf = (key) => {
+    if (raw[key] === undefined) return [];
+    if (Array.isArray(raw[key])) return raw[key].flatMap(at(key));
+    leaveOut(`head.${key}`);
+    return [];
+  };
+  const { bracket, stop } = raw;
+  const spans =
+    isRecord(bracket) &&
+    Number.isFinite(bracket.from) &&
+    Number.isFinite(bracket.to) &&
+    bracket.from !== bracket.to;
+  if (bracket !== undefined && !spans) leaveOut("head.bracket");
+  const after = isRecord(raw.break) ? raw.break.after : undefined;
+  if (raw.break !== undefined && !Number.isFinite(after))
+    leaveOut("head.break");
+  return {
+    markers: listOf("markers"),
+    ticks: listOf("ticks"),
+    bracket: spans
+      ? {
+          from: Math.min(bracket.from, bracket.to),
+          to: Math.max(bracket.from, bracket.to),
+          label: textOf(bracket.label),
+        }
+      : null,
+    stop: stop === undefined ? null : (at("stop")(stop)[0] ?? null),
+    shortenAfter: Number.isFinite(after) ? after : null,
+  };
+}
+
 /**
  * The design head as the old drawing read it (`readChartHead` in
  * src/document-editor/blocks/chart-head.ts): a value it did not take counts as not set. `leaveOut`
  * gets the name of every setting that changed nothing.
  */
-function readOldHead(raw, leaveOut) {
+function readOldHead(type, raw, leaveOut) {
   const out = {
     orientation: "vertical",
     stacking: "none",
@@ -499,17 +546,12 @@ function readOldHead(raw, leaveOut) {
   out.annotations = list("annotations");
   out.analytics = list("analytics");
   // Settings the old drawing of these types never read, or that only changed its look.
-  for (const key of [
-    "recipe",
-    "patterns",
-    "emphasis",
-    "markers",
-    "bracket",
-    "stop",
-    "break",
-    "ticks",
-  ])
+  for (const key of ["recipe", "patterns", "emphasis"])
     if (raw[key] !== undefined) leaveOut(`head.${key}`);
+  if (type === "scale") out.scale = readOldScale(raw, leaveOut);
+  else
+    for (const key of SCALE_KEYS)
+      if (raw[key] !== undefined) leaveOut(`head.${key}`);
   for (const key of Object.keys(raw))
     if (!CHART_HEAD_KEYS.includes(key)) leaveOut(`head.${key}`);
   return out;
@@ -554,6 +596,10 @@ function drawnColumns(type, head, header, numeric) {
     const value = header.length - 1;
     if (!numeric[value]) return no("firstMeasure", header[value]);
     return { y: [value], series: 1 };
+  }
+  if (type === "scale") {
+    if (!numeric[1]) return no("firstMeasure", header[1]);
+    return numeric[2] ? { y: [1, 2] } : no("secondValue", header[2] ?? null);
   }
   if (type === "candlestick") {
     const y = CANDLE.map((name) =>
@@ -626,14 +672,15 @@ function tableOf(type, csv, head) {
   );
   const drawn = drawnColumns(type, head, header, numeric);
   // A column of numbers with a word in it: the old chart drew the numbers and left a gap.
-  const readsAll = !FIRST_MEASURE.has(type) && type !== "heatmap";
+  const readsAll =
+    !FIRST_MEASURE.has(type) && type !== "heatmap" && type !== "scale";
   const spoilt = header.findIndex(
     (_, k) =>
       k > 0 &&
       numbers[k].length > 0 &&
       !numeric[k] &&
       k !== drawn.series &&
-      (readsAll || k === 1),
+      (readsAll || k === 1 || (type === "scale" && k === 2)),
   );
   if (spoilt > 0) return no("mixedColumn", header[spoilt]);
   if (drawn.refuse) return drawn;
@@ -681,7 +728,12 @@ function tableOf(type, csv, head) {
   } else if (type === "calendar" && first.every(isDate)) xType = "date";
 
   const undrawn = header.filter(
-    (_, k) => k > 0 && !drawn.y.includes(k) && k !== drawn.series,
+    (_, k) =>
+      k > 0 &&
+      !drawn.y.includes(k) &&
+      k !== drawn.series &&
+      // A scale's fourth and fifth column say how a segment looks.
+      !(type === "scale" && k < 5),
   );
   if (undrawn.length)
     warnings.push(
@@ -698,8 +750,9 @@ function tableOf(type, csv, head) {
     label: (k > 0 && labelOf.get(name)) || name,
     type:
       k === 0 ? xType : numeric[k] && k !== drawn.series ? "number" : "text",
-    // The old chart wrote 1,234; a chart asset writes 1234 until a column says otherwise.
-    ...(drawn.y.includes(k) &&
+    // The old chart wrote 1,234, a scale 1234, as a chart asset does until a column says otherwise.
+    ...(type !== "scale" &&
+    drawn.y.includes(k) &&
     numbers[k].some((row) => Math.abs(csvNumber(row[k])) >= 1000)
       ? { format: { style: "grouped" } }
       : {}),
@@ -763,7 +816,7 @@ function formOf(type, head, table) {
     const stacked = type === "bar" && stacking === "stacked";
     return { form: stacked ? "stacked-bars" : "grouped-bars", lying };
   }
-  if (type === "waterfall" && lying) return { refuse: "lyingForm" };
+  if (type === "waterfall") return { form: "waterfall", lying };
   if (type === "pie" && head.donut === true) return { form: "donut" };
   return { form: TYPE_FORMS[type] };
 }
@@ -800,6 +853,81 @@ function measureParts(head, table) {
     first,
     lines: asColumns ? [line] : places,
   };
+}
+
+/**
+ * What an old scale drew beside its segments, in the chart format's words: `marks` (a line per
+ * marker, the bracket as a range, the stop as the last line), `design` as `[path, value]` pairs,
+ * `refusals` as `[key, detail]` pairs and `left`, the settings that changed nothing.
+ */
+function scaleParts(head, table) {
+  const { markers, ticks, bracket, stop, shortenAfter } = head.scale;
+  const { columns, rows } = table.data;
+  const refusals = [];
+  const left = [];
+  const bare = (text) => text.replace(/\s+/g, "").toLowerCase();
+  /** A label without the number, which the new scale writes itself. */
+  const words = ({ at, label }) =>
+    label === null || bare(label) === bare(`${at}${head.unit ?? ""}`)
+      ? null
+      : label;
+  const line = (id, value, label) => {
+    if (label !== null && label.length > CHART_LIMITS.label)
+      refusals.push(["tooLong", "the name of a marker"]);
+    return {
+      id,
+      kind: "reference-line",
+      value,
+      ...(label === null ? {} : { label }),
+    };
+  };
+  const marks = markers.map((marker, index) => {
+    const said = [words(marker), marker.callout].filter(
+      (part) => part !== null,
+    );
+    return line(`marker-${index + 1}`, marker.at, said.join(": ") || null);
+  });
+  if (bracket) {
+    if (bracket.label !== null && bracket.label.length > CHART_LIMITS.label)
+      refusals.push(["tooLong", "the name of the bracket"]);
+    marks.push({
+      id: "bracket",
+      kind: "range",
+      axis: "y",
+      from: bracket.from,
+      to: bracket.to,
+      ...(bracket.label === null ? {} : { label: bracket.label }),
+    });
+  }
+  const design = [];
+  if (stop) {
+    if (markers.some(({ at }) => at > stop.at)) refusals.push(["pastStop"]);
+    if (stop.callout !== null) left.push("head.stop");
+    marks.push(line("stop", stop.at, words(stop)));
+    design.push(["limit", true]);
+  }
+  const high = Math.max(
+    stop?.at ?? 0,
+    ...rows.filter((row) => row[1] < row[2]).map((row) => row[2]),
+  );
+  if (shortenAfter !== null)
+    if (shortenAfter > 0 && shortenAfter < high)
+      design.push(["axes.y.shortenAfter", shortenAfter]);
+    else left.push("head.break");
+  if (ticks.length) {
+    const labels = ticks.map((tick) => {
+      const label = words(tick);
+      return label === null ? `${tick.at}` : `${tick.at} = ${label}`;
+    });
+    if (ticks.some(({ label }) => label?.includes(";")))
+      refusals.push(["axisLabels"]);
+    else design.push(["axes.y.labels", labels.join("; ")]);
+  }
+  if (rows.some((row) => String(row[3] ?? "").trim() !== ""))
+    design.push(["tone.key", columns[3].key]);
+  if (rows.some((row) => String(row[4] ?? "").trim() === "hatch"))
+    design.push(["stripes.key", columns[4].key]);
+  return { marks, design, refusals, left };
 }
 
 /**
@@ -856,7 +984,7 @@ export function convertOldChart({
     refuse("head");
     return result({ diagnostics: read.problems });
   }
-  const head = readOldHead(read.head, (name) => left.add(name));
+  const head = readOldHead(type, read.head, (name) => left.add(name));
   const table = tableOf(type, split.csv, head);
   if (table.refuse) {
     refuse(table.refuse, table.detail);
@@ -925,7 +1053,7 @@ export function convertOldChart({
     left.add("head.direction.stacking");
   if (
     head.orientation === "horizontal" &&
-    !["bar", "diverging-bar", "funnel", "dumbbell"].includes(type)
+    !["bar", "diverging-bar", "funnel", "dumbbell", "waterfall"].includes(type)
   )
     left.add("head.direction.orientation");
 
@@ -943,9 +1071,10 @@ export function convertOldChart({
       `The chart has no title; the asset is named "${chart.title}".`,
     );
   if (head.unit !== null) {
-    if (type === "area" && shares) {
+    if ((type === "area" && shares) || type === "scale") {
       if (head.unit.length > CHART_LIMITS.label) refuse("tooLong", "the unit");
-      for (const k of table.yPlaces) table.data.columns[k].unit = head.unit;
+      for (const k of table.yPlaces)
+        table.data.columns[k].unit = head.unit.trim();
     } else left.add("head.unit");
   }
 
@@ -1023,6 +1152,12 @@ export function convertOldChart({
       text: note.text,
     });
   }
+  const scale = head.scale ? scaleParts(head, table) : null;
+  if (scale) {
+    marks.push(...scale.marks);
+    for (const [key, detail] of scale.refusals) refuse(key, detail);
+    for (const name of scale.left) left.add(name);
+  }
   if (marks.length > CHART_LIMITS.marks) refuse("tooLarge", "marks");
   if (marks.length) chart.marks = marks;
   chart.parts = measures?.parts ?? [{ id: "chart", kind: "chart" }];
@@ -1042,6 +1177,10 @@ export function convertOldChart({
     here[keys.at(-1)] = value;
     return true;
   };
+  for (const [path, value] of scale?.design ?? [])
+    if (!set(path, value))
+      if (path === "axes.y.labels") refuse("axisLabels");
+      else left.add(`head.${path}`);
   if (shares) set("shares", true);
   if (middle) set("diverging", true);
   if (lying) set("orientation", "horizontal");
@@ -1101,24 +1240,12 @@ export function convertOldChart({
   if (head.kind !== null && !arrows) left.add("head.kind");
   const variant = head.variant ?? (arrows ? "arrow" : null);
   if (variant !== null && !set("variant", variant)) left.add("head.variant");
-  if (head.sort !== null && !set("sort", head.sort)) {
-    if (
-      type === "waterfall" &&
-      ["increasesFirst", "decreasesFirst"].includes(head.sort)
-    )
-      refuse("order", head.sort);
-    else left.add("head.sort");
-  }
+  if (head.sort !== null && !set("sort", head.sort)) left.add("head.sort");
   if (type === "funnel" && head.orientation === "horizontal")
     set("orientation", "horizontal");
-  if (head.nulls !== null && (shares || !set("nulls", head.nulls))) {
-    const gaps = table.data.rows.some((row) =>
-      table.yPlaces.some((k) => row[k] === null),
-    );
-    if (type === "line" && gaps && ["zero", "connect"].includes(head.nulls))
-      refuse("gaps");
-    else left.add("head.nulls");
-  }
+  // The old chart with two value axes left its gaps open, whatever this setting said.
+  if (head.nulls !== null && (shares || measures || !set("nulls", head.nulls)))
+    left.add("head.nulls");
   // Value labels: the old bars wrote them per series, the new ones on every bar of the chart.
   const names = table.yPlaces.map((k) => table.header[k]);
   const labelled = head.series.filter(

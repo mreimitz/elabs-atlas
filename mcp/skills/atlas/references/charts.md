@@ -33,23 +33,23 @@ Pick the asset by what the reader needs:
 it is `buildable` (a text naming any other form is refused with `form-not-buildable`) and, for a
 key-figure card form, the question the card `asks`.
 
-| Reader's question            | Drawn forms to start from                                                | Card forms (the card's own question)                                                    |
-| ---------------------------- | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| How did it change?           | `line`, `area`, `columns`, `stacked-area`, `rank-over-time`              | `forecast` (Where will I land?), `trend-reference` (Better or worse than normal?)       |
-| Which is bigger?             | `bars`, `ranked-bars`, `grouped-bars`, `stacked-bars`                    |                                                                                         |
-| How far from the goal?       | `bars-against-reference`, `two-point-rows`, `line` with a reference line | `target-bullet`, `multi-baseline`, `pace`, `status-threshold`, `streak`                 |
-| What makes up the whole?     | `stacked-bars`, `pie`, `donut`, `treemap`                                | `composition` (What is it made of?)                                                     |
-| What drove the change?       | `waterfall`                                                              | `movers` (What changed most?)                                                           |
-| How is it spread?            | `histogram`, `box`, `strip`, `scatter`                                   | `distribution` (Is it consistent?)                                                      |
-| What is the number?          | `key-figure`                                                             | `hero-satellites` (What is the headline?), `ratio-unit` (How big is it in human terms?) |
-| Where is the pattern?        | `heat-grid`, `calendar`                                                  |                                                                                         |
-| How does it flow or connect? | `funnel`                                                                 |                                                                                         |
-| Where does it happen?        | `filled-map`                                                             |                                                                                         |
+| Reader's question            | Drawn forms to start from                                                         | Card forms (the card's own question)                                                    |
+| ---------------------------- | --------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| How did it change?           | `line`, `area`, `columns`, `stacked-area`, `rank-over-time`                       | `forecast` (Where will I land?), `trend-reference` (Better or worse than normal?)       |
+| Which is bigger?             | `bars`, `ranked-bars`, `grouped-bars`, `stacked-bars`                             |                                                                                         |
+| How far from the goal?       | `bars-against-reference`, `two-point-rows`, `scale`, `line` with a reference line | `target-bullet`, `multi-baseline`, `pace`, `status-threshold`, `streak`                 |
+| What makes up the whole?     | `stacked-bars`, `pie`, `donut`, `treemap`                                         | `composition` (What is it made of?)                                                     |
+| What drove the change?       | `waterfall`                                                                       | `movers` (What changed most?)                                                           |
+| How is it spread?            | `histogram`, `box`, `strip`, `scatter`                                            | `distribution` (Is it consistent?)                                                      |
+| What is the number?          | `key-figure`                                                                      | `hero-satellites` (What is the headline?), `ratio-unit` (How big is it in human terms?) |
+| Where is the pattern?        | `heat-grid`, `calendar`                                                           |                                                                                         |
+| How does it flow or connect? | `funnel`                                                                          |                                                                                         |
+| Where does it happen?        | `filled-map`                                                                      |                                                                                         |
 
 What Atlas draws today: `line` is drawn by Atlas's own chart sheet with everything below (small
 panels, the emphasis colour, notes, hover). The other drawn forms are drawn by the general chart
-drawing. Notes and panels show on `line` only. Reference lines and ranges show on line, bar, column
-and area forms, ranges along x also on `stream`; the emphasis colour and the `window` on line, bar,
+drawing. Notes and panels show on `line` only. Reference lines and ranges show on line, bar, column,
+area and scale forms, ranges along x also on `stream`; the emphasis colour and the `window` on line, bar,
 column, area and scatter forms. The headline, figures and steps work for every form. A `donut` is a
 `pie` with the total in its middle (a small or short one is a plain pie). A `key-figure` chart is one tile per row: the name from
 `encoding.x`, the first `y` column in large type and, with a second `y` column, the change against
@@ -238,6 +238,15 @@ Rules worth knowing:
   `design: {labels: {values: {placement: all}}}` writes the values on the bars.
 - `design: {axes: {y: {zero: true}}}` makes the value axis of a `line` start at 0. Without it the axis
   fits the values. Use it when the size of the values matters as much as their change.
+- `design: {nulls: connect}` joins a `line` across missing values and `nulls: zero` runs it through 0. Without it the line has a gap, which is right when a value is not known.
+- `design: {orientation: horizontal}` also lays a `waterfall` down, and `design: {sort:
+increasesFirst}` or `decreasesFirst` orders its changes between two totals.
+- `scale` is one bar cut into named segments, for the zones of a limit or a price (what is included,
+  what costs extra, where it stops): `x` the name, `y` the start and the end column. Reference lines
+  are markers, a range on `y` is a bracket. `design: {tone: {key: tone}, limit: true, axes: {y:
+{shortenAfter: 100, labels: "0; 100; 500 = 5 times the plan"}}}`: the `tone` column says `positive`,
+  `warning`, `negative` or `neutral`; `limit` draws the last reference line as the end; `shortenAfter`
+  gives the rest less room. Start from `starter: scale`.
 
 A comparison with bars:
 

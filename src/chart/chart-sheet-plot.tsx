@@ -140,6 +140,7 @@ import {
   type ChartSheetSelection,
 } from "./chart-sheet-shared";
 import { FigureTiles } from "./chart-figure-tiles";
+import { ScaleBar } from "./chart-scale-bar";
 import { SHARE_TICKS, SharesArea } from "./chart-shares-area";
 import {
   niceScale,
@@ -724,20 +725,47 @@ function PlotProbeRect({
   );
 }
 
+/**
+ * DG-557: the rows with 0 in place of each missing value of the series `keys`. The library draws
+ * a missing value that counts as 0 at the top edge of the plot, so it gets the 0 itself.
+ */
+const zeroFilled = <T extends Record<string, unknown>>(
+  rows: readonly T[],
+  keys: readonly string[],
+): T[] =>
+  rows.map((row) => ({
+    ...row,
+    ...Object.fromEntries(
+      keys.filter((key) => row[key] == null).map((key) => [key, 0]),
+    ),
+  }));
+
 /** The dot on each series' last value; the emphasised one is the larger. */
-function EndDots({ panel, xType }: Pick<MarksProps, "panel" | "xType">) {
+function EndDots({
+  panel,
+  xType,
+  zeros,
+}: Pick<MarksProps, "panel" | "xType"> & {
+  /** DG-557: missing values are drawn as 0, so a line without its last value ends there. */
+  zeros: boolean;
+}) {
   const { yScale } = useChart();
   const { at, band } = useX(xType);
+  const lastRow = panel.data.at(-1);
   return (
     <g data-part="chart-end-dots">
       {panel.series.map((item) => {
-        const x = item.last ? at(item.last.x) : null;
-        if (!item.last || x === null) return null;
+        const last =
+          zeros && item.last && lastRow && lastRow[item.dataKey] === null
+            ? { x: lastRow.x as string | number, y: 0 }
+            : item.last;
+        const x = last ? at(last.x) : null;
+        if (!last || x === null) return null;
         return (
           <circle
             key={item.key}
             cx={x + band / 2}
-            cy={yScale(item.last.y) ?? 0}
+            cy={yScale(last.y) ?? 0}
             r={item.emphasised ? 4 : 3}
             fill={seriesInk(item)}
           />
@@ -972,13 +1000,19 @@ function PanelChart({
   onKeyed: MarksProps["onKeyed"];
 }) {
   const { plot } = model;
-  const { axes }: Pick<ChartSpec, "axes"> = model.form.design;
+  const { axes, nulls }: Pick<ChartSpec, "axes" | "nulls"> = model.form.design;
   // A panel is too small for the axes' titles; its own title says what it shows.
   const titles = plot.split ? null : { x: axes?.x?.title, y: axes?.y?.title };
-  const rows = useMemo(
-    () => panel.data.map((row) => ({ ...row, x: xOf(plot.x.type, row.x) })),
-    [panel.data, plot.x.type],
-  );
+  const rows = useMemo(() => {
+    const drawn =
+      nulls === "zero"
+        ? zeroFilled(
+            panel.data,
+            panel.series.map((item) => item.dataKey),
+          )
+        : panel.data;
+    return drawn.map((row) => ({ ...row, x: xOf(plot.x.type, row.x) }));
+  }, [panel.data, panel.series, plot.x.type, nulls]);
   // The emphasised line is drawn last, over the others.
   const series = useMemo(
     () =>
@@ -1007,8 +1041,9 @@ function PanelChart({
     <ChartConfigProvider value={CHART_CONFIG}>
       <LineChart
         // A line chart does not follow a changed axis or series: a new state is a new chart.
-        key={`${JSON.stringify(titles)}|${panel.y.domain.join(":")}|${endsOf(plot)}|${writingOf(plot)}|${panel.series.map((item) => item.key).join("|")}`}
+        key={`${JSON.stringify(titles)}|${panel.y.domain.join(":")}|${endsOf(plot)}|${writingOf(plot)}|${nulls ?? ""}|${panel.series.map((item) => item.key).join("|")}`}
         data={rows}
+        nulls={nulls}
         xDataKey="x"
         xDomain={xDomain}
         xScale={
@@ -1072,7 +1107,7 @@ function PanelChart({
           }
         />
         <XLabels plot={plot} title={titles?.x} />
-        <EndDots panel={panel} xType={plot.x.type} />
+        <EndDots panel={panel} xType={plot.x.type} zeros={nulls === "zero"} />
         <HoverSurface model={model} panel={panel}>
           <MarksOver
             {...under}
@@ -1161,6 +1196,10 @@ const lyingHeight = (usual: number, rows: number, series: number) =>
       LYING.axis + rows * Math.max(LYING.name, series * LYING.bar),
     ),
   );
+
+/** How many groups the rows of a drawing stand in, each with a row of its own. */
+const groupsOf = ({ data, groupBy }: Pick<ChartSpec, "data" | "groupBy">) =>
+  groupBy ? new Set(data.map((row) => row[groupBy])).size : 0;
 
 /**
  * Which bars of a series "Values on the chart" writes a value on, by the rule the library has
@@ -1328,11 +1367,9 @@ function Bars({
   const palette = resolvePalette("categorical", series.length, {
     explicit: true,
   });
-  const { annotations, axes, comparison, currency, groupBy } = spec;
+  const { annotations, axes, comparison, currency } = spec;
   // Grouped, the library writes each group's name in a row of its own.
-  const groups = groupBy
-    ? new Set(spec.data.map((row) => row[groupBy])).size
-    : 0;
+  const groups = groupsOf(spec);
   const abreast = stack ? 1 : series.length;
   const plotHeight = lying
     ? lyingHeight(usualHeight, spec.data.length + groups, abreast)
@@ -1558,8 +1595,15 @@ function AutoDrawing({
   const spec = useMemo<ChartSpec>(() => {
     const written = <T,>(x: T): T | string =>
       xTexts?.[sheetXIndex(plot, x)] ?? x;
-    const design: Pick<ChartSpec, "axes" | "labels" | "legend"> =
+    const design: Pick<ChartSpec, "axes" | "labels" | "legend" | "nulls"> =
       model.form.design;
+    const data =
+      design.nulls === "zero"
+        ? zeroFilled(
+            library.data,
+            library.series.map(({ key }) => key),
+          )
+        : library.data;
     // Lying bars have their values along x and their names along y.
     const across = (axis: "x" | "y") => (axis === "y") !== model.form.lying;
     const endOf = (axis: "x" | "y", end: string | number) =>
@@ -1597,9 +1641,7 @@ function AutoDrawing({
         (model.form.id === "donut" &&
           drawnHeight(model) >= DONUT_LEAST_HEIGHT) ||
         undefined,
-      data: xTexts
-        ? library.data.map((row) => ({ ...row, x: written(row.x) }))
-        : library.data,
+      data: xTexts ? data.map((row) => ({ ...row, x: written(row.x) })) : data,
       x: "x",
       xType: xTexts
         ? "category"
@@ -1796,15 +1838,18 @@ function AutoDrawing({
           {...(linksHover ? { hoverCategory, onHoverCategory } : {})}
           {...(linksBars ? { selectionStates, dimExcluded: false } : {})}
           key={drawingKey}
-          className={
-            draws === "stream"
-              ? NO_VALUE_AXIS
-              : atOnce
-                ? POINTS_AT_ONCE
-                : undefined
-          }
+          className={draws === "stream" ? NO_VALUE_AXIS : undefined}
           spec={spec}
-          plotHeight={drawnHeight(model)}
+          plotHeight={
+            // DG-557: a lying waterfall has a row per change, and one per subtotal of a group.
+            model.form.lying
+              ? lyingHeight(
+                  drawnHeight(model),
+                  spec.data.length + groupsOf(spec),
+                  1,
+                )
+              : drawnHeight(model)
+          }
         />
       )}
     </ChartConfigProvider>
@@ -2281,10 +2326,6 @@ function Panel(
   );
 }
 
-/** A scatter's points come one by one, which the library's still drawing does not stop. */
-const POINTS_AT_ONCE =
-  "[&_[data-slot=scatter-point]_g]:opacity-100! [&_[data-slot=scatter-point]_g]:filter-none!";
-
 /** The chart part of a sheet. The default export is what `chart-sheet.tsx` loads lazily. */
 export default function ChartSheetPlot(props: ChartSheetPlotProps) {
   const {
@@ -2443,6 +2484,25 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
   const drawing =
     form.mode === "tiles" ? (
       <FigureTiles {...figureTiles(plot, only)} label={only.description} />
+    ) : plot.scale ? (
+      <>
+        <ScaleBar
+          drawing={plot.scale}
+          still={atOnce}
+          selected={props.selected}
+          onSelect={props.onSelect}
+        />
+        <AxisButtons
+          model={model}
+          selected={props.selected}
+          onSelect={props.onSelect}
+        />
+        <MarkButtons
+          panel={only}
+          selected={props.selected}
+          onSelect={props.onSelect}
+        />
+      </>
     ) : form.mode === "auto" ? (
       <>
         {plot.title !== null ? (

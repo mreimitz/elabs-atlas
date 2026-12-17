@@ -10,6 +10,11 @@ export declare const CHART_STARTERS: Readonly<Record<ChartStarterId, string>>;
 export declare const CHART_STARTER_LABELS: Readonly<
   Record<ChartStarterId, string>
 >;
+/** DG-557: the sample of a form that has one of its own, by form. */
+export declare const CHART_FORM_STARTERS: Readonly<Record<string, string>>;
+export declare const CHART_FORM_STARTER_LABELS: Readonly<
+  Record<string, string>
+>;
 export {
   CHART_CARD_STARTERS,
   CHART_CARD_STARTER_LABELS,

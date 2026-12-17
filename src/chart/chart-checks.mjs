@@ -45,6 +45,7 @@ import {
 } from "./chart-design-options.mjs";
 import { SIMULATED_VISIONS, colourDistance } from "./chart-colour-vision.mjs";
 import { linkedSeries, partColouredBySeries } from "./chart-linked.mjs";
+import { scaleRows } from "./chart-scale.mjs";
 import { partChart } from "./chart-sheet-model.mjs";
 
 /** The severities, the most severe first. */
@@ -154,6 +155,13 @@ export const CHART_CHECKS = Object.freeze(
       applies: "Pie and donut.",
     },
     {
+      id: "scale-rows",
+      group: "form",
+      severity: "warning",
+      label: "Every row is a segment",
+      applies: "Scale.",
+    },
+    {
       id: "line-unordered-categories",
       group: "form",
       severity: "warning",
@@ -173,7 +181,7 @@ export const CHART_CHECKS = Object.freeze(
       group: "phone",
       severity: "hint",
       label: "Label length on a phone",
-      applies: "Every drawn form; not key-figure cards.",
+      applies: "Every drawn form but scale; not key-figure cards.",
     },
   ].map((check) => Object.freeze({ palette: false, ...check })),
 );
@@ -477,6 +485,19 @@ function drawnChecks({ chart, part, small }, linked, options, results, notRun) {
       );
   }
 
+  if (draws === "scale") {
+    const { left } = scaleRows(chart);
+    if (left > 0)
+      results.push(
+        result(
+          "scale-rows",
+          `${left === 1 ? "One row is" : `${left} rows are`} not drawn: a segment needs a start and an end that is higher, so fill in both values or take the row out.`,
+          { view: "data", column: chart.encoding.y.at(-1) },
+          { rows: left },
+        ),
+      );
+  }
+
   // The parts' shared colours are checked once, for the whole chart (`checkChart`).
   if (!(linked && partColouredBySeries(chart, { form: chart.form })))
     colourChecks(
@@ -554,7 +575,11 @@ function drawnChecks({ chart, part, small }, linked, options, results, notRun) {
         }))
       : []),
   ];
-  const long = labels.find((item) => item.label.length > LIMITS.labelLength);
+  // A scale cuts no name: one without room in its segment stands under the axis.
+  const long =
+    draws === "scale"
+      ? undefined
+      : labels.find((item) => item.label.length > LIMITS.labelLength);
   if (long)
     results.push(
       result(

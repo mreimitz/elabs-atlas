@@ -362,6 +362,8 @@ const FORMS = [
   ["bars-against-reference", "Bars against a reference line", ["goal"], "bar"],
   ["area-against-threshold", "Area against a threshold", ["goal"], "area"],
   ["before-after", "Before and after", ["goal"], null],
+  // DG-557: one bar cut into segments from one value to another, drawn by the sheet itself.
+  ["scale", "Scale", ["goal"], "scale"],
   ["pie", "Pie", ["whole"], "pie"],
   // DG-557: the pie type with a hole, so the pie's settings, roles and checks hold for it.
   ["donut", "Donut with total", ["whole"], "pie"],

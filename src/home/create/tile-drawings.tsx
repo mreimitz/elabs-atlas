@@ -249,6 +249,13 @@ const CHARTS: Readonly<Record<string, Drawing>> = {
     ["open", PAIRS.map(([a], i) => dot(a, 14 + i * 17, 4)).join("")],
     ["full", PAIRS.map(([, b], i) => dot(b, 14 + i * 17, 5)).join("")],
   ),
+  scale: draw(
+    ["mid", box(8, 34, 56, 16)],
+    ["full", box(64, 34, 44, 16)],
+    ["ink", "M40 30V20M36 26l4 4 4-4M108 18V54"],
+    ["soft", "M8 54v6M64 54v6M108 54v6"],
+    ["accent", "M40 14v-5H64v5"],
+  ),
   "bars-against-reference": draw(
     AXES,
     ["mid", columns(AGAINST, [0, 2, 4])],

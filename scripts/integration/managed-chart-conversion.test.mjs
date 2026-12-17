@@ -14,6 +14,7 @@ import {
   collectChartInventory,
   formatReport,
 } from "../chart-conversion-dry-run.mjs";
+import { REFUSALS } from "../../server/managed/chart-conversion.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { FRESH_MIGRATION } from "./migration-expectations.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
@@ -54,6 +55,15 @@ const INLINE = [
   ":::",
   "",
   ":::chart{type=scale}",
+  "Label,Low,High,Tone",
+  "Risk,1,2,good",
+  ":::",
+  "",
+  // Refused: a marker beyond the value where the scale stops.
+  ":::chart{type=scale}",
+  "markers: [{ at: 3 }]",
+  "stop: { at: 2 }",
+  "---",
   "Label,Low,High,Tone",
   "Risk,1,2,good",
   ":::",
@@ -303,15 +313,16 @@ test("the chart conversion dry run on PostgreSQL reports every form and writes n
   assert.equal(documents.length, scanned, "every document read, across pages");
   assert.equal(totals.documents, scanned);
   assert.equal(totals.documentsWithCharts, 3);
-  assert.equal(totals.charts, 4);
-  assert.equal(totals.convertible, 3);
+  assert.equal(totals.charts, 5);
+  assert.equal(totals.convertible, 4);
   assert.equal(totals.notConvertible, 1);
-  assert.deepEqual(totals.byForm, { inline: 2, block: 1, story: 1 });
-  assert.deepEqual(totals.byType, { bar: 2, scale: 1, line: 1 });
+  assert.deepEqual(totals.byForm, { inline: 3, block: 1, story: 1 });
+  assert.deepEqual(totals.byType, { bar: 2, scale: 2, line: 1 });
   assert.deepEqual(totals.byTargetForm, {
     columns: 1,
     "grouped-bars": 1,
     line: 1,
+    scale: 1,
   });
   assert.equal(totals.byUnknownKey["attribute.height"], 1);
   assert.equal(totals.byUnknownKey["head.recipe"], 1);
@@ -324,15 +335,26 @@ test("the chart conversion dry run on PostgreSQL reports every form and writes n
   assert.equal(inline.ownerId, author.id);
   assert.equal(inline.folderId, folder.id);
   assert.deepEqual(
-    inline.inventory.charts.map((c) => [c.form, c.type, c.targetForm]),
+    inline.inventory.charts.map((c) => [
+      c.form,
+      c.type,
+      c.targetForm,
+      Boolean(c.asset),
+    ]),
     [
-      ["inline", "bar", "grouped-bars"],
-      ["inline", "scale", null],
+      ["inline", "bar", "grouped-bars", true],
+      ["inline", "scale", "scale", true],
+      // Refused: it names the form it would have become, and no chart is made of it.
+      ["inline", "scale", "scale", false],
     ],
   );
-  assert.match(inline.inventory.charts[1].reason, /scale/);
+  assert.deepEqual(
+    inline.inventory.charts[2].refusals.map((r) => r.reason),
+    [REFUSALS.pastStop],
+  );
   assert.match(inline.inventory.rewritten, /::chart-asset\{ref="ws\//);
-  assert.match(inline.inventory.rewritten, /:::chart\{type=scale\}/);
+  assert.match(inline.inventory.rewritten, /:::chart\{type=scale\}\nmarkers:/);
+  assert.equal(inline.inventory.rewritten.match(/:::chart\{/g).length, 1);
 
   const guide = byId.get(blockDoc.id);
   assert.deepEqual(guide.blocks, [
@@ -366,7 +388,7 @@ test("the chart conversion dry run on PostgreSQL reports every form and writes n
 
   const report = formatReport({ documents, totals }, { details: true });
   assert.match(report, /Nothing was written/);
-  assert.match(report, /Old charts: 4 \(3 would convert, 1 would not\)/);
+  assert.match(report, /Old charts: 5 \(4 would convert, 1 would not\)/);
   assert.ok(report.includes(inlineDoc.id) && report.includes(story.id));
 
   assert.deepEqual(await snapshot(), before, "the dry run wrote nothing");

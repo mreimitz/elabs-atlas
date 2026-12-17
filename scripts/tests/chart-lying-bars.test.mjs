@@ -6,6 +6,7 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { designOptionsFor } from "../../src/chart/chart-design-options.mjs";
 import {
   chartFrom,
   numbersIn,
@@ -207,4 +208,92 @@ test("grouped lying bars have room for the group names too", async () => {
   const drawn = await readDrawing(grouped({ groupBy: "region" }), 900, room);
   assert.equal(drawn.names, 24, JSON.stringify(drawn));
   assert.equal(drawn.height - plain.height, 8 * 22);
+});
+
+// ── A waterfall lies, and has its changes in order ─────────────────────────
+
+const STEPS = ["Harbour", "Airport", "Old Town", "Total"];
+const changes = (design, more = 0) =>
+  chartOf("waterfall", {
+    data: {
+      columns: [
+        { key: "depot", label: "Step", type: "text" },
+        { key: "orders", label: "Change", type: "number" },
+      ],
+      rows: [
+        ["Harbour", 100],
+        ["Airport", -40],
+        ["Old Town", 60],
+        ...Array.from({ length: more }, (_, i) => [`Depot ${i + 5}`, 5]),
+        ["Total", 120 + 5 * more],
+      ],
+    },
+    marks: [],
+    ...(design ? { design } : {}),
+  });
+/** The names of the steps as they stand, and how high the drawing is. */
+const steps = (drawing) => ({
+  names: [...drawing.querySelectorAll("span:not(.sr-only)")]
+    .filter((item) => STEPS.includes(item.textContent))
+    .map((item) => item.textContent),
+  lies: drawing.querySelector("span.text-end") !== null,
+  height: Number(drawing.querySelector("svg").getAttribute("height")),
+});
+
+test("a waterfall stands, or lies with a row for every change", async () => {
+  const offered = designOptionsFor(changes()).map(({ id }) => id);
+  assert.ok(offered.includes("bar-direction"));
+  assert.ok(offered.includes("waterfall-order"));
+  const read = (design, more) => readDrawing(changes(design, more), 900, steps);
+  const standing = await read(undefined, 40);
+  assert.equal(standing.lies, false);
+  const lying = { orientation: "horizontal" };
+  const few = await read(lying);
+  assert.equal(few.lies, true);
+  assert.equal(few.height, standing.height, "a few rows keep the usual height");
+  const many = await read(lying, 40);
+  assert.ok(many.height >= 44 * 22, `${many.height} px for 44 rows`);
+});
+
+test("a waterfall puts the increases or the decreases first, its total last", async () => {
+  const order = async (sort) =>
+    (await readDrawing(changes({ sort }), 900, steps)).names;
+  assert.deepEqual(await order("data"), STEPS);
+  assert.deepEqual(await order("increasesFirst"), [
+    "Harbour",
+    "Old Town",
+    "Airport",
+    "Total",
+  ]);
+  assert.deepEqual(await order("decreasesFirst"), [
+    "Airport",
+    "Harbour",
+    "Old Town",
+    "Total",
+  ]);
+});
+
+test("a waterfall that goes below zero keeps its bars over the names of the steps", async () => {
+  // The lowest end of the bars, and of the drawing they stand in.
+  const ends = (drawing) => ({
+    bars: Math.max(
+      ...[
+        ...drawing.querySelectorAll('[data-slot="waterfall-chart-step"]'),
+      ].flatMap((bar) =>
+        // The last number of every command but `H` is a y.
+        [...bar.getAttribute("d").matchAll(/[MVA]([^A-Z]*)/g)].map(
+          ([, numbers]) => Number(numbers.trim().split(" ").at(-1)),
+        ),
+      ),
+    ),
+    plot: Number(
+      drawing.querySelector("svg > g > rect").getAttribute("height"),
+    ),
+  });
+  const { bars, plot } = await readDrawing(
+    changes({ sort: "decreasesFirst" }),
+    900,
+    ends,
+  );
+  assert.ok(bars > 0 && bars < plot, `bars to ${bars} of ${plot}`);
 });

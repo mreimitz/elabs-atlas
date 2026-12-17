@@ -60,7 +60,8 @@ import { inputObject } from "./schemas.mjs";
 // 4.60.0: DG-538 (whiteboard operations layout and cell, cell on place and image, keepContent on remove).
 // 4.61.0: DG-557 (chart design orientation, diverging and axes.y.zero; text only, no argument).
 // 4.62.0: DG-548 (a design starts empty or as a copy: newStoryDesign, newPackage, asNew).
-export const MCP_CONTRACT_VERSION = "4.62.0";
+// 4.63.0: DG-557 (the chart form scale and its starter; waterfall direction and order, missing values of lines).
+export const MCP_CONTRACT_VERSION = "4.63.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

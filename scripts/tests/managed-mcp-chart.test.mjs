@@ -36,6 +36,7 @@ import { chartDataCsv } from "../../src/chart/chart-frame.mjs";
 import { loadChart } from "../../src/spec/chart-source.mjs";
 import {
   CHART_CARD_STARTERS,
+  CHART_FORM_STARTERS,
   CHART_STARTERS,
 } from "../../src/spec/chart-starters.mjs";
 
@@ -316,6 +317,7 @@ test("DG-554: contract answers the format, its limits and one valid chart", asyn
   assert.equal(answer.value.part, "format");
   assert.deepEqual(answer.value.starters, [
     ...Object.keys(CHART_STARTERS),
+    ...Object.keys(CHART_FORM_STARTERS),
     ...Object.keys(CHART_CARD_STARTERS),
   ]);
   assert.ok(answer.value.forms.some((form) => form.buildable === true));
@@ -370,6 +372,7 @@ test("DG-554: contract part schema answers the chart format's JSON Schema; part 
   );
   for (const [id, text] of Object.entries({
     ...CHART_STARTERS,
+    ...CHART_FORM_STARTERS,
     ...CHART_CARD_STARTERS,
   })) {
     const one = await call({ verb: "contract", part: "starter", starter: id });

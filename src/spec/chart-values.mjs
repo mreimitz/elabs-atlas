@@ -108,6 +108,7 @@ const MARK_KINDS = {
   area: ["reference-line", "range"],
   bar: ["reference-line", "range"],
   stream: ["range"],
+  scale: ["reference-line", "range"],
 };
 export const markKinds = (form) =>
   MARK_KINDS[chartForm(form)?.draws ?? ""] ?? [];
@@ -134,6 +135,7 @@ const NAMED_ROWS = [
   "funnel",
   "dumbbell",
   "radar",
+  "scale",
 ];
 /** What keeps a name met again apart: how often it was met, in two signs that draw nothing. */
 const again = (times) =>

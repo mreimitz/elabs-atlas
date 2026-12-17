@@ -108,6 +108,46 @@ ${STEPS}`,
 ${STEPS}`,
 });
 
+/** DG-557: a form the time series above says nothing in starts from a sample of its own. */
+export const CHART_FORM_STARTERS = Object.freeze({
+  scale: `chart: 1
+title: Storage use and what happens above the plan
+form: scale
+data:
+  columns:
+    - { key: range, label: Range, type: text }
+    - { key: from, label: From, type: number, unit: "%" }
+    - { key: to, label: To, type: number, unit: "%" }
+    - { key: tone, label: Tone, type: text }
+  rows:
+    - [Included in the plan, 0, 100, positive]
+    - ["Extra use, billed at the end of the month", 100, 500, warning]
+encoding:
+  x: range
+  y: [from, to]
+marks:
+  - { id: first-mail, kind: reference-line, value: 80, label: First e-mail }
+  - { id: limit, kind: reference-line, value: 500, label: No more uploads }
+  - { id: mails, kind: range, axis: y, from: 80, to: 100, label: The owner is told }
+parts:
+  - { id: chart, kind: chart }
+text:
+  headline:
+    text: Nothing stops at 100 %, but every unit above it is billed
+  subheader:
+    text: Storage used, as a share of the plan.
+  source:
+    text: "Source: sample data."
+design:
+  tone: { key: tone }
+  limit: true
+  axes:
+    y:
+      shortenAfter: 100
+      labels: "0; 100; 500 = 5 times the plan"
+`,
+});
+
 /** What each starter is called where it is offered. */
 export const CHART_STARTER_LABELS = Object.freeze({
   "chart-only": "Chart only",
@@ -116,6 +156,7 @@ export const CHART_STARTER_LABELS = Object.freeze({
   "two-charts": "Two charts side by side",
   "small-charts": "Chart and small charts",
 });
+export const CHART_FORM_STARTER_LABELS = Object.freeze({ scale: "Scale" });
 
 // The starters of the key-figure card forms (DG-562), two per form.
 export {

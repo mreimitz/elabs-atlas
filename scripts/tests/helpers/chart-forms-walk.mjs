@@ -1,18 +1,27 @@
 /**
  * DG-557: the chart forms and settings that take over from the older charts, in a document.
  *
- * An author saves five charts and a document that places them. The stacked bars with
+ * An author saves six charts and a document that places them. The stacked bars with
  * `design.shares` are drawn as shares of 100 % while the chart's data keeps the amounts; the donut
  * has the sum of its values in the middle; each key figure has a tile with its figure and the
  * change from the figure before; the line writes its values on an axis from 0
  * (`design.axes.y.zero`), and two rows of one name are two points under that name; lying stacked
- * bars from a middle line hold the first half of the answers on the left, each with its value. The
- * same is drawn on a phone.
+ * bars from a middle line hold the first half of the answers on the left, each with its value; a
+ * scale cuts one bar into its segments and writes every name and value whole. The same is drawn on
+ * a phone.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 
-const chartText = ({ title, form, columns, rows, encoding, design }) =>
+const chartText = ({
+  title,
+  form,
+  columns,
+  rows,
+  encoding,
+  marks = [],
+  design,
+}) =>
   `chart: 1
 title: ${title}
 form: ${form}
@@ -22,7 +31,7 @@ ${columns.map((column) => `    - { ${column} }`).join("\n")}
   rows:
 ${rows.map((row) => `    - [${row.join(", ")}]`).join("\n")}
 encoding: { ${encoding} }
-${design ? `design: { ${design} }\n` : ""}text:
+${marks.length ? `marks:\n${marks.map((mark) => `  - { ${mark} }\n`).join("")}` : ""}${design ? `design: { ${design} }\n` : ""}text:
   headline: { text: ${title} }
 parts:
   - { id: chart, kind: chart, width: full }
@@ -105,6 +114,28 @@ const CHARTS = {
     design:
       "diverging: true, orientation: horizontal, labels: { values: { placement: all } }",
   }),
+  scale: chartText({
+    title: "Nothing stops at the plan",
+    form: "scale",
+    columns: [
+      "key: range, label: Range, type: text",
+      'key: from, label: From, type: number, unit: "%"',
+      'key: to, label: To, type: number, unit: "%"',
+      "key: tone, label: Tone, type: text",
+    ],
+    rows: [
+      ["Included", 0, 100, "positive"],
+      ["Extra use billed monthly", 100, 1000, "warning"],
+    ],
+    encoding: "x: range, y: [from, to]",
+    marks: [
+      "id: mail, kind: reference-line, value: 80, label: First e-mail",
+      "id: told, kind: range, axis: y, from: 80, to: 100, label: The owner is told",
+      "id: stop, kind: reference-line, value: 1000, label: No more uploads",
+    ],
+    design:
+      "tone: { key: tone }, limit: true, axes: { y: { shortenAfter: 100 } }",
+  }),
 };
 
 /**
@@ -165,7 +196,7 @@ export async function runChartFormsWalk(
       .join("\n\n")}\n`,
   );
   check(
-    `Setup: ${who} saves a document that places the five charts`,
+    `Setup: ${who} saves a document that places the six charts`,
     doc.status === 201,
     `${doc.status} ${doc.body?.code ?? ""} ${doc.body?.message ?? ""}`,
   );
@@ -278,6 +309,54 @@ export async function runChartFormsWalk(
         );
         expect(Math.abs(pay - team)).toBeLessThan(3);
         expect(Math.abs(rows[0][0].y - rows[1][0].y)).toBeGreaterThan(20);
+      },
+    );
+    await verify(
+      `${who}: ${where} the scale has its two segments, the limit, and every text whole and apart`,
+      async () => {
+        const plot = sheet("Nothing stops at the plan").locator(
+          '[data-part="chart-scale"]',
+        );
+        await plot.scrollIntoViewIfNeeded({ timeout: 60000 });
+        await expect(
+          plot.locator('[data-part="chart-scale-segment"]'),
+        ).toHaveCount(2);
+        await expect(
+          plot.locator('[data-part="chart-scale-limit"]'),
+        ).toHaveCount(1);
+        // A name that wraps is one text per line; one without room stands in the key.
+        const words = await plot.locator("svg text, li").evaluateAll((nodes) =>
+          nodes
+            .map((node) => node.textContent)
+            .join(" ")
+            .replace(/\s+/g, " "),
+        );
+        for (const text of [
+          "Included",
+          "Extra use billed monthly",
+          "First e-mail",
+          "The owner is told",
+          "No more uploads",
+        ])
+          expect(words).toContain(text);
+        const crossing = await plot.locator("svg text").evaluateAll((nodes) => {
+          const boxes = nodes
+            .filter((node) => node.textContent.trim())
+            .map((node) => [node.textContent, node.getBoundingClientRect()]);
+          return boxes.flatMap(([text, a], index) =>
+            boxes
+              .slice(index + 1)
+              .filter(
+                ([, b]) =>
+                  a.left + 1 < b.right &&
+                  b.left + 1 < a.right &&
+                  a.top + 3 < b.bottom &&
+                  b.top + 3 < a.bottom,
+              )
+              .map(([other]) => `${text} / ${other}`),
+          );
+        });
+        expect(crossing).toEqual([]);
       },
     );
   };

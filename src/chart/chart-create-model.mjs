@@ -15,6 +15,7 @@ import {
 } from "../spec/chart-source.mjs";
 import {
   CHART_CARD_STARTERS,
+  CHART_FORM_STARTERS,
   CHART_STARTERS,
 } from "../spec/chart-starters.mjs";
 import {
@@ -57,6 +58,7 @@ export const FORM_NAMES = Object.freeze({
   "bars-against-reference": ["target line", "benchmark", "threshold bars"],
   "area-against-threshold": ["threshold area", "limit chart"],
   "before-after": ["pre and post", "comparison"],
+  scale: ["threshold scale", "overage", "number line", "zones", "limits"],
   pie: ["pie chart", "share"],
   donut: ["doughnut", "ring chart"],
   treemap: ["tree map", "mosaic"],
@@ -291,6 +293,7 @@ const NEEDS = {
     numbers: 2,
     need: "a text column and two number columns",
   }),
+  scale: category(),
   box: category({ need: "a text column of groups and a number column" }),
   strip: category({ need: "a text column of groups and a number column" }),
   histogram: { need: "a number column", test: (p) => p.numbers > 0 },
@@ -417,8 +420,11 @@ export function newChartText({
       ? { text: retitle(text, title), error: "" }
       : { text: "", error: `${chosen.label} has no starter yet.` };
   }
-  const base =
-    template ?? CHART_STARTERS[start] ?? CHART_STARTERS[CHART_DEFAULT_START];
+  const drawn = CHART_STARTERS[start] ?? CHART_STARTERS[CHART_DEFAULT_START];
+  // DG-557: a form with a sample of its own starts from it; the author's data replaces any.
+  const own =
+    table || String(pasted).trim() ? undefined : CHART_FORM_STARTERS[form];
+  const base = template ?? own ?? drawn;
   const loaded = loadChart(base);
   if (!loaded.chart)
     return {

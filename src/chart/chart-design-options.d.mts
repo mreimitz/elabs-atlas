@@ -22,6 +22,8 @@ export interface DesignOption {
   help?: string;
   min?: number;
   max?: number;
+  /** A `number` option that need not be whole. */
+  decimals?: boolean;
   /** A `column` option: the column types it takes. */
   columns?: readonly ("date" | "number" | "text")[];
   /** A `column` option: fields set beside the key, from the column picked. */
@@ -55,6 +57,15 @@ export function checkDesignValue(
 export function designSpec(chart: Chart): Record<string, unknown>;
 /** Whether the chart draws lines whose value axis has to hold 0. */
 export function linesFromZero(chart: Chart): boolean;
+/** DG-557: what a scale reads of `design`. */
+export function scaleDesign(chart: Chart): {
+  /** The key of the column with the segments' tones; null without one. */
+  tone: string | null;
+  stripes: string | null;
+  limit: boolean;
+  shorten: number | null;
+  labels: { value: number; label: string | null }[];
+};
 /** The keys of the columns the chart's `column` options name. */
 export function designColumns(chart: Chart): string[];
 /** The row field a column's values are under in what the sheet hands the library. */

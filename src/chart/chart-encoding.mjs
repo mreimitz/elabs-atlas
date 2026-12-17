@@ -148,6 +148,16 @@ const ROLES = Object.freeze({
     series: role("Shapes from", "One shape per name in this column."),
     many: true,
   },
+  // DG-557: one bar of segments.
+  scale: {
+    x: role("Segments", "One segment per row."),
+    y: role(
+      "From and to",
+      "Where a segment starts and where it ends; with one column, a segment starts where the one before it ends.",
+    ),
+    series: null,
+    many: true,
+  },
   candlestick: {
     x: role("Dates"),
     y: role(
@@ -207,6 +217,8 @@ const OPTION_ROLES = Object.freeze({
   "size-by": "Size",
   "point-labels": "Point labels",
   "shape-by": "Shape",
+  "scale-tone": "Tone",
+  "scale-stripes": "Stripes",
 });
 /** The role's name on one column: "Lines from" a column is the column's role "Lines". */
 const roleName = (label) =>

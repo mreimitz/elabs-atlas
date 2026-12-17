@@ -437,6 +437,22 @@ const ROUTES = [
     at: '[data-cell="c1"]',
   },
   {
+    name: "the rows of a scale",
+    source: chartText({
+      form: "scale",
+      data: {
+        columns: COLUMNS,
+        rows: [
+          ["Low", 3],
+          ["High", null],
+        ],
+      },
+    }),
+    check: "scale-rows",
+    view: "data",
+    at: '[data-cell="c1"]',
+  },
+  {
     name: "the column that names the series",
     source: seriesText(["North", "South"]),
     dark: true,

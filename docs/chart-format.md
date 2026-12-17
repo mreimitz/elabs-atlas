@@ -270,6 +270,7 @@ What a form draws (`markKinds`, `src/spec/chart-values.mjs`):
 | `line`                                       | reference lines, ranges, notes |
 | every bar, column and area form but `stream` | reference lines and ranges     |
 | `stream`                                     | ranges along x                 |
+| `scale`                                      | reference lines and ranges     |
 | every other form                             | none                           |
 
 A mark of another kind is valid and kept, and not drawn.
@@ -564,10 +565,12 @@ Marks, parts and steps share one set of IDs: a letter, then letters, digits, `_`
 
 ### design
 
-`design` is passed through as written; the format modules interpret three settings of it, `shares`
+`design` is passed through as written; the format modules interpret some settings of it: `shares`
 ([Shares of 100 %](#shares-of-100-)), `diverging`
-([Direction, middle line and values of bars](#direction-middle-line-and-values-of-bars)) and
-`axes.y.zero` ([The value axis of lines](#the-value-axis-of-lines)). It holds mappings, lists, text, finite numbers, booleans and
+([Direction, middle line and values of bars](#direction-middle-line-and-values-of-bars)),
+`axes.y.zero` ([The value axis of lines](#the-value-axis-of-lines)), `nulls` of a line ([Missing
+values of lines](#missing-values-of-lines)), those of a `waterfall` ([Waterfall](#waterfall)) and those of a
+[scale](#scale). It holds mappings, lists, text, finite numbers, booleans and
 `null` only. It is refused when
 
 - a text value contains markup (`<` directly followed by a letter, `/`, `!` or `?`) or script
@@ -628,6 +631,43 @@ the axis of the rest. In the editor it is "Start at zero" among the settings of 
 not read the chart's `design`, so a part drawn as a line inside a chart of another form fits its axis;
 make the chart a `line` and give the other parts their form to have it start at 0.
 
+#### Missing values of lines
+
+`nulls` says what a `line` does where a value is missing (`null`); in the editor it is "Missing
+values".
+
+- `gap`, and no setting, breaks the line there. Use it when the value is not known.
+- `connect` joins the points on both sides. Use it when values are measured only now and then.
+- `zero` runs the line through 0 and makes the value axis hold 0. Use it only when a missing value
+  really means none. Key figures, the tooltip and the table stay with the data.
+
+#### Waterfall
+
+`orientation: horizontal` lays a `waterfall` down: names on the left, one row for every change.
+`sort: increasesFirst` or `decreasesFirst` puts those changes first, within the changes between two
+totals. `sort: data`, and no setting, keeps the order of the rows.
+
+#### Scale
+
+`scale` draws one bar cut into named segments: the zones of a limit, a price or a temperature.
+`encoding.x` names the segments. The first column of `encoding.y` is where a segment starts and the
+second where it ends; with one column a segment starts where the one before it ends. A row without
+both numbers, or whose end is not higher than its start, is no segment, and the check `scale-rows`
+says so. Segments that overlap are drawn over each other, in the order of their starts.
+
+- A reference line is a marker with its value and its label over the bar. A range on `y` is a
+  bracket over the stretch from one value to another; a range on `x` spans two segments by name.
+- `tone: {key}` names the column that says what a segment means: `positive`, `warning`, `negative`
+  or `neutral`, or the number of a chart colour from 1 to 12. Without it every segment is neutral.
+- `stripes: {key}` names a column whose cell `hatch` stripes the segment.
+- `limit: true` draws the reference line with the highest value as a thick bar: here it stops.
+- `axes: {y: {shortenAfter: 100}}` gives what lies after that value less room, behind a drawn break.
+- `axes: {y: {labels: "0; 100 = full; 500"}}` writes these values under the bar, each with its own
+  words after `=`. Without it the ends of the segments are written.
+
+No text is cut. A label that would run into another stands higher, a long one wraps, and a name
+without room in its segment stands in a key under the axis, for example on a phone.
+
 ## Forms
 
 `CHART_FORMS` lists every form with the reader's question it answers. A form is **buildable**
@@ -641,7 +681,7 @@ says a drawing exists for the form; it does not say this format is connected to 
 | ---------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
 | How did it change?           | `line`, `area`, `stacked-area`, `stream`, `columns`, `rank-over-time`, `calendar`, `candlestick` | `slope`                                                 |
 | Which is bigger?             | `bars`, `ranked-bars`, `grouped-bars`, `stacked-bars`, `radar`                                   | `dot-plot`, `parallel-lines`                            |
-| How far from the goal?       | `two-point-rows`, `bars-against-reference`, `area-against-threshold`                             | `arrow-plot`, `target-bar`, `before-after`              |
+| How far from the goal?       | `two-point-rows`, `bars-against-reference`, `area-against-threshold`, `scale`                    | `arrow-plot`, `target-bar`, `before-after`              |
 | What makes up the whole?     | `stacked-bars`, `pie`, `donut`, `treemap`, `unit-chart`                                          |                                                         |
 | What drove the change?       | `waterfall`                                                                                      | `bridge-subtotals`, `driver-tree`                       |
 | How is it spread?            | `histogram`, `box`, `strip`, `scatter`                                                           | `bubble`, `density`                                     |
@@ -792,6 +832,9 @@ by region, monthly, one year): `chart-only`, `figures-above` (four key figures a
 `two-charts` (four key figures above two half-width charts, the second drawn as columns for one
 region) and `small-charts` (the chart above three small charts, one region each). The Create
 dialog offers them as illustrated arrangements, next to the single key-figure cards below.
+
+`CHART_FORM_STARTERS` holds `scale`, a form the time series of that sample says nothing in: it starts
+from a sample of its own, the storage use of a plan.
 
 ## Key-figure card forms
 

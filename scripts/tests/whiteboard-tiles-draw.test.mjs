@@ -12,6 +12,7 @@ import { after, afterEach, beforeEach, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { installDom } from "./helpers/story-studio-dom.mjs";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
+import { newChartText } from "../../src/chart/chart-create-model.mjs";
 
 installDom();
 globalThis.IS_REACT_ACT_ENVIRONMENT = false;
@@ -57,6 +58,21 @@ window.ResizeObserver = globalThis.ResizeObserver = class {
   observe(target) {
     const contentRect = target.getBoundingClientRect();
     page.boxes.push(() => this.report([{ target, contentRect }], this));
+  }
+  unobserve() {}
+  disconnect() {}
+};
+window.IntersectionObserver = globalThis.IntersectionObserver = class {
+  constructor(report) {
+    this.report = report;
+  }
+  observe(target) {
+    page.boxes.push(() =>
+      this.report(
+        [{ target, isIntersecting: true, intersectionRatio: 1 }],
+        this,
+      ),
+    );
   }
   unobserve() {}
   disconnect() {}
@@ -146,7 +162,7 @@ encoding: { x: region, y: [orders, returns] }
 parts:
   - { id: chart, kind: chart }
 `;
-/** A radar, which the chart library draws itself and grows from its middle on paper too. */
+/** A radar, which the chart library draws itself: on paper it does not grow from its middle. */
 const RADAR = `chart: 1
 title: Orders
 form: radar
@@ -182,7 +198,7 @@ const follow = (drawing) => {
 };
 const draw = (signal = new AbortController().signal, text = CHART) =>
   follow(tileDrawing.chart(text, "light", signal, 1.5));
-/** The size of each bar in a picture or in the sheet on the stage: `12px` while it grows, then `12`. */
+/** The size of each bar in a picture or in the sheet on the stage: `12px` or `12`. */
 const barsOf = (markup) =>
   [...markup.matchAll(/<rect [^>]*fill="var\(--chart-1\)"[^>]*>/g)].map(
     ([bar]) =>
@@ -238,7 +254,7 @@ afterEach(() => {
   page.busy = false;
 });
 
-test("no frame for longer than the quiet time, then the marks grow: the chart stands after that", async () => {
+test("no frame for longer than the quiet time, before the marks grow and while they do: the chart stands after that", async () => {
   const chart = document.createElement("div");
   chart.innerHTML = '<svg><rect height="0"></rect></svg>';
   const bar = chart.querySelector("rect");
@@ -257,6 +273,12 @@ test("no frame for longer than the quiet time, then the marks grow: the chart st
   ahead = 2 * LONGEST_MS;
   await wait(2 * QUIET_MS);
   assert.ok(!still, "an unseen chart does not stand");
+  page.hidden = false;
+  await until(() => height >= 50, "half of the bar");
+  page.hidden = true;
+  ahead += 2 * LONGEST_MS;
+  await wait(2 * QUIET_MS);
+  assert.ok(!still && height < 100, "half a bar does not stand");
   page.hidden = false;
   await done;
   assert.equal(bar.getAttribute("height"), "100");
@@ -277,10 +299,10 @@ test("a chart asked for on a hidden page is laid out after the return, and its p
 });
 
 test("hidden in every step of a drawing for longer than its limits: no failure, and the marks are whole", async () => {
-  for (const { text, marksOf, whole, grows } of [
-    { text: RADAR, marksOf: shapesOf, whole: WHOLE_RADAR, grows: true },
-    { text: STACKED, marksOf: barsOf, whole: WHOLE_STACKED, grows: false },
-    { text: CHART, marksOf: barsOf, whole: WHOLE, grows: false },
+  for (const { text, marksOf, whole } of [
+    { text: RADAR, marksOf: shapesOf, whole: WHOLE_RADAR },
+    { text: STACKED, marksOf: barsOf, whole: WHOLE_STACKED },
+    { text: CHART, marksOf: barsOf, whole: WHOLE },
   ]) {
     const chart = draw(undefined, text);
     const seen = new Set();
@@ -299,22 +321,50 @@ test("hidden in every step of a drawing for longer than its limits: no failure, 
       if (pass) await away(`layout ${pass}`);
       const [first] = pass === "4" ? marksOf(stage()?.innerHTML ?? "") : [];
       const part = first?.some((side, i) => side > 0 && side < whole[0][i]);
-      if (part) await away("growing");
+      assert.ok(!part, "a mark on paper does not grow");
       await wait(1);
     }
     assert.equal(chart.error, null);
     assert.deepEqual(
       [...seen],
-      [
-        "layout 1",
-        "layout 2",
-        "layout 3",
-        "layout 4",
-        ...(grows ? ["growing"] : []),
-      ],
+      ["layout 1", "layout 2", "layout 3", "layout 4"],
       "three layouts measured, the best one drawn",
     );
     assert.deepEqual(marksOf(await chart.blob.text()), whole);
+  }
+});
+
+test("the forms that grow or fade in on a page stand at once in a picture", async () => {
+  const pasted = {
+    radar: "Region,A,B,C\nNorth,60,70,90\nSouth,90,50,50\nWest,60,85,70",
+    scatter: "Region,A,B,C\nNorth,60,70,90\nSouth,90,50,50\nWest,60,85,70",
+    candlestick: "Month\tSales\tCost\n2026-01\t10\t5\n2026-02\t13\t7",
+    other: "Region,Orders\nNorth,10\nSouth,24\nWest,7",
+  };
+  for (const form of [
+    "radar",
+    "funnel",
+    "donut",
+    "scatter",
+    "candlestick",
+    "heat-grid",
+  ]) {
+    const { text, error } = newChartText({
+      form,
+      pasted: pasted[form] ?? pasted.other,
+    });
+    assert.equal(error, "", form);
+    const chart = draw(undefined, text);
+    const looks = new Set();
+    while (chart.state === "waiting") {
+      const last = stage()?.querySelector('[data-pass="4"]');
+      if (last?.querySelector("svg")) looks.add(last.innerHTML);
+      await wait(1);
+    }
+    assert.equal(chart.error, null, form);
+    // Laid out, measured, drawn: a mark that grows gives a new look with every frame.
+    assert.ok(looks.size > 0 && looks.size <= 5, `${form}: ${looks.size}`);
+    assert.doesNotMatch(await chart.blob.text(), /[" ]animate-in /, form);
   }
 });
 

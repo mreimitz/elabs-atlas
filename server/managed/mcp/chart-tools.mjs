@@ -57,6 +57,8 @@ import {
 import {
   CHART_CARD_STARTERS,
   CHART_CARD_STARTER_LABELS,
+  CHART_FORM_STARTERS,
+  CHART_FORM_STARTER_LABELS,
   CHART_STARTERS,
   CHART_STARTER_LABELS,
 } from "../../../src/spec/chart-starters.mjs";
@@ -94,11 +96,13 @@ export const CHART_READ_AS = Object.freeze(["text", "csv"]);
 export const CHART_DEFAULT_STARTER = "chart-only";
 
 /**
- * Every starter a create takes, by ID: the five drawn starters (form line), then the two
+ * Every starter a create takes, by ID: the five drawn starters (form line), the drawn forms with
+ * a sample of their own (DG-557, by form), then the two
  * starters of each key-figure card form (`<form>` and `<form>-stressed`).
  */
 export const CHART_ALL_STARTERS = Object.freeze({
   ...CHART_STARTERS,
+  ...CHART_FORM_STARTERS,
   ...CHART_CARD_STARTERS,
 });
 
@@ -115,7 +119,16 @@ const DRAWN_STARTER_NOTES = {
   "small-charts":
     "The line chart over the full width with three small charts of single regions under it (DG-562).",
 };
+/** DG-557: what the sample of each form that has one of its own shows. */
+const FORM_STARTER_NOTES = {
+  scale:
+    "One bar of two segments on an axis shortened after 100 %, with a mark, a bracket and the limit at the end.",
+};
 const DRAWN_STARTER_QUESTION = "Which regions ended the year below the target?";
+
+const FORM_STARTER_QUESTIONS = {
+  scale: "What happens at 80, 100 and 500 % of the plan?",
+};
 
 /** What each key-figure card form's starter shows (the reader's question is the form's own). */
 const CARD_STARTER_NOTES = {
@@ -165,7 +178,15 @@ function starterGuide() {
         : CARD_STARTER_NOTES[form.id],
     };
   });
-  return [...drawn, ...cards];
+  const forms = Object.keys(CHART_FORM_STARTERS).map((id) => ({
+    id,
+    label: CHART_FORM_STARTER_LABELS[id],
+    form: id,
+    card: false,
+    question: FORM_STARTER_QUESTIONS[id],
+    description: FORM_STARTER_NOTES[id],
+  }));
+  return [...drawn, ...forms, ...cards];
 }
 
 /** What `contract` answers: the format (default), its JSON Schema, or one starter's text. */
@@ -699,7 +720,7 @@ export function chartTools({
       create: {
         hint: "write",
         retry: "service",
-        summary: `Create a chart in a folder, or in a document, story or whiteboard (parentDocumentId), from your text or a starter (the drawn ${Object.keys(CHART_STARTERS).join(", ")}, or a key-figure card form's <form> and <form>-stressed, as contract lists them; default ${CHART_DEFAULT_STARTER}). At most one of text or starter. An invalid chart is refused with validation-failed and its diagnostics. Returns {document, etag, revisionId, valid, diagnosticCount, diagnostics}. A chart made in a document is not placed there: the document's next save names it (::chart-asset{ref=ws/<chart id>} in a document or on a slide, a chart scene with ref: ws/<chart id> in a story, a place operation on a whiteboard).${PUBLIC_DESCRIBED.create} In a Public document it needs editLive: true.`,
+        summary: `Create a chart in a folder, or in a document, story or whiteboard (parentDocumentId), from your text or a starter (the drawn ${Object.keys({ ...CHART_STARTERS, ...CHART_FORM_STARTERS }).join(", ")}, or a key-figure card form's <form> and <form>-stressed, as contract lists them; default ${CHART_DEFAULT_STARTER}). At most one of text or starter. An invalid chart is refused with validation-failed and its diagnostics. Returns {document, etag, revisionId, valid, diagnosticCount, diagnostics}. A chart made in a document is not placed there: the document's next save names it (::chart-asset{ref=ws/<chart id>} in a document or on a slide, a chart scene with ref: ws/<chart id> in a story, a place operation on a whiteboard).${PUBLIC_DESCRIBED.create} In a Public document it needs editLive: true.`,
         properties: {
           folderId: uuid(
             "create: the folder (omitted: the top of your Personal area).",

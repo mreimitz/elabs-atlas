@@ -14,6 +14,7 @@ import type { ChartWriting } from "../spec/chart-language.mjs";
 import type { Chart, ChartCell } from "../spec/chart-source.mjs";
 import type { DesignAxis } from "./chart-design-options.mjs";
 import type { LibraryInput } from "./chart-encoding.mjs";
+import type { ScaleDrawing } from "./chart-scale.mjs";
 import type { LinkedSeries } from "./chart-linked.mjs";
 
 /** The preview widths of a sheet. */
@@ -43,9 +44,10 @@ export function writesApart(
 ): boolean;
 /**
  * `line`: the sheet's own drawing; `auto`: the library's general drawing; `tiles`: one figure per
- * row; `card`: the card sheet; `none`: not yet.
+ * row; `scale`: one bar of segments; `card`: the card sheet; `none`: not yet.
  */
-export type SheetDrawMode = "line" | "auto" | "tiles" | "card" | "none";
+export type SheetDrawMode =
+  "line" | "auto" | "tiles" | "scale" | "card" | "none";
 /** DG-557: one tile of a key-figure chart, every text as a reader reads it. */
 export interface FigureTile {
   key: string;
@@ -337,6 +339,8 @@ export interface ChartSheetModel {
     language?: ChartWriting["language"];
     emphasis: { mode: EmphasisMode; key: string | null };
     panels: SheetPanel[];
+    /** DG-557: the drawing of a scale; absent for every other form. */
+    scale?: ScaleDrawing;
   };
 }
 export interface ChartSheetOptions {

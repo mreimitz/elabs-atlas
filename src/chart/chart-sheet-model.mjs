@@ -17,7 +17,7 @@
  *   each named part width takes; `PANEL_MIN_WIDTH` the narrowest a panel is drawn;
  *   `heightScale(height)` how much taller than medium a row height draws (DG-562).
  * - `sheetDrawMode(form)` how a form is drawn: `line` (the sheet's own drawing), `auto` (the
- *   chart library's general drawing), `tiles`, `card` or `none` (not drawable yet).
+ *   chart library's general drawing), `tiles`, `scale`, `card` or `none` (not drawable yet).
  * - `figureTiles(plot, panel)` the tiles of a key-figure chart, every text written (DG-557).
  * - `xLabelCount(width)`, `referenceLabelSide(side, y, height)`, `valueLabelRoom(plot, ticks,
  *   least)` where labels fit in a drawing.
@@ -59,6 +59,7 @@ import {
   seriesNameRuns,
 } from "./chart-linked.mjs";
 import { fromMiddle, niceScale, stackDomain } from "./chart-value-scale.mjs";
+import { scaleDrawing } from "./chart-scale.mjs";
 import { sizeLayout } from "./chart-sizes.mjs";
 import {
   chartFigure,
@@ -133,14 +134,15 @@ const AUTO_TYPES = Object.freeze([
 
 /**
  * How a form is drawn: by the sheet itself, by the library's general drawing, as tiles with one
- * figure each (DG-557, `figureTiles`), as key-figure cards (chart-card-model.mjs has their
- * model), or not yet.
+ * figure each (DG-557, `figureTiles`), as one bar of segments (chart-scale.mjs), as key-figure
+ * cards (chart-card-model.mjs has their model), or not yet.
  */
 export function sheetDrawMode(formId) {
   if (formId === "line") return "line";
   const form = chartForm(formId);
   if (form?.card && form.buildable) return "card";
   if (form?.draws === "kpi") return "tiles";
+  if (form?.draws === "scale") return "scale";
   return form?.draws && AUTO_TYPES.includes(form.draws) ? "auto" : "none";
 }
 
@@ -811,6 +813,14 @@ function buildPanel({
       : null;
   const number = (value) =>
     withUnit(formatChartNumber(value, values), values.unit);
+  // DG-557: a line that runs through 0 where a value is missing needs the 0 on its axis.
+  const wholeX = show.covered ?? new Set(xValues);
+  const fillsWithZero =
+    chartForm(chart.form)?.draws === "line" &&
+    designSpec(chart).nulls === "zero" &&
+    onScale.some(
+      (item) => new Set(item.points.map((point) => point.x)).size < wholeX.size,
+    );
 
   const lines = state.marks.filter((mark) => mark.kind === "reference-line");
   const referenceLines = lines.map((mark) => ({
@@ -905,6 +915,7 @@ function buildPanel({
     values: [
       ...onScale.flatMap((item) => item.points.map((point) => point.y)),
       ...onAxis,
+      ...(fillsWithZero ? [0] : []),
     ],
   };
 }
@@ -1081,6 +1092,10 @@ export function chartSheetModel(authoredChart, options = {}) {
     };
   });
 
+  const scale =
+    mode === "scale" ? scaleDrawing(chart, panels[0].marks, values) : null;
+  if (scale) panels[0].description = scale.description;
+
   // The part that draws the panels; a size may put a small chart first (DG-562).
   const charts = laid.filter((part) => part.kind === "chart");
   const chartPart =
@@ -1127,10 +1142,10 @@ export function chartSheetModel(authoredChart, options = {}) {
       shares: Boolean(chart.amounts),
       // DG-557: the stacks grow from a middle line to both sides.
       middle: standsFromMiddle(chart),
-      // `bars` lie; grouped and stacked bars do where the chart asks for it (DG-557).
+      // `bars` lie; grouped and stacked bars and a waterfall do where the chart asks for it (DG-557).
       lying:
         chart.form === "bars" ||
-        (form?.draws === "bar" &&
+        (["bar", "waterfall"].includes(form?.draws) &&
           designSpec(chart).orientation === "horizontal"),
       // The drawing options of `design` the form reads (chart-design-options.mjs).
       // DG-559: a format of the value column wins over the chart-wide number format.
@@ -1161,6 +1176,8 @@ export function chartSheetModel(authoredChart, options = {}) {
       ...(values.language ? { language: values.language } : {}),
       emphasis: { mode: values.emphasis.mode, key: emphasisKey },
       panels,
+      // DG-557: a scale is not drawn from the series: every row is a segment of its own.
+      ...(scale ? { scale } : {}),
     },
   };
   // DG-562: what each chart part draws. A part that draws the chart as it is shares the

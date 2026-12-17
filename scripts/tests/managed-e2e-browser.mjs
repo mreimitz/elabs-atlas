@@ -100787,7 +100787,8 @@ async function setupPasswordWalk(browser) {
  * DG-509 (owner ruling 2026-12-01, option b): email and password for the owner alone. Its own
  * throwaway hosted mode with personal sign-in and `--owner-only-password`: the sign-in page puts
  * Google first, words the password form for the owner without naming anyone, refuses another
- * person's right password, and signs the owner in with theirs.
+ * person's right password, and signs the owner in with theirs. DG-582 (owner ruling 2026-12-17):
+ * the form stays hidden until `#owner` asks for it, by bookmark or on the open page.
  */
 async function ownerOnlyPasswordWalk(browser) {
   const harness = startDevManagedHarness(
@@ -100821,9 +100822,53 @@ async function ownerOnlyPasswordWalk(browser) {
     });
     const signIn = page.locator('[data-slot="personal-sign-in"]');
     const form = signIn.locator('[data-slot="personal-sign-in-form"]');
+    // DG-582 (owner ruling 2026-12-17): invited people see Google, never the owner's form.
     await verify(
-      "owner-only password walk: a signed-out visit lands on the sign-in form",
-      () => expect(form).toBeVisible({ timeout: 120_000 }),
+      "owner-only password walk: a signed-out visit shows Sign in with Google and no password form",
+      async () => {
+        await expect(signIn.locator('[data-method="google"]')).toBeVisible({
+          timeout: 120_000,
+        });
+        await expect(form).toHaveCount(0);
+        await expect(signIn.locator('input[type="password"]')).toHaveCount(0);
+        await expect(
+          signIn.getByRole("heading", { name: "Owner sign-in", exact: true }),
+        ).toHaveCount(0);
+      },
+    );
+    // A bookmark of /sign-in#owner: the page has no attempt, "Start again" begins one, and the
+    // login redirect carries #owner on to the new sign-in page, which shows the owner's form.
+    await page.goto(`${origin}/sign-in#owner`, {
+      waitUntil: "domcontentloaded",
+      timeout: 60_000,
+    });
+    await verify(
+      "owner-only password walk: a bookmark of /sign-in#owner reaches the owner's form after Start again",
+      async () => {
+        await signIn
+          .getByRole("button", { name: "Start again", exact: true })
+          .click({ timeout: 60_000 });
+        await page.waitForURL(
+          (url) => url.pathname === "/sign-in" && url.hash === "#owner",
+          { timeout: 60_000 },
+        );
+        await expect(form).toBeVisible({ timeout: 60_000 });
+      },
+    );
+    // Back to the visit headed for RETURN: adding #owner to the open page shows the form.
+    await page.goto(`${origin}${RETURN}`, {
+      waitUntil: "domcontentloaded",
+      timeout: 60_000,
+    });
+    await expect(signIn.locator('[data-method="google"]')).toBeVisible({
+      timeout: 60_000,
+    });
+    await page.evaluate(() => {
+      window.location.hash = "#owner";
+    });
+    await verify(
+      "owner-only password walk: #owner on the open sign-in page shows the owner's form",
+      () => expect(form).toBeVisible({ timeout: 30_000 }),
     );
     await verify(
       "owner-only password walk: the form is worded for the owner",

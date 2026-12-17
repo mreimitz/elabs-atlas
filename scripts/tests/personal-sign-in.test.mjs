@@ -259,6 +259,7 @@ test("email and password the owner's alone: Google first as the accent, then the
     state: STATE,
     methods: { ...BOTH, password: false, passwordReset: true },
     supportsPasskey: true,
+    ownerForm: true,
   });
   assert.deepEqual(ui.otherSignInMethods({ ...BOTH, password: false }, true), [
     "google",
@@ -315,6 +316,55 @@ test("email and password the owner's alone: Google first as the accent, then the
   assert.ok(sso.includes(labels.ssoBody.replace("'", "&#x27;")));
   assert.ok(!sso.includes(labels.ownerHeading));
   assert.ok(!sso.includes('data-slot="personal-sign-in-owner"'));
+});
+
+// DG-582 (owner ruling 2026-12-17): where email and password are the owner's alone, invited
+// people see only Google and a passkey; the owner opens the form with `#owner`.
+test("email and password the owner's alone: the owner form stays hidden until #owner asks for it", () => {
+  const labels = ui.PERSONAL_SIGN_IN_LABELS;
+  const props = {
+    state: STATE,
+    methods: { ...BOTH, password: false, passwordReset: true },
+    supportsPasskey: true,
+  };
+  // No window in this test: the address has no fragment, as for every invited person.
+  for (const page of [
+    html(ui.PersonalSignInPage, props),
+    html(ui.PersonalSignInPage, { ...props, ownerForm: false }),
+  ]) {
+    assert.ok(page.includes('data-method="google"'));
+    assert.ok(page.includes('data-method="passkey"'));
+    assert.ok(!page.includes(labels.ownerHeading));
+    assert.ok(!page.includes('data-slot="personal-sign-in-owner"'));
+    assert.ok(!page.includes('data-slot="personal-sign-in-form"'));
+    assert.ok(!page.includes('type="password"'));
+    assert.ok(!page.includes('data-slot="personal-sign-in-forgot-link"'));
+  }
+  // Only the exact fragment asks; invitation and reset fragments do not.
+  assert.equal(ui.OWNER_FRAGMENT, "#owner");
+  assert.equal(ui.asksForOwnerForm("#owner"), true);
+  for (const hash of [
+    "",
+    "#",
+    "#owner2",
+    "#Owner",
+    "#invitation=x",
+    "#reset=y",
+  ])
+    assert.equal(ui.asksForOwnerForm(hash), false, hash);
+  // "Start again" keeps #owner, so a bookmark of /sign-in#owner reaches the form.
+  assert.equal(
+    ui.startAgainUrl("#owner"),
+    "/api/auth/login?returnPath=%2F#owner",
+  );
+  assert.equal(ui.startAgainUrl(""), "/api/auth/login?returnPath=%2F");
+  assert.equal(ui.startAgainUrl("#reset=y"), "/api/auth/login?returnPath=%2F");
+  // Offered to everyone or under single sign-on, #owner changes nothing.
+  for (const methods of [BOTH, { ...BOTH, password: false, sso: "oidc" }])
+    assert.equal(
+      html(ui.PersonalSignInPage, { ...props, methods, ownerForm: true }),
+      html(ui.PersonalSignInPage, { ...props, methods, ownerForm: false }),
+    );
 });
 
 test("the passkey button needs both the deployment and a browser that can use one", () => {

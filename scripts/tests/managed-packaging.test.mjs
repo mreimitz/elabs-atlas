@@ -233,6 +233,10 @@ test("backup-only modules exist, are never staged and no runtime module reaches 
     "server/managed/backup-export-services.mjs",
     "server/managed/backup-store.mjs",
   ]);
+  // The smoke of the runtime image refuses every file of this name, so a
+  // module the runtime image does carry is called something else.
+  for (const file of await managedModules())
+    assert.doesNotMatch(file, /(^|\/)backup-[^/]*\.mjs$/, file);
   for (const file of BACKUP_ONLY_MODULES) {
     await readFile(pathOf(file), "utf8");
     // Matched by the managed glob, so only the explicit exclusion keeps it out.

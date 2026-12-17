@@ -209,6 +209,8 @@ test("only the service module and the backup export name the arrangement tables"
       named.push(file.slice(root.length));
   assert.deepEqual(named.sort(), [
     "server/managed/backup-export-services.mjs",
+    // Names the tables of every part of Atlas; data only, no statement.
+    "server/managed/content-coverage.mjs",
     "server/managed/shared-arrangement-services.mjs",
   ]);
   const backup = await readFile(

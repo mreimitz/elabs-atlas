@@ -27,7 +27,7 @@ import {
 import { themeArtworkDiagnostics } from "./theme-artwork-services.mjs";
 import { MAX_OWNED_CHARTS, OWNED_KIND } from "./owned-charts.mjs";
 import { referencedIds, restoreUnits } from "./restore-order.mjs";
-import { RESTORABLE_KINDS } from "./backup-coverage.mjs";
+import { RESTORABLE_KINDS } from "./content-coverage.mjs";
 import {
   RESTORE_APPEND_ACTION,
   RESTORE_CREATE_ACTION,
@@ -67,7 +67,7 @@ import {
  * becomes its owner's private draft, an append of such text onto a shared
  * document is refused and reported, and a private draft comes back as that
  * person's draft whether or not it checks. Which kinds come back, and why one
- * does not, is the register in `backup-coverage.mjs`. A catalog entry comes
+ * does not, is the register in `content-coverage.mjs`. A catalog entry comes
  * back as a document of its folder; it claims no slot of the Catalog. Images,
  * comments, tags, publications, proposals and grants are not restored.
  *

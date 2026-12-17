@@ -5,7 +5,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { stringify } from "yaml";
 import { BACKUP_MANIFEST_NAME } from "../../server/managed/backup-export-services.mjs";
-import { KIND_COVERAGE } from "../../server/managed/backup-coverage.mjs";
+import { KIND_COVERAGE } from "../../server/managed/content-coverage.mjs";
 import { createContentServices } from "../../server/managed/content-services.mjs";
 import { createReviewServices } from "../../server/managed/review-services.mjs";
 import { createManagedReadServices } from "../../server/managed/read-services.mjs";

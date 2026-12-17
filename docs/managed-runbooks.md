@@ -260,7 +260,7 @@ Azure Database for PostgreSQL keeps automatic backups for `postgresBackupRetenti
 
 ### Restore inventory
 
-What each path brings back. "As of `T`" means the state at the restore point, including access that was removed after it. The full list of content kinds and tables, with the reason for each one the backup or the tool leaves out, is `server/managed/backup-coverage.mjs`; a test keeps it complete.
+What each path brings back. "As of `T`" means the state at the restore point, including access that was removed after it. The full list of content kinds and tables, with the reason for each one the backup or the tool leaves out, is `server/managed/content-coverage.mjs`; a test keeps it complete.
 
 | What                                                              | Point-in-time restore (8b)                                                                                                   | Nightly git backup and restore tool (8a)                                                                                                  |
 | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |

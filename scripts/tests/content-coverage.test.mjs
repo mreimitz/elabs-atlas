@@ -6,7 +6,7 @@ import {
   KIND_COVERAGE,
   RESTORABLE_KINDS,
   TABLE_COVERAGE,
-} from "../../server/managed/backup-coverage.mjs";
+} from "../../server/managed/content-coverage.mjs";
 import { ASSET_KIND_IDS } from "../../server/managed/asset-kinds.mjs";
 import * as restore from "../../server/managed/restore-services.mjs";
 import { readBackupGrants } from "./helpers/runtime-grants.mjs";
@@ -18,7 +18,7 @@ import {
 
 /**
  * DG-572: the register of what the backup carries and the restore returns
- * (server/managed/backup-coverage.mjs) is complete. A failure here means a new
+ * (server/managed/content-coverage.mjs) is complete. A failure here means a new
  * kind, table or column has no decision yet: add its entry to the register,
  * and the backup or restore code when it is content.
  *

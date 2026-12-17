@@ -4,7 +4,7 @@
  * nothing new is left out of a recovery without a written decision. Pure
  * data: no I/O and no imports.
  *
- * `scripts/tests/backup-coverage.test.mjs` fails when
+ * `scripts/tests/content-coverage.test.mjs` fails when
  * - an asset kind (asset-kinds.mjs) or a table of the migrations has no entry
  *   here, or an entry names one that does not exist;
  * - a table marked `carried` is not read by the backup, or the backup reads a

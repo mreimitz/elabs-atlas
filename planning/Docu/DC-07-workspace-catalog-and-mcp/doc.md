@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-17T17:37:45Z"
+timestamp: "2026-12-17T20:00:14Z"
 status: "current"
 ---
 
@@ -739,6 +739,23 @@ Completed 2026-12-17. Roadmap item: [DG-548](/Roadmap/completed/DG-548-design-st
 - `server/managed/package-plan.mjs`
 - `src/design/new-design-dialog.tsx`
 - `src/design/new-story-design-dialog.tsx`
+
+### DG-551 — Theme image library, bulk upload and bundle import and export
+
+Completed 2026-12-17. Roadmap item: [DG-551](/Roadmap/completed/DG-551-design-bulk-upload-bundle/item.md).
+
+**Shipped:** A theme holds up to 400 pictures of its own in SVG, PNG, JPEG or WebP, each with a kind and backgrounds up to 8 MB, named alike by story and document designs; a whole theme package, its designs and its pictures, is imported and exported as one bundle over short-lived links, in one transaction and without a picture passing through the model; an open package draft takes a further new design in the browser and over MCP (API 1.85.0, MCP 4.65.0, migrations 140 and 141)
+
+**Planned vs delivered:** One link takes a whole upload pass instead of one link per file, and lasts one to five minutes; what was sent stays available to the same key for 15 minutes; The bundle's description is itself a file sent over the link, so the model writes no design text again; Adding a further new design to an open package draft was not planned and came in here; a restore takes the new formats and sizes back, joined with DG-572
+
+**Known gaps:** Font files in a bundle follow with DG-549, which holds the font half of check B1 as its own check F6; Pictures of a story design that live outside its theme are listed in the export as not carried; The new first sentence of a refused export has no test of its own
+
+**Where the code lives:**
+
+- `server/managed/design-bundle-services.mjs`
+- `server/managed/design-transfer-services.mjs`
+- `server/managed/theme-artwork-services.mjs`
+- `src/design/artwork-editor.tsx`
 
 ### DG-554 — Chart asset kind
 

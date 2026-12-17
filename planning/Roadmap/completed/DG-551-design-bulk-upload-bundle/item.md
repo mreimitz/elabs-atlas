@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Theme image library, bulk upload and bundle import and export"
 description: "A theme holds every image of a rebrand (logos, icons, elements, backgrounds, photos) in SVG, PNG, JPEG or WebP, usable by every template kind; a design owner's AI session sends every artwork, font and template picture of a package in one upload pass outside the model's context, and one manifest creates or updates the package draft in one transaction; export gives the same bundle back."
 tags: ["roadmap", "DG-551"]
-timestamp: "2026-12-17T17:45:00Z"
-status: "active"
+timestamp: "2026-12-17T20:00:14Z"
+status: "done"
 depends_on: ["DG-547"]
 mcp: "in-item"
 ---
@@ -21,10 +21,10 @@ The 2027 update uploaded 49 artwork pieces one by one through the browser file p
 
 ## Milestones
 
-- [ ] Theme image library: no 64-piece cap, JPEG and WebP, larger backgrounds, a kind per piece, named alike by every template kind
-- [ ] Upload links: the server answers missing hashes and accepts files by plain HTTP
-- [ ] Bundle import from one manifest into a package draft, one transaction
-- [ ] Bundle export of a published package or a draft
+- [x] Theme image library: no 64-piece cap, JPEG and WebP, larger backgrounds, a kind per piece, named alike by every template kind
+- [x] Upload links: the server answers missing hashes and accepts files by plain HTTP
+- [x] Bundle import from one manifest into a package draft, one transaction
+- [x] Bundle export of a published package or a draft
 
 ## Scope
 

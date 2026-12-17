@@ -448,6 +448,7 @@
 * [Design MCP works on every draft](DG-546-design-mcp-every-draft/) - Browse design mcp works on every draft.
 * [Theme package: one version for a theme and its templates](DG-547-theme-package/) - Browse theme package: one version for a theme and its templates.
 * [Start a design empty or as a copy of the published one](DG-548-design-start-empty-or-copy/) - Browse start a design empty or as a copy of the published one.
+* [Theme image library, bulk upload and bundle import and export](DG-551-design-bulk-upload-bundle/) - Browse theme image library, bulk upload and bundle import and export.
 * [A release publishes images only; the deploy kit is a labelled reference](DG-553-a-release-publishes-images/) - Browse a release publishes images only; the deploy kit is a labelled reference.
 * [Chart asset kind](DG-554-chart-asset-kind/) - Browse chart asset kind.
 * [Chart workbench](DG-555-chart-workbench-core/) - Browse chart workbench.

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Fonts as files in the theme"
 description: "A theme carries its font files with source and licence, and every content surface (canvas, stories, document pages, print and PDF, the offline published viewer) draws with them; the application look keeps the edition build's fonts."
 tags: ["roadmap", "DG-549"]
-timestamp: "2026-12-17T19:59:35Z"
+timestamp: "2026-12-17T20:00:14Z"
 status: "planned"
 depends_on: ["DG-547"]
 mcp: "in-item"
@@ -32,7 +32,7 @@ Owner 2026-12-05: everything except the app look is part of the theme. Today a t
 - A missing or failing font falls back to the base font and says so in the design's diagnostics.
 - Product policy N6 is reworded so that a theme records its own fonts' source and licence; the owner signs off the wording before the item lands.
 - The application look keeps the edition build's fonts (owner 2026-12-05).
-- Upload goes through [DG-551](/Roadmap/DG-551-design-bulk-upload-bundle/item.md) when it exists; until then a single-file upload like artwork's.
+- Upload goes through [DG-551](/Roadmap/completed/DG-551-design-bulk-upload-bundle/item.md) when it exists; until then a single-file upload like artwork's.
 
 ## Dependencies
 

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Design MCP works on every draft"
 description: "A design owner's AI session can create, write, add artwork to and propose any design over MCP, including a brand-new theme, story design or document design, with the same permissions as the browser and without a client reconnect."
 tags: ["roadmap", "DG-546"]
-timestamp: "2026-12-17T17:37:45Z"
+timestamp: "2026-12-17T20:00:15Z"
 status: "done"
 mcp: "in-item"
 ---
@@ -31,7 +31,7 @@ The 2027 corporate design update was refused at every first version (new drafts 
 - Permissions as in the browser: a section's design owners write, upload artwork and propose in that section; administrators everywhere; readers nothing.
 - Design writes live in the `design` facade of the `documents` group: a design owner's client lists them after one `tools_enable` with `documents` and one reconnect (owner 2026-12-06; the always-on list has no room for the facade).
 - `find` accepts the design kinds (`theme`, `story-template`, `document-design`).
-- Not here: approval and the tenant default (stay in the browser, owner 2026-12-05); bulk upload ([DG-551](/Roadmap/DG-551-design-bulk-upload-bundle/item.md)).
+- Not here: approval and the tenant default (stay in the browser, owner 2026-12-05); bulk upload ([DG-551](/Roadmap/completed/DG-551-design-bulk-upload-bundle/item.md)).
 
 ## Dependencies
 

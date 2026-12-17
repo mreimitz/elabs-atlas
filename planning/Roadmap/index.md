@@ -51,7 +51,6 @@
 * [Whiteboard launch acceptance](DG-544-whiteboard-launch-acceptance/) - Browse whiteboard launch acceptance.
 * [Fonts as files in the theme](DG-549-theme-fonts/) - Browse fonts as files in the theme.
 * [The diagram look in the theme](DG-550-theme-diagram-look/) - Browse the diagram look in the theme.
-* [Theme image library, bulk upload and bundle import and export](DG-551-design-bulk-upload-bundle/) - Browse theme image library, bulk upload and bundle import and export.
 * [Preview real content against a draft design](DG-552-design-draft-preview/) - Browse preview real content against a draft design.
 * [One-time conversion of existing charts](DG-557-chart-conversion/) - Browse one-time conversion of existing charts.
 * [Chart checks](DG-561-chart-checks/) - Browse chart checks.

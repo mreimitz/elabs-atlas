@@ -664,10 +664,10 @@ function arrowHead(tip: Point, from: Point, size = 12): string {
   return `${tip.x},${tip.y} ${at(left)} ${at(right)}`;
 }
 
-/** The view renders with every camera move; its objects do not (DG-537). */
 /** A cell's plate: a tint of the ink, so that it shows on the canvas and in a frame, in any theme. */
 const CELL_FILL = "color-mix(in oklab, var(--foreground) 8%, transparent)";
 
+/** The view renders with every camera move; its objects do not (DG-537). */
 const ViewShape = memo(SceneShape);
 
 /** One scene item as SVG by role tokens; the editor draws with it too (DG-534). */

@@ -1191,8 +1191,12 @@ function checkTrackedLayout(report, layout, segments) {
   };
 }
 
-/** A cell's place: whole numbers inside the tracks, on no other cell (`taken`). */
-function checkPlace(report, cell, at, tracks, taken) {
+/**
+ * A cell's place: whole numbers inside the tracks, on no other cell. `placed` holds the cells before
+ * it, or is null when there are too many to compare. A cell is compared as one rectangle and never
+ * walked column by row: the track counts come from an author and may be far over the limit.
+ */
+function checkPlace(report, cell, at, tracks, placed) {
   let whole = true;
   for (const key of PLACE_KEYS) {
     const value = cell[key];
@@ -1223,20 +1227,34 @@ function checkPlace(report, cell, at, tracks, taken) {
       );
       whole = false;
     }
-  if (!whole) return;
-  for (let row = cell.row; row <= bottom; row += 1)
-    for (let column = cell.column; column <= right; column += 1) {
-      const key = `${column} ${row}`;
-      if (taken.has(key)) {
-        report.add(
-          "membership-conflict",
-          at,
-          `The cell lies on ${describe(taken.get(key))} at column ${column}, row ${row}; cells do not overlap.`,
-        );
-        return;
-      }
-      taken.set(key, cell.id);
-    }
+  if (!whole || !placed) return;
+  // The first column and row it shares, read row by row, and the cell that is there.
+  let shared = null;
+  for (const other of placed) {
+    const column = Math.max(cell.column, other.column);
+    const row = Math.max(cell.row, other.row);
+    if (column > Math.min(right, other.right)) continue;
+    if (row > Math.min(bottom, other.bottom)) continue;
+    if (
+      !shared ||
+      row < shared.row ||
+      (row === shared.row && column < shared.column)
+    )
+      shared = { column, row, id: other.id };
+  }
+  if (shared)
+    report.add(
+      "membership-conflict",
+      at,
+      `The cell lies on ${describe(shared.id)} at column ${shared.column}, row ${shared.row}; cells do not overlap.`,
+    );
+  placed.push({
+    id: cell.id,
+    column: cell.column,
+    row: cell.row,
+    right,
+    bottom,
+  });
 }
 
 function checkCells(
@@ -1260,7 +1278,8 @@ function checkCells(
   layouts.push([cells.length, segments]);
   const box = layout.box;
   const tracked = checkTrackedLayout(report, layout, segments.slice(0, -1));
-  const taken = new Map();
+  // Too many cells is reported with the capacity limits; their overlaps are then not compared.
+  const placed = cells.length > WHITEBOARD_LIMITS.cells ? null : [];
   cells.forEach((cell, index) => {
     const at = [...segments, index];
     if (!isRecord(cell)) {
@@ -1292,7 +1311,7 @@ function checkCells(
       at,
       tracked ? ["column", "row", "members"] : ["box", "members"],
     );
-    if (tracked) checkPlace(report, cell, at, tracked, taken);
+    if (tracked) checkPlace(report, cell, at, tracked, placed);
     else if (cell.box !== undefined && cell.box !== null) {
       const ok = checkRect(report, cell.box, [...at, "box"]);
       if (

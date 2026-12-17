@@ -666,6 +666,92 @@ test("L6: 49 cells and a 21st layout are refused with nothing written", () => {
   );
 });
 
+/** A board with one layout of `n` columns and `n` rows; `cells` are `[column, row, width, height]`. */
+const gridOf = (n, cells) => ({
+  title: "Grid",
+  whiteboard: 1,
+  objects: [
+    {
+      id: "l1",
+      type: "layout",
+      layout: "grid",
+      box: { x: 0, y: 0, w: 1_000_000, h: 1_000_000 },
+      columns: Array(n).fill(1),
+      rows: Array(n).fill(1),
+      gap: 0,
+      cells: cells.map(([column, row, columnSpan, rowSpan], index) => ({
+        id: `l1-${index + 1}`,
+        column,
+        row,
+        columnSpan,
+        rowSpan,
+        members: [],
+      })),
+    },
+  ],
+});
+const found = (board) =>
+  validateWhiteboard(board).map(({ code, limit, path, message }) => ({
+    code,
+    limit,
+    path,
+    message,
+  }));
+
+test("a layout far over the track limit is refused without walking its columns by rows", () => {
+  // No clock: a walk of these 10,000,000,000 places ends in "Map maximum size exceeded".
+  const n = 100_000;
+  for (const cells of [
+    [[1, 1, n, n]],
+    [
+      [1, 1, n, n],
+      [2, 2, n - 1, n - 1],
+    ],
+  ])
+    assert.deepEqual(
+      found(gridOf(n, cells))
+        .filter(({ code }) => code === "capacity-exceeded")
+        .map(({ limit, path }) => [limit, path]),
+      [
+        ["cells", "objects[0].columns"],
+        ["cells", "objects[0].rows"],
+      ],
+    );
+  // The commands refuse at the limit too, for a board that has it and for one that asks for it.
+  const board = JSON.stringify(gridOf(3000, [[1, 1, 3000, 3000]]));
+  refused(
+    changeLayout(board, "l1", { columns: [1] }),
+    "invalid",
+    /not valid before this change/,
+  );
+  const sizes = Array(n).fill(1);
+  refused(
+    addLayout(small, { box: at, columns: sizes, rows: sizes }),
+    "bad-argument",
+    /100000 columns; the limit is 48/,
+  );
+});
+
+test("an overlap names the first column and row it shares and the cell there", () => {
+  const overlap = (...cells) =>
+    found(gridOf(6, cells))
+      .filter(({ code }) => code === "membership-conflict")
+      .map(({ path, message }) => [path, message]);
+  const says = (cell, column, row) =>
+    `The cell lies on "${cell}" at column ${column}, row ${row}; cells do not overlap.`;
+  assert.deepEqual(overlap([1, 1, 2, 2], [3, 1, 1, 6], [1, 3, 2, 4]), []);
+  assert.deepEqual(overlap([3, 3, 2, 2], [1, 1, 3, 3]), [
+    ["objects[0].cells[1]", says("l1-1", 3, 3)],
+  ]);
+  // Two cells are under it: the upper one is named, then the one further left.
+  assert.deepEqual(overlap([1, 4, 1, 1], [5, 2, 1, 1], [1, 1, 6, 6]), [
+    ["objects[0].cells[2]", says("l1-2", 5, 2)],
+  ]);
+  assert.deepEqual(overlap([5, 2, 1, 1], [2, 2, 1, 1], [1, 1, 6, 6]), [
+    ["objects[0].cells[2]", says("l1-2", 2, 2)],
+  ]);
+});
+
 test("the presets are the ones the item names", () => {
   const shape = (preset) => {
     const { columns, rows, gap, cells } = presetLayout(preset);

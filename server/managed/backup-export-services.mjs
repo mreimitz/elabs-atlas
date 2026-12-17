@@ -292,6 +292,7 @@ export function planBackup({
       fullFolderPath: chain.map((f) => ({ id: f.id, name: f.name })),
       catalogSource: catalog,
       parentDocumentId: parentOf(d),
+      basePublicationId: d.basePublicationId ?? null,
     };
     if (!byArea.has(area)) byArea.set(area, []);
     byArea.get(area).push(item);
@@ -335,6 +336,11 @@ export function planBackup({
         // such charts keeps its bytes.
         ...(allocated.parentDocumentId
           ? { parentDocumentId: allocated.parentDocumentId }
+          : {}),
+        // The publication its current text started from (DG-572): a draft
+        // that was behind its published version stays behind after a restore.
+        ...(allocated.basePublicationId
+          ? { basePublicationId: allocated.basePublicationId }
           : {}),
         pathAdjustments: allocated.pathAdjustments,
       });
@@ -1952,7 +1958,7 @@ async function readSnapshot(tx, { limits, tenantId }) {
   for (let after = null; ;) {
     const rows = (
       await tx.query(
-        "SELECT d.id, d.folder_id, d.owner_id, d.title, d.kind, d.visibility, d.head_revision_id, d.parent_document_id, r.content_hash, octet_length(r.source_bytes)::bigint AS byte_length, ARRAY(SELECT a.actor_id::text FROM revisions a WHERE a.document_id=d.id AND a.parent_revision_id IS NULL ORDER BY a.id LIMIT 2) AS root_actor_ids FROM documents d JOIN revisions r ON r.id=d.head_revision_id AND r.document_id=d.id WHERE d.deleted_at IS NULL AND ($1::uuid IS NULL OR d.id>$1) ORDER BY d.id LIMIT $2",
+        "SELECT d.id, d.folder_id, d.owner_id, d.title, d.kind, d.visibility, d.head_revision_id, d.parent_document_id, r.review_base_publication_id, r.content_hash, octet_length(r.source_bytes)::bigint AS byte_length, ARRAY(SELECT a.actor_id::text FROM revisions a WHERE a.document_id=d.id AND a.parent_revision_id IS NULL ORDER BY a.id LIMIT 2) AS root_actor_ids FROM documents d JOIN revisions r ON r.id=d.head_revision_id AND r.document_id=d.id WHERE d.deleted_at IS NULL AND ($1::uuid IS NULL OR d.id>$1) ORDER BY d.id LIMIT $2",
         [after, BACKUP_PAGE.metadataRows],
       )
     ).rows;
@@ -1975,6 +1981,7 @@ async function readSnapshot(tx, { limits, tenantId }) {
         headRevisionId: asId(r.head_revision_id),
         parentDocumentId:
           r.parent_document_id === null ? null : asId(r.parent_document_id),
+        basePublicationId: asIdOrNull(r.review_base_publication_id),
         contentHash: r.content_hash,
         byteLength,
       });

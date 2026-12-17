@@ -50,6 +50,8 @@ export const RESTORABLE_KINDS = Object.freeze(
     .map(([kind]) => kind),
 );
 
+const CATALOG_OF_A_VERSION =
+  "the catalog parts a published or proposed version was saved with (DG-572); for a current text they are captured as it is restored";
 const WHEN = "when the row was written; the restore writes its own time",
   WHO = "who wrote the row; the restore's audit rows name the operator",
   LOCKING = "a counter or transaction mark the running server sets itself";
@@ -126,19 +128,8 @@ export const TABLE_COVERAGE = Object.freeze({
     restore: "restored",
     omits: {
       "earlier saved versions that were never published or proposed stay out: the backup is a second readable copy of the current content, and PostgreSQL recovery brings back the full history (owner decision 2026-10-05)":
-        [
-          "restored_from_revision_id",
-          "created_at",
-          "summary",
-          "revision_kind",
-          "review_target_id",
-          "review_base_publication_id",
-        ],
+        ["restored_from_revision_id"],
       "worked out again from the text when it is restored": [
-        "schema_version",
-        "renderer_version",
-        "valid",
-        "diagnostics",
         "whiteboard_ids",
         "whiteboard_placements",
       ],
@@ -284,13 +275,6 @@ export const TABLE_COVERAGE = Object.freeze({
       [LOCKING]: ["version", "creation_xid"],
       "a reader list; sharing is not part of the content backup": [
         "reader_ids",
-      ],
-      "the progress of a publishing run": [
-        "folders_done",
-        "batch_count",
-        "failure_code",
-        "failure_position",
-        "failure_at",
       ],
     },
   },
@@ -462,12 +446,16 @@ export const TABLE_COVERAGE = Object.freeze({
       "which publication a document was copied from; it links the releases of a design (DG-572)",
   },
   revision_override_bases: {
-    backup: "derived",
-    reason: "worked out from the text of a document as it is restored",
+    backup: "carried",
+    restore: "open",
+    reason:
+      "what the overrides of a published or proposed version started from (DG-572); for a current text it is worked out as it is restored",
   },
   revision_dependencies: {
-    backup: "derived",
-    reason: "worked out from the references in the text as it is restored",
+    backup: "carried",
+    restore: "open",
+    reason:
+      "the exact versions a published or proposed version pins (DG-572); for a current text they are worked out as it is restored",
   },
   revision_digests: {
     backup: "derived",
@@ -483,16 +471,27 @@ export const TABLE_COVERAGE = Object.freeze({
     reason: "what a template change did to each story; checked again on demand",
   },
   revision_catalog_manifests: {
-    backup: "derived",
-    reason: "the catalog parts a text uses, captured as it is restored",
+    backup: "carried",
+    restore: "open",
+    reason: CATALOG_OF_A_VERSION,
+    omits: {
+      "the format of the record; the server writes one format only": [
+        "version",
+      ],
+    },
   },
   revision_catalog_snapshots: {
-    backup: "derived",
-    reason: "the catalog parts a text uses, captured as it is restored",
+    backup: "carried",
+    restore: "open",
+    reason: CATALOG_OF_A_VERSION,
+    omits: {
+      "the same part as canonical_metadata, parsed": ["catalog_entry"],
+    },
   },
   revision_catalog_sources: {
-    backup: "derived",
-    reason: "the catalog parts a text uses, captured as it is restored",
+    backup: "carried",
+    restore: "open",
+    reason: CATALOG_OF_A_VERSION,
   },
   catalog_registrations: {
     backup: "derived",

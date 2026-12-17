@@ -92,7 +92,7 @@ test("nightly backup of every live document as the atlas_backup role against act
       .split(";")
       .map((s) => s.trim().replace(/\s+/g, " "))
       .filter(Boolean);
-    assert.equal(statements.length, 60);
+    assert.equal(statements.length, 67);
     for (const s of statements)
       assert.match(s, /^(?:GRANT|REVOKE) .* (?:TO|FROM) atlas_backup$/, s);
     assert.equal(
@@ -1080,11 +1080,16 @@ test("nightly backup of every live document as the atlas_backup role against act
       "folder_publication_items.source_folder_id",
       "folder_publication_items.source_revision_id",
       "folder_publication_items.title",
+      "folder_publications.batch_count",
       "folder_publications.created_at",
       "folder_publications.decision_actor_id",
       "folder_publications.decision_at",
       "folder_publications.decision_comment",
       "folder_publications.destination_folder_id",
+      "folder_publications.failure_at",
+      "folder_publications.failure_code",
+      "folder_publications.failure_position",
+      "folder_publications.folders_done",
       "folder_publications.id",
       "folder_publications.mode",
       "folder_publications.public_folder_id",
@@ -1196,12 +1201,59 @@ test("nightly backup of every live document as the atlas_backup role against act
       "revision_block_pins.block_revision_id",
       "revision_block_pins.document_id",
       "revision_block_pins.revision_id",
+      "revision_catalog_manifests.registration_snapshot",
+      "revision_catalog_manifests.revision_id",
+      "revision_catalog_snapshots.adapter_version",
+      "revision_catalog_snapshots.canonical_metadata",
+      "revision_catalog_snapshots.icon_index_hash",
+      "revision_catalog_snapshots.metadata_hash",
+      "revision_catalog_snapshots.position",
+      "revision_catalog_snapshots.provenance",
+      "revision_catalog_snapshots.reference",
+      "revision_catalog_snapshots.requested_references",
+      "revision_catalog_snapshots.revision_id",
+      "revision_catalog_sources.content_hash",
+      "revision_catalog_sources.document_id",
+      "revision_catalog_sources.position",
+      "revision_catalog_sources.reference",
+      "revision_catalog_sources.revision_id",
+      "revision_catalog_sources.role",
+      "revision_catalog_sources.source_publication_id",
+      "revision_catalog_sources.source_revision_id",
+      "revision_catalog_sources.source_target_document_id",
+      "revision_catalog_sources.vendor",
+      "revision_dependencies.content_hash",
+      "revision_dependencies.dependency_revision_id",
+      "revision_dependencies.document_id",
+      "revision_dependencies.hash_meaning",
+      "revision_dependencies.kind",
+      "revision_dependencies.reference",
+      "revision_dependencies.revision_id",
+      "revision_dependencies.source_publication_id",
+      "revision_dependencies.source_target_document_id",
+      "revision_override_bases.basis_revision_id",
+      "revision_override_bases.body_hash",
+      "revision_override_bases.directive",
+      "revision_override_bases.fragment",
+      "revision_override_bases.occurrence",
+      "revision_override_bases.reference",
+      "revision_override_bases.revision_id",
+      "revision_override_bases.source_hash",
       "revisions.actor_id",
       "revisions.content_hash",
+      "revisions.created_at",
+      "revisions.diagnostics",
       "revisions.document_id",
       "revisions.id",
       "revisions.parent_revision_id",
+      "revisions.renderer_version",
+      "revisions.review_base_publication_id",
+      "revisions.review_target_id",
+      "revisions.revision_kind",
+      "revisions.schema_version",
       "revisions.source_bytes",
+      "revisions.summary",
+      "revisions.valid",
       "schema_migrations.version",
       "shared_arrangement_folders.created_at",
       "shared_arrangement_folders.id",
@@ -1268,7 +1320,7 @@ test("nightly backup of every live document as the atlas_backup role against act
       "SELECT * FROM proposals LIMIT 1",
       "SELECT object_id FROM subjects LIMIT 1",
       "SELECT suspension_reason FROM subjects LIMIT 1",
-      "SELECT diagnostics FROM revisions LIMIT 1",
+      "SELECT restored_from_revision_id FROM revisions LIMIT 1",
       "SELECT * FROM documents LIMIT 1",
       "SELECT epoch FROM policy_state FOR SHARE",
       "UPDATE backup_runs SET document_count=0",
@@ -1899,6 +1951,47 @@ test("nightly backup of every live document as the atlas_backup role against act
       [[docs.lake.headRevisionId, sha(lakePublished)]],
       "the published version, not the saved head",
     );
+    // Each version with how it was saved and checked, what it pins and the
+    // catalog parts it was saved with, as the database holds them.
+    const recorded = async (file) => (await historyFile(file)).revisions;
+    for (const version of [
+      ...lakeHistory.revisions,
+      ...(await recorded(`folder-requests/${review.request}`)),
+    ]) {
+      const {
+        rows: [row],
+      } = await client.query(
+        `SELECT r.created_at, r.renderer_version, r.valid, r.review_target_id,
+           r.review_base_publication_id,
+           (SELECT count(*)::int FROM revision_dependencies n WHERE n.revision_id=r.id) AS pins,
+           (SELECT count(*)::int FROM revision_override_bases n WHERE n.revision_id=r.id) AS bases,
+           (SELECT count(*)::int FROM revision_catalog_manifests n WHERE n.revision_id=r.id) AS catalogs
+         FROM revisions r WHERE r.id=$1`,
+        [version.revisionId],
+      );
+      assert.deepEqual(
+        [
+          version.createdAt,
+          version.rendererVersion,
+          version.valid,
+          version.reviewTargetId,
+          version.reviewBasePublicationId,
+          version.dependencies.length,
+          version.overrideBases.length,
+          version.catalog ? 1 : 0,
+        ],
+        [
+          row.created_at.toISOString(),
+          row.renderer_version,
+          row.valid,
+          row.review_target_id,
+          row.review_base_publication_id,
+          row.pins,
+          row.bases,
+          row.catalogs,
+        ],
+      );
+    }
     const twinHistory = await historyFile(`documents/${docs.twinRoot.id}`);
     assert.deepEqual(twinHistory.publications, []);
     assert.deepEqual(

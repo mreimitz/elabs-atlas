@@ -172,6 +172,8 @@ const SOURCES = Object.freeze({
     "SELECT id AS key, definition_yaml AS body FROM document_block_revisions WHERE id=ANY($1::uuid[])",
   asset:
     "SELECT b.object_key AS key, b.bytes AS body FROM asset_bytes b WHERE b.object_key=ANY($1::text[])",
+  "catalog-part":
+    "SELECT DISTINCT ON (s.metadata_hash) s.metadata_hash AS key, s.canonical_metadata AS body FROM revision_catalog_snapshots s WHERE s.metadata_hash=ANY($1::text[]) ORDER BY s.metadata_hash",
   "catalog-image":
     "SELECT name AS key, image_bytes AS body FROM hosted_catalog_images WHERE tenant_id=$2 AND name=ANY($1::text[])",
   "catalog-text-before":

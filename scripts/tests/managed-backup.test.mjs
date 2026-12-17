@@ -432,6 +432,11 @@ const SECTION_STATEMENTS = [
   ["FROM folder_publication_items i", "items", "folder_publication_id"],
   ["FROM revisions r JOIN documents k", "revisions", "id"],
   ["FROM revision_assets ra JOIN asset_objects a", "images", "revision_id"],
+  ["FROM revision_dependencies n", "revisionPins", "revision_id"],
+  ["FROM revision_override_bases n", "overrideBases", "revision_id"],
+  ["FROM revision_catalog_manifests m", "catalogManifests", "revision_id"],
+  ["FROM revision_catalog_snapshots s", "catalogParts", "revision_id"],
+  ["FROM revision_catalog_sources n", "catalogSources", "revision_id"],
   ["FROM revision_block_pins n JOIN document_blocks b", "pins", "revision_id"],
   ["FROM copy_origins o JOIN documents d", "origins", ["document_id"]],
   [
@@ -487,6 +492,7 @@ function sectionBodies(w, sql, values) {
     ["source_bytes AS body FROM revisions", "revision"],
     ["definition_yaml AS body FROM document_block_revisions", "block"],
     ["b.bytes AS body FROM asset_bytes b", "asset"],
+    ["s.canonical_metadata AS body FROM", "part"],
     ["image_bytes AS body FROM hosted_catalog_images", "catalog-image"],
     ["old_text AS body FROM hosted_catalog_history", "catalog-text-before"],
     ["new_text AS body FROM hosted_catalog_history", "catalog-text-after"],
@@ -3528,6 +3534,7 @@ function withHistory(w) {
     revision: new Map(),
     block: new Map(),
     asset: new Map(),
+    part: new Map(),
     "catalog-image": new Map(),
     "catalog-text-before": new Map(),
     "catalog-text-after": new Map(),
@@ -3543,19 +3550,53 @@ function withHistory(w) {
       content_hash: sha(bytes),
       byte_length: String(bytes.byteLength),
       kind: "diagram",
+      created_at: at(1),
+      summary: null,
+      revision_kind: "edit",
+      schema_version: "1",
+      renderer_version: "renderer-1",
+      valid: true,
+      diagnostics: [],
+      review_target_id: documentId,
+      review_base_publication_id: null,
       ...extra,
     });
   };
   revision(id(801), id(201), "diagram: first published\n");
   revision(id(101), id(201), w.bytes.get(id(101)).toString("utf8"));
   revision(id(811), id(205), "diagram: first proposed\n");
-  revision(id(812), id(205), "diagram: second proposed\n");
+  revision(id(812), id(205), "diagram: second proposed\n", {
+    summary: "Adds the pump",
+    revision_kind: "mcp",
+    review_target_id: id(201),
+    review_base_publication_id: id(821),
+  });
   revision(id(813), id(205), "diagram: rejected\n");
   revision(id(814), id(205), "diagram: still open\n");
   revision(id(106), id(206), w.bytes.get(id(106)).toString("utf8"), {
     kind: "component",
   });
   revision(id(103), id(203), w.bytes.get(id(103)).toString("utf8"));
+  // Only pinned: 815 by the published 801, 816 by 815, 817 as the basis of an
+  // override, 818 as the source of a catalog part.
+  revision(id(815), id(207), "diagram: pinned\n");
+  revision(id(816), id(207), "diagram: pinned by the pinned\n");
+  revision(id(817), id(203), "diagram: basis\n");
+  revision(id(818), id(209), "diagram: parts\n");
+  const partText = '{"name":"pump"}';
+  bodies.part.set(sha(partText), partText);
+  const registration = { version: 1, complete: true, slots: [] };
+  const pin = (n, reference, documentId, revisionId) => ({
+    revision_id: id(n),
+    reference,
+    kind: "diagram",
+    document_id: documentId,
+    dependency_revision_id: revisionId,
+    content_hash: sha(bodies.revision.get(revisionId)),
+    hash_meaning: "yaml-bytes",
+    source_publication_id: null,
+    source_target_document_id: null,
+  });
   const asset = (n, key, type, text) => {
     const bytes = Buffer.from(text, "utf8");
     bodies.asset.set(key, bytes);
@@ -3725,6 +3766,11 @@ function withHistory(w) {
         decision_at: at(7),
         decision_comment: "Split it first",
         published_count: 0,
+        folders_done: 0,
+        batch_count: 0,
+        failure_code: null,
+        failure_position: null,
+        failure_at: null,
         stopped_actor_id: null,
         stopped_at: null,
       },
@@ -3755,6 +3801,49 @@ function withHistory(w) {
       },
     ],
     revisions,
+    revisionPins: [
+      pin(801, "parts/flow", id(207), id(815)),
+      pin(815, "parts/inner", id(207), id(816)),
+    ],
+    overrideBases: [
+      {
+        revision_id: id(801),
+        directive: "diagram",
+        reference: `ws/${id(203)}`,
+        fragment: "",
+        occurrence: 0,
+        body_hash: sha("body"),
+        source_hash: sha("source"),
+        basis_revision_id: id(817),
+      },
+    ],
+    catalogManifests: [801, 816].map((n) => ({
+      revision_id: id(n),
+      registration_snapshot: registration,
+    })),
+    catalogParts: [801, 816].map((n) => ({
+      revision_id: id(n),
+      reference: "catalog/pump",
+      requested_references: ["catalog/pump"],
+      metadata_hash: sha(partText),
+      byte_length: String(partText.length),
+      adapter_version: "atlas-catalog-v1",
+      icon_index_hash: sha("icons"),
+      provenance: "managed-catalog",
+    })),
+    catalogSources: [
+      {
+        revision_id: id(801),
+        reference: "catalog/pump",
+        role: "parts",
+        vendor: "acme",
+        document_id: id(209),
+        source_revision_id: id(818),
+        content_hash: sha("diagram: parts\n"),
+        source_publication_id: null,
+        source_target_document_id: null,
+      },
+    ],
     images: [
       {
         revision_id: id(801),
@@ -4021,6 +4110,57 @@ test("every publication, proposal and folder request exports with its people, de
   // The storage key of a picture is nowhere.
   for (const [path, bytes] of a.files)
     assert.equal(bytes.includes("assets/"), false, path);
+  // What a version carries beside its text, so that it can be put back as it
+  // was: where it was meant to go, what it pins and the catalog parts it used.
+  const proposed = record.revisions.find((r) => r.revisionId === id(812));
+  assert.deepEqual(
+    [
+      proposed.createdAt,
+      proposed.summary,
+      proposed.savedAs,
+      proposed.rendererVersion,
+      proposed.reviewTargetId,
+      proposed.reviewBasePublicationId,
+      proposed.catalog,
+    ],
+    [
+      "2026-11-01T10:00:00.000Z",
+      "Adds the pump",
+      "mcp",
+      "renderer-1",
+      id(201),
+      id(821),
+      null,
+    ],
+  );
+  assert.deepEqual(
+    earlier.dependencies.map((d) => [d.reference, d.documentId, d.revisionId]),
+    [["parts/flow", id(207), id(815)]],
+  );
+  assert.equal(earlier.overrideBases[0].basisRevisionId, id(817));
+  const [part] = earlier.catalog.parts;
+  assert.equal(part.reference, "catalog/pump");
+  assert.equal(part.sources[0].revisionId, id(818));
+  assert.equal(
+    a.files
+      .get(`review-history/catalog-parts/${part.metadataHash.slice(7)}.json`)
+      .toString("utf8"),
+    '{"name":"pump"}',
+  );
+  assert.deepEqual(
+    json("review-history/catalog-registrations.json").registrations,
+    {
+      [earlier.catalog.registration]: { version: 1, complete: true, slots: [] },
+    },
+  );
+  // A version that only another one pins is there too, however deep.
+  const pinned = (n) =>
+    json(`review-history/pinned/${id(n)}.json`).revisions.map(
+      (r) => r.revisionId,
+    );
+  assert.deepEqual(pinned(207), [id(815), id(816)]);
+  assert.deepEqual(pinned(203), [id(817)]);
+  assert.deepEqual(pinned(209), [id(818)]);
   const folder = json(`review-history/folders/${id(10)}.json`);
   assert.deepEqual(
     folder.proposals.map((p) => [p.proposalId, p.status, p.kind]),
@@ -4093,6 +4233,7 @@ test("every publication, proposal and folder request exports with its people, de
   assert.equal(manifest.reviewHistory.publicationCount, 2);
   assert.equal(manifest.reviewHistory.proposalCount, 5);
   assert.equal(manifest.reviewHistory.folderRequestCount, 1);
+  assert.equal(manifest.reviewHistory.revisionCount, 12);
   assert.equal(manifest.contentDetails.documentCount, 5);
   assert.equal(manifest.contentDetails.catalogChangeCount, 1);
   const manifestText = a.files.get(BACKUP_MANIFEST_NAME).toString("utf8");
@@ -4167,20 +4308,20 @@ test("unchanged history is taken from the previous backup, and only new texts ar
   // One more proposal: its text alone is read.
   const changed = withHistory(world());
   const text = Buffer.from("diagram: one more\n", "utf8");
-  changed.bodies.revision.set(id(815), text);
+  changed.bodies.revision.set(id(819), text);
   changed.history.revisions.push({
     ...changed.history.revisions.find((r) => r.id === id(814)),
-    id: id(815),
+    id: id(819),
     content_hash: sha(text),
     byte_length: String(text.byteLength),
   });
   changed.history.proposals.push({
     ...changed.history.proposals.find((p) => p.id === id(844)),
     id: id(846),
-    submitted_revision_id: id(815),
+    submitted_revision_id: id(819),
   });
   const next = await exportHistory(changed, { reuse: fromPrevious });
-  assert.deepEqual(bodies(next.calls), [["bodies", "revision", [id(815)]]]);
+  assert.deepEqual(bodies(next.calls), [["bodies", "revision", [id(819)]]]);
   assert.equal(next.exported.reusedFileCount, paths.length);
 
   // A previous file that was changed, with its length kept or not, is never
@@ -4247,6 +4388,13 @@ test("history rows that do not fit the snapshot, changed bytes and the history l
     (w) => (w.history.themes[0].document_id = id(202)),
     (w) => (w.history.revisions[0].document_id = id(202)),
     (w) => w.history.revisions.pop(),
+    // A pin, a basis or a catalog source whose version is not there, or is of
+    // another document, and a catalog part without its catalog record.
+    (w) => (w.history.revisionPins[1].dependency_revision_id = id(899)),
+    (w) => (w.history.revisionPins[0].document_id = id(202)),
+    (w) => (w.history.overrideBases[0].basis_revision_id = id(899)),
+    (w) => (w.history.catalogSources[0].source_revision_id = id(899)),
+    (w) => w.history.catalogManifests.shift(),
     // A folder request without a live folder.
     (w) => (w.history.requests[0].source_folder_id = id(99)),
     // Details of a document not exported, and a file of an unknown type.

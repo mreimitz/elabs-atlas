@@ -25,8 +25,9 @@ GRANT SELECT (id, parent_id, name, personal_owner_id, deleted_at) ON public.fold
 -- Live documents and their current head revision, and the document a chart
 -- belongs to (DG-574).
 GRANT SELECT (id, folder_id, owner_id, title, kind, visibility, head_revision_id, deleted_at, parent_document_id) ON public.documents TO atlas_backup;
--- Exact bytes and hash of the head and of every published or proposed
--- revision; root author (first revision's actor).
+-- Exact bytes and hash of the head, of every published or proposed revision
+-- and of every revision one of those pins; root author (first revision's
+-- actor).
 GRANT SELECT (id, document_id, parent_revision_id, actor_id, source_bytes, content_hash) ON public.revisions TO atlas_backup;
 -- Owner, author, Personal-area and comment people names, tenant check, and
 -- each person's comment marker colour (DG-203).
@@ -116,10 +117,9 @@ GRANT SELECT (tenant_id, revision, media_type, image_bytes) ON public.hosted_des
 -- public.asset_views (schema 41): no access. View rows are per-person
 -- activity that only points at documents and publications; the backup does
 -- not read them.
--- public.revisions.revision_kind, public.revision_digests and
--- public.revision_summary_edits (schema 42): no access. The export carries
--- revision source bytes only; how a revision was made, its change digest and
--- an edited summary are history metadata the backup does not read.
+-- public.revision_digests and public.revision_summary_edits (schema 42): no
+-- access. A change digest is worked out from two revisions, and an edited
+-- summary is history metadata the backup does not read.
 -- public.editing_locks and public.asset_presence (schema 43): no access. A
 -- draft lock and who had an asset open are short-lived editing state, not
 -- content; the backup does not read them.
@@ -207,6 +207,17 @@ GRANT SELECT (publication_id, package_document_id, member_document_id, member_pu
 GRANT SELECT (proposal_id, member_document_id, submitted_document_id, submitted_revision_id, expected_publication_id, created_at) ON public.design_package_proposal_members TO atlas_backup;
 GRANT SELECT (member_document_id, tenant_id, package_document_id, kind, name, joined_at) ON public.design_package_memberships TO atlas_backup;
 GRANT SELECT (package_draft_document_id, member_document_id, member_draft_document_id, created_at) ON public.design_package_draft_members TO atlas_backup;
+-- What a restore needs to put a published or proposed revision back as it was
+-- (DG-572): when and how it was made and checked, where its changes were meant
+-- to go, every revision it pins, the versions its overrides started from, and
+-- the catalog parts it was saved with. And how far a folder request came.
+GRANT SELECT (created_at, summary, revision_kind, schema_version, renderer_version, valid, diagnostics, review_target_id, review_base_publication_id) ON public.revisions TO atlas_backup;
+GRANT SELECT (revision_id, reference, kind, document_id, dependency_revision_id, content_hash, hash_meaning, source_publication_id, source_target_document_id) ON public.revision_dependencies TO atlas_backup;
+GRANT SELECT (revision_id, directive, reference, fragment, occurrence, body_hash, source_hash, basis_revision_id) ON public.revision_override_bases TO atlas_backup;
+GRANT SELECT (revision_id, registration_snapshot) ON public.revision_catalog_manifests TO atlas_backup;
+GRANT SELECT (revision_id, reference, position, requested_references, canonical_metadata, metadata_hash, adapter_version, icon_index_hash, provenance) ON public.revision_catalog_snapshots TO atlas_backup;
+GRANT SELECT (revision_id, reference, position, role, vendor, document_id, source_revision_id, content_hash, source_publication_id, source_target_document_id) ON public.revision_catalog_sources TO atlas_backup;
+GRANT SELECT (folders_done, batch_count, failure_code, failure_position, failure_at) ON public.folder_publications TO atlas_backup;
 -- What belongs to a live document beside its text (DG-572): the document it
 -- was copied from, the folders and pictures of its Media, and the file it was
 -- imported from. The bytes come through the asset grants above.

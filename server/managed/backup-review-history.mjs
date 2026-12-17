@@ -13,6 +13,7 @@ import {
   readByIds,
   readPages,
   recordFile,
+  sha256,
   storedFiles,
   textOrNull,
 } from "./backup-rows.mjs";
@@ -32,21 +33,27 @@ import {
  * - `review-history/folders/<folder id>.json`: proposals of a new document
  *   into a live folder that created none.
  * - `review-history/folder-requests/<id>.json`: one folder request.
+ * - `review-history/pinned/<document id>.json`: versions of a document that
+ *   only another version here pins.
  * - `review-history/revisions|images|blocks/<sha256>.<extension>`: the exact
  *   texts, the pictures they use and the block texts they show.
+ * - `review-history/catalog-parts/<sha256>.json`: a catalog part as a version
+ *   recorded it, and `catalog-registrations.json`: which document held each
+ *   place of the Catalog when a version was saved.
  * - `review-history/people.json`: the names of everyone named by ID.
  *
  * A record names its texts by ID and hash, never by a path, and the files are
  * named by their hash, so history that does not change gives the same files
- * every night. A saved version that was never published or proposed is not
- * here. A proposal whose document is in the Trash or purged is not here either.
+ * every night. A saved version that was never published, proposed or pinned
+ * by one that was is not here. A proposal whose document is in the Trash or
+ * purged is not here either.
  */
 export const BACKUP_REVIEW_HISTORY_ROOT = "review-history";
 export const BACKUP_REVIEW_HISTORY_SCOPE = Object.freeze({
   publications: "every-publication-of-a-live-document",
   proposals: "every-proposal-of-a-live-document-or-folder",
   folderRequests: "every-request-of-a-live-folder",
-  revisions: "published-or-proposed",
+  revisions: "published-proposed-or-pinned-by-one-of-them",
   otherSavedVersions: "not-exported",
   permissions: "not-exported",
   restore: "not-supported",
@@ -85,6 +92,9 @@ export function historyImagePath({ contentHash, contentType }) {
 }
 export const historyBlockPath = ({ contentHash }) =>
   `${BACKUP_REVIEW_HISTORY_ROOT}/blocks/${hashName(contentHash)}.yaml`;
+/** A catalog part as a version recorded it, named by its metadata hash. */
+export const historyCatalogPartPath = ({ metadataHash }) =>
+  `${BACKUP_REVIEW_HISTORY_ROOT}/catalog-parts/${hashName(metadataHash)}.json`;
 
 /**
  * Reads the history inside the metadata snapshot: records and the hashes and
@@ -353,7 +363,7 @@ export async function readReviewHistory(
   const requests = new Map();
   await readPages(
     tx,
-    "SELECT p.id, p.tenant_id, p.mode, p.status, p.requester_id, p.source_folder_id, p.destination_folder_id, p.public_folder_id, p.summary, p.created_at, p.decision_actor_id, p.decision_at, p.decision_comment, p.published_count, p.stopped_actor_id, p.stopped_at FROM folder_publications p LEFT JOIN folders s ON s.id=p.source_folder_id LEFT JOIN folders t ON t.id=p.public_folder_id WHERE ((s.id IS NOT NULL AND s.deleted_at IS NULL) OR (t.id IS NOT NULL AND t.deleted_at IS NULL)) AND ($1::uuid IS NULL OR p.id>$1) ORDER BY p.id LIMIT $2",
+    "SELECT p.id, p.tenant_id, p.mode, p.status, p.requester_id, p.source_folder_id, p.destination_folder_id, p.public_folder_id, p.summary, p.created_at, p.decision_actor_id, p.decision_at, p.decision_comment, p.published_count, p.folders_done, p.batch_count, p.failure_code, p.failure_position, p.failure_at, p.stopped_actor_id, p.stopped_at FROM folder_publications p LEFT JOIN folders s ON s.id=p.source_folder_id LEFT JOIN folders t ON t.id=p.public_folder_id WHERE ((s.id IS NOT NULL AND s.deleted_at IS NULL) OR (t.id IS NOT NULL AND t.deleted_at IS NULL)) AND ($1::uuid IS NULL OR p.id>$1) ORDER BY p.id LIMIT $2",
     (r) => [r?.id ?? null],
     (r) => {
       ofTenant(r.tenant_id);
@@ -376,6 +386,19 @@ export async function readReviewHistory(
                 comment: textOrNull(r.decision_comment),
               },
         publishedCount: asCount(r.published_count),
+        foldersDone: asCount(r.folders_done),
+        batchCount: asCount(r.batch_count),
+        failure:
+          textOrNull(r.failure_code) === null
+            ? null
+            : {
+                code: r.failure_code,
+                position:
+                  r.failure_position === null
+                    ? null
+                    : asCount(r.failure_position),
+                failedAt: iso(r.failure_at),
+              },
         stopped:
           asIdOrNull(r.stopped_actor_id) === null
             ? null
@@ -439,46 +462,188 @@ export async function readReviewHistory(
     },
   );
 
-  // Every text the records name, with the pictures it uses and the blocks it
-  // shows: an earlier version may use some the current one no longer does.
+  // Every text the records name, and every text one of those pins in turn (an
+  // embedded diagram, the basis of an override, a catalog source): a
+  // published version can only come back with all of them. `null` stands for a
+  // document the pin does not name.
   const wanted = new Map();
+  let unread = [];
   const want = (documentId, revisionId) => {
-    if (documentId === null || revisionId === null) return;
+    if (revisionId === null) return;
     const known = wanted.get(revisionId);
-    if (known !== undefined && known !== documentId) throw inconsistent();
-    wanted.set(revisionId, documentId);
+    if (known && documentId && known !== documentId) throw inconsistent();
+    if (known === undefined) unread.push(revisionId);
+    wanted.set(revisionId, known ?? documentId);
   };
+  const named = new Set();
   for (const { documentId, record } of proposals.values())
-    for (const [d, r] of proposalRevisions(record, documentId)) want(d, r);
-  for (const { record } of publications.values())
+    for (const [d, r] of proposalRevisions(record, documentId)) {
+      if (r === null) continue;
+      if (d === null) throw inconsistent();
+      want(d, r);
+      named.add(r);
+    }
+  for (const { record } of publications.values()) {
     want(record.revisionDocumentId, record.revisionId);
+    named.add(record.revisionId);
+    for (const d of record.dependencies) want(d.documentId, d.revisionId);
+  }
   for (const record of requests.values())
-    for (const i of record.items) want(i.sourceDocumentId, i.sourceRevisionId);
+    for (const i of record.items) {
+      want(i.sourceDocumentId, i.sourceRevisionId);
+      named.add(i.sourceRevisionId);
+    }
   const revisions = new Map();
-  await readByIds(
-    tx,
-    "SELECT r.id, r.document_id, r.actor_id, r.content_hash, octet_length(r.source_bytes)::bigint AS byte_length, k.kind FROM revisions r JOIN documents k ON k.id=r.document_id WHERE r.id=ANY($1::uuid[])",
-    [...wanted.keys()],
-    (r) => {
-      const record = {
-        revisionId: asId(r.id),
-        documentId: asId(r.document_id),
-        kind: textOrNull(r.kind),
-        actorId: person(r.actor_id),
-        contentHash: asHash(r.content_hash),
-        byteLength: asCount(r.byte_length),
-        images: [],
-        blocks: [],
-      };
-      if (
-        wanted.get(record.revisionId) !== record.documentId ||
-        !assetKind(record.kind)?.exportExtension
-      )
-        throw inconsistent();
-      keep();
-      revisions.set(record.revisionId, record);
-    },
-  );
+  const revisionOf = (v) => {
+    const record = revisions.get(asId(v));
+    if (!record) throw inconsistent();
+    return record;
+  };
+  // The catalog registrations those versions were saved under, by hash: many
+  // versions share one.
+  const registrations = new Map();
+  while (unread.length) {
+    const ids = unread;
+    unread = [];
+    await readByIds(
+      tx,
+      "SELECT r.id, r.document_id, r.actor_id, r.created_at, r.summary, r.revision_kind, r.schema_version, r.renderer_version, r.valid, r.diagnostics, r.review_target_id, r.review_base_publication_id, r.content_hash, octet_length(r.source_bytes)::bigint AS byte_length, k.kind FROM revisions r JOIN documents k ON k.id=r.document_id WHERE r.id=ANY($1::uuid[])",
+      ids,
+      (r) => {
+        const record = {
+          revisionId: asId(r.id),
+          documentId: asId(r.document_id),
+          kind: textOrNull(r.kind),
+          actorId: person(r.actor_id),
+          createdAt: iso(r.created_at),
+          summary: textOrNull(r.summary),
+          savedAs: textOrNull(r.revision_kind),
+          schemaVersion: textOrNull(r.schema_version),
+          rendererVersion: textOrNull(r.renderer_version),
+          valid: r.valid === true,
+          diagnostics: r.diagnostics ?? [],
+          // Where its changes were meant to go, and the publication they
+          // started from.
+          reviewTargetId: asId(r.review_target_id),
+          reviewBasePublicationId: asIdOrNull(r.review_base_publication_id),
+          contentHash: asHash(r.content_hash),
+          byteLength: asCount(r.byte_length),
+          images: [],
+          blocks: [],
+          dependencies: [],
+          overrideBases: [],
+          catalog: null,
+        };
+        if (
+          !wanted.has(record.revisionId) ||
+          (wanted.get(record.revisionId) ?? record.documentId) !==
+            record.documentId ||
+          !assetKind(record.kind)?.exportExtension ||
+          !Array.isArray(record.diagnostics)
+        )
+          throw inconsistent();
+        keep(record.summary, JSON.stringify(record.diagnostics));
+        revisions.set(record.revisionId, record);
+      },
+    );
+    await readByIds(
+      tx,
+      "SELECT n.revision_id, n.reference, n.kind, n.document_id, n.dependency_revision_id, n.content_hash, n.hash_meaning, n.source_publication_id, n.source_target_document_id FROM revision_dependencies n WHERE n.revision_id=ANY($1::uuid[]) ORDER BY n.revision_id, n.reference",
+      ids,
+      (r) => {
+        keep(r.reference);
+        const pin = {
+          reference: textOrNull(r.reference),
+          kind: textOrNull(r.kind),
+          documentId: asId(r.document_id),
+          revisionId: asId(r.dependency_revision_id),
+          contentHash: asHash(r.content_hash),
+          hashMeaning: textOrNull(r.hash_meaning),
+          sourcePublicationId: asIdOrNull(r.source_publication_id),
+          sourceTargetDocumentId: asIdOrNull(r.source_target_document_id),
+        };
+        revisionOf(r.revision_id).dependencies.push(pin);
+        want(pin.documentId, pin.revisionId);
+      },
+    );
+    await readByIds(
+      tx,
+      "SELECT n.revision_id, n.directive, n.reference, n.fragment, n.occurrence, n.body_hash, n.source_hash, n.basis_revision_id FROM revision_override_bases n WHERE n.revision_id=ANY($1::uuid[]) ORDER BY n.revision_id, n.directive, n.reference, n.fragment, n.occurrence",
+      ids,
+      (r) => {
+        keep(r.reference, r.fragment);
+        const basis = {
+          directive: textOrNull(r.directive),
+          reference: textOrNull(r.reference),
+          fragment: textOrNull(r.fragment),
+          occurrence: asCount(r.occurrence),
+          bodyHash: asHash(r.body_hash),
+          sourceHash: r.source_hash === null ? null : asHash(r.source_hash),
+          basisRevisionId: asIdOrNull(r.basis_revision_id),
+        };
+        revisionOf(r.revision_id).overrideBases.push(basis);
+        want(null, basis.basisRevisionId);
+      },
+    );
+    await readByIds(
+      tx,
+      "SELECT m.revision_id, m.registration_snapshot FROM revision_catalog_manifests m WHERE m.revision_id=ANY($1::uuid[])",
+      ids,
+      (r) => {
+        const text = JSON.stringify(r.registration_snapshot);
+        const hash = sha256(Buffer.from(text, "utf8"));
+        if (!registrations.has(hash)) {
+          keep(text);
+          registrations.set(hash, r.registration_snapshot);
+        }
+        revisionOf(r.revision_id).catalog = { registration: hash, parts: [] };
+      },
+    );
+    await readByIds(
+      tx,
+      "SELECT s.revision_id, s.reference, s.requested_references, s.metadata_hash, s.adapter_version, s.icon_index_hash, s.provenance, octet_length(s.canonical_metadata)::bigint AS byte_length FROM revision_catalog_snapshots s WHERE s.revision_id=ANY($1::uuid[]) ORDER BY s.revision_id, s.position",
+      ids,
+      (r) => {
+        const { catalog } = revisionOf(r.revision_id);
+        if (!catalog || !Array.isArray(r.requested_references))
+          throw inconsistent();
+        keep(r.reference, ...r.requested_references);
+        catalog.parts.push({
+          reference: textOrNull(r.reference),
+          requestedReferences: r.requested_references.map(textOrNull),
+          metadataHash: asHash(r.metadata_hash),
+          byteLength: asCount(r.byte_length),
+          adapterVersion: textOrNull(r.adapter_version),
+          iconIndexHash: asHash(r.icon_index_hash),
+          provenance: textOrNull(r.provenance),
+          sources: [],
+        });
+      },
+    );
+    await readByIds(
+      tx,
+      "SELECT n.revision_id, n.reference, n.role, n.vendor, n.document_id, n.source_revision_id, n.content_hash, n.source_publication_id, n.source_target_document_id FROM revision_catalog_sources n WHERE n.revision_id=ANY($1::uuid[]) ORDER BY n.revision_id, n.reference, n.position",
+      ids,
+      (r) => {
+        const part = revisionOf(r.revision_id).catalog?.parts.find(
+          (v) => v.reference === r.reference,
+        );
+        if (!part) throw inconsistent();
+        keep();
+        const source = {
+          role: textOrNull(r.role),
+          vendor: textOrNull(r.vendor),
+          documentId: asId(r.document_id),
+          revisionId: asId(r.source_revision_id),
+          contentHash: asHash(r.content_hash),
+          sourcePublicationId: asIdOrNull(r.source_publication_id),
+          sourceTargetDocumentId: asIdOrNull(r.source_target_document_id),
+        };
+        part.sources.push(source);
+        want(source.documentId, source.revisionId);
+      },
+    );
+  }
   if (revisions.size !== wanted.size) throw inconsistent();
   // Asset IDs, then where the bytes of each picture lie: the key stays out of
   // the records.
@@ -502,7 +667,7 @@ export async function readReviewHistory(
         throw inconsistent();
       keep();
       objects.set(image.assetId, r.object_key);
-      revisions.get(asId(r.revision_id)).images.push(image);
+      revisionOf(r.revision_id).images.push(image);
     },
   );
   await readByIds(
@@ -511,7 +676,7 @@ export async function readReviewHistory(
     [...wanted.keys()],
     (r) => {
       keep(r.title);
-      revisions.get(asId(r.revision_id)).blocks.push({
+      revisionOf(r.revision_id).blocks.push({
         blockId: asId(r.block_id),
         blockRevisionId: asId(r.block_revision_id),
         kind: textOrNull(r.kind),
@@ -527,6 +692,8 @@ export async function readReviewHistory(
     proposals: [...proposals.values()],
     requests: [...requests.values()],
     revisions,
+    named,
+    registrations,
     objects,
     personIds: [...personIds],
   };
@@ -581,6 +748,14 @@ export function planReviewHistory({ tenantId, history, subjects }) {
           byteLength: block.byteLength,
           source: "block",
           key: block.blockRevisionId,
+        });
+      for (const part of revision.catalog?.parts ?? [])
+        stored.add({
+          path: historyCatalogPartPath(part),
+          contentHash: part.metadataHash,
+          byteLength: part.byteLength,
+          source: "catalog-part",
+          key: part.metadataHash,
         });
       return revision;
     });
@@ -654,6 +829,38 @@ export function planReviewHistory({ tenantId, history, subjects }) {
         { kind: "folder-request", id: record.folderPublicationId },
       ),
     );
+  // The versions only pinned by one of the versions above, by their document.
+  const pinned = new Map();
+  for (const { revisionId, documentId } of history.revisions.values())
+    if (!history.named.has(revisionId))
+      pinned.set(documentId, [...(pinned.get(documentId) ?? []), revisionId]);
+  for (const documentId of [...pinned.keys()].sort())
+    files.push(
+      recordFile(
+        `${BACKUP_REVIEW_HISTORY_ROOT}/pinned/${documentId}.json`,
+        {
+          format: "atlas-backup-pinned-versions",
+          formatVersion: 1,
+          documentId,
+          revisions: textsOf(pinned.get(documentId)),
+        },
+        { kind: "pinned", id: documentId },
+      ),
+    );
+  if (history.registrations.size)
+    files.push(
+      recordFile(
+        `${BACKUP_REVIEW_HISTORY_ROOT}/catalog-registrations.json`,
+        {
+          format: "atlas-backup-catalog-registrations",
+          formatVersion: 1,
+          registrations: Object.fromEntries(
+            [...history.registrations].sort(([a], [b]) => (a < b ? -1 : 1)),
+          ),
+        },
+        { kind: "catalog-registrations", id: null },
+      ),
+    );
   return {
     files,
     people: peopleFile(`${BACKUP_REVIEW_HISTORY_ROOT}/people.json`, {
@@ -665,6 +872,7 @@ export function planReviewHistory({ tenantId, history, subjects }) {
     publicationCount: history.publications.length,
     proposalCount: history.proposals.length,
     folderRequestCount: history.requests.length,
+    revisionCount: history.revisions.size,
   };
 }
 
@@ -681,6 +889,7 @@ export function reviewHistoryManifest(plan) {
     publicationCount: plan.publicationCount,
     proposalCount: plan.proposalCount,
     folderRequestCount: plan.folderRequestCount,
+    revisionCount: plan.revisionCount,
     files: plan.files.map(({ kind, id, ...f }) => ({
       ...descriptor(f),
       kind,

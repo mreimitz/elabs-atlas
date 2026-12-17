@@ -41,6 +41,7 @@
   Before DG-547 was finished, the nineteenth package release was refused because this ran out. One package release takes 1.1 seconds at the start and 1.4 seconds at the end of the hundred.
 * **Fails without the change** (only the server files reverted): the theme is refused at release 34, the theme package at release 34, both with the 429 of the depth limit; the story design, the document design and the copy of the hundredth release are refused too; the test of the proof's conditions cannot run.
 * **Regression**: `managed-design-releases` 4/4, `managed-design-package-releases` 1/1, `managed-search-closure` 6/6, `managed-better-auth` 22/22, `hosted-theme-artwork` 11/11; before the last review points also `managed-template-publication` 1/1, `managed-theme-resolution` 7/7, `managed-design-packages` 16/16.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-08. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-12-07
 

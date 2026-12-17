@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "A design can be released any number of times"
 description: "A theme, story design, document design or theme package can be changed, proposed and approved without an upper limit on the number of releases."
 tags: ["roadmap", "DG-573"]
-timestamp: "2026-12-17T15:35:00Z"
-status: "active"
+timestamp: "2026-12-17T15:51:49Z"
+status: "done"
 depends_on: ["DG-547"]
 mcp: "n/a: an access and storage change, no new capability; the existing design calls stop being refused"
 ---

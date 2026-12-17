@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-17T16:52:41Z"
+timestamp: "2026-12-17T16:58:59Z"
 status: "active"
 ---
 
@@ -98,7 +98,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-567-whiteboard-stale-proposal-combine](DG-567-whiteboard-stale-proposal-combine/item.md) — Combine a stale whiteboard proposal · `planned`
 * [DG-570-approved-design-drafts-leave](DG-570-approved-design-drafts-leave/item.md) — Approved design drafts leave the Personal list · `planned`
 * [DG-572-backup-restore-covers-every](DG-572-backup-restore-covers-every/item.md) — Backup restore covers every content kind · `active`
-* [DG-573-design-releases-without-limit](DG-573-design-releases-without-limit/item.md) — A design can be released any number of times · `active`
 * [DG-577-source-editor-first-character](DG-577-source-editor-first-character/item.md) — Source editor keeps the first typed character · `planned`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `planned`
 * [DG-581-closing-band-artwork](DG-581-closing-band-artwork/item.md) — A document design decorates the closing band · `planned`
@@ -564,6 +563,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-569-design-pictures-resolve-through](completed/DG-569-design-pictures-resolve-through/item.md) — Design pictures resolve through their own theme · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-571-document-design-print-roles](completed/DG-571-document-design-print-roles/item.md) — Document design print roles · `done`
+* [DG-573-design-releases-without-limit](completed/DG-573-design-releases-without-limit/item.md) — A design can be released any number of times · `done`
 * [DG-574-chart-owned-by-parent](completed/DG-574-chart-owned-by-parent/item.md) — Charts owned by a document, story or whiteboard · `done`
 * [DG-575-story-pdf-slide-embeds](completed/DG-575-story-pdf-slide-embeds/item.md) — Story PDF draws what is placed on a slide · `done`
 * [DG-576-percent-area-charts](completed/DG-576-percent-area-charts/item.md) — Percent area charts in documents · `done`

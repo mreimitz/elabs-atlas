@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-17T15:10:27Z"
+timestamp: "2026-12-17T15:51:49Z"
 status: "current"
 ---
 
@@ -3330,6 +3330,22 @@ Completed 2026-10-10. Roadmap item: [DG-57](/Roadmap/completed/DG-57-atlas-serve
 **Where the code lives:**
 
 - `server/managed`
+
+### DG-573 — A design can be released any number of times
+
+Completed 2026-12-17. Roadmap item: [DG-573](/Roadmap/completed/DG-573-design-releases-without-limit/item.md).
+
+**Shipped:** A theme, story design, document design or theme package can be changed, proposed and approved any number of times: a copy of a release is decided at the design's first release, and the releases in between are passed over only when a check in every load proves that they need nothing but the design itself. Landed on wp/packages-2026-12 as 9d67cc7a1f.
+
+**Planned vs delivered:** No stored list of ancestors and no backfill, as the plan expected: the proof is computed in each load. No clearer refusal at the limit, because a design's releases no longer reach it.; The case of another document at the start of the chain cannot exist in storage, so the security test withdraws access to the design and forces a deletion in the chain instead.
+
+**Known gaps:** A chart that belongs to a document or story, and a release whose approval published another revision than the proposed one, keep the 32 levels; a design with more than 10,000 releases is read release by release; search leaves out a design whose newest release number is above the node limit of one read (1,000 by default).; Not run when the item was retired: a browser walk and the full proof of the combined branch.
+
+**Where the code lives:**
+
+- `server/managed/facts.mjs`
+- `server/managed/policy.mjs`
+- `server/managed/migrations/139-design-releases.sql`
 
 ### DG-58 — Authenticated published diagrams and ungoverned downloads
 

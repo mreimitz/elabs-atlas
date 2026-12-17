@@ -28,7 +28,16 @@ import type {
   WhiteboardObject,
 } from "../../spec/whiteboard-source.mjs";
 
+import { layoutOfCell } from "../../spec/whiteboard-geometry.mjs";
+import {
+  LAYOUT_SIZE,
+  cellAt,
+  cellBounds,
+} from "../../spec/whiteboard-layout.mjs";
 import { labelBox } from "../board-text";
+
+/** A layout as the normalized board holds it. */
+export type LayoutObject = Extract<WhiteboardObject, { type: "layout" }>;
 
 export type EditorTool =
   | "select"
@@ -39,7 +48,8 @@ export type EditorTool =
   | "connector"
   | "pen"
   | "eraser"
-  | "frame";
+  | "frame"
+  | "layout";
 
 /** DG-535: freehand ink; both stay on after a stroke. */
 export type InkTool = "pen" | "eraser";
@@ -62,6 +72,7 @@ export const TOOLS: readonly { tool: EditorTool; key: string }[] = [
   { tool: "shape", key: "R" },
   { tool: "connector", key: "C" },
   { tool: "frame", key: "F" },
+  { tool: "layout", key: "G" },
   { tool: "pen", key: "D" },
   { tool: "eraser", key: "X" },
 ];
@@ -86,6 +97,7 @@ export const DEFAULT_SIZE: Readonly<
   // A connector drawn by a click runs this far to the right.
   connector: { w: 160, h: 0 },
   frame: { w: 480, h: 320 },
+  layout: { ...LAYOUT_SIZE },
 };
 
 const round2 = (n: number) => Math.round(n * 100) / 100 + 0;
@@ -162,18 +174,24 @@ export function connectableBox(
   id: string,
 ): Rect | null {
   const object = board.objects.find((o) => o.id === id);
-  return object && BINDABLE.has(object.type) && "box" in object
-    ? object.box
-    : null;
+  if (object)
+    return BINDABLE.has(object.type) && "box" in object ? object.box : null;
+  const layout = layoutOfCell(board, id);
+  return layout ? cellBounds(layout, id) : null;
 }
 
-/** The topmost object a connector end at `point` binds to; null over empty canvas. */
+/**
+ * The topmost object a connector end at `point` binds to; null over empty canvas. DG-538: an empty
+ * place in a layout binds to its cell, and a cell's content wins over the cell.
+ */
 export function bindTargetAt(
   board: WhiteboardBoard,
   point: Point,
 ): string | null {
   for (let i = board.objects.length - 1; i >= 0; i--) {
     const object = board.objects[i]!;
+    if (object.type === "layout" && inside(object.box, point))
+      return contentAt(board, object, point) ?? cellAt(object, point);
     if (
       BINDABLE.has(object.type) &&
       "box" in object &&
@@ -181,6 +199,24 @@ export function bindTargetAt(
     )
       return object.id;
   }
+  return null;
+}
+
+/** The content of `layout` a connector end at `point` binds to, wherever it is in the z order. */
+function contentAt(
+  board: WhiteboardBoard,
+  layout: LayoutObject,
+  point: Point,
+): string | null {
+  const members = new Set(layout.cells.flatMap((cell) => cell.members));
+  for (const object of board.objects)
+    if (
+      members.has(object.id) &&
+      BINDABLE.has(object.type) &&
+      "box" in object &&
+      inside(object.box, point)
+    )
+      return object.id;
   return null;
 }
 
@@ -201,6 +237,9 @@ export function textFieldOf(
       return "label";
     case "frame":
       return "title";
+    case "layout":
+      // Only a card shows its title on the board.
+      return object.layout === "card" ? "title" : null;
     default:
       return null;
   }

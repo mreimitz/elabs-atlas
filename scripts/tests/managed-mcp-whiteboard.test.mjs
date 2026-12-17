@@ -2144,3 +2144,170 @@ test("a write whose text is the head's saves a revision when it names another re
   assert.equal(cleared.value.unchanged, undefined);
   assert.equal(saves.length, 2);
 });
+
+test("DG-538 L7: layout, cell and place into a cell store what the browser stores; validate and write answer the cells", async () => {
+  const { call, board, first, saves, docs, tag, sources, append } =
+    await whiteboardWorld();
+  const { addLayout, changeLayout, fillCell, removeLayout } =
+    await import("../../src/spec/whiteboard-layout-edit.mjs");
+  const { loadWhiteboard } =
+    await import("../../src/spec/whiteboard-source.mjs");
+  const chart = ID(610);
+  sources.set(chart, okSource("chart", 8001));
+  const start = "title: Layouts\nwhiteboard: 1\nobjects: []\n";
+  const revision = append(board, start);
+  assert.notEqual(revision, first);
+  const box = { x: 40, y: 40, w: 900, h: 600 };
+  const operations = [
+    { op: "layout", preset: "bento", box, ref: "bento" },
+    { op: "layout", id: "bento", columns: [2, 1, 1] },
+    {
+      op: "place",
+      assetId: chart,
+      cell: { layoutId: "bento", cellId: 1 },
+      ref: "tile",
+    },
+    {
+      op: "cell",
+      layoutId: "bento",
+      cellId: 2,
+      content: { type: "sticky", text: "Note" },
+    },
+  ];
+  const checked = await call({
+    verb: "validate",
+    documentId: board,
+    operations,
+  });
+  assert.equal(checked.value.valid, true, JSON.stringify(checked.value));
+  assert.equal(saves.length, 0);
+  const written = await call({
+    verb: "write",
+    documentId: board,
+    etag: tag(revision),
+    expectedRevisionId: revision,
+    operations,
+  });
+  assert.equal(written.ok, true, JSON.stringify(written.value));
+
+  // The browser's commands, one after the other, give the same text.
+  const added = addLayout(start, { preset: "bento", box });
+  const layoutId = added.ids[0];
+  const cells = loadWhiteboard(added.text).board.objects[0].cells;
+  const tracked = changeLayout(added.text, layoutId, { columns: [2, 1, 1] });
+  const tile = fillCell(tracked.text, layoutId, cells[0].id, {
+    type: "placement",
+    asset: chart,
+    resolution: "live",
+  });
+  const noted = fillCell(tile.text, layoutId, cells[1].id, {
+    type: "sticky",
+    text: "Note",
+  });
+  assert.equal(noted.ok, true, JSON.stringify(noted));
+  assert.equal(saves[0], noted.text);
+  assert.deepEqual(written.value.refs, { bento: layoutId, tile: tile.ids[0] });
+  const stored = loadWhiteboard(saves[0]).board.objects.find(
+    (o) => o.id === layoutId,
+  );
+  const geometry = [
+    {
+      id: layoutId,
+      cells: stored.cells.map(({ id, box: b }) => ({ id, box: b })),
+    },
+  ];
+  assert.deepEqual(written.value.layouts, geometry);
+  assert.deepEqual(checked.value.layouts, geometry);
+
+  const head = docs.get(board).headRevisionId;
+  const removed = await call({
+    verb: "write",
+    documentId: board,
+    etag: tag(head),
+    expectedRevisionId: head,
+    operations: [{ op: "remove", id: layoutId, keepContent: true }],
+  });
+  assert.equal(removed.ok, true, JSON.stringify(removed.value));
+  assert.equal(saves[1], removeLayout(noted.text, layoutId).text);
+});
+
+test("DG-538: a document this person cannot read fills no cell, by place or by cell; a full cell and a 49th cell are refused; nothing is stored", async () => {
+  const { call, board, saves, docs, tag, hidden, append } =
+    await whiteboardWorld();
+  const start = "title: Layouts\nwhiteboard: 1\nobjects: []\n";
+  const first = append(board, start);
+  const layout = {
+    op: "layout",
+    preset: "grid",
+    box: { x: 0, y: 0, w: 900, h: 600 },
+    ref: "g",
+  };
+  const cell = { layoutId: "g", cellId: 1 };
+  const both = async (operations) => {
+    const answers = [];
+    for (const args of [
+      { verb: "validate" },
+      { verb: "write", etag: tag(first), expectedRevisionId: first },
+    ])
+      answers.push(
+        (await call({ ...args, documentId: board, operations })).value,
+      );
+    return answers;
+  };
+  for (const operation of [
+    { op: "place", assetId: hidden, cell },
+    {
+      op: "cell",
+      ...cell,
+      content: { type: "placement", asset: hidden, resolution: "live" },
+    },
+  ])
+    for (const answer of await both([layout, operation])) {
+      assert.equal(answer.code, "not-found", JSON.stringify(answer));
+      assert.equal(answer.operation.index, 1);
+    }
+  const sticky = { op: "cell", ...cell, content: { type: "sticky" } };
+  for (const answer of await both([layout, sticky, sticky])) {
+    assert.equal(answer.operation?.index, 2, JSON.stringify(answer));
+    assert.match(JSON.stringify(answer), /This cell already has content\./);
+  }
+  const wide = { ...layout, preset: undefined };
+  delete wide.preset;
+  for (const answer of await both([
+    { ...wide, columns: Array(49).fill(1), rows: [1] },
+  ]))
+    assert.deepEqual(
+      answer.operation?.diagnostics?.map((d) => [d.code, d.limit]),
+      [["capacity-exceeded", "cells"]],
+      JSON.stringify(answer),
+    );
+  assert.equal(saves.length, 0);
+  assert.equal(docs.get(board).headRevisionId, first);
+});
+
+test("DG-538: a reader cannot make, fill, change or remove a layout, or preview it", async () => {
+  const reader = actorFor(ID(102));
+  const { call, board, append, saves, tag } = await whiteboardWorld({
+    readerId: reader.id,
+  });
+  const first = append(board, "title: Layouts\nwhiteboard: 1\nobjects: []\n");
+  const layout = { op: "layout", preset: "grid", at: { x: 0, y: 0 }, ref: "g" };
+  const cell = { layoutId: "g", cellId: 1 };
+  for (const operations of [
+    [layout],
+    [layout, { op: "cell", ...cell, content: { type: "sticky" } }],
+    [layout, { op: "remove", id: "g", keepContent: true }],
+  ])
+    for (const args of [
+      { verb: "validate" },
+      { verb: "write", etag: tag(first), expectedRevisionId: first },
+    ]) {
+      const answer = await call(
+        { ...args, documentId: board, operations },
+        reader,
+      );
+      assert.equal(answer.value.code, "not-found", JSON.stringify(answer));
+      assert.equal(Object.hasOwn(answer.value, "layouts"), false);
+    }
+  assert.equal(saves.length, 0);
+});

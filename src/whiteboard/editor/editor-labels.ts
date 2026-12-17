@@ -3,6 +3,7 @@
  * screen shows (item "Exact wording"). Save words stay in `SAVE_LABELS`.
  */
 import { isMacPlatform } from "../../shell/keymap";
+import { CELL_FULL } from "../../spec/whiteboard-layout-edit.mjs";
 import type { BoardMenuCommand } from "./editor-controller";
 
 export const EDITOR_LABELS = Object.freeze({
@@ -130,6 +131,7 @@ export const EDITOR_LABELS = Object.freeze({
     shape: "Shape",
     connector: "Connector",
     frame: "Frame",
+    layout: "Layout",
     pen: "Pen",
     eraser: "Eraser",
   } as const,
@@ -185,6 +187,29 @@ export const EDITOR_LABELS = Object.freeze({
   } as const,
   /** The Shape tool's menu of shapes. */
   shapeMenu: "Choose a shape",
+  /** DG-538: layouts and their cells. */
+  layouts: {
+    grid: "Grid",
+    bento: "Bento grid",
+    card: "Card",
+    "card-grid": "Card grid",
+  } as const,
+  layoutMenu: "Choose a layout",
+  layoutGap: "Gap",
+  layoutRemove: "Remove layout",
+  layoutRemoveAsk: "Remove layout and keep its content?",
+  layoutRemoveNote:
+    "Kept content stays where it is on the board. “Remove everything” also deletes what is in the cells.",
+  layoutKeep: "Keep content",
+  layoutRemoveAll: "Remove everything",
+  layoutChange: "Change layout",
+  trackResize: "Resize a track",
+  trackSizes: (before: number, after: number) => `${before} · ${after}`,
+  cellFull: CELL_FULL,
+  cellFill: "Place in a cell",
+  cellAdd: "Add to this cell",
+  cellName: (at: number, of: number, full: boolean) =>
+    `Cell ${at} of ${of}${full ? "" : ", empty"}`,
   /** The in-place text field's accessible name. */
   textField: "Text",
   /** History names of the menu's Lock and Unlock. */

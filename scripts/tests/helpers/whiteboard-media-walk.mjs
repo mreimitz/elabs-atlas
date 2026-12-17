@@ -62,7 +62,7 @@ const NEWS = '[data-slot="whiteboard-upload-news"]';
 const SAVE_STATUS = '[data-slot="managed-save-status"]';
 
 /** A PNG of random pixels, which do not compress: about `width * height * 3` bytes. */
-function noisePng(width, height) {
+export function noisePng(width, height) {
   const chunk = (type, data) => {
     const body = Buffer.concat([Buffer.from(type, "latin1"), data]);
     const framed = Buffer.alloc(body.length + 8);

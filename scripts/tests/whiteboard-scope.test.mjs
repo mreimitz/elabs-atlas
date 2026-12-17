@@ -55,6 +55,7 @@ test("each scope resolves to the stored geometry", () => {
     scope: "layout",
     id: "l-grid",
     box: { x: -200, y: 600, w: 800, h: 400 },
+    layout: "grid",
     cells: [
       { id: "cell-a", box: { x: 0, y: 0, w: 400, h: 400 }, members: [] },
       { id: "cell-b", box: { x: 400, y: 0, w: 400, h: 400 }, members: [] },

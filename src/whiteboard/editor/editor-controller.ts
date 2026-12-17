@@ -70,6 +70,7 @@ import {
 } from "../../spec/whiteboard-ink-edit.mjs";
 import {
   WHITEBOARD_LIMITS,
+  type LayoutKind,
   type Point,
   type Rect,
   type ShapeKind,
@@ -77,6 +78,14 @@ import {
   type WhiteboardGuide,
   type WhiteboardObject,
 } from "../../spec/whiteboard-source.mjs";
+import {
+  addLayout,
+  changeLayout,
+  emptyCells,
+  fillCell,
+  removeLayout,
+} from "../../spec/whiteboard-layout-edit.mjs";
+import { cellAt, cellBounds } from "../../spec/whiteboard-layout.mjs";
 import { fieldBreaks, labelBox } from "../board-text";
 import { createHistory, type History } from "../history";
 import { noteThings } from "../returned-things";
@@ -144,6 +153,19 @@ import {
 } from "./editor-arranging";
 import { EDITOR_LABELS } from "./editor-labels";
 import {
+  cellBeside,
+  cellHolding,
+  cellTarget,
+  clampLayoutBox,
+  membersOf,
+  presetBox,
+  soleLayout,
+  trackDrag,
+  type CellDirection,
+  type CellRef,
+  type TrackAxis,
+} from "./editor-layouts";
+import {
   createSnapContext,
   parseGeometryValue,
   snapCreationBox,
@@ -168,7 +190,7 @@ import {
   type StrokeField,
   type StrokeValue,
 } from "./editor-stroke";
-import type { EditingSnapshot, EditorStore } from "./editor-store";
+import type { CellMark, EditingSnapshot, EditorStore } from "./editor-store";
 import { versionPatches, type VersionCommand } from "./placement-version";
 
 const CONNECTED_KEYS: Partial<Record<string, ConnectedDirection>> = {
@@ -193,6 +215,8 @@ export interface PointerInput {
   snap?: boolean;
   /** The resize handle under the pointer, when the press starts on one. */
   handle?: ResizeHandle | null;
+  /** DG-538: the line between two tracks of the selected layout, when the press starts on one. */
+  track?: { axis: TrackAxis; index: number } | null;
   /** `mouse` (when absent), `pen` or `touch`, as the DOM's `pointerType` says. */
   pointerType?: string;
   /** The DOM's `pointerId` (fingers are told apart by it); 1 when absent. */
@@ -237,6 +261,12 @@ export interface EditorHost {
   tidyMotion?(): { duration: number; ease(progress: number): number } | null;
   openTidy?(selection: readonly string[]): void;
   openLineStyle?(selection: readonly string[]): void;
+  /** DG-538: G asks for the menu of layouts. */
+  openLayoutMenu?(): void;
+  /** Opens the menu of an empty cell's plus: what to add to it. */
+  openCellMenu?(cell: CellRef): void;
+  /** DG-538: whether to keep the content of layout `id`, which is to be removed. */
+  askRemoveLayout?(id: string): void;
   /** DG-535: Smart assist made a shape of a stroke; `keepStroke` gives the stroke back. */
   strokeFitted?(kind: "line" | "shape"): void;
   /** The board changed after that: the offer to keep the stroke ends. */
@@ -274,6 +304,8 @@ type Gesture =
       startSelection: readonly string[];
       /** A finger: the selection waits for the release (a tap) or the drag. */
       touch: boolean;
+      /** DG-538: the layout that was selected alone already: a click goes in to its cell. */
+      inside: string | null;
       /** Locked objects under a finger's press, flashed when the tap ends. */
       lockedHit: readonly string[];
     }
@@ -305,6 +337,15 @@ type Gesture =
       snapContext: SnapContext;
       last: PointerInput | null;
       /** A finger's resize waits for `TOUCH_DRAG_THRESHOLD` px (a tap on a handle writes nothing). */
+      waitFrom: Point | null;
+    }
+  | {
+      kind: "track";
+      start: Point;
+      layout: string;
+      axis: TrackAxis;
+      index: number;
+      sizes: number[] | null;
       waitFrom: Point | null;
     }
   | { kind: "pan"; last: Point }
@@ -470,8 +511,10 @@ export class EditorController {
     return this.store.getTool().tool;
   }
 
-  /** Picks a tool; `shape` also picks the shape the Shape tool makes from now on. */
-  setTool(tool: EditorTool, shape?: ShapeKind): void {
+  /** Picks a tool; `kind` also picks the shape or layout that tool makes from now on. */
+  setTool(tool: "layout", kind?: LayoutKind): void;
+  setTool(tool: EditorTool, kind?: ShapeKind): void;
+  setTool(tool: EditorTool, kind?: ShapeKind | LayoutKind): void {
     this.cancel();
     this.ink.mark.set(null);
     if (tool === "pen" && this.strokesFull) {
@@ -479,7 +522,11 @@ export class EditorController {
       return;
     }
     if (isInkTool(tool)) this.select([]);
-    this.store.setTool(shape ? { tool, shape } : { tool });
+    this.store.setTool({
+      tool,
+      ...(kind && (tool === "layout" ? { layout: kind as LayoutKind } : {})),
+      ...(kind && (tool === "shape" ? { shape: kind as ShapeKind } : {})),
+    });
     if (tool !== "select") this.store.setHover(null);
   }
 
@@ -831,6 +878,20 @@ export class EditorController {
       return;
     }
     const selection = this.store.getSelection();
+    const layout = soleLayout(board, selection);
+    if (input.track && layout && !layout.locked) {
+      this.gesture = {
+        kind: "track",
+        start: input.point,
+        layout: layout.id,
+        ...input.track,
+        sizes: null,
+        waitFrom: touch ? input.screen : null,
+      };
+      this.store.setTrackDrag(input.track);
+      this.store.setTransforming(true);
+      return;
+    }
     if (input.handle && selection.length > 0) {
       this.gesture = {
         kind: "resize",
@@ -871,6 +932,7 @@ export class EditorController {
       additive,
       startSelection: selection,
       touch,
+      inside: !additive && layout && layout.id === unit ? unit : null,
       lockedHit,
     };
     if (touch) this.armLongPress();
@@ -906,6 +968,11 @@ export class EditorController {
       const hit = clickSelection(board, input.point).ids[0] ?? null;
       this.store.setHover(
         hit && !this.store.getSelection().includes(hit) ? hit : null,
+      );
+      const cell = cellTarget(board, [], input.point);
+      // Only where the layout itself is under the pointer, not something that lies on it.
+      this.store.setCellHover(
+        cell && !cell.full && cell.layout === hit ? cell : null,
       );
       return;
     }
@@ -980,6 +1047,7 @@ export class EditorController {
           return;
         this.clearLongPress();
         this.store.setHover(null);
+        this.store.setCellHover(null);
         if (gesture.touch && gesture.unit) {
           // A finger dragging an object: it is selected now, then moved.
           if (!this.store.getSelection().includes(gesture.unit))
@@ -1038,6 +1106,32 @@ export class EditorController {
           move.guides,
           !!input.snap && input.alt,
         );
+        const target = cellTarget(board, gesture.movable, input.point);
+        this.store.setCellTarget(
+          target && !this.holds(target, gesture.movable[0]) ? target : null,
+        );
+        return;
+      }
+      case "track": {
+        if (
+          gesture.waitFrom &&
+          Math.hypot(
+            input.screen.x - gesture.waitFrom.x,
+            input.screen.y - gesture.waitFrom.y,
+          ) < TOUCH_DRAG_THRESHOLD
+        )
+          return;
+        gesture.waitFrom = null;
+        const layout = soleLayout(board, [gesture.layout]);
+        const delta =
+          gesture.axis === "columns"
+            ? input.point.x - gesture.start.x
+            : input.point.y - gesture.start.y;
+        const drag =
+          layout &&
+          trackDrag(board, layout, gesture.axis, gesture.index, delta);
+        gesture.sizes = drag && drag.sizes;
+        this.store.preview(drag && drag.patches);
         return;
       }
       case "marquee": {
@@ -1075,12 +1169,17 @@ export class EditorController {
           !input.snap || input.alt,
         );
         const from = gesture.snapContext.from;
+        const layout = soleLayout(board, gesture.units);
+        const to =
+          snapped && layout
+            ? clampLayoutBox(layout, snapped.box, gesture.handle)
+            : snapped?.box;
         gesture.plan =
-          from && snapped
+          from && to
             ? {
                 from,
-                to: snapped.box,
-                patches: scaleObjects(board, gesture.units, from, snapped.box),
+                to,
+                patches: scaleObjects(board, gesture.units, from, to),
               }
             : null;
         this.store.preview(
@@ -1168,9 +1267,11 @@ export class EditorController {
         if (gesture.touch) {
           // A tap: the object under it alone, or nothing (a locked one flashes its badge).
           this.flash(gesture.lockedHit);
-          this.select(gesture.unit ? [gesture.unit] : []);
+          if (!this.enterCellAt(gesture.inside, gesture.start))
+            this.select(gesture.unit ? [gesture.unit] : []);
           return;
         }
+        if (this.enterCellAt(gesture.inside, gesture.start)) return;
         if (gesture.additive) return;
         if (!gesture.unit) this.select([]);
         else if (this.store.getSelection().length > 1)
@@ -1183,8 +1284,29 @@ export class EditorController {
           gesture.locked,
           gesture.dx,
           gesture.dy,
+          gesture.last?.point,
         );
         return;
+      case "track": {
+        this.store.setTransforming(false);
+        this.store.setTrackDrag(null);
+        if (
+          !gesture.sizes ||
+          !this.run(
+            EDITOR_LABELS.trackResize,
+            changeLayout(
+              this.store.text,
+              gesture.layout,
+              gesture.axis === "columns"
+                ? { columns: gesture.sizes }
+                : { rows: gesture.sizes },
+              this.options(),
+            ),
+          )
+        )
+          this.store.preview(null);
+        return;
+      }
       case "marquee": {
         this.store.setMarquee(null);
         this.store.setSelection(gesture.units);
@@ -1438,9 +1560,12 @@ export class EditorController {
     locked: readonly string[],
     dx: number,
     dy: number,
+    /** Where a drag ended; absent for the arrow keys. */
+    dropped?: Point,
   ): void {
     this.store.setLifted([]);
     this.store.setTransforming(false);
+    this.store.setCellTarget(null);
     if (locked.length > 0) {
       this.store.setStatus(EDITOR_LABELS.lockedNotMoved(locked.length));
       this.flash(locked);
@@ -1449,14 +1574,14 @@ export class EditorController {
       this.store.preview(null);
       return;
     }
-    const result = moveCommand(
-      this.store.text,
-      movable,
-      dx,
-      dy,
-      this.options(),
-    );
-    if (!this.run(EDITOR_LABELS.move(movable.length), result))
+    const target = dropped && cellTarget(this.store.board!, movable, dropped);
+    if (target && this.dropInCell(target, movable[0]!)) return;
+    if (
+      !this.run(
+        EDITOR_LABELS.move(movable.length),
+        this.movedOut(movable, dx, dy, !!dropped),
+      )
+    )
       this.store.preview(null);
   }
 
@@ -1475,6 +1600,8 @@ export class EditorController {
     this.store.setTransforming(false);
     this.store.setMarquee(null);
     this.store.setDraft(null);
+    this.store.setCellTarget(null);
+    this.store.setTrackDrag(null);
     if (gesture.kind === "pan") this.store.setTool({ panning: false });
     if (gesture.kind === "ink") this.ink.cancel();
     if (gesture.kind === "erase") this.store.setErasing([]);
@@ -1482,6 +1609,223 @@ export class EditorController {
     if (gesture.kind === "marquee")
       this.store.setSelection(gesture.startSelection);
     return true;
+  }
+
+  // ── Layouts (DG-538) ─────────────────────────────────────────────────────
+
+  private holds({ layout, cell }: CellRef, id: string | undefined): boolean {
+    const object = soleLayout(this.store.board, [layout]);
+    return !!object && !!id && membersOf(object, cell).includes(id);
+  }
+
+  /** A click on the layout that was selected already: its cell there, or the layout in a gap. */
+  private enterCellAt(id: string | null, point: Point): boolean {
+    const layout = id ? soleLayout(this.store.board, [id]) : null;
+    if (!layout) return false;
+    const cell = cellAt(layout, point);
+    if (cell) this.enterCell({ layout: layout.id, cell });
+    else this.store.setCell(null);
+    return true;
+  }
+
+  /** Selects a cell and says which one it is. */
+  enterCell({ layout, cell }: CellRef): void {
+    const object = soleLayout(this.store.board, [layout]);
+    const index = object?.cells.findIndex(({ id }) => id === cell) ?? -1;
+    if (!object || index < 0) return;
+    this.store.setCell({ layout, cell });
+    this.store.setStatus(
+      EDITOR_LABELS.cellName(
+        index + 1,
+        object.cells.length,
+        object.cells[index]!.members.length > 0,
+      ),
+    );
+  }
+
+  /** The selected cell while nothing is in it: what a new object fills. */
+  private emptyCell(): (CellRef & { box: Rect }) | null {
+    const ref = this.store.getCell();
+    const layout = ref && soleLayout(this.store.board, [ref.layout]);
+    const box = layout && !layout.locked && cellBounds(layout, ref.cell);
+    return box && membersOf(layout, ref.cell).length === 0
+      ? { ...ref, box }
+      : null;
+  }
+
+  /** Where a new object goes without a pointer: the selected empty cell, else the view's centre. */
+  private home(): Point {
+    const cell = this.emptyCell();
+    return cell ? centreOf(cell.box) : this.viewCentre();
+  }
+
+  /** A drag ended over a cell. False when nothing in the cell changes hands: it is a plain move. */
+  private dropInCell(target: CellRef & { full: boolean }, id: string): boolean {
+    if (!target.full && !this.holds(target, id)) {
+      const { layout, cell } = target;
+      const filled = fillCell(
+        this.store.text,
+        layout,
+        cell,
+        id,
+        this.options(),
+      );
+      if (!this.run(EDITOR_LABELS.cellFill, filled)) this.store.preview(null);
+      return true;
+    }
+    // Back where it was: its own cell, or refused by a full one.
+    this.store.preview(null);
+    if (target.full) {
+      this.store.setStatus(EDITOR_LABELS.cellFull);
+      this.store.setCellFlash(target);
+      const later = this.host.later ?? ((cb, ms) => setTimeout(cb, ms));
+      later(() => this.store.setCellFlash(null), FLASH_MS);
+    }
+    return true;
+  }
+
+  /**
+   * The move of `ids`, as one result. What was dragged out of its cell leaves it and joins the
+   * frame it lands in; the arrow keys adjust content inside its cell until its middle is outside.
+   */
+  private movedOut(
+    ids: readonly string[],
+    dx: number,
+    dy: number,
+    dragged: boolean,
+  ): EditResult {
+    const board = this.store.board!;
+    const leaving = ids.filter((id) => {
+      const ref = cellHolding(board, id);
+      if (!ref) return false;
+      if (dragged) return true;
+      const layout = soleLayout(board, [ref.layout]);
+      const box = boundsOf(board, [id]);
+      if (!layout || !box) return false;
+      const { x, y } = centreOf(box);
+      return cellAt(layout, { x: x + dx, y: y + dy }) !== ref.cell;
+    });
+    const staying = ids.filter((id) => !leaving.includes(id));
+    const moved = [...ids];
+    let result: EditResult = {
+      ok: true,
+      text: this.store.text,
+      changed: false,
+    };
+    if (staying.length > 0 || leaving.length === 0)
+      result = moveCommand(this.store.text, staying, dx, dy, this.options());
+    for (const id of leaving) {
+      if (!result.ok) return result;
+      const box = boundsOf(board, [id]);
+      const frame =
+        box && frameFor(board, { ...box, x: box.x + dx, y: box.y + dy });
+      result = emptyCells(result.text, [id], {
+        ...this.options(),
+        dx,
+        dy,
+        ...(frame ? { frame } : {}),
+      });
+    }
+    return result.ok && leaving.length > 0 ? { ...result, ids: moved } : result;
+  }
+
+  /** The gap of a layout's tracks, from its Properties field. */
+  setLayoutGap(id: string, text: string): boolean {
+    const layout = soleLayout(this.store.board, [id]);
+    const gap = parseGeometryValue(text, "x");
+    if (!layout || layout.locked || gap === null || gap < 0) return false;
+    if (layout.gap === gap) return true;
+    return this.run(
+      EDITOR_LABELS.layoutChange,
+      changeLayout(this.store.text, id, { gap }, this.options()),
+    );
+  }
+
+  /** Removes a layout; one with content asks first whether to keep it. */
+  askRemoveLayout(id: string): void {
+    const layout = soleLayout(this.store.board, [id]);
+    if (!layout || this.busy) return;
+    if (layout.cells.some((cell) => cell.members.length > 0))
+      if (this.host.askRemoveLayout) {
+        this.host.askRemoveLayout(id);
+        return;
+      }
+    this.removeLayout(id, true);
+  }
+
+  /** Removes a layout, with or without what is in its cells. */
+  removeLayout(id: string, keepContent: boolean): boolean {
+    const result = keepContent
+      ? removeLayout(this.store.text, id, this.options())
+      : removeCommand(this.store.text, [id], this.options());
+    const kept = result.ok && "kept" in result ? (result.kept as string[]) : [];
+    return this.run(EDITOR_LABELS.layoutRemove, result, kept);
+  }
+
+  /** The empty cell a new object dropped at `point` would fill; null over a full cell. */
+  emptyCellAt(point: Point): CellMark | null {
+    const board = this.store.board;
+    const target = board && cellTarget(board, [], point);
+    return target && !target.full ? target : null;
+  }
+
+  /** Fills an empty cell from its plus: a new object, an image file or an Atlas asset. */
+  addToCell(ref: CellRef, what: CellAddition): void {
+    // Not announced, and what was said of the cell goes: "empty" would stay on the screen while
+    // the content is drawn.
+    this.store.setCell(ref);
+    this.store.setStatus("");
+    const cell = this.emptyCell();
+    if (!cell) return;
+    const at = centreOf(cell.box);
+    if (what === "image") this.host.chooseImages?.(at);
+    else if (what === "asset") this.addAsset(at);
+    else this.place(what);
+  }
+
+  /** The keys of a selected cell; null when the key is not one of them. */
+  private cellKey(key: string, arrow: boolean): boolean | null {
+    const ref = this.store.getCell();
+    const layout = ref && soleLayout(this.store.board, [ref.layout]);
+    if (!ref || !layout) return null;
+    const content = membersOf(layout, ref.cell);
+    if (arrow) {
+      const next = cellBeside(layout, ref.cell, CELL_ARROWS[key]!);
+      if (next) this.enterCell({ layout: layout.id, cell: next });
+      return true;
+    }
+    if (key === "Enter" || key === "F2" || key === "Tab") {
+      if (content.length === 0) {
+        if (key === "Tab") return null;
+        if (!layout.locked) this.host.openCellMenu?.(ref);
+        return true;
+      }
+      this.select([content[0]!]);
+      this.show(this.store.board!, content[0]!);
+      return true;
+    }
+    if (key === "Delete" || key === "Backspace") {
+      if (content.length > 0) {
+        this.run(
+          EDITOR_LABELS.remove(content.length),
+          removeCommand(this.store.text, content, this.options()),
+        );
+        this.enterCell(ref);
+      }
+      return true;
+    }
+    return null;
+  }
+
+  private layoutIn(board: WhiteboardBoard, box: Rect) {
+    const preset = this.store.getTool().layout;
+    const room = presetBox(preset, box);
+    const frame = frameFor(board, room);
+    return addLayout(
+      this.store.text,
+      { preset, box: room },
+      { ...this.options(), ...(frame ? { frame } : {}) },
+    );
   }
 
   // ── Creation ─────────────────────────────────────────────────────────────
@@ -1504,7 +1848,9 @@ export class EditorController {
         ? this.connectorFrom(board, start, end)
         : tool === "frame"
           ? this.frameAt(board, box)
-          : this.objectAt(board, tool, box);
+          : tool === "layout"
+            ? this.layoutIn(board, box)
+            : this.objectAt(board, tool, box);
     return this.created(tool, result);
   }
 
@@ -1531,10 +1877,17 @@ export class EditorController {
       if (id) this.showRect(box);
       return id;
     }
-    return this.created(
-      tool,
-      this.objectAt(board, tool, freeBox(board, tool, centre)),
-    );
+    if (tool === "layout") {
+      const box = freeBox(board, tool, centre);
+      const id = this.created(tool, this.layoutIn(board, box));
+      if (id) this.showRect(box);
+      return id;
+    }
+    const cell = this.emptyCell();
+    const box = cell
+      ? creationBox(tool, centreOf(cell.box), null)
+      : freeBox(board, tool, centre);
+    return this.created(tool, this.objectAt(board, tool, box));
   }
 
   /** The end of every creation: one history step, selected, back to Select, open for typing. */
@@ -1592,12 +1945,26 @@ export class EditorController {
     return this.inserted(board, [object], box);
   }
 
-  /** New objects that take up `box` together; the unlocked frame that holds it whole takes them. */
+  /**
+   * New objects that take up `box` together; the unlocked frame that holds it whole takes them.
+   * DG-538: one object whose middle is over an empty cell fills that cell. Over a full cell it
+   * stays free: what a person adds is never refused for where it landed.
+   */
   private inserted(
     board: WhiteboardBoard,
     objects: readonly NewObject[],
     box: Rect,
   ): EditResult {
+    const cell =
+      objects.length === 1 ? cellTarget(board, [], centreOf(box)) : null;
+    if (cell && !cell.full)
+      return fillCell(
+        this.store.text,
+        cell.layout,
+        cell.cell,
+        objects[0]!,
+        this.options(),
+      );
     const frame = frameFor(board, box);
     return insertObjects(this.store.text, objects, {
       ...this.options(),
@@ -1636,7 +2003,8 @@ export class EditorController {
   /** Enter's connector: between the selected objects, else free across `centre`. */
   private connectorBetween(board: WhiteboardBoard, centre: Point) {
     const length = DEFAULT_SIZE.connector.w;
-    const selection = this.store.getSelection();
+    const cell = this.store.getCell();
+    const selection = cell ? [cell.cell] : this.store.getSelection();
     const boxes = selection.map((id) => connectableBox(board, id));
     const [first, second] = selection;
     const [box, other] = boxes;
@@ -1671,10 +2039,12 @@ export class EditorController {
   }: PlacedAsset & { at: Point | null; free?: boolean }): string | null {
     const board = this.store.board;
     if (!board) return null;
-    const centre = at ?? this.viewCentre();
-    const point = free
-      ? freePoint(board, [this.tileSizeOf(item)], centre)
-      : centre;
+    const inCell = at === null && this.emptyCell() !== null;
+    const centre = at ?? this.home();
+    const point =
+      free && !inCell
+        ? freePoint(board, [this.tileSizeOf(item)], centre)
+        : centre;
     return this.placeAssets([item], point)[0] ?? null;
   }
 
@@ -1753,6 +2123,10 @@ export class EditorController {
   }
 
   /** Whether the host has the asset picker. */
+  get canAddImage(): boolean {
+    return !!this.host.chooseImages;
+  }
+
   get canPick(): boolean {
     return !!this.host.openPicker && !!this.host.assets?.Picker;
   }
@@ -1842,7 +2216,10 @@ export class EditorController {
     // Before its lines are measured: this one can have any length.
     if (tooLong(text)) return refuse();
     const size = pastedTextSize(text);
-    const centre = freePoint(board, [size], at ?? this.viewCentre());
+    const centre =
+      at === null && this.emptyCell()
+        ? this.home()
+        : freePoint(board, [size], at ?? this.viewCentre());
     const box = tileRow([size], centre)[0]!;
     const result = this.inserted(board, [{ type: "text", box, text }], box);
     if (result.ok && tooLong(result.text)) return refuse();
@@ -1980,12 +2357,22 @@ export class EditorController {
         ),
       );
     }
-    const target = typedResizeBox(
+    const typed = typedResizeBox(
       object.box,
       field,
       value,
       aspectFor(board, [id], false, this.kindOf),
     );
+    const target =
+      typed && object.type === "layout"
+        ? clampLayoutBox(object, typed, "se")
+        : typed;
+    // Smaller than the layout's smallest size, and it already has that size.
+    if (
+      target &&
+      (["x", "y", "w", "h"] as const).every((k) => target[k] === object.box[k])
+    )
+      return true;
     return (
       !!target &&
       this.run(
@@ -2219,6 +2606,8 @@ export class EditorController {
       ? String((object as Record<string, unknown>)[field] ?? "").trim()
       : "";
     const first = words.split("\n")[0]!;
+    if (!first && object?.type === "layout")
+      return EDITOR_LABELS.layouts[object.layout];
     if (first)
       return first.length > 40 ? `${first.slice(0, 39).trimEnd()}…` : first;
     return EDITOR_LABELS.kinds[object?.type ?? ""] ?? EDITOR_LABELS.menuCanvas;
@@ -2359,6 +2748,10 @@ export class EditorController {
         this.setTool("select");
         return true;
       }
+      if (this.store.getCell()) {
+        this.store.setCell(null);
+        return true;
+      }
       if (selection.length === 0) return false;
       this.select([]);
       return true;
@@ -2381,6 +2774,10 @@ export class EditorController {
     const lower = key.toLowerCase();
     if (!mod && !alt && !shift) {
       const tool = TOOL_KEYS[lower];
+      if (tool === "layout" && this.host.openLayoutMenu) {
+        this.host.openLayoutMenu();
+        return true;
+      }
       if (tool) {
         this.setTool(tool);
         return true;
@@ -2395,6 +2792,17 @@ export class EditorController {
       }
       if (key === "Enter" && isCreationTool(this.tool)) {
         this.place(this.tool);
+        return true;
+      }
+      const inCell = this.cellKey(key, key in CELL_ARROWS);
+      if (inCell !== null) return inCell;
+      const layout = soleLayout(board, selection);
+      if (key === "Enter" && layout) {
+        this.enterCell({ layout: layout.id, cell: layout.cells[0]!.id });
+        return true;
+      }
+      if (layout && (key === "Delete" || key === "Backspace")) {
+        this.askRemoveLayout(layout.id);
         return true;
       }
       if (key === "Enter" || key === "F2") {
@@ -2503,12 +2911,17 @@ export class EditorController {
           aspectFor(board, selection, false, this.kindOf),
       );
       if (!plan || plan.patches.size === 0) return true;
-      const result = resizeCommand(
-        this.store.text,
-        plan.patches,
-        this.options(),
-      );
-      this.run(EDITOR_LABELS.resize(plan.patches.size), result);
+      const layout = soleLayout(board, selection);
+      const patches = layout
+        ? scaleObjects(
+            board,
+            selection,
+            plan.from,
+            clampLayoutBox(layout, plan.to, "se"),
+          )
+        : plan.patches;
+      const result = resizeCommand(this.store.text, patches, this.options());
+      this.run(EDITOR_LABELS.resize(patches.size), result);
       return true;
     }
     if (arrow && !mod && !alt) {
@@ -2576,6 +2989,21 @@ function clickFreeUnits(board: WhiteboardBoard, box: Rect): string[] {
     );
   });
 }
+
+/** What an empty cell's plus adds. */
+export type CellAddition = "sticky" | "text" | "shape" | "image" | "asset";
+
+const CELL_ARROWS: Partial<Record<string, CellDirection>> = {
+  ArrowLeft: "left",
+  ArrowRight: "right",
+  ArrowUp: "up",
+  ArrowDown: "down",
+};
+
+const centreOf = ({ x, y, w, h }: Rect): Point => ({
+  x: x + w / 2,
+  y: y + h / 2,
+});
 
 const ARROWS: Record<string, readonly [number, number]> = {
   ArrowLeft: [-1, 0],

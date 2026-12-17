@@ -665,6 +665,9 @@ function arrowHead(tip: Point, from: Point, size = 12): string {
 }
 
 /** The view renders with every camera move; its objects do not (DG-537). */
+/** A cell's plate: a tint of the ink, so that it shows on the canvas and in a frame, in any theme. */
+const CELL_FILL = "color-mix(in oklab, var(--foreground) 8%, transparent)";
+
 const ViewShape = memo(SceneShape);
 
 /** One scene item as SVG by role tokens; the editor draws with it too (DG-534). */
@@ -685,31 +688,24 @@ export function SceneShape({ item }: { item: SceneItem }) {
         </g>
       );
     case "layout":
+      // The cells are the drawing: a layout has no outline of its own, and no cell has one.
       return (
         <g data-whiteboard-item="layout" data-id={item.id}>
-          <rect
-            x={item.box.x}
-            y={item.box.y}
-            width={item.box.w}
-            height={item.box.h}
-            rx={12}
-            style={{ fill: "none", stroke: "var(--border)", strokeWidth: 1.5 }}
-          />
-          {item.cells.map((cell, i) => (
+          {item.cells.map(({ id, box }) => (
             <rect
-              key={i}
-              x={cell.x}
-              y={cell.y}
-              width={cell.w}
-              height={cell.h}
+              key={id}
+              data-cell={id}
+              x={box.x}
+              y={box.y}
+              width={box.w}
+              height={box.h}
               rx={8}
-              style={{
-                fill: "var(--surface-muted)",
-                stroke: "var(--border)",
-                strokeWidth: 1,
-              }}
+              style={{ fill: CELL_FILL }}
             />
           ))}
+          {item.layout === "card" && item.title ? (
+            <FrameTitle box={item.box} title={item.title} />
+          ) : null}
         </g>
       );
     case "sticky":

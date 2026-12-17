@@ -157,9 +157,22 @@ const schema = {
       type: "array",
       items: ref("id"),
     },
+    tracks: {
+      description:
+        "Track sizes; the space left after the gaps is shared in proportion to them.",
+      type: "array",
+      minItems: 1,
+      maxItems: WHITEBOARD_LIMITS.cells,
+      items: ref("size"),
+    },
+    trackNumber: {
+      description: "Counted from 1; a span defaults to 1.",
+      type: "integer",
+      minimum: 1,
+    },
     end: {
       description:
-        "A connector end: bound to an object and an anchor, or a free point.",
+        "A connector end: bound to an object or layout cell and an anchor, or a free point.",
       oneOf: [
         {
           type: "object",
@@ -298,17 +311,32 @@ const schema = {
             layout: { enum: LAYOUTS },
             box: ref("rect"),
             title: text,
+            columns: ref("tracks"),
+            rows: ref("tracks"),
+            gap: {
+              description:
+                "Space between tracks; only with columns and rows. Default 16.",
+              type: "number",
+              minimum: 0,
+              multipleOf: 0.01,
+            },
             cells: {
               type: "array",
               maxItems: WHITEBOARD_LIMITS.cells,
               items: {
-                description: "A cell; its box is relative to the layout's box.",
+                description:
+                  "A cell: its box relative to the layout's box, or, in a layout with columns and rows, its place.",
                 type: "object",
-                required: ["id", "box", "members"],
+                required: ["id", "members"],
+                oneOf: [{ required: ["box"] }, { required: ["column", "row"] }],
                 additionalProperties: false,
                 properties: {
                   id: ref("id"),
                   box: ref("rect"),
+                  column: ref("trackNumber"),
+                  row: ref("trackNumber"),
+                  columnSpan: ref("trackNumber"),
+                  rowSpan: ref("trackNumber"),
                   members: ref("members"),
                 },
               },

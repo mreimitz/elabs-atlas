@@ -1,0 +1,13 @@
+# expect: conflicting-props at objects[0].cells[0].box
+whiteboard: 1
+title: Case
+objects:
+  - id: l1
+    type: layout
+    layout: grid
+    box: { x: 0, y: 0, w: 400, h: 200 }
+    columns: [1, 1]
+    rows: [1]
+    cells:
+      - { id: c1, column: 1, row: 1, box: { x: 0, y: 0, w: 192, h: 200 }, members: [] }
+      - { id: c2, column: 2, row: 1, members: [] }

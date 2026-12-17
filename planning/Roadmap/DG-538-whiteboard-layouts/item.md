@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard layout containers"
 description: "Authors add Grid, Bento, Card and Card grid layouts, place text, notes, images and asset tiles in their cells, and move or resize a layout as a unit; one cell-geometry model serves the editor, connectors, rendering and Story focus."
 tags: ["roadmap", "DG-538"]
-timestamp: "2026-12-07T22:43:28Z"
-status: "planned"
+timestamp: "2026-12-17T16:15:00Z"
+status: "active"
 depends_on: ["DG-534"]
 mcp: "in-item"
 ---
@@ -21,13 +21,13 @@ Layouts turn a loose board into a readable review artifact. A single geometry mo
 
 ## Milestones
 
-- [ ] Grid, Bento, Card and Card grid presets with board-space tracks, spans and stable cell IDs stored in the revision
-- [ ] Content placement into cells; move and resize the layout as a unit; cells reflow by the authored tracks
-- [ ] One cell-bounds calculation shared by hit testing, connector endpoints, rendering and focus, proven by a test that compares all four
-- [ ] Card look shared with the workspace cards where it takes authored geometry; document gallery and cover grid behavior unchanged
-- [ ] MCP: create and edit layouts, place into a cell ID, read cell geometry
-- [ ] MCP: `place` of an Atlas asset accepts `cell` (`{layoutId, cellId}`) beside `box` and `at`, with the access and version rules of DG-537 (moved from DG-537 on 2026-12-07)
-- [ ] Craft review: a named reviewer checks each preset, cell selection and track handles against the mock in Light and Dark before READY
+- [x] Grid, Bento, Card and Card grid presets with board-space tracks, spans and stable cell IDs stored in the revision
+- [x] Content placement into cells; move and resize the layout as a unit; cells reflow by the authored tracks
+- [x] One cell-bounds calculation shared by hit testing, connector endpoints, rendering and focus, proven by a test that compares all four
+- [x] Card look built from the color, radius and shadow tokens the workspace cards use (`CoverCard` has no form for a fixed box); document gallery and cover grid behavior unchanged
+- [x] MCP: create and edit layouts, place into a cell ID, read cell geometry
+- [x] MCP: `place` of an Atlas asset accepts `cell` (`{layoutId, cellId}`) beside `box` and `at`, with the access and version rules of DG-537 (moved from DG-537 on 2026-12-07)
+- [x] Craft review: a named reviewer checks each preset, cell selection and track handles against the mock in Light and Dark before READY
 
 ## Scope
 

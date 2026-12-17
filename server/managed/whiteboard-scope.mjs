@@ -7,6 +7,7 @@ import {
   ID_PATTERN,
   loadWhiteboard,
 } from "../../src/spec/whiteboard-source.mjs";
+import { hasTracks } from "../../src/spec/whiteboard-layout.mjs";
 
 /**
  * DG-533: resolve one scope of a whiteboard to its stored geometry. The scopes
@@ -204,8 +205,18 @@ export function resolveWhiteboardScope(board, scope) {
         box: copyRect(o.box),
         ...(o.type === "layout"
           ? {
+              layout: o.layout,
+              // By tracks (DG-538), or only by the cell boxes the board gives.
+              ...(hasTracks(o)
+                ? { columns: [...o.columns], rows: [...o.rows], gap: o.gap }
+                : {}),
               cells: o.cells.map((cell) => ({
                 id: cell.id,
+                ...Object.fromEntries(
+                  ["column", "row", "columnSpan", "rowSpan"]
+                    .filter((key) => cell[key] !== undefined)
+                    .map((key) => [key, cell[key]]),
+                ),
                 box: copyRect(cell.box),
                 members: [...cell.members],
               })),

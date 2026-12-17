@@ -139,8 +139,15 @@ import { createBoardDrop } from "./board-drop";
 import type { BoardImages } from "./board-images";
 import { NOTE, NOTES } from "./board-note";
 import { DropOutline } from "./drop-outline";
+import type { CellRef } from "./editor-layouts";
 import { filePayload, pastedOnBoard } from "./file-drop";
 import { ImageUploads } from "./image-uploads";
+import {
+  CELL_ADD,
+  LayoutOverlay,
+  RemoveLayoutDialog,
+  trackOf,
+} from "./layout-overlay";
 import { SCENE_BUTTON, SceneButton } from "./scene-button";
 import { TextField } from "./text-field";
 import { ToolRow } from "./tool-row";
@@ -204,6 +211,9 @@ export function WhiteboardEditor({
   const [selectionPanel, setSelectionPanel] = useState<SelectionPanel | null>(
     null,
   );
+  const [layoutMenu, setLayoutMenu] = useState(false);
+  const [cellMenu, setCellMenu] = useState<CellRef | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
   /** The board point the files being chosen go to. */
   const filesAt = useRef<Point | null>(null);
@@ -251,6 +261,9 @@ export function WhiteboardEditor({
           ? (callback) => requestAnimationFrame(callback)
           : undefined,
       openMenu: (screen, point) => openMenu(screen, point),
+      openLayoutMenu: () => setLayoutMenu(true),
+      openCellMenu: setCellMenu,
+      askRemoveLayout: setRemoving,
       openPicker: setPicking,
       get assets() {
         return latest.current.assets;
@@ -358,7 +371,12 @@ export function WhiteboardEditor({
     >
       {toolSlot
         ? createPortal(
-            <ToolRow controller={controller} focusCanvas={focusCanvas} />,
+            <ToolRow
+              controller={controller}
+              focusCanvas={focusCanvas}
+              layoutMenu={layoutMenu}
+              setLayoutMenu={setLayoutMenu}
+            />,
             toolSlot,
           )
         : null}
@@ -371,6 +389,8 @@ export function WhiteboardEditor({
           openMenu={onMenu.open}
           selectionPanel={selectionPanel}
           setSelectionPanel={setSelectionPanel}
+          cellMenu={cellMenu}
+          setCellMenu={setCellMenu}
           uploads={uploads}
         />
       </div>
@@ -409,6 +429,12 @@ export function WhiteboardEditor({
           focusCanvas={focusCanvas}
         />
       ) : null}
+      <RemoveLayoutDialog
+        controller={controller}
+        id={removing}
+        onClose={() => setRemoving(null)}
+        focusCanvas={focusCanvas}
+      />
     </div>
   );
 }
@@ -661,7 +687,7 @@ export function cursorOf(tool: ToolSnapshot): string {
 /** Inside the text field and on a button over the board, pointer and key events are their own. */
 const inField = (target: EventTarget | null) =>
   !!(target as Element | null)?.closest?.(
-    `[data-slot="whiteboard-text-field"], [data-slot="whiteboard-precision-control"], [data-slot="whiteboard-ink-bar"], [data-slot="${SCENE_BUTTON}"], [data-slot="${UPLOAD_ACTION}"]`,
+    `[data-slot="whiteboard-text-field"], [data-slot="whiteboard-precision-control"], [data-slot="whiteboard-ink-bar"], [data-slot="${SCENE_BUTTON}"], [data-slot="${UPLOAD_ACTION}"], [data-slot="${CELL_ADD}"]`,
   );
 
 /** On a button of a placed asset's tile. */
@@ -687,6 +713,8 @@ const EditorCanvas = memo(function EditorCanvas({
   openMenu,
   selectionPanel,
   setSelectionPanel,
+  cellMenu,
+  setCellMenu,
   uploads,
 }: {
   controller: EditorController;
@@ -697,6 +725,9 @@ const EditorCanvas = memo(function EditorCanvas({
   openMenu: (screen: Point | null, point: Point | null) => void;
   selectionPanel: SelectionPanel | null;
   setSelectionPanel: (panel: SelectionPanel | null) => void;
+  /** The empty cell whose menu is open. */
+  cellMenu: CellRef | null;
+  setCellMenu: (cell: CellRef | null) => void;
   uploads: ImageUploads;
 }) {
   const { store } = controller;
@@ -838,7 +869,16 @@ const EditorCanvas = memo(function EditorCanvas({
       ],
       toBoard: (clientX, clientY) =>
         controller.toBoard(local(host.current!, clientX, clientY)),
-      show: (preview) => store.setDrop(preview),
+      show: (preview, point) => {
+        store.setDrop(preview);
+        // DG-538: one document or image dropped over an empty cell fills it.
+        const one =
+          preview?.kind === "pane" ||
+          (preview?.kind === "tiles" && preview.tiles.length === 1);
+        store.setCellTarget(
+          one && point ? controller.emptyCellAt(point) : null,
+        );
+      },
       // The drag began elsewhere and left the focus there: the new tiles take the board's keys.
       dropped: focusCanvas,
     }),
@@ -894,6 +934,8 @@ const EditorCanvas = memo(function EditorCanvas({
       const target = event.target as Element | null;
       const handle = (target?.closest?.("[data-handle]") as HTMLElement | null)
         ?.dataset.handle;
+      const track = (target?.closest?.("[data-track]") as HTMLElement | null)
+        ?.dataset.track;
       return {
         point: controller.toBoard(screen),
         screen,
@@ -903,6 +945,7 @@ const EditorCanvas = memo(function EditorCanvas({
         alt: event.altKey,
         snap: store.getTool().snapping,
         handle: isHandle(handle) ? handle : null,
+        track: trackOf(track),
         pointerType: event.pointerType,
         pointerId: event.pointerId,
         // A mouse and a finger report a constant; only a pen's pressure is drawn.
@@ -1096,8 +1139,12 @@ const EditorCanvas = memo(function EditorCanvas({
         ) {
           // DG-537: the selected story's own button comes before the next object.
           // DG-536: with nothing selected, a failed image's buttons come before the first one.
-          const slot =
-            store.getSelection().length > 0 ? SCENE_BUTTON : UPLOAD_ACTION;
+          // DG-538: from an empty cell, the plus that fills it.
+          const slot = store.getCell()
+            ? CELL_ADD
+            : store.getSelection().length > 0
+              ? SCENE_BUTTON
+              : UPLOAD_ACTION;
           const button = event.currentTarget.querySelector<HTMLElement>(
             `[data-slot="${slot}"]`,
           );
@@ -1163,6 +1210,12 @@ const EditorCanvas = memo(function EditorCanvas({
       <EditorRulers
         controller={controller}
         canvas={host}
+        focusCanvas={focusCanvas}
+      />
+      <LayoutOverlay
+        controller={controller}
+        open={cellMenu}
+        setOpen={setCellMenu}
         focusCanvas={focusCanvas}
       />
       <SelectionOverlay store={store} />

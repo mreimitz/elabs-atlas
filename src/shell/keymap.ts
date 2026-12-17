@@ -206,6 +206,11 @@ export const SHORTCUTS: readonly Shortcut[] = [
       "Whiteboard: the Frame tool (drawn around objects, it takes them in)",
   },
   {
+    id: "whiteboard-layout",
+    keys: ["G"],
+    label: "Whiteboard: open the Layout menu (frame, grid, bento grid, cards)",
+  },
+  {
     id: "whiteboard-pen",
     keys: ["D"],
     label: "Whiteboard: the Pen tool (it stays on after a stroke)",
@@ -241,7 +246,12 @@ export const SHORTCUTS: readonly Shortcut[] = [
     keys: ["Enter"],
     alt: ["F2"],
     label:
-      "Whiteboard: with the Select tool, type the selected object's text or open the selected Atlas asset (a double-click does too)",
+      "Whiteboard: with the Select tool, type the selected object's text, open the selected Atlas asset or go into the selected layout (a double-click does too)",
+  },
+  {
+    id: "whiteboard-cell",
+    keys: ["←", "→", "↑", "↓"],
+    label: "Whiteboard: with a cell of a layout selected, go to the next cell",
   },
   {
     id: "whiteboard-move",

@@ -13,7 +13,12 @@
  * real requests. The study saves that board as it is edited, like the hosted editor would.
  */
 import { randomUUID } from "node:crypto";
-import { boardObject } from "../fixtures/whiteboard-boards.mjs";
+import { parse } from "yaml";
+import {
+  addLayout,
+  fillCell,
+} from "../../../src/spec/whiteboard-layout-edit.mjs";
+import { boardObject, whiteboardYaml } from "../fixtures/whiteboard-boards.mjs";
 
 /** `--hold-previews`: a whole number, 0 (the default) holds nothing. */
 export function parseHoldPreviews(text) {
@@ -27,6 +32,7 @@ export function parseHoldPreviews(text) {
 
 /** The board a study fixture name opens (`?wb-study=<name>`), as `loadStudyBoard` does. */
 export function fixtureBoard(name) {
+  if (name === "representative-layouts") return layoutBoard();
   if (name === "representative-v2" || name === "stress-v2")
     return boardObject(name.replace(/-v2$/, ""));
   return boardObject("wb-small");
@@ -64,4 +70,60 @@ export function withUuidAssets(board, uuid = randomUUID) {
       return { ...o, asset: ids.get(o.asset) };
     }),
   };
+}
+
+/**
+ * DG-538: the representative board with four layouts in its middle, made by the product's own
+ * commands: the board's rows above and below the middle move apart, and its free placements,
+ * shapes and stickies fill the cells. The middle cell of `l1`, a grid, stays empty, so a press on
+ * its centre is a press on the layout.
+ */
+const LAYOUTS = [
+  { preset: "grid", x: -740, y: -490 },
+  { preset: "bento", x: 20, y: -490 },
+  { preset: "card-grid", x: -740, y: 30 },
+  { preset: "card", x: 20, y: 30 },
+];
+
+export function layoutBoard() {
+  const board = boardObject("representative");
+  // Two decimals, as board units have.
+  const apart = ({ y, ...box }) => ({
+    ...box,
+    y: Math.round((y + (y < -30 ? -560 : 560)) * 100) / 100,
+  });
+  const end = (to) => (to.point ? { ...to, point: apart(to.point) } : to);
+  const inside = new Set(
+    board.objects
+      .flatMap((o) => (o.type === "connector" ? [] : o.members))
+      .filter(Boolean),
+  );
+  const moved = {
+    ...board,
+    objects: board.objects.map((o) => ({
+      ...o,
+      ...(o.box && { box: apart(o.box) }),
+      ...(o.at && { at: apart(o.at) }),
+      ...(o.type === "connector" && { from: end(o.from), to: end(o.to) }),
+    })),
+  };
+  const free = ["placement", "sticky", "shape"].map((type) =>
+    board.objects.filter((o) => o.type === type && !inside.has(o.id)),
+  );
+  let text = whiteboardYaml(moved);
+  const step = (result) => {
+    if (!result.ok) throw new Error(`layout board: ${result.detail}`);
+    text = result.text;
+    return result;
+  };
+  let taken = 0;
+  for (const { preset, x, y } of LAYOUTS) {
+    const { cells, ids } = step(addLayout(text, { preset, box: { x, y } }));
+    for (const [i, cell] of cells.entries()) {
+      if (preset === "grid" && (i === 1 || i === 4)) continue;
+      const kind = free[taken++ % free.length];
+      step(fillCell(text, ids[0], cell, kind.shift().id));
+    }
+  }
+  return parse(text);
 }

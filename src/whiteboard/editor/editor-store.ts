@@ -33,12 +33,49 @@ import {
   type Rect,
   type WhiteboardBoard,
 } from "../../spec/whiteboard-source.mjs";
-import type { Point, ShapeKind } from "../../spec/whiteboard-source.mjs";
+import type {
+  LayoutKind,
+  Point,
+  ShapeKind,
+} from "../../spec/whiteboard-source.mjs";
+import { cellBounds, layoutCells } from "../../spec/whiteboard-layout.mjs";
 import { sceneOf, type SceneItem } from "../scene";
 import { IDENTITY, type ViewTransform } from "../view-transform";
 import { resizePlan } from "./editor-commands";
 import type { DropPreview } from "./board-drop";
+import {
+  membersOf,
+  sizesAt,
+  soleLayout,
+  trackLines,
+  type CellRef,
+  type TrackAxis,
+  type TrackLine,
+} from "./editor-layouts";
 import type { EditorTool, TextField } from "./editor-tools";
+
+/** DG-538: the one selected layout, as the overlay draws it. */
+export interface LayoutOverlay {
+  readonly id: string;
+  /** Cells without content: they show a dotted outline. */
+  readonly empty: readonly Rect[];
+  /** The selected cell. */
+  readonly cell: Rect | null;
+  /** The lines between its tracks; none on a locked layout or one that gives cell boxes. */
+  readonly lines: readonly TrackLine[];
+  /** The line being dragged and the sizes beside it. */
+  readonly dragged: {
+    readonly line: TrackLine;
+    readonly sizes: readonly [number, number];
+  } | null;
+}
+
+/** DG-538: a cell the pointer is over: where a drag would place, or an empty one to fill. */
+export interface CellMark extends CellRef {
+  readonly box: Rect;
+  /** It has content already: a drop is refused. */
+  readonly full: boolean;
+}
 
 /** What the persistent overlay draws; a new object whenever any part changes. */
 export interface OverlaySnapshot {
@@ -70,6 +107,13 @@ export interface OverlaySnapshot {
   readonly draft: Rect | null;
   /** The line a connector drag is drawing, in board units. */
   readonly draftLine: { readonly from: Point; readonly to: Point } | null;
+  readonly layout: LayoutOverlay | null;
+  /** The cell a drag would fill. */
+  readonly cellTarget: CellMark | null;
+  /** The empty cell under the pointer, which offers a plus. */
+  readonly cellHover: CellMark | null;
+  /** The full cell that just refused a drop. */
+  readonly cellFlash: Rect | null;
 }
 
 /** What the tool row and the cursor read. */
@@ -77,6 +121,8 @@ export interface ToolSnapshot {
   readonly tool: EditorTool;
   /** The shape the Shape tool makes: the last one picked. */
   readonly shape: ShapeKind;
+  /** The layout the Layout tool makes: the last one picked. */
+  readonly layout: LayoutKind;
   /** Space is held: the Hand acts whatever the tool. */
   readonly spaceHand: boolean;
   /** A pan is in progress (the grabbing cursor). */
@@ -138,6 +184,14 @@ function sameList(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((id, i) => id === b[i]);
 }
 
+const sameMark = (a: CellMark | null, b: CellMark | null) =>
+  a === b ||
+  (!!a &&
+    !!b &&
+    a.cell === b.cell &&
+    a.layout === b.layout &&
+    a.full === b.full);
+
 export class EditorStore {
   /** The committed source text: what the history and the save loop hold. */
   text = "";
@@ -152,8 +206,10 @@ export class EditorStore {
   private order: readonly string[] = EMPTY;
   private lifted = new Set<string>();
   private erasing = new Set<string>();
-  /** Connectors bound to an object, by the object's ID. */
+  /** Connectors bound to an object (a layout: to any of its cells), by the object's ID. */
   private boundTo = new Map<string, string[]>();
+  /** The layout of every cell: a connector on a cell is drawn again with its layout. */
+  private layoutOf = new Map<string, string>();
   private previewIds = new Set<string>();
   private snapGuides = NO_GUIDES;
   private snapBypassed = false;
@@ -169,6 +225,11 @@ export class EditorStore {
   private overlaySnapshot: OverlaySnapshot | null = null;
   private draft: Rect | null = null;
   private draftLine: { from: Point; to: Point } | null = null;
+  private cell: CellRef | null = null;
+  private trackDrag: { axis: TrackAxis; index: number } | null = null;
+  private cellTarget: CellMark | null = null;
+  private cellHover: CellMark | null = null;
+  private cellFlash: CellRef | null = null;
   private resizableFor: {
     board: WhiteboardBoard | null;
     selection: readonly string[];
@@ -178,6 +239,7 @@ export class EditorStore {
   private toolSnapshot: ToolSnapshot = {
     tool: "select",
     shape: "rect",
+    layout: "grid",
     spaceHand: false,
     panning: false,
     touch: false,
@@ -301,9 +363,37 @@ export class EditorStore {
       resizable: this.resizable(),
       draft: this.draft,
       draftLine: this.draftLine,
+      layout: this.layoutOverlay(),
+      cellTarget: this.cellTarget,
+      cellHover: this.cellHover,
+      cellFlash: this.cellFlash && this.cellBox(this.cellFlash),
     };
     return this.overlaySnapshot;
   };
+
+  private layoutOverlay(): LayoutOverlay | null {
+    const layout = soleLayout(this.view, this.selection);
+    if (!layout) return null;
+    const lines = layout.locked ? [] : trackLines(layout);
+    const drag = this.trackDrag;
+    const line =
+      drag && lines.find((l) => l.axis === drag.axis && l.index === drag.index);
+    const sizes = drag && sizesAt(layout, drag.axis, drag.index);
+    return {
+      id: layout.id,
+      empty: layoutCells(layout)
+        .filter(({ id }) => membersOf(layout, id).length === 0)
+        .map(({ box }) => box),
+      cell: this.cell && cellBounds(layout, this.cell.cell),
+      lines,
+      dragged: line && sizes ? { line, sizes } : null,
+    };
+  }
+
+  private cellBox({ layout, cell }: CellRef): Rect | null {
+    const object = soleLayout(this.view, [layout]);
+    return object && cellBounds(object, cell);
+  }
 
   /** Cached per committed board and selection: a camera frame never plans a resize. */
   private resizable(): boolean {
@@ -348,6 +438,12 @@ export class EditorStore {
     )
       this.selectedGuide = null;
     if (this.hover && !live.has(this.hover)) this.hover = null;
+    if (
+      this.cell &&
+      !(kept.includes(this.cell.layout) && this.cellBox(this.cell))
+    )
+      this.cell = null;
+    this.cellHover = null;
     if (this.editing && !live.has(this.editing.id)) this.setEditing(null);
     this.touchOverlay();
     for (const listener of this.boardListeners) listener();
@@ -410,7 +506,10 @@ export class EditorStore {
   setSelection(ids: readonly string[]): void {
     const same = sameList(ids, this.selection);
     if (same && !this.selectedGuide) return;
-    if (!same) this.selection = ids.length === 0 ? EMPTY : [...ids];
+    if (!same) {
+      this.selection = ids.length === 0 ? EMPTY : [...ids];
+      this.cell = null;
+    }
     this.selectedGuide = null;
     this.touchOverlay();
   }
@@ -420,7 +519,46 @@ export class EditorStore {
   setGuideSelection(id: string | null): void {
     if (id === this.selectedGuide) return;
     this.selectedGuide = id;
-    if (id) this.selection = EMPTY;
+    if (id) {
+      this.selection = EMPTY;
+      this.cell = null;
+    }
+    this.touchOverlay();
+  }
+
+  getCell = (): CellRef | null => this.cell;
+
+  /** DG-538: selects a cell, and with it the layout it is in; null goes back to the layout. */
+  setCell(cell: CellRef | null): void {
+    if (cell) this.setSelection([cell.layout]);
+    if (cell?.cell === this.cell?.cell && cell?.layout === this.cell?.layout)
+      return;
+    this.cell = cell;
+    this.touchOverlay();
+  }
+
+  setTrackDrag(drag: { axis: TrackAxis; index: number } | null): void {
+    if (!drag && !this.trackDrag) return;
+    this.trackDrag = drag;
+    this.touchOverlay();
+  }
+
+  setCellTarget(mark: CellMark | null): void {
+    if (sameMark(mark, this.cellTarget)) return;
+    this.cellTarget = mark;
+    this.touchOverlay();
+  }
+
+  setCellHover(mark: CellMark | null): void {
+    if (sameMark(mark, this.cellHover)) return;
+    this.cellHover = mark;
+    this.touchOverlay();
+  }
+  getCellHover = (): CellMark | null => this.cellHover;
+
+  setCellFlash(cell: CellRef | null): void {
+    if (!cell && !this.cellFlash) return;
+    this.cellFlash = cell;
     this.touchOverlay();
   }
 
@@ -472,6 +610,7 @@ export class EditorStore {
     if (
       next.tool === now.tool &&
       next.shape === now.shape &&
+      next.layout === now.layout &&
       next.spaceHand === now.spaceHand &&
       next.panning === now.panning &&
       next.touch === now.touch &&
@@ -534,13 +673,18 @@ export class EditorStore {
 
   private indexBindings(board: WhiteboardBoard): void {
     this.boundTo.clear();
+    this.layoutOf.clear();
+    for (const object of board.objects)
+      if (object.type === "layout")
+        for (const cell of object.cells) this.layoutOf.set(cell.id, object.id);
     for (const object of board.objects) {
       if (object.type !== "connector") continue;
       for (const end of [object.from, object.to]) {
         if (!("object" in end)) continue;
-        const list = this.boundTo.get(end.object);
+        const target = this.layoutOf.get(end.object) ?? end.object;
+        const list = this.boundTo.get(target);
         if (list) list.push(object.id);
-        else this.boundTo.set(end.object, [object.id]);
+        else this.boundTo.set(target, [object.id]);
       }
     }
   }
@@ -561,7 +705,8 @@ export class EditorStore {
       subset.add(id);
       if (object.type === "connector")
         for (const end of [object.from, object.to])
-          if ("object" in end) subset.add(end.object);
+          if ("object" in end)
+            subset.add(this.layoutOf.get(end.object) ?? end.object);
     }
     const objects = board.objects.filter((object) => subset.has(object.id));
     sceneProbe.on?.(objects.length);

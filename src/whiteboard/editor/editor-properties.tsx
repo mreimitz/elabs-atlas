@@ -16,10 +16,13 @@ const fields = ["x", "y", "w", "h"] as const;
 
 function GeometryInput({
   field,
+  label,
   value,
   commit,
 }: {
-  field: GeometryField;
+  /** What the value is: a size refuses 0. */
+  field: GeometryField | "gap";
+  label: string;
   value: number;
   commit: (text: string) => boolean;
 }) {
@@ -36,7 +39,7 @@ function GeometryInput({
   };
   return (
     <label className="min-w-0 text-xs font-medium">
-      {labels.geometryFields[field]}
+      {label}
       <Input
         value={draft ?? String(value)}
         type="text"
@@ -63,7 +66,10 @@ function GeometryInput({
           } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
             event.preventDefault();
             const current =
-              parseGeometryValue(event.currentTarget.value, field) ?? value;
+              parseGeometryValue(
+                event.currentTarget.value,
+                field === "gap" ? "x" : field,
+              ) ?? value;
             const direction = event.key === "ArrowUp" ? 1 : -1;
             submit(
               String(
@@ -119,24 +125,52 @@ export function EditorProperties({
     );
   if (!selected || selected.locked || !("box" in selected)) return null;
   const box: Rect = selected.box;
+  const layout = selected.type === "layout" ? selected : null;
   return (
     <section
       data-slot="whiteboard-properties"
       className="shrink-0 border-t px-3 pt-3 pb-4"
     >
-      <h3 className="mb-2 text-sm font-semibold">{labels.properties}</h3>
+      <h3 className="mb-2 text-sm font-semibold">
+        {layout ? labels.layouts[layout.layout] : labels.properties}
+      </h3>
       <div className="grid grid-cols-2 gap-x-2 gap-y-3">
         {fields.map((field) => (
           <GeometryInput
             key={`${selected.id}:${field}`}
             field={field}
+            label={labels.geometryFields[field]}
             value={box[field]}
             commit={(text) =>
               controller.setGeometryValue(selected.id, field, text)
             }
           />
         ))}
+        {layout?.columns ? (
+          <GeometryInput
+            key={`${layout.id}:gap`}
+            field="gap"
+            label={labels.layoutGap}
+            value={layout.gap ?? 0}
+            commit={(text) => controller.setLayoutGap(layout.id, text)}
+          />
+        ) : null}
       </div>
+      {layout ? (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          data-slot="whiteboard-remove-layout-button"
+          className="mt-3"
+          onClick={() => {
+            focusCanvas();
+            controller.askRemoveLayout(layout.id);
+          }}
+        >
+          {labels.layoutRemove}
+        </Button>
+      ) : null}
     </section>
   );
 }

@@ -40,6 +40,7 @@ export type WhiteboardDiagnosticCode =
   | "transient-state"
   | "unknown-reference"
   | "bad-reference-kind"
+  | "conflicting-props"
   | "membership-conflict"
   | "membership-cycle"
   | "bad-view"
@@ -167,11 +168,28 @@ export type WhiteboardObject = (
       type: "layout";
       layout: LayoutKind;
       box: Rect;
-      /** Each cell's box is relative to the layout's box. */
-      cells: { id: string; box: Rect; members: string[] }[];
+      /** Each cell's box is relative to the layout's box; a layout with tracks calculates it. */
+      cells: WhiteboardCell[];
       title: string;
+      /** Track sizes and the gap (DG-538); absent on a layout that gives cell boxes. */
+      columns?: number[];
+      rows?: number[];
+      gap?: number;
     }
 ) & { locked: boolean };
+
+export interface WhiteboardCell {
+  id: string;
+  box: Rect;
+  members: string[];
+  /** The cell's place, counted from 1; only in a layout with tracks. */
+  column?: number;
+  row?: number;
+  columnSpan?: number;
+  rowSpan?: number;
+}
+
+export type WhiteboardLayout = Extract<WhiteboardObject, { type: "layout" }>;
 
 export type StepView =
   | { frame: string }

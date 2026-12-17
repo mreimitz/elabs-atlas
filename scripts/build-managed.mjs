@@ -289,6 +289,11 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // above and the runtime dependency yaml only).
   "src/spec/whiteboard-source.mjs",
   "src/spec/whiteboard-schema.mjs",
+  // DG-538: where a layout's cells are, which the source and the edit commands read
+  // (SHARED_SPEC_RUNTIME; imports nothing).
+  "src/spec/whiteboard-layout.mjs",
+  // DG-538: the layout commands of the MCP whiteboard facade.
+  "src/spec/whiteboard-layout-edit.mjs",
   // DG-533: the board starters the hosted MCP whiteboard facade's verb create offers
   // (server/managed/mcp/whiteboard-tools.mjs; SHARED_SPEC_RUNTIME; imports nothing).
   "src/spec/whiteboard-starters.mjs",
@@ -1171,6 +1176,10 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // Schema; they import the design splice above and the runtime dependency yaml only.
   "src/spec/whiteboard-source.mjs",
   "src/spec/whiteboard-schema.mjs",
+  // DG-538: where a layout's cells are, which the whiteboard source reads (imports nothing).
+  "src/spec/whiteboard-layout.mjs",
+  // DG-538: the layout commands of the MCP whiteboard facade.
+  "src/spec/whiteboard-layout-edit.mjs",
   // DG-533: the board starters the MCP whiteboard facade's verb create offers (imports nothing).
   "src/spec/whiteboard-starters.mjs",
   // DG-534: the browser editor's edit commands and selection rules the MCP whiteboard facade runs;
@@ -1581,6 +1590,8 @@ export function opsImportAllowed(file) {
       // commands, whose ID prefixes they use.
       "src/spec/whiteboard-ids.mjs",
       "src/spec/whiteboard-edit.mjs",
+      // DG-538: the cells the source checks a layout's tracks with (constants and arithmetic).
+      "src/spec/whiteboard-layout.mjs",
       // DG-535: the ink reach the edit commands measure strokes with (imports nothing).
       "src/spec/whiteboard-ink.mjs",
       // DG-554: the chart source format server/managed/content-compatibility.mjs checks every

@@ -290,6 +290,48 @@ test("DG-533: the whiteboard kind is created, saved and refused as its rules say
     );
 
     await t.test(
+      "DG-538 L6: 20 layouts of 48 cells save and are stored as written; a 49th cell or a 21st layout is refused with the capacity diagnostic, and nothing is stored",
+      async () => {
+        const layouts = (count, columns) =>
+          "title: Layouts\nwhiteboard: 1\nobjects:\n" +
+          Array.from(
+            { length: count },
+            (_, i) =>
+              `  - id: l${i}\n    type: layout\n    layout: grid\n    box: { x: ${i * 8000}, y: 0, w: 7000, h: 800 }\n` +
+              `    columns: [${Array(columns).fill(1)}]\n    rows: [1]\n    gap: 16\n    cells:\n` +
+              Array.from(
+                { length: columns },
+                (__, c) =>
+                  `      - { id: l${i}c${c}, column: ${c + 1}, row: 1, members: [] }\n`,
+              ).join(""),
+          ).join("");
+        const { layouts: most, cells } = WHITEBOARD_LIMITS;
+        const full = layouts(most, cells);
+        const d = (await create(bob, layouts(1, 1), "Layouts")).value;
+        const saved = (await save(bob, d, full)).value;
+        const stored = await client.query(
+          "SELECT convert_from(source_bytes,'UTF8') AS yaml FROM revisions WHERE id=$1",
+          [saved.id],
+        );
+        assert.equal(stored.rows[0].yaml, full);
+        const before = await counts(),
+          head = await headOf(d.id);
+        for (const [text, words] of [
+          [layouts(most + 1, 1), `the limit is ${most} layouts`],
+          [layouts(1, cells + 1), `the limit is ${cells} cells per layout`],
+        ]) {
+          const refused = (e) =>
+            e.code === "invalid-content" &&
+            (e.storyProblems ?? []).some((p) => p.message.includes(words));
+          await assert.rejects(save(bob, await doc(d.id), text), refused);
+          await assert.rejects(create(bob, text, "Too big"), refused);
+        }
+        assert.deepEqual(await counts(), before);
+        assert.deepEqual(await headOf(d.id), head);
+      },
+    );
+
+    await t.test(
       "retired IDs: an ID an earlier revision used and the head no longer does is refused; a kept ID is not",
       async () => {
         let d = (await create(bob, board(3, "Ids"), "Ids")).value;

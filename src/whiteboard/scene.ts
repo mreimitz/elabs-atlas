@@ -12,6 +12,7 @@ import {
   type Anchor,
   type Brush,
   type ConnectorEnd,
+  type LayoutKind,
   type Point,
   type Rect,
   type ShapeKind,
@@ -19,6 +20,7 @@ import {
   type WhiteboardObject,
 } from "../spec/whiteboard-source.mjs";
 import { inkReach } from "../spec/whiteboard-ink.mjs";
+import { cellBounds, layoutCells } from "../spec/whiteboard-layout.mjs";
 import type { TileSource } from "./tiles/tile-model";
 
 /** The stroke (and text) colour of a colour role, as a CSS value of theme tokens. */
@@ -83,7 +85,8 @@ export type SceneItem =
       id: string;
       box: Rect;
       title: string;
-      cells: Rect[];
+      layout: LayoutKind;
+      cells: { id: string; box: Rect }[];
     }
   | {
       kind: "sticky";
@@ -207,12 +210,8 @@ function itemOf(
         id: object.id,
         box: object.box,
         title: object.title,
-        cells: object.cells.map((cell) => ({
-          x: object.box.x + cell.box.x,
-          y: object.box.y + cell.box.y,
-          w: cell.box.w,
-          h: cell.box.h,
-        })),
+        layout: object.layout,
+        cells: layoutCells(object),
       };
     case "sticky":
       return {
@@ -319,15 +318,27 @@ export function cylinderPaths(box: Rect): { body: string; rim: string } {
   };
 }
 
-/** Where a connector end sits: its point, or the named anchor of the object it is bound to. */
+/** Where a connector end sits: its point, or the named anchor of the object or cell it is bound to. */
 export function endPoint(
   end: ConnectorEnd,
   byId: ReadonlyMap<string, WhiteboardObject>,
 ): Point | null {
   if ("point" in end) return end.point;
   const target = byId.get(end.object);
-  const box = target ? boxOf(target, byId) : null;
+  const box = target ? boxOf(target, byId) : cellBox(end.object, byId);
   return box ? anchorPoint(box, end.anchor) : null;
+}
+
+function cellBox(
+  id: string,
+  byId: ReadonlyMap<string, WhiteboardObject>,
+): Rect | null {
+  for (const object of byId.values())
+    if (object.type === "layout") {
+      const box = cellBounds(object, id);
+      if (box) return box;
+    }
+  return null;
 }
 
 export function anchorPoint(box: Rect, anchor: Anchor): Point {

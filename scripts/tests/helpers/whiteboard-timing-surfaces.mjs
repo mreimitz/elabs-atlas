@@ -105,8 +105,15 @@ export const SURFACES = {
     where: { node: `${EDITOR} g[data-object]` },
     clickable: async (page) => (await probe(page)).clickable,
     empty: async (page) => (await probe(page)).empty,
-    /** A free sticky or shape in view: not locked and in no group, so a gesture moves it alone. */
+    /**
+     * A layout in view where the board has one (DG-538), so its cells and content move with it;
+     * else a free sticky or shape: not locked and in no group, so a gesture moves it alone.
+     */
     subject(inView, board) {
+      const layout = board.objects.find(
+        (o) => o.type === "layout" && inView.includes(o.id),
+      );
+      if (layout) return layout.id;
       const grouped = new Set(
         board.objects.flatMap((o) => (o.type === "group" ? o.members : [])),
       );

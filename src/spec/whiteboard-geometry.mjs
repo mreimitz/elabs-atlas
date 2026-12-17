@@ -15,8 +15,9 @@
  *   lie inside it, edges inclusive in both. A frame or layout needs the whole box enclosed in both
  *   modes. A click hits the topmost object: a boxed object inside its box (edges inclusive), a
  *   connector within 6 units of its segment or on its label (where the caller says it is drawn), ink within 6 units plus half the drawn width of its
- *   polyline, a frame or layout only on its title band (the top 32 units of its box). Elsewhere
- *   a click on a frame or layout falls through to what lies under it.
+ *   polyline, a frame only on its title band (the top 32 units of its box). Elsewhere a click on a
+ *   frame falls through to what lies under it. A layout is hit anywhere in its box where none of
+ *   its content is (DG-538: the first click selects the layout, the next one a cell).
  * - A unit is excluded with reason `locked` when its object, or any group member inside it, has
  *   `locked: true`; with a `scope` given, a unit with any ID (its own or a group member's) outside
  *   the scope is excluded with reason `out-of-scope`. Locked wins. Click, marquee and Select all
@@ -32,19 +33,28 @@
  *   boxes, ink `at` and points (width unchanged), free connector points. Bound connector ends are
  *   derived from their anchors and never written, so a binding never changes. A layout also scales
  *   its cells (relative boxes, kept inside the new layout box) and each cell's members map from
- *   the old cell to the new one (owner call, DG-534 fix round 1).
+ *   the old cell to the new one (owner call, DG-534 fix round 1). In a layout with tracks
+ *   (DG-538) the cells follow from the box and are not written, and the one object in a cell is
+ *   fitted into it again, as when it was placed there.
  *
  * The structural index (IDs, z positions, group parents) is cached per board object: treat a board
  * as immutable and derive a new one (as `withPatches` does) instead of editing it in place.
  */
 
 import { inkReach } from "./whiteboard-ink.mjs";
+import {
+  cellBounds,
+  cellContentBox,
+  fitInside,
+  hasTracks,
+  relativeCellBoxes,
+} from "./whiteboard-layout.mjs";
 
 /** Smallest width or height a resize leaves, in board units. */
 export const MIN_SIZE = 8;
 /** Click distance for connectors and ink, in board units. */
 export const HIT_TOLERANCE = 6;
-/** Height of a frame's or layout's title band, the only place a click selects it. */
+/** Height of a frame's or layout's title band; a click selects a frame only there. */
 export const TITLE_BAND = 32;
 /** The eight resize handles, clockwise from the top. */
 export const HANDLES = Object.freeze([
@@ -93,20 +103,27 @@ function indexOf(board) {
   const byId = new Map();
   const position = new Map();
   const groupOf = new Map();
+  const layoutOf = new Map();
   board.objects.forEach((object, i) => {
     byId.set(object.id, object);
     position.set(object.id, i);
+    if (object.type === "layout")
+      for (const cell of object.cells) layoutOf.set(cell.id, object);
   });
   for (const object of board.objects)
     if (object.type === "group")
       for (const member of object.members)
         if (!groupOf.has(member)) groupOf.set(member, object.id);
-  index = { byId, position, groupOf };
+  index = { byId, position, groupOf, layoutOf };
   indexes.set(board, index);
   return index;
 }
 
-const objectOf = (board, id) => indexOf(board).byId.get(id) ?? null;
+/** The object `id` of a board, or null. */
+export const objectOf = (board, id) => indexOf(board).byId.get(id) ?? null;
+/** The layout a cell ID belongs to, or null (DG-538). */
+export const layoutOfCell = (board, id) =>
+  indexOf(board).layoutOf.get(id) ?? null;
 const isLocked = (object) => object?.locked === true;
 
 /** The point of `box` an anchor names. */
@@ -130,7 +147,10 @@ export function anchorPoint(box, anchor) {
 function endPoint(board, end, depth) {
   if ("point" in end) return { x: end.point.x, y: end.point.y };
   const target = objectOf(board, end.object);
-  const box = target ? objectBounds(board, target, depth + 1) : null;
+  const layout = target ? null : layoutOfCell(board, end.object);
+  const box = target
+    ? objectBounds(board, target, depth + 1)
+    : layout && cellBounds(layout, end.object);
   return box ? anchorPoint(box, end.anchor) : null;
 }
 
@@ -232,10 +252,12 @@ export function unitOf(board, id) {
   return unit;
 }
 
-/** The bounds of one object or unit (P3); null when it has no drawable geometry. */
+/** The bounds of one object, unit (P3) or layout cell; null when it has no drawable geometry. */
 export function unitBounds(board, unitId) {
   const object = objectOf(board, unitId);
-  return object ? objectBounds(board, object) : null;
+  if (object) return objectBounds(board, object);
+  const layout = layoutOfCell(board, unitId);
+  return layout && cellBounds(layout, unitId);
 }
 
 /** The union of the bounds of the given objects; null when none has geometry. */
@@ -361,6 +383,15 @@ export function topmostAt(board, point, opts = {}) {
   for (let i = board.objects.length - 1; i >= 0; i--) {
     const object = board.objects[i];
     if (hits(board, object, point, how)) return object.id;
+    if (object.type !== "layout" || !inside(object.box, point)) continue;
+    // A layout's body: its own content first, also where that lies below it in the list.
+    const content = new Set(expandForMove(board, [object.id]));
+    for (let j = i - 1; j >= 0; j--) {
+      const below = board.objects[j];
+      if (content.has(below.id) && hits(board, below, point, how))
+        return below.id;
+    }
+    return object.id;
   }
   return null;
 }
@@ -605,6 +636,11 @@ export function scaleObjects(board, ids, from, to) {
     const box = patch.box;
     const kx = box.w / layout.box.w;
     const ky = box.h / layout.box.h;
+    if (hasTracks(layout)) {
+      for (const [id, member] of reflowPatches(board, { ...layout, box }))
+        patches.set(id, member);
+      continue;
+    }
     patch.cells = layout.cells.map((cell) => {
       const [x, w] = cellSpan(cell.box.x, cell.box.w, kx, box.w);
       const [y, h] = cellSpan(cell.box.y, cell.box.h, ky, box.h);
@@ -633,6 +669,53 @@ export function scaleObjects(board, ids, from, to) {
   );
 }
 
+/** The box content takes in a cell: the whole content space, or fitted to it in proportion. */
+function fittedBox(board, object, room) {
+  const from = objectBounds(board, object);
+  if (!from) return null;
+  const keeps = defaultAspectLocked(object) || !BOXED.has(object.type);
+  return { from, to: keeps ? fitInside(from, room) : room };
+}
+
+/**
+ * The geometry patches that put the object `id` into the cell box `box` (DG-538): an image, an
+ * Atlas asset, a drawing and a group keep their proportions, everything else fills the cell.
+ */
+export function fitIntoCell(board, id, box) {
+  const object = objectOf(board, id);
+  const fitted = object && fittedBox(board, object, cellContentBox(box));
+  return fitted ? scaleObjects(board, [id], fitted.from, fitted.to) : new Map();
+}
+
+/**
+ * The patches of the content of `next`, a layout of `board` with a changed box, tracks, gap or
+ * cells: the one object of a cell is fitted into it; several objects (only a source written by
+ * hand has them) map from the old cell to the new one. Content of a cell that stays is not touched.
+ */
+export function reflowPatches(board, next) {
+  const before = objectOf(board, next.id);
+  const boxes = relativeCellBoxes(next);
+  const patches = new Map();
+  next.cells.forEach((cell, index) => {
+    const box = {
+      ...boxes[index],
+      x: r2(next.box.x + boxes[index].x),
+      y: r2(next.box.y + boxes[index].y),
+    };
+    const old = before && cellBounds(before, cell.id);
+    if (old && ["x", "y", "w", "h"].every((key) => old[key] === box[key]))
+      return;
+    const made =
+      cell.members.length === 1
+        ? fitIntoCell(board, cell.members[0], box)
+        : old && cell.members.length > 1
+          ? scaleObjects(board, cell.members, old, box)
+          : [];
+    for (const [id, patch] of made) patches.set(id, patch);
+  });
+  return patches;
+}
+
 /** A new board with each patch merged into its object; the input board is unchanged. */
 export function withPatches(board, patches) {
   if (!patches.size) return board;
@@ -640,7 +723,12 @@ export function withPatches(board, patches) {
     ...board,
     objects: board.objects.map((object) => {
       const patch = patches.get(object.id);
-      return patch ? { ...object, ...patch } : object;
+      if (!patch) return object;
+      const next = { ...object, ...patch };
+      if (!hasTracks(next)) return next;
+      const boxes = relativeCellBoxes(next);
+      next.cells = next.cells.map((cell, i) => ({ ...cell, box: boxes[i] }));
+      return next;
     }),
   };
 }

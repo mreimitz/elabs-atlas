@@ -25,6 +25,8 @@ import {
   storeBoard,
 } from "./helpers/whiteboard-timing-content.mjs";
 
+import { SURFACES } from "./helpers/whiteboard-timing-surfaces.mjs";
+
 const placements = (board) =>
   board.objects.filter((o) => o.type === "placement");
 const uuid = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -158,6 +160,31 @@ test("a board without pictures is stored in one call", async () => {
   assert.ok((await storeBoard(api, "plain", board)).board === board);
   assert.equal(posts().length, 1);
   assert.equal(posts()[0].json.yaml, whiteboardYaml(board));
+});
+
+test("the board with layouts has four, filled, with the middle of the first one free", () => {
+  const board = fixtureBoard("representative-layouts");
+  const { diagnostics } = loadWhiteboard(whiteboardYaml(board));
+  assert.deepEqual(diagnostics, []);
+  const layouts = board.objects.filter((o) => o.type === "layout");
+  assert.deepEqual(
+    layouts.map((o) => [
+      o.layout,
+      o.cells.filter((c) => c.members.length).length,
+    ]),
+    [
+      ["grid", 4],
+      ["bento", 5],
+      ["card-grid", 3],
+      ["card", 1],
+    ],
+  );
+  assert.equal(layouts[0].cells.length, 6);
+  assert.equal(board.objects.length, 124);
+  const inView = board.objects.map((o) => o.id);
+  assert.equal(SURFACES.editor.subject(inView, board), layouts[0].id);
+  const plain = fixtureBoard("representative-v2");
+  assert.match(SURFACES.editor.subject(inView, plain), /^st/);
 });
 
 test("the pictures are PNGs, each number another", () => {

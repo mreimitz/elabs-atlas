@@ -1,6 +1,6 @@
 /**
  * DG-534: the whiteboard editor's tool row (Select, Hand, Sticky, Text, Shape, Connector,
- * Frame; DG-535: Pen, Eraser), in the board's own bar. D2c-2: the bar (`src/shell/top-bar.tsx`, drawn by `AssetBar`)
+ * Layout; DG-535: Pen, Eraser), in the board's own bar. D2c-2: the bar (`src/shell/top-bar.tsx`, drawn by `AssetBar`)
  * offers a whiteboard an empty target in its views slot (`src/shell/asset-bar-slot.tsx`), and the
  * editor renders this row into it with a portal, so the board has one bar and no strip under it.
  * The read-only view renders no row. It is a named group, not a toolbar: Tab visits the buttons
@@ -10,6 +10,9 @@
  * the pressed tool with the primary border on the accent plate (`PRESSED`). The row reads only the store's tool channel, so a tool
  * change renders the row and nothing else; a click hands focus back to the canvas, where the
  * keys act. The Shape button opens the six shapes; R picks the last one again.
+ *
+ * DG-538: the Layout button replaces the Frame button. Its menu holds Frame (F) and the four
+ * layouts, each with a small picture of its cells; G opens the same menu.
  *
  * Touch (item "Pointer, touch and stylus"): on a touch screen a finger's drag on empty canvas
  * pans, so the row adds one toggle, "Drag to select", after the tools: while it is pressed that
@@ -29,6 +32,7 @@ import {
   Eraser,
   Frame,
   Hand,
+  LayoutDashboard,
   MousePointer2,
   PackagePlus,
   Pen,
@@ -48,6 +52,8 @@ import {
   DropdownMenuContent,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuShortcut,
   DropdownMenuTrigger,
   Tooltip,
   TooltipContent,
@@ -55,7 +61,12 @@ import {
   TooltipTrigger,
   cn,
 } from "@elabs-ai/components-ui";
-import type { ShapeKind } from "../../spec/whiteboard-source.mjs";
+import {
+  LAYOUT_PRESETS,
+  layoutCells,
+  presetLayout,
+} from "../../spec/whiteboard-layout.mjs";
+import type { LayoutKind, ShapeKind } from "../../spec/whiteboard-source.mjs";
 import { WithTooltip } from "../../shell/with-tooltip";
 import type { EditorController } from "./editor-controller";
 import { EDITOR_LABELS, menuShortcut } from "./editor-labels";
@@ -63,13 +74,14 @@ import { leave } from "../zoom-control";
 import { SHAPE_KINDS, TOOLS, type EditorTool } from "./editor-tools";
 import { editorRenderProbe } from "./render-probe";
 
-const TOOL_ICONS: Record<Exclude<EditorTool, "shape">, ReactNode> = {
+export const TOOL_ICONS: Record<Exclude<EditorTool, "shape">, ReactNode> = {
   select: <MousePointer2 />,
   hand: <Hand />,
   sticky: <StickyNote />,
   text: <Type />,
   connector: <Spline />,
   frame: <Frame />,
+  layout: <LayoutDashboard />,
   pen: <Pen />,
   eraser: <Eraser />,
 };
@@ -83,6 +95,21 @@ export const SHAPE_ICONS: Record<ShapeKind, ReactNode> = {
   cylinder: <Cylinder />,
 };
 
+/** The cells of each layout, small enough for a menu entry. */
+const LAYOUT_PICTURES = LAYOUT_PRESETS.map((preset) => {
+  const size = { w: 240, h: 160 };
+  const tracks = presetLayout(preset, size, 16)!;
+  return {
+    preset,
+    cells: layoutCells({
+      ...tracks,
+      layout: preset,
+      box: { x: 0, y: 0, ...size },
+      cells: tracks.cells.map((cell, i) => ({ id: `c${i + 1}`, ...cell })),
+    }),
+  };
+});
+
 /**
  * The library toggle's pressed look, as the Outline button beside Done wears it. The gray plate
  * (`bg-muted`) is 1.02:1 on the bar in Dark: which tool was on could not be seen.
@@ -93,12 +120,17 @@ const PRESSED =
 export const ToolRow = memo(function ToolRow({
   controller,
   focusCanvas,
+  layoutMenu,
+  setLayoutMenu,
 }: {
   controller: EditorController;
   focusCanvas: () => void;
+  /** Whether the Layout menu is open; G opens it too. */
+  layoutMenu: boolean;
+  setLayoutMenu: (open: boolean) => void;
 }) {
   const { store } = controller;
-  const { tool, shape, touch, touchMarquee } = useSyncExternalStore(
+  const { tool, shape, layout, touch, touchMarquee } = useSyncExternalStore(
     store.subscribeTool,
     store.getTool,
   );
@@ -112,8 +144,8 @@ export const ToolRow = memo(function ToolRow({
     key: string,
     icon: ReactNode,
     onClick?: () => void,
+    pressed = entry === tool,
   ) => {
-    const pressed = entry === tool;
     return (
       <Button
         type="button"
@@ -138,7 +170,84 @@ export const ToolRow = memo(function ToolRow({
         className="flex shrink-0 items-center gap-0.5"
       >
         {TOOLS.map(({ tool: entry, key }) =>
-          entry === "shape" ? (
+          entry === "frame" ? null : entry === "layout" ? (
+            <DropdownMenu
+              key={entry}
+              open={layoutMenu}
+              onOpenChange={setLayoutMenu}
+            >
+              <WithTooltip label={EDITOR_LABELS.tools.layout} shortcut={key}>
+                <DropdownMenuTrigger asChild>
+                  {button(
+                    entry,
+                    key,
+                    TOOL_ICONS.layout,
+                    undefined,
+                    tool === "layout" || tool === "frame",
+                  )}
+                </DropdownMenuTrigger>
+              </WithTooltip>
+              <DropdownMenuContent
+                align="start"
+                aria-label={EDITOR_LABELS.layoutMenu}
+                data-slot="whiteboard-layout-menu"
+                onCloseAutoFocus={(event) => {
+                  event.preventDefault();
+                  focusCanvas();
+                }}
+              >
+                <DropdownMenuRadioGroup
+                  value={
+                    tool === "frame" ? "frame" : tool === "layout" ? layout : ""
+                  }
+                  onValueChange={(value) => {
+                    if (value === "frame") controller.setTool("frame");
+                    else controller.setTool("layout", value as LayoutKind);
+                  }}
+                >
+                  <DropdownMenuRadioItem value="frame" data-layout="frame">
+                    <span
+                      className="flex w-6 justify-center [&>svg]:size-4"
+                      aria-hidden="true"
+                    >
+                      {TOOL_ICONS.frame}
+                    </span>
+                    {EDITOR_LABELS.tools.frame}
+                    <DropdownMenuShortcut>
+                      {TOOLS.find((each) => each.tool === "frame")!.key}
+                    </DropdownMenuShortcut>
+                  </DropdownMenuRadioItem>
+                  <DropdownMenuSeparator />
+                  {LAYOUT_PICTURES.map(({ preset, cells }) => (
+                    <DropdownMenuRadioItem
+                      key={preset}
+                      value={preset}
+                      data-layout={preset}
+                    >
+                      <svg
+                        viewBox="0 0 240 160"
+                        className="h-4 w-6 text-muted-foreground"
+                        fill="currentColor"
+                        aria-hidden="true"
+                      >
+                        {cells.map(({ id, box }) => (
+                          <rect
+                            key={id}
+                            x={box.x}
+                            y={box.y}
+                            width={box.w}
+                            height={box.h}
+                            rx={12}
+                          />
+                        ))}
+                      </svg>
+                      {EDITOR_LABELS.layouts[preset]}
+                    </DropdownMenuRadioItem>
+                  ))}
+                </DropdownMenuRadioGroup>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : entry === "shape" ? (
             <DropdownMenu key={entry}>
               <WithTooltip label={EDITOR_LABELS.tools.shape} shortcut={key}>
                 <DropdownMenuTrigger asChild>

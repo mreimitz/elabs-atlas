@@ -699,7 +699,7 @@ test("the tool row sits in the board bar's views slot, a named group, with no st
       "text",
       "shape",
       "connector",
-      "frame",
+      "layout",
       "pen",
       "eraser",
       "whiteboard-undo",

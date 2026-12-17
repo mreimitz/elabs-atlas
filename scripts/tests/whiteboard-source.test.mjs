@@ -446,6 +446,7 @@ test("K3: a source over the byte limit is refused before it is read", () => {
 
 /** Codes the JSON Schema states too; the rest need the module (references, IDs, YAML). */
 const SCHEMA_CODES = new Set([
+  "conflicting-props",
   "not-a-whiteboard",
   "unsupported-version",
   "unknown-prop",

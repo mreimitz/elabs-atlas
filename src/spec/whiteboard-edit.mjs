@@ -25,7 +25,9 @@
  *
  * Units: a group selects, moves, duplicates, removes and arranges as its members; a frame as
  * itself and its members; a layout as itself and the members of its cells (DG-534 P2, P6, P7).
- * Bound connector ends are derived from their objects and never written (P7).
+ * Bound connector ends are derived from their objects and never written (P7). A layout cell takes
+ * connector ends as an object does, and goes with its layout (DG-538; the commands that make,
+ * change and fill layouts are in whiteboard-layout-edit.mjs).
  *
  * Options common to every command: `retiredIds` (IDs deleted earlier in the board's revision
  * chain; new IDs avoid them and the result is validated against them), `avoidIds` (IDs new IDs
@@ -46,6 +48,7 @@ import {
   visit,
 } from "yaml";
 import { inkReach } from "./whiteboard-ink.mjs";
+import { cellBounds } from "./whiteboard-layout.mjs";
 import {
   ANCHORS,
   ID_PATTERN,
@@ -106,17 +109,18 @@ const clone = (value) =>
 const isNumber = (value) => typeof value === "number" && Number.isFinite(value);
 /** Board units keep two decimals; `-0` prints as `0`. */
 const round2 = (value) => Math.round(value * 100) / 100 + 0;
-const asArray = (value) => (Array.isArray(value) ? value : []);
+export const asArray = (value) => (Array.isArray(value) ? value : []);
 const quote = (id) => JSON.stringify(String(id).slice(0, 64));
 
 class Refusal extends Error {
-  constructor(reason, detail) {
+  constructor(reason, detail, diagnostics) {
     super(detail);
     this.reason = reason;
+    this.diagnostics = diagnostics;
   }
 }
-const refuse = (reason, detail) => {
-  throw new Refusal(reason, detail);
+export const refuse = (reason, detail, diagnostics) => {
+  throw new Refusal(reason, detail, diagnostics);
 };
 
 function sameValue(a, b) {
@@ -254,6 +258,14 @@ class Model {
     );
   }
 
+  /** A new ID for the cell at `index` of the layout `layoutId`. */
+  newCellId(layoutId, index) {
+    let id = `${layoutId}c${index + 1}`;
+    while (this.taken(id)) id = `${id}x`;
+    this.allocated.add(id);
+    return id;
+  }
+
   /** Claims a caller's ID for a new object. */
   claim(id) {
     if (typeof id !== "string" || !ID_PATTERN.test(id))
@@ -331,6 +343,30 @@ class Model {
         return object;
     }
     return null;
+  }
+
+  /** The layout that has the cell `id`, or undefined. */
+  layoutOf(id) {
+    return layoutWith(this.objects, id);
+  }
+
+  /** The IDs of the cells of the layouts among `ids`. */
+  cellsOf(ids) {
+    const cells = new Set();
+    for (const id of ids)
+      for (const cell of asArray(this.byId.get(id)?.cells)) cells.add(cell.id);
+    return cells;
+  }
+
+  /** The connectors with an end on one of `ids` (objects or layout cells). */
+  boundTo(ids) {
+    return this.objects
+      .filter(
+        (object) =>
+          object.type === "connector" &&
+          [object.from, object.to].some((end) => ids.has(end?.object)),
+      )
+      .map((object) => object.id);
   }
 
   /** Removes `ids` from every member list. */
@@ -411,13 +447,28 @@ const pointsRect = (points, pad) =>
     pad,
   );
 
+/** The layout among `objects` that has the cell `id`, or undefined. */
+function layoutWith(objects, id) {
+  for (const object of objects)
+    if (
+      object.type === "layout" &&
+      asArray(object.cells).some((cell) => cell?.id === id)
+    )
+      return object;
+  return undefined;
+}
+
 /**
- * The bounds of one object of a plain board (P3 unit bounds): its box; a connector's two
+ * The bounds of one object or layout cell of a plain board (P3 unit bounds): its box; a connector's two
  * resolved ends; an ink stroke's points with half its drawn width; a group's members.
  */
 function boundsOf(byId, id, depth = 0) {
   const object = byId.get(id);
-  if (!object || depth > 8) return null;
+  if (depth > 8) return null;
+  if (!object) {
+    const layout = layoutWith(byId.values(), id);
+    return layout ? cellBounds(layout, id) : null;
+  }
   if (isRecord(object.box)) return object.box;
   if (object.type === "ink") {
     const at = object.at ?? { x: 0, y: 0 };
@@ -1020,12 +1071,13 @@ export function editDocument(text, options) {
 
 // ── Running a command ──────────────────────────────────────────────────────
 
-function run(text, options, change) {
+export function run(text, options, change) {
   try {
     return changeBoard(text, options, change);
   } catch (error) {
     if (!(error instanceof Refusal)) throw error;
-    return { ok: false, reason: error.reason, detail: error.message };
+    const { reason, message: detail, diagnostics } = error;
+    return { ok: false, reason, detail, ...(diagnostics && { diagnostics }) };
   }
 }
 
@@ -1125,7 +1177,7 @@ function changeBoard(text, options, change) {
 }
 
 /** Splits trailing command options from the common ones. */
-const common = (options) => ({
+export const common = (options) => ({
   retiredIds: options?.retiredIds,
   avoidIds: options?.avoidIds,
   maxBytes: options?.maxBytes,
@@ -1178,6 +1230,18 @@ export function updateBoardStyle(text, style, options = {}) {
   });
 }
 
+/** A copy of `object` with a claimed or new ID, its first key; the caller puts it on the board. */
+export function newObject(model, object) {
+  if (!isRecord(object) || !OBJECT_TYPES.includes(object.type))
+    refuse(
+      "bad-argument",
+      `Each object needs a type, one of: ${OBJECT_TYPES.join(", ")}.`,
+    );
+  const { id: given, ...copy } = clone(object);
+  const id = given === undefined ? model.newId(copy.type) : model.claim(given);
+  return { id, ...copy };
+}
+
 /**
  * Inserts `objects` (each a mapping with a `type`; a missing `id` is allocated by
  * `newObjectId`). They go on top of the z-order, or right after the object `after`, or at the
@@ -1188,22 +1252,7 @@ export function insertObjects(text, objects, options = {}) {
   return run(text, common(options), (model) => {
     if (!Array.isArray(objects) || objects.length === 0)
       refuse("bad-argument", "Give at least one object to insert.");
-    const created = objects.map((object) => {
-      if (!isRecord(object) || !OBJECT_TYPES.includes(object.type))
-        refuse(
-          "bad-argument",
-          `Each object needs a type, one of: ${OBJECT_TYPES.join(", ")}.`,
-        );
-      const copy = clone(object);
-      const id =
-        copy.id === undefined ? model.newId(copy.type) : model.claim(copy.id);
-      return {
-        id,
-        ...Object.fromEntries(
-          Object.entries(copy).filter(([key]) => key !== "id"),
-        ),
-      };
-    });
+    const created = objects.map((object) => newObject(model, object));
     let index = model.objects.length;
     if (options.after === null) index = 0;
     else if (options.after !== undefined)
@@ -1232,12 +1281,14 @@ export function insertObjects(text, objects, options = {}) {
  * Sets keys of objects: `updates` is `[{ id, set }]`; a `null` value removes the key, and
  * `locked: false` removes the lock (false is the default). `id` and `type` never change, and
  * `members` is refused: `group`, `ungroup` and `frame` change membership, with their lock checks.
- * A locked object takes only a change of `locked`.
+ * A locked object takes only a change of `locked`. Connectors on a cell that a layout's new
+ * `cells` leave out are removed, as when an object is (DG-538).
  */
 export function updateObjects(text, updates, options = {}) {
   return run(text, common(options), (model) => {
     if (!Array.isArray(updates) || updates.length === 0)
       refuse("bad-argument", "Give at least one { id, set } update.");
+    const cells = model.cellsOf(updates.map((update) => update?.id));
     for (const update of updates) {
       const object = model.get(update?.id);
       const set = update.set;
@@ -1268,77 +1319,82 @@ export function updateObjects(text, updates, options = {}) {
         else object[key] = clone(value);
       }
     }
+    for (const id of model.cellsOf(updates.map((update) => update.id)))
+      cells.delete(id);
+    const unbound = model.boundTo(cells);
+    if (unbound.length > 0) removeFrom(model, unbound);
     return { ids: updates.map((update) => update.id) };
   });
 }
 
 /**
  * Removes objects (P5). A group, frame or layout goes with its members. Connectors bound to a
- * removed object go too; removed IDs leave every member list; a group left with fewer than two
+ * removed object, or to a cell of a removed layout, go too; removed IDs leave every member list; a group left with fewer than two
  * members dissolves as `ungroup` does (its last member takes its place in member lists and step
  * views); a step whose view names a removed object, or shows nothing any more, is rewritten to
  * `{ rect }` around what it showed, as it was. A locked group keeps its members; a locked frame's
  * contents stay free (people lock frames as backdrops). `ids` are every removed and dissolved ID.
  */
 export function removeObjects(text, ids, options = {}) {
-  return run(text, common(options), (model) => {
-    const gone = model.expand(model.ids(ids));
-    for (const object of model.objects)
-      if (
-        object.type === "connector" &&
-        [object.from, object.to].some((end) => gone.has(end?.object))
-      )
-        gone.add(object.id);
-    model.unlocked(
-      model.objects.filter((object) => gone.has(object.id)).map((o) => o.id),
-      "remove",
+  return run(text, common(options), (model) => ({
+    ids: removeFrom(model, model.expand(model.ids(ids))),
+  }));
+}
+
+/** `removeObjects` within a command: removes exactly `ids` and what is bound to them. */
+export function removeFrom(model, ids) {
+  const gone = new Set(ids);
+  for (const id of model.boundTo(new Set([...gone, ...model.cellsOf(gone)])))
+    gone.add(id);
+  model.unlocked(
+    model.objects.filter((object) => gone.has(object.id)).map((o) => o.id),
+    "remove",
+  );
+  model.groupsKeep(gone);
+  // Bounds and step views as they were, before anything below changes them.
+  const original = clone(model.value);
+  const originalById = new Map(
+    original.objects.map((object) => [object.id, object]),
+  );
+  model.setObjects(model.objects.filter((object) => !gone.has(object.id)));
+  model.dropMembership(gone);
+  const dissolved = [];
+  for (;;) {
+    const lone = model.objects.find(
+      (object) => object.type === "group" && asArray(object.members).length < 2,
     );
-    model.groupsKeep(gone);
-    // Bounds and step views as they were, before anything below changes them.
-    const original = clone(model.value);
-    const originalById = new Map(
-      original.objects.map((object) => [object.id, object]),
-    );
-    model.setObjects(model.objects.filter((object) => !gone.has(object.id)));
-    model.dropMembership(gone);
-    const dissolved = [];
-    for (;;) {
-      const lone = model.objects.find(
-        (object) =>
-          object.type === "group" && asArray(object.members).length < 2,
-      );
-      if (!lone) break;
-      dissolved.push(lone.id);
-      model.dissolve(lone);
-    }
-    const steps = asArray(model.value.steps);
-    for (const [index, step] of steps.entries()) {
-      const view = asArray(original.steps)[index]?.view;
-      if (!isRecord(view) || !isRecord(step?.view)) continue;
-      const shown =
-        typeof view.frame === "string"
-          ? [view.frame]
-          : typeof view.layout === "string"
-            ? [view.layout]
-            : Array.isArray(view.objects)
-              ? view.objects
-              : [];
-      // A view still showing something (a dissolved group's survivor) keeps its objects.
-      const emptied =
-        Array.isArray(step.view.objects) && step.view.objects.length === 0;
-      if (!emptied && !shown.some((id) => gone.has(id))) continue;
-      const rect = union(shown.map((id) => boundsOf(originalById, id)));
-      if (rect) step.view = { rect: stepRect(rect) };
-    }
-    return { ids: [...gone, ...dissolved] };
-  });
+    if (!lone) break;
+    dissolved.push(lone.id);
+    model.dissolve(lone);
+  }
+  const steps = asArray(model.value.steps);
+  for (const [index, step] of steps.entries()) {
+    const view = asArray(original.steps)[index]?.view;
+    if (!isRecord(view) || !isRecord(step?.view)) continue;
+    const shown =
+      typeof view.frame === "string"
+        ? [view.frame]
+        : typeof view.layout === "string"
+          ? [view.layout]
+          : Array.isArray(view.objects)
+            ? view.objects
+            : [];
+    // A view still showing something (a dissolved group's survivor) keeps its objects.
+    const emptied =
+      Array.isArray(step.view.objects) && step.view.objects.length === 0;
+    if (!emptied && !shown.some((id) => gone.has(id))) continue;
+    const rect = union(shown.map((id) => boundsOf(originalById, id)));
+    if (rect) step.view = { rect: stepRect(rect) };
+  }
+  return [...gone, ...dissolved];
 }
 
 /**
  * Puts `object` (a mapping with a `type`, without an ID) in the place of `id`: its layer, its
  * frame, group and layout cell, and the steps that show it. The new object gets a new ID, since
  * an ID never changes its type. Connectors bound to `id` bind to the new object, or keep their
- * end as a point where that type takes no connector. `ids` is the new ID.
+ * end as a point where that type takes no connector; so do those on a cell of a replaced layout.
+ * `ids` is the new ID.
  */
 export function replaceObject(text, id, object, options = {}) {
   return run(text, common(options), (model) => {
@@ -1348,14 +1404,16 @@ export function replaceObject(text, id, object, options = {}) {
     if (!isRecord(object) || !OBJECT_TYPES.includes(object.type))
       refuse("bad-argument", "The new object needs a type.");
     const next = model.newId(object.type);
-    const box = boundsOf(model.byId, id);
+    const cells = model.cellsOf([id]);
     for (const item of model.objects)
       if (item.type === "connector")
         for (const key of ["from", "to"]) {
           const end = item[key];
-          if (end?.object !== id) continue;
-          if (!UNBINDABLE.has(object.type)) end.object = next;
+          if (end?.object !== id && !cells.has(end?.object)) continue;
+          if (end.object === id && !UNBINDABLE.has(object.type))
+            end.object = next;
           else {
+            const box = boundsOf(model.byId, end.object);
             const { x, y } = anchorPoint(box, end.anchor);
             item[key] = { point: { x: round2(x), y: round2(y) } };
           }
@@ -1550,7 +1608,7 @@ function facing(box, toward) {
 }
 
 /**
- * Connects two ends with a new connector on top. An end is an object ID (bound, on the side
+ * Connects two ends with a new connector on top. An end is an object or cell ID (bound, on the side
  * facing the other end), `{ object, anchor? }`, a free `{ point: { x, y } }` or `{ x, y }`.
  * Other keys (`label`, `color`, `line`, `pattern`, `arrow`, `id`) go on the connector.
  */
@@ -1572,10 +1630,11 @@ export function connect(text, args = {}, options = {}) {
           `${name} must be an object ID, { object, anchor } or a point.`,
         );
       if (end.object !== undefined) {
-        model.get(end.object, {
-          types: OBJECT_TYPES.filter((type) => !UNBINDABLE.has(type)),
-          verb: "a connector end",
-        });
+        if (!layoutWith(model.objects, end.object))
+          model.get(end.object, {
+            types: OBJECT_TYPES.filter((type) => !UNBINDABLE.has(type)),
+            verb: "a connector end",
+          });
         if (end.anchor !== undefined && !ANCHORS.includes(end.anchor))
           refuse(
             "bad-argument",
@@ -1619,7 +1678,7 @@ export function connect(text, args = {}, options = {}) {
 }
 
 /** Moves one object's own geometry: box, ink origin, free connector points. */
-function shift(object, dx, dy) {
+export function shift(object, dx, dy) {
   const move = (point) => {
     point.x = round2(point.x + dx);
     point.y = round2(point.y + dy);
@@ -1646,16 +1705,22 @@ export function duplicate(text, ids, options = {}) {
       refuse("bad-argument", "offset must be a number of board units.");
     const asked = model.ids(ids);
     const set = model.expand(asked);
+    const cells = model.cellsOf(set);
+    const copied = (id) => set.has(id) || cells.has(id);
     for (const object of model.objects)
       if (
         object.type === "connector" &&
-        [object.from, object.to].every((end) => set.has(end?.object))
+        [object.from, object.to].every((end) => copied(end?.object))
       )
         set.add(object.id);
     const copies = new Map();
     for (const object of model.objects)
       if (set.has(object.id)) copies.set(object.id, model.newId(object.type));
-    const mapId = (id) => copies.get(id) ?? id;
+    const cellCopies = new Map();
+    for (const [id, copy] of copies)
+      for (const [index, cell] of asArray(model.byId.get(id).cells).entries())
+        cellCopies.set(cell.id, model.newCellId(copy, index));
+    const mapId = (id) => copies.get(id) ?? cellCopies.get(id) ?? id;
     const list = [];
     const joins = [];
     for (const object of model.objects) {
@@ -1669,16 +1734,11 @@ export function duplicate(text, ids, options = {}) {
         for (const end of [copy.from, copy.to])
           if (typeof end?.object === "string") end.object = mapId(end.object);
       if (Array.isArray(copy.cells))
-        copy.cells = copy.cells.map((cell, index) => {
-          let cellId = `${copy.id}c${index + 1}`;
-          while (model.taken(cellId)) cellId = `${cellId}x`;
-          model.allocated.add(cellId);
-          return {
-            ...cell,
-            id: cellId,
-            members: asArray(cell.members).map(mapId),
-          };
-        });
+        copy.cells = copy.cells.map((cell) => ({
+          ...cell,
+          id: mapId(cell.id),
+          members: asArray(cell.members).map(mapId),
+        }));
       const owner = model.containerOf(object.id, "frame");
       if (owner && !set.has(owner.id)) joins.push([owner, copy.id]);
       list.push(copy);

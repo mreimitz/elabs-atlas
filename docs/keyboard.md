@@ -254,6 +254,14 @@ selected); what is chosen goes to the middle of the visible canvas. While one st
 `Tab` goes to its "Choose scene…" button first and from there to the next object; `Shift` `Tab`
 and `Esc` go back to the story. An object that `Tab` selects outside the view is brought into it.
 
+`G` opens the Layout menu (DG-538): a frame, or a grid, a bento grid, a card or a card grid, placed
+like any other object. While a layout is selected, `Enter` goes into its first cell, the arrow keys
+go from cell to cell and `Esc` goes back to the layout. In a cell, `Tab` selects its content and
+`Delete` removes that content, never the cell. `Enter` in an empty cell opens what can be added
+there, and `N`, `T` or `R` followed by `Enter`, or `Mod` `V`, put the new object into it. An arrow
+key moves the content inside its cell; once its middle is outside, it has left the cell. `Delete`
+on the layout itself asks whether its content stays on the board.
+
 An image file (DG-536) comes onto the board with "Image from file…" in the same menu: it goes to the
 middle of the visible canvas, or to where the menu was opened with the pointer. `Mod` `V` places an
 image or text from the clipboard at the last pointer position on the canvas, else in the middle. Text
@@ -262,45 +270,47 @@ wins over any other text beside it. In an open text a paste stays with the text.
 goes to its "Try again" and "Remove" buttons first and from there to the first object; `Esc`, and
 `Shift` `Tab` on the first button, go back to the canvas.
 
-| Keys                          | Second binding | What it does                                                                                                           |
-| ----------------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `V`                           |                | The Select tool                                                                                                        |
-| `H`                           |                | The Hand tool, to pan                                                                                                  |
-| `N`                           |                | The Sticky tool (a click places a note, a drag draws it)                                                               |
-| `T`                           |                | The Text tool                                                                                                          |
-| `R`                           |                | The Shape tool, with the shape picked last                                                                             |
-| `C`                           |                | The Connector tool (drawn from or to a shape, it binds to it)                                                          |
-| `F`                           |                | The Frame tool (drawn around objects, it takes them in)                                                                |
-| `D`                           |                | The Pen tool (it stays on after a stroke)                                                                              |
-| `X`                           |                | The Eraser tool (it takes whole strokes)                                                                               |
-| `Shift` `D`                   |                | With the Pen tool on, the next brush                                                                                   |
-| `1` `2` `3` `4`               |                | With the Pen tool on, a width of 1, 3, 6 or 12                                                                         |
-| `Space`                       |                | Hold for the Hand while another tool is on                                                                             |
-| `Enter`                       |                | With a creation tool on, place its object (a frame around the selection, a connector between the two selected objects) |
-| `Enter`                       | `F2`           | With the Select tool, type the selected object's text or open the selected Atlas asset (a double-click does too)       |
-| `←` `→` `↑` `↓`               |                | Move the selection 8 units (with Shift, 1)                                                                             |
-| `Mod` `←` `→` `↑` `↓`         |                | Resize the selection from its bottom-right corner by 8 units (with Shift, 1)                                           |
-| `Alt`                         |                | Hold to turn off snapping during a move, resize or drawing drag                                                        |
-| `Alt` `Shift` `←` `→` `↑` `↓` |                | Add a connected shape in the arrow's direction                                                                         |
-| `Alt` `Shift` `T`             |                | Open the Tidy selection preview                                                                                        |
-| `Mod` `A`                     |                | Select everything that is not locked                                                                                   |
-| `Tab`                         | `Shift` `Tab`  | Select the next or the previous object                                                                                 |
-| `Shift` `Enter`               |                | On an Outline entry, add the object to the selection or take it out (Shift+click does too)                             |
-| `Esc`                         |                | Cancel a drag, then go back to the Select tool, then clear the selection                                               |
-| `Mod` `D`                     |                | Duplicate the selection, 16 units to the side                                                                          |
-| `Mod` `V`                     |                | Place an image or text from the clipboard at the pointer, else in the middle                                           |
-| `Delete`                      | `Backspace`    | Delete the selection                                                                                                   |
-| `Mod` `G`                     |                | Group the selection                                                                                                    |
-| `Mod` `Shift` `G`             |                | Ungroup the selected groups                                                                                            |
-| `]`                           |                | Bring the selection forward                                                                                            |
-| `[`                           |                | Send the selection backward                                                                                            |
-| `Mod` `]`                     |                | Bring the selection to the front                                                                                       |
-| `Mod` `[`                     |                | Send the selection to the back                                                                                         |
-| `Mod` `0`                     |                | Zoom to fit the board                                                                                                  |
-| `Mod` `1`                     |                | Zoom to 100 %                                                                                                          |
-| `Mod` `+`                     |                | Zoom in                                                                                                                |
-| `Mod` `-`                     |                | Zoom out                                                                                                               |
-| `Shift` `F10`                 | `Menu`         | Open the menu of the selection, else of the board                                                                      |
+| Keys                          | Second binding | What it does                                                                                                                                  |
+| ----------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| `V`                           |                | The Select tool                                                                                                                               |
+| `H`                           |                | The Hand tool, to pan                                                                                                                         |
+| `N`                           |                | The Sticky tool (a click places a note, a drag draws it)                                                                                      |
+| `T`                           |                | The Text tool                                                                                                                                 |
+| `R`                           |                | The Shape tool, with the shape picked last                                                                                                    |
+| `C`                           |                | The Connector tool (drawn from or to a shape, it binds to it)                                                                                 |
+| `F`                           |                | The Frame tool (drawn around objects, it takes them in)                                                                                       |
+| `G`                           |                | Open the Layout menu (frame, grid, bento grid, cards)                                                                                         |
+| `D`                           |                | The Pen tool (it stays on after a stroke)                                                                                                     |
+| `X`                           |                | The Eraser tool (it takes whole strokes)                                                                                                      |
+| `Shift` `D`                   |                | With the Pen tool on, the next brush                                                                                                          |
+| `1` `2` `3` `4`               |                | With the Pen tool on, a width of 1, 3, 6 or 12                                                                                                |
+| `Space`                       |                | Hold for the Hand while another tool is on                                                                                                    |
+| `Enter`                       |                | With a creation tool on, place its object (a frame around the selection, a connector between the two selected objects)                        |
+| `Enter`                       | `F2`           | With the Select tool, type the selected object's text, open the selected Atlas asset or go into the selected layout (a double-click does too) |
+| `←` `→` `↑` `↓`               |                | With a cell of a layout selected, go to the next cell                                                                                         |
+| `←` `→` `↑` `↓`               |                | Move the selection 8 units (with Shift, 1)                                                                                                    |
+| `Mod` `←` `→` `↑` `↓`         |                | Resize the selection from its bottom-right corner by 8 units (with Shift, 1)                                                                  |
+| `Alt`                         |                | Hold to turn off snapping during a move, resize or drawing drag                                                                               |
+| `Alt` `Shift` `←` `→` `↑` `↓` |                | Add a connected shape in the arrow's direction                                                                                                |
+| `Alt` `Shift` `T`             |                | Open the Tidy selection preview                                                                                                               |
+| `Mod` `A`                     |                | Select everything that is not locked                                                                                                          |
+| `Tab`                         | `Shift` `Tab`  | Select the next or the previous object                                                                                                        |
+| `Shift` `Enter`               |                | On an Outline entry, add the object to the selection or take it out (Shift+click does too)                                                    |
+| `Esc`                         |                | Cancel a drag, then go back to the Select tool, then clear the selection                                                                      |
+| `Mod` `D`                     |                | Duplicate the selection, 16 units to the side                                                                                                 |
+| `Mod` `V`                     |                | Place an image or text from the clipboard at the pointer, else in the middle                                                                  |
+| `Delete`                      | `Backspace`    | Delete the selection                                                                                                                          |
+| `Mod` `G`                     |                | Group the selection                                                                                                                           |
+| `Mod` `Shift` `G`             |                | Ungroup the selected groups                                                                                                                   |
+| `]`                           |                | Bring the selection forward                                                                                                                   |
+| `[`                           |                | Send the selection backward                                                                                                                   |
+| `Mod` `]`                     |                | Bring the selection to the front                                                                                                              |
+| `Mod` `[`                     |                | Send the selection to the back                                                                                                                |
+| `Mod` `0`                     |                | Zoom to fit the board                                                                                                                         |
+| `Mod` `1`                     |                | Zoom to 100 %                                                                                                                                 |
+| `Mod` `+`                     |                | Zoom in                                                                                                                                       |
+| `Mod` `-`                     |                | Zoom out                                                                                                                                      |
+| `Shift` `F10`                 | `Menu`         | Open the menu of the selection, else of the board                                                                                             |
 
 ## Stories
 

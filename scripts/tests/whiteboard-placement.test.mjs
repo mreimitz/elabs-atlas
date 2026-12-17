@@ -70,6 +70,7 @@ test("every document kind has its default size, and an unknown kind gets a card"
     product: "280x96",
     theme: "280x96",
     "document-design": "280x96",
+    "design-package": "280x96",
     whiteboard: "280x96",
     chart: "720x480",
   });
@@ -482,6 +483,7 @@ test("a picture keeps its shape in a resize; a document and a typed card are fre
     product: false,
     theme: false,
     "document-design": false,
+    "design-package": false,
     whiteboard: false,
     chart: true,
     null: true,

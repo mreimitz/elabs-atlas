@@ -468,7 +468,8 @@ export function fieldLayout(item: SceneItem, text: string): FieldLayout | null {
         color: item.kind === "text" ? item.color : "var(--foreground-1)",
       };
     }
-    case "frame": {
+    case "frame":
+    case "layout": {
       // A title cut at the frame's edge is typed in full, past that edge.
       const full = textWidth(oneLine(text), TITLE.size, TITLE.weight) + CARET;
       const w = Math.max(item.box.w, MIN_FIELD, full + TITLE.pad * 2);

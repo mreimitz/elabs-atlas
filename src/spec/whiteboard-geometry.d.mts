@@ -4,6 +4,7 @@ import type {
   Point,
   Rect,
   WhiteboardBoard,
+  WhiteboardLayout,
   WhiteboardObject,
 } from "./whiteboard-source.mjs";
 
@@ -11,7 +12,7 @@ import type {
 export declare const MIN_SIZE: 8;
 /** Click distance for connectors and ink, in board units. */
 export declare const HIT_TOLERANCE: 6;
-/** Height of a frame's or layout's title band, the only place a click selects it. */
+/** Height of a frame's or layout's title band; a click selects a frame only there. */
 export declare const TITLE_BAND: 32;
 
 /** A resize handle: an edge or a corner, by compass direction. */
@@ -39,7 +40,15 @@ export type MarqueeMode = "touching" | "enclosing";
 /** The geometry a scale writes into one object. */
 export type GeometryPatch =
   | { box: Rect }
-  /** A layout: its box and every cell, each cell box relative to the new layout box. */
+  /** A layout's tracks or gap: its cells follow (DG-538). */
+  | {
+      columns?: number[];
+      rows?: number[];
+      gap?: number;
+      from?: never;
+      to?: never;
+    }
+  /** A layout that gives cell boxes: its box and every cell, relative to the new layout box. */
   | { box: Rect; cells: { id: string; box: Rect; members: string[] }[] }
   | { at: Point; points: number[][] }
   | { from?: { point: Point }; to?: { point: Point } };
@@ -51,12 +60,34 @@ export declare function connectorEnds(
   board: WhiteboardBoard,
   connector: WhiteboardObject | string,
 ): { from: Point; to: Point } | null;
+/** The object `id` of a board, or null. */
+export declare function objectOf(
+  board: WhiteboardBoard,
+  id: string,
+): WhiteboardObject | null;
+/** The layout a cell ID belongs to, or null (DG-538). */
+export declare function layoutOfCell(
+  board: WhiteboardBoard,
+  id: string,
+): WhiteboardLayout | null;
+/** The patches that put an object into a cell's box, fitted to its content space (DG-538). */
+export declare function fitIntoCell(
+  board: WhiteboardBoard,
+  id: string,
+  box: Rect,
+): Map<string, GeometryPatch>;
+/** The patches of a layout's content after its box, tracks, gap or cells changed (DG-538). */
+export declare function reflowPatches(
+  board: WhiteboardBoard,
+  next: Pick<WhiteboardLayout, "id" | "layout" | "box" | "cells"> &
+    Partial<WhiteboardLayout>,
+): Map<string, GeometryPatch>;
 /** The selection unit an object belongs to: its outermost group, or the object itself. */
 export declare function unitOf(
   board: WhiteboardBoard,
   id: string,
 ): string | null;
-/** The bounds of one object or unit; null when it has no drawable geometry. */
+/** The bounds of one object, unit or layout cell; null when it has no drawable geometry. */
 export declare function unitBounds(
   board: WhiteboardBoard,
   unitId: string,

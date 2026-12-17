@@ -66,8 +66,8 @@ export function createBoardDrop({
   payloads: readonly DropPayload[];
   /** A client point in board units. */
   toBoard(clientX: number, clientY: number): Point;
-  /** Shows a preview, or takes it away. */
-  show(preview: DropPreview | null): void;
+  /** Shows a preview of a drop at `point` (board units), or takes it away. */
+  show(preview: DropPreview | null, point: Point | null): void;
   /** Runs after a drop was taken (the canvas takes the focus). */
   dropped?(): void;
 }): BoardDrop {
@@ -78,19 +78,19 @@ export function createBoardDrop({
   return {
     over(event) {
       const payload = ownerOf(event);
-      const preview =
-        payload?.preview(toBoard(event.clientX, event.clientY)) ?? null;
-      show(preview);
+      const point = toBoard(event.clientX, event.clientY);
+      const preview = payload?.preview(point) ?? null;
+      show(preview, point);
       if (!payload || !preview) return;
       event.preventDefault();
       event.stopPropagation();
       event.dataTransfer!.dropEffect = payload.effect;
     },
     leave(inside) {
-      if (!inside) show(null);
+      if (!inside) show(null, null);
     },
     drop(event) {
-      show(null);
+      show(null, null);
       const payload = ownerOf(event);
       if (!payload) return;
       // Ours even when it is refused: the browser must not open or insert it.
@@ -101,6 +101,6 @@ export function createBoardDrop({
       payload.drop(event.dataTransfer!, point);
       dropped?.();
     },
-    end: () => show(null),
+    end: () => show(null, null),
   };
 }

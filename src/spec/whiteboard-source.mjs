@@ -18,7 +18,7 @@
  *         color?, line?, pattern? }      # rounded is a rounded rectangle
  *     - { id, type: connector, from: <end>, to: <end>, label?, color?, line?, pattern?,
  *         arrow?: none|start|end|both }
- *         # <end> is { object: <id>, anchor: top|right|bottom|left|center } or
+ *         # <end> is { object: <object or layout cell id>, anchor: top|right|bottom|left|center } or
  *         # { point: { x, y } }; a bound end never carries coordinates
  *     - { id, type: ink, at: { x, y }, points: [[x, y], [x, y, pressure], …],
  *         brush?: pen|marker|highlighter, width?, color? }      # points relative to `at`
@@ -28,6 +28,10 @@
  *     - { id, type: group, members: [<object id>, …] }
  *     - { id, type: layout, layout: grid|bento|card|card-grid, box, title?,
  *         cells: [{ id, box, members: [<object id>, …] }, …] }  # cell box relative to layout box
+ *     - { id, type: layout, layout, box, title?, columns: [<size>, …], rows: [<size>, …], gap?,
+ *         cells: [{ id, column, row, columnSpan?, rowSpan?, members }, …] }
+ *         # the same by tracks (DG-538, whiteboard-layout.mjs): one layout gives tracks or cell
+ *         # boxes, never both
  *     # every object type also takes `locked?: true|false` (default false): a locked object
  *     # stays put; edits refuse to move, resize, remove or change it until it is unlocked
  *   areas:                        # named areas; optional
@@ -82,6 +86,12 @@ import {
 } from "yaml";
 import { setScalar } from "./design-splice.mjs";
 import {
+  LAYOUT_GAP,
+  hasTracks,
+  layoutTracks,
+  relativeCellBoxes,
+} from "./whiteboard-layout.mjs";
+import {
   resolveWhiteboardLineStyle,
   WHITEBOARD_DEFAULT_LINE_STYLE,
 } from "./whiteboard-line-style.mjs";
@@ -124,6 +134,7 @@ export const WHITEBOARD_DIAGNOSTIC_CODES = Object.freeze([
   "transient-state", // invariant 8
   "unknown-reference",
   "bad-reference-kind",
+  "conflicting-props", // a layout with tracks and cell boxes (DG-538)
   "membership-conflict",
   "membership-cycle",
   "bad-view",
@@ -286,7 +297,10 @@ const OBJECT_FIELDS = {
     ["title", "color"],
   ],
   group: [["members"], []],
-  layout: [["layout", "box", "cells"], ["title"]],
+  layout: [
+    ["layout", "box", "cells"],
+    ["title", "columns", "rows", "gap"],
+  ],
 };
 const ENUMS = {
   shape: SHAPES,
@@ -297,6 +311,7 @@ const ENUMS = {
   layout: LAYOUTS,
   resolution: RESOLUTIONS,
 };
+const TRACK_KEYS = new Set(["columns", "rows", "gap"]);
 const TEXT_KEYS = new Set(["text", "label", "title", "caption", "alt", "name"]);
 
 // ── Paths and diagnostics ──────────────────────────────────────────────────
@@ -871,6 +886,11 @@ export function validateWhiteboard(value, options = {}) {
       else if (key === "width") {
         if (checkNumber(report, field, fieldAt) && field <= 0)
           report.add("out-of-range", fieldAt, "`width` must be above zero.");
+      } else if (key === "columns" || key === "rows")
+        checkTracks(report, field, fieldAt);
+      else if (key === "gap") {
+        if (checkNumber(report, field, fieldAt) && field < 0)
+          report.add("out-of-range", fieldAt, "`gap` cannot be below zero.");
       } else if (key in ENUMS && !(type === "layout" && key === "title"))
         checkEnum(report, field, fieldAt, ENUMS[key]);
       else if (TEXT_KEYS.has(key)) checkText(report, field, fieldAt);
@@ -1049,9 +1069,10 @@ export function validateWhiteboard(value, options = {}) {
       expected === "any"
         ? found.kind === "object"
         : expected === "bindable"
-          ? found.kind === "object" &&
-            !UNBINDABLE.has(found.type) &&
-            target !== source
+          ? found.kind === "cell" ||
+            (found.kind === "object" &&
+              !UNBINDABLE.has(found.type) &&
+              target !== source)
           : expected === "area"
             ? found.kind === "area"
             : found.kind === "object" && found.type === expected;
@@ -1099,6 +1120,125 @@ export function validateWhiteboard(value, options = {}) {
   return report.items;
 }
 
+const PLACE_KEYS = ["column", "row", "columnSpan", "rowSpan"];
+
+function checkTracks(report, value, segments) {
+  if (!Array.isArray(value) || value.length === 0) {
+    report.add(
+      "wrong-type",
+      segments,
+      `Expected a list of at least one track size, got ${describe(value)}.`,
+    );
+    return;
+  }
+  if (value.length > WHITEBOARD_LIMITS.cells)
+    report.add(
+      "capacity-exceeded",
+      segments,
+      `The layout has ${count(value.length)} ${segments.at(-1)}; the limit is ${count(WHITEBOARD_LIMITS.cells)}.`,
+      { limit: "cells" },
+    );
+  value.forEach((size, index) => {
+    if (checkNumber(report, size, [...segments, index]) && size <= 0)
+      report.add(
+        "out-of-range",
+        [...segments, index],
+        "A track size must be above zero.",
+      );
+  });
+}
+
+/**
+ * Whether a layout gives its geometry by tracks (DG-538): `{ columns, rows }` as track counts, or
+ * null for one that gives cell boxes. Reports tracks given by half and a box too small for them.
+ */
+function checkTrackedLayout(report, layout, segments) {
+  if (!hasTracks(layout)) {
+    if (layout.gap !== undefined && layout.gap !== null)
+      report.add(
+        "missing-prop",
+        [...segments, "gap"],
+        "`gap` needs `columns` and `rows`; this layout gives cell boxes.",
+      );
+    return null;
+  }
+  requireKeys(report, layout, segments, ["columns", "rows"]);
+  const good = (sizes) =>
+    Array.isArray(sizes) &&
+    sizes.length > 0 &&
+    sizes.every((size) => isGeometry(size) && size > 0);
+  const { box, columns, rows } = layout;
+  const gap = layout.gap ?? LAYOUT_GAP;
+  if (
+    good(columns) &&
+    good(rows) &&
+    isGeometry(gap) &&
+    gap >= 0 &&
+    isRecord(box) &&
+    [box.w, box.h].every(isGeometry)
+  ) {
+    const tracks = layoutTracks(layout);
+    if ([...tracks.columns, ...tracks.rows].some((t) => t.end <= t.start))
+      report.add(
+        "out-of-range",
+        [...segments, "box"],
+        "The layout's box is too small for its tracks and the gaps between them.",
+      );
+  }
+  return {
+    columns: Array.isArray(columns) ? columns.length : 0,
+    rows: Array.isArray(rows) ? rows.length : 0,
+  };
+}
+
+/** A cell's place: whole numbers inside the tracks, on no other cell (`taken`). */
+function checkPlace(report, cell, at, tracks, taken) {
+  let whole = true;
+  for (const key of PLACE_KEYS) {
+    const value = cell[key];
+    if (value === undefined || value === null) continue;
+    if (!Number.isInteger(value) || value < 1) {
+      whole = false;
+      report.add(
+        "out-of-range",
+        [...at, key],
+        `\`${key}\` is a whole number from 1, not ${describe(value)}.`,
+      );
+    }
+  }
+  // Tracks that are missing or unreadable were reported already.
+  if (!whole || !cell.column || !cell.row || !tracks.columns || !tracks.rows)
+    return;
+  const right = cell.column + (cell.columnSpan ?? 1) - 1;
+  const bottom = cell.row + (cell.rowSpan ?? 1) - 1;
+  for (const [last, have, key] of [
+    [right, tracks.columns, "column"],
+    [bottom, tracks.rows, "row"],
+  ])
+    if (last > have) {
+      report.add(
+        "out-of-range",
+        [...at, key],
+        `The cell reaches ${key} ${count(last)}; the layout has ${count(have)} ${key}${have === 1 ? "" : "s"}.`,
+      );
+      whole = false;
+    }
+  if (!whole) return;
+  for (let row = cell.row; row <= bottom; row += 1)
+    for (let column = cell.column; column <= right; column += 1) {
+      const key = `${column} ${row}`;
+      if (taken.has(key)) {
+        report.add(
+          "membership-conflict",
+          at,
+          `The cell lies on ${describe(taken.get(key))} at column ${column}, row ${row}; cells do not overlap.`,
+        );
+        return;
+      }
+      taken.set(key, cell.id);
+    }
+}
+
 function checkCells(
   report,
   ids,
@@ -1119,6 +1259,8 @@ function checkCells(
   }
   layouts.push([cells.length, segments]);
   const box = layout.box;
+  const tracked = checkTrackedLayout(report, layout, segments.slice(0, -1));
+  const taken = new Map();
   cells.forEach((cell, index) => {
     const at = [...segments, index];
     if (!isRecord(cell)) {
@@ -1129,10 +1271,29 @@ function checkCells(
       );
       return;
     }
-    checkKeys(report, cell, at, ["id", "box", "members"]);
+    if (tracked && Object.hasOwn(cell, "box"))
+      report.add(
+        "conflicting-props",
+        [...at, "box"],
+        "A layout with `columns` and `rows` calculates its cell boxes; give the cell `column` and `row` instead of `box`.",
+      );
+    checkKeys(
+      report,
+      cell,
+      at,
+      tracked
+        ? ["id", "box", ...PLACE_KEYS, "members"]
+        : ["id", "box", "members"],
+    );
     claimId(report, ids, retired, cell.id, at, { kind: "cell", type: "cell" });
-    requireKeys(report, cell, at, ["box", "members"]);
-    if (cell.box !== undefined && cell.box !== null) {
+    requireKeys(
+      report,
+      cell,
+      at,
+      tracked ? ["column", "row", "members"] : ["box", "members"],
+    );
+    if (tracked) checkPlace(report, cell, at, tracked, taken);
+    else if (cell.box !== undefined && cell.box !== null) {
       const ok = checkRect(report, cell.box, [...at, "box"]);
       if (
         ok &&
@@ -1290,10 +1451,28 @@ export function normalizeWhiteboard(value) {
     const [required, optional] = OBJECT_FIELDS[object.type];
     for (const key of [...required, ...optional]) {
       const field = object[key];
+      // A layout that gives cell boxes has no tracks, not empty ones.
+      if (object.type === "layout" && TRACK_KEYS.has(key)) {
+        if (hasTracks(object))
+          out[key] = key === "gap" ? (field ?? LAYOUT_GAP) : clone(field);
+        continue;
+      }
       out[key] =
         field === undefined || field === null
           ? (defaults[key] ?? inherited?.[key] ?? null)
           : clone(field);
+    }
+    if (hasTracks(out)) {
+      const boxes = relativeCellBoxes(out);
+      out.cells = out.cells.map((cell, index) => ({
+        id: cell.id,
+        box: boxes[index],
+        members: cell.members,
+        column: cell.column,
+        row: cell.row,
+        columnSpan: cell.columnSpan ?? 1,
+        rowSpan: cell.rowSpan ?? 1,
+      }));
     }
     out.locked = object.locked === true;
     return out;

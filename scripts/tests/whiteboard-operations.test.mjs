@@ -8,6 +8,7 @@ import {
   placementSize,
   unnamedPicture,
 } from "../../server/managed/whiteboard-operations.mjs";
+import { addLayout, fillCell } from "../../src/spec/whiteboard-layout-edit.mjs";
 import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
 
 // DG-533 (MCP slice): structured board changes edit the text in place.
@@ -1158,4 +1159,322 @@ test("ink refuses malformed points, styles and a stroke over the limit, and the 
     [false, 10, "bad-argument"],
   );
   assert.match(many.message, /at most 20000 ink points/);
+});
+
+// ── DG-538: layouts ─────────────────────────────────────────────────────────
+
+const apply = (text, ...operations) => {
+  const result = applyWhiteboardOperations(text, operations);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  const { board, diagnostics } = loadWhiteboard(result.text);
+  assert.deepEqual(diagnostics, []);
+  const byId = (id) => board.objects.find((object) => object.id === id);
+  return { ...result, board, byId };
+};
+const refusal = (text, ...operations) => {
+  const result = applyWhiteboardOperations(text, operations);
+  assert.equal(result.ok, false, JSON.stringify(operations));
+  assert.equal(result.text, undefined);
+  return result;
+};
+
+test("DG-538: one call makes a layout under a ref and fills its cells, as the editor's commands do", () => {
+  const { text, refs, board, byId, layoutIds } = apply(
+    BOARD,
+    { op: "layout", preset: "bento", at: { x: 600, y: 0 }, ref: "plan" },
+    { op: "cell", layoutId: "plan", cellId: 1, content: "n1" },
+    {
+      op: "cell",
+      layoutId: "plan",
+      cellId: 2,
+      content: { type: "text", text: "Why" },
+      ref: "why",
+    },
+    {
+      op: "place",
+      assetId: ASSET.toUpperCase(),
+      cell: { layoutId: "plan", cellId: 3 },
+      ref: "tile",
+    },
+    { op: "connect", from: "why", to: "tile" },
+  );
+  const made = addLayout(BOARD, {
+    preset: "bento",
+    box: { x: 600, y: 0 },
+  });
+  const filled = fillCell(made.text, made.ids[0], made.cells[0], "n1");
+  const same = loadWhiteboard(filled.text).board;
+  const layout = byId(refs.plan);
+  assert.deepEqual(layoutIds, [refs.plan]);
+  assert.deepEqual(
+    layout.cells.map(({ id, box }) => ({ id, box })),
+    same.objects
+      .find(({ id }) => id === made.ids[0])
+      .cells.map(({ id, box }) => ({ id, box })),
+  );
+  assert.deepEqual(
+    byId("n1").box,
+    same.objects.find(({ id }) => id === "n1").box,
+  );
+  assert.deepEqual(
+    layout.cells.slice(0, 4).map(({ members }) => members),
+    [["n1"], [refs.why], [refs.tile], []],
+  );
+  assert.deepEqual(
+    [byId(refs.tile).asset, byId(refs.tile).resolution],
+    [ASSET, "live"],
+  );
+  assert.equal(board.objects.at(-1).type, "connector");
+  assert.match(text, /# the team's notes/);
+});
+
+test("DG-538: explicit tracks and spans make the cells the caller names; a change of them refits the content", () => {
+  const start = apply(
+    BOARD,
+    {
+      op: "layout",
+      box: { x: 0, y: 300, w: 600, h: 300 },
+      columns: [2, 1],
+      rows: [1, 1],
+      gap: 0,
+      title: "Plan",
+      cells: [
+        { id: "hero", column: 1, row: 1, rowSpan: 2 },
+        { id: "top", column: 2, row: 1 },
+        { id: "end", column: 2, row: 2 },
+      ],
+      ref: "plan",
+    },
+    { op: "cell", layoutId: "plan", cellId: "hero", content: "n1" },
+    { op: "cell", layoutId: "plan", cellId: "end", content: "n2" },
+    { op: "connect", from: "top", to: "n1" },
+  );
+  const id = start.refs.plan;
+  assert.deepEqual(
+    start.byId(id).cells.map(({ id, box }) => [id, box]),
+    [
+      ["hero", { x: 0, y: 0, w: 400, h: 300 }],
+      ["top", { x: 400, y: 0, w: 200, h: 150 }],
+      ["end", { x: 400, y: 150, w: 200, h: 150 }],
+    ],
+  );
+  const wide = apply(start.text, {
+    op: "layout",
+    id,
+    columns: [1, 2],
+    box: { x: 0, y: 300, w: 900, h: 300 },
+  });
+  assert.deepEqual(wide.layoutIds, [id]);
+  assert.deepEqual(
+    wide.byId(id).cells.map((cell) => cell.id),
+    ["hero", "top", "end"],
+  );
+  const end = wide.byId(id).cells[2].box;
+  assert.deepEqual(end, { x: 300, y: 150, w: 600, h: 150 });
+  const { box } = wide.byId("n2");
+  assert.ok(box.x >= 300 && box.x + box.w <= 900 && box.y >= 450);
+  // A cell that goes leaves its content on the board and takes its connectors with it.
+  const less = apply(wide.text, {
+    op: "layout",
+    id,
+    cells: [{ id: "hero", column: 1, row: 1, rowSpan: 2 }],
+  });
+  assert.deepEqual(less.byId("n2").box, box);
+  assert.equal(
+    less.board.objects.some(({ type }) => type === "connector"),
+    false,
+  );
+  // null takes the content out, where it is.
+  const out = apply(less.text, {
+    op: "cell",
+    layoutId: id,
+    cellId: "hero",
+    content: null,
+  });
+  assert.deepEqual(out.byId(id).cells[0].members, []);
+  assert.deepEqual(out.byId("n1").box, less.byId("n1").box);
+});
+
+test("DG-538: remove with keepContent removes a layout as the browser does; without it remove stays generic", () => {
+  const { text, refs } = apply(
+    BOARD,
+    { op: "layout", at: { x: 600, y: 0 }, ref: "plan" },
+    { op: "cell", layoutId: "plan", cellId: 1, content: "n1" },
+    {
+      op: "place",
+      assetId: ASSET,
+      cell: { layoutId: "plan", cellId: 2 },
+      ref: "tile",
+    },
+  );
+  const id = refs.plan;
+  const ids = ({ board }) => board.objects.map((object) => object.id);
+  const kept = apply(text, { op: "remove", id, keepContent: true });
+  assert.deepEqual(ids(kept).sort(), ["n1", "n2", refs.tile].sort());
+  const all = applyWhiteboardOperations(text, [
+    { op: "update", id: refs.tile, set: { resolution: "approved" } },
+    { op: "remove", id, keepContent: false },
+  ]);
+  assert.deepEqual(ids(loadWhiteboard(all.text)), ["n2"]);
+  // A placement that went with the layout is not checked for its approved version.
+  assert.deepEqual(all.approvals, []);
+  assert.deepEqual(ids(apply(text, { op: "remove", id })), ids(kept));
+  assert.equal(
+    refusal(text, { op: "remove", id: "n2", keepContent: true }).reason,
+    "wrong-type",
+  );
+  assert.equal(
+    refusal(text, { op: "remove", id, keepContent: "yes" }).reason,
+    "bad-argument",
+  );
+});
+
+test("DG-538: a new layout or cell never takes an ID the board, a ref or the call already uses", () => {
+  const cells = (...ids) => ids.map((id, i) => ({ id, column: i + 1, row: 1 }));
+  const layout = (more) => ({
+    op: "layout",
+    at: { x: 600, y: 0 },
+    columns: [1, 1],
+    rows: [1],
+    ...more,
+  });
+  const cases = [
+    [layout({ cells: cells("n1", "free") })],
+    [layout({ cells: cells("same", "same") })],
+    [layout({ cells: cells("plan", "free"), ref: "plan" })],
+    // A later operation's ref counts too.
+    [
+      layout({ cells: cells("later", "free") }),
+      { op: "insert", type: "text", text: "x", box: {}, ref: "later" },
+    ],
+    [
+      layout({ ref: "plan", cells: cells("a", "b") }),
+      {
+        op: "cell",
+        layoutId: "plan",
+        cellId: "a",
+        content: { type: "text", id: "b", text: "x" },
+      },
+    ],
+    [
+      layout({ cells: cells("a", "b") }),
+      { op: "add", list: "areas", item: { id: "a", name: "A" } },
+    ],
+  ];
+  for (const operations of cases)
+    assert.equal(
+      refusal(BOARD, ...operations).reason,
+      "duplicate-id",
+      JSON.stringify(operations),
+    );
+});
+
+test("DG-538: layout and cell refuse what the editor refuses, by index and reason", () => {
+  const { text, refs } = apply(
+    BOARD,
+    { op: "layout", at: { x: 600, y: 0 }, ref: "plan" },
+    { op: "cell", layoutId: "plan", cellId: 1, content: "n1" },
+    {
+      op: "insert",
+      type: "layout",
+      box: { x: 0, y: 900, w: 200, h: 100 },
+      style: {
+        layout: "grid",
+        cells: [
+          { id: "old", box: { x: 0, y: 0, w: 200, h: 100 }, members: [] },
+        ],
+      },
+      ref: "boxes",
+    },
+  );
+  const plan = refs.plan;
+  const cell = (more) => ({ op: "cell", layoutId: plan, cellId: 2, ...more });
+  for (const [op, reason, says] of [
+    [{ op: "layout" }, "bad-argument", /exactly one of box or at/],
+    [{ op: "layout", at: { x: 0, y: 0 }, kind: "grid" }, "bad-argument"],
+    [{ op: "layout", at: { x: 0, y: 0 }, preset: "masonry" }, "bad-argument"],
+    [{ op: "layout", id: "ghost", gap: 8 }, "not-found"],
+    [{ op: "layout", id: "n2", gap: 8 }, "wrong-type"],
+    [{ op: "layout", id: plan, frameId: "f" }, "bad-argument", /frameId/],
+    [{ op: "layout", id: refs.boxes, gap: 8 }, "bad-argument", /no tracks/],
+    [
+      { op: "layout", id: plan, cells: [{ column: 1, row: 1, members: [] }] },
+      "bad-argument",
+      /not members/,
+    ],
+    [cell({ cellId: 1, content: "n2" }), "bad-argument", /already has content/],
+    [cell({ cellId: 99, content: "n2" }), "not-found"],
+    [cell({ cellId: "old", content: "n2" }), "not-found"],
+    [cell({ layoutId: "n2", content: "n2" }), "wrong-type"],
+    [cell({ content: "ghost" }), "not-found"],
+    [cell({ content: plan }), "wrong-type"],
+    [cell({}), "bad-argument", /content must be/],
+    [cell({ content: { type: "frame" } }), "bad-argument"],
+    [cell({ content: "n2", ref: "two" }), "bad-argument", /ref/],
+    [{ op: "place", assetId: ASSET, cell: { layoutId: plan } }, "bad-argument"],
+    [
+      {
+        op: "place",
+        assetId: ASSET,
+        at: { x: 0, y: 0 },
+        cell: { layoutId: plan, cellId: 2 },
+      },
+      "bad-argument",
+      /exactly one/,
+    ],
+  ]) {
+    const result = refusal(text, op);
+    assert.equal(result.reason, reason, JSON.stringify([op, result]));
+    if (says) assert.match(result.message, says);
+  }
+  const locked = apply(text, { op: "update", id: plan, set: { locked: true } });
+  for (const op of [
+    { op: "layout", id: plan, gap: 8 },
+    cell({ content: "n2" }),
+    { op: "remove", id: plan, keepContent: true },
+  ])
+    assert.equal(refusal(locked.text, op).reason, "locked");
+});
+
+test("DG-538 L6: 49 cells and a 21st layout are refused with the limit's own diagnostic", () => {
+  const layout = (more) => ({ op: "layout", at: { x: 0, y: 900 }, ...more });
+  const sizes = (count) => Array.from({ length: count }, () => 1);
+  for (const more of [
+    { columns: sizes(7), rows: sizes(7) },
+    { columns: sizes(49), rows: [1] },
+  ]) {
+    const { diagnostics } = refusal(BOARD, layout(more));
+    assert.deepEqual(
+      diagnostics.map(({ code, limit }) => [code, limit]),
+      [["capacity-exceeded", "cells"]],
+    );
+  }
+  const twenty = Array.from({ length: 20 }, () => layout());
+  const result = refusal(BOARD, ...twenty, layout());
+  assert.equal(result.index, 20);
+  assert.ok(
+    result.diagnostics.some(
+      ({ code, limit }) => code === "capacity-exceeded" && limit === "layouts",
+    ),
+  );
+  assert.equal(
+    apply(BOARD, ...twenty).board.objects.filter((o) => o.type === "layout")
+      .length,
+    20,
+  );
+});
+
+test("DG-538: placedSource names a document that goes into a cell", () => {
+  const source = { asset: ASSET, part: null, resolution: "live" };
+  const cell = { layoutId: "l", cellId: 1 };
+  assert.deepEqual(placedSource({ op: "place", assetId: ASSET, cell }), source);
+  assert.deepEqual(
+    placedSource({
+      op: "cell",
+      ...cell,
+      content: { type: "placement", asset: ASSET },
+    }),
+    source,
+  );
+  assert.equal(placedSource({ op: "cell", ...cell, content: "n1" }), null);
 });

@@ -24,6 +24,7 @@ import {
   group,
   insertObjects,
   removeGuide,
+  removeObjects,
   sessionBoard,
   ungroup,
   updateBoardStyle,
@@ -42,6 +43,13 @@ import {
   strokesInRect,
   tooManyInkPoints,
 } from "../../src/spec/whiteboard-ink-edit.mjs";
+import {
+  addLayout,
+  changeLayout,
+  emptyCells,
+  fillCell,
+  removeLayout,
+} from "../../src/spec/whiteboard-layout-edit.mjs";
 import { isMediaId } from "./whiteboard-media.mjs";
 
 /**
@@ -139,6 +147,23 @@ import { isMediaId } from "./whiteboard-media.mjs";
  *   ones inside it, and never a locked one or one a locked connector is bound
  *   to; `ids` refuses those and anything that is no ink. The result's `erased` lists what went.
  *
+ * DG-538 adds layouts, through the commands of the browser's Layout tool
+ * (src/spec/whiteboard-layout-edit.mjs), so both store the same boxes:
+ *
+ * - `{op: "layout", box? | at?, preset? | columns, rows, gap?, cells?, title?,
+ *   frameId?, ref?}`: a new layout on top; `{x, y}` gives it the default size.
+ * - `{op: "layout", id, box?, preset?, columns?, rows?, gap?, cells?, title?}`:
+ *   changes one and fits the content of its cells again. The result's `layouts`
+ *   names each layout made or changed.
+ * - `{op: "cell", layoutId, cellId, content, ref?}`: puts an object (its ID or
+ *   ref) or a new one (a mapping with `type`) into an empty cell; null takes the
+ *   content out and leaves it where it is. `cellId` is an ID, or the cell's
+ *   number from 1, for a layout made in the same call. `place` and `image` take
+ *   `cell: {layoutId, cellId}` instead of `box` or `at`.
+ * - `{op: "remove", id, keepContent}`: removes a layout as the browser does:
+ *   true leaves the content of its cells on the board, false removes it too.
+ *   Without `keepContent`, `remove` is the generic operation above.
+ *
  * A stroke over a limit (points, or strokes on the board) is refused with the
  * command's own `capacity-exceeded` diagnostic in `diagnostics`.
  */
@@ -179,6 +204,8 @@ export const WHITEBOARD_OPERATION_NAMES = Object.freeze([
   "guide",
   "ink",
   "erase",
+  "layout",
+  "cell",
 ]);
 /** The brush, width and colour of a stroke that names none: the pen's own first settings. */
 const INK_STYLE = Object.freeze({ brush: "pen", width: 3, color: "ink-1" });
@@ -379,15 +406,50 @@ const TYPED_KEYS = {
   ungroup: ["ids"],
   frame: ["id", "title", "box", "members", "ref"],
   connect: ["from", "to", "style", "ref"],
-  place: ["assetId", "part", "resolution", "box", "at", "frameId", "ref"],
-  image: ["mediaId", "box", "at", "alt", "frameId", "ref", "replace"],
+  place: [
+    "assetId",
+    "part",
+    "resolution",
+    "box",
+    "at",
+    "cell",
+    "frameId",
+    "ref",
+  ],
+  image: ["mediaId", "box", "at", "cell", "alt", "frameId", "ref", "replace"],
   ink: ["points", "brush", "width", "color", "assist", "ref"],
   erase: ["ids", "rect", "mode"],
+  layout: [
+    "id",
+    "preset",
+    "box",
+    "at",
+    "title",
+    "columns",
+    "rows",
+    "gap",
+    "cells",
+    "frameId",
+    "ref",
+  ],
+  cell: ["layoutId", "cellId", "content", "ref"],
+  // `remove` with `keepContent`; `remove` alone is generic (`typedName`).
+  remove: ["id", "keepContent"],
+};
+/** The typed operation `op` is, or undefined for a generic or unknown one. */
+const typedName = (op) => {
+  const name = isPlainObject(op) ? op.op : undefined;
+  if (name === "remove" && op.keepContent === undefined) return undefined;
+  return Object.hasOwn(TYPED_KEYS, name) ? name : undefined;
 };
 /** Types `insert` makes; frames, groups and connectors have their own operations. */
 const INSERT_TYPES = OBJECT_TYPES.filter(
   (type) => !["frame", "group", "connector"].includes(type),
 );
+/** Types a cell takes as new content; a group goes in by its ID. */
+const CELL_TYPES = INSERT_TYPES.filter((type) => type !== "layout");
+/** What a cell of the `layout` operation says. */
+const CELL_KEYS = ["id", "column", "row", "columnSpan", "rowSpan"];
 /** The key `text` writes, per type. */
 const TEXT_KEY = { sticky: "text", text: "text", shape: "label" };
 
@@ -446,7 +508,9 @@ export function placedSource(op) {
       ? { asset: op.assetId, part: op.part, resolution: op.resolution }
       : op?.op === "insert" && op.type === "placement"
         ? op.style
-        : null;
+        : op?.op === "cell" && op.content?.type === "placement"
+          ? op.content
+          : null;
   return typeof source?.asset === "string"
     ? {
         asset: source.asset,
@@ -456,10 +520,18 @@ export function placedSource(op) {
     : null;
 }
 
-/** Refuses an operation that does not give exactly one of `box` and a well-formed `at`. */
-function requirePlace(op) {
-  if ((op.box === undefined) === (op.at === undefined))
-    refuse("bad-argument", "Give exactly one of box or at.");
+/**
+ * Refuses an operation that does not give exactly one of `box`, a well-formed `at` and, where it
+ * takes one, `cell`.
+ */
+function requirePlace(op, places = ["box", "at", "cell"]) {
+  if (places.filter((key) => op[key] !== undefined).length !== 1)
+    refuse(
+      "bad-argument",
+      `Give exactly one of ${places.slice(0, -1).join(", ")} or ${places.at(-1)}.`,
+    );
+  if (op.cell !== undefined && op.frameId !== undefined)
+    refuse("bad-argument", "An object in a cell takes no frameId.");
   if (
     op.at !== undefined &&
     (!isPlainObject(op.at) ||
@@ -519,6 +591,136 @@ function namedObjects(board, ids, command, minimum = 1) {
     if (!object) refuse("not-found", `The board has no object "${id}".`);
     return object;
   });
+}
+
+/**
+ * The layout `layoutId` and the ID of its cell `cellId`, which may be the cell's number from 1:
+ * a layout made earlier in the call has cell IDs its caller does not know yet.
+ */
+function cellAt(text, layoutId, cellId, call) {
+  const board = sessionBoard(text, call.session);
+  if (!board.ok) refuse(board.reason, board.detail);
+  const id = requireId(layoutId);
+  const objects = board.value?.objects;
+  const layout = Array.isArray(objects)
+    ? objects.find((object) => object?.id === id)
+    : undefined;
+  if (!layout) refuse("not-found", `The board has no layout "${id}".`);
+  if (layout.type !== "layout")
+    refuse("wrong-type", `"${id}" is not a layout.`);
+  const cells = Array.isArray(layout.cells) ? layout.cells : [];
+  const cell = Number.isInteger(cellId)
+    ? cells[cellId - 1]
+    : cells.find((item) => item?.id === requireId(cellId));
+  if (!cell)
+    refuse(
+      "not-found",
+      `The layout "${id}" has no cell ${JSON.stringify(cellId)}.`,
+    );
+  return { layoutId: id, cellId: cell.id, members: cell.members ?? [] };
+}
+
+/** `object`, new, in the cell `cell` names, fitted to it. */
+function intoCell(text, cell, object, named, call, options) {
+  if (
+    !isPlainObject(cell) ||
+    Object.keys(cell).sort().join() !== "cellId,layoutId"
+  )
+    refuse("bad-argument", "cell must be {layoutId, cellId}.");
+  const at = cellAt(text, named(cell.layoutId), cell.cellId, call);
+  return fillCell(text, at.layoutId, at.cellId, object, options);
+}
+
+/** Refuses an ID the caller gives a new element when it is a ref of the call. */
+function notRef(id, call) {
+  if (call.refNames.has(id))
+    refuse(
+      "duplicate-id",
+      `"${id}" is a ref of this call; give the element another ID.`,
+    );
+}
+
+function cellEdit(text, op, named, call, options) {
+  const { layoutId, cellId, members } = cellAt(
+    text,
+    named(op.layoutId),
+    op.cellId,
+    call,
+  );
+  const { content } = op;
+  if (op.ref !== undefined && !isPlainObject(content))
+    refuse("bad-argument", "ref names new content; this names an object.");
+  if (content === null)
+    return members.length === 0
+      ? { ok: true, text, ids: [] }
+      : emptyCells(text, members, options);
+  if (typeof content === "string")
+    return fillCell(text, layoutId, cellId, named(content), options);
+  if (!isPlainObject(content))
+    refuse(
+      "bad-argument",
+      "content must be an object's ID, a new object ({type, ...}) or null to empty the cell.",
+    );
+  if (!CELL_TYPES.includes(content.type))
+    refuse(
+      "bad-argument",
+      `The type of new content must be one of ${CELL_TYPES.join(", ")}.`,
+    );
+  if (Object.hasOwn(content, "__proto__"))
+    refuse("bad-argument", "content cannot set __proto__: no object has it.");
+  notRef(content.id, call);
+  return fillCell(text, layoutId, cellId, content, options);
+}
+
+function layoutEdit(text, op, named, call, options) {
+  const id = named(op.id);
+  if (op.cells !== undefined) {
+    if (!Array.isArray(op.cells) || !op.cells.every(isPlainObject))
+      refuse(
+        "bad-argument",
+        "cells must be a list of {id?, column, row, columnSpan?, rowSpan?}.",
+      );
+    for (const cell of op.cells)
+      for (const key of Object.keys(cell))
+        if (!CELL_KEYS.includes(key))
+          refuse(
+            "bad-argument",
+            `A cell takes ${CELL_KEYS.join(", ")}; not ${key.slice(0, 64)}. The operation cell puts content into one.`,
+          );
+  }
+  const set = Object.fromEntries(
+    ["preset", "box", "title", "columns", "rows", "gap", "cells"]
+      .filter((key) => op[key] !== undefined)
+      .map((key) => [key, op[key]]),
+  );
+  for (const cell of op.cells ?? []) notRef(cell.id, call);
+  if (id === undefined) {
+    requirePlace(op, ["box", "at"]);
+    return addLayout(
+      text,
+      { ...set, box: op.box ?? op.at },
+      {
+        ...options,
+        ...(op.frameId === undefined ? {} : { frame: named(op.frameId) }),
+      },
+    );
+  }
+  for (const key of ["at", "frameId", "ref"])
+    if (op[key] !== undefined)
+      refuse(
+        "bad-argument",
+        `${key} belongs to a new layout; leave it out when id names one to change.`,
+      );
+  return changeLayout(text, requireId(id), set, options);
+}
+
+function removeEdit(text, op, named, options) {
+  if (typeof op.keepContent !== "boolean")
+    refuse("bad-argument", "keepContent must be true or false.");
+  const id = requireId(named(op.id));
+  // Its type and whether the board has it are the command's to check, for both answers.
+  const kept = removeLayout(text, id, options);
+  return op.keepContent || !kept.ok ? kept : removeObjects(text, [id], options);
 }
 
 function geometryEdit(name, text, op, resolvedIds, call, options) {
@@ -778,14 +980,21 @@ function typed(name, text, op, call) {
         );
       requirePlace(op);
       const asset = op.assetId.toLowerCase();
+      const placement = {
+        type: "placement",
+        asset,
+        ...(op.part == null ? {} : { part: op.part }),
+        resolution: op.resolution ?? "live",
+      };
+      if (op.cell !== undefined) {
+        result = intoCell(text, op.cell, placement, named, call, options);
+        break;
+      }
       result = insertObjects(
         text,
         [
           {
-            type: "placement",
-            asset,
-            ...(op.part == null ? {} : { part: op.part }),
-            resolution: op.resolution ?? "live",
+            ...placement,
             box: op.box ?? {
               ...op.at,
               ...placementSize(call.kinds.get(asset)),
@@ -810,7 +1019,7 @@ function typed(name, text, op, call) {
       if (op.alt !== undefined && typeof op.alt !== "string")
         refuse("bad-argument", "alt must be text.");
       if (op.replace !== undefined) {
-        for (const key of ["box", "at", "frameId", "ref"])
+        for (const key of ["box", "at", "cell", "frameId", "ref"])
           if (op[key] !== undefined)
             refuse(
               "bad-argument",
@@ -831,6 +1040,12 @@ function typed(name, text, op, call) {
         break;
       }
       requirePlace(op);
+      const alt = op.alt ?? call.alts.get(media) ?? pictureAlt();
+      if (op.cell !== undefined) {
+        const image = { type: "image", media, alt };
+        result = intoCell(text, op.cell, image, named, call, options);
+        break;
+      }
       result = insertObjects(
         text,
         [
@@ -838,7 +1053,7 @@ function typed(name, text, op, call) {
             type: "image",
             media,
             box: op.box ?? { ...op.at, ...placementSize("image") },
-            alt: op.alt ?? call.alts.get(media) ?? pictureAlt(),
+            alt,
           },
         ],
         {
@@ -903,6 +1118,15 @@ function typed(name, text, op, call) {
       break;
     case "erase":
       result = eraseEdit(text, op, namedAll(op.ids), call, options);
+      break;
+    case "layout":
+      result = layoutEdit(text, op, named, call, options);
+      break;
+    case "cell":
+      result = cellEdit(text, op, named, call, options);
+      break;
+    case "remove":
+      result = removeEdit(text, op, named, options);
       break;
     case "group":
       result = group(text, namedAll(op.ids), options);
@@ -978,18 +1202,24 @@ function typed(name, text, op, call) {
     ) ||
     (name === "guide" && op.action === "add") ||
     (name === "image" && op.replace === undefined) ||
-    (name === "frame" && op.id === undefined)
+    (["frame", "layout"].includes(name) && op.id === undefined) ||
+    (name === "cell" && isPlainObject(op.content))
       ? (result.ids ?? [])
       : [];
   for (const id of made) call.seen.add(id);
   // A layout's cells come with the IDs the caller gave them.
   if (name === "insert") see(call, op.style);
+  if (name === "remove") call.removed = result.ids;
+  if (name === "layout") {
+    call.layoutIds.add(result.ids[0]);
+    for (const id of result.cells) call.seen.add(id);
+  }
   if (op.ref !== undefined && made.length > 0) call.refs.set(op.ref, made[0]);
   return result.text;
 }
 
 /**
- * `operations` applied in order to `text`: `{ok: true, text, refs, approvals}`
+ * `operations` applied in order to `text`: `{ok: true, text, refs, approvals, layoutIds?}`
  * (`refs` maps each typed operation's `ref` to the ID it made; `approvals` lists
  * `{asset, part, resolution, op, index}` of each placement that an `update` set one
  * of these keys on and that is approved at the end of the call: its final values and
@@ -1040,11 +1270,15 @@ export function applyWhiteboardOperations(text, operations, options = {}) {
   let current = text;
   // By placement ID, in the order of the last `update` that set what each one shows.
   const approvals = new Map();
-  const lastTyped = operations.findLastIndex(
-    (op) => isPlainObject(op) && Object.hasOwn(TYPED_KEYS, op.op),
-  );
+  const lastTyped = operations.findLastIndex(typedName);
+  const refNames = operations
+    .map((op) => op?.ref)
+    .filter((ref) => typeof ref === "string" && ID_PATTERN.test(ref));
   const call = {
     refs: new Map(),
+    refNames: new Set(refNames),
+    layoutIds: new Set(),
+    removed: [],
     kinds: options.kinds ?? new Map(),
     alts: options.alts ?? new Map(),
     seen: declaredIds(first),
@@ -1059,12 +1293,7 @@ export function applyWhiteboardOperations(text, operations, options = {}) {
     assist: [],
     erased: [],
     // The call's refs too, the later ones included: no new ID may equal one.
-    avoidIds: [
-      ...(options.avoidIds ?? []),
-      ...operations
-        .map((op) => op?.ref)
-        .filter((ref) => typeof ref === "string" && ID_PATTERN.test(ref)),
-    ],
+    avoidIds: [...(options.avoidIds ?? []), ...refNames],
     session: Object.assign(options.session ?? {}, {
       held: { ...read, text },
       maxCharacters: WHITEBOARD_REREAD_CHARACTERS,
@@ -1079,7 +1308,7 @@ export function applyWhiteboardOperations(text, operations, options = {}) {
           "unknown-op",
           `op must be one of ${WHITEBOARD_OPERATION_NAMES.join(", ")}.`,
         );
-      if (Object.hasOwn(OPERATIONS, name)) {
+      if (!typedName(op)) {
         if (edit === null) {
           const opened = editDocument(current, {
             session: call.session,
@@ -1113,6 +1342,9 @@ export function applyWhiteboardOperations(text, operations, options = {}) {
         if (edit) current = edit.finish();
         edit = null;
         current = typed(name, current, op, call);
+        // What went with a layout is on the board no more, so nothing checks it.
+        if (name === "remove")
+          for (const id of call.removed) approvals.delete(id);
       }
     } catch (error) {
       if (!(error instanceof OperationRefusal)) throw error;
@@ -1135,6 +1367,7 @@ export function applyWhiteboardOperations(text, operations, options = {}) {
       ? { preview: { ids: [...call.boxIds], lockedIds: [...call.lockedIds] } }
       : {}),
     ...(call.guides ? { readGuides: true } : {}),
+    ...(call.layoutIds.size > 0 ? { layoutIds: [...call.layoutIds] } : {}),
     ...(call.assist.length > 0 ? { assist: call.assist } : {}),
     ...(operations.some(({ op }) => op === "erase")
       ? { erased: call.erased }

@@ -445,6 +445,7 @@ import { runWhiteboardCreateWalk } from "./helpers/whiteboard-create-walk.mjs";
 import { runWhiteboardRecoveryWalk } from "./helpers/whiteboard-recovery-walk.mjs";
 import { whiteboardEditWalk } from "./helpers/whiteboard-edit-walk.mjs";
 import { whiteboardPlacementWalk } from "./helpers/whiteboard-placement-walk.mjs";
+import { whiteboardLayoutWalk } from "./helpers/whiteboard-layout-walk.mjs";
 import { whiteboardMediaWalk } from "./helpers/whiteboard-media-walk.mjs";
 import { whiteboardInkWalk } from "./helpers/whiteboard-ink-walk.mjs";
 import { whiteboardPrecisionWalk } from "./helpers/whiteboard-precision-walk.mjs";
@@ -103508,6 +103509,34 @@ function walkSteps(origin) {
       const giveBack = await withoutAdministrator(people.admin, PEOPLE.dana);
       try {
         await whiteboardInkWalk(origin, {
+          ...people,
+          ...(await author(w)),
+          reader: await w.page("dana"),
+          readerName: PEOPLE.dana,
+          api: apiRaw,
+          check,
+          verify,
+          shot,
+          wearTheme,
+          keepTheme,
+          restoreTheme,
+          folderPrincipal,
+          ownPrincipal,
+          headOf,
+          personalRootId,
+          light: LIGHT,
+          dark: DARK,
+        });
+      } finally {
+        await giveBack();
+      }
+    }),
+    // DG-538: layouts and their cells.
+    step(whiteboardLayoutWalk, async (w) => {
+      const people = await w.admin();
+      const giveBack = await withoutAdministrator(people.admin, PEOPLE.dana);
+      try {
+        await whiteboardLayoutWalk(origin, {
           ...people,
           ...(await author(w)),
           reader: await w.page("dana"),

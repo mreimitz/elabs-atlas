@@ -3604,16 +3604,19 @@ export function readModelRepositories(
           ].includes(v.status)
         )
           bad();
-        return candidates(
-          "proposals",
-          v,
-          {
-            authorId: "author_id",
-            targetDocumentId: "target_document_id",
-            status: "status",
-          },
-          proposal,
-          NOT_A_PACKAGE_MEMBERS_OWN,
+        // DG-547: before migration 138 no package approval made any proposal.
+        return historySchema(tx).then(({ designPackages }) =>
+          candidates(
+            "proposals",
+            v,
+            {
+              authorId: "author_id",
+              targetDocumentId: "target_document_id",
+              status: "status",
+            },
+            proposal,
+            designPackages ? NOT_A_PACKAGE_MEMBERS_OWN : "",
+          ),
         );
       },
     },

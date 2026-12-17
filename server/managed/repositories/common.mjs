@@ -49,7 +49,8 @@ export function precondition(document, expectedVersion, expectedHead) {
  * (`document_search_parts`, DG-479). One catalog read per transaction,
  * cached on it. DG-337: it also answers the other presence probes (folder
  * publications, migration 037; override bases, 026; editing locks), so a
- * transaction sends one probe, not one per repository.
+ * transaction sends one probe, not one per repository. DG-547: before 138
+ * no theme package tables (`designPackages`, all five together).
  *
  * DG-337: a store hands every transaction an object of its own
  * (`tx[STORE_SCHEMA]`, one per store and so per pool, never a global).
@@ -73,7 +74,7 @@ export async function historySchema(tx) {
   }
   const found = (
     await tx.query(
-      "SELECT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.revisions'::regclass AND attname='revision_kind' AND attnum>0 AND NOT attisdropped) AS revision_kind, to_regclass('public.revision_digests') IS NOT NULL AS digests, to_regclass('public.revision_summary_edits') IS NOT NULL AS summary_edits, to_regclass('public.comment_threads') IS NOT NULL AS comments, to_regclass('public.document_search_text') IS NOT NULL AS search_text, to_regclass('public.document_search_parts') IS NOT NULL AS search_parts, to_regclass('public.asset_grants') IS NOT NULL AS asset_grants, to_regclass('revision_override_bases') IS NOT NULL AS override_bases, to_regclass('public.folder_publications') IS NOT NULL AS folder_publications, to_regclass('public.folder_publication_items') IS NOT NULL AS folder_publication_items, to_regclass('public.editing_locks') IS NOT NULL AS editing_locks",
+      "SELECT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='public.revisions'::regclass AND attname='revision_kind' AND attnum>0 AND NOT attisdropped) AS revision_kind, to_regclass('public.revision_digests') IS NOT NULL AS digests, to_regclass('public.revision_summary_edits') IS NOT NULL AS summary_edits, to_regclass('public.comment_threads') IS NOT NULL AS comments, to_regclass('public.document_search_text') IS NOT NULL AS search_text, to_regclass('public.document_search_parts') IS NOT NULL AS search_parts, to_regclass('public.asset_grants') IS NOT NULL AS asset_grants, to_regclass('revision_override_bases') IS NOT NULL AS override_bases, to_regclass('public.folder_publications') IS NOT NULL AS folder_publications, to_regclass('public.folder_publication_items') IS NOT NULL AS folder_publication_items, to_regclass('public.editing_locks') IS NOT NULL AS editing_locks, to_regclass('public.design_package_members') IS NOT NULL AND to_regclass('public.design_package_memberships') IS NOT NULL AND to_regclass('public.design_package_draft_members') IS NOT NULL AND to_regclass('public.design_package_proposal_members') IS NOT NULL AND to_regclass('public.content_package_publications') IS NOT NULL AS design_packages",
     )
   ).rows[0];
   schema = Object.freeze({
@@ -88,6 +89,7 @@ export async function historySchema(tx) {
     folderPublications: found.folder_publications === true,
     folderPublicationItems: found.folder_publication_items === true,
     editingLocks: found.editing_locks === true,
+    designPackages: found.design_packages === true,
   });
   historySchemas.set(tx, schema);
   if (

@@ -14,10 +14,13 @@ const tenantId = randomUUID();
 const invalid = (e) => e?.code === "invalid-input";
 
 /** Read models over a fake transaction that records every query. */
-function recording(rows = []) {
+function recording(rows = [], { designPackages = true } = {}) {
   const sent = [];
   const tx = {
     async query(text, values) {
+      // The transaction's presence probe (`historySchema`).
+      if (text.includes("to_regclass"))
+        return { rows: [{ design_packages: designPackages }] };
       sent.push({ text, values });
       return { rows: text.startsWith("SELECT id") ? rows : [] };
     },
@@ -72,6 +75,16 @@ test("DG-547: a proposal list leaves out what a package approval made for its me
     text,
     /NOT \(status='approved' AND EXISTS\(SELECT 1 FROM design_package_proposal_members s /,
   );
+  // Before migration 138 no package approval made any proposal, and the
+  // table is not there to ask.
+  const older = recording([], { designPackages: false });
+  await older.reads.proposals.listCandidates({
+    tenantId,
+    after: null,
+    limit: 5,
+  });
+  assert.match(older.sent[0].text, /^SELECT id FROM proposals WHERE /);
+  assert.doesNotMatch(older.sent[0].text, /design_package_proposal_members/);
 });
 
 test("a folder's title-ordered page continues after {title, id} by the title key", async () => {

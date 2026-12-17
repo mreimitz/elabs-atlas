@@ -1,4 +1,5 @@
 import { StoreError } from "../store-errors.mjs";
+import { historySchema } from "./common.mjs";
 
 /** Advisory lock class of one theme or document design name (DG-321; see `lockName`). */
 export const DESIGN_NAME_LOCK_CLASS = 742913037;
@@ -37,6 +38,10 @@ const iso = (value) => new Date(value).toISOString();
  * a publication and its revision are immutable).
  */
 export function designRecordRepositories(tx) {
+  // DG-547: the theme package tables (migration 138). On an older schema (an upgrade suite's)
+  // every package read answers empty, as the other optional tables' reads do; the writes stay
+  // as they are, since a package is only published where its tables exist.
+  const packaged = async () => (await historySchema(tx)).designPackages;
   return {
     designRecords: {
       /**
@@ -175,7 +180,10 @@ export function designRecordRepositories(tx) {
         if (!list.length) return out;
         const rows = (
           await tx.query(
-            "SELECT 'template' AS link,publication_id,template_document_id AS document_id,template_publication_id AS record_id,template_name AS name,template_version AS version,pinned FROM story_publication_templates WHERE publication_id = ANY($1::uuid[]) UNION ALL SELECT 'design',publication_id,design_document_id,design_publication_id,design_name,design_version,pinned FROM document_publication_designs WHERE publication_id = ANY($1::uuid[]) UNION ALL SELECT 'theme',publication_id,theme_document_id,theme_publication_id,theme_name,theme_version,pinned FROM content_theme_publications WHERE publication_id = ANY($1::uuid[]) UNION ALL SELECT 'package',publication_id,package_document_id,package_publication_id,name,version,pinned FROM content_package_publications WHERE publication_id = ANY($1::uuid[])",
+            "SELECT 'template' AS link,publication_id,template_document_id AS document_id,template_publication_id AS record_id,template_name AS name,template_version AS version,pinned FROM story_publication_templates WHERE publication_id = ANY($1::uuid[]) UNION ALL SELECT 'design',publication_id,design_document_id,design_publication_id,design_name,design_version,pinned FROM document_publication_designs WHERE publication_id = ANY($1::uuid[]) UNION ALL SELECT 'theme',publication_id,theme_document_id,theme_publication_id,theme_name,theme_version,pinned FROM content_theme_publications WHERE publication_id = ANY($1::uuid[])" +
+              ((await packaged())
+                ? " UNION ALL SELECT 'package',publication_id,package_document_id,package_publication_id,name,version,pinned FROM content_package_publications WHERE publication_id = ANY($1::uuid[])"
+                : ""),
             [list],
           )
         ).rows;
@@ -492,6 +500,8 @@ export function designRecordRepositories(tx) {
        * ones it lacks (`revisionTexts`; design-packages.mjs `loadPackageEntries`).
        */
       async packagePublications({ limit, texts = true }) {
+        bound(limit);
+        if (!(await packaged())) return [];
         return (
           await tx.query(
             "SELECT p.id AS publication_id,p.number,p.document_id,p.revision_id,p.created_at,(d.publication_id=p.id) AS current,CASE WHEN $2::boolean THEN convert_from(r.source_bytes,'UTF8') END AS text,COALESCE((SELECT json_agg(json_build_object('memberDocumentId',m.member_document_id,'memberPublicationId',m.member_publication_id,'kind',m.kind,'name',m.name,'version',m.version,'changed',m.changed) ORDER BY m.kind,m.name) FROM design_package_members m WHERE m.publication_id=p.id),'[]'::json) AS members FROM publications p JOIN documents d ON d.id=p.document_id JOIN revisions r ON r.id=p.revision_id WHERE d.kind='design-package' AND d.deleted_at IS NULL ORDER BY p.created_at,p.id LIMIT $1",
@@ -513,10 +523,12 @@ export function designRecordRepositories(tx) {
        * `[{ publicationId, documentId, memberPublicationId, kind, name, version, changed }]`.
        */
       async packageReleaseMembers(publicationIds) {
+        const list = ids(publicationIds);
+        if (!(await packaged())) return [];
         return (
           await tx.query(
             "SELECT publication_id,member_document_id,member_publication_id,kind,name,version,changed FROM design_package_members WHERE publication_id = ANY($1::uuid[]) ORDER BY publication_id,kind,name",
-            [ids(publicationIds)],
+            [list],
           )
         ).rows.map((row) => ({
           publicationId: row.publication_id,
@@ -534,10 +546,12 @@ export function designRecordRepositories(tx) {
        * text }]`.
        */
       async firstPackageReleases(publicationIds) {
+        const list = ids(publicationIds);
+        if (!(await packaged())) return [];
         return (
           await tx.query(
             "SELECT DISTINCT ON (m.member_publication_id) m.member_publication_id,m.package_document_id,m.publication_id,convert_from(r.source_bytes,'UTF8') AS text FROM design_package_members m JOIN publications p ON p.id=m.publication_id JOIN revisions r ON r.id=p.revision_id WHERE m.member_publication_id = ANY($1::uuid[]) ORDER BY m.member_publication_id,p.created_at,p.number",
-            [ids(publicationIds)],
+            [list],
           )
         ).rows.map((row) => ({
           memberPublicationId: row.member_publication_id,
@@ -553,6 +567,8 @@ export function designRecordRepositories(tx) {
        */
       async packageMemberships(documentIds = null) {
         const out = new Map();
+        if (documentIds !== null) ids(documentIds);
+        if (!(await packaged())) return out;
         const rows =
           documentIds === null
             ? (
@@ -661,6 +677,7 @@ export function designRecordRepositories(tx) {
        * One statement.
        */
       async packagesWaiting() {
+        if (!(await packaged())) return false;
         return (
           (
             await tx.query(
@@ -694,10 +711,12 @@ export function designRecordRepositories(tx) {
        * yet is its own member document (both ids the draft's), with a null `basePublicationId`.
        */
       async packageDraftMembers(packageDraftId) {
+        uuid(packageDraftId);
+        if (!(await packaged())) return [];
         return (
           await tx.query(
             "SELECT m.member_document_id,m.member_draft_document_id,d.kind,d.head_revision_id,(d.deleted_at IS NULL) AS live,r.review_base_publication_id FROM design_package_draft_members m JOIN documents d ON d.id=m.member_draft_document_id LEFT JOIN revisions r ON r.id=d.head_revision_id WHERE m.package_draft_document_id=$1 ORDER BY m.member_document_id LIMIT $2",
-            [uuid(packageDraftId), MAX_DESIGN_BATCH],
+            [packageDraftId, MAX_DESIGN_BATCH],
           )
         ).rows.map((row) => ({
           memberDocumentId: row.member_document_id,
@@ -757,10 +776,12 @@ export function designRecordRepositories(tx) {
        * with the `kind` of its submitted document.
        */
       async proposalMembers(proposalId) {
+        uuid(proposalId);
+        if (!(await packaged())) return [];
         return (
           await tx.query(
             "SELECT m.member_document_id,m.submitted_document_id,m.submitted_revision_id,m.expected_publication_id,d.kind FROM design_package_proposal_members m JOIN documents d ON d.id=m.submitted_document_id WHERE m.proposal_id=$1 ORDER BY m.member_document_id LIMIT $2",
-            [uuid(proposalId), MAX_DESIGN_BATCH],
+            [proposalId, MAX_DESIGN_BATCH],
           )
         ).rows.map((row) => ({
           memberDocumentId: row.member_document_id,
@@ -780,6 +801,9 @@ export function designRecordRepositories(tx) {
         submittedRevisionId,
         rows,
       }) {
+        uuid(submittedDocumentId);
+        uuid(submittedRevisionId);
+        if (!(await packaged())) return false;
         const open = (
           await tx.query(
             "SELECT p.id,ARRAY(SELECT s.member_document_id::text||':'||s.submitted_revision_id::text FROM design_package_proposal_members s WHERE s.proposal_id=p.id ORDER BY 1 LIMIT $3) AS members FROM proposals p WHERE p.submitted_document_id=$1 AND p.submitted_revision_id=$2 AND p.status='submitted' LIMIT 100",
@@ -820,6 +844,8 @@ export function designRecordRepositories(tx) {
       },
       /** DG-547: the package draft member draft `memberDraftId` belongs to, or null. */
       async packageDraftOf(memberDraftId) {
+        uuid(memberDraftId);
+        if (!(await packaged())) return null;
         return (
           (
             await tx.query(
@@ -835,10 +861,12 @@ export function designRecordRepositories(tx) {
        * `[{ memberDocumentId, kind, name, folderId, publicationId }]`.
        */
       async packageMemberDocuments(packageDocumentId) {
+        uuid(packageDocumentId);
+        if (!(await packaged())) return [];
         return (
           await tx.query(
             "SELECT d.id,d.kind,m.name,d.folder_id,d.publication_id FROM design_package_memberships m JOIN documents d ON d.id=m.member_document_id WHERE m.package_document_id=$1 AND d.deleted_at IS NULL ORDER BY d.id LIMIT $2",
-            [uuid(packageDocumentId), MAX_DESIGN_BATCH],
+            [packageDocumentId, MAX_DESIGN_BATCH],
           )
         ).rows.map((row) => ({
           memberDocumentId: row.id,

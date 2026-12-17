@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-09T00:35:22Z"
+timestamp: "2026-12-17T14:09:37Z"
 status: "active"
 ---
 
@@ -100,7 +100,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-567-whiteboard-stale-proposal-combine](DG-567-whiteboard-stale-proposal-combine/item.md) — Combine a stale whiteboard proposal · `planned`
 * [DG-569-design-pictures-resolve-through](DG-569-design-pictures-resolve-through/item.md) — Design pictures resolve through their own theme · `active`
 * [DG-570-approved-design-drafts-leave](DG-570-approved-design-drafts-leave/item.md) — Approved design drafts leave the Personal list · `planned`
-* [DG-572-backup-restore-covers-every](DG-572-backup-restore-covers-every/item.md) — Backup restore covers every content kind · `planned`
+* [DG-572-backup-restore-covers-every](DG-572-backup-restore-covers-every/item.md) — Backup restore covers every content kind · `active`
 * [DG-573-design-releases-without-limit](DG-573-design-releases-without-limit/item.md) — A design can be released any number of times · `planned`
 * [DG-577-source-editor-first-character](DG-577-source-editor-first-character/item.md) — Source editor keeps the first typed character · `planned`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `planned`

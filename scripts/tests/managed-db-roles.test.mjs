@@ -24,6 +24,7 @@ import {
   readRuntimeGrants,
   tablePrivilegeStrings,
 } from "./helpers/runtime-grants.mjs";
+import { migrationTables, tableColumns } from "./helpers/migration-tables.mjs";
 import { BACKUP_ONLY_MODULES } from "../build-managed.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -37,14 +38,7 @@ const grants = readRuntimeGrants();
 const backupGrants = readBackupGrants();
 
 // Every table the migrations (and scripts/migrate-managed.mjs) create.
-const TABLES = [
-  ...new Set(
-    [...migrationText.matchAll(/CREATE TABLE (?:public\.)?([a-z_]+)/g)].map(
-      (m) => m[1],
-    ),
-  ),
-  "schema_migrations",
-].sort();
+const TABLES = migrationTables(root);
 
 // Server code: every .mjs module under server/managed, comments removed so
 // prose such as "holds the row FOR SHARE" is not mistaken for SQL. The
@@ -91,48 +85,7 @@ const backupSources = allSources.filter(isBackupModule);
 const code = sources.map((s) => s.text).join("\n");
 const known = new Set(TABLES);
 
-/**
- * Columns of every table, from the migrations' CREATE TABLE bodies and ADD
- * COLUMN clauses, plus schema_migrations from scripts/migrate-managed.mjs.
- */
-function tableColumns() {
-  const text = [
-    migrationText,
-    readFileSync(join(root, "scripts/migrate-managed.mjs"), "utf8"),
-  ]
-    .join("\n")
-    .replace(/--.*$/gm, "");
-  const columns = {};
-  const add = (table, name) => (columns[table] ??= new Set()).add(name);
-  for (const m of text.matchAll(
-    /CREATE TABLE (?:IF NOT EXISTS )?(?:public\.)?([a-z_]+)\s*\(/g,
-  )) {
-    const parts = [];
-    let depth = 1;
-    let current = "";
-    for (let i = m.index + m[0].length; depth > 0; i++) {
-      const ch = text[i];
-      if (ch === "(") depth++;
-      else if (ch === ")") depth--;
-      if (depth === 1 && ch === ",") {
-        parts.push(current);
-        current = "";
-      } else if (depth > 0) current += ch;
-    }
-    parts.push(current);
-    for (const part of parts) {
-      const word = part.trim().match(/^([a-z_][a-z0-9_]*)\s/)?.[1];
-      if (word) add(m[1], word);
-    }
-  }
-  for (const m of text.matchAll(
-    /ALTER TABLE (?:ONLY )?(?:public\.)?([a-z_]+)([^;]*);/g,
-  ))
-    for (const c of m[2].matchAll(/ADD COLUMN (?:IF NOT EXISTS )?([a-z_]+)/g))
-      add(m[1], c[1]);
-  return columns;
-}
-const columnsOf = tableColumns();
+const columnsOf = tableColumns(root);
 
 /**
  * Every statement of the backup modules as (privilege, table, column) uses:

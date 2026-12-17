@@ -18,6 +18,7 @@ import { lockSourceDocuments } from "./content-services.mjs";
 import { canonicalMetadata } from "./content-compatibility.mjs";
 import { assetKind, MAX_ASSET_SOURCE_BYTES } from "./asset-kinds.mjs";
 import { kindsPlaceable } from "./catalog-documents.mjs";
+import { RESTORABLE_KINDS } from "./backup-coverage.mjs";
 import {
   RESTORE_APPEND_ACTION,
   RESTORE_CREATE_ACTION,
@@ -58,7 +59,7 @@ export const RESTORE_FORMAT = "atlas-backup";
 export const RESTORE_FORMAT_VERSION = 1;
 export const RESTORE_REPORT_VERSION = 1;
 export const RESTORE_RECEIPT_VERSION = 1;
-export const RESTORABLE_KINDS = Object.freeze(["diagram", "component", "doc"]);
+export { RESTORABLE_KINDS };
 export const RESTORE_LIMITS = Object.freeze({
   maxItems: 5000,
   maxTotalBytes: 256 * 1024 * 1024,

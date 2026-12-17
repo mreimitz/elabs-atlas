@@ -14,7 +14,7 @@ import {
   MAX_THEME_ARTWORK_PIECES,
   THEME_ARTWORK_FORMATS,
   THEME_ARTWORK_KINDS,
-} from "./theme-artwork-rules.mjs";
+} from "../../src/spec/theme-artwork-rules.mjs";
 
 /**
  * The brand-ui token names a theme may override, in contract order (241 for 6.0.0): the light

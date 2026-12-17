@@ -12,7 +12,7 @@ import {
   THEME_ARTWORK_KINDS,
   themeArtworkFormat,
   themeArtworkLimit,
-} from "./theme-artwork-rules.mjs";
+} from "../../src/spec/theme-artwork-rules.mjs";
 
 /**
  * DG-328 (RS-27 concept §3.3): the pictures a theme's artwork pieces name. A theme names a
@@ -37,8 +37,8 @@ import {
  *   holds (this store, or a frozen DG-178 picture the fold named). Any other hash is an error
  *   diagnostic, so a shared theme refuses the save and a private draft saves invalid, which
  *   is never published (a publication needs a valid revision, migration 001). So is a picture
- *   too large for its piece's kind (DG-551, theme-artwork-rules.mjs): the store takes 8 MiB and
- *   does not know which piece will name the bytes, the theme does.
+ *   too large for its piece's kind (DG-551, src/spec/theme-artwork-rules.mjs): the store takes
+ *   8 MiB and does not know which piece will name the bytes, the theme does.
  */
 export const THEME_ARTWORK_UPLOAD_ACTION = "theme-artwork.upload";
 const IMAGE = /^sha256:([a-f0-9]{64})$/;

@@ -14,7 +14,7 @@ import {
   THEME_ARTWORK_MEDIA_TYPES,
   themeArtworkExtension,
   themeArtworkFormat,
-} from "./theme-artwork-rules.mjs";
+} from "../../src/spec/theme-artwork-rules.mjs";
 
 /**
  * DG-178 (owner decisions 2026-10-19): administrators change a tenant's design pieces (the

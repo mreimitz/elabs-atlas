@@ -7,7 +7,7 @@ import {
   sanitizeSegment,
 } from "./export-paths.mjs";
 import { assetKind } from "./asset-kinds.mjs";
-import { themeArtworkFormat } from "./theme-artwork-rules.mjs";
+import { themeArtworkFormat } from "../../src/spec/theme-artwork-rules.mjs";
 import { OWNED_KIND, mayOwnCharts } from "./owned-charts.mjs";
 import {
   BACKUP_PAGE,

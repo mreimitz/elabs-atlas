@@ -20,7 +20,7 @@ import { StoreError } from "./store-errors.mjs";
 import {
   MAX_THEME_ARTWORK_PIECES,
   themeArtworkFormat,
-} from "./theme-artwork-rules.mjs";
+} from "../../src/spec/theme-artwork-rules.mjs";
 
 /**
  * DG-323 deliverable B (RS-27 concept §3.3 and §7): the DG-178 design changes a tenant made

@@ -193,7 +193,7 @@ function response() {
     },
   };
 }
-const put = (over, { logger, body = "{}" } = {}) => {
+const put = (over, { logger, body = "{}", req = request(body) } = {}) => {
   const res = response();
   const calls = [];
   const transfers = {
@@ -209,7 +209,7 @@ const put = (over, { logger, body = "{}" } = {}) => {
     res,
     calls,
     done: route("PUT").handler({
-      req: request(body),
+      req,
       res,
       params: { token: "t".repeat(43), file: "bundle" },
       dependencies: {
@@ -250,6 +250,35 @@ test("a file is taken only after its link was accepted, and the log never holds 
     return true;
   });
   assert.equal(received, false);
+});
+
+test("an unknown, expired or used link is refused while the body is still outstanding", async () => {
+  // Unknown, expired and withdrawn links are all `not-found`, a used one is `conflict`
+  // (design-transfer-services.mjs `opened`; the database suite managed-design-bundles B3, B5).
+  for (const [code, status] of [
+    ["not-found", 404],
+    ["conflict", 409],
+  ]) {
+    // A body that never ends: a handler that read it first would never answer.
+    const req = Object.assign(new Readable({ read() {} }), {
+      url: PUT_URL,
+      method: "PUT",
+      headers: { "content-length": "1000" },
+    });
+    const refused = put(
+      {
+        authorizeReceive: async (input) => {
+          assert.deepEqual(input, { token: "t".repeat(43), file: "bundle" });
+          assert.equal(req.readableFlowing, null, "nothing reads the body yet");
+          throw new StoreError(code);
+        },
+      },
+      { req },
+    );
+    await assert.rejects(refused.done, (error) => error.status === status);
+    assert.deepEqual(refused.calls, []);
+    req.destroy();
+  }
 });
 
 test("a file sent or fetched twice is named as such; a given file is a download", async () => {

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { json, logSafely } from "../http.mjs";
 import { MAX_DESIGN_BUNDLE_BYTES } from "../design-bundle.mjs";
-import { MAX_THEME_ARTWORK_BYTES } from "../theme-artwork-rules.mjs";
+import { MAX_THEME_ARTWORK_BYTES } from "../../../src/spec/theme-artwork-rules.mjs";
 import { domainError, parseQuery } from "./domain.mjs";
 import { readBodyBytes } from "./multipart.mjs";
 import { defineRoutes } from "./table.mjs";

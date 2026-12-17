@@ -4,7 +4,7 @@ import {
   MAX_THEME_ARTWORK_BYTES,
   SMALL_THEME_ARTWORK_BYTES,
   themeArtworkFormat,
-} from "../theme-artwork-rules.mjs";
+} from "../../../src/spec/theme-artwork-rules.mjs";
 
 /**
  * Theme artwork (migration 094, DG-328; JPEG, WebP and larger pictures since 140, DG-551): the bytes of the pictures a theme names as

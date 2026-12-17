@@ -2,7 +2,7 @@
 import type {
   ThemeArtworkFormat,
   ThemeArtworkKind,
-} from "../../server/managed/theme-artwork-rules.mjs";
+} from "./theme-artwork-rules.mjs";
 import type { SpliceResult, SpliceSpan } from "./design-splice.mjs";
 
 /** Why an artwork operation wrote nothing; `taken` is a slug already in use. */

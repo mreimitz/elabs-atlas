@@ -281,6 +281,9 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // splice it builds on (SHARED_SPEC_RUNTIME; both import the runtime dependency yaml).
   "src/spec/artwork-splice.mjs",
   "src/spec/design-splice.mjs",
+  // DG-551: the picture formats, kinds and limits a theme holds, which the server, the theme
+  // schema, the backup and the Artwork splice read (SHARED_SPEC_RUNTIME; imports nothing).
+  "src/spec/theme-artwork-rules.mjs",
   // DG-227: the story the hosted MCP story facade's verb from-document builds from a document
   // (SHARED_SPEC_RUNTIME; imports the runtime dependency yaml only).
   "src/spec/story-starters/document-story.mjs",
@@ -1169,9 +1172,12 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/themes/corporate/corporate-theme.mjs",
   "src/illustration/kit/file-palette.mjs",
   // DG-335: the Artwork splice the hosted MCP design facade shares with the Artwork editor, and
-  // the design splice it imports; they import the runtime dependency yaml and each other only.
+  // the design splice it imports; they import the runtime dependency yaml, each other and the
+  // picture rules below only.
   "src/spec/artwork-splice.mjs",
   "src/spec/design-splice.mjs",
+  // DG-551: the picture formats, kinds and limits a theme holds (imports nothing).
+  "src/spec/theme-artwork-rules.mjs",
   // DG-227: the story a document builds (the story facade's verb from-document); imports the
   // runtime dependency yaml only.
   "src/spec/story-starters/document-story.mjs",
@@ -1581,6 +1587,9 @@ export function opsImportAllowed(file) {
       // DG-321 D2: theme resolution, which approvals in the import CLI reach.
       "src/spec/theme-resolution.mjs",
       "src/spec/theme-css.mjs",
+      // DG-551: the picture rules server/managed/theme-schema.mjs and the backup read (imports
+      // nothing).
+      "src/spec/theme-artwork-rules.mjs",
       // DG-366: the element pairing the story compiler (L-010) reaches.
       "src/spec/story-pairing.mjs",
       // DG-367: the stage's transition names the story resolution reaches.

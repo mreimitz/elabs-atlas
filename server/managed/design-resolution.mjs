@@ -71,7 +71,7 @@ import { StoreError } from "./store-errors.mjs";
 import { lru } from "./lru.mjs";
 import { checkDesignPublication } from "./design-versions.mjs";
 import { createDecisions } from "./design-decisions.mjs";
-import { MAX_EFFECTIVE_ARTWORK_PIECES } from "./theme-artwork-rules.mjs";
+import { MAX_EFFECTIVE_ARTWORK_PIECES } from "../../src/spec/theme-artwork-rules.mjs";
 import {
   forgetPackagePublication,
   loadPackageEntries,

@@ -31,7 +31,7 @@ import {
   THEME_ARTWORK_MEDIA_TYPES,
   themeArtworkFormat,
   themeArtworkLimit,
-} from "../../server/managed/theme-artwork-rules.mjs";
+} from "../spec/theme-artwork-rules.mjs";
 
 /** The kinds a piece may have, in the words the dialog and the cards use. */
 export const ARTWORK_KIND_WORDS: Readonly<Record<ArtworkKind, string>> = {

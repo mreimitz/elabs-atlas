@@ -10,7 +10,7 @@ import {
   DEFAULT_THEME_ARTWORK_KIND,
   THEME_ARTWORK_KINDS,
   THEME_ARTWORK_MEDIA_TYPES,
-} from "../theme-artwork-rules.mjs";
+} from "../../../src/spec/theme-artwork-rules.mjs";
 import { MAX_IMAGE_BYTES } from "../../catalog-core.mjs";
 import { assetKind } from "../asset-kinds.mjs";
 import { copyError } from "../routes/copies.mjs";

@@ -42,7 +42,7 @@ import {
   themeArtworkFormat,
   type ThemeArtworkFormat,
   type ThemeArtworkMediaType,
-} from "../../server/managed/theme-artwork-rules.mjs";
+} from "../spec/theme-artwork-rules.mjs";
 import { ADDED_ARTWORK_DEFAULTS } from "../spec/artwork-splice.mjs";
 
 export interface DesignPieceChange {

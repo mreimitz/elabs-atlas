@@ -4,7 +4,7 @@ import {
   DesignMovedError,
 } from "../design-change-services.mjs";
 import { json, logSafely } from "../http.mjs";
-import { themeArtworkExtension } from "../theme-artwork-rules.mjs";
+import { themeArtworkExtension } from "../../../src/spec/theme-artwork-rules.mjs";
 import { CatalogError } from "../../catalog-core.mjs";
 import { defineRoutes } from "./table.mjs";
 import {

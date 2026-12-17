@@ -28,7 +28,7 @@ import {
 import { DESIGN_NAME_KEYS } from "./design-start.mjs";
 import { assetKind } from "./asset-kinds.mjs";
 import { namedImages, uploadRefusal } from "./theme-artwork-services.mjs";
-import { MAX_EFFECTIVE_ARTWORK_PIECES } from "./theme-artwork-rules.mjs";
+import { MAX_EFFECTIVE_ARTWORK_PIECES } from "../../src/spec/theme-artwork-rules.mjs";
 
 export const DESIGN_BUNDLE_FORMAT = "atlas-design-bundle";
 export const DESIGN_BUNDLE_VERSION = 1;

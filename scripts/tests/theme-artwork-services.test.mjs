@@ -27,7 +27,7 @@ import {
   themeArtworkExtension,
   themeArtworkFormat,
   themeArtworkLimit,
-} from "../../server/managed/theme-artwork-rules.mjs";
+} from "../../src/spec/theme-artwork-rules.mjs";
 import { WEBP_PICTURE, jpegPicture } from "./helpers/theme-pictures.mjs";
 
 const SVG = Buffer.from(

@@ -20,7 +20,7 @@ import { isMap, isScalar, parse, parseDocument } from "yaml";
 import {
   THEME_ARTWORK_FORMATS,
   THEME_ARTWORK_KINDS,
-} from "../../server/managed/theme-artwork-rules.mjs";
+} from "./theme-artwork-rules.mjs";
 import { readAt, removeEntry, setScalar } from "./design-splice.mjs";
 
 /** A piece's slug (theme schema `piece-slug`). */

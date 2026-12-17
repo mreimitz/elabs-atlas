@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { json, logSafely } from "../http.mjs";
-import { MAX_THEME_ARTWORK_BYTES } from "../theme-artwork-rules.mjs";
+import { MAX_THEME_ARTWORK_BYTES } from "../../../src/spec/theme-artwork-rules.mjs";
 import { readMultipartForm } from "./multipart.mjs";
 import { defineRoutes } from "./table.mjs";
 import {

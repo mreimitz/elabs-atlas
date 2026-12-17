@@ -66,7 +66,7 @@ import {
   type ArtworkFormat,
   type ArtworkKind,
 } from "../spec/artwork-splice.mjs";
-import { THEME_ARTWORK_KINDS } from "../../server/managed/theme-artwork-rules.mjs";
+import { THEME_ARTWORK_KINDS } from "../spec/theme-artwork-rules.mjs";
 import {
   addArtwork,
   ARTWORK_KIND_WORDS,

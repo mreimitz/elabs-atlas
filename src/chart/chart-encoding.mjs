@@ -78,7 +78,16 @@ const ROLES = Object.freeze({
     many: true,
   },
   pie: { x: role("Slices"), y: role("Size"), series: null, many: false },
-  donut: { x: role("Slices"), y: role("Size"), series: null, many: false },
+  // DG-557: key figures: one tile per row.
+  kpi: {
+    x: role("Figures", "One figure per name in this column."),
+    y: role(
+      "Value",
+      "The first is the figure; a second is the value it is compared with.",
+    ),
+    series: null,
+    many: true,
+  },
   funnel: { x: role("Stages"), y: role("Value"), series: null, many: false },
   unit: { x: role("Parts"), y: role("Count"), series: null, many: false },
   waterfall: {
@@ -305,7 +314,10 @@ function melt(drawn, valueKey) {
   );
 }
 
-/** A tree of the values: the series as groups (when there are several), the x values as tiles. */
+/**
+ * A tree of the values: the series as groups, the x values as tiles. One series is a group too:
+ * the library draws the tiles of groups only, and the band above them names the values.
+ */
 function hierarchy(chart, drawn) {
   const tiles = (points) => {
     const sums = new Map();
@@ -316,12 +328,9 @@ function hierarchy(chart, drawn) {
       .filter(([, value]) => value > 0)
       .map(([name, value]) => ({ name, value }));
   };
-  const children =
-    drawn.length === 1
-      ? tiles(drawn[0].points)
-      : drawn
-          .map((item) => ({ name: item.name, children: tiles(item.points) }))
-          .filter((group) => group.children.length > 0);
+  const children = drawn
+    .map((item) => ({ name: item.name, children: tiles(item.points) }))
+    .filter((group) => group.children.length > 0);
   return { name: chart.title, children };
 }
 

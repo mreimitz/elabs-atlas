@@ -63,6 +63,14 @@ const slice = (from: number, to: number) => {
   return `M60 40L${at(from)}A34 34 0 ${to - from > 0.5 ? 1 : 0} 1 ${at(to)}z`;
 };
 
+/** A piece of a ring, from and to in turns. */
+const ring = (from: number, to: number) => {
+  const at = (turn: number, r: number) =>
+    `${round(60 + r * Math.sin(turn * 2 * Math.PI))} ${round(40 - r * Math.cos(turn * 2 * Math.PI))}`;
+  const large = to - from > 0.5 ? 1 : 0;
+  return `M${at(from, 34)}A34 34 0 ${large} 1 ${at(to, 34)}L${at(to, 20)}A20 20 0 ${large} 0 ${at(from, 20)}z`;
+};
+
 /** The months every chart over time is drawn from. */
 const SERIES = [26, 38, 32, 50, 44, 62];
 const AXES: Shape = ["soft", "M8 4V72H114"];
@@ -258,6 +266,11 @@ const CHARTS: Readonly<Record<string, Drawing>> = {
     ["mid", slice(0.42, 0.72)],
     ["light", slice(0.72, 1)],
   ),
+  donut: draw(
+    ["full", ring(0, 0.42)],
+    ["mid", ring(0.42, 0.72)],
+    ["light", ring(0.72, 1)],
+  ),
   treemap: draw(
     ["full", box(8, 6, 54, 68)],
     ["mid", box(64, 6, 48, 38)],
@@ -341,6 +354,11 @@ const CHARTS: Readonly<Record<string, Drawing>> = {
     "82%",
     ["light", box(12, 54, 96, 10)],
     ["full", box(12, 54, 78, 10)],
+  ),
+  "key-figure": card(
+    "2,430",
+    ["full", "M12 60L18 48L24 60z"],
+    ["mid", box(32, 50, 56, 8)],
   ),
   "multi-baseline": card(
     "128",

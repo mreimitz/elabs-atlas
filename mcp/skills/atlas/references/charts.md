@@ -38,10 +38,10 @@ key-figure card form, the question the card `asks`.
 | How did it change?           | `line`, `area`, `columns`, `stacked-area`, `rank-over-time`              | `forecast` (Where will I land?), `trend-reference` (Better or worse than normal?)       |
 | Which is bigger?             | `bars`, `ranked-bars`, `grouped-bars`, `stacked-bars`                    |                                                                                         |
 | How far from the goal?       | `bars-against-reference`, `two-point-rows`, `line` with a reference line | `target-bullet`, `multi-baseline`, `pace`, `status-threshold`, `streak`                 |
-| What makes up the whole?     | `stacked-bars`, `pie`, `treemap`                                         | `composition` (What is it made of?)                                                     |
+| What makes up the whole?     | `stacked-bars`, `pie`, `donut`, `treemap`                                | `composition` (What is it made of?)                                                     |
 | What drove the change?       | `waterfall`                                                              | `movers` (What changed most?)                                                           |
 | How is it spread?            | `histogram`, `box`, `strip`, `scatter`                                   | `distribution` (Is it consistent?)                                                      |
-| What is the number?          |                                                                          | `hero-satellites` (What is the headline?), `ratio-unit` (How big is it in human terms?) |
+| What is the number?          | `key-figure`                                                             | `hero-satellites` (What is the headline?), `ratio-unit` (How big is it in human terms?) |
 | Where is the pattern?        | `heat-grid`, `calendar`                                                  |                                                                                         |
 | How does it flow or connect? | `funnel`                                                                 |                                                                                         |
 | Where does it happen?        | `filled-map`                                                             |                                                                                         |
@@ -50,9 +50,10 @@ What Atlas draws today: `line` is drawn by Atlas's own chart sheet with everythi
 panels, the emphasis colour, notes, hover). The other drawn forms are drawn by the general chart
 drawing. Notes and panels show on `line` only. Reference lines and ranges show on line, bar, column
 and area forms, ranges along x also on `stream`; the emphasis colour and the `window` on line, bar,
-column, area and scatter forms. The headline, figures and steps work for every form. `donut` and
-`key-figure` are accepted but not drawn yet: use `pie` or a card form instead. The twelve card
-forms are drawn as cards.
+column, area and scatter forms. The headline, figures and steps work for every form. A `donut` is a
+`pie` with the total in its middle (a small or short one is a plain pie). A `key-figure` chart is one tile per row: the name from
+`encoding.x`, the first `y` column in large type and, with a second `y` column, the change against
+it; twelve tiles at most. Each of the twelve card forms states one measure as a card.
 
 ## Workflow (story first)
 
@@ -170,7 +171,8 @@ Rules worth knowing:
   names of months and the generated words. Your own texts stay as you wrote them. A card chart has
   no `language` and does not read a column's `format`.
 - `encoding`: `x` any column; `y` one number column, or a list of number columns when there is
-  no `series`; `series` a text column whose values become the series.
+  no `series`; `series` a text column whose values become the series. Two rows with one text in `x`
+  are both drawn; two with one date or number need a `series`, or only the last is drawn.
 - `marks`: `reference-line` (`value`, `label?`, `shade?: off|below|above`), `range` (`from`,
   `to`, `axis?: x|y`, `label?`) and `note` (`at: {x, series?}`, `text`: one sentence). At most 30.
   A note's text finds its own place; `textAt: {x, y}` fixes it, as a value of the x column and a
@@ -225,6 +227,10 @@ Rules worth knowing:
 - `panels: {by, order?, sharedScale?}` draws one small chart per value of a text column, which
   helps when many series overlap. Marks, parts and steps share one set of IDs.
 - `design` takes plain option values for the drawing library; it refuses markup and script text.
+- `design: {shares: true}` fills `stacked-area` and `stacked-bars` to 100 %, when the mix matters
+  and not the size. Write the amounts in `data`, never percentages: Atlas works out the shares. The
+  axis, key figures and placeholders are then in percent, a reference line at half is `value: 50`,
+  and only `total` stays an amount. A negative value has no share, and the chart draws amounts.
 
 A comparison with bars:
 
@@ -541,5 +547,4 @@ comes from your latest read or from the answer before.
 ## Not possible yet
 
 - No live data, data connections, filters or refresh: new numbers are a new revision.
-- `donut` and `key-figure` are accepted but not drawn yet; several catalogue forms (`slope`,
-  `dot-plot`, `gauge` and others) are listed as coming and are refused (`form-not-buildable`).
+- Several catalogue forms (`slope`, `dot-plot`, `gauge` and others) are listed as coming and are refused (`form-not-buildable`).

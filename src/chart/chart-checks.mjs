@@ -32,6 +32,7 @@ import {
   computeChartValues,
   windowChart,
 } from "../spec/chart-values.mjs";
+import { asksForShares, sharesChart } from "../spec/chart-shares.mjs";
 import {
   DESIGN_OPTIONS,
   designSpec,
@@ -85,6 +86,13 @@ export const CHART_CHECKS = Object.freeze(
       severity: "blocking",
       label: "A pie has no negative slice",
       applies: "Pie and donut.",
+    },
+    {
+      id: "shares-negative",
+      group: "form",
+      severity: "blocking",
+      label: "Shares of 100 % have no negative amount",
+      applies: "Stacked areas and stacked bars drawn as shares of 100 %.",
     },
     {
       id: "source-missing",
@@ -174,7 +182,7 @@ const SERIES_COLOURED = new Set([
   "histogram",
 ]);
 /** Library types whose slices are the categories of the x column. */
-const SLICED = new Set(["pie", "donut"]);
+const SLICED = new Set(["pie"]);
 /** Library types with a category axis that every category takes a share of. */
 const CATEGORY_AXIS = new Set([
   "bar",
@@ -589,6 +597,31 @@ const rank = (severity) => CHART_CHECK_SEVERITIES.indexOf(severity);
 const order = new Map(CHART_CHECKS.map((check, index) => [check.id, index]));
 
 /**
+ * DG-557: a negative amount has no share of a whole, so the chart draws its amounts. Read from all
+ * of the data: one such value anywhere, also outside the window, keeps the amounts everywhere.
+ */
+function negativeShares(chart) {
+  if (
+    !asksForShares(chart) ||
+    sharesChart(chart) !== chart ||
+    !drawings(chart).some((drawing) => drawing.chart.form === chart.form)
+  )
+    return [];
+  const below = chartSeries(chart).filter((item) =>
+    item.points.some((point) => point.y < 0),
+  );
+  if (below.length === 0) return [];
+  return [
+    result(
+      "shares-negative",
+      `A share of 100 % cannot show the negative values of ${listed(below.map((item) => String(item.name)))}, so this chart still draws the amounts: switch off Shares of 100 %, or draw these numbers as bars beside each other.`,
+      { view: "chart", setting: "stack-shares" },
+      { series: below.map((item) => item.key) },
+    ),
+  ];
+}
+
+/**
  * Checks a normalized chart. `results` lists what to fix, the most severe first, then in
  * catalogue order; `notRun` lists the checks that apply but could not run, with the reason
  * (`no-palette`, `palette-unread`).
@@ -603,7 +636,7 @@ export function checkChart(chart, options = {}) {
       chart.text.description.text.trim() === ""
     )
       results.push(descriptionResult());
-    const found = [];
+    const found = negativeShares(chart);
     const skipped = [];
     const linked = linkedSeries(chart) !== null;
     // DG-556: a chart is judged by the part of its data it shows.

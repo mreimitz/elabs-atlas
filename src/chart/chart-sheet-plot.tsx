@@ -11,6 +11,8 @@
  * - a form the library's general drawing takes: `AutoChart`; bars that are not stacked are
  *   put together here from the library's bar parts, because its general drawing gives lying
  *   bars no value axis and draws no bars at all where many x values leave them little room.
+ * - a stacked form whose stacks are shares of 100 % (DG-557): put together from the library's
+ *   parts too, bars here and areas in chart-shares-area.tsx, with the amount behind each share.
  * - any other form: a quiet "not drawn yet" state.
  *
  * Hover (form `line`): the pointer snaps to the nearest point on x; a hairline and a dot mark
@@ -103,16 +105,19 @@ import {
   type PlotEditing,
 } from "./chart-plot-overlay";
 import {
+  figureTiles,
   formatSheetX,
   heightScale,
   nearestPointIndex,
   referenceLabelPlace,
   runsThrough,
+  shareText,
   sheetHover,
   sheetValueText,
   sheetXIndex,
   sheetXTexts,
   sheetXTicks,
+  spacedDates,
   valueLabelRoom,
   writesApart,
   xLabelCount,
@@ -130,11 +135,15 @@ import {
   SHEET_SELECTED_RING,
   type ChartSheetSelection,
 } from "./chart-sheet-shared";
+import { FigureTiles } from "./chart-figure-tiles";
+import { SHARE_TICKS, SharesArea } from "./chart-shares-area";
 import { NO_VALUE_AXIS, withoutValueAxis } from "./chart-value-scale.mjs";
 
 /** The height of the chart's box, in pixels: a panel, and one chart at each width. */
 const PANEL_HEIGHT = 144;
 const SINGLE_HEIGHT = { full: 360, column: 320, phone: 260 } as const;
+/** DG-557: the library's hole is 160 pixels wide at every size: a lower donut is a plain pie. */
+const DONUT_LEAST_HEIGHT = 240;
 /** A small chart (DG-562) with no large chart beside it is as low as a panel. */
 const singleHeight = (model: ChartSheetModel) =>
   model.plot.small ? PANEL_HEIGHT : SINGLE_HEIGHT[model.width];
@@ -400,11 +409,25 @@ function XLabels({
   plot: ChartSheetModel["plot"];
   title?: string;
 }) {
-  const { innerWidth } = useChart();
+  const { innerWidth, xScale } = useChart();
   const count = plot.split ? 2 : xLabelCount(innerWidth);
   // DG-559: a date column with a format writes its own dates, each text once.
   const ticks = sheetXTicks(plot, count);
-  if (!ticks) return <XAxis title={title} tickCount={count} />;
+  if (!ticks) {
+    // The library counts dates, not their distance: two dates close together would write over
+    // each other.
+    const spaced =
+      plot.x.type === "date"
+        ? spacedDates(
+            plot.x.values.map(String),
+            (date) => Number(xScale(dateOf(date))),
+            count,
+          )
+        : null;
+    return (
+      <XAxis title={title} tickCount={count} tickValues={spaced?.map(dateOf)} />
+    );
+  }
   const texts = new Map(
     plot.x.values.map((value) => [
       dateOf(String(value)).getTime(),
@@ -865,6 +888,30 @@ const endsOf = (plot: ChartSheetModel["plot"]) =>
 const writingOf = (plot: ChartSheetModel["plot"]) =>
   JSON.stringify([plot.format, plot.x.writing, plot.language]);
 
+/**
+ * DG-557: "Values on the chart" of a line, written as the sheet writes that series' values; the
+ * library places them, with the series' names, so that none runs into another.
+ */
+function lineValues(
+  model: ChartSheetModel,
+  item: SheetPanel["series"][number],
+): ComponentProps<typeof Line>["valueLabels"] {
+  const labels: Pick<ChartSpec, "labels"> = model.form.design;
+  const placement = labels.labels?.values?.placement;
+  if (!placement) return undefined;
+  const { format, decimals } = { ...model.plot, ...item.writing };
+  return {
+    placement,
+    format: {
+      style: "number",
+      abbreviate: format?.style === "short",
+      grouping: format?.style === "grouped",
+      decimals: format?.decimals ?? decimals,
+      optionalDecimals: false,
+    },
+  };
+}
+
 /** One chart: a panel, or the whole chart when it is not split. */
 function PanelChart({
   model,
@@ -894,7 +941,11 @@ function PanelChart({
     [panel.series],
   );
   // DG-558: a step that draws one of several series keeps the room and the name at its end.
-  const several = panel.named;
+  // The "Legend" setting shows or hides that name: a line has it at its end, never in a key.
+  const several =
+    plot.split || plot.linked
+      ? panel.named
+      : ((model.form.design.legend as boolean | undefined) ?? panel.named);
   const { atOnce } = useContext(PlotContext);
   const under = { panel, xType: plot.x.type, still, selected, onSelect };
   const xDomain = useMemo(
@@ -954,6 +1005,7 @@ function PanelChart({
             fadeEdges={false}
             showHighlight={false}
             seriesLabel={several ? "end" : "none"}
+            valueLabels={lineValues(model, item)}
           />
         ))}
         <YAxis
@@ -1111,6 +1163,7 @@ function Bars({
   plotHeight: usualHeight,
   unit,
   write,
+  shares,
   selectionStates,
   onDatapointClick,
   atOnce,
@@ -1125,7 +1178,9 @@ function Bars({
   /** The values' unit, which the tooltip writes after each. */
   unit: string | null;
   /** Given, how each series writes its values: in its own unit and format. */
-  write?: ((value: number) => string)[];
+  write?: ((value: number, x: unknown) => string)[];
+  /** DG-557: the bars of one x value stand on each other and fill 100 %. */
+  shares: boolean;
   /** Given, the bars of the other x values are marked as left out (`AutoDrawing`). */
   selectionStates?: ChartSelectionStatesResolver;
   /** DG-556: given while the chart is edited, which bar was clicked. */
@@ -1161,18 +1216,20 @@ function Bars({
   const groupGap = barGap(
     lying ? plotHeight : width,
     spec.data.length,
-    series.length,
+    shares ? 1 : series.length,
   );
   const valueFormat =
     spec.valueFormat === "currency" && currency
       ? ({ style: "currency", abbreviate: "auto", currency } as const)
       : spec.valueFormat;
   const placement = spec.labels?.values?.placement;
+  const shareTicks = shares && range?.[1] === 100 ? SHARE_TICKS : undefined;
   return (
     <div ref={box}>
       <BarChart
         data={spec.data}
         xDataKey={spec.x}
+        stacked={shares}
         orientation={lying ? "horizontal" : "vertical"}
         plotHeight={plotHeight}
         margin={
@@ -1198,7 +1255,12 @@ function Bars({
         }
         comparisonLabel={spec.labels?.comparison}
       >
-        <Grid horizontal={!lying} vertical={lying} mode={axes?.y?.gridMode} />
+        <Grid
+          horizontal={!lying}
+          vertical={lying}
+          mode={axes?.y?.gridMode}
+          rowTickValues={shareTicks}
+        />
         {series.map((item, index) => (
           <Bar
             key={item.key}
@@ -1232,6 +1294,7 @@ function Bars({
             title={axes?.y?.title}
             valueFormat={valueFormat}
             domain={range ?? undefined}
+            ticks={shareTicks}
           />
         )}
         {lying && range ? <LyingRange domain={range} /> : null}
@@ -1249,7 +1312,7 @@ function Bars({
                   ? {
                       color: item.color ?? palette[at] ?? "currentColor",
                       label: item.label ?? item.key,
-                      value: write[at]?.(value) ?? value,
+                      value: write[at]?.(value, point.x) ?? value,
                     }
                   : [];
               }))
@@ -1360,6 +1423,11 @@ function AutoDrawing({
       // The fields the encoding sets in the library's shape (y2, group, hierarchy, ...).
       ...library.fields,
       type: (model.form.draws ?? undefined) as ChartType | undefined,
+      // DG-557: the library writes the total of the slices in the hole.
+      donut:
+        (model.form.id === "donut" &&
+          drawnHeight(model) >= DONUT_LEAST_HEIGHT) ||
+        undefined,
       data: xTexts
         ? library.data.map((row) => ({ ...row, x: written(row.x) }))
         : library.data,
@@ -1377,7 +1445,10 @@ function AutoDrawing({
         ? { legend: false }
         : // DG-558: the one series a step draws is named like the several it is one of.
           // Areas side by side have their names at their ends, every other form a legend.
-          panel.named && library.series.length === 1
+          // A ranking has the name of each line at both ends; its one series is only the values.
+          panel.named &&
+            library.series.length === 1 &&
+            model.form.draws !== "bump"
           ? model.form.draws === "area" && !model.form.stacked
             ? { labels: { series: "end", ...design.labels } }
             : { legend: design.legend ?? true }
@@ -1430,6 +1501,17 @@ function AutoDrawing({
     },
     [plot, linkedIndex, xTexts],
   );
+  // DG-557: a share is read out with the amount behind it.
+  const writeShare = (at: number, x: unknown) => {
+    const index = xTexts
+      ? xTexts.indexOf(String(x))
+      : sheetXIndex(plot, x as ChartHoverCategory);
+    const item = panel.series[at];
+    const share = item && panel.data[index]?.[item.dataKey];
+    return item && typeof share === "number"
+      ? shareText(plot, item, share, index)
+      : null;
+  };
   // The library names the datum of a click before the click reaches the stage around it.
   const picked = useRef<string | null>(null);
   const pick = isEdited
@@ -1470,11 +1552,37 @@ function AutoDrawing({
   // would grow its bars again at every step of a dragged period.
   const keepsBars = atOnce && draws === "bar" && model.form.stacked;
   const drawingKey = `${model.form.id}|${model.plot.x.key}|${keepsBars ? "" : endsOf(plot)}|${writingOf(plot)}|${panel.range?.join(":") ?? ""}|${library.series.map((item) => `${item.key}:${item.label}`).join(",")}`;
+  const placement = spec.labels?.values?.placement;
+  const palette = resolvePalette("categorical", library.series.length, {
+    explicit: true,
+  });
+  const shareColors = (spec.series as ChartSeriesSpec[]).map(
+    (item, at) => item.color ?? palette[at] ?? "currentColor",
+  );
   // The general drawing writes a title it is given above the chart, where the
   // sheet's headline already stands: the name goes on a group around it.
   const chart = (
     <ChartConfigProvider value={WIDE_FURNITURE}>
-      {draws === "bar" && !model.form.stacked ? (
+      {draws === "area" && model.form.shares ? (
+        <SharesArea
+          key={drawingKey}
+          spec={spec}
+          colors={shareColors}
+          plotHeight={drawnHeight(model)}
+          write={(at, share) => {
+            const item = panel.series[at];
+            return item ? sheetValueText(plot, item, share) : "";
+          }}
+          writeAt={writeShare}
+          labelled={
+            placement
+              ? (seriesKey) => labelledRow(spec.data, seriesKey, placement)
+              : null
+          }
+          onDatapointClick={pick}
+          {...(linksHover ? { hoverCategory, onHoverCategory } : {})}
+        />
+      ) : draws === "bar" && (!model.form.stacked || model.form.shares) ? (
         <Bars
           key={drawingKey}
           atOnce={atOnce}
@@ -1484,12 +1592,18 @@ function AutoDrawing({
           range={panel.range}
           plotHeight={drawnHeight(model)}
           unit={plot.unit}
+          shares={model.form.shares}
           write={
-            writesApart(panel.series) && typeof spec.valueFormat !== "string"
+            model.form.shares
               ? panel.series.map(
-                  (item) => (value) => sheetValueText(plot, item, value),
+                  (_item, at) => (_value, x) => writeShare(at, x) ?? "",
                 )
-              : undefined
+              : writesApart(panel.series) &&
+                  typeof spec.valueFormat !== "string"
+                ? panel.series.map(
+                    (item) => (value) => sheetValueText(plot, item, value),
+                  )
+                : undefined
           }
           selectionStates={linksBars ? selectionStates : undefined}
           onDatapointClick={pick}
@@ -2145,7 +2259,9 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
   );
   if (form.mode === "none" || !only) return notDrawn;
   const drawing =
-    form.mode === "auto" ? (
+    form.mode === "tiles" ? (
+      <FigureTiles {...figureTiles(plot, only)} label={only.description} />
+    ) : form.mode === "auto" ? (
       <>
         {plot.title !== null ? (
           <PanelHeader

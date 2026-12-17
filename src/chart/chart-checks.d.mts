@@ -9,6 +9,7 @@ export type ChartCheckGroup =
 export type ChartCheckId =
   | "bars-from-zero"
   | "pie-negative"
+  | "shares-negative"
   | "source-missing"
   | "screen-reader-description"
   | "colours-distinct"

@@ -17,7 +17,8 @@
  *   each named part width takes; `PANEL_MIN_WIDTH` the narrowest a panel is drawn;
  *   `heightScale(height)` how much taller than medium a row height draws (DG-562).
  * - `sheetDrawMode(form)` how a form is drawn: `line` (the sheet's own drawing), `auto` (the
- *   chart library's general drawing) or `none` (not drawable yet).
+ *   chart library's general drawing), `tiles`, `card` or `none` (not drawable yet).
+ * - `figureTiles(plot, panel)` the tiles of a key-figure chart, every text written (DG-557).
  * - `xLabelCount(width)`, `referenceLabelSide(side, y, height)`, `valueLabelRoom(plot, ticks,
  *   least)` where labels fit in a drawing.
  * - `niceScale(low, high)` the value axis that holds a span (chart-value-scale.mjs).
@@ -64,6 +65,8 @@ import {
   chartSeries,
   chartXValues,
   computeChartValues,
+  decimalsOf,
+  distinctNames,
   figureSeriesKey,
   fillChartText,
   formatChartNumber,
@@ -79,6 +82,7 @@ import {
   xWriting,
 } from "../spec/chart-values.mjs";
 import { chartWords, hasWriting, sayChart } from "../spec/chart-language.mjs";
+import { sharesChart } from "../spec/chart-shares.mjs";
 
 export { niceScale };
 
@@ -101,7 +105,7 @@ export const heightScale = (height) => HEIGHT_SCALE[height] ?? 1;
 
 /**
  * The types the chart library's general drawing takes (`ChartType` of the chart package,
- * 6.0.0). A form whose `draws` is not one of them (a donut, a key figure) is not drawable yet.
+ * 6.0.0). A key figure is drawn by the sheet itself; any other `draws` is not drawable yet.
  */
 const AUTO_TYPES = Object.freeze([
   "line",
@@ -127,13 +131,15 @@ const AUTO_TYPES = Object.freeze([
 ]);
 
 /**
- * How a form is drawn: by the sheet itself, by the library's general drawing, as key-figure
- * cards (chart-card-model.mjs has their model), or not yet.
+ * How a form is drawn: by the sheet itself, by the library's general drawing, as tiles with one
+ * figure each (DG-557, `figureTiles`), as key-figure cards (chart-card-model.mjs has their
+ * model), or not yet.
  */
 export function sheetDrawMode(formId) {
   if (formId === "line") return "line";
   const form = chartForm(formId);
   if (form?.card && form.buildable) return "card";
+  if (form?.draws === "kpi") return "tiles";
   return form?.draws && AUTO_TYPES.includes(form.draws) ? "auto" : "none";
 }
 
@@ -147,6 +153,74 @@ export const sheetValueText = (plot, series, value) =>
     formatChartNumber(value, { ...plot, ...series.writing }),
     series.unit,
   );
+
+/** A value of data row `index`; a share with its amount behind it, "25 % (20 GWh)" (DG-557). */
+export const shareText = (plot, series, value, index) => {
+  const text = sheetValueText(plot, series, value);
+  const amount = series.amountTexts?.[index];
+  return amount ? `${text} (${amount})` : text;
+};
+
+/** The most tiles a key-figure chart draws; a line says how many more the data holds. */
+const TILE_LIMIT = 12;
+
+/**
+ * DG-557: the tiles of a key-figure chart, one per row: `name`, `value` (the first value column, a
+ * dash for a gap) and `change`, how far it is from the second value column: in percent of it, as a
+ * difference when that is zero. Null without a second value. `more` is the sentence for the rows
+ * after the twelfth, null when every row has its tile.
+ */
+export function figureTiles(plot, panel) {
+  const [figure, other] = panel.series;
+  const words = chartWords(plot.language);
+  const tiles = panel.data.slice(0, TILE_LIMIT).map((row, index) => {
+    const value = row[figure?.dataKey] ?? null;
+    const before = other ? (row[other.dataKey] ?? null) : null;
+    return {
+      key: `${index}`,
+      name: formatSheetX(row.x, plot.x.type, plot.x.writing),
+      value: value === null ? "–" : tileText(plot, figure, value),
+      change:
+        value === null || before === null
+          ? null
+          : tileChange(plot, figure, other, value - before, before),
+    };
+  });
+  const left = panel.data.length - tiles.length;
+  return {
+    tiles,
+    more: left > 0 ? sayChart(words.moreFigures, { count: `${left}` }) : null,
+  };
+}
+
+/** A tile's value with its own decimals: the rows of a key-figure chart are different measures. */
+const tileText = (plot, series, value) =>
+  sheetValueText({ ...plot, decimals: decimalsOf(value) }, series, value);
+
+/** "+12.3 % vs Last year": a tile's change, with its sign and its direction. */
+function tileChange(plot, figure, other, difference, before) {
+  const tenths =
+    before === 0
+      ? null
+      : Math.round((difference / Math.abs(before)) * 1000) / 10;
+  const size =
+    tenths === null
+      ? tileText(plot, figure, Math.abs(difference))
+      : `${formatChartNumber(Math.abs(tenths), {
+          decimals: Number.isInteger(tenths) ? 0 : 1,
+          ...(plot.language ? { language: plot.language } : {}),
+        })} %`;
+  const way = Math.sign(tenths ?? difference);
+  const direction = way > 0 ? "up" : way < 0 ? "down" : "flat";
+  const sign = { up: "+", down: "−", flat: "±" }[direction];
+  return {
+    text: sayChart(chartWords(plot.language).comparedWith, {
+      change: `${sign}${size}`,
+      name: other.name,
+    }),
+    direction,
+  };
+}
 
 /** Whether the series of a panel are written in more than one unit or number format. */
 export const writesApart = (series) =>
@@ -397,17 +471,35 @@ function layoutParts(chart, claim, emphasisKey, linked, width) {
   return parts;
 }
 
+/** The chart of the amounts behind a chart of shares, without the marks its percent axis holds. */
+function amountsOf(chart) {
+  const { amounts } = sharesChart(chart);
+  return amounts
+    ? {
+        ...amounts,
+        marks: amounts.marks.filter(
+          (mark) =>
+            mark.kind !== "reference-line" &&
+            !(mark.kind === "range" && mark.axis === "y"),
+        ),
+      }
+    : chart;
+}
+
 /**
  * The chart one chart part draws (DG-562). A part with its own form draws the chart's data in
  * that form, without the chart's `design` (it was written for the other form); a part with one
  * series draws that series alone, without emphasis and without the notes on other series; a
  * small part (a quarter or a third wide) and a narrowed one draw one chart, no panels, at every
- * step. The series a step shows (DG-558) are not for a part about one series. A part without any of these draws the chart as it is.
+ * step. The series a step shows (DG-558) are not for a part about one series. A part without any
+ * of these draws the chart as it is. DG-557: a part with its own form beside a chart of shares
+ * draws the amounts, without the marks on the percent axis.
  */
-export function partChart(chart, part) {
+export function partChart(whole, part) {
   const small = SMALL_CHART_WIDTHS.includes(part.width);
-  const form = part.form ?? chart.form;
-  const own = form !== chart.form;
+  const form = part.form ?? whole.form;
+  const own = form !== whole.form;
+  const chart = own ? amountsOf(whole) : whole;
   const series = part.series ?? null;
   if (!small && !own && series === null) return chart;
   let { rows } = chart.data;
@@ -549,6 +641,8 @@ function heldRange(chart, series, marks, covered) {
   );
   const others = [
     ...marks,
+    // DG-557: shares fill the whole, also where a step or a part leaves series out.
+    ...(chart.amounts ? [100] : []),
     ...(compared < 0
       ? []
       : chart.data.rows
@@ -587,6 +681,26 @@ function shownRange(mark, period) {
     : null;
 }
 
+/** DG-557: the amounts behind the shares, written: by series, then x value. Null without shares. */
+function writtenAmounts({ amounts }) {
+  if (!amounts) return null;
+  const values = computeChartValues(amounts);
+  return new Map(
+    chartSeries(amounts).map(({ key, points }) => {
+      const series = {
+        unit: seriesUnit(amounts, key),
+        writing: seriesFormat(amounts, key),
+      };
+      return [
+        key,
+        new Map(
+          points.map(({ x, y }) => [x, sheetValueText(values, series, y)]),
+        ),
+      ];
+    }),
+  );
+}
+
 /**
  * One drawing of the chart: the rows the sheet reads (`x` and one `s<n>` field per series),
  * its series and the marks drawn in it. Drawn by the library's general drawing (`library`),
@@ -610,6 +724,7 @@ function buildPanel({
   split,
 }) {
   const held = holdsStill(chart);
+  const amounts = writtenAmounts(chart);
   const onScale = show.covered
     ? series.map((item) => ({
         ...item,
@@ -646,6 +761,13 @@ function buildPanel({
       // DG-559: the number format of its own column, else the first value column's.
       ...(seriesFormat(chart, item.key).format
         ? { writing: seriesFormat(chart, item.key) }
+        : {}),
+      ...(amounts
+        ? {
+            amountTexts: xValues.map(
+              (x) => amounts.get(item.key)?.get(x) ?? null,
+            ),
+          }
         : {}),
       points,
     };
@@ -790,7 +912,9 @@ function seriesShown(chart, state) {
 }
 
 /** The model of a chart sheet: everything the component draws, at one step and one width. */
-export function chartSheetModel(chart, options = {}) {
+export function chartSheetModel(authoredChart, options = {}) {
+  // DG-557: two rows of one name are both drawn; a chart of shares is drawn and read in percent.
+  const chart = sharesChart(distinctNames(authoredChart));
   const width = Object.hasOwn(SHEET_WIDTHS, options.width ?? "")
     ? options.width
     : "full";
@@ -975,6 +1099,8 @@ export function chartSheetModel(chart, options = {}) {
       mode,
       draws: form?.draws ?? null,
       stacked: chart.form.startsWith("stacked-"),
+      // DG-557: each stack fills 100 %.
+      shares: Boolean(chart.amounts),
       // `bars` lie, every other bar form stands (docs/chart-format.md).
       lying: chart.form === "bars",
       // The drawing options of `design` the form reads (chart-design-options.mjs).
@@ -1148,6 +1274,35 @@ export function sheetXTicks(plot, count) {
   return all.filter((_, index) => index % every === 0);
 }
 
+/** The least distance between two written dates, in pixels: "Jan 12" and a space. */
+const DATE_LABEL_ROOM = 52;
+
+/**
+ * The dates written under an axis whose `count` evenly counted dates would touch: from the first
+ * on, each with room for its text, and the last date always. Null when they all have room.
+ * `at` gives a date's place in pixels.
+ */
+export function spacedDates(values, at, count) {
+  const dates = [...new Set(values)].sort();
+  const steps = Math.min(count, dates.length) - 1;
+  if (steps < 1) return null;
+  const counted = Array.from({ length: steps + 1 }, (_, index) =>
+    Math.round((index / steps) * (dates.length - 1)),
+  );
+  const room = (from, to) => Math.abs(at(to) - at(from));
+  const touches = (from, to) => room(from, to) < DATE_LABEL_ROOM;
+  if (!counted.some((i, n) => n && touches(dates[counted[n - 1]], dates[i])))
+    return null;
+  const last = dates.at(-1);
+  const least = Math.max(DATE_LABEL_ROOM, room(dates[0], last) / steps);
+  const kept = [dates[0]];
+  for (const date of dates)
+    if (room(kept.at(-1), date) >= least && !touches(date, last))
+      kept.push(date);
+  if (!touches(kept.at(-1), last)) kept.push(last);
+  return kept;
+}
+
 /** DG-559: the library's number and date settings for the formats of the drawn columns. */
 function columnFormats(chart) {
   const formatOf = (key) =>
@@ -1166,6 +1321,8 @@ function columnFormats(chart) {
             ...(number.decimals === undefined
               ? {}
               : { decimals: number.decimals }),
+            // DG-557: every label of the axis says that it is a share.
+            ...(chart.amounts ? { suffix: " %" } : {}),
           },
         }
       : {}),
@@ -1194,7 +1351,8 @@ export function sheetXIndex(plot, category) {
  * Every key figure of the sheet as it stands while the reader points at `x`, an x value of the
  * data: by the part's ID, the value, the label, and the colour of the series it is about there.
  */
-export function sheetFiguresAt(chart, model, x) {
+export function sheetFiguresAt(authoredChart, model, x) {
+  const chart = distinctNames(authoredChart);
   const claim = computeChartValues(chart);
   const authored = new Map(chart.parts.map((part) => [part.id, part]));
   const key = model.plot.emphasis.key;
@@ -1273,7 +1431,7 @@ export function sheetHover(model, index, panelKey = null) {
         name: series.name,
         tone: series.tone,
         value: has ? value : null,
-        text: has ? sheetValueText(plot, series, value) : null,
+        text: has ? shareText(plot, series, value, index) : null,
         differences: has
           ? panel.marks.referenceLines.map((line) =>
               referenceDifference(value, line, plot.decimals, {

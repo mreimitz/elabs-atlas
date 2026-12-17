@@ -67,6 +67,8 @@ const WORDS = Object.freeze({
     aboveLine: "{distance} above {line}",
     noValue: "No value",
     hasNoValue: "{name} no value",
+    comparedWith: "{change} vs {name}",
+    moreFigures: "{count} more in the data",
   }),
   de: Object.freeze({
     noData: "Keine Daten",
@@ -96,6 +98,8 @@ const WORDS = Object.freeze({
     aboveLine: "{distance} über {line}",
     noValue: "Kein Wert",
     hasNoValue: "{name} kein Wert",
+    comparedWith: "{change} gegenüber {name}",
+    moreFigures: "{count} weitere in den Daten",
   }),
   fr: Object.freeze({
     noData: "Aucune donnée",
@@ -125,6 +129,8 @@ const WORDS = Object.freeze({
     aboveLine: "{distance} au-dessus de {line}",
     noValue: "Aucune valeur",
     hasNoValue: "{name} aucune valeur",
+    comparedWith: "{change} par rapport à {name}",
+    moreFigures: "{count} de plus dans les données",
   }),
   es: Object.freeze({
     noData: "Sin datos",
@@ -154,6 +160,8 @@ const WORDS = Object.freeze({
     aboveLine: "{distance} por encima de {line}",
     noValue: "Sin valor",
     hasNoValue: "{name} sin valor",
+    comparedWith: "{change} frente a {name}",
+    moreFigures: "{count} más en los datos",
   }),
   it: Object.freeze({
     noData: "Nessun dato",
@@ -183,6 +191,8 @@ const WORDS = Object.freeze({
     aboveLine: "{distance} sopra {line}",
     noValue: "Nessun valore",
     hasNoValue: "{name} nessun valore",
+    comparedWith: "{change} rispetto a {name}",
+    moreFigures: "altri {count} nei dati",
   }),
   pt: Object.freeze({
     noData: "Sem dados",
@@ -212,6 +222,8 @@ const WORDS = Object.freeze({
     aboveLine: "{distance} acima de {line}",
     noValue: "Sem valor",
     hasNoValue: "{name} sem valor",
+    comparedWith: "{change} face a {name}",
+    moreFigures: "mais {count} nos dados",
   }),
   nl: Object.freeze({
     noData: "Geen gegevens",
@@ -241,6 +253,8 @@ const WORDS = Object.freeze({
     aboveLine: "{distance} boven {line}",
     noValue: "Geen waarde",
     hasNoValue: "{name} geen waarde",
+    comparedWith: "{change} t.o.v. {name}",
+    moreFigures: "nog {count} in de gegevens",
   }),
 });
 

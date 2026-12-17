@@ -333,6 +333,8 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // above and yaml only). No other module of src/chart/ ships.
   "src/spec/chart-language.mjs",
   "src/spec/chart-values.mjs",
+  // DG-557: stacks as shares of 100 %; the values read it, and it imports nothing.
+  "src/spec/chart-shares.mjs",
   "src/spec/chart-card-values.mjs",
   "src/chart/chart-edit.mjs",
   // DG-559: what each column is used for; the edits and the operations read it.
@@ -1206,6 +1208,8 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // resolved values they read (each other, the chart modules above and yaml only).
   "src/spec/chart-language.mjs",
   "src/spec/chart-values.mjs",
+  // DG-557: stacks as shares of 100 %, which the values read.
+  "src/spec/chart-shares.mjs",
   "src/spec/chart-card-values.mjs",
   "src/chart/chart-edit.mjs",
   // DG-559: what each column is used for; the edits and the operations read it.
@@ -1590,6 +1594,8 @@ export function opsImportAllowed(file) {
       "src/spec/chart-card-schema.mjs",
       // DG-558: the resolved values a chart's steps are read with.
       "src/spec/chart-values.mjs",
+      // DG-557: stacks as shares of 100 %, which the values read.
+      "src/spec/chart-shares.mjs",
       // DG-559: the languages a chart's numbers and dates can be written in.
       "src/spec/chart-language.mjs",
     ].includes(file)

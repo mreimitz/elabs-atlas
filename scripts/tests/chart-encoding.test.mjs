@@ -205,7 +205,13 @@ test("a series column on a form that reads none is offered so it can be cleared"
   const roles = encodingRoles(asForm("pie"));
   assert.ok(roles.series);
   assert.match(roles.series.help, /clear/);
-  assert.equal(encodingRoles({ ...asForm("line"), form: "key-figure" }), null);
+});
+
+test("key figures read a name and a value, with the value to compare as a second one (DG-557)", () => {
+  const roles = encodingRoles(table("key-figure"));
+  assert.equal(roles.x.label, "Figures");
+  assert.equal(roles.y.many, true);
+  assert.match(roles.y.help, /second/);
 });
 
 // ---------------------------------------------------------------- column options
@@ -334,9 +340,15 @@ test("a treemap draws a tree: series as groups, x values as tiles", () => {
   assert.deepEqual(flat.fields.hierarchy, {
     name: "Teams",
     children: [
-      { name: "Ada", value: 10 },
-      { name: "Bo", value: 20 },
-      { name: "Cy", value: 30 },
+      {
+        // The library draws tiles inside a group only.
+        name: "Size",
+        children: [
+          { name: "Ada", value: 10 },
+          { name: "Bo", value: 20 },
+          { name: "Cy", value: 30 },
+        ],
+      },
     ],
   });
   const grouped = library({
@@ -488,7 +500,7 @@ test("DG-559 columnRoles: each column lists its uses in the form's words", () =>
   ]);
 });
 
-test("DG-559 columnRoles: every drawn form names its roles without a trailing from, and a key figure or card chart has none", () => {
+test("DG-559 columnRoles: every drawn form names its roles without a trailing from, and a card chart has none", () => {
   for (const option of DESIGN_OPTIONS.filter((item) => item.kind === "column"))
     for (const draws of option.draws) {
       const form = CHART_FORMS.find((item) => item.draws === draws);
@@ -502,11 +514,8 @@ test("DG-559 columnRoles: every drawn form names its roles without a trailing fr
   for (const form of CHART_FORMS) {
     if (!form.draws || form.draws === "card") continue;
     const columns = columnRoles(table(form.id));
-    // A single key figure reads its value another way.
-    if (form.draws === "kpi") assert.equal(columns, null, form.id);
-    else
-      for (const { roles } of columns)
-        for (const role of roles) assert.doesNotMatch(role.label, / from$/);
+    for (const { roles } of columns)
+      for (const role of roles) assert.doesNotMatch(role.label, / from$/);
   }
   for (const text of Object.values(CHART_CARD_STARTERS)) {
     const card = loadChart(text).chart;

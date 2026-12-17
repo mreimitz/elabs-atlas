@@ -30,12 +30,33 @@ export function sheetValueText(
   series: Pick<SheetSeries, "unit" | "writing">,
   value: number,
 ): string;
+/** A value of data row `index`; a share with its amount behind it (DG-557). */
+export function shareText(
+  plot: Pick<ChartSheetModel["plot"], "decimals" | "format" | "language">,
+  series: Pick<SheetSeries, "unit" | "writing" | "amountTexts">,
+  value: number,
+  index: number,
+): string;
 /** Whether the series of a panel are written in more than one unit or number format. */
 export function writesApart(
   series: Pick<SheetSeries, "unit" | "writing">[],
 ): boolean;
-/** `line`: the sheet's own drawing; `auto`: the library's general drawing; `none`: not yet. */
-export type SheetDrawMode = "line" | "auto" | "card" | "none";
+/**
+ * `line`: the sheet's own drawing; `auto`: the library's general drawing; `tiles`: one figure per
+ * row; `card`: the card sheet; `none`: not yet.
+ */
+export type SheetDrawMode = "line" | "auto" | "tiles" | "card" | "none";
+/** DG-557: one tile of a key-figure chart, every text as a reader reads it. */
+export interface FigureTile {
+  key: string;
+  name: string;
+  value: string;
+  change: { text: string; direction: "up" | "down" | "flat" } | null;
+}
+export declare function figureTiles(
+  plot: ChartSheetModel["plot"],
+  panel: SheetPanel,
+): { tiles: FigureTile[]; more: string | null };
 export declare function sheetDrawMode(formId: string): SheetDrawMode;
 
 export type SheetScale = ValueScale;
@@ -152,6 +173,8 @@ export interface SheetSeries {
   unit: string | null;
   /** DG-559: the number format it is written in, where its column has one. */
   writing?: Pick<ChartWriting, "format">;
+  /** DG-557: of a share, the amount behind it in each `data` row, written; null for a gap. */
+  amountTexts?: (string | null)[];
 }
 export interface SheetReferenceLine {
   id: string;
@@ -232,6 +255,8 @@ export interface ChartSheetModel {
     /** The library chart type that draws the form, when one does. */
     draws: string | null;
     stacked: boolean;
+    /** DG-557: the stacks are shares, each filling 100 %. */
+    shares: boolean;
     /** Bars drawn from left to right, their names down the side. */
     lying: boolean;
     /**
@@ -370,6 +395,12 @@ export declare function sheetXTicks(
   count: number,
 ): string[] | null;
 /** The number of the x value a library chart names; -1 when the data has none (DG-562). */
+/** The dates written where evenly counted ones would touch; null when they all have room. */
+export declare function spacedDates(
+  values: readonly string[],
+  at: (date: string) => number,
+  count: number,
+): string[] | null;
 export declare function sheetXIndex(
   plot: Pick<ChartSheetModel["plot"], "x">,
   category: unknown,

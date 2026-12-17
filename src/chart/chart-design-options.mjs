@@ -23,6 +23,7 @@
  * writes a value is `setDesign` in chart-edit.mjs.
  */
 import { chartForm } from "../spec/chart-schema.mjs";
+import { asksForShares } from "../spec/chart-shares.mjs";
 
 /** Library types with a value axis and a category or time axis. */
 const AXES = Object.freeze([
@@ -66,7 +67,8 @@ const choice = (id, label, value = id) => ({ id, label, value });
  * One option: `path` in `design` (and in the library's spec), `label` (the inspector's name, and
  * what the search finds), `kind` (`choice`, `switch`, `number`, `text`), `choices` for a
  * choice, `draws` (the library types that read it), `more` (behind the "More" disclosure),
- * `except` (forms of those types that do not read it), `time` (read only when the x column
+ * `except` (forms of those types that do not read it), `only` (the forms that read it, where
+ * the type alone does not say), `time` (read only when the x column
  * holds dates), `help` (a line under the field). A
  * `column` option names the column types it takes (`columns`) and may add fields beside the
  * key from the column picked (`beside`); `needs` names an option path that must hold a value
@@ -108,7 +110,8 @@ export const DESIGN_OPTIONS = Object.freeze(
         choice("show", "Show", true),
         choice("hide", "Hide", false),
       ],
-      draws: ALL.filter((type) => !OWN_KEY.has(type)),
+      // A line has its name at its end, not in a key; the setting shows or hides it there.
+      draws: ["line", ...ALL.filter((type) => !OWN_KEY.has(type))],
     },
     {
       id: "curve",
@@ -163,8 +166,17 @@ export const DESIGN_OPTIONS = Object.freeze(
         choice("first", "First", { placement: "first" }),
         choice("all", "Every value", { placement: "all" }),
       ],
-      draws: ["bar", "area"],
+      draws: ["bar", "area", "line"],
       except: ["stacked-bars"],
+    },
+    {
+      id: "stack-shares",
+      path: ["shares"],
+      label: "Shares of 100 %",
+      kind: "switch",
+      help: "Every stack fills the height, so its parts can be compared. The data keeps the amounts.",
+      draws: ["area", "bar"],
+      only: ["stacked-area", "stacked-bars"],
     },
     {
       id: "value-axis-title",
@@ -471,6 +483,7 @@ export const DESIGN_OPTIONS = Object.freeze(
       more: false,
       time: false,
       except: [],
+      only: null,
       needs: null,
       axis: null,
       ...option,
@@ -506,6 +519,20 @@ function decidedByColumn(chart) {
 }
 
 /**
+ * DG-557: what a chart of shares does not read: its values are percent, every stack is as high
+ * as the next, and a period without amounts is a gap.
+ */
+const NOT_WITH_SHARES = Object.freeze([
+  "value-format",
+  "currency",
+  "nulls",
+  "series-labels",
+  "bar-order",
+  "comparison",
+  "comparison-label",
+]);
+
+/**
  * The options the chart's form reads, in catalogue order; none for a card chart. An option
  * that needs another one (`needs`) is read only while that one holds a value, and one a
  * column's format decides is not read.
@@ -514,15 +541,25 @@ export function designOptionsFor(chart) {
   const draws = chartForm(chart.form)?.draws;
   if (!draws) return [];
   const time = timeX(chart);
-  const decided = decidedByColumn(chart);
+  const decided = [
+    ...decidedByColumn(chart),
+    ...(asksForShares(chart) || chart.amounts ? NOT_WITH_SHARES : []),
+  ];
   return DESIGN_OPTIONS.filter(
     (option) =>
       !decided.includes(option.id) &&
       option.draws.includes(draws) &&
       !option.except.includes(chart.form) &&
+      (option.only === null || option.only.includes(chart.form)) &&
       (!option.time || time) &&
-      // DG-556: the panels of a split line chart are too small for the axes' titles.
-      !(draws === "line" && chart.panels && option.path.at(-1) === "title") &&
+      // DG-556: the panels of a split line chart are too small for the axes' titles; each
+      // writes its name and its last value over its lines already (DG-557).
+      !(
+        draws === "line" &&
+        chart.panels &&
+        (option.path.at(-1) === "title" ||
+          ["value-labels", "legend"].includes(option.id))
+      ) &&
       (option.needs === null ||
         designValue(chart, { path: option.needs }) !== undefined),
   );
@@ -626,6 +663,8 @@ function readOptions(chart) {
 export function designSpec(chart) {
   const out = {};
   for (const { option, value } of readOptions(chart)) {
+    // Worked out before the drawing (chart-shares.mjs): the library gets the shares as values.
+    if (option.id === "stack-shares") continue;
     let at = out;
     for (const key of option.path.slice(0, -1)) {
       if (!isRecord(at[key])) at[key] = {};

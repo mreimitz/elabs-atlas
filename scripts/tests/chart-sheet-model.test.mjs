@@ -11,6 +11,7 @@ import { loadChart } from "../../src/spec/chart-source.mjs";
 import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
 import {
   chartSheetModel,
+  figureTiles,
   formatSheetX,
   nearestPointIndex,
   niceScale,
@@ -502,9 +503,9 @@ test("how a form is drawn: the sheet's own lines, the library's general drawing,
   assert.equal(sheetDrawMode("line"), "line");
   assert.equal(sheetDrawMode("area"), "auto");
   assert.equal(sheetDrawMode("stacked-bars"), "auto");
-  // Types the library's general drawing does not take.
-  assert.equal(sheetDrawMode("donut"), "none");
-  assert.equal(sheetDrawMode("key-figure"), "none");
+  // DG-557: a donut is the library's pie with a hole, key figures are tiles of the sheet's own.
+  assert.equal(sheetDrawMode("donut"), "auto");
+  assert.equal(sheetDrawMode("key-figure"), "tiles");
   // Key-figure card forms: the card sheet.
   for (const form of CHART_FORMS)
     if (form.card) assert.equal(sheetDrawMode(form.id), "card");
@@ -525,6 +526,8 @@ test("a form the library draws is one chart, never panels", () => {
     mode: "auto",
     draws: "area",
     stacked: true,
+    // DG-557: amounts, not shares of 100 %.
+    shares: false,
     lying: false,
     design: {},
     // DG-555: both axes have options of their own, so a selection can name them.
@@ -748,4 +751,81 @@ test("hover: an index outside the x values is no hover", () => {
   assert.equal(sheetHover(model, 12), null);
   assert.equal(sheetHover(model, 1.5), null);
   assert.notEqual(sheetHover(model, 11), null);
+});
+
+// DG-557: key figures.
+const figures = (rows, { columns = ["Now", "Before"], more = {} } = {}) => {
+  const { chart, diagnostics } = loadChart(
+    JSON.stringify({
+      chart: 1,
+      title: "Orders",
+      form: "key-figure",
+      data: {
+        columns: [
+          { key: "name", label: "Figure", type: "text" },
+          ...columns.map((label, at) => ({
+            key: `v${at}`,
+            label,
+            type: "number",
+          })),
+        ],
+        rows,
+      },
+      encoding: { x: "name", y: columns.map((_, at) => `v${at}`) },
+      parts: [{ id: "chart", kind: "chart", width: "full" }],
+      ...more,
+    }),
+  );
+  assert.ok(chart, JSON.stringify(diagnostics));
+  const { plot } = chartSheetModel(chart);
+  assert.equal(plot.panels.length, 1);
+  return figureTiles(plot, plot.panels[0]);
+};
+
+test("a key-figure chart has one tile per row: its name, its value, how far it is from the second value", () => {
+  const { tiles, more } = figures([
+    ["Orders", 1234.5, 1100],
+    ["Returns", 40, 50],
+    ["Stock", 7, 7],
+    ["New", 12, 0],
+    ["Debt", -50, -100],
+    ["Not counted", null, 3],
+    ["No earlier value", 5, null],
+  ]);
+  assert.equal(more, null);
+  assert.deepEqual(
+    tiles.map(({ name, value, change }) => [
+      name,
+      value,
+      change?.text ?? null,
+      change?.direction ?? null,
+    ]),
+    [
+      ["Orders", "1234.5", "+12.2 % vs Before", "up"],
+      ["Returns", "40", "−20 % vs Before", "down"],
+      ["Stock", "7", "±0 % vs Before", "flat"],
+      // Nothing to take a percentage of: the difference itself.
+      ["New", "12", "+12 vs Before", "up"],
+      // From -100 to -50 is a rise.
+      ["Debt", "−50", "+50 % vs Before", "up"],
+      ["Not counted", "–", null, null],
+      ["No earlier value", "5", null, null],
+    ],
+  );
+});
+
+test("a key-figure chart without a second value shows no change; twelve tiles at most, the rest is said", () => {
+  const rows = Array.from({ length: 14 }, (_, at) => [`Figure ${at}`, at]);
+  const { tiles, more } = figures(rows, { columns: ["Now"] });
+  assert.equal(tiles.length, 12);
+  assert.ok(tiles.every((tile) => tile.change === null));
+  assert.equal(more, "2 more in the data");
+  assert.equal(
+    figures(rows, { columns: ["Now"], more: { language: "de" } }).more,
+    "2 weitere in den Daten",
+  );
+  assert.equal(
+    figures([["A", 3, 2]], { more: { language: "de" } }).tiles[0].change.text,
+    "+50 % gegenüber Before",
+  );
 });

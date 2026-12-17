@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-17T15:10:35Z"
+timestamp: "2026-12-17T15:55:10Z"
 status: "active"
 ---
 
@@ -90,7 +90,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-550-theme-diagram-look](DG-550-theme-diagram-look/item.md) — The diagram look in the theme · `planned`
 * [DG-551-design-bulk-upload-bundle](DG-551-design-bulk-upload-bundle/item.md) — Theme image library, bulk upload and bundle import and export · `planned`
 * [DG-552-design-draft-preview](DG-552-design-draft-preview/item.md) — Preview real content against a draft design · `planned`
-* [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `planned`
+* [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `active`
 * [DG-561-chart-checks](DG-561-chart-checks/item.md) — Chart checks · `active`
 * [DG-563-chart-devices](DG-563-chart-devices/item.md) — Chart devices: panels, reference marks, emphasis and computed text · `planned`
 * [DG-564-chart-table-form](DG-564-chart-table-form/item.md) — Table charts: rows with small charts in cells · `planned`
@@ -99,7 +99,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-567-whiteboard-stale-proposal-combine](DG-567-whiteboard-stale-proposal-combine/item.md) — Combine a stale whiteboard proposal · `planned`
 * [DG-570-approved-design-drafts-leave](DG-570-approved-design-drafts-leave/item.md) — Approved design drafts leave the Personal list · `planned`
 * [DG-572-backup-restore-covers-every](DG-572-backup-restore-covers-every/item.md) — Backup restore covers every content kind · `active`
-* [DG-573-design-releases-without-limit](DG-573-design-releases-without-limit/item.md) — A design can be released any number of times · `planned`
+* [DG-573-design-releases-without-limit](DG-573-design-releases-without-limit/item.md) — A design can be released any number of times · `active`
 * [DG-577-source-editor-first-character](DG-577-source-editor-first-character/item.md) — Source editor keeps the first typed character · `planned`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `planned`
 * [DG-581-closing-band-artwork](DG-581-closing-band-artwork/item.md) — A document design decorates the closing band · `planned`

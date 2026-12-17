@@ -15,6 +15,8 @@ export interface DesignOption {
   draws: readonly string[];
   /** Forms of those types that do not read the option. */
   except: readonly string[];
+  /** The forms that read it, where the library type alone does not say; null for all of them. */
+  only: readonly string[] | null;
   more: boolean;
   time: boolean;
   help?: string;

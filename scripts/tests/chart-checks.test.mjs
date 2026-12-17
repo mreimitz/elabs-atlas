@@ -119,6 +119,7 @@ test("every check has an id, a group, a severity from the list and words for the
     {
       "bars-from-zero": "blocking",
       "pie-negative": "blocking",
+      "shares-negative": "blocking",
       "source-missing": "warning",
       "screen-reader-description": "warning",
       "colours-distinct": "warning",
@@ -495,9 +496,10 @@ test("pie-too-many-slices: seven slices are flagged; six, or seven grouped as Ot
     !ids(pie(9, { groupSmall: { max: 5 } })).includes("pie-too-many-slices"),
   );
   const donut = build({ form: "donut", rows: categories(7) });
+  // DG-557: a donut is drawn as a pie is, so the same setting keeps its slices few.
   assert.deepEqual(find(donut, "pie-too-many-slices")?.route, {
     view: "chart",
-    section: "form",
+    setting: "slices-kept",
   });
 });
 

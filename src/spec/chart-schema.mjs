@@ -363,7 +363,8 @@ const FORMS = [
   ["area-against-threshold", "Area against a threshold", ["goal"], "area"],
   ["before-after", "Before and after", ["goal"], null],
   ["pie", "Pie", ["whole"], "pie"],
-  ["donut", "Donut with total", ["whole"], "donut"],
+  // DG-557: the pie type with a hole, so the pie's settings, roles and checks hold for it.
+  ["donut", "Donut with total", ["whole"], "pie"],
   ["treemap", "Treemap", ["whole"], "treemap"],
   ["unit-chart", "Unit chart", ["whole"], "unit"],
   ["waterfall", "Waterfall", ["drivers"], "waterfall"],

@@ -240,6 +240,11 @@ table.
 A series is named by its value in the series column, or by its `y` column key. `emphasis.pick`
 and a note's `at.series` use that name.
 
+Two rows with the same text in `x` are both drawn, each under that name (`Q1` of two years is two
+bars, slices or points); a mark or a step that names it means the first of them. Two rows with the
+same date or number share one place on the axis: give them a `series` column, or the last one is
+drawn. A ranking, a heat grid and a map also have one place for a name.
+
 ### panels
 
 `{ by, order?, sharedScale? }`: one small chart per value of the text column `by`.
@@ -559,8 +564,9 @@ Marks, parts and steps share one set of IDs: a letter, then letters, digits, `_`
 
 ### design
 
-`design` is passed through as written and never interpreted by the format modules. It holds
-mappings, lists, text, finite numbers, booleans and `null` only. It is refused when
+`design` is passed through as written; the format modules interpret one setting of it, `shares`
+([Shares of 100 %](#shares-of-100-)). It holds mappings, lists, text, finite numbers, booleans and
+`null` only. It is refused when
 
 - a text value contains markup (`<` directly followed by a letter, `/`, `!` or `?`) or script
   text (`function` at the start, `=>`, `javascript:`, `eval(`, `Function(`),
@@ -569,6 +575,27 @@ mappings, lists, text, finite numbers, booleans and `null` only. It is refused w
 
 A column's `format` wins over the number, currency and date options here
 ([Formats and language](#formats-and-language)).
+
+#### Shares of 100 %
+
+`shares: true` draws `stacked-area` and `stacked-bars` as shares of 100 %
+(`src/spec/chart-shares.mjs`). Other forms ignore it. In the editor it is "Shares of 100 %" among the
+chart's options.
+
+- The data keeps the amounts. Atlas works out the shares of each x value from the rows of `data`;
+  when several rows name the same x value and series, the last one counts.
+- Everything a reader sees is in percent: the axis from 0 to 100 %, key figures, placeholders, the
+  emphasis rule and the checks. The tooltip adds the amount, `25 % (20 GWh)`. `total` stays the
+  total of the amounts, because shares of different x values do not add up. The data table and the
+  downloaded CSV hold the amounts.
+- Marks on the value axis are written in percent: `value: 50` is the line at 50 %.
+- A missing amount has no share, and the others make up the whole. An x value whose amounts are all
+  missing or zero is a gap.
+- A negative amount has no share of a whole. Such a chart draws its amounts, and the check
+  `shares-negative` says which value is in the way.
+- A step that shows some of the series keeps their shares of the whole, so the room of the others
+  stays empty. A chart part with a `form` of its own draws the amounts, without the value-axis
+  marks.
 
 ## Forms
 
@@ -591,6 +618,13 @@ says a drawing exists for the form; it does not say this format is connected to 
 | How does it flow or connect? | `funnel`                                                                                         | `flow`, `tree`, `network`                               |
 | Where does it happen?        | `filled-map`                                                                                     | `symbol-map`                                            |
 | What is the number?          | `key-figure`                                                                                     | `figure-with-trend`, `gauge`, `table-with-small-charts` |
+
+A `donut` is a `pie` with the sum of its values in the middle; drawn lower than 240 pixels (a small
+or short chart) it has no hole and no sum. A `key-figure` chart draws one tile
+per row (DG-557): the name from `encoding.x`, the first `encoding.y` column in large type and, when
+there is a second one, how far the first is from it (`+12.2 % vs Last year`; the difference itself
+when the second value is zero). Twelve tiles are drawn at most; a line under them says how many more
+rows the data holds.
 
 The twelve key-figure card forms are in the catalogue as well, with `card: true`,
 `valid: true`, `buildable: true` and `draws: card`: a source naming one is accepted, and the

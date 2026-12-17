@@ -56,7 +56,8 @@ import { inputObject } from "./schemas.mjs";
 // 4.56.0: DG-556 (chart write's marks, emphasis and window operations; the chart format's window and textAt).
 // 4.57.0: DG-535 (whiteboard operations ink and erase; whiteboard write saves a new review base).
 // 4.58.0: DG-547 (theme packages in the design and proposal tools).
-export const MCP_CONTRACT_VERSION = "4.58.0";
+// 4.59.0: DG-557 (donut and key-figure charts are drawn; a chart design's shares).
+export const MCP_CONTRACT_VERSION = "4.59.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

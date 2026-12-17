@@ -48,6 +48,10 @@ export declare function stepShowsData(form: string): boolean;
 export declare function markKinds(form: string): ChartMark["kind"][];
 /** The x values of the chart, each once, in the order of the data. */
 export declare function chartXValues(chart: Chart): (string | number)[];
+/** DG-557: whether the form draws two rows of one name as two things. */
+export declare function drawsNamesAgain(form: string): boolean;
+/** DG-557: the chart with two rows of one name told apart, for drawing only. */
+export declare function distinctNames(chart: Chart): Chart;
 /** What an x value is ordered by: a date or a number itself, text its place in `values`. */
 export declare function xRank(
   type: ColumnType,
@@ -105,6 +109,7 @@ export declare function chartPanels(
   chart: Chart,
   options?: ChartValueOptions,
 ): string[];
+export declare function decimalsOf(number: number): number;
 export declare function formatChartNumber(
   number: number,
   values: Pick<ChartValues, "decimals"> & ChartWriting,

@@ -453,6 +453,7 @@ import { runChartInsertWalk } from "./helpers/chart-insert-walk.mjs";
 import { runDocumentPercentAreaWalk } from "./helpers/document-percent-area-walk.mjs";
 import { runOwnedChartWalk } from "./helpers/owned-chart-walk.mjs";
 import { runChartPlaceWalk } from "./helpers/chart-place-walk.mjs";
+import { runChartFormsWalk } from "./helpers/chart-forms-walk.mjs";
 import { runChartEditWalk } from "./helpers/chart-edit-walk.mjs";
 import { runChartOnChartWalk } from "./helpers/chart-on-chart-walk.mjs";
 import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
@@ -99182,6 +99183,24 @@ async function chartPlaceWalk(origin, people) {
 }
 
 /**
+ * DG-557: shares of 100 %, a donut with its sum, key figures with their change, and a line that
+ * writes its values and draws two rows of one name, placed in a document and read on a desktop and
+ * a phone (scripts/tests/helpers/chart-forms-walk.mjs).
+ */
+async function chartFormsWalk(origin, people) {
+  await runChartFormsWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    personalRootId,
+    headOf,
+    phone: PHONE,
+  });
+}
+
+/**
  * DG-555: an author edits a chart on its page (a text in the inspector, a cell in the Data view,
  * Undo and Redo in the page's bar) and Done saves one revision that keeps the author's comment;
  * a reload draws it, and a reader of the same chart gets no editor and no write. On a bar chart
@@ -103560,6 +103579,7 @@ function walkSteps(origin) {
     adminAndReader(documentPercentAreaWalk),
     admin(ownedChartWalk),
     admin(chartPlaceWalk),
+    admin(chartFormsWalk),
     adminAndReader(chartEditWalk),
     admin(chartOnChartWalk),
     // Its story names the corporate design, release starter content: without it the create is 422.

@@ -9,6 +9,8 @@ export interface ChartWriting {
 }
 export type ChartWord =
   | "noData"
+  | "comparedWith"
+  | "moreFigures"
   | "percentagePoints"
   | "change"
   | "total"

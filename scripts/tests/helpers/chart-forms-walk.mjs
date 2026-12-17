@@ -1,0 +1,248 @@
+/**
+ * DG-557: the chart forms and settings that take over from the older charts, in a document.
+ *
+ * An author saves four charts and a document that places them. The stacked bars with
+ * `design.shares` are drawn as shares of 100 % while the chart's data keeps the amounts; the donut
+ * has the sum of its values in the middle; each key figure has a tile with its figure and the
+ * change from the figure before; the line writes its values, and two rows of one name are two
+ * points under that name. The same is drawn on a phone.
+ */
+import { randomUUID } from "node:crypto";
+import { expect } from "@playwright/test";
+
+const chartText = ({ title, form, columns, rows, encoding, design }) =>
+  `chart: 1
+title: ${title}
+form: ${form}
+data:
+  columns:
+${columns.map((column) => `    - { ${column} }`).join("\n")}
+  rows:
+${rows.map((row) => `    - [${row.join(", ")}]`).join("\n")}
+encoding: { ${encoding} }
+${design ? `design: { ${design} }\n` : ""}text:
+  headline: { text: ${title} }
+parts:
+  - { id: chart, kind: chart, width: full }
+`;
+
+const CHARTS = {
+  shares: chartText({
+    title: "Wind overtakes solar",
+    form: "stacked-bars",
+    columns: [
+      "key: year, label: Year, type: text",
+      "key: solar, label: Solar, type: number, unit: GWh",
+      "key: wind, label: Wind, type: number, unit: GWh",
+    ],
+    rows: [
+      ['"2021"', 60, 20],
+      ['"2022"', 45, 135],
+    ],
+    encoding: "x: year, y: [solar, wind]",
+    design: "shares: true",
+  }),
+  donut: chartText({
+    title: "Where the budget goes",
+    form: "donut",
+    columns: [
+      "key: part, label: Part, type: text",
+      "key: cost, label: Cost, type: number",
+    ],
+    rows: [
+      ["Rent", 310],
+      ["Staff", 520],
+      ["Travel", 141],
+    ],
+    encoding: "x: part, y: cost",
+  }),
+  figures: chartText({
+    title: "The month in figures",
+    form: "key-figure",
+    columns: [
+      "key: name, label: Measure, type: text",
+      "key: now, label: This month, type: number",
+      "key: before, label: Last month, type: number",
+    ],
+    rows: [
+      ["Orders", 412, 396],
+      ["Returns", 18, 25],
+    ],
+    encoding: "x: name, y: [now, before]",
+  }),
+  line: chartText({
+    title: "Two first quarters",
+    form: "line",
+    columns: [
+      "key: quarter, label: Quarter, type: text",
+      "key: sales, label: Sales, type: number, format: { style: grouped, decimals: 0 }",
+    ],
+    rows: [
+      ["Q1", 1210],
+      ["Q2", 3170],
+      ["Q1", 2430],
+    ],
+    encoding: "x: quarter, y: sales",
+    design: "labels: { values: { placement: all } }",
+  }),
+};
+
+/**
+ * In the page: the number a rolling number stands at. Each place holds the digits 0 to 9 in its
+ * shadow root, and all but the one shown are inert.
+ */
+const rolledNumber = (element) =>
+  [...(element.shadowRoot?.querySelectorAll(".digit__num:not([inert])") ?? [])]
+    .map((digit) => digit.textContent)
+    .join("");
+
+export async function runChartFormsWalk(
+  origin,
+  {
+    admin: author,
+    adminName,
+    api,
+    check,
+    verify,
+    shot,
+    personalRootId,
+    headOf,
+    phone,
+  },
+) {
+  const who = adminName.split(" ")[0];
+  const stamp = randomUUID().slice(0, 8);
+  const folder = await api(author, "POST", "/api/v1/folders", {
+    parentId: await personalRootId(author),
+    name: `Chart forms ${stamp}`,
+    accessMode: "inherited",
+    grants: [],
+  });
+  const save = (kind, title, yaml) =>
+    api(author, "POST", "/api/v1/documents", {
+      folderId: folder.body?.id,
+      title: `${title} ${stamp}`,
+      kind,
+      yaml,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+  const ids = {};
+  for (const [name, yaml] of Object.entries(CHARTS)) {
+    const saved = await save("chart", `Chart ${name}`, yaml);
+    check(
+      `Setup: ${who} saves the chart "${name}"`,
+      saved.status === 201,
+      `${saved.status} ${saved.body?.code ?? ""} ${saved.body?.message ?? ""}`,
+    );
+    ids[name] = saved.body?.id;
+  }
+  const doc = await save(
+    "doc",
+    "Chart forms",
+    `# Chart forms ${stamp}\n\n${Object.values(ids)
+      .map((id) => `::chart-asset{ref=ws/${id}}`)
+      .join("\n\n")}\n`,
+  );
+  check(
+    `Setup: ${who} saves a document that places the four charts`,
+    doc.status === 201,
+    `${doc.status} ${doc.body?.code ?? ""} ${doc.body?.message ?? ""}`,
+  );
+
+  const sheet = (headline) =>
+    author
+      .locator('[data-part="chart-sheet"]')
+      .filter({ has: author.getByText(headline, { exact: true }) });
+  /** A text that a reader sees in the drawing, outside the words for screen readers. */
+  const drawn = (headline, text) =>
+    sheet(headline)
+      .locator('[data-part="chart-plot"]')
+      .locator(":is(text, span, p, div):not(.sr-only, .sr-only *)")
+      .filter({ hasText: new RegExp(`^${text}$`) });
+  const seen = async (where) => {
+    await verify(
+      `${who}: ${where} the stacked bars are shares of 100 %`,
+      async () => {
+        const headline = "Wind overtakes solar";
+        await expect(drawn(headline, "100\\s%").first()).toBeVisible({
+          timeout: 60000,
+        });
+        await expect(drawn(headline, "150")).toHaveCount(0);
+      },
+    );
+    await verify(
+      `${who}: ${where} the donut has the sum of its values in the middle`,
+      async () => {
+        const total = sheet("Where the budget goes").locator(
+          '[data-part="chart-plot"] number-flow-react',
+        );
+        await total.scrollIntoViewIfNeeded({ timeout: 60000 });
+        await expect(total).toBeVisible();
+        await expect
+          .poll(() => total.evaluate(rolledNumber), { timeout: 15000 })
+          .toBe("971");
+      },
+    );
+    await verify(
+      `${who}: ${where} each key figure has its name, its figure and the change`,
+      async () => {
+        const tiles = sheet("The month in figures").locator(
+          '[data-part="chart-tiles"] > li',
+        );
+        await expect(tiles).toHaveCount(2, { timeout: 60000 });
+        await expect(tiles.first()).toContainText("Orders");
+        await expect(tiles.first()).toContainText("412");
+        await expect(tiles.first().locator("[data-change]")).toHaveAttribute(
+          "data-change",
+          "up",
+        );
+        await expect(tiles.last().locator("[data-change]")).toHaveAttribute(
+          "data-change",
+          "down",
+        );
+      },
+    );
+    await verify(
+      `${who}: ${where} the line writes each value, and both rows named Q1 have their point`,
+      async () => {
+        const headline = "Two first quarters";
+        for (const value of ["1,210", "3,170", "2,430"])
+          await expect(drawn(headline, value).first()).toBeVisible({
+            timeout: 60000,
+          });
+        const names = await drawn(headline, "Q1[\\u2060\\u2063]*").evaluateAll(
+          (nodes) =>
+            nodes
+              .filter((node) => node.childElementCount === 0)
+              .map((node) => Math.round(node.getBoundingClientRect().left)),
+        );
+        expect(names).toHaveLength(2);
+        expect(Math.abs(names[0] - names[1])).toBeGreaterThan(60);
+      },
+    );
+  };
+
+  // Without the drawings growing in, so that the pictures show the finished charts.
+  await author.emulateMedia({ reducedMotion: "reduce" });
+  await author.goto(`${origin}/#m/doc/${doc.body?.id}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await author.reload({ waitUntil: "domcontentloaded" });
+  await seen("in the document");
+  await shot(author, "chart-forms-document");
+
+  const kept = await headOf(author, ids.shares);
+  check(
+    `${who}: the chart drawn as shares keeps its amounts`,
+    /\[\s*"?2022"?,\s*45,\s*135\s*\]/.test(kept.yaml ?? ""),
+    kept.statuses,
+  );
+
+  const viewport = author.viewportSize();
+  await author.setViewportSize(phone);
+  await seen("on a phone");
+  await shot(author, "chart-forms-phone");
+  await author.emulateMedia({ reducedMotion: null });
+  if (viewport) await author.setViewportSize(viewport);
+}

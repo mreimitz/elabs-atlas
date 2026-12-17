@@ -16,9 +16,11 @@
  * - `stepShowsData(form)` whether a step can show some series or one period of the form (DG-558).
  * - `markKinds(form)` the kinds of mark the form draws (DG-556).
  * - `chartXValues(chart)` the x values in data order; `xRank(type, values)` what orders them.
+ * - `distinctNames(chart)` the chart with two rows of one name told apart, for drawing;
+ *   `drawsNamesAgain(form)` whether the form draws both (DG-557).
  * - `periodXValues(chart, period)` the x values inside a step's period, in data order.
- * - `windowChart(chart)` the chart with only the rows its `window` shows (DG-556): what figures,
- *   placeholders and rules read; `coveredXValues(chart)` the x values the chart or a step shows.
+ * - `windowChart(chart)` the chart with only the rows its `window` shows (DG-556), a chart of
+ *   shares in percent (DG-557, chart-shares.mjs): what figures, placeholders and rules read; `coveredXValues(chart)` the x values the chart or a step shows.
  * - `computeChartValues(chart, { step? })` the computed values (see `ChartValues`).
  * - `chartPanels(chart, { step? })` the panel names in the order the panels are drawn.
  * - `chartFigure(chart, name, { step?, series?, at? })` `{ value, label }` of one figure, `value`
@@ -32,6 +34,7 @@
  *   format of a series (DG-559, chart-language.mjs).
  * - `fillChartText(text, values)` `{ text, unresolved }`: every placeholder replaced by its
  *   value; one that has no value now stays as written and is listed in `unresolved`.
+ * - `decimalsOf(number)` the decimals a number has of its own, three at most.
  * - `formatChartNumber(number, values)` a number written with the chart's decimals, and in its
  *   format and language when `values` has them.
  */
@@ -49,10 +52,12 @@ import {
   writeChartNumber,
   writtenDecimals,
 } from "./chart-language.mjs";
+import { sharesChart } from "./chart-shares.mjs";
 
 const MAX_DECIMALS = 3;
 
-function decimalsOf(number) {
+/** The decimals a number is written with on its own, three at most. */
+export function decimalsOf(number) {
   const text = String(number);
   if (text.includes("e")) return MAX_DECIMALS;
   const dot = text.indexOf(".");
@@ -117,6 +122,61 @@ export function chartXValues(chart) {
   ];
 }
 
+/** The chart types that draw one thing per name; the others read every row as it is. */
+const NAMED_ROWS = [
+  "line",
+  "area",
+  "bar",
+  "stream",
+  "pie",
+  "treemap",
+  "waterfall",
+  "funnel",
+  "dumbbell",
+  "radar",
+];
+/** What keeps a name met again apart: how often it was met, in two signs that draw nothing. */
+const again = (times) =>
+  times === 0
+    ? ""
+    : times.toString(2).replace(/0/g, "\u2060").replace(/1/g, "\u2063");
+const plainName = (name) => name.replace(/[\u2060\u2063]+$/, "");
+
+/** Whether the form draws two rows of one name (text) as two things (`distinctNames`). */
+export const drawsNamesAgain = (form) =>
+  NAMED_ROWS.includes(chartForm(form)?.draws ?? "");
+
+/**
+ * DG-557: the chart with every row under a name of its own, for drawing only. Two rows named
+ * "Q1" (of two years, say) are two columns, two slices or two points, each written "Q1": a name
+ * met again in the same series and panel gets an invisible mark, which `formatChartX` takes off.
+ * Two values for one date or number stay one place on the axis. The chart itself when no name
+ * comes twice.
+ */
+export function distinctNames(chart) {
+  const columns = chart.data.columns;
+  const at = (key) => columns.findIndex((column) => column.key === key);
+  const x = at(chart.encoding.x);
+  if (columns[x]?.type !== "text" || !drawsNamesAgain(chart.form)) return chart;
+  const beside = [chart.encoding.series, chart.panels?.by].flatMap((key) =>
+    key ? [at(key)] : [],
+  );
+  const met = new Map();
+  let repeated = false;
+  const rows = chart.data.rows.map((row) => {
+    if (row[x] === null) return row;
+    const place = JSON.stringify([row[x], ...beside.map((at) => row[at])]);
+    const times = met.get(place) ?? 0;
+    met.set(place, times + 1);
+    if (times === 0) return row;
+    repeated = true;
+    return row.map((cell, index) =>
+      index === x ? `${cell}${again(times)}` : cell,
+    );
+  });
+  return repeated ? { ...chart, data: { ...chart.data, rows } } : chart;
+}
+
 /** What an x value is ordered by: a date or a number itself, text its place in `values`. */
 export function xRank(type, values) {
   if (type !== "text") return (x) => x;
@@ -142,9 +202,10 @@ const hasWindow = (chart) => Boolean(chart.window) && stepShowsData(chart.form);
 
 /**
  * DG-556: the chart with only the rows its window shows, and no window; the chart itself when it
- * has none, or its form shows all of its data.
+ * has none, or its form shows all of its data. DG-557: a chart of shares is read in percent.
  */
-export function windowChart(chart) {
+export function windowChart(whole) {
+  const chart = sharesChart(whole);
   if (!hasWindow(chart)) return chart;
   const shown = new Set(periodXValues(chart, chart.window));
   const at = chart.data.columns.findIndex(
@@ -153,6 +214,7 @@ export function windowChart(chart) {
   const { window: _window, ...rest } = chart;
   return {
     ...rest,
+    ...(chart.amounts ? { amounts: windowChart(chart.amounts) } : {}),
     data: {
       ...chart.data,
       rows: chart.data.rows.filter((row) => shown.has(row[at])),
@@ -181,7 +243,7 @@ function readAt(chart, at) {
     periodXValues(chart, chart.window).includes(at)
   )
     return windowChart(chart);
-  const { window: _window, ...all } = chart;
+  const { window: _window, ...all } = sharesChart(chart);
   return all;
 }
 
@@ -388,7 +450,7 @@ export function formatChartX(x, type, writing) {
   if (type === "date") return writeChartDate(String(x), writing);
   return type === "number" && typeof x === "number" && hasWriting(writing)
     ? formatChartNumber(x, { ...writing, decimals: decimalsOf(x) })
-    : String(x);
+    : plainName(String(x));
 }
 
 /** From one x value to another: in one year the year stands once, as in "Jan–Jun 2026". */
@@ -546,6 +608,9 @@ const writeNamed = (item, values, options) =>
  */
 export function chartFigure(whole, name, options = {}) {
   const chart = readAt(whole, options.at);
+  // DG-557: shares of different periods do not add up; the total is the one of the amounts.
+  if (name === "total" && chart.amounts)
+    return chartFigure(chart.amounts, name, { ...options, values: undefined });
   const resting = options.values ?? computeChartValues(chart, options);
   const { at } = options;
   if (SERIES_FIGURE_VALUES.includes(name))

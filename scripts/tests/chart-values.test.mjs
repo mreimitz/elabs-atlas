@@ -17,7 +17,9 @@ import {
   chartPanels,
   chartSeries,
   computeChartValues,
+  distinctNames,
   fillChartText,
+  formatChartX,
   formatChartNumber,
   resolveChartState,
 } from "../../src/spec/chart-values.mjs";
@@ -362,4 +364,56 @@ test("numbers are written with the chart's decimals; a loss has a minus sign", (
   assert.equal(formatChartNumber(7, { decimals: 0 }, { signed: true }), "+7");
   assert.equal(formatChartNumber(0, { decimals: 0 }, { signed: true }), "0");
   assert.equal(formatChartNumber(-0.2, { decimals: 0 }), "0");
+});
+
+test("two rows of one name are told apart for drawing, and written alike", () => {
+  const chart = (type, rows, rest = {}) => ({
+    form: "columns",
+    data: {
+      columns: [
+        { key: "when", label: "When", type },
+        { key: "team", label: "Team", type: "text" },
+        { key: "hours", label: "Hours", type: "number" },
+      ],
+      rows,
+    },
+    encoding: { x: "when", y: ["hours"], series: null },
+    panels: null,
+    ...rest,
+  });
+  const rows = [
+    ["Q1", "A", 1],
+    ["Q1", "B", 2],
+    ["Q2", "A", 3],
+    ["Q1", "A", 4],
+  ];
+  const names = (value) => value.data.rows.map(([name]) => name);
+  const twice = chart("text", rows);
+  const apart = names(distinctNames(twice));
+  assert.equal(new Set(apart).size, 4);
+  assert.deepEqual(
+    apart.map((name) => formatChartX(name, "text")),
+    names(twice),
+  );
+  assert.deepEqual(names(twice), ["Q1", "Q1", "Q2", "Q1"]);
+  assert.deepEqual(distinctNames(distinctNames(twice)), distinctNames(twice));
+  // One name per series, or per panel, is one place; only a second row of both is another.
+  for (const rest of [
+    { encoding: { x: "when", y: ["hours"], series: "team" } },
+    { panels: { by: "team" } },
+  ])
+    assert.deepEqual(
+      names(distinctNames(chart("text", rows, rest))).map((name, at) =>
+        name === rows[at][0] ? "first" : "again",
+      ),
+      ["first", "first", "first", "again"],
+    );
+  // Dates and numbers are places on an axis; a grid reads every row as it is.
+  const dates = chart("date", [
+    ["2026-01", "A", 1],
+    ["2026-01", "A", 2],
+  ]);
+  assert.equal(distinctNames(dates), dates);
+  const grid = chart("text", rows, { form: "heat-grid" });
+  assert.equal(distinctNames(grid), grid);
 });

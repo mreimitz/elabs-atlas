@@ -48,6 +48,8 @@ const ticking = setInterval(() => {
   for (const task of tasks) task(page.time);
   for (const report of page.boxes.splice(0)) report();
 }, 4);
+// The chart library's own marks grow by this clock, which a page shares with its frames.
+performance.now = () => page.time;
 window.ResizeObserver = globalThis.ResizeObserver = class {
   constructor(report) {
     this.report = report;
@@ -128,7 +130,7 @@ encoding: { x: region, y: orders }
 parts:
   - { id: chart, kind: chart }
 `;
-/** Stacked bars, which the chart library grows on paper too; plain bars stand at once (DG-556). */
+/** Stacked bars: like plain bars they stand at once on paper, since DG-557 draws both itself. */
 const STACKED = `chart: 1
 title: Orders
 form: stacked-bars
@@ -141,6 +143,23 @@ data:
     - [North, 10, 4]
     - [South, 24, 6]
 encoding: { x: region, y: [orders, returns] }
+parts:
+  - { id: chart, kind: chart }
+`;
+/** A radar, which the chart library draws itself and grows from its middle on paper too. */
+const RADAR = `chart: 1
+title: Orders
+form: radar
+data:
+  columns:
+    - { key: region, type: text }
+    - { key: orders, type: number }
+    - { key: returns, type: number }
+    - { key: repairs, type: number }
+  rows:
+    - [North, 40, 20, 60]
+    - [South, 80, 40, 30]
+encoding: { x: region, y: [orders, returns, repairs] }
 parts:
   - { id: chart, kind: chart }
 `;
@@ -171,6 +190,21 @@ const barsOf = (markup) =>
         Math.round(parseFloat(bar.match(` ${side}="([^"]*)"`)[1])),
       ),
   );
+/** How far each series of a radar reaches from the middle, for each of the two regions. */
+const shapesOf = (markup) =>
+  [...markup.matchAll(/<path [^>]*stroke-linejoin="round"[^>]*>/g)].map(
+    ([path]) =>
+      path
+        .match(/ d="M [^,]*,([^ ]*) L [^,]*,([^ ]*) Z"/)
+        .slice(1)
+        .map((y) => Math.abs(Math.round(Number(y)))),
+  );
+/** The three series, whole: 100 is the radar's edge, 150 from its middle. */
+const WHOLE_RADAR = [
+  [60, 120],
+  [30, 60],
+  [90, 45],
+];
 /** Both bars, whole: 10 and 24 on an axis to 28 over the plot's 560. */
 const WHOLE = [
   [200, 124],
@@ -242,10 +276,11 @@ test("a chart asked for on a hidden page is laid out after the return, and its p
   assert.ok(stage() === null);
 });
 
-test("hidden in every step of a drawing for longer than its limits: no failure, and the bars are whole", async () => {
-  for (const { text, whole, grows } of [
-    { text: STACKED, whole: WHOLE_STACKED, grows: true },
-    { text: CHART, whole: WHOLE, grows: false },
+test("hidden in every step of a drawing for longer than its limits: no failure, and the marks are whole", async () => {
+  for (const { text, marksOf, whole, grows } of [
+    { text: RADAR, marksOf: shapesOf, whole: WHOLE_RADAR, grows: true },
+    { text: STACKED, marksOf: barsOf, whole: WHOLE_STACKED, grows: false },
+    { text: CHART, marksOf: barsOf, whole: WHOLE, grows: false },
   ]) {
     const chart = draw(undefined, text);
     const seen = new Set();
@@ -262,7 +297,7 @@ test("hidden in every step of a drawing for longer than its limits: no failure, 
     while (chart.state === "waiting") {
       const pass = stage()?.querySelector("[data-pass]")?.dataset.pass;
       if (pass) await away(`layout ${pass}`);
-      const [first] = pass === "4" ? barsOf(stage()?.innerHTML ?? "") : [];
+      const [first] = pass === "4" ? marksOf(stage()?.innerHTML ?? "") : [];
       const part = first?.some((side, i) => side > 0 && side < whole[0][i]);
       if (part) await away("growing");
       await wait(1);
@@ -279,7 +314,7 @@ test("hidden in every step of a drawing for longer than its limits: no failure, 
       ],
       "three layouts measured, the best one drawn",
     );
-    assert.deepEqual(barsOf(await chart.blob.text()), whole);
+    assert.deepEqual(marksOf(await chart.blob.text()), whole);
   }
 });
 

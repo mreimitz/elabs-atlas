@@ -259,7 +259,7 @@ All three are `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSR
 - **Environment:** `ATLAS_DB_ADMIN_URL`, optional `ATLAS_DB_NAME`, `ATLAS_DB_ADMIN_TLS` (`verify` by default; `disable` is accepted only for a loopback host), optional `ATLAS_DB_ADMIN_CA`, optional `ATLAS_DB_PASSWORD_FORMAT` (`auto` by default: `plaintext` when `neon_superuser` exists, else `scram`; any other value fails with `password-format-invalid`), and for `roles` the three password variables. No `PG*` variable is read.
 - **Output:** one JSON line, `{"dbRoles":"complete",…}` with `changed`, the list of changes and, for `roles`, the `passwordFormat` used, or `{"dbRoles":"failed","code":…}` with a step and SQLSTATE. A failing grant file adds the server's message. Never a URL, password or verifier.
 - **Exit codes:** 0 on success, 1 on failure, 2 on wrong usage.
-- **Neon status:** the plaintext path is proved against PostgreSQL with a stand-in `neon_superuser` role and a fake Neon server that refuses verifiers (`scripts/tests/managed-db-roles-neon.test.mjs`); a run against a live Neon project is not yet recorded.
+- **Neon status:** the plaintext path is proved against PostgreSQL with a stand-in `neon_superuser` role and a fake Neon server that refuses verifiers (`scripts/tests/managed-db-roles-neon.test.mjs`); on a live Neon project, the owner reported a working roles phase on 2026-12-17; the full check (rotation re-run, `grants` phase) is not yet recorded.
 - **Repeated runs:** both phases are idempotent. A repeated run changes no role, membership, password, ownership or privilege.
 
 **Database and schema privileges** (`infra/azure/sql/10-database-and-schema.sql`):

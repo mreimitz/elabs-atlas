@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Database roles on Neon: plaintext password literal"
 description: "scripts/db-roles-managed.mjs creates and re-passwords its login roles on a Neon administrator database, while every other provider keeps the locally computed SCRAM-SHA-256 verifier."
 tags: ["roadmap", "DG-582"]
-timestamp: "2026-12-17T14:22:27Z"
+timestamp: "2026-12-17T16:10:00Z"
 status: "active"
 mcp: "n/a: a deployment script for the database administrator, no hosted capability"
 ---
@@ -30,6 +30,7 @@ Neon's compute forwards each role change's PASSWORD literal to its control plane
 - `scripts/integration/managed-db-roles.test.mjs` passes 24 of 24 against a disposable local PostgreSQL 16 (Docker was not available in the builder's container), including the new subtest for detection, override and the server-side hash.
 - `pnpm gate`: every step green except two unit tests that fail identically on the unchanged base in that container (`managed-import-history`: git 2.43 date format; `managed-packaging`: runs as root).
 - Retirement waits for the supervisor's proof run (`pnpm check`). The live Neon run is a DG-456 step.
+- 2026-12-17: the owner reported that the roles phase on this branch now works on their Neon deploy (details not captured; see the DG-456 milestone).
 
 ## Linked research
 

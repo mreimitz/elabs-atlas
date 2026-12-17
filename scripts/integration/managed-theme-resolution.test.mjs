@@ -12,6 +12,7 @@ import {
   clearDesignResolutionCache,
   resolvePublications,
 } from "../../server/managed/design-resolution.mjs";
+import { backfillDesignPackages } from "../../server/managed/design-package-backfill.mjs";
 
 /**
  * DG-321 D2 (RS-27 concept §3.5) on PostgreSQL through the real managed server:
@@ -740,13 +741,15 @@ test("resolving 500 stories takes a fixed number of queries", async (t) => {
     assert.equal(r.theme.version, "1.0.0");
     assert.deepEqual(r.problems, []);
   }
-  // Subjects (publications, texts, records), designs (publications, texts, records), defaults.
-  assert.equal(all.queries, 7, "a fixed number of statements for 500 stories");
+  // Subjects (publications, texts, records), designs (publications, texts, records), defaults
+  // and, DG-547, the theme package publications (one statement, none of them per story).
+  assert.equal(all.queries, 8, "a fixed number of statements for 500 stories");
   assert.equal(all.queries, one.queries, "the same as for one story");
   assert.equal(all.decisions, 2, "one read decision per design publication");
   // Warm: the publication facts are cached by publication id.
   const warm = await counted(publications);
-  assert.equal(warm.queries, 3);
+  // DG-547: subjects, designs, defaults and the package publications are read again.
+  assert.equal(warm.queries, 4);
 });
 
 test("a story that switches to another template follows that template's latest", async (t) => {
@@ -798,4 +801,120 @@ test("a story that switches to another template follows that template's latest",
   assert.equal(secondRecord?.template_publication_id, otherPublication);
   assert.equal(secondRecord.template_name, "second-brand");
   assert.equal(secondRecord.template_version, "2.0.0");
+});
+
+test("DG-547: a package-version pin freezes the whole package; following content records and follows its package", async (t) => {
+  const w = await templateWorld(t);
+  const { owner, author, brand, store, db } = w;
+  const admin = await w.employee("Admin", [w.adminGroup]);
+  const theme = await store.transaction((tx) =>
+    stored(
+      tx,
+      owner.actor,
+      brand.id,
+      "theme",
+      "Corporate",
+      themeText("1.0.0", "#009845"),
+    ),
+  );
+  await publishing(store, owner.actor, theme.id);
+  const template = await w.createTemplate(
+    author,
+    "House brand",
+    w.manifest("1.0.0", (m) => {
+      m.theme = "corporate";
+    }),
+  );
+  assert.equal((await w.publish(template.id)).status, 201);
+  // The backfill makes the corporate package; its 1.0.0 holds the theme and the story design.
+  const backfill = () =>
+    backfillDesignPackages({
+      store,
+      tenantId,
+      directory: w.directory,
+      administratorEvidence: w.administratorEvidence,
+      actor: admin.actor,
+    });
+  assert.equal((await backfill()).complete, true);
+  const packagePinned = (title, version) =>
+    w
+      .deck(title)
+      .replace(
+        `template: ${NAME}\n`,
+        `template: ${NAME}\npackage-version: ${version}\n`,
+      );
+  const approveStory = async (title, text) => {
+    const story = await w.presentation(author, brand.id, title, text);
+    const approved = await w.approve(owner, await w.propose(author, story.id));
+    assert.equal(approved.status, 201, approved.body);
+    return (await w.record(story.id)).publicationId;
+  };
+  const pinned = await approveStory("Pinned", packagePinned("Pinned", "1.0.0"));
+  const following = await approveStory("Following", w.deck("Following"));
+  const records = (
+    await db.query(
+      "SELECT publication_id,name,version,pinned FROM content_package_publications WHERE publication_id = ANY($1::uuid[])",
+      [[pinned, following]],
+    )
+  ).rows;
+  assert.deepEqual(
+    Object.fromEntries(
+      records.map((r) => [r.publication_id, [r.name, r.version, r.pinned]]),
+    ),
+    {
+      [pinned]: ["corporate", "1.0.0", true],
+      [following]: ["corporate", "1.0.0", false],
+    },
+  );
+
+  // The story design's minor, published without the package as older code would: the next
+  // backfill makes it the package's 1.1.0.
+  await w.save(
+    author,
+    template.id,
+    w.manifest("1.1.0", (m) => {
+      m.theme = "corporate";
+    }),
+  );
+  await publishing(store, author.actor, template.id);
+  assert.equal((await backfill()).published, 1);
+  const view = async (v, ids) => {
+    clearDesignResolutionCache();
+    return store.read((tx) =>
+      resolvePublications(tx, {
+        publicationIds: ids,
+        view: v,
+        readable: everyone,
+        tenantId,
+      }),
+    );
+  };
+  const live = await view("live", [pinned, following]);
+  const approved = await view("as-approved", [pinned, following]);
+  assert.equal(live.get(pinned).design.version, "1.0.0");
+  assert.equal(live.get(pinned).package?.version, "1.0.0");
+  assert.equal(live.get(following).design.version, "1.1.0");
+  assert.equal(live.get(following).package?.version, "1.1.0");
+  assert.equal(approved.get(following).design.version, "1.0.0");
+  assert.equal(approved.get(following).package?.version, "1.0.0");
+  for (const r of [...live.values(), ...approved.values()])
+    assert.deepEqual(r.problems, []);
+
+  // A pin to a package version that does not exist names it.
+  const missing = await store.transaction(async (tx) => {
+    const doc = await stored(
+      tx,
+      owner.actor,
+      brand.id,
+      "story",
+      "Missing",
+      packagePinned("Missing", "9.9.9"),
+    );
+    return publishStored(tx, owner.actor, doc.id);
+  });
+  const lost = (await view("live", [missing.id])).get(missing.id);
+  assert.ok(
+    lost.problems.some((p) => p.code === "package-version-not-found"),
+    JSON.stringify(lost.problems),
+  );
 });

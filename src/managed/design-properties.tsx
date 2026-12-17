@@ -2,8 +2,9 @@
  * DG-329: Properties › Design. One block says what a story or document draws with on one line
  * (`Design corporate 1.4 · Theme corporate 1.2 · following latest`), then offers Pin, Switch,
  * Compare and Open design; a standalone diagram gets its Theme choice instead. Every write is one
- * front matter (or root) line through the caller's `onChange`, so it is one undo step. Theme pins
- * are never offered: a design carries its theme.
+ * change of the front matter (or root) through the caller's `onChange`, so it is one undo step.
+ * Theme pins are never offered: a design carries its theme. A design in a theme package (DG-547) is
+ * pinned by the package's version (`package-version:`), which holds its theme too.
  */
 import {
   lazy,
@@ -44,14 +45,16 @@ import {
 import type { DesignData } from "../design/design-data";
 import type { HostedDesign } from "../design/design-source";
 import type { DocumentLook } from "../design/design-fixtures";
-import { shortVersion } from "../design/design-model";
+import { packageHolding, shortVersion } from "../design/design-model";
 import {
   designPin,
   diagramTheme,
   namedDesign,
+  packagePin,
   setDesignName,
   setDesignPin,
   setDiagramTheme,
+  setPackagePin,
 } from "../story-player/compare/template-pin";
 import { PersonAvatar } from "./person-avatar";
 import { DialogShell } from "../shell/dialog-shell";
@@ -215,6 +218,22 @@ export function themeOf(data: DesignData | null, name: string | null) {
   return { label, version };
 }
 
+/** DG-547: how a packaged design is pinned: by its theme package's version. */
+export interface PackagedDesign {
+  /** The package's latest version, which Pin writes; null while the package is not known. */
+  latest: string | null;
+  /** The package version the text pins, or null: it follows, or pins the design's own version. */
+  pinned: string | null;
+  /** What the version menu offers, newest first. */
+  versions: readonly string[];
+  /** The design's version in the pinned package version, or null when it could not be read. */
+  design: string | null;
+  /** The pin names a package version that does not hold the design. */
+  missing: boolean;
+  /** The pin's package versions are still being read. */
+  pending: boolean;
+}
+
 export interface DesignBlockProps {
   section: DesignSection;
   /** Which of the story's sources this is, when it has more than its own. */
@@ -235,6 +254,8 @@ export interface DesignBlockProps {
   onRetry: () => void;
   /** The text's pin, or null when it follows the latest. */
   pinned: string | null;
+  /** DG-547: the theme package the design is in; null: it is pinned by its own version. */
+  packaged?: PackagedDesign | null | undefined;
   /** The pin names a version that does not exist: both shown, nothing overwritten. */
   conflictLatest?: string | null | undefined;
   latestNote?: string | null | undefined;
@@ -315,6 +336,7 @@ export function DesignBlock({
   designs,
   onRetry,
   pinned,
+  packaged = null,
   conflictLatest,
   latestNote,
   versions = [],
@@ -338,6 +360,7 @@ export function DesignBlock({
         section={section}
         named={named}
         pinned={pinned}
+        inPackage={Boolean(packaged?.pinned)}
         chosenByKind={chosenByKind}
         canWrite={canWrite}
         readOnlyNote={readOnlyNote}
@@ -352,9 +375,21 @@ export function DesignBlock({
   const known = label !== null;
   const mode = pinned ? "pinned" : "latest";
   const defaulted = named === null && !chosenByKind;
-  const shownPin = pinned ? shortVersion(pinned) : null;
+  const shownPin = pinned
+    ? packaged?.pinned
+      ? labels.package(pinned)
+      : shortVersion(pinned)
+    : null;
   // A pin on a version that does not exist: nothing here may read as if it drew with it.
   const conflict = conflictLatest && pinned ? conflictLatest : null;
+  // What Pin holds the design at: a packaged design at its package's version (DG-547).
+  const offered = packaged?.latest ?? conflict ?? version;
+  const offeredLabel =
+    shownPin && !conflict
+      ? shownPin
+      : packaged?.latest
+        ? labels.package(packaged.latest)
+        : shortVersion(offered ?? "");
   const state =
     status === "failed"
       ? "error"
@@ -426,7 +461,7 @@ export function DesignBlock({
               <LinePart>
                 <span data-slot="story-template-mode">
                   {conflict
-                    ? labels.versionMissing(shownPin ?? "")
+                    ? labels.versionMissing(shortVersion(pinned ?? ""))
                     : shownPin
                       ? labels.pinnedTo(shownPin)
                       : labels.following}
@@ -513,7 +548,7 @@ export function DesignBlock({
           {readOnlyNote}
         </Text>
       ) : null}
-      {canWrite && named && version ? (
+      {canWrite && named && offered ? (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-end gap-2">
             <div data-slot="story-template-versions">
@@ -521,22 +556,22 @@ export function DesignBlock({
                 label={labels.versions}
                 options={[
                   { value: "latest", label: labels.follow },
-                  {
-                    value: "pinned",
-                    label: labels.pin(shortVersion(conflict ?? version)),
-                  },
+                  { value: "pinned", label: labels.pin(offeredLabel) },
                 ]}
                 // A pin on no version is neither: the person settles it by choosing one.
                 value={conflict ? "" : mode}
                 onValueChange={(next) =>
-                  onPin(next === "pinned" ? (conflict ?? version) : null)
+                  onPin(next === "pinned" ? offered : null)
                 }
                 size="sm"
               />
             </div>
             {versions.length > 1 ? (
               // The field says what it does; the list says which version is in force.
-              <Select value={version} onValueChange={(next) => onPin(next)}>
+              <Select
+                value={(packaged ? packaged.pinned : version) ?? ""}
+                onValueChange={(next) => onPin(next)}
+              >
                 <SelectTrigger
                   data-slot="story-template-switch"
                   aria-label={labels.switchVersion}
@@ -552,7 +587,8 @@ export function DesignBlock({
                 >
                   {versions.map((entry, index) => (
                     <SelectItem key={entry} value={entry}>
-                      {label} {shortVersion(entry)}
+                      {label}{" "}
+                      {packaged ? labels.package(entry) : shortVersion(entry)}
                       {index === 0 ? (
                         <span className="text-muted-foreground">
                           {" "}
@@ -579,7 +615,7 @@ export function DesignBlock({
           section={section}
           data={data}
           value={listed && named ? listed.name : null}
-          pin={conflict ? null : pinned}
+          pin={conflict || !pinned ? null : version}
           fieldLabel={named ? labels.switchDesign : labels.chooseDesign}
           placeholder={
             named ? labels.chooseAnotherDesign : labels.noDesignChosen
@@ -671,6 +707,156 @@ export async function readDesignVersions(
   );
 }
 
+/** One published version of a theme package, with the version it holds each design at. */
+interface PackageVersion {
+  version: string;
+  designs: Readonly<Record<string, string>>;
+}
+
+/** The package's newest published versions, newest first; `all` when there are no older ones. */
+export async function readPackageVersions(
+  client: VersionsClient,
+  documentId: string,
+  section: DesignSection,
+  signal: AbortSignal,
+): Promise<{ versions: PackageVersion[]; all: boolean }> {
+  const page = await client.listPublications(documentId, {
+    limit: 10,
+    signal,
+  });
+  const items = [...page.items].sort((a, b) => b.number - a.number);
+  const versions = await Promise.all(
+    items.map(async (publication) => {
+      const held = await client.getPublicationSnapshot(publication.id, signal);
+      const file = (parse(held.snapshot.root.yaml) ?? {}) as Record<
+        string,
+        unknown
+      >;
+      const designs = file[`${section}-designs`];
+      return {
+        version: String(file.version ?? ""),
+        designs: Object.fromEntries(
+          Object.entries(designs && typeof designs === "object" ? designs : {})
+            // A version is text, whatever YAML made of it.
+            .map(([name, version]) => [name, String(version)]),
+        ),
+      };
+    }),
+  );
+  return { versions, all: !page.nextCursor };
+}
+
+type PackageRead = { versions: PackageVersion[]; all: boolean };
+
+/** Where the package that holds the design `text` names is read from, when its history is needed. */
+function packageOf(
+  text: string,
+  section: DesignSection,
+  data: DesignData | null,
+) {
+  const key = section === "story" ? "template" : "design";
+  const kind = section === "story" ? "story-template" : "document-design";
+  const named = namedDesign(text, key);
+  const pack = named ? packageHolding(data?.packages, kind, named) : undefined;
+  const pinned = packagePin(text) !== null || designPin(text, key) !== null;
+  return { named, kind, pack, readId: pack && pinned ? pack.documentId : null };
+}
+
+/**
+ * DG-547: how the theme package holds the design `text` names, or null for a design in none (its
+ * own version pins it, as before packages). `read` is the package's history, null until it is read.
+ */
+export function packagedDesign(
+  text: string,
+  section: DesignSection,
+  data: DesignData | null,
+  read: PackageRead | null,
+): PackagedDesign | null {
+  const { named, kind, pack, readId } = packageOf(text, section, data);
+  if (!named) return null;
+  const held = packagePin(text);
+  if (!pack) {
+    // The server reads a package pin only for a design in a package: one the list shows outside
+    // every package follows as if it had none. A design the list does not show may be in one.
+    const list =
+      section === "story" ? data?.storyDesigns : data?.documentDesigns;
+    if (!held || list?.some((entry) => entry.name === named)) return null;
+    return {
+      latest: null,
+      pinned: held,
+      versions: [],
+      design: null,
+      missing: false,
+      pending: false,
+    };
+  }
+  const holding = (read?.versions ?? []).filter(
+    (entry) => entry.designs[named],
+  );
+  const pinnedVersion = holding.find((entry) => entry.version === held);
+  const current = pack.members.find(
+    (member) => member.kind === kind && member.name === named,
+  );
+  return {
+    latest: pack.version,
+    pinned: held,
+    // The versions the move to packages made for older pins ("1.0.0-pinned.1") are not a choice.
+    versions: holding
+      .map((entry) => entry.version)
+      .filter((version) => version === held || !version.includes("-")),
+    design:
+      pinnedVersion?.designs[named] ??
+      (held === pack.version ? (current?.version ?? null) : null),
+    missing: Boolean(
+      held && held !== pack.version && read?.all && !pinnedVersion,
+    ),
+    pending: readId !== null && read === null,
+  };
+}
+
+/** `packagedDesign`, with the package's history read when the text is pinned. */
+export function usePackagedDesign(
+  text: string,
+  section: DesignSection,
+  data: DesignData | null,
+  client: () => VersionsClient,
+): PackagedDesign | null {
+  const { readId } = packageOf(text, section, data);
+  const [history, setHistory] = useState<(PackageRead & { id: string }) | null>(
+    null,
+  );
+  useEffect(() => {
+    if (!readId) return;
+    const controller = new AbortController();
+    readPackageVersions(client(), readId, section, controller.signal).then(
+      (read) => {
+        if (!controller.signal.aborted) setHistory({ id: readId, ...read });
+      },
+      // Unread history offers no versions and finds no pin missing.
+      () => {
+        if (!controller.signal.aborted)
+          setHistory({ id: readId, versions: [], all: false });
+      },
+    );
+    return () => controller.abort();
+  }, [readId, section, client]);
+  return packagedDesign(
+    text,
+    section,
+    data,
+    history?.id === readId ? history : null,
+  );
+}
+
+/** What a packaged design's note says when the pin is behind the package's latest version. */
+export function packageNote(packaged: PackagedDesign): string | null {
+  return packaged.latest && packaged.pinned !== packaged.latest
+    ? DESIGN_PROPERTIES_LABELS.latestIs(
+        DESIGN_PROPERTIES_LABELS.package(packaged.latest),
+      )
+    : null;
+}
+
 /** Properties › Design for a document. */
 export function DocumentDesignPanel({
   text,
@@ -694,7 +880,11 @@ export function DocumentDesignPanel({
   const data = state.status === "ready" ? state.hosted.data : null;
   const hosted = state.status === "ready" ? state.hosted : null;
   const named = namedDesign(text, "design");
-  const pinned = designPin(text, "design");
+  const packaged = usePackagedDesign(text, "document", data, client);
+  const held = packaged?.pinned ?? null;
+  // The design's own version the text is held at: its pin, or what the pinned package holds.
+  const pinned = held ? (packaged?.design ?? null) : designPin(text, "design");
+  const isPinned = held !== null || pinned !== null;
   const chosen = named ? null : chosenByFront(text);
   const shownName =
     named ??
@@ -731,9 +921,12 @@ export function DocumentDesignPanel({
   }, [historyKey, client]);
   // Opened pinned: the history brings rows of its own, so one swap from shape to block. A pin made
   // here keeps the block on show, and the focus in it.
-  const [openedPinned] = useState(pinned !== null);
+  const [openedPinned] = useState(
+    () => packagePin(text) !== null || designPin(text, "design") !== null,
+  );
   const historyPending =
-    openedPinned && historyKey !== null && history === null;
+    openedPinned &&
+    ((historyKey !== null && history === null) || Boolean(packaged?.pending));
   const versions = useMemo(
     () => (history?.key === historyKey ? (history?.versions ?? []) : []),
     [history, historyKey],
@@ -742,8 +935,13 @@ export function DocumentDesignPanel({
   const latestEntry = versions[0] ?? null;
   const latestVersion = listed?.version ?? latestEntry?.version ?? null;
   const behind = pinned && latestVersion && pinned !== latestVersion;
-  const conflict =
-    pinned && versions.length > 0 && !pinnedEntry ? latestVersion : null;
+  const conflict = held
+    ? packaged?.missing
+      ? packaged.latest
+      : null
+    : pinned && versions.length > 0 && !pinnedEntry
+      ? latestVersion
+      : null;
   const [comparing, setComparing] = useState(false);
   const compareContent = useRef<HTMLDivElement>(null);
   const closeCompare = useCallback(() => setComparing(false), []);
@@ -780,13 +978,22 @@ export function DocumentDesignPanel({
         named={named}
         listed={listed}
         label={listed?.label ?? null}
-        version={pinned ?? listed?.version ?? null}
+        version={isPinned ? pinned : (listed?.version ?? null)}
         designs={state}
         onRetry={retry}
-        pinned={pinned}
+        pinned={held ?? pinned}
+        packaged={packaged}
         conflictLatest={conflict}
-        latestNote={behind ? labels.latestIs(latestVersion) : null}
-        versions={versions.map((entry) => entry.version)}
+        latestNote={
+          held && packaged
+            ? packageNote(packaged)
+            : behind
+              ? labels.latestIs(latestVersion)
+              : null
+        }
+        versions={
+          packaged ? packaged.versions : versions.map((entry) => entry.version)
+        }
         changes={
           newer.length > 0 ? (
             <NewestChanges
@@ -840,7 +1047,9 @@ export function DocumentDesignPanel({
           readOnly ? labels.readOnly("document") : labels.notEditing
         }
         onPin={(version) => {
-          const next = setDesignPin(text, "design", version);
+          const next = packaged?.latest
+            ? setPackagePin(text, "design", version)
+            : setDesignPin(text, "design", version);
           if (next !== text) onChange(next);
         }}
         onSwitch={(name) => {

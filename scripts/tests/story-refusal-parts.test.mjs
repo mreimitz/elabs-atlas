@@ -27,8 +27,10 @@ const noCss = {
 const server = await ssrTestServer(root, { plugins: [noCss] });
 after(() => server.close());
 
-const { CommentDecisionDialog, REVIEW_LABELS, refusalDetail } =
-  await server.ssrLoadModule("/src/managed/reviews-view.tsx");
+const { CommentDecisionDialog, REVIEW_LABELS } = await server.ssrLoadModule(
+  "/src/managed/reviews-view.tsx",
+);
+const { refusalDetail } = await server.ssrLoadModule("/src/managed/client.ts");
 const { ProposalRow } = await server.ssrLoadModule(
   "/src/reviews/proposal-list.tsx",
 );
@@ -332,7 +334,7 @@ test("a refusal that is only its lead keeps it (P12)", () => {
   assert.equal(refusalDetail(only), only);
   assert.equal(
     refusalDetail(
-      "This template version cannot be published. Version 3 is out of date.",
+      "This version cannot be published. Version 3 is out of date.",
     ),
     "Version 3 is out of date.",
   );

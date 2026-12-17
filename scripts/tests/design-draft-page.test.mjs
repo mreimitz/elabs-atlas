@@ -1,5 +1,5 @@
 // DG-327 step 1b: a design draft's page reads its text with the Design area's readers
-// (src/design/design-draft.ts), only a theme or story design in Personal is a draft page
+// (src/design/design-draft.ts), only a design or theme package in Personal is a draft page
 // (src/managed/profile/design-draft-place.ts), and that page's bar has no diagram control
 // (src/shell/bar-controls.ts).
 import assert from "node:assert/strict";
@@ -129,9 +129,15 @@ test("each editor writes its own splices: no draft splice plug-in point is left"
   assert.equal("DRAFT_SPLICE" in draft, false);
 });
 
-test("only a theme, story design or document design in Personal, shown as itself, is a draft page", () => {
+test("only a design or theme package in Personal, shown as itself, is a draft page", () => {
   // DG-328: a document design draft opens on its own page with the document design editor.
-  for (const kind of ["theme", "story-template", "document-design"]) {
+  // DG-547: a theme package's draft on the page that lists its designs.
+  for (const kind of [
+    "theme",
+    "story-template",
+    "document-design",
+    "design-package",
+  ]) {
     assert.equal(designDraftKind(kind), true);
     assert.equal(
       isDesignDraftPage({ kind, inPersonal: true, publication: false }),

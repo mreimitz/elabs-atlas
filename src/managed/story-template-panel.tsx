@@ -7,7 +7,8 @@
  * the version its source follows beside the latest.
  *
  * The story's own row is the shared design block: Pin and Switch version write
- * `template-version:`, Switch design writes `template:`, through the caller's `onChange` (the
+ * `template-version:` (DG-547: `package-version:` when the design is in a theme package), Switch
+ * design writes `template:`, through the caller's `onChange` (the
  * Properties window's source path: one undo step, every other byte and comment kept). A story that
  * names no design asks the panel nothing: the tenant's default draws it, and the block says so. A
  * design picked and not yet saved reads from the design list: the panel answers for the saved text
@@ -37,6 +38,7 @@ import {
   namedDesign,
   pinnedVersion,
   setDesignName,
+  setPackagePin,
   setTemplateVersion,
 } from "../story-player/compare/template-pin";
 import type { HostedDesign } from "../design/design-source";
@@ -45,7 +47,10 @@ import type { DesignsState } from "./design-default";
 import {
   DESIGN_PROPERTIES_LABELS,
   DesignBlock,
+  packageNote,
   useDesigns,
+  usePackagedDesign,
+  type PackagedDesign,
 } from "./design-properties";
 import { DialogShell } from "../shell/dialog-shell";
 import { useKeptTop } from "../shell/kept-top";
@@ -405,6 +410,24 @@ export interface OwnDesign {
   onSwitch: (name: string) => void;
   /** Why a person without the controls has none. */
   readOnlyNote: string;
+  /** DG-547: the theme package that holds the design; null: its own version pins it. */
+  packaged?: PackagedDesign | null;
+}
+
+/**
+ * DG-547: the design's version a package pin draws with: what the package's history says, else
+ * what the panel resolved for the saved pin, else null.
+ */
+export function packagedVersion(
+  packaged: PackagedDesign,
+  panel: PanelAnswer | null,
+): string | null {
+  return (
+    packaged.design ??
+    (panel?.mode === "pinned" && !packaged.missing
+      ? panel.resolved.version
+      : null)
+  );
 }
 
 const NO_DESIGNS: DesignsState = { status: "failed" };
@@ -451,14 +474,21 @@ function OwnDesignRow({
   const { source, state } = row;
   const { named, panel, designs, listed, label } = ownFacts(row, design);
   const latest = panel?.latest.version ?? listed?.version ?? null;
-  const version = pinned && named ? pinned : latest;
-  const behind = Boolean(panel && version !== panel.latest.version);
+  const packaged = design?.packaged ?? null;
+  const held = packaged?.pinned ? packaged : null;
+  const version = held
+    ? packagedVersion(held, panel)
+    : pinned && named
+      ? pinned
+      : latest;
+  const behind = Boolean(panel && version && version !== panel.latest.version);
   const versions = panel ? switchVersions(panel) : [];
   // One swap from shape to block: at opening, until the design list and a named design's panel have
   // answered, since each brings rows of its own. Once drawn, the block stays, and the focus in it:
   // a design chosen here, or a list read again, is not an opening.
   const arriving =
     designs.status === "loading" ||
+    Boolean(packaged?.pending) ||
     (state.status === "loading" && named !== null);
   const [drawn, setDrawn] = useState(false);
   if (!drawn && !arriving) setDrawn(true);
@@ -484,18 +514,25 @@ function OwnDesignRow({
         version={version}
         designs={designs}
         onRetry={design?.onRetry ?? (() => undefined)}
-        pinned={named ? pinned : null}
+        pinned={held ? held.pinned : named ? pinned : null}
+        packaged={packaged}
         conflictLatest={
-          panel && pinned && !versions.includes(pinned)
-            ? panel.latest.version
-            : null
+          held
+            ? held.missing
+              ? held.latest
+              : null
+            : panel && pinned && !versions.includes(pinned)
+              ? panel.latest.version
+              : null
         }
         latestNote={
-          behind && panel
-            ? STORY_TEMPLATE_LABELS.latestIs(panel.latest.version, panel.step)
-            : null
+          held
+            ? packageNote(held)
+            : behind && panel
+              ? STORY_TEMPLATE_LABELS.latestIs(panel.latest.version, panel.step)
+              : null
         }
-        versions={versions}
+        versions={packaged ? packaged.versions : versions}
         changes={
           behind && panel ? (
             <ChangeList
@@ -667,7 +704,15 @@ export function StoryTemplatePanel({
         ? { status: "unnamed" }
         : (answers[source.documentId] ?? { status: "loading" }),
   }));
-  const pinned = pinnedVersion(text);
+  const packaged = usePackagedDesign(
+    text,
+    "story",
+    designs.state.status === "ready" ? designs.state.hosted.data : null,
+    client,
+  );
+  const held = packaged?.pinned ? packaged : null;
+  // The story's own pin, whichever key holds it: whether it follows the latest.
+  const pinned = held?.pinned ?? pinnedVersion(text);
   // The publication before the latest of each template a source follows at its latest.
   const answered = (source: TemplateSource, panel: PanelAnswer) =>
     !source.own || panel.template === named;
@@ -733,12 +778,15 @@ export function StoryTemplatePanel({
         if (state.status !== "ready" || !answered(source, state.panel))
           return [];
         const { panel } = state;
-        const before = compareBefore(
-          panel,
-          source.own,
-          pinned,
-          previousOf(panel),
-        );
+        // A package pin names no version of the design: the compare starts from the one it holds,
+        // once the panel (which answers for the saved text) knows that version.
+        const design = held && source.own ? packagedVersion(held, panel) : null;
+        const before =
+          held && source.own
+            ? design
+              ? versionSide(panel, design)
+              : null
+            : compareBefore(panel, source.own, pinned, previousOf(panel));
         return before ? [{ source, panel, before }] : [];
       })
     : [];
@@ -816,7 +864,9 @@ export function StoryTemplatePanel({
         pinned={pinned}
         canWrite={!readOnly}
         onPin={(version) => {
-          const next = setTemplateVersion(text, version);
+          const next = packaged?.latest
+            ? setPackagePin(text, "template", version)
+            : setTemplateVersion(text, version);
           if (next !== text) onChange(next);
         }}
         onCompare={ready && hasCompare ? () => void compare() : null}
@@ -841,6 +891,7 @@ export function StoryTemplatePanel({
           readOnlyNote: mayEdit
             ? DESIGN_PROPERTIES_LABELS.notEditing
             : DESIGN_PROPERTIES_LABELS.readOnly("story"),
+          packaged,
         }}
       />
       {compareError ? (

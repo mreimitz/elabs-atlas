@@ -14,6 +14,7 @@ import { storyReferenceTargets } from "./story-references.mjs";
 import { contractFromManifest, parseTemplate } from "./story-template.mjs";
 import { parseTheme } from "./theme.mjs";
 import { parseDocumentDesign } from "./document-design.mjs";
+import { parsePackage } from "./design-packages.mjs";
 import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
 import { loadChart } from "../../src/spec/chart-source.mjs";
 import { illustrationIconSet } from "./organization.mjs";
@@ -453,7 +454,11 @@ function inspectChart(yamlText) {
 
 function inspectDesign(format, yamlText) {
   const { diagnostics } =
-    format === "theme" ? parseTheme(yamlText) : parseDocumentDesign(yamlText);
+    format === "theme"
+      ? parseTheme(yamlText)
+      : format === "design-package"
+        ? parsePackage(yamlText)
+        : parseDocumentDesign(yamlText);
   return diagnostics.map((d) => ({
     stage: "template",
     code: d.code,
@@ -470,7 +475,8 @@ const SEVERITY = Object.freeze({ error: "error", warn: "warning" });
  * A story (DG-222): compiled by story-compile.mjs against the
  * contract derived from its template's manifest, `template.manifest` (the
  * publication the save resolved: the template's latest, or the one its
- * `template-version` pins), or against no contract when the save found none
+ * `template-version` pins, DG-547: or its `package-version` pin reaches through the theme
+ * package), or against no contract when the save found none
  * (then L-001 names the missing template). The contract's icon inventory is
  * the content engine's icon names under each set the manifest declares. Every
  * diagnostic keeps its rule code (L-xxx) and the compiler's stage
@@ -680,6 +686,25 @@ export function createContentCompatibility({
    * `story` (verb contract) returns), its icon inventory from the content
    * engine; null for no manifest or an invalid one.
    */
+  /**
+   * DG-547: `contract` with the theme package version its template resolved through
+   * (`presentationTemplate.package`, `{ name, version }` or null), so the compiler checks a
+   * `package-version` pin; unchanged when the caller resolved no package (`package` absent).
+   */
+  function withPackage(contract, presentationTemplate) {
+    if (
+      !contract ||
+      !presentationTemplate ||
+      !("package" in presentationTemplate)
+    )
+      return contract;
+    const p = presentationTemplate.package;
+    return {
+      ...contract,
+      package: p ? { name: p.name, version: p.version } : null,
+    };
+  }
+
   async function presentationContract(manifest) {
     if (!manifest) return null;
     const engine = await load();
@@ -732,7 +757,13 @@ export function createContentCompatibility({
     }
     // DG-320: a theme or a document design is checked by its own validator; the theme's
     // `extends` chain needs the stored themes and is checked where they are read (DG-321).
-    if (format === "theme" || format === "document-design") {
+    // DG-547: a theme package is checked by its own validator (design-packages.mjs); its
+    // members' versions are checked where it is published (review-services.mjs).
+    if (
+      format === "theme" ||
+      format === "document-design" ||
+      format === "design-package"
+    ) {
       noDependencies(yamlText, dependencies);
       return inspected(kind, yamlText, inspectDesign(format, yamlText));
     }
@@ -748,7 +779,10 @@ export function createContentCompatibility({
       noDependencies(yamlText, dependencies);
       const { issues, sectionIssues } = inspectPresentation(
         yamlText,
-        await presentationContract(presentationTemplate?.manifest ?? null),
+        withPackage(
+          await presentationContract(presentationTemplate?.manifest ?? null),
+          presentationTemplate,
+        ),
         presentationTemplate?.embeds ?? null,
         presentationTemplate?.sections ?? null,
         // DG-329: the template is the tenant's default design, the story names none.

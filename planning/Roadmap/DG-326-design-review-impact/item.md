@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Drafts, review and impact report for themes and designs"
 description: "Themes, story designs and document designs go through draft, proposal, review and publication, with an impact report per kind, self-approval after the report, and named design owners per section."
 tags: ["roadmap", "DG-326"]
-timestamp: "2026-11-11T09:22:26Z"
+timestamp: "2026-12-06T12:00:00Z"
 status: "active"
 depends_on: ["DG-321", "DG-325", "DG-322", "DG-228"]
 effort: "M (3 days)"
@@ -23,8 +23,8 @@ H2, H6 and H7: every design change is reviewed and versioned, and nobody approve
 
 ## Milestones
 
-- [ ] New draft from latest or an earlier version; submit; named owners per section
-- [ ] Impact report per kind, light and dark samples, contrast drops
+- [ ] New package draft from latest or an earlier version; submit the package; named owners per section edit the members in their section (reworded for the theme package, owner 2026-12-06)
+- [ ] One impact report per package, by member kind, light and dark samples, contrast drops (reworded for the theme package, owner 2026-12-06)
 - [ ] Approve enabled only after the report; self-approval allowed
 - [ ] Screenshot set, design-critic PASS, reuse and accessibility checks; designReviewWalk
 
@@ -56,10 +56,10 @@ DG-321, DG-325, DG-322, DG-228. Every Design UI item depends on DG-322 (prototyp
 
 ## Steps and checks
 
-- [ ] A theme minor proposal lists every following design, story, document, diagram and illustration count, with samples; approving it changes the live view of a following story and document, not their as-approved views (DB and browser tests).
-- [ ] A section owner sees "New draft" only in that section; the administrator sees it everywhere (moved from DG-325).
+- [ ] A package minor proposal lists every following story, document, diagram and illustration count, with samples; approving it changes the live view of a following story and document, not their as-approved views (DB and browser tests) (reworded for the theme package, owner 2026-12-06).
+- [ ] A section owner sees "New draft" only for the package members of that section; the administrator sees it everywhere, for the package and every member (moved from DG-325) (reworded for the theme package, owner 2026-12-06).
 - [ ] Approve is disabled until the impact tab has loaded; a design owner can approve their own proposal afterwards; a reader cannot approve (browser test).
-- [ ] A theme major leaves following designs on the old major and lists them.
+- [ ] A package major leaves following content on the old major and lists it (reworded for the theme package, owner 2026-12-06).
 - [ ] Named browser test: proposed walk step `designReviewWalk`; `reviewWalk` stays green.
 **Binding UI checks (owner 2026-11-07, concept §6; none is optional):**
 - [ ] Screenshot set in light, dark and a 390 px phone, empty and filled, for every screen this item touches, matching the approved DG-322 prototype reference (differences listed and accepted by the design critic).

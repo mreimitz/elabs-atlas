@@ -257,7 +257,8 @@ test("brand template publication: version rules, migration report and contract o
   });
   t.after(() => composed.close());
   // DG-228 D3: the composed adapter also carries the six template version reads and the
-  // review story choice, in this order; DG-326 adds a design's impact report.
+  // review story choice, in this order; DG-326 adds a design's impact report, DG-547 what
+  // proposing a theme package draft would publish.
   assert.deepEqual(Object.keys(composed.dependencies.presentationContracts), [
     "contract",
     "publicationContract",
@@ -266,6 +267,8 @@ test("brand template publication: version rules, migration report and contract o
     "setReviewStories",
     "storyPanel",
     "migrationDetail",
+    "packageBump",
+    "draftPackage",
     "designImpact",
   ]);
   const settings = {

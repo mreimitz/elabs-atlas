@@ -538,6 +538,19 @@ GRANT SELECT, INSERT ON public.document_publication_designs TO atlas_runtime;
 -- INSERT only, the immutability triggers refuse every change and removal.
 -- The Design area's default choice (DG-329) appends further rows the same way.
 GRANT SELECT, INSERT ON public.design_defaults TO atlas_runtime;
+-- DG-547 (schema 138): theme packages. A member's package membership, the
+-- member publications each package publication froze, and the package
+-- version content reached at approval are written once (the backfill, the
+-- package approval, recordApprovalDesigns and recordStoryTemplate) and
+-- never changed: SELECT and INSERT only, and the two publication children
+-- are sealed to their publication's transaction. So are the members of a
+-- package draft (written when a member's draft is opened) and the snapshot
+-- of a package proposal (written at submit).
+GRANT SELECT, INSERT ON public.design_package_memberships TO atlas_runtime;
+GRANT SELECT, INSERT ON public.design_package_members TO atlas_runtime;
+GRANT SELECT, INSERT ON public.design_package_draft_members TO atlas_runtime;
+GRANT SELECT, INSERT ON public.design_package_proposal_members TO atlas_runtime;
+GRANT SELECT, INSERT ON public.content_package_publications TO atlas_runtime;
 
 -- File import sources (DG-388, schema 100): the file a draft was imported
 -- from, written once in the import's own transaction

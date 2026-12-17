@@ -38,6 +38,11 @@ import {
   toast,
 } from "@elabs-ai/components-ui";
 import { AuthorAvatar } from "../comments/thread-card";
+import {
+  MEMBER_WORDS,
+  memberVersions,
+  packageLabel,
+} from "../design/design-model";
 import { stepForKey } from "../history/compare/compare-model";
 import {
   CompareReviewBody,
@@ -61,6 +66,7 @@ import {
   DOCUMENT_KINDS,
   type AssetViews,
   type DocumentKind,
+  type PackageProposalMember,
   type Publication,
   type Review,
 } from "../managed/guards";
@@ -335,6 +341,63 @@ function DocumentRow({
   );
 }
 
+/** DG-547: the designs a theme package proposal changes, one row each. */
+export function PackageMembers({
+  members,
+}: {
+  members: readonly PackageProposalMember[];
+}) {
+  if (!members.length) return null;
+  return (
+    <section
+      className="flex min-w-0 flex-col gap-2"
+      data-slot="reviews-package-members"
+    >
+      <h3 className="text-meta font-medium">
+        {REVIEWS_MODAL_LABELS.designsInPackage(members.length)}
+      </h3>
+      <ul className="flex flex-col divide-y divide-border">
+        {members.map((member) => {
+          const title = packageLabel({ name: member.name, label: null });
+          const versions = memberVersions(
+            member.currentVersion,
+            member.proposedVersion,
+          );
+          return (
+            <li
+              key={`${member.kind}:${member.name}`}
+              data-package-member={`${member.kind}:${member.name}`}
+              data-package-change={member.change}
+              className="flex min-w-0 items-center gap-2 py-1.5"
+            >
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="min-w-0 break-words font-medium">{title}</span>
+                <Text as="span" variant="meta" tone="muted">
+                  {[
+                    MEMBER_WORDS.kind[member.kind],
+                    ...(versions ? [versions] : []),
+                  ].join(" · ")}
+                </Text>
+              </span>
+              <Badge variant="secondary" className="shrink-0">
+                {MEMBER_WORDS.change[member.change]}
+              </Badge>
+              <Button asChild size="sm" variant="ghost" className="shrink-0">
+                <a
+                  href={toHash(followerRoute(member.kind, member.documentId))}
+                  aria-label={REVIEWS_MODAL_LABELS.openDocument(title)}
+                >
+                  {REVIEWS_MODAL_LABELS.open}
+                </a>
+              </Button>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 // ── Proposal ───────────────────────────────────────────────────────────────────────────
 
 /** The base publication and the target document's views, for the row's pair and the audience. */
@@ -491,14 +554,24 @@ function ProposalEntry({
   const toFolder = proposal.targetFolderId !== null;
   const destination = destinationText(proposal);
   // Changes requested stays open for its author, who may still bring it up to date.
+  // A theme package never merges: a stale one needs a new package draft (DG-547).
+  const isPackage = kind === "design-package";
+  const members = proposal.packageMembers ?? [];
   const reconcilable =
     !toFolder &&
+    !isPackage &&
     stale &&
     isAuthor &&
     (proposal.status === "submitted" ||
       proposal.status === "changes-requested");
   const lines = diffLineCounts(review.comparison.exactYamlDiff);
   const changed = lines.added + lines.removed > 0 ? 1 : 0;
+  const counted = members.length
+    ? {
+        value: members.length,
+        label: REVIEWS_MODAL_LABELS.designsChanged(members.length),
+      }
+    : { value: changed, label: REVIEWS_MODAL_LABELS.documentsChanged(changed) };
   const viewed =
     publication && views
       ? views.byPublication.find(
@@ -525,7 +598,9 @@ function ProposalEntry({
   const documents = (
     <section className="flex min-w-0 flex-col gap-2">
       <h3 className="text-meta font-medium">
-        {REVIEWS_MODAL_LABELS.documentsInProposal(1)}
+        {isPackage
+          ? REVIEWS_MODAL_LABELS.packageFile
+          : REVIEWS_MODAL_LABELS.documentsInProposal(1)}
       </h3>
       <ul className="flex flex-col gap-2">
         <DocumentRow
@@ -577,14 +652,19 @@ function ProposalEntry({
       tiles={[
         {
           slot: "reviews-tile-changed",
-          value: String(changed),
-          label: REVIEWS_MODAL_LABELS.documentsChanged(changed),
+          value: String(counted.value),
+          label: counted.label,
         },
-        {
-          slot: "reviews-tile-unchanged",
-          value: String(1 - changed),
-          label: REVIEWS_MODAL_LABELS.unchanged,
-        },
+        // A package proposal names only the designs it changes.
+        ...(isPackage
+          ? []
+          : [
+              {
+                slot: "reviews-tile-unchanged",
+                value: String(1 - changed),
+                label: REVIEWS_MODAL_LABELS.unchanged,
+              },
+            ]),
         {
           slot: "reviews-tile-threads",
           value: openThreads === null ? "…" : String(openThreads),
@@ -699,7 +779,9 @@ function ProposalEntry({
             <AlertDescription>
               {toFolder
                 ? REVIEW_LABELS.folderStaleBody
-                : REVIEW_LABELS.staleBody}
+                : isPackage
+                  ? REVIEW_LABELS.packageStaleBody
+                  : REVIEW_LABELS.staleBody}
             </AlertDescription>
             {reconcilable ? (
               <div className="mt-2">
@@ -740,6 +822,7 @@ function ProposalEntry({
           </TabsList>
           <TabsContent value="changes" className="flex min-w-0 flex-col gap-4">
             {tiles}
+            <PackageMembers members={members} />
             {documents}
           </TabsContent>
           <TabsContent value="impact" className="min-w-0">
@@ -753,7 +836,10 @@ function ProposalEntry({
           </TabsContent>
         </Tabs>
       ) : (
-        documents
+        <>
+          <PackageMembers members={members} />
+          {documents}
+        </>
       )}
     </div>
   );

@@ -359,6 +359,8 @@ function impactBody(variant, proposalId, viewer = THEME_VIEWER) {
     contrastDrops: [],
     staysOnOldMajor: { total: 0, complete: true, items: [] },
     manifests: null,
+    package: null,
+    members: [],
   };
   const name = (title) =>
     variant === "long-name" ? `${title} ${LONG}` : title;
@@ -1107,6 +1109,7 @@ async function serve(page, options) {
           basePublicationId: design.publicationId,
           sourceVersion: design.version,
           currentVersion: design.version,
+          packageDraftId: null,
         }),
       );
     }

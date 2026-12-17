@@ -57,6 +57,7 @@ test("createDesignDraft sends newTheme alone and parses a draft with no lineage,
     basePublicationId: null,
     sourceVersion: null,
     currentVersion: null,
+    packageDraftId: null,
   };
   const { fetcher, calls } = scriptedFetch({
     "GET /api/auth/csrf": () => respond(200, { token: CSRF }),
@@ -94,6 +95,7 @@ test("createDesignDraft from a version still sends the source alone", async () =
         basePublicationId: source,
         sourceVersion: "1.0.0",
         currentVersion: "1.0.0",
+        packageDraftId: null,
       }),
   });
   const client = createManagedClient(fetcher);
@@ -102,6 +104,86 @@ test("createDesignDraft from a version still sends the source alone", async () =
   assert.deepEqual(JSON.parse(calls.find((call) => call.key === DRAFTS).body), {
     sourcePublicationId: source,
   });
+});
+
+test("DG-547: createDesignDraft opens a theme package's draft by the package's id alone", async () => {
+  const packageId = uuid(310);
+  const draft = {
+    id: uuid(311),
+    documentId: uuid(311),
+    authorId: uuid(302),
+    lineage: {
+      sourceDocumentId: packageId,
+      sourcePublicationId: uuid(312),
+      sourceRevisionId: uuid(313),
+    },
+    kind: "design-package",
+    basePublicationId: uuid(312),
+    sourceVersion: "1.0.0",
+    currentVersion: "1.0.0",
+    packageDraftId: null,
+  };
+  const { fetcher, calls } = scriptedFetch({
+    "GET /api/auth/csrf": () => respond(200, { token: CSRF }),
+    [DRAFTS]: () => respond(201, draft),
+  });
+  const client = createManagedClient(fetcher);
+  assert.deepEqual(await client.createDesignDraft({ packageId }), draft);
+  assert.deepEqual(JSON.parse(calls.find((call) => call.key === DRAFTS).body), {
+    packageId,
+  });
+});
+
+test("DG-547: getDesignDraftPackage reads the package of a draft and refuses an unknown field", async () => {
+  const draftId = uuid(311);
+  const bump = {
+    packageId: uuid(310),
+    packageDraftId: draftId,
+    packageDraftRevisionId: uuid(314),
+    expectedPublicationId: uuid(312),
+    ok: false,
+    name: "acme",
+    currentVersion: "1.0.0",
+    proposedVersion: "1.0.1",
+    required: "minor",
+    suggestedVersion: "1.1.0",
+    problems: ["Set the package version to 1.1.0."],
+    members: [
+      {
+        documentId: uuid(315),
+        draftId: uuid(316),
+        kind: "theme",
+        name: "acme",
+        change: "changed",
+        currentVersion: "1.0.0",
+        proposedVersion: "1.1.0",
+        reasons: ["A value was added."],
+      },
+      {
+        documentId: uuid(317),
+        draftId: null,
+        kind: "story-template",
+        name: "deck",
+        change: "removed",
+        currentVersion: "1.0.0",
+        proposedVersion: null,
+        reasons: [],
+      },
+    ],
+  };
+  const path = `GET /api/v1/design-drafts/${draftId}/package`;
+  const read = (body) =>
+    createManagedClient(
+      scriptedFetch({ [path]: () => respond(200, body) }).fetcher,
+    ).getDesignDraftPackage(draftId);
+  const full = { documentId: draftId, packageId: uuid(310), bump };
+  assert.deepEqual(await read(full), full);
+  const none = { documentId: draftId, packageId: null, bump: null };
+  assert.deepEqual(await read(none), none);
+  await assert.rejects(read({ ...full, bump: { ...bump, extra: 1 } }));
+  await assert.rejects(
+    read({ ...full, bump: { ...bump, suggestedVersion: "next" } }),
+  );
 });
 
 test("a draft answer with a malformed base is refused, not shown", async () => {
@@ -117,6 +199,7 @@ test("a draft answer with a malformed base is refused, not shown", async () => {
         basePublicationId: "not-a-uuid",
         sourceVersion: null,
         currentVersion: null,
+        packageDraftId: null,
       }),
   });
   await assert.rejects(
@@ -191,6 +274,7 @@ test("createDesignDraft sends an independent Basic document design and preserves
     basePublicationId: null,
     sourceVersion: null,
     currentVersion: null,
+    packageDraftId: null,
   };
   const { fetcher, calls } = scriptedFetch({
     "GET /api/auth/csrf": () => respond(200, { token: CSRF }),

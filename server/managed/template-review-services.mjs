@@ -1,4 +1,3 @@
-import { selectPublication } from "../../src/spec/theme-resolution.mjs";
 import { StoreError } from "./store-errors.mjs";
 import { commandAudit } from "./service-context.mjs";
 import { requireUuid } from "./facts.mjs";
@@ -7,9 +6,9 @@ import {
   presentationFront,
   publicationReader,
   approvedTemplateVersion,
-  approvedVersionFor,
   publishedTemplates,
   regroup,
+  resolveTemplate,
   templateOf,
   versionCheck,
   versionStep,
@@ -239,8 +238,7 @@ export function createTemplateReviewServices({ c, compatibility }) {
             );
             if (!head) continue;
             const front = presentationFront(head.text);
-            if (front.name !== proposed.template || front.version !== null)
-              continue;
+            if (front.name !== proposed.template || front.pinned) continue;
             const story = await readableStory(
               tx,
               actor,
@@ -257,7 +255,7 @@ export function createTemplateReviewServices({ c, compatibility }) {
             documentId: story.documentId,
             revisionId: story.headRevisionId,
             title: story.title,
-            pinned: front.name === proposed.template && front.version !== null,
+            pinned: front.name === proposed.template && front.pinned,
             current: current
               ? await inspect(story.text, current.manifest)
               : null,
@@ -350,13 +348,12 @@ export function createTemplateReviewServices({ c, compatibility }) {
         // DG-321 D2: the story resolves as its views do (story-templates `resolveTemplate`):
         // its pin, else the highest of the major its current publication recorded for this
         // template, else the highest; a newer major stays `latest` until the story accepts it.
-        const resolved = selectPublication(all, {
-          pin: front.version,
-          approved: approvedVersionFor(
-            await approvedTemplateVersion(tx, documentId),
-            front.name,
-          ),
-        }).publication;
+        // DG-547: a design in a theme package resolves through the package (its pin included).
+        const resolved = await resolveTemplate(tx, {
+          ...front,
+          approved: await approvedTemplateVersion(tx, documentId),
+          readable,
+        });
         if (!latest || !resolved) throw notFound();
         const document = await tx.presentationTemplates.document(
           latest.documentId,
@@ -418,7 +415,7 @@ export function createTemplateReviewServices({ c, compatibility }) {
           documentId,
           template: front.name,
           templateDocument: { documentId: latest.documentId, title },
-          mode: front.version === null ? "latest" : "pinned",
+          mode: front.pinned ? "pinned" : "latest",
           resolved: point(resolved),
           latest: point(latest),
           step: versionStep(resolved.version, latest.version),

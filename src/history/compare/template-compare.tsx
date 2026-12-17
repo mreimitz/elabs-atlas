@@ -46,6 +46,7 @@ import {
   type VersionSlide,
 } from "../../story-player/compare/template-slide-diff";
 import {
+  packagePin,
   pinnedVersion,
   setTemplateVersion,
 } from "../../story-player/compare/template-pin";
@@ -162,8 +163,10 @@ export function drawUnder(
   version: LoadedTemplateVersion,
 ): DrawnSlide[] {
   const pinned = pinnedVersion(text);
+  // DG-547: a theme package pin names neither side's own version, so it gives way to it.
   const source =
-    pinned === null || pinned === version.manifest.version
+    packagePin(text) === null &&
+    (pinned === null || pinned === version.manifest.version)
       ? text
       : setTemplateVersion(text, version.manifest.version);
   // DG-329: the compared versions are the design the story follows, so a story naming none is

@@ -31,6 +31,8 @@ import {
 } from "./design-data";
 import {
   artworkMosaic,
+  packageGroups,
+  packageLabel,
   plural,
   resolveRole,
   shortVersion,
@@ -580,10 +582,65 @@ function SectionPage({
   );
 }
 
-export function ThemesList() {
+function ThemeCard({ name }: { name: string }) {
   const themeLabel = useThemeLabel();
   const status = useStatusSlot();
   const { themes: THEMES, themeSummaries: THEME_SUMMARIES } = useDesignData();
+  const summary = THEME_SUMMARIES.find((entry) => entry.name === name);
+  const theme = THEMES.find((entry) => entry.name === name);
+  if (!summary || !theme) return null;
+  return (
+    <OpenCard
+      testId={`theme-${summary.name}`}
+      route={{ surface: "theme", name: summary.name }}
+      picture={<ThemeStrip theme={summary.name} />}
+      title={theme.label}
+      {...status({
+        section: "themes",
+        name: summary.name,
+        label: theme.label,
+        isDefault: summary.isDefault,
+        draft: Boolean(summary.draft),
+      })}
+      badges={summary.draft ? <Badge variant="outline">Draft</Badge> : null}
+      meta={[
+        shortVersion(theme.version),
+        `starts from ${themeLabel(theme.extends ?? "base")}`,
+        ...(summary.usage
+          ? [
+              `${plural(summary.usage.stories, "story", "stories")}, ${plural(summary.usage.documents, "document", "documents")}`,
+            ]
+          : []),
+      ].join(" · ")}
+    />
+  );
+}
+
+/**
+ * DG-547: the Themes page groups the designs of a theme package under it: its name, its version
+ * and how many designs it holds, then their cards. A packaged story or document design keeps its
+ * own section; here its card names its kind and carries no default control. Themes in no package
+ * follow in the ordinary grid.
+ */
+export function ThemesList() {
+  const {
+    packages,
+    themeSummaries: THEME_SUMMARIES,
+    storyDesigns,
+    documentDesigns,
+  } = useDesignData();
+  const { groups, loose } = packageGroups(packages, {
+    theme: THEME_SUMMARIES.map((entry) => entry.name),
+    "story-template": storyDesigns.map((entry) => entry.name),
+    "document-design": documentDesigns.map((entry) => entry.name),
+  });
+  const looseThemes = loose.length ? (
+    <ul className={GRID}>
+      {loose.map((name) => (
+        <ThemeCard key={name} name={name} />
+      ))}
+    </ul>
+  ) : null;
   return (
     <SectionPage
       section="themes"
@@ -594,40 +651,57 @@ export function ThemesList() {
       emptyText="Every story and document uses the Base theme until a design owner adds one."
       emptyIcon={<Palette aria-hidden="true" />}
     >
-      <ul className={GRID}>
-        {THEME_SUMMARIES.map((summary) => {
-          const theme = THEMES.find((entry) => entry.name === summary.name);
-          if (!theme) return null;
-          return (
-            <OpenCard
-              key={summary.name}
-              testId={`theme-${summary.name}`}
-              route={{ surface: "theme", name: summary.name }}
-              picture={<ThemeStrip theme={summary.name} />}
-              title={theme.label}
-              {...status({
-                section: "themes",
-                name: summary.name,
-                label: theme.label,
-                isDefault: summary.isDefault,
-                draft: Boolean(summary.draft),
-              })}
-              badges={
-                summary.draft ? <Badge variant="outline">Draft</Badge> : null
-              }
-              meta={[
-                shortVersion(theme.version),
-                `starts from ${themeLabel(theme.extends ?? "base")}`,
-                ...(summary.usage
-                  ? [
-                      `${plural(summary.usage.stories, "story", "stories")}, ${plural(summary.usage.documents, "document", "documents")}`,
-                    ]
-                  : []),
-              ].join(" · ")}
-            />
-          );
-        })}
-      </ul>
+      {groups.map(({ pack, members }) => (
+        <section
+          key={pack.documentId}
+          aria-labelledby={`design-package-${pack.name}`}
+          className="flex flex-col gap-3"
+          data-design-package={pack.name}
+        >
+          <header className="flex flex-wrap items-baseline gap-x-3">
+            <h2
+              id={`design-package-${pack.name}`}
+              className="min-w-0 text-subtitle text-foreground"
+            >
+              {packageLabel(pack)}
+            </h2>
+            <span
+              className="text-caption text-muted-foreground"
+              data-design-package-version={pack.version}
+            >
+              {`Theme package · ${shortVersion(pack.version)} · ${plural(pack.members.length, "design", "designs")}`}
+            </span>
+          </header>
+          <ul className={GRID}>
+            {members.map(({ kind, name }) =>
+              kind === "theme" ? (
+                <ThemeCard key={`${kind}-${name}`} name={name} />
+              ) : kind === "story-template" ? (
+                <StoryCard key={`${kind}-${name}`} name={name} inPackage />
+              ) : (
+                <DocumentCard key={`${kind}-${name}`} name={name} inPackage />
+              ),
+            )}
+          </ul>
+        </section>
+      ))}
+      {groups.length && looseThemes ? (
+        <section
+          aria-labelledby="design-package-none"
+          className="flex flex-col gap-3"
+          data-design-package-none=""
+        >
+          <h2
+            id="design-package-none"
+            className="text-subtitle text-foreground"
+          >
+            Other themes
+          </h2>
+          {looseThemes}
+        </section>
+      ) : (
+        looseThemes
+      )}
     </SectionPage>
   );
 }
@@ -678,7 +752,14 @@ export function ArtworkList() {
   );
 }
 
-function StoryCard({ name }: { name: string }) {
+/** `inPackage`: drawn on the Themes page, where the card names its kind and sets no default. */
+function StoryCard({
+  name,
+  inPackage = false,
+}: {
+  name: string;
+  inPackage?: boolean;
+}) {
   const themeLabel = useThemeLabel();
   const status = useStatusSlot();
   const { storyDesigns: STORY_DESIGNS } = useDesignData();
@@ -697,15 +778,18 @@ function StoryCard({ name }: { name: string }) {
         />
       }
       title={design.label}
-      {...status({
-        section: "stories",
-        name: design.name,
-        label: design.label,
-        isDefault: design.isDefault,
-      })}
+      {...(inPackage
+        ? {}
+        : status({
+            section: "stories",
+            name: design.name,
+            label: design.label,
+            isDefault: design.isDefault,
+          }))}
       meta={
         <span className="line-clamp-2">
           {[
+            ...(inPackage ? ["Story design"] : []),
             shortVersion(design.version),
             plural(design.model.layouts.length, "layout", "layouts"),
             `Theme ${themeLabel(design.theme)}`,
@@ -740,7 +824,13 @@ export function StoryDesignsList() {
   );
 }
 
-function DocumentCard({ name }: { name: string }) {
+function DocumentCard({
+  name,
+  inPackage = false,
+}: {
+  name: string;
+  inPackage?: boolean;
+}) {
   const themeLabel = useThemeLabel();
   const status = useStatusSlot();
   const { documentDesigns: DOCUMENT_DESIGNS } = useDesignData();
@@ -759,15 +849,18 @@ function DocumentCard({ name }: { name: string }) {
         )
       }
       title={design.label}
-      {...status({
-        section: "documents",
-        name: design.name,
-        label: design.label,
-        isDefault: design.isDefault,
-      })}
+      {...(inPackage
+        ? {}
+        : status({
+            section: "documents",
+            name: design.name,
+            label: design.label,
+            isDefault: design.isDefault,
+          }))}
       meta={
         <span className="line-clamp-2">
           {[
+            ...(inPackage ? ["Document design"] : []),
             shortVersion(design.version),
             `Theme ${themeLabel(design.theme)}`,
             ...(design.usedBy === undefined

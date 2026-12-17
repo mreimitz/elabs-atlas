@@ -29,6 +29,8 @@ export const PROJECT_PICK_KINDS: Readonly<
       kind !== "story-template" &&
       kind !== "theme" &&
       kind !== "document-design" &&
+      // DG-547: a theme package is a design record too.
+      kind !== "design-package" &&
       // DG-533: the guard list gained the whiteboard; whether a project names one is not
       // decided yet, so the picker offers what it offered before.
       kind !== "whiteboard" &&

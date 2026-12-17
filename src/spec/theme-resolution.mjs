@@ -48,10 +48,22 @@
  *   fonts; a document design its `overrides` (theme shapes); content may pass theme-shaped
  *   `overrides` of its own.
  *
+ * Deciding late (DG-547)
+ * - A caller whose readability decisions are expensive (the server's `publication.read`) need not
+ *   decide every version first. It passes every candidate and a Set `used`, which collects the
+ *   publication ids that fixed the answer, in the order they matter; it decides those, adds an
+ *   unreadable one to the index's `excluded` Set and resolves again. Once every used id is
+ *   readable, the answer is exactly the one over the readable candidates alone: each step takes
+ *   the first candidate of a fixed order that fits, so leaving out others cannot change it, and
+ *   a step whose answer an unreadable candidate could change puts that candidate in `used`.
+ *   server/managed/design-decisions.mjs is that loop.
+ *
  * Exports
  * - `SCHEMES`, `BASE_THEME`, `BASE_ALIASES`, `SHIPPED_BASE`, `createBaseTheme(spec)`.
  * - `selectPublication(candidates, { pin, approved, view })` the follow rule for one link.
- * - `createDesignIndex({ themes, storyDesigns, documentDesigns })` the loaded publications.
+ * - `createDesignIndex({ themes, storyDesigns, documentDesigns, packages })` the loaded
+ *   publications (DG-547: `packages`, theme package versions; none, and resolving is exactly
+ *   as before packages).
  * - `contentLinks(kind, data)` the links a front matter or a manifest names.
  * - `resolveTheme(subject, index, options)` the chain, the effective theme and the problems.
  * - `mergeThemeLayers(layers, base)` the effective theme of explicit layers, nearest first.
@@ -68,7 +80,7 @@ import {
   EXTENSION_DEFAULTS,
   ROLE_FOLLOWS,
 } from "../themes/extension-defaults.mjs";
-import { compareVersions, versionMajor } from "./semver.mjs";
+import { compareVersions, parseVersion, versionMajor } from "./semver.mjs";
 
 export const SCHEMES = Object.freeze(["light", "dark"]);
 /** The shipped base theme's name. */
@@ -140,6 +152,9 @@ export const SHIPPED_BASE = createBaseTheme({
 // ---------------------------------------------------------------------------------------------
 // The follow rule.
 
+const byCreation = (a, b) =>
+  String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")) ||
+  String(a.publicationId ?? "").localeCompare(String(b.publicationId ?? ""));
 const byPrecedence = (a, b) =>
   compareVersions(b.version, a.version) ||
   String(a.createdAt ?? "").localeCompare(String(b.createdAt ?? "")) ||
@@ -153,18 +168,23 @@ const byPrecedence = (a, b) =>
  * or `latest` (nothing approved: the highest). `heldBack` is the highest readable version of a
  * greater major that the same-major rule kept back, else null. `publication` is null when no
  * candidate fits. Equal versions go to the oldest publication, then the smaller id, as
- * server/managed/story-templates.mjs `resolveTemplate` does.
+ * server/managed/story-templates.mjs `resolveTemplate` does. `used` (a Set, see above) takes the
+ * chosen publication and the one `heldBack` names.
  */
 export function selectPublication(
   candidates,
-  { pin = null, approved = null, view = "live" } = {},
+  { pin = null, approved = null, view = "live", used = null } = {},
 ) {
   const readable = (Array.isArray(candidates) ? candidates : [])
     .filter((c) => isObject(c) && c.readable !== false)
     .filter((c) => compareVersions(c.version, c.version) === 0)
     .sort(byPrecedence);
+  const taken = (c) => {
+    if (c) used?.add(c.publicationId);
+    return c ?? null;
+  };
   const exact = (version, rule) => ({
-    publication: readable.find((c) => c.version === version) ?? null,
+    publication: taken(readable.find((c) => c.version === version)),
     rule,
     heldBack: null,
   });
@@ -172,16 +192,24 @@ export function selectPublication(
   if (view === "as-approved" && approved) return exact(approved, "as-approved");
   const major = versionMajor(approved);
   if (major === null)
-    return { publication: readable[0] ?? null, rule: "latest", heldBack: null };
-  const publication =
-    readable.find((c) => versionMajor(c.version) === major) ?? null;
+    return { publication: taken(readable[0]), rule: "latest", heldBack: null };
+  const publication = taken(
+    readable.find((c) => versionMajor(c.version) === major),
+  );
+  // A top version of no later major holds nothing back, and no lower version would either.
   const top = readable[0];
+  const later = top && versionMajor(top.version) > major ? taken(top) : null;
   return {
     publication,
     rule: "same-major",
-    heldBack: top && versionMajor(top.version) > major ? top.version : null,
+    heldBack: later?.version ?? null,
   };
 }
+
+const isRelease = (version) => parseVersion(version)?.pre.length === 0;
+/** DG-547: whether package version `v` is past the package's first major. */
+const isPast = (v, firstMajor) =>
+  firstMajor !== null && versionMajor(v.version) > firstMajor;
 
 // ---------------------------------------------------------------------------------------------
 // The loaded publications.
@@ -198,12 +226,15 @@ const KIND_NAME = Object.freeze({
  * the manifest's (`theme`/`template`/`design` and `version`). `approved` is the entry's
  * as-approved record: the version each of its own links resolved to at its approval
  * (`{ theme }` for a design, `{ extends }` for a theme). Entries without a valid name or version
- * are ignored. The index is frozen; resolving never changes it.
+ * are ignored. The index is frozen; resolving never changes it. `excluded` (a Set of publication
+ * ids, DG-547) is read at each lookup: what it holds is as if it had never been passed.
  */
 export function createDesignIndex({
   themes = [],
   storyDesigns = [],
   documentDesigns = [],
+  packages = [],
+  excluded = null,
 } = {}) {
   const lists = {
     theme: themes,
@@ -223,10 +254,67 @@ export function createDesignIndex({
     }
     out[kind] = groups;
   }
+  // DG-547: theme package versions, by package name, and the package each member name is in
+  // (the newest package version that names it decides, so a member that moved stays moved).
+  const packageGroups = new Map();
+  const memberPackages = new Map();
+  const kept = (list) =>
+    excluded?.size
+      ? list.filter((entry) => !excluded.has(entry.publicationId))
+      : list;
+  const validPackages = (Array.isArray(packages) ? packages : [])
+    .filter(
+      (entry) =>
+        isObject(entry) &&
+        typeof entry.name === "string" &&
+        compareVersions(entry.version, entry.version) === 0 &&
+        Array.isArray(entry.members),
+    )
+    .sort(byCreation);
+  for (const entry of validPackages) {
+    if (!packageGroups.has(entry.name)) packageGroups.set(entry.name, []);
+    packageGroups.get(entry.name).push(entry);
+    for (const member of entry.members)
+      if (isObject(member) && typeof member.name === "string") {
+        const key = `${member.kind}\u0000${member.name}`;
+        if (!memberPackages.has(key)) memberPackages.set(key, []);
+        memberPackages.get(key).push(entry);
+      }
+  }
   return Object.freeze({
     /** The entries of `kind` named `name`, highest version first. */
     publications(kind, name) {
-      return [...(out[kind]?.get(name) ?? [])].sort(byPrecedence);
+      return [...kept(out[kind]?.get(name) ?? [])].sort(byPrecedence);
+    },
+    /**
+     * DG-547: the theme package a member of `kind` named `name` is in, `{ name, versions,
+     * firstMajor }` (every loaded version, oldest first), or null (no package: the legacy
+     * path). `firstMajor` is the major of the package's first release (an entry's own
+     * `firstMajor` when it carries one, as the store's do: a loaded index may hold only some
+     * versions), null before one. `used` (a Set) takes the version that says which package it
+     * is, and the one that says the first major unless every version says the same.
+     */
+    packageFor(kind, name, used = null) {
+      const newest = kept(memberPackages.get(`${kind}\u0000${name}`) ?? []).at(
+        -1,
+      );
+      if (!newest) return null;
+      const versions = [...kept(packageGroups.get(newest.name))];
+      const known = versions.find((v) => Number.isInteger(v.firstMajor));
+      const release = versions.find((v) => isRelease(v.version));
+      if (used) {
+        used.add(newest.publicationId);
+        const agreed =
+          known && versions.every((v) => v.firstMajor === known.firstMajor);
+        const first = known ?? release;
+        if (first && !agreed) used.add(first.publicationId);
+      }
+      return {
+        name: newest.name,
+        versions,
+        firstMajor:
+          known?.firstMajor ?? (release ? versionMajor(release.version) : null),
+      };
     },
   });
 }
@@ -238,6 +326,16 @@ const text = (value) =>
   typeof value === "string" && value.trim() ? value.trim() : null;
 const versionText = (value) =>
   value === undefined || value === null ? null : String(value);
+
+/**
+ * DG-547: a story's or document's `package-version:` pin (the whole theme package, theme
+ * included), as `{ packagePin }` on its design link; nothing when absent, so a link without it
+ * is exactly as before.
+ */
+const packagePin = (d) => {
+  const pin = versionText(d["package-version"]);
+  return pin === null ? {} : { packagePin: pin };
+};
 
 /**
  * The links `data` names for a subject of `kind`: `{ design, theme }`, each `{ kind?, name, pin }`
@@ -256,6 +354,7 @@ export function contentLinks(kind, data) {
               kind: "story-template",
               name: text(d.template),
               pin: versionText(d["template-version"]),
+              ...packagePin(d),
             }
           : null,
         theme: null,
@@ -267,6 +366,7 @@ export function contentLinks(kind, data) {
               kind: "document-design",
               name: text(d.design),
               pin: versionText(d["design-version"]),
+              ...packagePin(d),
             }
           : null,
         theme: null,
@@ -489,6 +589,8 @@ const plain = {
     `The theme ${l.name} is not published or not readable; ${l.fallback} is used instead.`,
   "theme-version-not-found": (l) =>
     `Version ${l.version} of the theme ${l.name} is not published or not readable; ${l.fallback} is used instead.`,
+  "package-version-not-found": (l) =>
+    `Version ${l.version} of the theme package ${l.name} is not published or does not hold this design; the design's own version is used instead.`,
   "theme-too-deep": (l) =>
     `The theme ${l.name} extends a theme that itself extends another; a theme extends base or a theme that extends base. ${l.fallback} is used from there.`,
 };
@@ -500,6 +602,182 @@ const problem = (code, link) => ({
 });
 
 /**
+ * DG-547: the theme package version a story's or document's design `link` resolves through,
+ * or null when the design is in no package or no rule finds a version (the caller then takes
+ * the legacy path, exactly as before packages). Answers `{ name, version, publicationId,
+ * members, rule, heldBack, member, problem? }`, `member` the design's member row in that
+ * version. The rules, in order:
+ * - `package-version:` pinned: exactly that version (`pin`); none such: null, with a problem;
+ * - as-approved with a package record: the package version it recorded (`approved.package`,
+ *   `{ name, version }`, of this package); with no package record (only legacy records, or
+ *   none at all), null, so the legacy path applies exactly, even under a legacy design pin
+ *   (P5: as-approved pages are unchanged by the backfill);
+ * - the design's own version pinned (`template-version:`/`design-version:`, written before
+ *   packages), live: the first package version, by creation, that froze that member version
+ *   (`pin`);
+ * - live with a package record: the highest release of the recorded major (`same-major`);
+ * - live with only a legacy design record (`approved.design`, the member version): content
+ *   approved before packages counts as being on the package's first major, so among the
+ *   versions of that major and the historic `1.0.0-pinned.N` ones, the one whose member has the
+ *   highest member version of the recorded member major (the member-major guard); null before
+ *   the package's first release (a backfill that stopped part way);
+ * - never approved: the highest release (`latest`).
+ *
+ * `heldBack` is the highest package release of a later major that holds the design (the two
+ * following rules with a record), else null; `later` that version's members, for the design's
+ * and the theme's own `heldBack`. `laterMajor` is true when the chosen version is past the
+ * package's first major: then its theme applies to every design in it (`resolveTheme`).
+ * Pre-release package versions (the historic ones) are reached only by a pin, an as-approved
+ * record or the member-major guard. `selectPackageVersion` is the same for a caller that
+ * resolves a design alone (story-templates.mjs `resolveTemplate`). `used` (a Set, see the
+ * module comment) takes the package versions the answer rests on.
+ */
+export function selectPackageVersion(
+  index,
+  link,
+  approved = {},
+  view = "live",
+  used = null,
+) {
+  return packageStep(index, link, approved ?? {}, view, used);
+}
+
+function packageStep(index, link, approved, view, used) {
+  const group =
+    typeof index.packageFor === "function"
+      ? index.packageFor(link.kind, link.name, used)
+      : null;
+  if (!group) return null;
+  const memberOf = (v) =>
+    v.members.find((m) => m.kind === link.kind && m.name === link.name) ?? null;
+  const versions = group.versions
+    .filter((v) => v.readable !== false && memberOf(v))
+    .sort(byPrecedence);
+  const recorded =
+    isObject(approved.package) && approved.package.name === group.name
+      ? (approved.package.version ?? null)
+      : null;
+  const byMember = (a, b) =>
+    compareVersions(memberOf(b).version, memberOf(a).version) ||
+    byPrecedence(a, b);
+  const releases = versions.filter((v) => isRelease(v.version));
+  let chosen = null;
+  let rule = null;
+  let following = false;
+  if (link.packagePin !== undefined && link.packagePin !== null) {
+    chosen = versions.find((v) => v.version === link.packagePin) ?? null;
+    rule = "pin";
+    if (!chosen)
+      return {
+        missing: problem("package-version-not-found", {
+          layer: "design",
+          name: group.name,
+          version: link.packagePin,
+        }),
+      };
+  } else if (view === "as-approved") {
+    // As approved is exactly what the approval recorded: its package version, else (approved
+    // before packages, or never approved) the legacy path, even for content with a legacy
+    // design pin, whose pinned package version froze the theme it follows live, not the one
+    // the design was approved on.
+    if (recorded === null) return null;
+    chosen = versions.find((v) => v.version === recorded) ?? null;
+    rule = "as-approved";
+  } else if (link.pin !== null && link.pin !== undefined) {
+    chosen =
+      versions
+        .filter((v) => memberOf(v).version === link.pin)
+        .sort(byCreation)[0] ?? null;
+    rule = "pin";
+  } else if (recorded !== null) {
+    const found = selectPublication(releases, { approved: recorded });
+    chosen = found.publication;
+    rule = found.rule;
+    following = true;
+  } else if (approved.design) {
+    // No release yet: the backfill is still writing the history, whose versions are there for
+    // the content that pins them or is held on them, so following content stays as it was.
+    if (group.firstMajor === null) return null;
+    const major = versionMajor(approved.design);
+    chosen =
+      versions
+        .filter(
+          (v) =>
+            !isPast(v, group.firstMajor) &&
+            versionMajor(memberOf(v).version) === major,
+        )
+        .sort(byMember)[0] ?? null;
+    rule = "same-major";
+    following = true;
+  } else {
+    chosen = releases[0] ?? null;
+    rule = "latest";
+  }
+  if (!chosen) return null;
+  used?.add(chosen.publicationId);
+  // Also when it holds nothing back: an older release may hold a later major of the design.
+  if (following && releases[0]) used?.add(releases[0].publicationId);
+  // A design major inside the package's first major (a migrated design's older major, held on
+  // a historic version) is held back too: the highest release of the same package major.
+  const later =
+    following &&
+    (versionMajor(releases[0]?.version) > versionMajor(chosen.version) ||
+      versionMajor(releases[0] && memberOf(releases[0]).version) >
+        versionMajor(memberOf(chosen).version))
+      ? releases[0]
+      : null;
+  return {
+    name: group.name,
+    version: chosen.version,
+    publicationId: chosen.publicationId,
+    members: chosen.members,
+    rule,
+    heldBack: later?.version ?? null,
+    later: later?.members ?? null,
+    laterMajor: isPast(chosen, group.firstMajor),
+    member: memberOf(chosen),
+  };
+}
+
+/**
+ * DG-547: the package version a design's own live view draws its theme from, as new content on
+ * the design does: the highest release that froze publication `publicationId`, else (a draft, a
+ * proposed text) the highest release that holds the design. Null when there is none, or when
+ * the publication is frozen by historic versions only (the legacy rule).
+ */
+function designPackageStep(index, link, publicationId, used) {
+  const step = packageStep(index, link, {}, "live", used);
+  if (!step || !publicationId) return step;
+  const { versions, firstMajor } = index.packageFor(link.kind, link.name);
+  const froze = versions.filter((v) =>
+    v.members.some((m) => m.publicationId === publicationId),
+  );
+  if (!froze.length) return step;
+  const chosen = froze
+    .filter((v) => v.readable !== false && isRelease(v.version))
+    .sort(byPrecedence)[0];
+  // One version that froze it is enough to rule out following the highest release.
+  used?.add((chosen ?? froze[0]).publicationId);
+  return chosen
+    ? {
+        ...step,
+        version: chosen.version,
+        publicationId: chosen.publicationId,
+        members: chosen.members,
+        laterMajor: isPast(chosen, firstMajor),
+      }
+    : null;
+}
+
+/** The version of `member` in `later`'s members when its major is greater, else null. */
+function heldVersion(later, { kind, name, version }) {
+  const found = later?.find((m) => m.kind === kind && m.name === name);
+  return found && versionMajor(found.version) > versionMajor(version)
+    ? found.version
+    : null;
+}
+
+/**
  * Resolves `subject` against `index` (`createDesignIndex`). `subject`:
  * `{ kind, data, approved?, overrides?, embedded? }`: `kind` one of `story`, `document`,
  * `diagram`, `illustration`, `story-template`, `document-design`, `theme`; `data` its front
@@ -508,9 +786,12 @@ const problem = (code, link) => ({
  * theme }` versions, `{ extends }` for a theme); `overrides` a theme-shaped content layer.
  * Options: `defaultTheme` (the tenant default theme's name), `host` (the host's resolution,
  * for an `embedded` diagram or illustration, H12), `view` (`live` or `as-approved`), `base` and
- * `chainOnly` (`effective` is null: for a caller that only asks which publications are used).
+ * `used` (a Set that takes the publication ids the answer rests on, see the module comment).
  *
- * Returns `{ effective, theme, design, chain, problems }`: `effective` the merged theme
+ * Returns `{ effective, theme, design, chain, problems }` (and `package`, DG-547, only when
+ * the content's design resolved through a theme package: `{ name, version, publicationId,
+ * rule, heldBack }`, `heldBack` the later package major a record kept back, or null):
+ * `effective` the merged theme
  * (`mergeThemeLayers`), `theme` `{ name, version, publicationId }` of the nearest theme (base:
  * `publicationId` null), `design` `{ kind, name, version, publicationId, manifest }` or null,
  * `chain` the layers nearest first `[{ layer, kind, name, version, publicationId, rule,
@@ -522,8 +803,16 @@ export function resolveTheme(subject, index, options = {}) {
     host = null,
     view = "live",
     base = SHIPPED_BASE,
-    chainOnly = false,
+    used = null,
   } = options;
+  /** The publication `publicationId` of a design or theme the package version names, if loaded. */
+  const frozen = (kind, name, publicationId) => {
+    const found = index
+      .publications(kind, name)
+      .find((p) => p.publicationId === publicationId);
+    if (found) used?.add(publicationId);
+    return found ?? null;
+  };
   const kind = subject?.kind;
   const data = isObject(subject?.data) ? subject.data : {};
   const approved = isObject(subject?.approved) ? subject.approved : {};
@@ -566,6 +855,8 @@ export function resolveTheme(subject, index, options = {}) {
 
   // The design layer: looked up for content, the subject itself for a design.
   let design = null;
+  let viaPackage = null;
+  let resolvedPackage = null;
   let themeLink = null;
   let themeApproved = null;
   const links = contentLinks(kind, data);
@@ -588,13 +879,48 @@ export function resolveTheme(subject, index, options = {}) {
     });
     themeLink = links.theme;
     themeApproved = approved.theme ?? null;
+    if (view === "live" && design.name)
+      viaPackage = designPackageStep(
+        index,
+        { kind, name: design.name, pin: null },
+        design.publicationId,
+        used,
+      );
   } else if (links.design) {
     const link = links.design;
-    const found = selectPublication(index.publications(link.kind, link.name), {
-      pin: link.pin,
-      approved: approved.design ?? null,
-      view,
-    });
+    // DG-547: through the design's theme package first; its design and theme publications are
+    // the package version's, else (no package, no version, a member not loaded) the legacy path.
+    const step = packageStep(index, link, approved, view, used);
+    if (step?.missing) problems.push(step.missing);
+    const member = step?.member
+      ? frozen(link.kind, link.name, step.member.publicationId)
+      : null;
+    const found = member
+      ? {
+          publication: member,
+          rule: step.rule,
+          heldBack: heldVersion(step.later, {
+            kind: link.kind,
+            name: link.name,
+            version: member.version,
+          }),
+        }
+      : selectPublication(index.publications(link.kind, link.name), {
+          pin: link.pin,
+          approved: approved.design ?? null,
+          view,
+          used,
+        });
+    if (member) {
+      viaPackage = step;
+      resolvedPackage = {
+        name: step.name,
+        version: step.version,
+        publicationId: step.publicationId,
+        rule: step.rule,
+        heldBack: step.heldBack,
+      };
+    }
     if (found.publication) {
       const p = found.publication;
       design = {
@@ -676,6 +1002,32 @@ export function resolveTheme(subject, index, options = {}) {
   let link = themeLink;
   let linkApproved = themeApproved;
   let layerName = kind === "theme" ? "parent" : "theme";
+  // DG-547 (owner 2026-12-06: a pin freezes the whole package, theme included): the package
+  // version's theme member stands for the design's theme link when the design names that theme
+  // and pins no theme version of its own. Lead 2026-12-07: a theme major reaches content only
+  // through a package major, and then it reaches every design in the package. So following
+  // within the package's first major, only while it keeps the major the design's theme record
+  // holds (a migrated design beside a newer theme major stays held, as the legacy rule would);
+  // past the first major, always. As approved, only without a theme record (the record is
+  // exactly the theme the approval drew); else the legacy rule decides.
+  let packageTheme = null;
+  if (viaPackage && link && !link.pin) {
+    const t = viaPackage.members.find(
+      (m) => m.kind === "theme" && m.name === link.name,
+    );
+    const following =
+      viaPackage.rule === "same-major" || viaPackage.rule === "latest";
+    const major = versionMajor(linkApproved);
+    const held =
+      (following &&
+        !viaPackage.laterMajor &&
+        major !== null &&
+        versionMajor(t?.version) !== major) ||
+      (viaPackage.rule === "as-approved" &&
+        linkApproved !== null &&
+        linkApproved !== undefined);
+    if (t && !held) packageTheme = frozen("theme", t.name, t.publicationId);
+  }
   while (link && !BASE_ALIASES.includes(link.name)) {
     if (seen.has(link.name) || storedDepth >= MAX_THEME_DEPTH) {
       problems.push(
@@ -687,11 +1039,28 @@ export function resolveTheme(subject, index, options = {}) {
       );
       break;
     }
-    const found = selectPublication(index.publications("theme", link.name), {
+    const legacy = selectPublication(index.publications("theme", link.name), {
       pin: link.pin,
       approved: linkApproved,
       view,
+      // Beside the package's theme only its rule is read, which no candidate decides.
+      used: packageTheme ? null : used,
     });
+    const found = packageTheme
+      ? {
+          publication: packageTheme,
+          rule:
+            viaPackage.laterMajor || viaPackage.rule === "pin"
+              ? viaPackage.rule
+              : legacy.rule,
+          heldBack: heldVersion(viaPackage.later, {
+            kind: "theme",
+            name: link.name,
+            version: packageTheme.version,
+          }),
+        }
+      : legacy;
+    packageTheme = null;
     if (!found.publication) {
       const version =
         link.pin ?? (found.rule === "as-approved" ? linkApproved : null);
@@ -742,11 +1111,12 @@ export function resolveTheme(subject, index, options = {}) {
   nearest ??= { name: BASE_THEME, version: base.version, publicationId: null };
 
   return {
-    effective: chainOnly ? null : mergeThemeLayers(layers, base, nearest),
+    effective: mergeThemeLayers(layers, base, nearest),
     theme: nearest,
     design,
     chain,
     problems,
+    ...(resolvedPackage ? { package: resolvedPackage } : {}),
   };
 }
 

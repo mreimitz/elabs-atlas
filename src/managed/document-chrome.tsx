@@ -46,6 +46,11 @@ import { pickYamlFile } from "./import-yaml";
 import { prepareProperties } from "./prepare-properties";
 import { openAction } from "./action-host";
 import { moveChartToLibrary } from "./charts/owned-charts";
+import {
+  openPackageDraft,
+  useKnownPackagedDraft,
+  type PackagedDraft,
+} from "./design-draft-package";
 import { canMakeCopy, copyMenuLabel, makeCopy } from "./copy-document";
 import { copyDocumentLink } from "./copy-document-link";
 import { copyDocumentMarkdown } from "./document-web/copy-markdown";
@@ -204,6 +209,8 @@ export function managedFileMenuEntries(
    * a Markdown document only; absent: not offered.
    */
   copyMarkdown: (() => void) | null = null,
+  /** DG-547: the theme package a design's draft is submitted with (`useKnownPackagedDraft`). */
+  packaged: PackagedDraft | null = null,
 ): ManagedFileEntry[] {
   const { permissions, head, settled } = shown;
   // The callbacks run on a loaded document; the render tests only read the entries' words.
@@ -257,6 +264,7 @@ export function managedFileMenuEntries(
       kind !== "product" &&
       kind !== "theme" &&
       kind !== "document-design" &&
+      kind !== "design-package" &&
       heldAsPlainText(kind) &&
       findPlaceholders(head.yaml).length > 0)
   )
@@ -271,7 +279,16 @@ export function managedFileMenuEntries(
   const newTheme = isNewThemeDraft(shown.document, place.inPersonal);
   // Suggest changes (Publish… for an approver), Publish to Public and Copy to Personal go through
   // the one action host (DG-153), naming the document they act on.
-  if (newTheme) {
+  // DG-547: a packaged design's draft goes for review with its theme package: the entry opens
+  // that draft. A package is submitted from its own page (Submit package), so it has none here.
+  const isPackage = kind === "design-package";
+  if (packaged && permissions.submit)
+    offers.submit = {
+      label: MANAGED_FILE_LABELS.openPackage,
+      dialog: false,
+      run: () => void openPackageDraft(packaged),
+    };
+  else if (newTheme) {
     if (permissions.publish)
       offers.submit = {
         label: PUBLISH_COPY.propose,
@@ -283,7 +300,7 @@ export function managedFileMenuEntries(
           }),
         ...draftReason,
       };
-  } else if (permissions.submit)
+  } else if (permissions.submit && !isPackage)
     offers.submit = {
       label: proposeCopy(approve).menu,
       run: () =>
@@ -295,7 +312,7 @@ export function managedFileMenuEntries(
       ...draftReason,
     };
   // DG-315: a reader's Suggest changes… makes their copy and opens it to edit.
-  else if (place.suggest)
+  else if (place.suggest && !isPackage)
     offers.submit = {
       dialog: false,
       run: () =>
@@ -360,6 +377,7 @@ export function ManagedFileItems({ path }: { path: string }) {
   const session = useManagedSession();
   const folders = useKnownFolders();
   const watch = useDocumentWatch(shown?.document.id);
+  const packaged = useKnownPackagedDraft(shown?.document.id);
   const folderId = shown?.document.folderId ?? null;
   const inPersonal = useManagedNav((s) =>
     folderId === null ? false : inPersonalTree(s, folderId),
@@ -397,6 +415,7 @@ export function ManagedFileItems({ path }: { path: string }) {
                 : null,
           })
       : null,
+    packaged ?? null,
   );
   const reason = shown.permissions.readOnlyReason;
   return (

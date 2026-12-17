@@ -31,9 +31,24 @@
  * - `requiredThemeBump(previous, next, { at })` the reasons of two effective themes.
  * - `requiredDesignBump(kind, previous, next)` `{ bump, suggested, reasons }`.
  * - `checkDesignPublication(kind, previous, next)` the result shape of `checkPublication`.
+ * - `requiredPackageBump(previous, next, { manifest })` (DG-547) the rules of a theme package.
+ * - `checkPackagePublication(previous, next, options)` (DG-547) whether a package version may
+ *   be published after another.
+ *
+ * DG-547 (RS-41 build plan 2026-12-06 §3): a theme package (design-packages.mjs) is versioned
+ * as one. Its required step is the largest of: each changed member's own rules
+ * (`requiredDesignBump` on the effective manifests `manifest` looks up, its reasons prefixed by
+ * the member; a member whose manifests are not given steps by its own version numbers, an
+ * older member version being major), a removed member (major, so removing a layout from one
+ * story design or a whole story design is a major package release, P3), a renamed package
+ * (major), an added member (minor), and the label or description (patch). A package that
+ * changes nothing is refused (`package-unchanged`). A new version is never a pre-release,
+ * except the historic `1.0.0-pinned.N` versions the backfill writes (`historic: true`): those
+ * only need to be greater, as does the first release after them.
  */
 import { pointer, same, describeValue, isObject } from "./schema-check.mjs";
 import { checkPublicationStep, requiredBump } from "./story-template.mjs";
+import { parseVersion } from "../../src/spec/semver.mjs";
 
 export const DESIGN_KINDS = Object.freeze([
   "story-template",
@@ -304,4 +319,177 @@ export function checkDesignPublication(kind, previous, next) {
     next.version,
     requiredDesignBump(kind, previous, next),
   );
+}
+
+// ---------------------------------------------------------------------------------------------
+// DG-547: theme packages.
+
+/** The package member kinds and the package keys that list them. */
+const MEMBER_KEYS = Object.freeze({
+  "story-template": "story-designs",
+  "document-design": "document-designs",
+});
+const MEMBER_WORDS = Object.freeze({
+  theme: "theme",
+  "story-template": "story design",
+  "document-design": "document design",
+});
+
+/** `[{ kind, name, version }]` of a package (theme first, then story and document designs). */
+export function packageMemberList(pkg) {
+  const out = [];
+  if (!isObject(pkg)) return out;
+  if (typeof pkg.theme === "string" && typeof pkg["theme-version"] === "string")
+    out.push({ kind: "theme", name: pkg.theme, version: pkg["theme-version"] });
+  for (const [kind, key] of Object.entries(MEMBER_KEYS))
+    for (const [name, version] of Object.entries(
+      isObject(pkg[key]) ? pkg[key] : {},
+    ))
+      out.push({ kind, name, version: String(version) });
+  return out;
+}
+
+/** The release level the step from version `a` to `b` is, `major` when `b` is not greater. */
+export function versionStep(a, b) {
+  const x = parseVersion(a);
+  const y = parseVersion(b);
+  if (!x || !y) return "major";
+  for (let i = 0; i < 3; i++) {
+    if (y.numbers[i] > x.numbers[i]) return ["major", "minor", "patch"][i];
+    if (y.numbers[i] < x.numbers[i]) return "major";
+  }
+  return "patch";
+}
+
+/**
+ * DG-547: the minimum release level package `next` needs after package `previous` (both parsed
+ * packages, design-packages.mjs `parsePackage`), `{ bump, suggested, reasons }` as
+ * `requiredDesignBump` gives it. `manifest(kind, name, version)` returns a member version's
+ * effective manifest (design-resolution.mjs `effectiveManifest` of its publication) or null;
+ * a changed member then needs what its manifests need and at least the step of its own version
+ * numbers; without the manifests, the step of its numbers alone. `inherited` are reasons the two
+ * manifests do not show: a design the package moves to another major of its theme.
+ */
+export function requiredPackageBump(
+  previous,
+  next,
+  { manifest, inherited = [] } = {},
+) {
+  const reasons = [...inherited];
+  const need = (bump, path, message) => reasons.push({ bump, path, message });
+  if (previous.package !== next.package)
+    need(
+      "major",
+      "/package",
+      `The package was renamed from ${previous.package} to ${next.package}.`,
+    );
+  changed(reasons, previous.label, next.label, "/label", "The label changed.");
+  changed(
+    reasons,
+    previous.description,
+    next.description,
+    "/description",
+    "The description changed.",
+  );
+  const key = (m) => `${m.kind}\u0000${m.name}`;
+  const before = new Map(packageMemberList(previous).map((m) => [key(m), m]));
+  const after = new Map(packageMemberList(next).map((m) => [key(m), m]));
+  const pathOf = (m) =>
+    m.kind === "theme" ? "/theme" : pointer(`/${MEMBER_KEYS[m.kind]}`, m.name);
+  for (const [k, old] of before) {
+    const now = after.get(k);
+    const word = `The ${MEMBER_WORDS[old.kind]} ${old.name}`;
+    if (!now) {
+      need("major", pathOf(old), `${word} was removed from the package.`);
+      continue;
+    }
+    if (old.version === now.version) continue;
+    const a = manifest?.(old.kind, old.name, old.version) ?? null;
+    const b = manifest?.(now.kind, now.name, now.version) ?? null;
+    if (a && b) {
+      const member = requiredDesignBump(old.kind, a, b);
+      for (const reason of member.reasons)
+        need(
+          reason.bump,
+          `${pathOf(old)}${reason.path}`,
+          `${word} ${old.version} to ${now.version}: ${reason.message}`,
+        );
+      // The member's own number counts too: an author may keep a larger step than needed.
+      const step = versionStep(old.version, now.version);
+      if (!member.reasons.some((r) => RANK[r.bump] >= RANK[step]))
+        need(
+          step,
+          pathOf(old),
+          `${word} moved from ${old.version} to ${now.version}.`,
+        );
+    } else
+      need(
+        versionStep(old.version, now.version),
+        pathOf(old),
+        `${word} moved from ${old.version} to ${now.version}.`,
+      );
+  }
+  for (const [k, now] of after)
+    if (!before.has(k))
+      need(
+        "minor",
+        pathOf(now),
+        `The ${MEMBER_WORDS[now.kind]} ${now.name} was added to the package.`,
+      );
+  return summary(reasons);
+}
+
+/**
+ * DG-547: whether package `next` may be published after `previous` (null for a first
+ * publication), both parsed packages: `checkDesignPublication`'s result shape. Problems:
+ * `version-not-greater`, `version-bump-too-small` (as for designs), `package-unchanged` (no
+ * member, name, label or description changed) and `version-pre-release` (a pre-release is
+ * written only by the backfill, `historic: true`). The first release after a pre-release of
+ * the same numbers (`1.0.0-pinned.3` then `1.0.0`) and a step between historic versions are
+ * held to order only. `manifest` and `inherited` as `requiredPackageBump`.
+ */
+export function checkPackagePublication(
+  previous,
+  next,
+  { manifest, inherited, historic = false } = {},
+) {
+  const pre = parseVersion(next.version)?.pre.length > 0;
+  const problems = [];
+  if (pre && !historic)
+    problems.push({
+      code: "version-pre-release",
+      message: `Version ${next.version} is a pre-release; a package version is a release (major.minor.patch).`,
+    });
+  if (!previous)
+    return {
+      ok: problems.length === 0,
+      declared: null,
+      required: null,
+      reasons: [],
+      problems,
+    };
+  const required = requiredPackageBump(previous, next, {
+    manifest,
+    inherited,
+  });
+  const step = checkPublicationStep(previous.version, next.version, required);
+  const fromPre = parseVersion(previous.version)?.pre.length > 0;
+  const orderOnly =
+    historic ||
+    (fromPre &&
+      same(
+        parseVersion(previous.version)?.numbers,
+        parseVersion(next.version)?.numbers,
+      ));
+  problems.push(
+    ...step.problems.filter(
+      (p) => !(orderOnly && p.code === "version-bump-too-small"),
+    ),
+  );
+  if (!required.reasons.length)
+    problems.push({
+      code: "package-unchanged",
+      message: `Version ${next.version} changes nothing in the package.`,
+    });
+  return { ...step, ok: problems.length === 0, problems };
 }

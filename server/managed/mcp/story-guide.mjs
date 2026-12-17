@@ -341,7 +341,7 @@ export const STORY_GUIDE_OPERATIONS = Object.freeze({
   replaceEmbed:
     "slideId, embedId, directive (a whole directive line exactly as find returns it).",
   setFrontmatter:
-    "set? ({title?, description? (one paragraph shown under the story's title, at most 600 characters, no line breaks), cover? (the id of the scene the story page shows as its cover; unset returns to the main route's first scene), customer?, template?, templateVersion? (null follows the latest), surface?, stamp? (DG-386: one line, at most 40 characters, such as Draft or Confidential, drawn on every slide and PDF page in the design's stamp place; none unless set), defaults?}), unset? (keys, for example [\"description\"]).",
+    "set? ({title?, description? (one paragraph under the story's title, at most 600 characters, no line breaks), cover? (the scene id shown as the story page's cover; unset: the main route's first scene), customer?, template?, packageVersion? (pins design and theme) or templateVersion? (a design in no package); null follows the latest, surface?, stamp? (DG-386: at most 40 characters, drawn on every slide and PDF page in the design's stamp place), defaults?}), unset? (keys, for example [\"description\"]).",
   // Scene structure (RS-32).
   duplicateScene:
     "id, newId? (default: the first free -2, -3, ... suffix of id), ids? ({old beat or element id: new id}; generated when missing), autoAnimate? (true adds auto-animate=true to a copied slide; refused for a native scene). The copy follows its source in the text and becomes the next stop on every route that stops at the source, with its optional mark. Connections are not copied. Refused for a shared-section instance (use makeSectionCopy).",

@@ -1,14 +1,21 @@
 import { publicationReader } from "./story-templates.mjs";
 import { requireUuid } from "./facts.mjs";
-import { StoreError } from "./store-errors.mjs";
+import { StoreError, isRefusal } from "./store-errors.mjs";
+import { packageOf } from "./design-packages.mjs";
 import { DESIGN_RECORD_KINDS } from "./repositories/design-records.mjs";
 import { subjectData } from "./design-resolution.mjs";
 import {
   followerReader,
   impactReport,
-  isRefusal,
+  packageImpactReport,
   requireManifest,
 } from "./design-impact.mjs";
+import {
+  memberDraftTexts,
+  packageBump,
+  packagePlan,
+  proposalSnapshot,
+} from "./package-plan.mjs";
 
 /**
  * DG-326 (RS-27 concept §4.2): the impact report of a proposal to a design,
@@ -16,6 +23,13 @@ import {
  * `createPresentationContractServices`. Whoever may read the proposal may read its report (its
  * author and reviewers; anyone else is the same 404 as any refused read); `viewer` tells the
  * client what this person may do with it, a display hint, every decision is evaluated again.
+ *
+ * DG-547: a theme package's proposal answers one report over its changed members. `packageBump`
+ * is the same plan for a draft that is not proposed yet: what a text would publish, and the
+ * version the package needs. It saves nothing. `draftPackage`
+ * (`GET /api/v1/design-drafts/{documentId}/package`) answers it for the saved draft, under the
+ * same checks, with the package a draft's design belongs to even when the draft is in no package
+ * draft.
  */
 export function createDesignImpactServices({ c }) {
   async function authorized(tx, actor, state, action, resource, operation) {
@@ -37,7 +51,108 @@ export function createDesignImpactServices({ c }) {
         throw new StoreError("capacity-exceeded");
       throw e;
     });
+  /** The package report of proposal `p`, from its snapshot (a decided one answers too). */
+  async function packageReport(tx, p, { text, readable, mayRead }) {
+    const { drafts } = await proposalSnapshot(tx, p.id);
+    const tenantId = c.settings.tenantId;
+    const plan = await packagePlan(tx, {
+      packageDocumentId: p.targetDocumentId,
+      text,
+      drafts,
+      readable,
+      tenantId,
+    });
+    return packageImpactReport(tx, {
+      documentId: p.targetDocumentId,
+      manifest: requireManifest(plan.manifest),
+      current: plan.current.manifest,
+      proposed: plan.members
+        .filter((m) => m.change === "changed")
+        .map((m) => ({
+          kind: m.kind,
+          documentId: m.memberDocumentId,
+          manifest: m.manifest,
+        })),
+      check: plan.check,
+      readable,
+      tenantId,
+      mayRead,
+    });
+  }
+  /** The draft `documentId` for its own writer: anyone else gets the refusal a save gets. */
+  const writableDraft = async (tx, actor, state, documentId) =>
+    (
+      await authorized(tx, actor, state, "document.write", {
+        kind: "document",
+        id: documentId,
+      })
+    ).documents[documentId];
+  /** What the package draft of `draft` would publish, with `text` (else the saved one) as its text. */
+  async function bumpOf(tx, actor, state, draft, text) {
+    const isPackage = draft.kind === "design-package";
+    const packageDraftId = isPackage
+      ? draft.id
+      : await tx.designRecords.packageDraftOf(draft.id);
+    if (packageDraftId === null) return null;
+    const own = isPackage
+      ? draft
+      : await writableDraft(tx, actor, state, packageDraftId);
+    const packageDocumentId = own.lineage?.sourceDocumentId ?? null;
+    if (packageDocumentId === null || own.deletedAt) return null;
+    const saved = await tx.designRecords.revisionTexts([own.headRevisionId]);
+    const plan = await packagePlan(tx, {
+      packageDocumentId,
+      text:
+        (isPackage ? text : undefined) ?? saved.get(own.headRevisionId) ?? "",
+      drafts: await memberDraftTexts(
+        tx,
+        packageDraftId,
+        isPackage || text === undefined
+          ? new Map()
+          : new Map([[draft.id, text]]),
+      ),
+      readable: publicationReader(c, tx, actor, state),
+      tenantId: c.settings.tenantId,
+    });
+    // What proposing the package names, then what it would publish.
+    return {
+      packageId: packageDocumentId,
+      packageDraftId,
+      packageDraftRevisionId: own.headRevisionId,
+      expectedPublicationId: plan.current.publicationId,
+      ...packageBump(plan),
+    };
+  }
   return {
+    packageBump({ actor, documentId, text }) {
+      return read(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        requireUuid(documentId);
+        const draft = await writableDraft(tx, actor, state, documentId);
+        return bumpOf(tx, actor, state, draft, text);
+      });
+    },
+    draftPackage({ actor, documentId }) {
+      return read(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        requireUuid(documentId);
+        const draft = await writableDraft(tx, actor, state, documentId);
+        const source = draft.lineage?.sourceDocumentId ?? null;
+        const bump = await bumpOf(tx, actor, state, draft).catch((error) => {
+          // The package draft around a design's draft is in the Trash: the design draft stays.
+          if (draft.kind !== "design-package" && isRefusal(error)) return null;
+          throw error;
+        });
+        // Without a package draft (that one, or a draft begun before its design joined a package)
+        // the design still cannot be proposed alone.
+        const packageId =
+          bump?.packageId ??
+          (source !== null && DESIGN_RECORD_KINDS.includes(draft.kind)
+            ? ((await packageOf(tx, source))?.packageDocumentId ?? null)
+            : null);
+        return { documentId, packageId, bump };
+      });
+    },
     designImpact({ actor, proposalId }) {
       return read(async (tx) => {
         const state = await c.authenticate(tx, actor);
@@ -55,22 +170,30 @@ export function createDesignImpactServices({ c }) {
         const target = await tx.presentationTemplates.document(
           p.targetDocumentId,
         );
-        if (!DESIGN_RECORD_KINDS.includes(target?.kind))
+        if (
+          target?.kind !== "design-package" &&
+          !DESIGN_RECORD_KINDS.includes(target?.kind)
+        )
           throw new StoreError("not-found");
         const row = await tx.presentationTemplates.revisionText(
           p.submittedRevisionId,
         );
         if (!row) throw new StoreError("not-found");
-        const report = await impactReport(tx, {
-          kind: target.kind,
-          documentId: p.targetDocumentId,
-          manifest: requireManifest(subjectData(target.kind, row.text)),
-          readable: publicationReader(c, tx, actor, state),
-          tenantId: c.settings.tenantId,
-          mayRead: followerReader((action, subject) =>
-            authorized(tx, actor, state, action, subject),
-          ),
-        });
+        const readable = publicationReader(c, tx, actor, state);
+        const mayRead = followerReader((action, subject) =>
+          authorized(tx, actor, state, action, subject),
+        );
+        const report =
+          target.kind === "design-package"
+            ? await packageReport(tx, p, { text: row.text, readable, mayRead })
+            : await impactReport(tx, {
+                kind: target.kind,
+                documentId: p.targetDocumentId,
+                manifest: requireManifest(subjectData(target.kind, row.text)),
+                readable,
+                tenantId: c.settings.tenantId,
+                mayRead,
+              });
         return {
           proposalId,
           ...report,

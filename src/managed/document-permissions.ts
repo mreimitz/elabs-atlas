@@ -28,10 +28,13 @@ const KIND_NOUNS: Readonly<Record<DocumentKind, string>> = {
   "document-design": "document design",
   whiteboard: "whiteboard",
   chart: "chart",
+  "design-package": "theme package",
 };
 
 export const MANAGED_FILE_LABELS = {
   importFile: "Import file…",
+  /** DG-547: in place of Suggest changes… on a packaged design's draft. */
+  openPackage: "Open package draft",
   template: "Template",
   templateHint:
     "A starting point under Public/Templates: edits here change the template for everyone. Use this template makes your own copy.",

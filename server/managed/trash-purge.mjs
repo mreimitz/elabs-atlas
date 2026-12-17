@@ -251,6 +251,29 @@ export const PURGE_FOREIGN_KEYS = Object.freeze({
     "owner",
   "story_publication_templates.story_publication_templates_template_document_id_template__fkey":
     "reference",
+  // DG-547: theme packages. A package's own rows go with the package; a
+  // kept package (or content approved on it) blocks the purge of a member
+  // or package publication it names.
+  "design_package_memberships.design_package_memberships_package_fk": "owner",
+  "design_package_memberships.design_package_memberships_member_fk":
+    "reference",
+  "design_package_members.design_package_members_package_fk": "owner",
+  "design_package_members.design_package_members_member_fk": "reference",
+  "design_package_draft_members.design_package_draft_members_draft_fk": "owner",
+  "design_package_draft_members.design_package_draft_members_member_fk":
+    "reference",
+  "design_package_draft_members.design_package_draft_members_member_draft_fk":
+    "owner",
+  "design_package_proposal_members.design_package_proposal_members_proposal_fk":
+    "owner",
+  "design_package_proposal_members.design_package_proposal_members_revision_fk":
+    "owner",
+  "design_package_proposal_members.design_package_proposal_members_expected_fk":
+    "reference",
+  "content_package_publications.content_package_publications_content_fk":
+    "owner",
+  "content_package_publications.content_package_publications_package_fk":
+    "reference",
   // Proposals: owned by every document they name, so a proposal between a
   // purged and a kept document blocks the purge.
   "proposals.proposals_target_document_id_fkey": "owner",

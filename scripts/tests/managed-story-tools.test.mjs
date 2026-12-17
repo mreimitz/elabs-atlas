@@ -609,6 +609,41 @@ test("story verb from-document builds the story from a readable Markdown documen
   );
   assert.equal(named(calls, "createStory")[1][1].input.title, "Events");
   assert.equal(named(calls, "contract")[1][1].template, "corporate");
+  // DG-547: packageVersion pins the theme package; version the template alone; never both.
+  const asked = named(calls, "contract").length;
+  const pinned = await run(tools, "story", {
+    verb: "from-document",
+    documentId: DOC,
+    template: "corporate",
+    packageVersion: "2.1.0",
+    dryRun: true,
+  });
+  assert.match(pinned.text, /^package-version: 2\.1\.0$/m);
+  assert.doesNotMatch(pinned.text, /^template-version:/m);
+  assert.ok(
+    named(calls, "contract")
+      .slice(asked)
+      .every(([, query]) => query.packageVersion === "2.1.0"),
+    "the design and the check of the built text are read at the pinned package",
+  );
+  const legacy = await run(tools, "story", {
+    verb: "from-document",
+    documentId: DOC,
+    template: "corporate",
+    version: "1.0.0",
+    dryRun: true,
+  });
+  assert.match(legacy.text, /^template-version: 1\.0\.0$/m);
+  assert.doesNotMatch(legacy.text, /^package-version:/m);
+  await assert.rejects(
+    run(tools, "story", {
+      verb: "from-document",
+      documentId: DOC,
+      version: "1.0.0",
+      packageVersion: "2.1.0",
+    }),
+    { name: "ToolArgumentError" },
+  );
   // Another kind is not-found and an unknown heading invalid-request; neither creates.
   const before = named(calls, "createStory").length;
   await assert.rejects(
@@ -961,6 +996,33 @@ test("story verb validate agrees with a save on a story naming no design: the te
   assert.deepEqual(asked, [
     { actor, template: "corporate", version: null, theme: false },
   ]);
+});
+
+test("DG-547: a story pinning its theme package version is validated, and its contract read, at that version", async () => {
+  const PINNED = VALID.replace(
+    /^template: corporate$/m,
+    "template: corporate\npackage-version: 2.1.0",
+  );
+  assert.notEqual(PINNED, VALID);
+  const { calls, ...adapters } = world({
+    getRevision: () => ({ id: HEAD, yaml: PINNED }),
+  });
+  const tools = toolsOf(adapters);
+  await run(tools, "story", { verb: "validate", text: PINNED });
+  assert.deepEqual(named(calls, "contract")[0][1], {
+    actor,
+    template: "corporate",
+    version: null,
+    packageVersion: "2.1.0",
+    theme: false,
+  });
+  await run(tools, "story", { verb: "contract", documentId: STORY });
+  assert.deepEqual(named(calls, "contract")[1][1], {
+    actor,
+    template: "corporate",
+    version: null,
+    packageVersion: "2.1.0",
+  });
 });
 
 test("a story with no readable template reports L-001, and the diagnostics list is bounded", async () => {

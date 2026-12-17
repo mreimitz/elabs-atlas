@@ -233,6 +233,15 @@ test("the named refusals keep their HTTP answers and carry the rule for MCP", as
   );
   assert.equal(duplicate.status, 409);
   assert.equal(duplicate.code, "conflict");
+  // DG-547: a packaged design proposed alone.
+  assert.equal(reviews.PACKAGE_MEMBER_RULE, "design-package-member");
+  const packaged = writeError(
+    Object.assign(new StoreError("conflict"), {
+      rule: reviews.PACKAGE_MEMBER_RULE,
+    }),
+  );
+  assert.equal(packaged.status, 409);
+  assert.equal(packaged.code, "conflict");
 });
 
 test("every import path that refuses a placement names its rule (requireKindsPlaceable), never a bare invalid-input", async () => {

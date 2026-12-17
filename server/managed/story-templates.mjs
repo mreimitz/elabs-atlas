@@ -7,17 +7,20 @@
  * and parsed here. A revision is immutable, so a parse is cached by revision id (bounded).
  *
  * Exports
- * - `presentationFront(text)` `{ name, version }`: the template a story's front matter
- *   names and the version it pins (null when absent).
+ * - `presentationFront(text)` `{ name, version, packageVersion, pinned }`: the template a
+ *   story's front matter names, the version it pins and (DG-547) the theme package version it
+ *   pins (`package-version:`), each null when absent; `pinned` when either is set.
  * - `templateOf(tx, revisionId)` `{ name, version, manifest }` of a stored manifest revision, or
  *   null when it is not a valid manifest.
  * - `publishedTemplates(tx, name)` every valid publication of template `name`, oldest first:
  *   `[{ publicationId, documentId, revisionId, number, createdAt, current, name, version }]`.
- * - `resolveTemplate(tx, { name, version, approved, readable })` the publication a story
- *   compiles against: exactly `version` when pinned, else the highest version of `name` with
- *   the major of `approved` (`{ name, version }`, DG-321 D2 same-major follow; only when its
- *   name is `name`), else the highest, among those `readable(publication)` accepts; null when
- *   there is none. With its `manifest`.
+ * - `resolveTemplate(tx, { name, version, packageVersion, approved, readable })` the
+ *   publication a story compiles against: exactly `version` when pinned, else the highest
+ *   version of `name` with the major of `approved` (`{ name, version }`, DG-321 D2 same-major
+ *   follow; only when its name is `name`), else the highest, among those
+ *   `readable(publication)` accepts; null when there is none. With its `manifest`. DG-547: a
+ *   template in a theme package resolves through the package first (theme-resolution.mjs
+ *   `selectPackageVersion`), and the result then carries `package`.
  * - `approvedTemplateVersion(tx, documentId)` `{ name, version }` of the template a story's
  *   current publication recorded (DG-321 D2), or null.
  * - `approvedVersionFor(approved, name)` the recorded version when it is of template `name`.
@@ -47,8 +50,14 @@ import {
 } from "./story-template.mjs";
 import { StoreError } from "./store-errors.mjs";
 import { mapScopedDiagnostic } from "./projections.mjs";
-import { selectPublication } from "../../src/spec/theme-resolution.mjs";
+import {
+  createDesignIndex,
+  selectPackageVersion,
+  selectPublication,
+} from "../../src/spec/theme-resolution.mjs";
 import { checkDesignPublication } from "./design-versions.mjs";
+import { createDecisions } from "./design-decisions.mjs";
+import { loadPackageEntries } from "./design-packages.mjs";
 
 export const MAX_TEMPLATE_PUBLICATIONS = 2000;
 const CACHE_ENTRIES = 256;
@@ -67,10 +76,19 @@ export function presentationFront(text) {
       ? data.template
       : null;
   const pinned = data?.["template-version"];
+  const packagePinned = data?.["package-version"];
+  const version =
+    name && pinned !== undefined && pinned !== null ? String(pinned) : null;
+  // DG-547: the theme package version the story pins (the whole package, theme included).
+  const packageVersion =
+    name && packagePinned !== undefined && packagePinned !== null
+      ? String(packagePinned)
+      : null;
   return {
     name,
-    version:
-      name && pinned !== undefined && pinned !== null ? String(pinned) : null,
+    version,
+    packageVersion,
+    pinned: version !== null || packageVersion !== null,
   };
 }
 
@@ -134,26 +152,96 @@ export function approvedVersionFor(approved, name) {
  * major is held back until the story accepts it; ignored unless its name is `name`, see
  * `approvedVersionFor`); else, never approved, the highest. Equal versions
  * (two documents publishing one name, which approval refuses) go to the oldest publication.
- * Readability is decided lazily, best candidate first.
+ * Readability is decided lazily, best candidate first, at most once per publication, transaction
+ * and `readable` (design-decisions.mjs), so a caller that passes the same reader to the theme
+ * resolution asks nothing twice.
  */
 export async function resolveTemplate(
   tx,
-  { name, version = null, approved = null, readable },
+  { name, version = null, packageVersion = null, approved = null, readable },
 ) {
   if (!name) return null;
   let pool = await publishedTemplates(tx, name);
+  const decisions = createDecisions(tx, readable);
+  const packaged = await packagedTemplate(tx, {
+    name,
+    pool,
+    version,
+    packageVersion,
+    approved,
+    decisions,
+  });
+  if (packaged) return packaged;
   for (;;) {
     const { publication } = selectPublication(pool, {
       pin: version,
       approved: approvedVersionFor(approved, name),
     });
     if (!publication) return null;
-    if (await readable(publication)) {
+    if (await decisions.may(publication.publicationId)) {
       const { manifest } = await templateOf(tx, publication.revisionId);
       return { ...publication, manifest };
     }
     pool = pool.filter((p) => p !== publication);
   }
+}
+
+/**
+ * DG-547: the publication of template `name` (among `pool`) a story resolves through the
+ * template's theme package (theme-resolution.mjs `selectPackageVersion`, as the theme
+ * resolver does), with `package` `{ name, version, publicationId, rule }`; null when the
+ * template is in no package, no package version applies, or the reader may not read the
+ * package version or its member (the caller then takes the legacy rule, exactly as before).
+ * Only the package versions the choice rests on are decided (`decisions.settle`).
+ */
+async function packagedTemplate(
+  tx,
+  { name, pool, version, packageVersion, approved, decisions },
+) {
+  const all = await loadPackageEntries(tx, MAX_TEMPLATE_PUBLICATIONS);
+  const holding = all.filter((entry) =>
+    entry.members.some((m) => m.kind === "story-template" && m.name === name),
+  );
+  if (!holding.length) return null;
+  const packageName = holding.at(-1).name;
+  const index = createDesignIndex({
+    packages: all.filter((entry) => entry.name === packageName),
+    excluded: decisions.excluded,
+  });
+  const step = await decisions.settle((used) =>
+    selectPackageVersion(
+      index,
+      {
+        kind: "story-template",
+        name,
+        pin: version,
+        packagePin: packageVersion,
+      },
+      {
+        design: approvedVersionFor(approved, name),
+        package: approved?.package ?? null,
+      },
+      "live",
+      used,
+    ),
+  );
+  if (!step?.member) return null;
+  const publication = pool.find(
+    (p) => p.publicationId === step.member.publicationId,
+  );
+  if (!publication || !(await decisions.may(publication.publicationId)))
+    return null;
+  const { manifest } = await templateOf(tx, publication.revisionId);
+  return {
+    ...publication,
+    manifest,
+    package: {
+      name: step.name,
+      version: step.version,
+      publicationId: step.publicationId,
+      rule: step.rule,
+    },
+  };
 }
 
 /**
@@ -177,7 +265,9 @@ export async function defaultTemplateName(tx, tenantId) {
  * DG-321 D2: the template `{ name, version }` story document `documentId`'s current
  * publication recorded at approval (story_publication_templates), the same-major line of its
  * live view while the story names that template (`approvedVersionFor`); null when it has none
- * (never approved, or approved before schema 79).
+ * (never approved, or approved before schema 79). DG-547: with `package`, the theme package
+ * version the approval recorded (content_package_publications), read first by
+ * `resolveTemplate`, or null.
  */
 export async function approvedTemplateVersion(tx, documentId) {
   if (!documentId || !tx.presentationTemplates?.document) return null;
@@ -186,7 +276,21 @@ export async function approvedTemplateVersion(tx, documentId) {
   const recorded = await tx.presentationTemplates.storyTemplate(
     document.publicationId,
   );
-  return recorded ? { name: recorded.name, version: recorded.version } : null;
+  const records =
+    typeof tx.designRecords?.approvedRecords === "function"
+      ? await tx.designRecords.approvedRecords([document.publicationId])
+      : null;
+  const pkg = records?.get(document.publicationId)?.package ?? null;
+  const packageRecord = pkg ? { name: pkg.name, version: pkg.version } : null;
+  if (recorded)
+    return {
+      name: recorded.name,
+      version: recorded.version,
+      ...(packageRecord ? { package: packageRecord } : {}),
+    };
+  return packageRecord
+    ? { name: null, version: null, package: packageRecord }
+    : null;
 }
 
 /** The live template publications, refusing past the scan bound. */
@@ -384,7 +488,7 @@ export async function templateMigrationReport(
       );
       if (!row) continue;
       const front = presentationFront(row.text);
-      if (front.name !== next.name || front.version !== null) continue;
+      if (front.name !== next.name || front.pinned) continue;
       if (!(await readable(candidate))) continue;
       const { valid, diagnostics } = await inspect(row.text, next.manifest);
       presentations.push({
@@ -591,7 +695,7 @@ export async function recordStoryTemplate(
     templatePublicationId: found.publicationId,
     name: found.name,
     version: found.version,
-    pinned: front.version !== null,
+    pinned: front.pinned,
   };
   await tx.presentationTemplates.recordStoryTemplate(row);
   return row;
@@ -654,8 +758,12 @@ export async function templateFanOut(
         ownerId: candidate.ownerId,
         documentId: candidate.documentId,
       };
-      if (front.version !== null) {
-        if (compareVersions(front.version, next.version) === -1)
+      // DG-547: a story pinning its theme package version is pinned too (no follower entry).
+      if (front.pinned) {
+        if (
+          front.version !== null &&
+          compareVersions(front.version, next.version) === -1
+        )
           entries.push({ ...base, event: "template-published" });
         continue;
       }

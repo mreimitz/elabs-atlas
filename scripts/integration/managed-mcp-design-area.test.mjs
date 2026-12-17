@@ -9,6 +9,11 @@ import { createMcpProtocol } from "../../server/managed/mcp/protocol.mjs";
 import { createMcpRetries } from "../../server/managed/mcp-retries.mjs";
 import { createManagedReadServices } from "../../server/managed/read-services.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
+import {
+  packageWorld,
+  paperText,
+  themeText,
+} from "./design-packages-fixture.mjs";
 import { call, templateWorld } from "./template-versions-fixture.mjs";
 
 /**
@@ -20,6 +25,8 @@ import { call, templateWorld } from "./template-versions-fixture.mjs";
  * refusal is checked for two people. Each allowed
  * verb gives what the route gives the same person; each refusal is the
  * route's status code and sentence, and nothing is written.
+ *
+ * DG-547 P6, the last test: a theme package over MCP, from the area to a person's approval.
  *
  * Run: node scripts/test-managed-db.mjs --suite managed-mcp-design-area
  */
@@ -47,6 +54,66 @@ const SCRIPTED = Buffer.from(
 const dataUrl = (bytes) =>
   `data:image/svg+xml;base64,${bytes.toString("base64")}`;
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
+
+function mcpFacade(w, settings) {
+  // The facade as /mcp builds it (routes/mcp.mjs and composition.mjs): the composed adapters,
+  // every revision an MCP verb writes stored with kind "mcp", the composed design adapter,
+  // and (DG-343 D4c) the generic retry key's store with the reads its replay checks.
+  const retries = createMcpRetries(settings);
+  const deps = w.dependencies;
+  assert.equal(typeof deps.personal?.designArea, "function");
+  assert.equal(typeof deps.presentationContracts?.designImpact, "function");
+  assert.equal(typeof deps.themeArtwork?.upload, "function");
+  // The design adapter as composition.mjs builds it once for /mcp.
+  assert.equal(typeof deps.design?.impact, "function");
+  assert.equal(typeof deps.design?.packageBump, "function");
+  assert.equal(typeof deps.design?.uploadArtwork, "function");
+  const protocol = createMcpProtocol({
+    tools: createManagedTools({
+      reads: deps.reads,
+      writes: {
+        ...deps.writes,
+        saveRevision: (args) =>
+          deps.writes.saveRevision({ ...args, revisionKind: "mcp" }),
+      },
+      copies: deps.copies,
+      proposals: deps.proposals,
+      personal: deps.personal,
+      design: deps.design,
+      // DG-546 A6: the document tools (find among them), as composition passes them.
+      references: deps.references,
+    }),
+    retries: {
+      find: (args) => retries.find(args),
+      record: (args) => retries.record(args),
+      readDocument: (args) => deps.reads.getDocument(args),
+      readFolder: (args) => deps.reads.getFolder(args),
+    },
+  });
+  /** DG-546: any tool, called as /mcp calls it for `who`. */
+  const tool = async (who, name, args) => {
+    const response = await protocol.request(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      },
+      {
+        actor: who.actor,
+        bodyBytes: Buffer.byteLength(JSON.stringify(args)) + 256,
+        requestId: randomUUID(),
+        logger: { info() {}, error() {} },
+      },
+    );
+    assert.ok(response.result, JSON.stringify(response));
+    return {
+      ok: response.result.isError !== true,
+      value: JSON.parse(response.result.content[0].text),
+    };
+  };
+  return { tool, design: (who, args) => tool(who, "design", args) };
+}
 
 async function designWorld(t) {
   const w = await templateWorld(t);
@@ -102,62 +169,7 @@ async function designWorld(t) {
   const published = await w.approve(theo, await w.propose(theo, theme.id));
   assert.equal(published.status, 201, published.body);
 
-  // The facade as /mcp builds it (routes/mcp.mjs and composition.mjs): the composed adapters,
-  // every revision an MCP verb writes stored with kind "mcp", the composed design adapter,
-  // and (DG-343 D4c) the generic retry key's store with the reads its replay checks.
-  const retries = createMcpRetries(settings);
-  const deps = w.dependencies;
-  assert.equal(typeof deps.personal?.designArea, "function");
-  assert.equal(typeof deps.presentationContracts?.designImpact, "function");
-  assert.equal(typeof deps.themeArtwork?.upload, "function");
-  // The design adapter as composition.mjs builds it once for /mcp.
-  assert.equal(typeof deps.design?.impact, "function");
-  assert.equal(typeof deps.design?.uploadArtwork, "function");
-  const protocol = createMcpProtocol({
-    tools: createManagedTools({
-      reads: deps.reads,
-      writes: {
-        ...deps.writes,
-        saveRevision: (args) =>
-          deps.writes.saveRevision({ ...args, revisionKind: "mcp" }),
-      },
-      copies: deps.copies,
-      proposals: deps.proposals,
-      personal: deps.personal,
-      design: deps.design,
-      // DG-546 A6: the document tools (find among them), as composition passes them.
-      references: deps.references,
-    }),
-    retries: {
-      find: (args) => retries.find(args),
-      record: (args) => retries.record(args),
-      readDocument: (args) => deps.reads.getDocument(args),
-      readFolder: (args) => deps.reads.getFolder(args),
-    },
-  });
-  /** DG-546: any tool, called as /mcp calls it for `who`. */
-  const tool = async (who, name, args) => {
-    const response = await protocol.request(
-      {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "tools/call",
-        params: { name, arguments: args },
-      },
-      {
-        actor: who.actor,
-        bodyBytes: Buffer.byteLength(JSON.stringify(args)) + 256,
-        requestId: randomUUID(),
-        logger: { info() {}, error() {} },
-      },
-    );
-    assert.ok(response.result, JSON.stringify(response));
-    return {
-      ok: response.result.isError !== true,
-      value: JSON.parse(response.result.content[0].text),
-    };
-  };
-  const design = (who, args) => tool(who, "design", args);
+  const { tool, design } = mcpFacade(w, settings);
   const upload = (who, documentId, bytes) =>
     call(w.port, `/api/v1/documents/${documentId}/theme-artwork`, {
       method: "POST",
@@ -873,5 +885,173 @@ test("DG-546 design write works on every new draft its author made", async (t) =
       assert.equal(any.ok, true, JSON.stringify(any.value));
       assert.ok(any.value.items.every((item) => item.id !== d.theme.id));
     },
+  );
+});
+
+test("DG-547 P6: a design owner's key changes a theme package's five designs and proposes one version; a person approves it in Atlas", async (t) => {
+  const d = await packageWorld(t);
+  const { w, erin, paula, nick, ids } = d;
+  const { tool, design } = mcpFacade(w, {
+    store: w.store,
+    tenantId,
+    clock: Date.now,
+    administratorEvidence: w.administratorEvidence,
+  });
+  const ok = (answer) => {
+    assert.equal(answer.ok, true, JSON.stringify(answer.value));
+    return answer.value;
+  };
+  await d.backfill();
+  const story = await d.story("Story");
+  const before = await d.versions(story);
+
+  const [released, ...others] = ok(
+    await design(paula, { verb: "area" }),
+  ).packages;
+  assert.deepEqual(others, []);
+  assert.deepEqual([released.name, released.version], ["corporate", "1.0.0"]);
+  assert.equal(released.members.length, 5);
+  const packageId = released.documentId;
+
+  // Nobody without a section opens the package.
+  const untouched = await d.written();
+  sameRefusal(
+    await w.post(nick, "/api/v1/design-drafts", { packageId }),
+    await design(nick, { verb: "draft", packageId }),
+    404,
+    "not-found",
+    "a package draft without a section",
+  );
+  assert.deepEqual(await d.written(), untouched);
+
+  const opened = ok(await design(paula, { verb: "draft", packageId }));
+  assert.equal(opened.kind, "design-package");
+  const changed = (m) => {
+    m.description = "Clearer words.";
+  };
+  const texts = {
+    theme: themeText("1.4.0", "#008A3F"),
+    house: d.houseText("2.1.0", changed),
+    notes: d.notesText("1.0.0", changed),
+    whitepaper: paperText("1.2.0", { label: "Paper" }),
+    brief: d.briefText("1.0.0", { label: "Short paper" }),
+  };
+  const drafts = {};
+  for (const [key, text] of Object.entries(texts)) {
+    const draft = ok(
+      await design(paula, {
+        verb: "draft",
+        sourcePublicationId: (await w.record(ids[key])).publicationId,
+      }),
+    );
+    assert.equal(draft.packageDraftId, opened.documentId, key);
+    const args = {
+      verb: "write",
+      documentId: draft.documentId,
+      expectedRevision: (await w.record(draft.documentId)).headRevisionId,
+      text,
+    };
+    const kept = await d.written();
+    const dry = ok(await design(paula, { ...args, dryRun: true }));
+    assert.equal(dry.valid, true, JSON.stringify(dry));
+    // The package's number is asked for, never the design's.
+    assert.equal(dry.packageBump.ok, false);
+    assert.equal(dry.packageBump.packageDraftId, opened.documentId);
+    assert.equal(dry.packageBump.currentVersion, "1.0.0");
+    assert.match(dry.packageBump.problems.join("\n"), /theme package/);
+    assert.deepEqual(await d.written(), kept);
+    const wrote = ok(await design(paula, args));
+    assert.equal(wrote.draft.documentId, draft.documentId);
+    drafts[key] = { id: draft.documentId, revisionId: wrote.revision.id };
+  }
+
+  // One design on its own is not proposed.
+  const alone = await tool(paula, "proposal_submit", {
+    targetDocumentId: ids.whitepaper,
+    submittedDocumentId: drafts.whitepaper.id,
+    submittedRevisionId: drafts.whitepaper.revisionId,
+    expectedPublicationId: (await w.record(ids.whitepaper)).publicationId,
+  });
+  assert.equal(alone.ok, false, JSON.stringify(alone.value));
+  assert.deepEqual(
+    [alone.value.code, alone.value.rule],
+    ["conflict", "design-package-member"],
+  );
+
+  const current = ok(
+    await design(paula, { verb: "read", documentId: opened.documentId }),
+  );
+  const packageWrite = ok(
+    await design(paula, {
+      verb: "write",
+      documentId: opened.documentId,
+      expectedRevision: current.revisionId,
+      text: current.text.replace(/^version: .*$/m, "version: 1.1.0"),
+    }),
+  );
+  const bump = packageWrite.packageBump;
+  assert.equal(bump.ok, true, JSON.stringify(bump));
+  assert.equal(bump.proposedVersion, "1.1.0");
+  assert.equal(bump.members.length, 5);
+  const submission = {
+    targetDocumentId: bump.packageId,
+    submittedDocumentId: bump.packageDraftId,
+    submittedRevisionId: packageWrite.revision.id,
+    expectedPublicationId: bump.expectedPublicationId,
+  };
+  for (const id of Object.values(submission))
+    assert.ok(packageWrite.next.includes(id), `${id} in ${packageWrite.next}`);
+  const submitted = ok(await tool(paula, "proposal_submit", submission));
+  const { proposal, etag } = ok(
+    await tool(paula, "proposal_get", { proposalId: submitted.proposal.id }),
+  );
+  // The server wrote the design versions at the submit: its revision is the one proposed.
+  assert.equal(
+    submitted.proposal.submittedRevisionId,
+    proposal.submittedRevisionId,
+  );
+  assert.deepEqual(
+    Object.fromEntries(
+      proposal.packageMembers.map((m) => [m.name, m.proposedVersion]),
+    ),
+    {
+      corporate: "1.4.1",
+      "house-brand": "2.1.1",
+      "house-notes": "1.0.1",
+      whitepaper: "1.2.1",
+      brief: "1.0.1",
+    },
+  );
+  const impact = ok(
+    await design(paula, { verb: "impact", proposalId: proposal.id }),
+  );
+  assert.deepEqual(impact, {
+    verb: "impact",
+    ...(await d.impact(paula, proposal)),
+  });
+  assert.equal(impact.members.length, 5);
+
+  // Not even an administrator's key approves.
+  const waiting = await d.written();
+  for (const who of [paula, erin]) {
+    const refused = await tool(who, "proposal_approve", {
+      proposalId: proposal.id,
+      etag,
+      submittedRevisionId: proposal.submittedRevisionId,
+      expectedPublicationId: proposal.expectedPublicationId,
+    });
+    assert.equal(refused.ok, false, JSON.stringify(refused.value));
+    assert.equal(refused.value.code, "invalid-request");
+    assert.match(refused.value.issues.join("\n"), /A person approves/);
+  }
+  assert.deepEqual(await d.written(), waiting);
+  assert.deepEqual(await d.versions(story), before);
+
+  d.published(await w.approve(erin, proposal));
+  assert.deepEqual(await d.packageVersions(), ["1.0.0", "1.1.0"]);
+  assert.deepEqual(await d.versions(story), ["1.1.0", "2.1.1", "1.4.1"]);
+  assert.equal(
+    ok(await design(paula, { verb: "area" })).packages[0].version,
+    "1.1.0",
   );
 });

@@ -131,8 +131,10 @@ import {
   type ManagedRevision,
   type Page,
   parseDesignDraft,
+  parseDesignDraftPackage,
   parseDesignImpact,
   type DesignDraft,
+  type DesignDraftPackage,
   type DesignImpact,
   parsePublishedTemplateContract,
   parseProposalStoryContract,
@@ -371,6 +373,8 @@ export const MANAGED_RULE_MESSAGES = {
     "This version is already waiting for review. Wait for the decision, or save a new version and propose that.",
   "title-too-long":
     "This document's title is longer than Atlas allows (512 characters). Rename it, then propose it again.",
+  "design-package-member":
+    "This design belongs to a theme package. Propose the theme package, and your change goes with it.",
 } as const;
 
 /** A contract error code: lowercase words joined by hyphens. */
@@ -477,6 +481,19 @@ export function managedErrorMessage(error: unknown): string {
   if (error instanceof Error && error.message.trim())
     return `Atlas hit an unexpected problem: ${error.message.trim().slice(0, 200)}`;
   return MANAGED_ERROR_MESSAGES["service-unavailable"];
+}
+
+/**
+ * A content refusal's sentences under the dialog's own "This cannot be published yet" title: the
+ * server's lead ("This story cannot be published.") would say it twice, so the alert starts at
+ * what is wrong ("Stop 3, “Pricing”: the content area is empty.", P12). A refusal that is only its
+ * lead stays whole.
+ */
+export function refusalDetail(message: string): string {
+  const rest = message
+    .replace(/^This [^.:]*cannot be published(?: yet)?\.\s*/, "")
+    .trim();
+  return rest || message;
 }
 
 /** The managed server's sentence for a 409 that gives no particular reason. */
@@ -1314,10 +1331,13 @@ export interface ManagedClient {
    * `POST /api/v1/design-drafts` (`createDesignDraft`): a private draft of a design from one of
    * its versions, the latest or an earlier one, or (DG-327, `newTheme`) a new theme with no
    * version yet. Anyone who may not draft it is a 404; a theme name already used is a 409.
+   * DG-547: `packageId` answers the caller's draft of a theme package, the open one if there is
+   * one; a version of a packaged design opens its draft inside it (`packageDraftId`).
    */
   createDesignDraft(
     input:
       | { sourcePublicationId: string; title?: string }
+      | { packageId: string }
       | { newTheme: { name: string; label: string } }
       | {
           newDocumentDesign: {
@@ -1327,6 +1347,14 @@ export interface ManagedClient {
           };
         },
   ): Promise<DesignDraft>;
+  /**
+   * DG-547: `GET /api/v1/design-drafts/{documentId}/package` (`getDesignDraftPackage`): the theme
+   * package of a design draft, and what submitting the saved package draft would publish.
+   */
+  getDesignDraftPackage(
+    documentId: string,
+    signal?: AbortSignal,
+  ): Promise<DesignDraftPackage>;
   /**
    * `POST /api/v1/documents/{documentId}/image-assets` (`promoteImage`, DG-145): a new Image
    * asset document in `input.folderId` that links an image the source Markdown document's next
@@ -2811,12 +2839,14 @@ export function createManagedClient(
                       label: input.newTheme.label,
                     },
                   }
-                : {
-                    sourcePublicationId: id(input.sourcePublicationId),
-                    ...(input.title === undefined
-                      ? {}
-                      : { title: input.title }),
-                  },
+                : "packageId" in input
+                  ? { packageId: id(input.packageId) }
+                  : {
+                      sourcePublicationId: id(input.sourcePublicationId),
+                      ...(input.title === undefined
+                        ? {}
+                        : { title: input.title }),
+                    },
         }),
         parseDesignDraft,
       ),
@@ -3839,6 +3869,12 @@ export function createManagedClient(
       get(
         `${V1}/proposals/${id(proposalId)}/story-contract`,
         parseProposalStoryContract,
+        signal,
+      ),
+    getDesignDraftPackage: async (documentId, signal) =>
+      get(
+        `${V1}/design-drafts/${id(documentId)}/package`,
+        parseDesignDraftPackage,
         signal,
       ),
     getDesignImpact: async (proposalId, signal) =>

@@ -120,6 +120,22 @@ export function storeError(error, stage) {
 }
 
 /**
+ * Whether `error` says this person may not do this, in any of the words the policy facts use. A
+ * display hint or a sample turns it into false; anything else is a failure and propagates.
+ */
+const REFUSALS = Object.freeze([
+  "not-found",
+  "forbidden",
+  "invalid-input",
+  "invalid-scope",
+  "dependency-denied",
+  "audience-unproven",
+]);
+export function isRefusal(error) {
+  return error instanceof StoreError && REFUSALS.includes(error.code);
+}
+
+/**
  * DG-343: the named refusal rules a `StoreError` may carry as `rule`, each
  * with the one HTTP status it rides on. The HTTP routes (`routes/domain.mjs`
  * `withRule`) and the hosted MCP tools (`mcp/errors.mjs`) answer `rule` only
@@ -130,12 +146,16 @@ export function storeError(error, stage) {
  * (review-services.mjs `REVISION_PROPOSED_RULE`; 409). `title-too-long`
  * (DG-525): a document whose stored title is past 512 characters or 2048
  * bytes (a legacy title) is refused a proposal until it is renamed
- * (shown-title.mjs `TITLE_TOO_LONG_RULE`; 400).
+ * (shown-title.mjs `TITLE_TOO_LONG_RULE`; 400). `design-package-member`
+ * (DG-547): a theme, story design or document design of a theme package is
+ * refused a proposal of its own; its package is proposed instead
+ * (review-services.mjs `PACKAGE_MEMBER_RULE`; 409).
  */
 export const REFUSAL_RULES = Object.freeze({
   "public-projects-only": 400,
   "revision-already-proposed": 409,
   "title-too-long": 400,
+  "design-package-member": 409,
 });
 
 /** `error`'s listed rule (REFUSAL_RULES) when it is answered with `status`, else undefined. */

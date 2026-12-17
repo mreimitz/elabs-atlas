@@ -28,7 +28,10 @@
  *   save by src/spec/whiteboard-source.mjs `loadWhiteboard` (its capacity
  *   limits, its IDs never reused across the board's revisions);
  *   `chart` (DG-554) is a chart's YAML source, checked on every save by
- *   src/spec/chart-source.mjs `loadChart` (its capacity limits included).
+ *   src/spec/chart-source.mjs `loadChart` (its capacity limits included);
+ *   `design-package` (DG-547) is a theme package's small YAML (its name,
+ *   label, version, theme and member designs), checked by
+ *   server/managed/design-packages.mjs `validatePackage`.
  * - `catalog`: the kind has catalog behaviour (DG-129): it holds a (role,
  *   vendor) catalog slot, a shared one needs `catalog.write`, its creation
  *   changes catalog policy and it claims its slot only in the Catalog
@@ -478,6 +481,34 @@ const ENTRIES = [
     proposalSlots: OPEN_PROPOSAL_SLOTS,
     refusedSlots: CATALOG_ONLY,
     refusedOwnSlots: PROJECTS_TOP,
+    fragments: null,
+    flatten: null,
+  },
+  {
+    // DG-547 (RS-41 build plan 2026-12-06 §1): a theme package, a theme with
+    // its story designs and document designs under one version number. Its
+    // YAML names the members (server/managed/design-packages.mjs); each
+    // publication records the member publications it froze
+    // (design_package_members, migration 138). It lives next to its theme in
+    // Design › Themes. The server makes every package (the package backfill;
+    // the generic create refuses it); a person changes one through its draft
+    // (content-services.mjs `packageDraft`) and one proposal, which publishes
+    // the package and every changed member together (review-services.mjs).
+    id: "design-package",
+    mediaType: "application/yaml",
+    maxBytes: 64000,
+    format: "design-package",
+    catalog: false,
+    dependencies: false,
+    references: "none",
+    dependencySource: null,
+    schemaVersion: "1",
+    compare: "yaml",
+    exportRoot: "design-packages",
+    exportExtension: ".yaml",
+    proposalSlots: ["design-themes"],
+    refusedSlots: DESIGN_HOME("design-themes"),
+    refusedOwnSlots: [...DESIGN_ROOT_ONLY, ...PROJECTS_TOP],
     fragments: null,
     flatten: null,
   },

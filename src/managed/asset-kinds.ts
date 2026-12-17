@@ -223,6 +223,20 @@ const ENTRIES: Record<DocumentKind, AssetKindEntry> = {
     opensInDiagramEditor: false,
     ownedMedia: false,
   }),
+  // DG-547: a theme package, a theme with its story designs and document designs under one
+  // version number (RS-41). The server makes every package; a person changes one through its
+  // draft and one proposal. It lives with its theme in the Design area, never created here.
+  "design-package": Object.freeze({
+    id: "design-package",
+    label: "Theme package",
+    plural: "Theme packages",
+    icon: Palette,
+    listIcon: Palette,
+    catalog: false,
+    creatable: false,
+    opensInDiagramEditor: false,
+    ownedMedia: false,
+  }),
 };
 
 export const ASSET_KINDS: Readonly<Record<DocumentKind, AssetKindEntry>> =

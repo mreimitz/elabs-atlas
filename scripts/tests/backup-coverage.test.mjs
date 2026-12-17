@@ -36,6 +36,7 @@ const OWN_TABLES = ["backup_runs", "schema_migrations"];
 const OPEN_KINDS = [
   "catalog-entry",
   "chart",
+  "design-package",
   "document-design",
   "image",
   "product",
@@ -46,8 +47,13 @@ const OPEN_KINDS = [
   "whiteboard",
 ];
 const OPEN_TABLES = [
+  "content_package_publications",
   "content_theme_publications",
   "design_defaults",
+  "design_package_draft_members",
+  "design_package_members",
+  "design_package_memberships",
+  "design_package_proposal_members",
   "document_folders",
   "document_import_sources",
   "document_media_items",

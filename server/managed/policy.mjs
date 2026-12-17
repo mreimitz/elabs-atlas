@@ -1207,9 +1207,23 @@ function inDesignArea(ctx, folderId) {
  * The folder's owners and the document's assigned owner review a proposal. In the Design area
  * the named design owners alone do (owner decision H7, DG-326): the owner of record of a seeded
  * or formerly owned design holds no review right through that.
+ *
+ * DG-547 (owner decision 2026-12-06): a theme package is reviewed by an administrator or a
+ * person who may approve every member the proposal changes, so by whoever owns the folder of
+ * each of them (`memberFolderIds`, the submit's member snapshot). A proposal that changes no
+ * member (its label only) is reviewed where the package lies, as any design. A proposal whose
+ * member folders are not in the facts is reviewed by nobody.
  */
-function reviewer(ctx, target) {
+function reviewer(ctx, target, p) {
   const value = access(ctx, target.folderId);
+  if (target.kind === "design-package") {
+    const folderIds = p?.memberFolderIds;
+    if (!Array.isArray(folderIds)) return false;
+    return (folderIds.length ? folderIds : [target.folderId]).every(
+      (id) =>
+        inDesignArea(ctx, id) && folderRole(ctx, id).role === "folder-owner",
+    );
+  }
   if (value.role === "folder-owner") return true;
   return target.ownerId === ctx.actor.id && !inDesignArea(ctx, target.folderId);
 }
@@ -1644,7 +1658,7 @@ function readScope(ctx, resource, operation = {}) {
   requireFact(view === "proposal-snapshot", "invalid-scope");
   const { p, target, doc, rev } = proposal(ctx, operation.proposalId);
   requireFact(
-    p.authorId === ctx.actor.id || reviewer(ctx, target),
+    p.authorId === ctx.actor.id || reviewer(ctx, target, p),
     "forbidden",
   );
   access(ctx, target.folderId);
@@ -2288,7 +2302,7 @@ export function authorizePublicationApprover({
     const ctx = context(facts, actor, now);
     const { p, target, doc, rev } = proposal(ctx, proposalId);
     requireFact(!target.missing, "not-found");
-    requireFact(reviewer(ctx, target) && rev.valid === true, "forbidden");
+    requireFact(reviewer(ctx, target, p) && rev.valid === true, "forbidden");
     traverse(ctx, doc.id, rev.id, {
       kind: "proposal",
       id: p.id,
@@ -2789,7 +2803,7 @@ export function evaluatePolicy({
           return;
         }
         access(ctx, target.folderId);
-        const isReviewer = reviewer(ctx, target);
+        const isReviewer = reviewer(ctx, target, p);
         if (action === "proposal.submit") {
           requireFact(
             p.authorId === actor.id && p.status === "submitted",

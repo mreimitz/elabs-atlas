@@ -147,6 +147,57 @@ test("new guards accept schema-valid bodies unchanged", () => {
   refused("Review", review({ unfinished: [""] }), guards.parseReview);
 });
 
+test("DG-547: a package proposal names its designs and the Design area its packages", () => {
+  const changed = {
+    documentId: uuid(),
+    kind: "story-template",
+    name: "house",
+    change: "changed",
+    currentVersion: "2.1.0",
+    proposedVersion: "2.1.1",
+    submittedRevisionId: uuid(),
+    expectedPublicationId: uuid(),
+  };
+  const added = { ...changed, change: "added", currentVersion: null };
+  const removed = { ...changed, change: "removed", proposedVersion: null };
+  const proposal = reviewProposal({
+    kind: "design-package",
+    packageMembers: [changed, added, removed],
+  });
+  assert.deepEqual(
+    valid("ReviewProposal", proposal, guards.parseReviewProposal),
+    proposal,
+  );
+  for (const bad of [{ change: "moved" }, { kind: "doc" }, { extra: 1 }])
+    refused(
+      "ReviewProposal",
+      { ...proposal, packageMembers: [{ ...changed, ...bad }] },
+      guards.parseReviewProposal,
+    );
+  const { root, children } = personalArea();
+  const released = {
+    documentId: uuid(),
+    name: "corporate",
+    label: null,
+    version: "1.0.1",
+    publicationId: uuid(),
+    members: [
+      {
+        documentId: changed.documentId,
+        kind: "story-template",
+        name: "house",
+        version: "2.1.1",
+        publicationId: uuid(),
+        changed: true,
+      },
+    ],
+  };
+  const area = { root, children, packages: [released] };
+  assert.deepEqual(valid("DesignArea", area, guards.parseDesignArea), area);
+  const { members: _members, ...bare } = released;
+  refused("DesignArea", { ...area, packages: [bare] }, guards.parseDesignArea);
+});
+
 test("new guards refuse what the schema refuses", () => {
   refused("Grant", { ...grant(), extra: 1 }, guards.parseGrant);
   refused("Grant", grant({ role: "owner" }), guards.parseGrant);

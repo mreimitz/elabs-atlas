@@ -31,6 +31,7 @@ const NOT_PUBLIC_WORK: readonly DocumentKind[] = [
   "image",
   "theme",
   "document-design",
+  "design-package",
 ];
 
 /** The featured publications' ids in order; `null` while unknown. */

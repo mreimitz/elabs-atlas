@@ -18,6 +18,11 @@ import {
   StatePanel,
   Text,
 } from "@elabs-ai/components-ui";
+import {
+  MEMBER_WORDS,
+  memberVersions,
+  packageLabel,
+} from "../design/design-model";
 import { documentLookOf, storyModelOf } from "../design/design-source";
 import { DocumentThumbnail } from "../design/document-look";
 import { StoryCover } from "../design/story-design-editor";
@@ -374,16 +379,18 @@ function ReportSection({
   children,
   slot,
   aside,
+  heading: Title = "h3",
 }: {
   title: string;
   slot: string;
+  heading?: "h3" | "h4";
   aside?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <section data-slot={slot} className="flex min-w-0 flex-col gap-2">
       <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3">
-        <h3 className="text-meta font-medium">{title}</h3>
+        <Title className="text-meta font-medium">{title}</Title>
         {aside}
       </div>
       {children}
@@ -392,7 +399,11 @@ function ReportSection({
 }
 
 function ContrastSection({ impact }: { impact: DesignImpact }) {
-  if (impact.kind !== "theme") return null;
+  if (
+    impact.kind !== "theme" &&
+    !impact.members.some((member) => member.kind === "theme")
+  )
+    return null;
   const drops = impact.contrastDrops;
   return (
     <ReportSection title={LABELS.contrastTitle} slot="design-impact-contrast">
@@ -500,7 +511,13 @@ function StayingSection({ impact }: { impact: DesignImpact }) {
   );
 }
 
-function SampleGroups({ impact }: { impact: DesignImpact }) {
+function SampleGroups({
+  impact,
+  heading,
+}: {
+  impact: DesignImpact;
+  heading?: "h3" | "h4";
+}) {
   const looks = useMemo<LookTable>(
     () =>
       new Map(
@@ -521,6 +538,7 @@ function SampleGroups({ impact }: { impact: DesignImpact }) {
         return (
           <ReportSection
             key={name}
+            heading={heading}
             title={label}
             slot={`design-impact-group-${name}`}
             aside={
@@ -567,6 +585,43 @@ function SampleGroups({ impact }: { impact: DesignImpact }) {
               </Text>
             )}
           </ReportSection>
+        );
+      })}
+    </>
+  );
+}
+
+/** DG-547: a theme package's samples, one part per changed design under that design's versions. */
+function MemberSamples({ impact }: { impact: DesignImpact }) {
+  return (
+    <>
+      {impact.members.map((member) => {
+        const own = { ...impact, ...member };
+        return (
+          <section
+            key={`${member.kind}:${member.name}`}
+            data-impact-member={`${member.kind}:${member.name}`}
+            className="flex min-w-0 flex-col gap-3 border-t border-rule pt-4"
+          >
+            <div className="flex min-w-0 flex-col">
+              <h3 className="min-w-0 break-words font-medium">
+                {packageLabel({ name: member.name, label: null })}
+              </h3>
+              <Text variant="meta" tone="muted">
+                {[
+                  MEMBER_WORDS.kind[member.kind],
+                  memberVersions(member.currentVersion, member.proposedVersion),
+                ].join(" · ")}
+              </Text>
+            </div>
+            {impactHasFollowers(own) ? (
+              <SampleGroups impact={own} heading="h4" />
+            ) : (
+              <Text variant="meta" tone="muted">
+                {LABELS.nothingFollows(member.kind)}.
+              </Text>
+            )}
+          </section>
         );
       })}
     </>
@@ -660,7 +715,11 @@ function ReadyReport({ impact }: { impact: DesignImpact }) {
       <ContrastSection impact={impact} />
       {followed ? (
         <>
-          <SampleGroups impact={impact} />
+          {impact.kind === "design-package" ? (
+            <MemberSamples impact={impact} />
+          ) : (
+            <SampleGroups impact={impact} />
+          )}
           <Text variant="meta" tone="muted">
             {LABELS.samplesNote} {LABELS.scope}
           </Text>

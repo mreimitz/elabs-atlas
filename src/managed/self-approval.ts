@@ -49,7 +49,8 @@ export function approvesOwnProposal(
   if (
     document.kind === "theme" ||
     document.kind === "story-template" ||
-    document.kind === "document-design"
+    document.kind === "document-design" ||
+    document.kind === "design-package"
   )
     return false;
   return mayApprove(session, document, folders);

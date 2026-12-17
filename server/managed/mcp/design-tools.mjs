@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { assetKind } from "../asset-kinds.mjs";
+import { designDraftText } from "../design-draft-text.mjs";
+import { MAX_PACKAGE_LENGTH, parsePackage } from "../design-packages.mjs";
 import { designIdentity } from "../design-resolution.mjs";
 import {
   MAX_DOCUMENT_DESIGN_LENGTH,
@@ -64,8 +66,9 @@ export const DESIGN_TOOL_KINDS = Object.freeze({
 });
 
 /**
- * DG-546: the three kinds design (verb write) changes, each with its noun and text limit:
- * theme_write's and story_template_write's two and the document design.
+ * DG-546: the kinds design (verb write) changes, each with its noun and text limit:
+ * theme_write's and story_template_write's two, the document design and (DG-547) the theme
+ * package.
  */
 export const DESIGN_WRITE_KINDS = Object.freeze({
   theme: Object.freeze({ noun: "theme", maxLength: MAX_THEME_LENGTH }),
@@ -77,7 +80,20 @@ export const DESIGN_WRITE_KINDS = Object.freeze({
     noun: "document design",
     maxLength: MAX_DOCUMENT_DESIGN_LENGTH,
   }),
+  "design-package": Object.freeze({
+    noun: "theme package",
+    maxLength: MAX_PACKAGE_LENGTH,
+  }),
 });
+
+/** The name and version `text` declares as a `kind`, or null. */
+function identityOf(kind, text) {
+  if (kind !== "design-package") return designIdentity(kind, text);
+  const { manifest } = parsePackage(text);
+  return manifest
+    ? { name: manifest.package, version: manifest.version }
+    : null;
+}
 
 /**
  * DG-546: whether `document` is the caller's own draft, written in place: a private draft
@@ -246,7 +262,9 @@ function ownDiagnostics(kind, text) {
       ? parseTheme(text)
       : kind === "document-design"
         ? parseDocumentDesign(text)
-        : parseTemplate(text);
+        : kind === "design-package"
+          ? parsePackage(text)
+          : parseTemplate(text);
   return diagnostics.map((d) => ({
     stage: "template",
     code: d.code,
@@ -292,8 +310,13 @@ async function revisionText(reads, actor, documentId, revisionId) {
  * `write({actor, args, requestId, state, kind})`: `kind` fixes the design kind (an alias
  * tool); without it any of DESIGN_WRITE_KINDS is taken and every other kind is not-found, as
  * an unknown id. `args.dryRun` checks the text as the save would and stores nothing.
+ *
+ * DG-547: a design in a theme package is proposed with its package. Its draft is the person's
+ * member draft inside their package draft (createDesignDraft opens both), `packageBump`
+ * (`design.packageBump`) says what the package draft would publish and the version it needs,
+ * and `next` proposes the package draft, never the member.
  */
-export function designWriter({ reads, writes, copies, proposals }) {
+export function designWriter({ reads, writes, copies, proposals, design }) {
   /** The document as this person reads it; another kind is not-found, as an unknown id. */
   async function designDocument(actor, documentId, kind) {
     const found = await reads.getDocument({ actor, documentId });
@@ -387,6 +410,30 @@ export function designWriter({ reads, writes, copies, proposals }) {
     return diagnosis;
   }
 
+  /**
+   * DG-547: what the package draft around `documentId` would publish with `text` in it, or null
+   * for a draft that is in none.
+   */
+  const bumpOf = async (actor, documentId, text) =>
+    typeof design?.packageBump === "function"
+      ? await design.packageBump({ actor, documentId, text })
+      : null;
+
+  /**
+   * DG-547: refuses to write over a package or member draft the person already had open, unless
+   * it still holds the published text. `fresh` is that draft as read.
+   */
+  async function refuseChangedDraft({ actor, document, fresh, text, noun }) {
+    const [published, held] = await Promise.all([
+      publishedText(actor, document.id),
+      revisionText(reads, actor, fresh.value.id, fresh.value.headRevisionId),
+    ]);
+    if (held === text || held === designDraftText(published ?? "").text) return;
+    throw new ToolArgumentError([
+      `documentId: you already have an open draft of this ${noun} with other changes (documentId ${fresh.value.id}). Read that draft (design, verb read) and write to it instead; nothing was written.`,
+    ]);
+  }
+
   async function write({ actor, args, requestId, state, kind }) {
     const found = await designDocument(actor, args.documentId, kind);
     const document = found.value;
@@ -414,21 +461,26 @@ export function designWriter({ reads, writes, copies, proposals }) {
         summary,
       },
     };
-    const identity = designIdentity(designKind, args.text);
+    const identity = identityOf(designKind, args.text);
     if (args.dryRun === true) {
       const diagnosis = await diagnosed(attempt);
+      const bump =
+        own && diagnosis.valid
+          ? await bumpOf(actor, document.id, args.text)
+          : null;
       return {
         dryRun: true,
         kind: designKind,
         ...diagnosis,
         name: identity?.name ?? null,
         version: identity?.version ?? null,
-        next: diagnosis.valid
-          ? "Nothing was stored. Write it again without dryRun to save it."
-          : "Nothing was stored. Fix the diagnostics and check again.",
+        ...(bump ? { packageBump: bump } : {}),
+        next: !diagnosis.valid
+          ? "Nothing was stored. Fix the diagnostics and check again."
+          : `Nothing was stored. Write it again without dryRun to save it.${versionAdvice(bump)}`,
       };
     }
-    let draft, target;
+    let draft, target, bump;
     if (own) {
       target = { documentId: document.id, etag: found.etag };
       draft = {
@@ -439,19 +491,22 @@ export function designWriter({ reads, writes, copies, proposals }) {
         currentVersion: null,
       };
       await checked({ state, ...attempt });
+      // Before the save: a failed read of the package never hides a stored revision.
+      bump = await bumpOf(actor, document.id, args.text);
     } else {
       await checked({ state, ...attempt });
-      const { value: made } = await copies.createDesignDraft({
+      const { value: made, existing } = await copies.createDesignDraft({
         actor,
         input: { sourcePublicationId: document.publicationId },
         requestId,
       });
       draft = {
         documentId: made.documentId,
-        created: true,
+        created: existing !== true,
         basePublicationId: made.basePublicationId ?? null,
         sourceVersion: made.sourceVersion ?? null,
         currentVersion: made.currentVersion ?? null,
+        ...(made.packageDraftId ? { packageDraftId: made.packageDraftId } : {}),
       };
       state.draft = draft;
       const fresh = await reads.getDocument({
@@ -463,6 +518,15 @@ export function designWriter({ reads, writes, copies, proposals }) {
         etag: fresh.etag,
         head: fresh.value?.headRevisionId,
       };
+      if (existing === true)
+        await refuseChangedDraft({
+          actor,
+          document,
+          fresh,
+          text: args.text,
+          noun,
+        });
+      bump = await bumpOf(actor, made.documentId, args.text);
     }
     // As the design editor saves a draft: the draft keeps the base its creation gave it.
     const saved = await save({
@@ -482,9 +546,15 @@ export function designWriter({ reads, writes, copies, proposals }) {
     const revisionId = rest.id ?? "revision.id";
     // A draft of a published design goes back to it; a never-published draft of the
     // caller's own (a new theme or document design) goes into its Design section.
-    const next =
-      draft.created || typeof document.publicationId === "string"
-        ? `Propose it with proposal_submit: targetDocumentId ${draft.created ? document.id : `the published ${noun}`}, submittedDocumentId ${target.documentId}, submittedRevisionId ${revisionId}, expectedPublicationId ${draft.created ? draft.basePublicationId : `the published ${noun}'s publicationId`}.`
+    const next = bump
+      ? proposePackage(
+          bump,
+          designKind === "design-package"
+            ? revisionId
+            : bump.packageDraftRevisionId,
+        )
+      : !own || typeof document.publicationId === "string"
+        ? `Propose it with proposal_submit: targetDocumentId ${own ? `the published ${noun}` : document.id}, submittedDocumentId ${target.documentId}, submittedRevisionId ${revisionId}, expectedPublicationId ${own ? `the published ${noun}'s publicationId` : draft.basePublicationId}.`
         : `Propose it with proposal_submit: targetFolderId its Design section (design verb area), submittedDocumentId ${target.documentId}, submittedRevisionId ${revisionId}, expectedPublicationId null.`;
     return {
       kind: designKind,
@@ -494,6 +564,7 @@ export function designWriter({ reads, writes, copies, proposals }) {
       name: identity?.name ?? null,
       version: identity?.version ?? null,
       ...diagnosticsOf(diagnostics),
+      ...(bump ? { packageBump: bump } : {}),
       next: `${next} A design owner or an administrator approves it in Atlas.`,
     };
   }
@@ -513,7 +584,7 @@ export function designWriter({ reads, writes, copies, proposals }) {
       live ??
       (await revisionText(reads, actor, value.id, value.headRevisionId)) ??
       null;
-    const identity = text === null ? null : designIdentity(value.kind, text);
+    const identity = text === null ? null : identityOf(value.kind, text);
     return {
       document: value,
       etag,
@@ -529,6 +600,16 @@ export function designWriter({ reads, writes, copies, proposals }) {
 
   return { read, write };
 }
+
+/** DG-547: the version to set in the package draft first, or nothing. */
+const versionAdvice = (bump) =>
+  !bump || bump.ok
+    ? ""
+    : ` The theme package cannot be proposed like this yet: ${bump.problems.join(" ")} Its version is set in the package draft (documentId ${bump.packageDraftId}).`;
+
+/** DG-547: how to propose the package draft `bump` is about, at its revision `revisionId`. */
+const proposePackage = (bump, revisionId) =>
+  `Propose the theme package, which holds this change, with proposal_submit: targetDocumentId ${bump.packageId}, submittedDocumentId ${bump.packageDraftId}, submittedRevisionId ${revisionId}, expectedPublicationId ${bump.expectedPublicationId}.${versionAdvice(bump)}`;
 
 /** What a failed write carries besides its code: the diagnostics and a draft already made. */
 export const designWriteExtra = (state) => ({
@@ -549,11 +630,12 @@ export function designTools({
   writes,
   copies,
   proposals,
+  design,
   writeBodyBytes,
 }) {
   if (!admin || !reads || !writes || !copies) return [];
   const gate = ({ actor }) => admin.gate({ actor });
-  const writer = designWriter({ reads, writes, copies, proposals });
+  const writer = designWriter({ reads, writes, copies, proposals, design });
 
   const tools = [];
   for (const [kind, names] of Object.entries(DESIGN_TOOL_KINDS)) {
@@ -575,7 +657,7 @@ export function designTools({
         name: names.write,
         ...DESIGN_REFERENCE[names.write],
         title: `Change ${noun}`,
-        description: `Use design (verb write), which section design owners may call too. Kept as an alias, administrators only (anyone else gets not-found, as for an unknown id): save a new text of a ${noun} (kind "${kind}") the way Atlas does. A published ${noun} gets your draft of it in your Personal area, with the text saved there; your own draft (draft: true in ${names.read}) is saved in place. expectedRevision is the revisionId of your latest ${names.read}; when someone saved since, it is conflict. The whole YAML (at most ${names.maxLength.toLocaleString("en-US")} characters) is checked first${kind === "story-template" ? ` (${STORY_TEMPLATE_SCHEMA_TOOL})` : ""}: with errors it is validation-failed with {valid: false, diagnosticCount, diagnostics} and nothing is written. Raise its version: approval refuses one not above the current. Returns {kind, draft: {documentId, created, basePublicationId, sourceVersion, currentVersion}, revision (without text), etag, name, version, diagnosticCount, diagnostics, next}; next says how to propose it with proposal_submit. If the draft was made but its save failed, the error carries draft.`,
+        description: `Use design (verb write), which section design owners may call too. Kept as an alias, administrators only (anyone else gets not-found, as for an unknown id): save a new text of a ${noun} (kind "${kind}") the way Atlas does. A published ${noun} gets your draft of it in your Personal area, with the text saved there; your own draft (draft: true in ${names.read}) is saved in place. expectedRevision is the revisionId of your latest ${names.read}; when someone saved since, it is conflict. The whole YAML (at most ${names.maxLength.toLocaleString("en-US")} characters) is checked first${kind === "story-template" ? ` (${STORY_TEMPLATE_SCHEMA_TOOL})` : ""}: with errors it is validation-failed with {valid: false, diagnosticCount, diagnostics} and nothing is written. A ${noun} in a theme package is proposed with its package: Atlas sets its own version, you set the package's (packageBump). Any other: raise its version, approval refuses one not above the current. Returns {kind, draft: {documentId, created, basePublicationId, sourceVersion, currentVersion, packageDraftId}, revision (without text), etag, name, version, diagnosticCount, diagnostics, packageBump, next}; next says how to propose it with proposal_submit. If the draft was made but its save failed, the error carries draft.`,
         kind: "write",
         maxBodyBytes: writeBodyBytes,
         properties: {

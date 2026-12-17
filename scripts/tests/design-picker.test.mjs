@@ -242,3 +242,49 @@ test("the tenant's default is read once, by name; a failed read draws nothing as
     "plain",
   );
 });
+
+test("DG-547: a package pin and a design's own pin are one pin: writing either takes the other away", () => {
+  const own = M.setDesignPin(STORY, "template", "1.2.0").replace(
+    "template-version: 1.2.0",
+    "template-version: 1.2.0  # held for the board",
+  );
+  const packaged = M.setPackagePin(own, "template", "1.1.0");
+  assert.deepEqual(changed(own, packaged), {
+    removed: ["template-version: 1.2.0  # held for the board"],
+    added: ["package-version: 1.1.0  # held for the board"],
+  });
+  assert.equal(M.packagePin(packaged), "1.1.0");
+  assert.equal(M.designPin(packaged, "template"), null);
+  // And back, which the version compare relies on to draw one version of the design.
+  assert.equal(M.setDesignPin(packaged, "template", "1.2.0"), own);
+  // Both lines in a hand-written file: one is left.
+  const both = own.replace(
+    "template-version:",
+    "package-version: 1.0.0\ntemplate-version:",
+  );
+  const settled = M.setPackagePin(both, "template", "1.1.0");
+  assert.equal(M.packagePin(settled), "1.1.0");
+  assert.equal(M.designPin(settled, "template"), null);
+  // Following latest takes either away, through either call.
+  for (const text of [own, packaged, both])
+    for (const follow of [M.setPackagePin, M.setDesignPin])
+      assert.equal(follow(text, "template", null), STORY);
+});
+
+test("DG-547: a new package pin is one line after the design's name, in the file's line ending", () => {
+  const next = M.setPackagePin(STORY, "template", "1.0.0");
+  assert.deepEqual(changed(STORY, next), {
+    removed: [],
+    added: ["package-version: 1.0.0"],
+  });
+  const crlf = STORY.replace(/\n/g, "\r\n");
+  assert.equal(
+    M.setPackagePin(crlf, "template", "1.0.0"),
+    next.replace(/\n/g, "\r\n"),
+  );
+  const unnamed = STORY.replace(/template:.*\n/, "");
+  assert.equal(M.setPackagePin(unnamed, "template", "1.0.0"), unnamed);
+  // Switching the design removes a package pin as it removes the design's own.
+  const switched = M.setDesignName(next, "template", "second");
+  assert.equal(M.packagePin(switched), null);
+});

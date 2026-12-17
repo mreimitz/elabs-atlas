@@ -83,7 +83,8 @@ const current = (kinds) =>
   );
 /**
  * Kinds a later migration adds (057: product, DG-256; 080: theme and
- * document-design, DG-320; 130: whiteboard, DG-533; 132: chart, DG-554).
+ * document-design, DG-320; 130: whiteboard, DG-533; 132: chart, DG-554;
+ * 138: design-package, DG-547).
  */
 const LATER_KINDS = [
   "product",
@@ -91,17 +92,20 @@ const LATER_KINDS = [
   "document-design",
   "whiteboard",
   "chart",
+  "design-package",
 ];
 /**
  * What later migrations add to each kind check after 048: 057 (DG-256) the
  * product kind, 080 (DG-320) the two design kinds, 130 (DG-533) the
- * whiteboard kind and 132 (DG-554) the chart kind to the stored-kind checks;
+ * whiteboard kind, 132 (DG-554) the chart kind and 138 (DG-547) the
+ * design-package kind to the stored-kind checks;
  * 057 the product kind to the export part names and the presentation and
  * product pins to the dependency checks and the reference index (the
  * presentation pin by its name after 078, `story`); 130 and 132 their kinds
  * to the reference index; 134 (DG-554) the chart pin to the dependency
  * checks and the `chart-asset` part to the export part names; 135 (DG-537)
- * every other stored kind to the reference index (a whiteboard places any).
+ * every other stored kind to the reference index (a whiteboard places any),
+ * and so 138 the design-package kind.
  */
 const LATER_ADDS = {
   documents_kind_check: LATER_KINDS,
@@ -118,6 +122,7 @@ const LATER_ADDS = {
     "story-template",
     "theme",
     "document-design",
+    "design-package",
   ],
   export_parts_name_check: ["product", "chart-asset"],
 };

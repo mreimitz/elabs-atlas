@@ -27,6 +27,7 @@ import {
   designPin,
   diagramTheme,
   namedDesign,
+  packagePin,
 } from "../story-player/compare/template-pin";
 import { lastDesignCount } from "./design-count";
 import { NEWEST_HEADING_ROW, NEWEST_SHOWN } from "./newest-changes";
@@ -82,6 +83,7 @@ export function DesignBlockLoading({
   section,
   named,
   pinned,
+  inPackage = false,
   chosenByKind,
   canWrite,
   readOnlyNote,
@@ -89,6 +91,8 @@ export function DesignBlockLoading({
   section: DesignSection;
   named: string | null;
   pinned: string | null;
+  /** DG-547: `pinned` is a version of the design's theme package, not of the design. */
+  inPackage?: boolean | undefined;
   chosenByKind?: boolean | undefined;
   canWrite: boolean;
   readOnlyNote?: string | null | undefined;
@@ -97,7 +101,11 @@ export function DesignBlockLoading({
   const seen = lastDesignCount(section);
   const offerSwitch = canWrite && (named === null || seen === null || seen > 1);
   const defaulted = named === null && !chosenByKind;
-  const shownPin = pinned ? shortVersion(pinned) : null;
+  const shownPin = pinned
+    ? inPackage
+      ? labels.package(pinned)
+      : shortVersion(pinned)
+    : null;
   // A story following latest can show what changed; a pin can be compared with the latest.
   const compares = named !== null && (section === "story" || pinned !== null);
   return (
@@ -334,7 +342,10 @@ export function PropertiesPanelLoading({
     );
   const section = kind === "story" ? "story" : "document";
   const named = namedDesign(text, kind === "story" ? "template" : "design");
-  const pinned = designPin(text, kind === "story" ? "template" : "design");
+  const inPackage = packagePin(text) !== null;
+  const pinned =
+    packagePin(text) ??
+    designPin(text, kind === "story" ? "template" : "design");
   const note = readOnly ? labels.readOnly(section) : labels.notEditing;
   return (
     <section className="flex min-w-0 flex-col gap-2">
@@ -346,6 +357,7 @@ export function PropertiesPanelLoading({
               section="story"
               named={named}
               pinned={named ? pinned : null}
+              inPackage={inPackage}
               canWrite={canWrite}
               readOnlyNote={note}
             />
@@ -363,6 +375,7 @@ export function PropertiesPanelLoading({
           section="document"
           named={named}
           pinned={pinned}
+          inPackage={inPackage}
           chosenByKind={!named && chosenByFront(text) !== null}
           canWrite={canWrite}
           readOnlyNote={note}

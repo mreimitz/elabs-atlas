@@ -160,12 +160,17 @@ export function refuseDocumentKind(kind, instead) {
 
 /**
  * DG-546 (owner decision 2026-12-05): an AI session stops at proposing a
- * design. Approving a proposal of a theme, story design or document design
- * (publishing it) stays with a person in Atlas, as the tenant default does;
+ * design. Approving a proposal of a theme, story design, document design or
+ * (DG-547) theme package stays with a person in Atlas, as the tenant default does;
  * review and decide (reject, request changes, withdraw) stay open for the
  * themes and document designs they served before.
  */
-const PERSON_APPROVES = new Set(["theme", "story-template", "document-design"]);
+const PERSON_APPROVES = new Set([
+  "theme",
+  "story-template",
+  "document-design",
+  "design-package",
+]);
 
 /** Raises the approval refusal for a design kind (PERSON_APPROVES), and when no kind is known. */
 export function refuseApproval(kind) {
@@ -299,4 +304,6 @@ export const OTHER_TOOL_HINTS = Object.freeze({
     'A theme (kind "theme") is a design in the Design area: change it in your own draft (design, verb draft) and propose it with proposal_submit; administrators also read and write its whole text with theme_read and theme_write.',
   "document-design":
     'A document design (kind "document-design") is a design in the Design area: change it in your own draft (design, verb draft) and propose it with proposal_submit; a Markdown document names it in its front matter (design:).',
+  "design-package":
+    'A theme package (kind "design-package") releases a theme and its designs as one version: open your own draft of it (design, verb draft, packageId), change its designs, then propose the package draft with proposal_submit.',
 });

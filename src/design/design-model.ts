@@ -13,6 +13,7 @@
  *   "Duplicate layout" naming rule, and a YAML source the editor writes and reads back.
  */
 import type { StoryTypeLook } from "../../server/managed/story-look.mjs";
+import { shortVersion } from "./short-version.mjs";
 import { storyStage, type StoryStage } from "../spec/story-stage.mjs";
 import {
   CONTRAST_THRESHOLD as SHARED_THRESHOLD,
@@ -512,7 +513,7 @@ export function draftVersions(
  * "1.2". Only a patch of 0 is dropped: "1.1.1", "1.1.2" and "1.2.0-rc.1" stay in full, so two
  * versions never read the same.
  */
-export { shortVersion } from "./short-version.mjs";
+export { shortVersion };
 
 const DAY_MONTH = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -732,6 +733,112 @@ export function clampGeometry(
   return {
     rect: next,
     clamped: next[key] === Math.round(value) ? null : range,
+  };
+}
+
+/** The three Design sections a theme package's members come from, by document kind. */
+export const MEMBER_SECTION = {
+  theme: "themes",
+  "story-template": "stories",
+  "document-design": "documents",
+} as const;
+export type MemberKind = keyof typeof MEMBER_SECTION;
+
+/** A packaged design's kind and what a package draft does to it, as a person reads them. */
+export const MEMBER_WORDS = {
+  kind: {
+    theme: "Theme",
+    "story-template": "Story design",
+    "document-design": "Document design",
+  },
+  change: { changed: "Changed", added: "Added", removed: "Removed" },
+} as const;
+
+/** A packaged design's versions: "1.0 to 1.1", or the one it has. */
+export function memberVersions(
+  current: string | null,
+  next: string | null,
+): string | null {
+  if (current && next && current !== next)
+    return `${shortVersion(current)} to ${shortVersion(next)}`;
+  const version = next ?? current;
+  return version ? shortVersion(version) : null;
+}
+
+/** DG-547: a published theme package and the designs its version holds. */
+export interface DesignPackage {
+  documentId: string;
+  name: string;
+  /** The package's own `label:`, null when it has none. */
+  label: string | null;
+  version: string;
+  publicationId: string;
+  members: readonly {
+    documentId: string;
+    kind: MemberKind;
+    name: string;
+    version: string;
+    publicationId: string;
+  }[];
+}
+
+/** A package's name on screen: its label, else its name as words. */
+export function packageLabel(pack: {
+  name: string;
+  label: string | null;
+}): string {
+  const label = pack.label?.trim();
+  if (label) return label;
+  const words = pack.name.replace(/[-_]+/g, " ").trim();
+  return words ? words[0]!.toUpperCase() + words.slice(1) : pack.name;
+}
+
+/** The package that holds a design, found by kind and name; undefined for a design in none. */
+export function packageHolding<P extends DesignPackage>(
+  packages: readonly P[] | undefined,
+  kind: MemberKind,
+  name: string,
+): P | undefined {
+  return packages?.find((pack) =>
+    pack.members.some((member) => member.kind === kind && member.name === name),
+  );
+}
+
+const MEMBER_ORDER: readonly MemberKind[] = [
+  "theme",
+  "story-template",
+  "document-design",
+];
+
+/**
+ * DG-547: the Themes page's groups: each package with the designs of it the page can draw, its
+ * theme first, then its story designs and document designs; then the themes in no package. A
+ * member the reader's lists do not hold draws no card, and a package left with none no group.
+ */
+export function packageGroups<P extends DesignPackage>(
+  packages: readonly P[] | undefined,
+  shown: Readonly<Record<MemberKind, readonly string[]>>,
+): {
+  groups: { pack: P; members: { kind: MemberKind; name: string }[] }[];
+  loose: string[];
+} {
+  const groups = (packages ?? [])
+    .map((pack) => ({
+      pack,
+      members: MEMBER_ORDER.flatMap((kind) =>
+        shown[kind]
+          .filter((name) =>
+            pack.members.some((m) => m.kind === kind && m.name === name),
+          )
+          .map((name) => ({ kind, name })),
+      ),
+    }))
+    .filter((group) => group.members.length > 0);
+  return {
+    groups,
+    loose: shown.theme.filter(
+      (name) => !packageHolding(packages, "theme", name),
+    ),
   };
 }
 

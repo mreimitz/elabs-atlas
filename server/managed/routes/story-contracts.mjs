@@ -22,8 +22,9 @@ import { TransportError } from "./transport.mjs";
  * its own method; 503 without it). Reads: `GET /api/v1/template-publications/{p}/contract`,
  * `GET /api/v1/proposals/{p}/story-contract`, `GET /api/v1/proposals/{p}/template-review`,
  * `GET /api/v1/proposals/{p}/design-impact` (DG-326, any design kind),
- * `GET /api/v1/stories/{d}/template`, `GET /api/v1/stories/{d}/template-migrations/{p}`; the
- * write `POST /api/v1/proposals/{p}/template-review-stories` (Origin, CSRF, no If-Match, body
+ * `GET /api/v1/stories/{d}/template`, `GET /api/v1/stories/{d}/template-migrations/{p}`,
+ * `GET /api/v1/design-drafts/{d}/package` (DG-547, the theme package a design draft belongs to);
+ * the write `POST /api/v1/proposals/{p}/template-review-stories` (Origin, CSRF, no If-Match, body
  * `{ documentIds }` with 1 to 5 distinct UUIDs, else 400; 201). `templateError` maps a refused
  * content check (`invalid-content`) to 422 `validation-failed`, a non-author's choice to 403
  * and everything else as a write does (409 `conflict` for a decided proposal or a second
@@ -39,6 +40,11 @@ const query = Object.freeze({
     return value;
   },
   version: (value) => {
+    if (value.length > 64 || !VERSION.test(value)) throw invalid();
+    return value;
+  },
+  // DG-547: the theme package version a story pins (`package-version:`).
+  packageVersion: (value) => {
     if (value.length > 64 || !VERSION.test(value)) throw invalid();
     return value;
   },
@@ -143,6 +149,7 @@ const getStoryContract = withContracts(
         actor,
         template: q.template,
         version: q.version ?? null,
+        packageVersion: q.packageVersion ?? null,
       }),
     }),
   ),
@@ -178,6 +185,12 @@ export const storyContractRoutes = defineRoutes([
     method: "GET",
     path: "/api/v1/proposals/{proposalId}/design-impact",
     handler: templateRead("designImpact"),
+  },
+  {
+    name: "design-draft-package",
+    method: "GET",
+    path: "/api/v1/design-drafts/{documentId}/package",
+    handler: templateRead("draftPackage"),
   },
   {
     name: "template-review-stories",

@@ -118,7 +118,13 @@ export const RECENT_SCAN_CAP = 5000;
  * The statement leaves them out before its LIMIT, so they never use up a
  * page; statistics still count them.
  */
-export const RECENT_EXCLUDED_KINDS = Object.freeze(["image", "story-template"]);
+export const RECENT_EXCLUDED_KINDS = Object.freeze([
+  "image",
+  "story-template",
+  // DG-547: a theme package too, published or a person's draft of one: it opens from its theme
+  // in the Design area.
+  "design-package",
+]);
 export const RECENT_ACTIONS = Object.freeze([
   "opened",
   "edited",

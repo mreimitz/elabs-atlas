@@ -575,6 +575,30 @@ export function compilePresentation(text, contract, resolver, options = {}) {
     });
     usable = false;
   }
+  // DG-547: a `package-version` pin is compared with the theme package version the contract
+  // was resolved through (`contract.package`: `{ name, version }`, or null when the template
+  // is in no package). A contract built without package resolution (`package` absent, as for
+  // a review that compiles a story under a proposed manifest) leaves the package pin to the
+  // resolver.
+  const packagePinned = meta["package-version"];
+  if (
+    usable &&
+    template &&
+    packagePinned !== undefined &&
+    packagePinned !== null &&
+    contract.package !== undefined &&
+    String(packagePinned) !== (contract.package?.version ?? null)
+  ) {
+    report(
+      "L-001",
+      "error",
+      contract.package
+        ? `The theme package ${contract.package.name} of template ${template} has no version ${packagePinned}.`
+        : `Template ${template} has no theme package version ${packagePinned}.`,
+      { line: 1 },
+    );
+    usable = false;
+  }
   if (meta.waitingScreen !== undefined) {
     const problem = validateWaitingScreen(meta.waitingScreen);
     if (problem) report("L-001", "error", problem, { line: 1 });

@@ -420,12 +420,13 @@ const getCatalogArea = protectedRead(
  * Design root's ETag (DG-320), exactly as GET /api/v1/public answers for
  * Public. Everyone signed in reads it through the root's grant. DG-325 adds
  * `viewer` (administrator, and per listed section whether the caller may
- * change it and its named design owners) and the tenant's `defaults`.
+ * change it and its named design owners) and the tenant's `defaults`; DG-547
+ * adds `packages`, the current theme packages the caller may read.
  */
 const getDesignArea = protectedRead(
   { query: { cursor: queryValue.cursor, limit: queryValue.limit } },
   async ({ actor, query, reads }) => {
-    let root, viewer, defaults;
+    let root, viewer, defaults, packages;
     const children = await paginate({
       actor,
       reads,
@@ -437,6 +438,7 @@ const getDesignArea = protectedRead(
           root: current,
           viewer: who,
           defaults: chosen,
+          packages: released,
           ...page
         } = await reads.designArea({
           actor,
@@ -446,6 +448,7 @@ const getDesignArea = protectedRead(
         root = current;
         viewer = who;
         defaults = chosen;
+        packages = released;
         return page;
       },
     });
@@ -456,6 +459,7 @@ const getDesignArea = protectedRead(
         // DG-325: present whenever the read services serve them.
         ...(viewer ? { viewer } : {}),
         ...(defaults ? { defaults } : {}),
+        ...(packages ? { packages } : {}),
       },
       etag: root.etag,
     };

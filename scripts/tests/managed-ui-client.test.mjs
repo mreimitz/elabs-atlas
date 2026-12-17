@@ -302,7 +302,8 @@ test("guard enums match the contract", () => {
   visit(contract);
   assert.ok(storedKindEnums.length > 1);
   // DG-487: recent work's two kind lists (RecentItem.kind and listMyRecent's kind query)
-  // are every stored kind but images and brand templates (owner decision 2026-11-30).
+  // are every stored kind but images and brand templates (owner decision 2026-11-30) and
+  // theme packages (DG-547).
   const recentKindEnums = new Set([
     props("RecentItem").kind.enum,
     contract.paths["/api/v1/me/recent"].get.parameters.find(
@@ -317,7 +318,8 @@ test("guard enums match the contract", () => {
     assert.deepEqual(
       recentKindEnums.has(kinds)
         ? guards.DOCUMENT_KINDS.filter(
-            (kind) => kind !== "image" && kind !== "story-template",
+            (kind) =>
+              !["image", "story-template", "design-package"].includes(kind),
           )
         : [...guards.DOCUMENT_KINDS],
       kinds,
@@ -687,6 +689,12 @@ test("a refusal that names its rule keeps it and says what to do (DG-525)", asyn
   assert.equal(twice.rule, "revision-already-proposed");
   assert.equal(explainedConflict(twice), null);
   assert.match(managedErrorMessage(twice), /already waiting for review/);
+  // DG-547: a packaged design is proposed with its package.
+  answer = { ...proposed, rule: "design-package-member" };
+  valid("Error", answer, guards.parseErrorBody);
+  const packaged = await client.submitProposal(input).catch((e) => e);
+  assert.equal(packaged.rule, "design-package-member");
+  assert.match(managedErrorMessage(packaged), /Propose the theme package/);
   // An unknown rule falls back to its code's sentence.
   assert.equal(
     managedErrorMessage(

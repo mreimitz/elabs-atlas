@@ -1257,7 +1257,7 @@ async function storyTemplate(
       name: found.name,
       version: found.version,
       publicationId: found.publicationId,
-      pinned: front.version !== null,
+      pinned: front.pinned,
     },
     design: found.manifest ?? null,
   };

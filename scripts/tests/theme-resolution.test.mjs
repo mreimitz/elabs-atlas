@@ -12,6 +12,7 @@ import {
   createDesignIndex,
   mergeThemeLayers,
   resolveTheme,
+  selectPackageVersion,
   selectPublication,
 } from "../../src/spec/theme-resolution.mjs";
 import { parseTheme } from "../../server/managed/theme.mjs";
@@ -710,4 +711,691 @@ test("contentLinks reads each kind's own field names", () => {
     pin: null,
   });
   assert.deepEqual(contentLinks("story", null), { design: null, theme: null });
+});
+
+// DG-547: the theme package layer (RS-41 build plan 2026-12-06 §5).
+const packaged = () => {
+  const themes = [
+    entry(withVersion(corporate, "1.0.0")),
+    entry(withVersion(corporate, "1.1.0", { brand: { accent: "#0A0A0A" } })),
+    entry(withVersion(corporate, "2.0.0", { brand: { accent: "#123456" } })),
+  ];
+  const decks = [
+    entry({ template: "deck", version: "1.0.0", theme: "corporate" }),
+    entry(
+      { template: "deck", version: "1.1.0", theme: "corporate" },
+      { approved: { theme: "1.0.0" } },
+    ),
+    entry(
+      { template: "deck", version: "2.0.0", theme: "corporate" },
+      { approved: { theme: "2.0.0" } },
+    ),
+  ];
+  const member = (kind, e) => ({
+    kind,
+    name: kind === "theme" ? e.manifest.theme : e.manifest.template,
+    publicationId: e.publicationId,
+    version: e.manifest.version,
+  });
+  let at = 0;
+  const version = (v, deck, theme) => ({
+    publicationId: `pkg-${v}`,
+    createdAt: `2026-12-06T00:00:${String(at++).padStart(2, "0")}Z`,
+    name: "corporate",
+    version: v,
+    members: [member("theme", theme), member("story-template", deck)],
+  });
+  return {
+    themes,
+    decks,
+    packages: [
+      // Backfill: the historic pair a pinned story held, then 1.0.0.
+      version("1.0.0-pinned.1", decks[0], themes[0]),
+      version("1.0.0", decks[1], themes[0]),
+      // A theme minor, then a package major with the deck's new major and the theme's.
+      version("1.1.0", decks[1], themes[1]),
+      version("2.0.0", decks[2], themes[2]),
+    ],
+  };
+};
+
+test("theme packages: with no package, or none holding the design, resolution is exactly as before", () => {
+  const { themes, decks, packages } = packaged();
+  const legacy = createDesignIndex({ themes, storyDesigns: decks });
+  const empty = createDesignIndex({
+    themes,
+    storyDesigns: decks,
+    packages: [],
+  });
+  const elsewhere = createDesignIndex({
+    themes,
+    storyDesigns: decks,
+    packages: packages.map((p) => ({
+      ...p,
+      members: p.members.filter((m) => m.kind === "theme"),
+    })),
+  });
+  const subjects = [
+    { kind: "story", data: { template: "deck" } },
+    { kind: "story", data: { template: "deck", "template-version": "1.0.0" } },
+    {
+      kind: "story",
+      data: { template: "deck" },
+      approved: { design: "1.0.0" },
+    },
+    {
+      kind: "story",
+      data: { template: "deck" },
+      approved: { design: "1.1.0", theme: "1.0.0" },
+    },
+    { kind: "diagram", data: { theme: "corporate" } },
+    { kind: "theme", data: withVersion(corporate, "3.0.0") },
+  ];
+  for (const subject of subjects)
+    for (const view of ["live", "as-approved"]) {
+      const before = resolveTheme(subject, legacy, { view });
+      assert.equal(before.package, undefined);
+      assert.deepEqual(resolveTheme(subject, empty, { view }), before);
+      assert.deepEqual(resolveTheme(subject, elsewhere, { view }), before);
+    }
+});
+
+test("theme packages: a legacy design pin resolves to the package version that first froze it, theme included", () => {
+  const { themes, decks, packages } = packaged();
+  const index = createDesignIndex({ themes, storyDesigns: decks, packages });
+  const pinned = {
+    kind: "story",
+    data: { template: "deck", "template-version": "1.0.0" },
+  };
+  // Without packages the pinned design still took theme updates (corporate 2.0.0, the highest).
+  const legacy = resolveTheme(
+    pinned,
+    createDesignIndex({ themes, storyDesigns: decks }),
+  );
+  assert.equal(legacy.theme.version, "2.0.0");
+  const through = resolveTheme(pinned, index);
+  assert.deepEqual(through.package, {
+    name: "corporate",
+    version: "1.0.0-pinned.1",
+    publicationId: "pkg-1.0.0-pinned.1",
+    rule: "pin",
+    heldBack: null,
+  });
+  assert.deepEqual(
+    [through.design.version, through.theme.version],
+    ["1.0.0", "1.0.0"],
+  );
+  assert.equal(through.effective.light.roles["brand.accent"], "#009845");
+  // deck 1.1.0 is first frozen by 1.0.0, with corporate 1.0.0; 1.1.0's theme minor does not move it.
+  const later = resolveTheme(
+    {
+      kind: "story",
+      data: { template: "deck", "template-version": "1.1.0" },
+    },
+    index,
+  );
+  assert.deepEqual(
+    [later.package.version, later.theme.version],
+    ["1.0.0", "1.0.0"],
+  );
+});
+
+test("theme packages: as approved, a legacy-pinned story approved before packages keeps its recorded theme", () => {
+  const { themes, decks, packages } = packaged();
+  // The backfill froze deck 1.0.0 with the theme the pinned story followed live (1.1.0), not
+  // the one it was approved on (1.0.0).
+  const followed = [
+    {
+      ...packages[0],
+      members: [
+        {
+          ...packages[0].members[0],
+          publicationId: themes[1].publicationId,
+          version: "1.1.0",
+        },
+        packages[0].members[1],
+      ],
+    },
+    ...packages.slice(1),
+  ];
+  const index = createDesignIndex({
+    themes,
+    storyDesigns: decks,
+    packages: followed,
+  });
+  const legacy = createDesignIndex({ themes, storyDesigns: decks });
+  const pinned = {
+    kind: "story",
+    data: { template: "deck", "template-version": "1.0.0" },
+    approved: { design: "1.0.0", theme: "1.0.0" },
+  };
+  const before = resolveTheme(pinned, legacy, { view: "as-approved" });
+  assert.deepEqual(
+    [before.design.version, before.theme.version],
+    ["1.0.0", "1.0.0"],
+  );
+  assert.deepEqual(
+    resolveTheme(pinned, index, { view: "as-approved" }),
+    before,
+  );
+  // Live, the pin still freezes the whole package version that first froze deck 1.0.0.
+  const live = resolveTheme(pinned, index);
+  assert.deepEqual(
+    [live.package?.version, live.theme.version],
+    ["1.0.0-pinned.1", "1.1.0"],
+  );
+  // A story approved through a package (its approval records the package version beside the
+  // design and theme it drew) as approved takes the recorded package version.
+  const recorded = resolveTheme(
+    {
+      ...pinned,
+      approved: {
+        package: { name: "corporate", version: "1.1.0" },
+        design: "1.1.0",
+        theme: "1.1.0",
+      },
+    },
+    index,
+    { view: "as-approved" },
+  );
+  assert.deepEqual(
+    [
+      recorded.package?.version,
+      recorded.design.version,
+      recorded.theme.version,
+    ],
+    ["1.1.0", "1.1.0", "1.1.0"],
+  );
+});
+
+test("theme packages: as approved, a legacy-pinned story with no approval record keeps the design's approved theme", () => {
+  const { themes, decks, packages } = packaged();
+  // deck 1.0.0 was approved on corporate 1.0.0; the backfill froze it with the theme its
+  // pinned story followed live (1.1.0).
+  const approvedDecks = [
+    { ...decks[0], approved: { theme: "1.0.0" } },
+    ...decks.slice(1),
+  ];
+  const followed = [
+    {
+      ...packages[0],
+      members: [
+        {
+          ...packages[0].members[0],
+          publicationId: themes[1].publicationId,
+          version: "1.1.0",
+        },
+        packages[0].members[1],
+      ],
+    },
+    ...packages.slice(1),
+  ];
+  const index = createDesignIndex({
+    themes,
+    storyDesigns: approvedDecks,
+    packages: followed,
+  });
+  const legacy = createDesignIndex({ themes, storyDesigns: approvedDecks });
+  const pinned = {
+    kind: "story",
+    data: { template: "deck", "template-version": "1.0.0" },
+  };
+  const before = resolveTheme(pinned, legacy, { view: "as-approved" });
+  assert.deepEqual(
+    [before.design.version, before.theme.version],
+    ["1.0.0", "1.0.0"],
+  );
+  const after = resolveTheme(pinned, index, { view: "as-approved" });
+  assert.equal(after.package, undefined);
+  assert.deepEqual(after, before);
+  // Live, the pin takes the package version that first froze deck 1.0.0, with its theme.
+  assert.deepEqual(
+    [
+      resolveTheme(pinned, index).package?.version,
+      resolveTheme(pinned, index).theme.version,
+    ],
+    ["1.0.0-pinned.1", "1.1.0"],
+  );
+});
+
+test("theme packages: a package-version pin freezes design and theme; an unknown one falls back with a problem", () => {
+  const { themes, decks, packages } = packaged();
+  const index = createDesignIndex({ themes, storyDesigns: decks, packages });
+  const at = resolveTheme(
+    {
+      kind: "story",
+      data: { template: "deck", "package-version": "1.1.0" },
+    },
+    index,
+  );
+  assert.deepEqual(
+    [at.package.version, at.design.version, at.theme.version, at.problems],
+    ["1.1.0", "1.1.0", "1.1.0", []],
+  );
+  assert.equal(
+    contentLinks("story", { template: "deck", "package-version": "1.1.0" })
+      .design.packagePin,
+    "1.1.0",
+  );
+  assert.equal(
+    "packagePin" in contentLinks("story", { template: "deck" }).design,
+    false,
+  );
+  const missing = resolveTheme(
+    {
+      kind: "story",
+      data: { template: "deck", "package-version": "9.9.9" },
+    },
+    index,
+  );
+  assert.equal(missing.package, undefined);
+  assert.deepEqual(
+    missing.problems.map((p) => p.code),
+    ["package-version-not-found"],
+  );
+  assert.equal(missing.design.version, "2.0.0");
+});
+
+test("theme packages: follow takes the highest release, never a historic pre-release; as-approved takes the recorded version", () => {
+  const { themes, decks, packages } = packaged();
+  const index = createDesignIndex({ themes, storyDesigns: decks, packages });
+  const fresh = resolveTheme(
+    { kind: "story", data: { template: "deck" } },
+    index,
+  );
+  assert.deepEqual(
+    [fresh.package.version, fresh.package.rule, fresh.design.version],
+    ["2.0.0", "latest", "2.0.0"],
+  );
+  const onlyHistoric = createDesignIndex({
+    themes,
+    storyDesigns: decks,
+    packages: packages.slice(0, 1),
+  });
+  // No release holds the deck: the legacy path decides.
+  assert.equal(
+    resolveTheme({ kind: "story", data: { template: "deck" } }, onlyHistoric)
+      .package,
+    undefined,
+  );
+  const recorded = {
+    kind: "story",
+    data: { template: "deck" },
+    approved: {
+      design: "1.1.0",
+      theme: "1.0.0",
+      package: { name: "corporate", version: "1.0.0" },
+    },
+  };
+  const asApproved = resolveTheme(recorded, index, { view: "as-approved" });
+  assert.deepEqual(
+    [
+      asApproved.package.version,
+      asApproved.design.version,
+      asApproved.theme.version,
+    ],
+    ["1.0.0", "1.1.0", "1.0.0"],
+  );
+  const live = resolveTheme(recorded, index);
+  assert.deepEqual(
+    [live.package.version, live.package.rule, live.theme.version],
+    ["1.1.0", "same-major", "1.1.0"],
+  );
+  // A package record of another package does not apply: the legacy record does.
+  const other = resolveTheme(
+    {
+      ...recorded,
+      approved: {
+        ...recorded.approved,
+        package: { name: "event", version: "1.0.0" },
+      },
+    },
+    index,
+    { view: "as-approved" },
+  );
+  assert.equal(other.package, undefined);
+});
+
+test("theme packages: the member-major guard keeps legacy-approved content on its design major", () => {
+  const { themes, decks, packages } = packaged();
+  const index = createDesignIndex({ themes, storyDesigns: decks, packages });
+  const held = resolveTheme(
+    {
+      kind: "story",
+      data: { template: "deck" },
+      approved: { design: "1.0.0" },
+    },
+    index,
+  );
+  assert.deepEqual(
+    [held.package.version, held.design.version, held.chain[0].heldBack],
+    ["1.1.0", "1.1.0", "2.0.0"],
+  );
+  // deck 1.1.0 was approved on corporate 1.x; following, the package's 1.x theme applies.
+  assert.equal(held.theme.version, "1.1.0");
+  // A package theme of another major than the design's approval holds is left to the legacy rule.
+  const jumped = createDesignIndex({
+    themes,
+    storyDesigns: decks,
+    packages: [
+      ...packages,
+      {
+        ...packages[2],
+        publicationId: "pkg-1.2.0",
+        createdAt: "2026-12-06T00:01:00Z",
+        version: "1.2.0",
+        members: [{ ...packages[3].members[0] }, { ...packages[2].members[1] }],
+      },
+    ],
+  });
+  const guarded = resolveTheme(
+    {
+      kind: "story",
+      data: { template: "deck" },
+      approved: { design: "1.0.0" },
+    },
+    jumped,
+  );
+  assert.deepEqual(
+    [guarded.package.version, guarded.theme.version],
+    ["1.2.0", "1.1.0"],
+  );
+});
+
+// Lead 2026-12-07: a theme major reaches content only through a package major, and then it
+// reaches every design in the package.
+const packageIndex = (themes, decks, versions, extra = {}) => {
+  let at = 0;
+  return createDesignIndex({
+    themes,
+    storyDesigns: decks,
+    packages: versions.map(([version, deck, theme]) => ({
+      publicationId: `pkg-${version}`,
+      createdAt: `2026-12-07T00:00:${String(at++).padStart(2, "0")}Z`,
+      name: "corporate",
+      version,
+      members: [
+        {
+          kind: "theme",
+          name: "corporate",
+          publicationId: theme.publicationId,
+          version: theme.manifest.version,
+        },
+        {
+          kind: "story-template",
+          name: "deck",
+          publicationId: deck.publicationId,
+          version: deck.manifest.version,
+        },
+      ],
+      ...extra,
+    })),
+  });
+};
+const deckStory = (approved) => ({
+  kind: "story",
+  data: { template: "deck" },
+  ...(approved ? { approved } : {}),
+});
+const drawn = (subject, index, view = "live") => {
+  const r = resolveTheme(subject, index, { view });
+  return [r.package?.version, r.design.version, r.theme.version];
+};
+
+test("theme packages: before the package's first release, content that follows resolves as without packages", () => {
+  const { themes, decks, packages } = packaged();
+  const legacy = createDesignIndex({ themes, storyDesigns: decks });
+  // A backfill that stopped after the history: only the version a pinned story needs.
+  const part = createDesignIndex({
+    themes,
+    storyDesigns: decks,
+    packages: packages.slice(0, 1),
+  });
+  for (const approved of [
+    { design: "1.1.0", theme: "1.0.0" },
+    { design: "1.0.0" },
+    {},
+  ])
+    for (const view of ["live", "as-approved"]) {
+      const subject = { kind: "story", data: { template: "deck" }, approved };
+      assert.deepEqual(
+        resolveTheme(subject, part, { view }),
+        resolveTheme(subject, legacy, { view }),
+      );
+    }
+});
+
+test("theme packages: a pin freezes the theme too, so the theme's own link says pin", () => {
+  const { themes, decks, packages } = packaged();
+  const index = createDesignIndex({ themes, storyDesigns: decks, packages });
+  const rules = (data) =>
+    resolveTheme({ kind: "story", data: { template: "deck", ...data } }, index)
+      .chain.filter((l) => l.layer !== "base")
+      .map((l) => [l.layer, l.rule]);
+  for (const data of [
+    { "package-version": "1.0.0" },
+    { "template-version": "1.0.0" },
+  ])
+    assert.deepEqual(rules(data), [
+      ["design", "pin"],
+      ["theme", "pin"],
+    ]);
+});
+
+test("theme packages: a migrated design held on an older theme major stays held through the first package major", () => {
+  const themes = [
+    entry(withVersion(corporate, "1.4.0")),
+    entry(withVersion(corporate, "2.0.0")),
+  ];
+  const decks = [
+    entry(
+      { template: "deck", version: "1.0.0", theme: "corporate" },
+      { approved: { theme: "1.4.0" } },
+    ),
+    // Patched and approved again in package 1.0.1: its approval keeps theme 1.x.
+    entry(
+      { template: "deck", version: "1.0.1", theme: "corporate" },
+      { approved: { theme: "1.4.0" } },
+    ),
+  ];
+  const legacy = createDesignIndex({ themes, storyDesigns: decks.slice(0, 1) });
+  const migrated = packageIndex(themes, decks.slice(0, 1), [
+    ["1.0.0", decks[0], themes[1]],
+  ]);
+  const patched = packageIndex(themes, decks, [
+    ["1.0.0", decks[0], themes[1]],
+    ["1.0.1", decks[1], themes[1]],
+  ]);
+  const never = deckStory();
+  const approved = deckStory({ design: "1.0.0", theme: "1.4.0" });
+  const recorded = deckStory({
+    design: "1.0.0",
+    theme: "1.4.0",
+    package: { name: "corporate", version: "1.0.0" },
+  });
+  for (const subject of [never, approved, recorded]) {
+    assert.equal(resolveTheme(subject, legacy).theme.version, "1.4.0");
+    assert.deepEqual(drawn(subject, migrated), ["1.0.0", "1.0.0", "1.4.0"]);
+    assert.deepEqual(drawn(subject, patched), ["1.0.1", "1.0.1", "1.4.0"]);
+    // As approved: the record, before and after the patch.
+    assert.deepEqual(drawn(subject, migrated, "as-approved").slice(1), [
+      "1.0.0",
+      "1.4.0",
+    ]);
+  }
+  for (const subject of [approved, recorded])
+    assert.deepEqual(drawn(subject, patched, "as-approved").slice(1), [
+      "1.0.0",
+      "1.4.0",
+    ]);
+  // The design's own live view draws what new content on it draws.
+  for (const [index, deck] of [
+    [migrated, decks[0]],
+    [patched, decks[1]],
+  ])
+    assert.equal(
+      resolveTheme(
+        {
+          kind: "story-template",
+          data: deck.manifest,
+          publicationId: deck.publicationId,
+          approved: { theme: "1.4.0" },
+        },
+        index,
+      ).theme.version,
+      "1.4.0",
+    );
+});
+
+test("theme packages: a theme major that came with a package major reaches an unchanged design, and only content on that major", () => {
+  const themes = [
+    entry(withVersion(corporate, "1.4.0")),
+    entry(withVersion(corporate, "2.0.0")),
+  ];
+  const deck = entry(
+    { template: "deck", version: "1.0.0", theme: "corporate" },
+    { approved: { theme: "1.4.0" } },
+  );
+  const before = packageIndex(
+    themes.slice(0, 1),
+    [deck],
+    [["1.0.0", deck, themes[0]]],
+  );
+  const after = packageIndex(
+    themes,
+    [deck],
+    [
+      ["1.0.0", deck, themes[0]],
+      ["2.0.0", deck, themes[1]],
+    ],
+  );
+  assert.deepEqual(drawn(deckStory(), after), ["2.0.0", "1.0.0", "2.0.0"]);
+  const recorded = deckStory({
+    design: "1.0.0",
+    theme: "1.4.0",
+    package: { name: "corporate", version: "1.0.0" },
+  });
+  const approved = deckStory({ design: "1.0.0", theme: "1.4.0" });
+  for (const subject of [recorded, approved]) {
+    assert.deepEqual(drawn(subject, after), ["1.0.0", "1.0.0", "1.4.0"]);
+    const live = resolveTheme(subject, after);
+    assert.equal(live.package.heldBack, "2.0.0");
+    // The design keeps its version: only the theme's layer names a newer one.
+    assert.deepEqual(live.chain.map((l) => [l.kind, l.heldBack]).slice(0, 2), [
+      ["story-template", null],
+      ["theme", "2.0.0"],
+    ]);
+    assert.deepEqual(
+      drawn(subject, after, "as-approved"),
+      drawn(subject, before, "as-approved"),
+    );
+  }
+  // Approved again on 2.0.0: the package's theme, live and as approved.
+  const again = deckStory({
+    design: "1.0.0",
+    theme: "2.0.0",
+    package: { name: "corporate", version: "2.0.0" },
+  });
+  assert.deepEqual(drawn(again, after), ["2.0.0", "1.0.0", "2.0.0"]);
+  assert.deepEqual(drawn(again, after, "as-approved"), [
+    "2.0.0",
+    "1.0.0",
+    "2.0.0",
+  ]);
+  assert.equal(resolveTheme(again, after).package.heldBack, null);
+  // Pins are the same before and after.
+  for (const pin of [
+    { "package-version": "1.0.0" },
+    { "template-version": "1.0.0" },
+  ]) {
+    const pinned = { kind: "story", data: { template: "deck", ...pin } };
+    for (const view of ["live", "as-approved"])
+      assert.deepEqual(
+        resolveTheme(pinned, after, { view }),
+        resolveTheme(pinned, before, { view }),
+      );
+  }
+  // The design's own live view draws what new content on it draws.
+  assert.equal(
+    resolveTheme(
+      {
+        kind: "story-template",
+        data: deck.manifest,
+        publicationId: deck.publicationId,
+        approved: { theme: "1.4.0" },
+      },
+      after,
+    ).theme.version,
+    "2.0.0",
+  );
+});
+
+test("theme packages: legacy-approved content counts as on the first package major, also when its design changed by a patch", () => {
+  const themes = [
+    entry(withVersion(corporate, "1.4.0")),
+    entry(withVersion(corporate, "2.0.0")),
+  ];
+  const decks = [
+    entry(
+      { template: "deck", version: "1.0.0", theme: "corporate" },
+      { approved: { theme: "1.4.0" } },
+    ),
+    entry(
+      { template: "deck", version: "1.0.1", theme: "corporate" },
+      { approved: { theme: "2.0.0" } },
+    ),
+  ];
+  const versions = [
+    ["1.0.0", decks[0], themes[0]],
+    ["2.0.0", decks[1], themes[1]],
+  ];
+  const index = packageIndex(themes, decks, versions);
+  const approved = deckStory({ design: "1.0.0", theme: "1.4.0" });
+  assert.deepEqual(drawn(approved, index), ["1.0.0", "1.0.0", "1.4.0"]);
+  assert.equal(resolveTheme(approved, index).package.heldBack, "2.0.0");
+  assert.deepEqual(drawn(approved, index, "as-approved").slice(1), [
+    "1.0.0",
+    "1.4.0",
+  ]);
+  // The store's entries say the first major themselves: an index that holds only later
+  // versions still knows 2.0.0 is past it.
+  const partial = packageIndex(themes, decks, versions.slice(1), {
+    firstMajor: 1,
+  });
+  assert.equal(
+    selectPackageVersion(
+      partial,
+      { kind: "story-template", name: "deck", pin: null },
+      { design: "1.0.0" },
+    ),
+    null,
+  );
+});
+
+test("theme packages: a package whose member numbers are above its own follows on the package's number", () => {
+  const themes = [entry(withVersion(corporate, "1.4.0"))];
+  const decks = ["2.1.0", "2.1.1"].map((version) =>
+    entry(
+      { template: "deck", version, theme: "corporate" },
+      { approved: { theme: "1.4.0" } },
+    ),
+  );
+  const index = packageIndex(themes, decks, [
+    ["1.0.0", decks[0], themes[0]],
+    ["1.0.1", decks[1], themes[0]],
+  ]);
+  for (const approved of [
+    undefined,
+    { design: "2.1.0", theme: "1.4.0" },
+    {
+      design: "2.1.0",
+      theme: "1.4.0",
+      package: { name: "corporate", version: "1.0.0" },
+    },
+  ])
+    assert.deepEqual(drawn(deckStory(approved), index), [
+      "1.0.1",
+      "2.1.1",
+      "1.4.0",
+    ]);
 });

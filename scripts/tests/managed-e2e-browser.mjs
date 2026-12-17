@@ -5037,7 +5037,7 @@ async function parityWalk(origin, { bea, admin, adminName }) {
     (folder) => folder.slot === "personal-diagrams",
   );
   await freshHome(bea, origin, "Bea Author");
-  const publishedId = await openPublished(bea);
+  await openPublished(bea);
   await bea.locator('[data-slot="document-file-menu"]').first().click();
   const publishedMenu = await openedMenuItems(bea);
   check(
@@ -41198,17 +41198,15 @@ async function toolbarsWalk(origin, { admin, adminName }) {
       mimeType: "image/png",
       buffer: solidPng(800, 400, [200, 80, 40]),
     });
-    let replacedLine = "";
     await verify(
       `${who} (${theme}): Replace on a picture uploads the new file and keeps its alt text and width`,
       async () => {
         await expect
           .poll(
             async () =>
-              (replacedLine =
-                (await saved())
-                  .split("\n")
-                  .find((line) => line.startsWith("::image{")) ?? ""),
+              (await saved())
+                .split("\n")
+                .find((line) => line.startsWith("::image{")) ?? "",
             { timeout: 60000 },
           )
           .toMatch(
@@ -56191,8 +56189,8 @@ async function iconBrowserWalk(origin, { admin, adminName }) {
   const diagramsFolder = (personal.body?.children?.items ?? []).find(
     (folder) => folder.slot === "personal-diagrams",
   );
-  const area = await apiAgain(admin, "GET", "/api/v1/catalog-area?limit=50");
-  const publicCatalog = area.body?.root;
+  // An administrator's read makes the Catalog area when it is not there yet.
+  await apiAgain(admin, "GET", "/api/v1/catalog-area?limit=50");
   const refused = [];
   const onSave = (response) => {
     if (
@@ -56471,8 +56469,8 @@ async function catalogUploadWalk(origin, { admin, adminName }) {
   const label = `Walk Icon ${suffix}`;
   const slug = `walk-icon-${suffix}`;
   const FOLDER = `${UPLOAD_VENDOR}/analytics`;
-  const area = await apiAgain(admin, "GET", "/api/v1/catalog-area?limit=50");
-  const publicCatalog = area.body?.root;
+  // An administrator's read makes the Catalog area when it is not there yet.
+  await apiAgain(admin, "GET", "/api/v1/catalog-area?limit=50");
   const newButton = admin
     .locator(`${EXPLORER} [data-slot="explorer-toolbar"]`)
     .getByRole("button", { name: "New", exact: true });
@@ -103402,6 +103400,11 @@ function walkSteps(origin) {
         await giveBack();
       }
     }),
+    // DG-547: the move into theme packages, and a package's next version, in what people read.
+    step(designPackageWalk, async (w) => {
+      await w.ensureStarterContent();
+      return designPackageWalk(origin, await w.admin());
+    }),
     // DG-329: the design and theme choice in Create and Properties.
     step(designPickerWalk, async (w) => {
       await w.ensureStarterContent();
@@ -103599,8 +103602,9 @@ function walkSteps(origin) {
  * the story's slide paints the new accent. A story's and a document's "as approved" view has no
  * screen or route, so both views are read through the server's own resolver from the harness
  * database: live moves, as approved does not. A major lists what stays, publishes with a notice,
- * and moves neither. Dana approves her own document design the same way. Against `--origin` the
- * step skips. It deletes what it made and puts the grants back.
+ * and moves neither. Dana approves her own document design the same way. Before all that, a theme
+ * package goes the same way (DG-547, `packageReview`): five designs, one proposal, one report, one
+ * approval. Against `--origin` the step skips. It deletes what it made and puts the grants back.
  */
 async function designReviewWalk(
   origin,
@@ -103914,6 +103918,271 @@ async function designReviewWalk(
       .toLowerCase();
   };
 
+  /**
+   * DG-547 (P1): a theme package's next version through the screens. The theme, two story designs
+   * and two document designs change in one package draft, which is one proposal with one impact
+   * report by design, and one approval publishes the package's one new version and all five
+   * designs with it.
+   */
+  const packageReview = async () => {
+    const world = await designPackageWorld(admin, who);
+    const shownId = () =>
+      admin.evaluate(() => location.hash.match(/^#m\/doc\/([^/?]+)/)?.[1]);
+    const draftPage = admin.locator('[data-slot="package-draft"]');
+    const submit = draftPage.locator('[data-slot="package-submit"]');
+    const group = (caption) =>
+      admin
+        .locator(`[data-design-package="${world.name}"]`)
+        .filter({ hasText: caption });
+    try {
+      await world.seed();
+      const before = await world.backfill();
+      // With nothing following the package, the report says so instead of listing its designs.
+      await world.content("deck", `Package follower ${world.suffix}`);
+      await openSection(admin, "themes");
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      await verify(
+        `${who}: Themes shows the package with its version and number of designs`,
+        () =>
+          expect(group("Theme package · 1.0 · 5 designs")).toBeVisible({
+            timeout: 30_000,
+          }),
+      );
+      await startDraft(admin, "themes", world.of.theme.title);
+      await expect(draftPage).toBeVisible({ timeout: 30_000 });
+      const packageDraftId = await shownId();
+      world.drafts.add(packageDraftId);
+      await verify(
+        `${who}: New draft of a packaged theme opens the package draft: five designs, none changed, nothing to submit`,
+        async () => {
+          await expect(draftPage.locator("[data-package-member]")).toHaveCount(
+            5,
+          );
+          await expect(draftPage.locator("[data-package-change]")).toHaveCount(
+            0,
+          );
+          await expect(
+            draftPage.locator('[data-slot="package-problems"]'),
+          ).toBeVisible({ timeout: 30_000 });
+          await expect(submit).toBeDisabled();
+        },
+      );
+      const opened = await openPackageMember(admin, world.of.theme.member);
+      world.drafts.add(opened.draftId);
+      await verify(
+        `${who}: a design in a package offers its package draft in the File menu, not a submit of its own`,
+        async () => {
+          await expect(async () => {
+            if ((await admin.getByRole("menu").count()) === 0)
+              await admin
+                .locator(
+                  '[data-slot="diagram-toolbar"] [data-slot="document-file-menu"]',
+                )
+                .click();
+            await expect(admin.getByRole("menu")).toBeVisible({
+              timeout: 3000,
+            });
+          }).toPass({ timeout: 20_000 });
+          await expect(
+            admin.getByRole("menuitem", { name: "Suggest changes…" }),
+          ).toHaveCount(0);
+          await admin
+            .getByRole("menuitem", { name: "Open package draft" })
+            .click();
+          await expect(draftPage).toBeVisible({ timeout: 30_000 });
+          expect(await shownId()).toBe(packageDraftId);
+        },
+      );
+      const colours = {
+        theme: MINOR,
+        deck: "#2B1230",
+        deck2: "#0B2F33",
+        paper: "#5A1130",
+        paper2: "#0B4F33",
+      };
+      for (const [key, colour] of Object.entries(colours)) {
+        const answered = await world.changeMember(key, colour);
+        check(
+          `${who}: the change of ${world.of[key].title} goes into the same package draft`,
+          answered === packageDraftId,
+          answered,
+        );
+      }
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      await verify(
+        `${who}: the package draft marks all five designs changed and says which version it needs`,
+        async () => {
+          await expect(
+            draftPage.locator('[data-package-change="changed"]'),
+          ).toHaveCount(5, { timeout: 30_000 });
+          await expect(
+            draftPage.locator('[data-slot="package-problems"]'),
+          ).toContainText("Set the package version to 1.0.1.");
+          await expect(submit).toBeDisabled();
+        },
+      );
+      await shot(admin, "design-review-package-draft-light");
+      const bar = admin.locator('button[aria-keyshortcuts="E"]').first();
+      await bar.click();
+      await expect(bar).toHaveAttribute("aria-label", "Done", {
+        timeout: 15_000,
+      });
+      await admin
+        .locator('[data-slot="profile-editor-toggle"] [data-editor="visual"]')
+        .first()
+        .click();
+      const version = draftPage.locator('[data-slot="package-version-input"]');
+      await verify(
+        `${who}: the version the change needs is offered, never set for the person`,
+        async () => {
+          await expect(version).toHaveValue("1.0.0", { timeout: 15_000 });
+          await expect(
+            draftPage.locator('[data-slot="package-version-suggested"]'),
+          ).toHaveText("Use 1.0.1", { timeout: 30_000 });
+        },
+      );
+      await version.fill("1.1.0");
+      await version.press("Enter");
+      check(
+        `${who}: the package's version 1.1.0 is saved`,
+        (await savedWhen(admin, packageDraftId, (text) =>
+          /^version: 1\.1\.0$/m.test(text),
+        )) !== null,
+      );
+      await bar.click();
+      await expect(bar).toHaveAttribute("aria-label", "Edit", {
+        timeout: 15_000,
+      });
+      await verify(
+        `${who}: with a version that fits, Submit package is ready`,
+        async () => {
+          await expect(submit).toBeEnabled({ timeout: 30_000 });
+          await expect(
+            draftPage.locator('[data-slot="package-problems"]'),
+          ).toHaveCount(0);
+        },
+      );
+      await submit.click();
+      const dialog = admin.locator('[data-slot="managed-submit"]');
+      await expect(dialog).toBeVisible({ timeout: 15_000 });
+      await dialog
+        .locator("#managed-proposal-summary")
+        .fill("New colours for the whole package.");
+      const submitted = await responseTo(
+        admin,
+        answers("POST", (path) => path === "/api/v1/proposals"),
+        () =>
+          dialog.getByRole("button", { name: "Submit", exact: true }).click(),
+      );
+      const proposalId = (await submitted.json().catch(() => ({}))).id;
+      check(
+        `${who}: the five changes are one proposal (201)`,
+        submitted.status() === 201,
+        submitted.status(),
+      );
+      await verify(
+        `${who}: the review lists the package's five changed designs`,
+        () =>
+          expect(
+            reviewsModal(admin).locator(
+              '[data-slot="reviews-package-members"] [data-package-change="changed"]',
+            ),
+          ).toHaveCount(5, { timeout: 30_000 }),
+      );
+      await shot(admin, "design-review-package-entry-light");
+      await passGate(admin, "theme package");
+      await verify(`${who}: one impact report, by design`, async () => {
+        const modal = reviewsModal(admin);
+        await expect(
+          modal.locator('[data-slot="design-impact-report"]'),
+        ).toHaveCount(1);
+        for (const entry of world.designs)
+          await expect(
+            modal.locator(`[data-impact-member="${entry.member}"]`),
+          ).toHaveCount(1);
+      });
+      await shot(admin, "design-review-package-report-light");
+      const keptTheme = await keepTheme(admin);
+      try {
+        await preferTheme(admin, DARK);
+        await openFromList(admin, proposalId);
+        await reviewsModal(admin)
+          .locator('[data-slot="design-impact-tab"]')
+          .click();
+        await reviewsModal(admin)
+          .locator("[data-impact-member]")
+          .first()
+          .waitFor({ timeout: 30_000 });
+        await shot(admin, "design-review-package-report-dark");
+        await admin.goto(`${origin}/#m/doc/${packageDraftId}`, {
+          waitUntil: "domcontentloaded",
+        });
+        await admin.reload({ waitUntil: "domcontentloaded" });
+        await expect(draftPage).toBeVisible({ timeout: 30_000 });
+        await shot(admin, "design-review-package-draft-dark");
+      } finally {
+        await restoreTheme(admin, keptTheme);
+      }
+      await openFromList(admin, proposalId);
+      await passGate(admin, "theme package, back in light");
+      await approveNow(admin, adminName, packageDraftId);
+      const after = await world.pack();
+      const was = new Map(
+        (before?.members ?? []).map((member) => [member.documentId, member]),
+      );
+      const heads = [];
+      for (const member of after?.members ?? [])
+        heads.push(
+          (await world.publicationOf(member.documentId)) ===
+            member.publicationId,
+        );
+      check(
+        `${who}: the one approval publishes package 1.1.0 and all five designs with it`,
+        after?.version === "1.1.0" &&
+          after.members.length === 5 &&
+          heads.every(Boolean) &&
+          after.members.every(
+            (member) =>
+              member.version === "1.0.1" &&
+              member.publicationId !==
+                was.get(member.documentId)?.publicationId,
+          ),
+        JSON.stringify(after ?? null),
+      );
+      // A first version's proposal (the setup's, the move's) expects no publication.
+      const mine = await api(
+        admin,
+        "GET",
+        "/api/v1/proposals?view=mine&status=approved&limit=100",
+      );
+      const targets = new Set([
+        world.packageId,
+        ...world.designs.map((entry) => entry.id),
+      ]);
+      const forPackage = (mine.body?.items ?? []).filter(
+        (item) =>
+          targets.has(item.targetDocumentId) &&
+          item.expectedPublicationId !== null,
+      );
+      check(
+        `${who}: the author's list shows that one proposal, not one for each design`,
+        forPackage.length === 1 && forPackage[0].id === proposalId,
+        `${outcome(mine)} ${JSON.stringify(forPackage.map((item) => item.id))}`,
+      );
+      await openSection(admin, "themes");
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      await verify(`${who}: Themes shows the package's new version`, () =>
+        expect(group("Theme package · 1.1 · 5 designs")).toBeVisible({
+          timeout: 30_000,
+        }),
+      );
+      await group("Theme package").scrollIntoViewIfNeeded();
+      await shot(admin, "design-review-package-themes-light");
+    } finally {
+      await world.remove();
+    }
+  };
+
   const made = [];
   // A draft is private to the person who started it: only they read and delete it.
   const drafts = [];
@@ -104050,6 +104319,8 @@ async function designReviewWalk(
     outcome(named),
   );
   try {
+    // First, so the move into packages meets none of the designs seeded below.
+    await packageReview();
     const slot = (name) =>
       (area.body?.children?.items ?? []).find((folder) => folder.slot === name)
         ?.id;
@@ -104694,6 +104965,9 @@ async function designPickerWalk(origin, { admin, adminName }) {
     await admin.keyboard.press("ControlOrMeta+z");
   };
 
+  // Pin writes the version of the design's theme package.
+  await starterPackages(admin, who);
+
   // 1. A story from a starter: the default preselected, its name in the front matter.
   const band = await homeActions(admin, origin, adminName);
   await band.getByRole("button", { name: "New asset", exact: true }).click();
@@ -104786,7 +105060,9 @@ async function designPickerWalk(origin, { admin, adminName }) {
   const pinned = await savedAfter(storyId, storyText);
   check(
     `${who}: Pin changes one front matter line`,
-    oneLineApart(storyText, pinned) && /^template-version: \d/m.test(pinned),
+    oneLineApart(storyText, pinned) &&
+      /^package-version: \d/m.test(pinned) &&
+      !/^template-version: /m.test(pinned),
     JSON.stringify(pinned.slice(0, 200)),
   );
   await undoInEditor();
@@ -104897,9 +105173,10 @@ async function designPickerWalk(origin, { admin, adminName }) {
   const switchedPinned = await savedAfter(documentId, pinnedDocument);
   check(
     `${who}: a switch of a pinned document names the new design and drops the pin`,
-    /^design-version: /m.test(pinnedDocument) &&
+    /^package-version: /m.test(pinnedDocument) &&
+      !/^design-version: /m.test(pinnedDocument) &&
       /^design: plain$/m.test(switchedPinned) &&
-      !/^design-version: /m.test(switchedPinned),
+      !/^(design|package)-version: /m.test(switchedPinned),
     JSON.stringify(switchedPinned.slice(0, 200)),
   );
   await undoInEditor();
@@ -105452,6 +105729,933 @@ async function deleteDocuments(page, ids) {
 }
 
 /**
+ * DG-547: on a theme package draft's page, Edit in the row of the design `member`
+ * ("theme:corporate") opens that design's own draft. Both drafts' ids.
+ */
+async function openPackageMember(page, member) {
+  await expect(page.locator('[data-slot="package-draft"]')).toBeVisible({
+    timeout: 30000,
+  });
+  const shownId = () =>
+    page.evaluate(() => location.hash.match(/^#m\/doc\/([^/?]+)/)?.[1] ?? null);
+  const packageDraftId = await shownId();
+  await page
+    .locator(`[data-package-member="${member}"]`)
+    .locator('[data-slot="package-member-edit"]')
+    .click();
+  await expect.poll(shownId, { timeout: 30000 }).not.toBe(packageDraftId);
+  await designDraftReady(page, member.slice(0, member.indexOf(":")));
+  return { packageDraftId, draftId: await shownId() };
+}
+
+/** DG-547: what submitting the draft `id` (a package's, or a member's) would publish. */
+const draftPackage = (page, id) =>
+  apiAgain(page, "GET", `/api/v1/design-drafts/${id}/package`);
+
+/** The document's head text changed and saved as its next revision. */
+async function saveChanged(page, documentId, change, summary) {
+  const current = await api(page, "GET", `/api/v1/documents/${documentId}`);
+  const head = await headOf(page, documentId);
+  return api(
+    page,
+    "POST",
+    `/api/v1/documents/${documentId}/revisions`,
+    {
+      expectedRevisionId: current.body?.headRevisionId,
+      yaml: change(head.yaml),
+      schemaVersion: "1",
+      summary,
+    },
+    { "If-Match": current.etag ?? "" },
+  );
+}
+
+/** The head of `submittedDocumentId` proposed for `targetDocumentId` and approved by its author. */
+async function proposeAndApprove(
+  page,
+  { targetDocumentId, submittedDocumentId, expectedPublicationId, summary },
+) {
+  const head = await api(
+    page,
+    "GET",
+    `/api/v1/documents/${submittedDocumentId}`,
+  );
+  const proposal = await api(page, "POST", "/api/v1/proposals", {
+    targetDocumentId,
+    submittedDocumentId,
+    submittedRevisionId: head.body?.headRevisionId,
+    expectedPublicationId,
+    summary,
+  });
+  if (proposal.status !== 201) return proposal;
+  // Submitting a package appends to its drafts, so what is approved is read from the proposal.
+  const review = await api(
+    page,
+    "GET",
+    `/api/v1/proposals/${proposal.body?.id}`,
+  );
+  return api(
+    page,
+    "POST",
+    `/api/v1/proposals/${proposal.body?.id}/approve`,
+    {
+      expectedPublicationId: review.body?.expectedPublicationId ?? null,
+      submittedRevisionId: review.body?.submittedRevisionId,
+      comment: "Approved by its author (walk).",
+    },
+    { "If-Match": review.etag ?? "", "Idempotency-Key": randomUUID() },
+  );
+}
+
+/**
+ * DG-547: the theme package draft `packageDraftId` at `version` (else the version the server
+ * asks for), proposed and approved by its author. The approval's answer, or the first refusal.
+ */
+async function publishPackageDraft(
+  page,
+  packageDraftId,
+  summary,
+  version = null,
+) {
+  const asked = await draftPackage(page, packageDraftId);
+  const bump = asked.body?.bump;
+  if (asked.status !== 200 || !bump) return asked;
+  const wanted = version ?? bump.suggestedVersion ?? bump.proposedVersion;
+  if (wanted !== bump.proposedVersion) {
+    const saved = await saveChanged(
+      page,
+      packageDraftId,
+      (text) => text.replace(/^version: .*$/m, `version: ${wanted}`),
+      summary,
+    );
+    if (saved.status !== 201) return saved;
+  }
+  return proposeAndApprove(page, {
+    targetDocumentId: bump.packageId,
+    submittedDocumentId: packageDraftId,
+    expectedPublicationId: bump.expectedPublicationId,
+    summary,
+  });
+}
+
+/** The element's picture once it has stopped changing (two equal pictures in a row). */
+async function steadyPicture(page, locator) {
+  let last = null;
+  for (let turn = 0; turn < 25; turn += 1) {
+    const picture = await locator.screenshot({
+      animations: "disabled",
+      caret: "hide",
+    });
+    if (last && picture.equals(last)) return picture;
+    last = picture;
+    await page.waitForTimeout(400);
+  }
+  throw new Error("The picture did not stop changing in 10 seconds.");
+}
+
+/** How many pixels differ between two pictures (PNG); every pixel when their sizes differ. */
+async function differingPixels(page, a, b) {
+  if (a.equals(b)) return 0;
+  return page.evaluate(
+    async (pictures) => {
+      const [x, y] = await Promise.all(
+        pictures.map(async (picture) => {
+          const bytes = Uint8Array.from(atob(picture), (c) => c.charCodeAt(0));
+          const bitmap = await createImageBitmap(new Blob([bytes]));
+          const canvas = document.createElement("canvas");
+          canvas.width = bitmap.width;
+          canvas.height = bitmap.height;
+          const paint = canvas.getContext("2d");
+          paint.drawImage(bitmap, 0, 0);
+          return paint.getImageData(0, 0, bitmap.width, bitmap.height);
+        }),
+      );
+      if (x.width !== y.width || x.height !== y.height)
+        return Math.max(x.width * x.height, y.width * y.height);
+      let count = 0;
+      for (let at = 0; at < x.data.length; at += 4)
+        if (
+          x.data[at] !== y.data[at] ||
+          x.data[at + 1] !== y.data[at + 1] ||
+          x.data[at + 2] !== y.data[at + 2] ||
+          x.data[at + 3] !== y.data[at + 3]
+        )
+          count += 1;
+      return count;
+    },
+    [a.toString("base64"), b.toString("base64")],
+  );
+}
+
+/**
+ * DG-547: the server moves the starter designs into their theme package when an administrator
+ * first reads the Public area. Asks for that read, checks the package is there and answers the
+ * Design area, so a step run on its own starts from the same state as in the whole walk.
+ */
+async function starterPackages(admin, who) {
+  const delivered = await apiAgain(admin, "GET", "/api/v1/public");
+  const area = await api(admin, "GET", "/api/v1/design-area?limit=50");
+  const names = (area.body?.packages ?? []).map((entry) => entry.name);
+  check(
+    `Setup: ${who}: the server has moved the starter designs into their theme package`,
+    names.includes("corporate"),
+    `${outcome(delivered)}, ${JSON.stringify(names)}`,
+  );
+  return area;
+}
+
+/**
+ * DG-547: a theme with two story designs and two document designs, as an installation holds them
+ * before theme packages, for the steps that need the harness database (no route creates a theme
+ * or a design from text; see themedDiagramWalk). `seed()` publishes the five designs at 1.0.0,
+ * `content(kind, name, pin)` a story or a document on one of them, `stepAlone(key, colour)` a
+ * design's next version the way it was published before packages. `backfill()` runs the release's
+ * own move into packages (server/managed/design-package-backfill.mjs) as the signed-in
+ * administrator. The server runs that move itself once, in an administrator's first read of
+ * Public, for every design in no package: `seed()` makes that read first, so the server's run
+ * takes the starter designs only.
+ */
+async function designPackageWorld(admin, who) {
+  const { CONTENT_RENDERER } =
+    await import("../../server/managed/source-selection.mjs");
+  const { resolvePublications } =
+    await import("../../server/managed/design-resolution.mjs");
+  const { backfillDesignPackages } =
+    await import("../../server/managed/design-package-backfill.mjs");
+  const { createGroupAdministratorEvidence } =
+    await import("../../server/managed/facts.mjs");
+  const suffix = randomUUID().slice(0, 8);
+  const name = `walk-pack-${suffix}`;
+  const design = (key, kind, slot, of, title) => ({
+    key,
+    kind,
+    slot,
+    name: of,
+    title,
+    member: `${kind}:${of}`,
+    id: null,
+  });
+  const designs = [
+    design("theme", "theme", "design-themes", name, `Pack theme ${suffix}`),
+    design(
+      "deck",
+      "story-template",
+      "design-stories",
+      `walk-pitch-${suffix}`,
+      `Pack pitch ${suffix}`,
+    ),
+    design(
+      "deck2",
+      "story-template",
+      "design-stories",
+      `walk-update-${suffix}`,
+      `Pack update ${suffix}`,
+    ),
+    design(
+      "paper",
+      "document-design",
+      "design-documents",
+      `walk-report-${suffix}`,
+      `Pack report ${suffix}`,
+    ),
+    design(
+      "paper2",
+      "document-design",
+      "design-documents",
+      `walk-memo-${suffix}`,
+      `Pack memo ${suffix}`,
+    ),
+  ];
+  const of = Object.fromEntries(designs.map((entry) => [entry.key, entry]));
+  // The one colour each kind changes: the theme's accent, a story design's dark ground, a
+  // document design's section headings.
+  const COLOUR = {
+    theme: /^( +accent: ).*$/m,
+    "story-template": /^( +surface-dark: ).*$/m,
+    "document-design": /^( +heading-2: ).*$/m,
+  };
+  const recolour = (kind, colour) => (text) => {
+    if (!COLOUR[kind].test(text))
+      throw new Error(`The walk's ${kind} has no colour to change.`);
+    return text.replace(COLOUR[kind], `$1"${colour}"`);
+  };
+  const fixture = (file) =>
+    readFileSync(join(root, "tests/fixtures/design", file), "utf8");
+  // The designs name no artwork: a theme save refuses a picture the tenant does not hold.
+  const textOf = (entry) => {
+    if (entry.kind === "theme") {
+      const theme = parseDocument(fixture("corporate.theme.yaml"));
+      theme.set("theme", entry.name);
+      theme.set("label", entry.title);
+      theme.delete("artwork");
+      theme.delete("logos");
+      return theme.toString();
+    }
+    if (entry.kind === "document-design") {
+      // The basic family: its title takes the theme's accent, its section headings `heading-2`.
+      const paper = parseDocument(fixture("native-print.document-design.yaml"));
+      paper.set("design", entry.name);
+      paper.set("label", entry.title);
+      paper.set("theme", name);
+      paper.setIn(["overrides", "document", "heading-2"], "#0F2D4F");
+      return paper.toString();
+    }
+    return readFileSync(TEMPLATE_STARTER, "utf8")
+      .replace(/^template: corporate$/m, `template: ${entry.name}`)
+      .replace(/^version: .*$/m, "version: 1.0.0")
+      .replace(/^theme: corporate$/m, `theme: ${name}`);
+  };
+
+  const session = (await sessionStatus(admin)).body?.subject;
+  const password = JSON.parse(
+    readFileSync(join(ready.stateDir, "secrets.json"), "utf8"),
+  ).databasePassword;
+  const store = createPostgresStore({
+    connectionString: `postgresql://atlas_dev:${password}@127.0.0.1:${ready.database.port}/atlas_dev`,
+    ssl: false,
+  });
+  const publicationOf = async (documentId) =>
+    (await api(admin, "GET", `/api/v1/documents/${documentId}`)).body
+      ?.publicationId ?? null;
+  const content = [];
+  // Every draft the steps opened: the packages' and the members'.
+  const drafts = new Set();
+  const world = {
+    name,
+    suffix,
+    designs,
+    of,
+    store,
+    recolour,
+    publicationOf,
+    drafts,
+    packageId: null,
+    async seed() {
+      const area = await starterPackages(admin, who);
+      const answers = [];
+      for (const entry of designs) {
+        const created = await store.transaction((tx) =>
+          tx.documents.createWithRevision({
+            folderId: (area.body?.children?.items ?? []).find(
+              (folder) => folder.slot === entry.slot,
+            )?.id,
+            ownerId: session?.id,
+            title: entry.title,
+            kind: entry.kind,
+            visibility: "shared",
+            revision: {
+              sourceBytes: Buffer.from(textOf(entry)),
+              actorId: session?.id,
+              valid: true,
+              schemaVersion: "1",
+              rendererVersion: CONTENT_RENDERER,
+            },
+            audit: {
+              actorId: session?.id,
+              action: "design-package.walk-fixture",
+              requestId: randomUUID(),
+            },
+          }),
+        );
+        entry.id = created.document?.id ?? created.id;
+        answers.push(
+          await proposeAndApprove(admin, {
+            targetDocumentId: entry.id,
+            submittedDocumentId: entry.id,
+            expectedPublicationId: null,
+            summary: "The walk's design.",
+          }),
+        );
+      }
+      check(
+        `Setup: ${who}: a theme, two story designs and two document designs are published`,
+        answers.every((answer) => answer.status === 201),
+        answers.map(outcome).join(", "),
+      );
+    },
+    /**
+     * A published story (on a story design) or document; `pin` a version of the design, or of the
+     * theme package with `pinKey` "package-version", or null.
+     */
+    async content(key, title, pin = null, pinKey = null) {
+      const entry = of[key];
+      const folderId = await personalRootId(admin);
+      const created =
+        entry.kind === "story-template"
+          ? await api(admin, "POST", "/api/v1/stories", {
+              folderId,
+              title,
+              yaml: [
+                "---",
+                "kind: customer-pitch",
+                `template: ${entry.name}`,
+                ...(pin ? [`${pinKey ?? "template-version"}: ${pin}`] : []),
+                `title: "${title}"`,
+                "customer: Walk",
+                "story:",
+                "  scenes:",
+                "    - type: slide",
+                "      id: s-open",
+                '      explanation: "What the story is about."',
+                "  connections: []",
+                "  routes:",
+                "    - id: rt-main",
+                "      title: Main",
+                "      default: true",
+                "      stops: [s-open]",
+                "---",
+                "",
+                "--- {#s-open layout=cover}",
+                `# ${title}`,
+                "",
+              ].join("\n"),
+            })
+          : await api(admin, "POST", "/api/v1/documents", {
+              folderId,
+              title,
+              kind: "doc",
+              yaml: [
+                "---",
+                `title: ${title}`,
+                `design: ${entry.name}`,
+                ...(pin ? [`${pinKey ?? "design-version"}: ${pin}`] : []),
+                "---",
+                "",
+                `# ${title}`,
+                "",
+                "One paragraph of text.",
+                "",
+                "## What the report is about",
+                "",
+                "One paragraph of text.",
+                "",
+                "## What we found this year",
+                "",
+                "One paragraph of text.",
+                "",
+                "## What happens after this",
+                "",
+                "One paragraph of text.",
+                "",
+              ].join("\n"),
+              schemaVersion: "1",
+              dependencySelections: [],
+            });
+      if (created.body?.id) content.push(created.body.id);
+      const published = created.body?.id
+        ? await proposeAndApprove(admin, {
+            targetDocumentId: created.body.id,
+            submittedDocumentId: created.body.id,
+            expectedPublicationId: null,
+            summary: "The walk's work.",
+          })
+        : created;
+      check(
+        `Setup: ${who}: "${title}" is published${pin ? `, pinned to ${pin}` : ""}`,
+        published.status === 201,
+        `${outcome(created)}, ${outcome(published)}`,
+      );
+      return {
+        id: created.body?.id,
+        title,
+        kind: entry.kind === "story-template" ? "story" : "document",
+        publicationId: await publicationOf(created.body?.id),
+      };
+    },
+    /** The design's next version, proposed alone: it is in no package yet. */
+    async stepAlone(key, version, colour) {
+      const entry = of[key];
+      const expectedPublicationId = await publicationOf(entry.id);
+      const draft = await api(admin, "POST", "/api/v1/design-drafts", {
+        sourcePublicationId: expectedPublicationId,
+      });
+      const draftId = draft.body?.documentId ?? draft.body?.id;
+      drafts.add(draftId);
+      const saved = await saveChanged(
+        admin,
+        draftId,
+        (text) =>
+          recolour(
+            entry.kind,
+            colour,
+          )(text).replace(/^version: .*$/m, `version: ${version}`),
+        "A next version.",
+      );
+      const approved = await proposeAndApprove(admin, {
+        targetDocumentId: entry.id,
+        submittedDocumentId: draftId,
+        expectedPublicationId,
+        summary: "A next version.",
+      });
+      check(
+        `Setup: ${who}: ${entry.title} ${version} is published on its own`,
+        approved.status === 201,
+        [draft, saved, approved].map(outcome).join(", "),
+      );
+    },
+    /** The release's move into packages, as this administrator; the package as the area reads it. */
+    async backfill() {
+      const row = (
+        await store.read((tx) =>
+          tx.query(
+            "SELECT s.id,s.version,s.eligibility_identity_version,s.eligibility_group_ids,u.tenant_id,u.object_id,u.display_name FROM sessions s JOIN subjects u ON u.id=s.subject_id WHERE s.subject_id=$1 AND s.revoked_at IS NULL AND s.absolute_expires_at>now() AND s.idle_expires_at>now() AND s.eligibility_checked_at IS NOT NULL ORDER BY s.eligibility_checked_at DESC LIMIT 1",
+            [session?.id],
+          ),
+        )
+      ).rows[0];
+      const groupIds = row?.eligibility_group_ids ?? [];
+      const logged = [];
+      let result = null;
+      for (let pass = 0; pass < 10 && !result?.complete; pass += 1) {
+        const now = Date.now();
+        result = await backfillDesignPackages({
+          store,
+          tenantId: row?.tenant_id,
+          directory: {},
+          administratorEvidence: createGroupAdministratorEvidence({
+            tenantId: row?.tenant_id,
+            groupObjectId: DEV_ADMINISTRATORS,
+          }),
+          actor: {
+            tenantId: row?.tenant_id,
+            objectId: row?.object_id,
+            displayName: row?.display_name,
+            groupIds,
+            eligible: true,
+            complete: true,
+            identityVersion: row?.eligibility_identity_version,
+            verifiedAt: now - 1000,
+            expiresAt: now + 300_000,
+            writableUntil: now + 300_000,
+            id: session?.id,
+            sessionId: row?.id,
+            sessionVersion: String(row?.version),
+          },
+          logger: (entry) => logged.push(entry),
+          deadline: now + 60_000,
+        });
+      }
+      const pack = await world.pack();
+      world.packageId = pack?.documentId ?? null;
+      check(
+        `${who}: the move into packages makes theme package 1.0.0 with the theme and its four designs`,
+        result?.complete === true &&
+          pack?.version === "1.0.0" &&
+          pack.members.length === 5 &&
+          designs.every((entry) =>
+            pack.members.some(
+              (member) =>
+                member.documentId === entry.id && member.kind === entry.kind,
+            ),
+          ),
+        JSON.stringify({
+          version: pack?.version ?? null,
+          members: pack?.members?.length ?? 0,
+          logged,
+        }),
+      );
+      return pack;
+    },
+    /** The package as the Design area reads it, or null. */
+    async pack() {
+      const area = await apiAgain(admin, "GET", "/api/v1/design-area?limit=50");
+      return (
+        (area.body?.packages ?? []).find((entry) => entry.name === name) ?? null
+      );
+    },
+    /** What a publication resolves in a view ("live" or "as-approved"; the latter has no screen). */
+    async view(publicationId, view) {
+      return (
+        await store.read((tx) =>
+          resolvePublications(tx, {
+            publicationIds: [publicationId],
+            view,
+            readable: async () => true,
+            tenantId: session?.tenantId,
+          }),
+        )
+      ).get(publicationId);
+    },
+    /**
+     * A design's draft in the package draft of this administrator, its colour changed. The
+     * package draft's id.
+     */
+    async changeMember(key, colour) {
+      const entry = of[key];
+      const draft = await api(admin, "POST", "/api/v1/design-drafts", {
+        sourcePublicationId: await publicationOf(entry.id),
+      });
+      const draftId = draft.body?.documentId ?? draft.body?.id;
+      drafts.add(draftId);
+      drafts.add(draft.body?.packageDraftId);
+      const saved = await saveChanged(
+        admin,
+        draftId,
+        recolour(entry.kind, colour),
+        "A new colour.",
+      );
+      check(
+        `${who}: ${entry.title} opens in the package draft and saves its new colour`,
+        (draft.status === 201 || draft.status === 200) &&
+          Boolean(draft.body?.packageDraftId) &&
+          saved.status === 201,
+        `${outcome(draft)}, ${outcome(saved)}`,
+      );
+      return draft.body?.packageDraftId ?? null;
+    },
+    /** Deletes what the step made; a draft a published version came from stays, as it says. */
+    async remove() {
+      try {
+        const remove = async (id) => {
+          const current = await api(admin, "GET", `/api/v1/documents/${id}`);
+          const removed = await api(
+            admin,
+            "DELETE",
+            `/api/v1/documents/${id}`,
+            undefined,
+            { "If-Match": current.etag ?? "" },
+          );
+          return removed.status === 409 &&
+            removed.body?.error ===
+              "A published version came from this document, so it stays."
+            ? "stays"
+            : String(removed.status);
+        };
+        // A draft's read goes through its design, so the drafts go first.
+        const ofDrafts = [];
+        for (const id of [...drafts].filter(Boolean))
+          ofDrafts.push(await remove(id));
+        const rest = [];
+        for (const id of [
+          ...content.reverse(),
+          world.packageId,
+          ...designs.map((entry) => entry.id).reverse(),
+        ].filter(Boolean))
+          rest.push(await remove(id));
+        check(
+          `Cleanup: ${who}: its drafts are deleted or stay with their published version, the rest is deleted`,
+          ofDrafts.every((result) => result === "204" || result === "stays") &&
+            rest.every((result) => result === "204"),
+          `${ofDrafts.join(" ")} | ${rest.join(" ")}`,
+        );
+      } finally {
+        await store.close();
+      }
+    },
+  };
+  return world;
+}
+
+/** The administrators' group of the development sign-in (server/managed/dev-identity.mjs). */
+const DEV_ADMINISTRATORS = "de000000-0000-4000-8000-00000000a000";
+
+/**
+ * designPackageWalk (DG-547, P4 and P5): what moving the designs into a theme package, and the
+ * package's next version, do to the work that uses them.
+ *
+ * Before: a theme, two story designs and two document designs; a story and a document that follow
+ * their design, and a story and a document pinned to its version 1.0.0; then each design's own
+ * 1.1.0, so following and pinned work look different. P5: the move into packages makes package
+ * 1.0.0, and the slide and the first page of all four are the same pixel for pixel, in light and
+ * in dark. P4: a document pinned to package 1.0.0 (`package-version:`) joins them, and package
+ * 1.1.0 changes the theme and both designs; the story and the document that follow show the new
+ * colours, in light and in dark, the pinned ones keep theirs, the theme's accent included, and
+ * what each was approved with stays (that view has no screen, so it is read through the server's
+ * own resolver). Against `--origin` the step skips. It deletes what it made.
+ */
+async function designPackageWalk(origin, { admin }) {
+  const who = "designPackageWalk";
+  if (!ready) {
+    const msg = `${who} needs the harness database (seeded designs); not run against --origin`;
+    report.skipped.push(msg);
+    console.log(`SKIP ${msg}`);
+    return;
+  }
+  const errorsBefore = admin.errors.length;
+  const keptTheme = await keepTheme(admin);
+  const keptViews = await keepPreviewViews(admin);
+  const world = await designPackageWorld(admin, who);
+  const ACCENT = { before: "#009845", after: "#123456" };
+  // The document design's section headings: its 1.0.0, its own 1.1.0, package 1.1.0.
+  const HEADING = { first: "#0F2D4F", alone: "#5A1130", after: "#0B4F33" };
+  const rgb = (hex) =>
+    `rgb(${[1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)).join(", ")})`;
+  /** The colours each document's first page was last drawn with: its title and its headings. */
+  const drawn = new Map();
+  const drawnAs = (item, accent, heading) =>
+    ["light", "dark"].every(
+      (scheme) =>
+        drawn.get(`${item.name}, ${scheme}`) ===
+        `title ${rgb(accent)}, headings ${rgb(heading)}`,
+    );
+  const opened = async (hash) => {
+    await admin.goto(`${origin}/#blank`, { waitUntil: "domcontentloaded" });
+    await admin.goto(`${origin}/${hash}`, { waitUntil: "domcontentloaded" });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+  };
+  /** A story's slide, or a document's first page, as the app draws it. */
+  const pictureOf = async (item, scheme) => {
+    if (item.kind === "story") {
+      await opened(`#story/${item.id}/s-open`);
+      const stage = admin
+        .locator('[style*="--atlas-brand-brand-accent"]')
+        .first();
+      await expect(stage).toBeVisible({ timeout: 60_000 });
+      await expect(
+        stage.getByText(item.title, { exact: true }).first(),
+      ).toBeVisible({ timeout: 60_000 });
+      return steadyPicture(admin, stage);
+    }
+    await opened(`#m/doc/${item.id}`);
+    await openDocumentEditor(admin);
+    await admin.getByRole("radio", { name: "Pages" }).click();
+    const paged = admin.locator('[data-slot="paged-view"]');
+    await expect(paged).toHaveAttribute("data-status", "ready", {
+      timeout: 60_000,
+    });
+    const page = paged.locator(".pagedjs_page").first();
+    // The view opens scrolled to the text. The picture holds whatever lies over the page, so all
+    // of the page has to be in view, at the same place each time.
+    await expect(async () => {
+      await page.evaluate((sheet) =>
+        sheet.scrollIntoView({ block: "center", behavior: "instant" }),
+      );
+      await expect(page).toBeInViewport({ ratio: 0.99, timeout: 1000 });
+    }).toPass({ timeout: 20_000 });
+    const picture = await steadyPicture(admin, page);
+    drawn.set(
+      `${item.name}, ${scheme}`,
+      await page.evaluate((sheet) => {
+        const colours = (tag) =>
+          [
+            ...new Set(
+              [...sheet.querySelectorAll(tag)].map(
+                (heading) => getComputedStyle(heading).color,
+              ),
+            ),
+          ].join(" and ") || "none";
+        return `title ${colours("h3")}, headings ${colours("h4")}`;
+      }),
+    );
+    return picture;
+  };
+  /** Every item's picture in light and in dark, kept as screenshots named after `moment`. */
+  const picturesOf = async (items, moment) => {
+    const pictures = new Map();
+    for (const [scheme, theme] of [
+      ["light", LIGHT],
+      ["dark", DARK],
+    ]) {
+      await preferTheme(admin, theme);
+      for (const item of items) {
+        const picture = await pictureOf(item, scheme);
+        const applied = await appliedTheme(admin);
+        if (applied !== theme)
+          throw new Error(`The app shows ${applied}, not ${theme}.`);
+        const file = join(
+          out,
+          `${String(++shots).padStart(2, "0")}-design-package-${moment}-${item.name}-${scheme}.png`,
+        );
+        writeFileSync(file, picture);
+        report.screenshots.push(file);
+        await shot(
+          admin,
+          `design-package-${moment}-${item.name}-${scheme}-window`,
+        );
+        pictures.set(`${item.name}, ${scheme}`, picture);
+      }
+    }
+    return pictures;
+  };
+  const differences = async (before, after) => {
+    const counts = {};
+    for (const [key, picture] of before)
+      counts[key] = await differingPixels(admin, picture, after.get(key));
+    return counts;
+  };
+  const approvedWith = async (item) => {
+    const seen = await world.view(item.publicationId, "as-approved");
+    return {
+      design: seen?.chain?.find((layer) => layer.layer === "design")
+        ?.publicationId,
+      theme: seen?.theme?.publicationId,
+      accent: seen?.effective?.light?.roles?.["brand.accent"],
+    };
+  };
+  try {
+    // Tall enough for a whole page below the app's bars and above the page controls.
+    await admin.setViewportSize({ width: VIEWPORT.width, height: 1400 });
+    await world.seed();
+    const named = async (name, key, title, pin, pinKey) => ({
+      name,
+      ...(await world.content(key, `${title} ${world.suffix}`, pin, pinKey)),
+    });
+    const items = [
+      await named("story-following", "deck", "Following story"),
+      await named("story-pinned", "deck", "Pinned story", "1.0.0"),
+      await named("document-following", "paper", "Following document"),
+      await named("document-pinned", "paper", "Pinned document", "1.0.0"),
+    ];
+    const following = items.filter((item) => item.name.endsWith("following"));
+    const pinned = items.filter((item) => item.name.endsWith("pinned"));
+    const old = await picturesOf(following, "first");
+    await world.stepAlone("deck", "1.1.0", "#2B1230");
+    await world.stepAlone("paper", "1.1.0", HEADING.alone);
+
+    // P5: the move into packages changes no page.
+    const before = await picturesOf(items, "before-move");
+    const alone = await differences(old, before);
+    check(
+      `${who}: a design's own next version shows in the story and the document that follow it (the comparison sees a colour)`,
+      Object.keys(alone).length === 4 &&
+        Object.values(alone).every((count) => count > 1000),
+      JSON.stringify(alone),
+    );
+    const [followingDocument, pinnedDocument] = items.filter(
+      (item) => item.kind === "document",
+    );
+    check(
+      `${who}: before the move, the following document has the design's new heading colour, the pinned one the old`,
+      drawnAs(followingDocument, ACCENT.before, HEADING.alone) &&
+        drawnAs(pinnedDocument, ACCENT.before, HEADING.first),
+      JSON.stringify([...drawn]),
+    );
+    const approvedBefore = new Map();
+    for (const item of items)
+      approvedBefore.set(item.name, await approvedWith(item));
+    await world.backfill();
+    const moved = await picturesOf(items, "after-move");
+    const unmoved = await differences(before, moved);
+    check(
+      `${who}: after the move, following and pinned work is the same pixel for pixel, light and dark`,
+      Object.keys(unmoved).length === 8 &&
+        Object.values(unmoved).every((count) => count === 0),
+      JSON.stringify(unmoved),
+    );
+    for (const item of items) {
+      const live = await world.view(item.publicationId, "live");
+      check(
+        `${who}: after the move, the ${item.name.replace("-", ", ")}, takes its designs from ${
+          pinned.includes(item)
+            ? "the package version made for its pin"
+            : "package 1.0.0"
+        }`,
+        live?.package?.name === world.name &&
+          (pinned.includes(item)
+            ? /^1\.0\.0-pinned\.\d+$/.test(live.package.version)
+            : live.package.version === "1.0.0"),
+        JSON.stringify(live?.package ?? null),
+      );
+    }
+
+    // P4: the package's next minor.
+    const kept = await named(
+      "document-package-pinned",
+      "paper",
+      "Kept document",
+      "1.0.0",
+      "package-version",
+    );
+    approvedBefore.set(kept.name, await approvedWith(kept));
+    for (const [key, picture] of await picturesOf([kept], "after-move"))
+      moved.set(key, picture);
+    items.push(kept);
+    pinned.push(kept);
+    let packageDraftId = null;
+    for (const [key, colour] of [
+      ["theme", ACCENT.after],
+      ["deck", "#0B2F33"],
+      ["paper", HEADING.after],
+    ]) {
+      const answered = await world.changeMember(key, colour);
+      check(
+        `${who}: every change goes into the one package draft (${key})`,
+        answered !== null &&
+          (packageDraftId === null || packageDraftId === answered),
+        `${packageDraftId} then ${answered}`,
+      );
+      packageDraftId ??= answered;
+    }
+    const approved = await publishPackageDraft(
+      admin,
+      packageDraftId,
+      "New colours for the whole package.",
+      "1.1.0",
+    );
+    const pack = await world.pack();
+    check(
+      `${who}: one approval publishes package 1.1.0 (201)`,
+      approved.status === 201 && pack?.version === "1.1.0",
+      `${outcome(approved)}, package ${pack?.version}`,
+    );
+    const next = await picturesOf(items, "after-minor");
+    const changes = await differences(moved, next);
+    check(
+      `${who}: the minor shows in the story and the document that follow, light and dark`,
+      following.every((item) =>
+        ["light", "dark"].every(
+          (scheme) => changes[`${item.name}, ${scheme}`] > 1000,
+        ),
+      ),
+      JSON.stringify(changes),
+    );
+    check(
+      `${who}: the minor leaves the pinned story and the two pinned documents as they were, pixel for pixel`,
+      pinned.length === 3 &&
+        pinned.every((item) =>
+          ["light", "dark"].every(
+            (scheme) => changes[`${item.name}, ${scheme}`] === 0,
+          ),
+        ),
+      JSON.stringify(changes),
+    );
+    check(
+      `${who}: the following document has the package's new accent and heading colour`,
+      drawnAs(followingDocument, ACCENT.after, HEADING.after),
+      JSON.stringify([...drawn]),
+    );
+    check(
+      `${who}: the documents pinned to the design's and to the package's 1.0.0 keep their theme's accent and their heading colour`,
+      drawnAs(pinnedDocument, ACCENT.before, HEADING.first) &&
+        drawnAs(kept, ACCENT.before, HEADING.alone),
+      JSON.stringify([...drawn]),
+    );
+    for (const item of following) {
+      const live = await world.view(item.publicationId, "live");
+      check(
+        `${who}: the ${item.kind} that follows takes package 1.1.0 and its new accent`,
+        live?.package?.version === "1.1.0" &&
+          live.effective?.light?.roles?.["brand.accent"] === ACCENT.after,
+        `${live?.package?.version} ${live?.effective?.light?.roles?.["brand.accent"]}`,
+      );
+    }
+    for (const item of items) {
+      const was = approvedBefore.get(item.name);
+      const now = await approvedWith(item);
+      check(
+        `${who}: the ${item.name.replace("-", ", ")}, keeps what it was approved with`,
+        Boolean(now.design && now.theme) &&
+          now.accent === ACCENT.before &&
+          now.design === was.design &&
+          now.theme === was.theme,
+        JSON.stringify({ was, now }),
+      );
+    }
+    check(
+      `${who}: no page error along the way`,
+      admin.errors.length === errorsBefore,
+      admin.errors.slice(errorsBefore).join(" | "),
+    );
+  } finally {
+    await admin.setViewportSize(VIEWPORT);
+    await restorePreviewViews(admin, keptViews);
+    await restoreTheme(admin, keptTheme);
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await world.remove();
+  }
+}
+
+/**
  * themeEditorWalk (DG-327): the theme editor on a theme draft's page in Personal. As the
  * administrator (a design owner of every section), on Design › Themes: New theme opens its
  * dialog, which shows the id derived from the name and starts the draft; the page that opens is
@@ -105461,8 +106665,8 @@ async function deleteDocuments(page, ids) {
  * "Inherited from Base"; set again, it survives a reload (the row and the saved text). Suggest
  * changes… goes to review into Design › Themes and never says Public; approved through the API,
  * the theme is listed in Themes at 1.0 (its text 1.0.0) starting from Base, and every theme
- * published before keeps its publication. New draft of Corporate opens the theme editor on that
- * draft's page. Chris, who may change no Design section, sees no New theme. Calls its own setup,
+ * published before keeps its publication. New draft of Corporate, a theme in a theme package,
+ * opens the package draft's page (DG-547), and Edit on the theme there its theme editor. Chris, who may change no Design section, sees no New theme. Calls its own setup,
  * so `--only themeEditorWalk` runs; it deletes the drafts and the theme it published.
  */
 async function themeEditorWalk(
@@ -105522,6 +106726,8 @@ async function themeEditorWalk(
   const made = [];
 
   try {
+    await starterPackages(admin, who);
+
     // 1. New theme: the dialog, the derived id, the draft's page in Personal.
     await designSection(admin, origin, "themes");
     await admin.locator('[data-open^="theme-"]').first().waitFor({
@@ -105767,7 +106973,7 @@ async function themeEditorWalk(
     );
     await shot(admin, "theme-editor-approved-in-themes");
 
-    // 6. New draft of an existing theme opens the theme editor on its draft page.
+    // 6. New draft of a packaged theme opens its package draft; Edit there the theme's editor.
     await admin.getByRole("button", { name: "New draft", exact: true }).click();
     const newDraft = admin.getByRole("dialog", {
       name: "New theme draft",
@@ -105786,14 +106992,12 @@ async function themeEditorWalk(
     await expect(startDraft).toBeEnabled({ timeout: 30000 });
     await startDraft.click();
     await admin.waitForURL(/#m\/doc\//, { timeout: 30000 });
-    await designDraftReady(admin, "theme");
-    const corporateDraft = decodeURIComponent(
-      admin.url().split("#m/doc/")[1] ?? "",
-    );
-    made.push(corporateDraft);
+    const opened = await openPackageMember(admin, "theme:corporate");
+    const corporateDraft = opened.draftId;
+    made.push(corporateDraft, opened.packageDraftId);
     const corporate = await headOf(admin, corporateDraft);
     await verify(
-      `${who}: New draft of Corporate opens the theme editor on the draft's page in Personal`,
+      `${who}: New draft of Corporate opens its package draft, and Edit there the theme editor on the theme's draft in Personal`,
       async () => {
         await expect(
           editor.getByRole("tab", { name: "Brand", exact: true }),
@@ -105836,16 +107040,16 @@ async function themeEditorWalk(
 
 /**
  * storyDesignEditorWalk (DG-327): the story design editor on a story design draft's page in
- * Personal. As the administrator, New draft of Corporate in Design › Story designs lands on the
- * draft's page with the story design editor. In the Form, on the master: Escape during a drag
+ * Personal. As the administrator, New draft of Corporate in Design › Story designs lands on its
+ * package draft (DG-547), and Edit there on the draft's page with the story design editor. In the Form, on the master: Escape during a drag
  * leaves the footnote where it was; a mouse drag moves it, and the autosave writes its new
  * place into the draft's text (`fixed.footnote`); Ctrl/Cmd+Z puts it back, in the canvas and in
  * the text; moved again, it is there after a reload, in the canvas and in the text. The
  * `title-content-light` layout shares its regions through a YAML alias of `title-content`'s
  * (`regions: *title-content-regions`): its Title is drawn locked, without a frame to drag, and the
  * note says it is shared and offers Open in Source, which opens Source with the cursor on that
- * `regions:` line. Calls its own setup, so `--only storyDesignEditorWalk` runs; it deletes the
- * draft.
+ * `regions:` line. Calls its own setup, so `--only storyDesignEditorWalk` runs; it deletes both
+ * drafts.
  */
 async function storyDesignEditorWalk(origin, { admin, adminName }) {
   const who = `${adminName}: story design editor (DG-327)`;
@@ -105896,7 +107100,9 @@ async function storyDesignEditorWalk(origin, { admin, adminName }) {
   const made = [];
 
   try {
-    // 1. New draft of Corporate: the draft's page in Personal, the story design editor.
+    await starterPackages(admin, who);
+
+    // 1. New draft of Corporate: its package draft, then the story design editor on its own draft.
     await designSection(admin, origin, "stories");
     await admin.getByRole("button", { name: "New draft", exact: true }).click();
     const dialog = admin.getByRole("dialog", {
@@ -105916,13 +107122,15 @@ async function storyDesignEditorWalk(origin, { admin, adminName }) {
     await expect(startDraft).toBeEnabled({ timeout: 30000 });
     await startDraft.click();
     await admin.waitForURL(/#m\/doc\//, { timeout: 30000 });
-    await designDraftReady(admin, "story-template");
-    const draftId = decodeURIComponent(admin.url().split("#m/doc/")[1] ?? "");
-    made.push(draftId);
+    const { packageDraftId, draftId } = await openPackageMember(
+      admin,
+      "story-template:corporate",
+    );
+    made.push(draftId, packageDraftId);
     const start = await headOf(admin, draftId);
     const personal = await personalRootId(admin);
     await verify(
-      `${who}: New draft of Corporate lands on the draft's page in Personal with the story design editor`,
+      `${who}: New draft of Corporate lands on its package draft, and Edit there on the draft's page in Personal with the story design editor`,
       async () => {
         await expect(
           editor.getByRole("navigation", { name: "Master and layouts" }),
@@ -106067,7 +107275,7 @@ async function storyDesignEditorWalk(origin, { admin, adminName }) {
   } finally {
     const removed = await deleteDocuments(admin, made);
     check(
-      `Cleanup: ${who}: the draft is deleted`,
+      `Cleanup: ${who}: the draft and its package draft are deleted`,
       removed.every((code) => code === 204 || code === 404),
       removed.join(" "),
     );
@@ -106085,13 +107293,14 @@ async function storyDesignEditorWalk(origin, { admin, adminName }) {
 /**
  * documentDesignEditorWalk (DG-328): the document design editor on a document design draft's
  * page in Personal. As the administrator, New draft of Whitepaper in Design › Document designs
- * lands on the draft's page with the document design editor. In the Form, on the cover, the cover
+ * lands on its theme package's draft (DG-547), and Edit there on the draft's page with the
+ * document design editor. In the Form, on the cover, the cover
  * art is selected from the list and dragged: the autosave writes exactly one line of the draft's
  * text (the art's new `rect:`), every other line and comment as it was. The published Whitepaper
  * (its publication and its YAML, which every document using it resolves) stays as it was through
- * the move and through Suggest changes; only approving the proposal publishes the `rect`. The
- * walk then publishes the version it started from again (a draft of that version, its version
- * stepped past the approved one) so later steps draw the shipped Whitepaper. Approval goes
+ * the move and through Submit package; only approving the package publishes the `rect`. The
+ * walk then publishes the text it started from again, in the package's next version, so later
+ * steps draw the shipped Whitepaper. Approval goes
  * through the API (the proposal's approve request), not the review screen. "Reaches documents" is
  * checked twice: on what the design's publication reads (`/documents/<id>/published`, the YAML
  * every document using it resolves), and on a whitepaper document drawn in its paged view (DG-328
@@ -106267,9 +107476,8 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
       return null;
     }
   };
-  const stepVersion = (version) =>
-    version.replace(/(\d+)$/, (last) => String(Number(last) + 1));
   const versionOf = (text) => /^version: (.+)$/m.exec(text)?.[1]?.trim() ?? "";
+  const majorOf = (text) => versionOf(text ?? "").split(".")[0];
   const publishedOf = async (documentId) => {
     const document = await api(admin, "GET", `/api/v1/documents/${documentId}`);
     const published = await api(
@@ -106297,22 +107505,8 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
       { "If-Match": current.etag },
     );
   };
-  /** Proposes `draftId`'s head onto `targetId` and approves it, as its owner may. */
-  const approveDraft = async (draftId, targetId, summary) => {
-    const head = (await api(admin, "GET", `/api/v1/documents/${draftId}`)).body
-      ?.headRevisionId;
-    const expected = (await publishedOf(targetId)).publicationId;
-    const proposal = await api(admin, "POST", "/api/v1/proposals", {
-      targetDocumentId: targetId,
-      submittedDocumentId: draftId,
-      submittedRevisionId: head,
-      expectedPublicationId: expected,
-      summary,
-    });
-    return approveProposal(proposal.body?.id, head, expected);
-  };
-  /** Approves a proposal over the publication `expected` names (the design's current one). */
-  const approveProposal = async (proposalId, head, expected) => {
+  /** Approves a proposal over the publication `expected` names (the package's current one). */
+  const approveProposal = async (proposalId, expected) => {
     const review = await api(admin, "GET", `/api/v1/proposals/${proposalId}`);
     return api(
       admin,
@@ -106320,7 +107514,7 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
       `/api/v1/proposals/${proposalId}/approve`,
       {
         expectedPublicationId: expected,
-        submittedRevisionId: head ?? review.body?.submittedRevisionId,
+        submittedRevisionId: review.body?.submittedRevisionId,
         comment: "Approved by its author (DG-328 walk).",
       },
       { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
@@ -106395,9 +107589,13 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
   };
   let designId = null;
   let shipped = null;
+  let packageId = null;
+  let packageShipped = null;
 
   try {
-    // 1. New draft of Whitepaper: the draft's page in Personal, the document design editor.
+    await starterPackages(admin, who);
+
+    // 1. New draft of Whitepaper: its package draft, then the document design editor on its own.
     await designSection(admin, origin, "documents");
     await admin.getByRole("button", { name: "New draft", exact: true }).click();
     const dialog = admin.getByRole("dialog", {
@@ -106420,14 +107618,16 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
     );
     const draftBody = await created.json().catch(() => ({}));
     await admin.waitForURL(/#m\/doc\//, { timeout: 30000 });
-    await designDraftReady(admin, "document-design");
-    const draftId = decodeURIComponent(admin.url().split("#m/doc/")[1] ?? "");
-    made.push(draftId);
+    const { packageDraftId, draftId } = await openPackageMember(
+      admin,
+      "document-design:whitepaper",
+    );
+    made.push(draftId, packageDraftId);
     designId = draftBody.lineage?.sourceDocumentId ?? null;
     const start = await headOf(admin, draftId);
     const personal = await personalRootId(admin);
     await verify(
-      `${who}: New draft of Whitepaper lands on the draft's page in Personal with the document design editor`,
+      `${who}: New draft of Whitepaper lands on its package draft, and Edit there on the draft's page in Personal with the document design editor`,
       async () => {
         await expect(
           editor.getByRole("heading", { name: "Pages", exact: true }),
@@ -106439,6 +107639,8 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
         expect(start.document?.folderId).toBe(personal);
         expect(start.yaml ?? "").toMatch(/^design: whitepaper$/m);
         expect(designId).toBeTruthy();
+        expect(draftBody.documentId).toBe(draftId);
+        expect(draftBody.packageDraftId).toBe(packageDraftId);
       },
     );
     const original = start.yaml ?? "";
@@ -106447,6 +107649,16 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
       `${who}: the published Whitepaper is read (a publication and its YAML)`,
       Boolean(shipped.publicationId && shipped.yaml),
       JSON.stringify({ publicationId: shipped.publicationId }),
+    );
+    packageId = (await draftPackage(admin, draftId)).body?.packageId ?? null;
+    packageShipped = await publishedOf(packageId);
+    check(
+      `Setup: ${who}: the Whitepaper's published theme package is read`,
+      Boolean(packageId && packageShipped.publicationId && packageShipped.yaml),
+      JSON.stringify({
+        packageId,
+        version: versionOf(packageShipped.yaml ?? ""),
+      }),
     );
 
     // 2. The cover art, selected from the list and dragged: one line of the draft changes.
@@ -106479,7 +107691,7 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
     await shot(admin, "document-design-editor-moved");
     if (movedText !== null) await draftShots(draftId, movedText);
 
-    // 3. Unchanged before approval: after the move, and after Suggest changes.
+    // 3. Unchanged before approval: after the move, and after Submit package.
     const afterMove = await publishedOf(designId);
     check(
       `${who}: the published Whitepaper is unchanged after the draft moves its art`,
@@ -106487,30 +107699,37 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
         afterMove.yaml === shipped.yaml,
       JSON.stringify({ publicationId: afterMove.publicationId }),
     );
-    // A proposal has to go past the design's current version. DG-328 G: the proposal also
-    // places the cover logo (a rect) and gives the design its own logo (`overrides.logos`), so
-    // a document drawn with the design shows where approval moves the logo and what it draws.
-    const proposedDoc = parseDocument(
-      movedText.replace(
-        /^version: .*$/m,
-        `version: ${stepVersion(versionOf(movedText))}`,
-      ),
-    );
+    // DG-328 G: the proposal also places the cover logo (a rect) and gives the design its own
+    // logo (`overrides.logos`), so a document drawn with the design shows where approval moves
+    // the logo and what it draws. The package takes the version the server asks for; submitting
+    // steps the design's own (DG-547).
+    const proposedDoc = parseDocument(movedText);
     proposedDoc.setIn(["zones", "cover-logo", "rect"], LOGO_RECT);
     proposedDoc.setIn(["overrides", "logos", "primary"], LOGO_ART);
     const proposed = proposedDoc.toString();
-    const bumped = await saveText(draftId, proposed, "Next version (walk)");
-    check(
-      `${who}: the draft takes its next version (201)`,
-      bumped.status === 201,
-      outcome(bumped),
+    const placed = await saveText(draftId, proposed, "Cover logo (walk)");
+    const asked = await draftPackage(admin, packageDraftId);
+    const wanted = asked.body?.bump?.suggestedVersion ?? null;
+    const bumped = await saveChanged(
+      admin,
+      packageDraftId,
+      (text) => text.replace(/^version: .*$/m, `version: ${wanted}`),
+      "Next version (walk)",
     );
-    await admin.goto(`${origin}/#m/doc/${draftId}`, {
+    check(
+      `${who}: the package draft takes its next version, short of a major one (201)`,
+      placed.status === 201 &&
+        bumped.status === 201 &&
+        wanted?.split(".")[0] === majorOf(packageShipped.yaml),
+      `${outcome(placed)}; ${wanted}; ${outcome(bumped)}`,
+    );
+    await admin.goto(`${origin}/#m/doc/${packageDraftId}`, {
       waitUntil: "domcontentloaded",
     });
     await admin.reload({ waitUntil: "domcontentloaded" });
-    await designDraftReady(admin, "document-design");
-    await fileMenu(admin, "Suggest changes…");
+    const submitPackage = admin.locator('[data-slot="package-submit"]');
+    await expect(submitPackage).toBeEnabled({ timeout: 30000 });
+    await submitPackage.click();
     const submit = admin.locator('[data-slot="managed-submit"]');
     await expect(submit).toBeVisible({ timeout: 15000 });
     await submit
@@ -106522,23 +107741,24 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
       () => submit.getByRole("button", { name: "Submit", exact: true }).click(),
     );
     check(
-      `${who}: Suggest changes submits the draft (201)`,
+      `${who}: Submit package submits the package draft (201)`,
       submitted.status() === 201,
       submitted.status(),
     );
     const proposalId = (await submitted.json().catch(() => ({}))).id;
-    // DG-362: the review diff of this design change holds only the lines the proposal changes
-    // (its version, the moved art, the cover logo, and any line the draft left out of the
-    // published text), every other line as context. The expected lines come from the two texts
+    // DG-362: the review diff of this package holds only the lines the proposal changes (its
+    // version and its changed design's version), every other line as context. Submitting writes
+    // those lines, so the submitted text is read now. The expected lines come from the two texts
     // themselves: the lines of one that the other does not have, counted. The review route's
     // comparison is the one MCP's proposal_review returns (the same read).
+    const submittedPackage = (await headOf(admin, packageDraftId)).yaml ?? "";
     const designReview = await api(
       admin,
       "GET",
       `/api/v1/proposals/${proposalId}/review`,
     );
     await verify(
-      `${who}: the design proposal's review diff changes only its version and the lines the walk changed, every other line context (DG-362)`,
+      `${who}: the package proposal's review diff changes only its version and the Whitepaper's, every other line context (DG-362)`,
       async () => {
         expect(designReview.status).toBe(200);
         const body = (designReview.body?.comparison?.exactYamlDiff ?? "")
@@ -106555,8 +107775,8 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
             return copies === 0;
           });
         };
-        const base = linesOf(shipped?.yaml ?? ""),
-          next = linesOf(proposed);
+        const base = linesOf(packageShipped?.yaml ?? ""),
+          next = linesOf(submittedPackage);
         const removed = body
           .filter((line) => line.startsWith("-"))
           .map((line) => line.slice(1));
@@ -106568,6 +107788,10 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
         const version = (line) => line.startsWith("version: ");
         expect(removed.filter(version)).toHaveLength(1);
         expect(added.filter(version)).toHaveLength(1);
+        expect(
+          added.filter((line) => /^ +whitepaper: /.test(line)).length,
+        ).toBe(1);
+        expect(added).toHaveLength(2);
         expect(body.filter((line) => line.startsWith(" "))).toHaveLength(
           base.length - removed.length,
         );
@@ -106671,11 +107895,10 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
     // 4. Approval publishes the moved art.
     const approved = await approveProposal(
       proposalId,
-      null,
-      shipped.publicationId,
+      packageShipped.publicationId,
     );
     if (approved.status === 200 || approved.status === 201)
-      publishedDrafts.add(draftId);
+      [draftId, packageDraftId].forEach((id) => publishedDrafts.add(id));
     const afterApproval = await publishedOf(designId);
     check(
       `${who}: approval publishes the draft's cover art place`,
@@ -106705,7 +107928,7 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
     );
     await shot(admin, "document-design-cover-approved");
   } finally {
-    // Publish the version the walk started from again, past the approved one.
+    // Publish the text the walk started from again, in the package's next version.
     if (designId && shipped?.publicationId) {
       const now = await publishedOf(designId);
       if (now.publicationId !== shipped.publicationId) {
@@ -106713,24 +107936,29 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
           sourcePublicationId: shipped.publicationId,
         });
         const restoreId = restore.body?.documentId ?? restore.body?.id;
+        const restorePackage = restore.body?.packageDraftId;
         if (restoreId) {
-          made.push(restoreId);
+          made.push(restoreId, restorePackage);
           const text = (shipped.yaml ?? "").replace(
             /^version: .*$/m,
-            `version: ${stepVersion(versionOf(now.yaml ?? ""))}`,
+            `version: ${versionOf(now.yaml ?? "")}`,
           );
           await saveText(restoreId, text, "The shipped Whitepaper (walk)");
-          const back = await approveDraft(
-            restoreId,
-            designId,
+          const back = await publishPackageDraft(
+            admin,
+            restorePackage,
             "Restore the shipped Whitepaper (DG-328 walk)",
           );
           if (back.status === 200 || back.status === 201)
-            publishedDrafts.add(restoreId);
+            [restoreId, restorePackage].forEach((id) =>
+              publishedDrafts.add(id),
+            );
           const after = await publishedOf(designId);
+          const packageAfter = await publishedOf(packageId);
           check(
-            `Cleanup: ${who}: the shipped Whitepaper's cover art is published again`,
+            `Cleanup: ${who}: the shipped Whitepaper's cover art is published again, in the same package major`,
             (back.status === 200 || back.status === 201) &&
+              majorOf(packageAfter.yaml) === majorOf(packageShipped.yaml) &&
               coverArtIn(after.yaml ?? "") === null &&
               JSON.stringify(
                 parseYaml(after.yaml ?? "")?.zones?.["cover-logo"] ?? null,
@@ -106840,7 +108068,8 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
       sourcePublicationId: themeShipped.publicationId,
     });
     const formId = formDraft.body?.documentId ?? formDraft.body?.id ?? null;
-    if (formId) themeMade.push(formId);
+    const formDrafts = [formId, formDraft.body?.packageDraftId];
+    themeMade.push(...formDrafts);
     check(
       `Setup: ${who}: a draft of the default theme starts (201)`,
       formDraft.status === 201 && Boolean(formId),
@@ -106978,17 +108207,22 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
       stateBefore.status === 200 && !stateBefore.retired.includes(RETIRE),
       JSON.stringify(stateBefore),
     );
+    // A package draft keeps one draft of each design, so the Form's goes before the next starts.
+    const formGone = await deleteDocuments(admin, formDrafts);
+    check(
+      `Setup: ${who}: the Form's theme draft and its package draft are deleted`,
+      formGone.length === 2 && formGone.every((code) => code === 204),
+      formGone.join(" "),
+    );
     const retireDraft = await api(admin, "POST", "/api/v1/design-drafts", {
       sourcePublicationId: themeShipped.publicationId,
     });
     const retireId =
       retireDraft.body?.documentId ?? retireDraft.body?.id ?? null;
-    if (retireId) themeMade.push(retireId);
+    const retirePackage = retireDraft.body?.packageDraftId;
+    themeMade.push(retireId, retirePackage);
     const retireText = parseDocument(
-      ((await headOf(admin, retireId)).yaml ?? "").replace(
-        /^version: .*$/m,
-        `version: ${stepVersion(versionOf(themeShipped.yaml ?? ""))}`,
-      ),
+      (await headOf(admin, retireId)).yaml ?? "",
     );
     retireText.setIn(["artwork", RETIRE], null);
     const retireSaved = await saveText(
@@ -107069,13 +108303,13 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
         ).toHaveCount(0);
       },
     );
-    const retireApproved = await approveDraft(
-      retireId,
-      themeId,
+    const retireApproved = await publishPackageDraft(
+      admin,
+      retirePackage,
       `Retire ${RETIRE} (DG-328 walk)`,
     );
     if (retireApproved.status === 200 || retireApproved.status === 201)
-      themePublished.add(retireId);
+      [retireId, retirePackage].forEach((id) => themePublished.add(id));
     const stateAfter = await designState();
     check(
       `${who}: approving the theme version retires ${RETIRE} (the design state lists it)`,
@@ -107128,23 +108362,24 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
           sourcePublicationId: themeShipped.publicationId,
         });
         const restoreId = restore.body?.documentId ?? restore.body?.id;
+        const restorePackage = restore.body?.packageDraftId;
         if (restoreId) {
-          themeMade.push(restoreId);
+          themeMade.push(restoreId, restorePackage);
           await saveText(
             restoreId,
             (themeShipped.yaml ?? "").replace(
               /^version: .*$/m,
-              `version: ${stepVersion(versionOf(now.yaml ?? ""))}`,
+              `version: ${versionOf(now.yaml ?? "")}`,
             ),
             "The default theme as it was (walk)",
           );
-          const back = await approveDraft(
-            restoreId,
-            themeId,
+          const back = await publishPackageDraft(
+            admin,
+            restorePackage,
             "Restore the default theme (DG-328 walk)",
           );
           if (back.status === 200 || back.status === 201)
-            themePublished.add(restoreId);
+            [restoreId, restorePackage].forEach((id) => themePublished.add(id));
           const stateBack = await designState();
           check(
             `Cleanup: ${who}: the default theme is published again and ${RETIRE} is not retired`,
@@ -107190,7 +108425,8 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
  * after the address is opened, and no create control shows until creating a draft lands (the
  * visible "New draft" check moves to DG-326, see DG-325's log). Chris, a
  * reader, opens the overview and every section (Themes, Artwork, Story designs, Document
- * designs) and finds no create action and no "restricted" notice: a reader reads. A card opens
+ * designs) and finds no create action and no "restricted" notice: a reader reads. In Themes both
+ * see each theme package as a group with its version and its designs (DG-547). A card opens
  * its read screen at `#m/design/<section>/<document id>` with the stored settings and no edit
  * control. The administrator alone sees "Set as default" on a published design that is not the
  * default; using it moves the Default badge (put back through the API afterwards). Dana, named a
@@ -107263,6 +108499,9 @@ async function designAreaWalk(
     "designAreaWalk: the administrator may change every section",
     (await hosted(admin)) === "themes stories documents",
   );
+  // From another screen, so Themes is read after the move into packages.
+  await leaveDesign(admin);
+  const { body: designArea } = await starterPackages(admin, "designAreaWalk");
   await admin.goto(`${origin}/#m/design/themes`);
   await ready(admin);
   // DG-326: creating a draft has landed, so the administrator sees New draft here.
@@ -107270,6 +108509,37 @@ async function designAreaWalk(
     "designAreaWalk: the administrator sees New draft",
     (await createActions(admin)) > 0,
   );
+  // DG-547: Themes groups the designs of each theme package under its name and version.
+  const packages = designArea?.packages ?? [];
+  const CARD = {
+    theme: "theme",
+    "story-template": "story",
+    "document-design": "document",
+  };
+  const packageGroups = (page, name) =>
+    verify(
+      `designAreaWalk: ${name} sees every theme package in Themes, its version and its designs under it`,
+      async () => {
+        expect(packages.map((pack) => pack.name)).toContain("corporate");
+        for (const pack of packages) {
+          const group = page.locator(`[data-design-package="${pack.name}"]`);
+          await expect(
+            group.locator(`[data-design-package-version="${pack.version}"]`),
+          ).toContainText(/^Theme package · .+ · \d+ designs?$/);
+          const cards = await group
+            .locator("[data-open]")
+            .evaluateAll((all) => all.map((card) => card.dataset.open));
+          expect([...new Set(cards)].sort()).toEqual(
+            pack.members
+              .map((member) => `${CARD[member.kind]}-${member.name}`)
+              .sort(),
+          );
+        }
+      },
+      JSON.stringify(packages.map((pack) => `${pack.name} ${pack.version}`)),
+    );
+  await packageGroups(admin, "the administrator");
+  await shot(admin, "design-area-theme-packages");
 
   // Reader: every section, no edit control.
   for (const section of [null, ...SECTIONS]) {
@@ -107293,6 +108563,7 @@ async function designAreaWalk(
       `designAreaWalk: Chris reads ${where} without a "restricted" notice`,
       (await reader.locator('[data-design-notice="restricted"]').count()) === 0,
     );
+    if (section === "themes") await packageGroups(reader, "Chris");
   }
   check(
     "designAreaWalk: Chris may change no section",

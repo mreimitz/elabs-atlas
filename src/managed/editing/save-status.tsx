@@ -161,7 +161,12 @@ export function useHeldMarkdown(): SaveWording {
     const kind = s.loaded.document.kind;
     if (kind === "project") return "project";
     if (kind === "product") return "product";
-    if (kind === "theme" || kind === "document-design") return "design";
+    if (
+      kind === "theme" ||
+      kind === "document-design" ||
+      kind === "design-package"
+    )
+      return "design";
     if (kind === "story") return "story";
     if (kind === "chart") return "chart";
     if (kind === "whiteboard") return "whiteboard";
@@ -226,7 +231,8 @@ export function downloadCurrent(title: string) {
         : loaded?.document.kind === "product"
           ? "product"
           : loaded?.document.kind === "theme" ||
-              loaded?.document.kind === "document-design"
+              loaded?.document.kind === "document-design" ||
+              loaded?.document.kind === "design-package"
             ? "design"
             : loaded?.document.kind === "chart"
               ? "chart"

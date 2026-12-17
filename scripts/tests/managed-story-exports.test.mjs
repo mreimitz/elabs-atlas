@@ -2202,7 +2202,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // 1.79.0 (DG-574) charts that belong to a document, story or whiteboard.
   // 1.80.0 (DG-579) the browser's first workspace visit.
   // 1.81.0 (DG-537) the asset search finds whiteboards.
-  assert.equal(contract.info.version, "1.81.0");
+  // 1.82.0 (DG-547) theme packages.
+  assert.equal(contract.info.version, "1.82.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

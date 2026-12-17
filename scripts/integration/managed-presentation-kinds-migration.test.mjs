@@ -35,7 +35,7 @@ const FILE = "039-presentation-kinds.sql";
 const PRESENTATION_KINDS = ["presentation", "presentation-template"];
 /** Their names in the registry since 075 (DG-287), which renames them. */
 const STORY_KINDS = ["story", "story-template"];
-/** The kinds later migrations add (048, 057, 080, 130, 132). */
+/** The kinds later migrations add (048, 057, 080, 130, 132, 138). */
 const LATER_KINDS = [
   "project",
   "product",
@@ -43,6 +43,7 @@ const LATER_KINDS = [
   "document-design",
   "whiteboard",
   "chart",
+  "design-package",
 ];
 /** The three stored-kind checks: table, column and constraint name. */
 const CHECKS = [
@@ -140,7 +141,8 @@ test("migration 039: presentation kinds on an upgraded PostgreSQL", async (t) =>
 
   // A kind a later migration adds (048: project, DG-260; 057: product,
   // DG-256; 080: theme and document-design, DG-320; 130: whiteboard, DG-533;
-  // 132: chart, DG-554) is refused at schema 38 too.
+  // 132: chart, DG-554; 138: design-package, DG-547) is refused at schema 38
+  // too.
   const older = ASSET_KIND_IDS.filter(
     (kind) =>
       !PRESENTATION_KINDS.includes(kind) &&

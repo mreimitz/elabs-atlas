@@ -42,6 +42,13 @@ import {
 } from "./folder-services.mjs";
 import { aggregateEtag } from "./preconditions.mjs";
 import {
+  loadPackageEntries,
+  PACKAGE_MEMBER_KINDS,
+  parsePackage,
+} from "./design-packages.mjs";
+import { MAX_DESIGN_PUBLICATIONS } from "./design-resolution.mjs";
+import { withPackageMembers } from "./package-plan.mjs";
+import {
   documentSharing,
   folderSharing,
   nameSharing,
@@ -494,6 +501,21 @@ function projectionFailure(e) {
     return new ManagedReadError("capacity-exceeded");
   return e;
 }
+/** DG-547: the most theme packages the Design area lists. */
+const MAX_AREA_PACKAGES = 100;
+/** DG-547: package version `publicationId`'s designs among `rows`, the theme first. */
+const releaseMembers = (rows, publicationId) =>
+  rows
+    .filter((row) => row.publicationId === publicationId)
+    .sort(
+      (a, b) =>
+        PACKAGE_MEMBER_KINDS.indexOf(a.kind) -
+        PACKAGE_MEMBER_KINDS.indexOf(b.kind),
+    )
+    .map(({ publicationId: _of, memberPublicationId, ...member }) => ({
+      ...member,
+      publicationId: memberPublicationId,
+    }));
 /** The read services' public refusal (`ManagedReadError`) for any failure. */
 function readFailure(e) {
   if (e instanceof ManagedReadError) return e;
@@ -1128,6 +1150,40 @@ export function createManagedReadServices(config) {
     if (dto && sharing) dto.sharing = sharing;
     return dto;
   }
+  /**
+   * DG-547: adds `members` to each theme package publication of `dtos` and `package` to each
+   * design publication a package version holds, after their reads were decided. One read per
+   * kind of answer; a page of other kinds reads nothing.
+   */
+  async function attachPackages(tx, dtos) {
+    const packages = dtos.filter((dto) => dto.kind === "design-package");
+    const designs = dtos.filter((dto) =>
+      PACKAGE_MEMBER_KINDS.includes(dto.kind),
+    );
+    if (packages.length) {
+      const rows = await tx.designRecords.packageReleaseMembers(
+        packages.map((dto) => dto.id),
+      );
+      for (const dto of packages) dto.members = releaseMembers(rows, dto.id);
+    }
+    if (designs.length) {
+      const rows = await tx.designRecords.firstPackageReleases(
+        designs.map((dto) => dto.id),
+      );
+      const first = new Map(rows.map((row) => [row.memberPublicationId, row]));
+      for (const dto of designs) {
+        const row = first.get(dto.id);
+        const manifest = row && parsePackage(row.text).manifest;
+        if (manifest)
+          dto.package = {
+            documentId: row.documentId,
+            name: manifest.package,
+            version: manifest.version,
+            publicationId: row.publicationId,
+          };
+      }
+    }
+  }
   const sharedFolder = (dto, facts, actor, now) =>
     withSharing(dto, folderSharing({ facts, actor, now, folderId: dto.id }));
   /**
@@ -1457,9 +1513,11 @@ export function createManagedReadServices(config) {
               kind: "publication",
               id,
             });
-          return project.projectPublicPublication(
+          const publication = project.projectPublicPublication(
             publicPublication(facts.publications[id]),
           );
+          await attachPackages(tx, [publication]);
+          return publication;
         },
       );
     },
@@ -1478,7 +1536,7 @@ export function createManagedReadServices(config) {
               { render: true },
             ),
             p = facts.publications[id];
-          return project.projectPublicationSnapshot({
+          const result = project.projectPublicationSnapshot({
             publication: publicPublication(p),
             snapshot: snapshot(
               facts,
@@ -1495,6 +1553,8 @@ export function createManagedReadServices(config) {
               ["publication.read", "copy.create"],
             ),
           });
+          await attachPackages(tx, [result.publication]);
+          return result;
         },
       );
     },
@@ -1533,7 +1593,7 @@ export function createManagedReadServices(config) {
         );
         // Pointer/head resolution and projection occur in this same policy read.
         const p = facts.publications[d.publicationId];
-        return project.projectPublishedDocument({
+        const result = project.projectPublishedDocument({
           document: publishedItem(p, facts),
           publication: publicPublication(p),
           snapshot: snapshot(
@@ -1551,6 +1611,8 @@ export function createManagedReadServices(config) {
             ["publication.read"],
           ),
         });
+        await attachPackages(tx, [result.publication]);
+        return result;
       });
     },
     proposal(input) {
@@ -1560,8 +1622,11 @@ export function createManagedReadServices(config) {
             kind: "proposal",
             id,
           });
-        return project.projectReviewProposal(
-          reviewProposal(facts.proposals[id], facts, actor, now),
+        return withPackageMembers(
+          tx,
+          project.projectReviewProposal(
+            reviewProposal(facts.proposals[id], facts, actor, now),
+          ),
         );
       });
     },
@@ -1604,7 +1669,7 @@ export function createManagedReadServices(config) {
                   actor,
                   now,
                 );
-        return project.projectReview({
+        const review = project.projectReview({
           proposal: reviewProposal(p, facts, actor, now),
           submitted,
           base,
@@ -1620,6 +1685,8 @@ export function createManagedReadServices(config) {
             ["proposal.read", "publication.approve"],
           ),
         });
+        await withPackageMembers(tx, review.proposal);
+        return review;
       });
     },
     resourceAccess(input) {
@@ -2406,6 +2473,8 @@ export function createManagedReadServices(config) {
           // DG-508: batched people reads (DG-510) name the page's sharing summaries.
           if (namespace === "documents")
             await nameListing(tx, page.items ?? []);
+          if (namespace === "publications" && collection !== "library")
+            await attachPackages(tx, page.items ?? []);
           return page;
         },
       );
@@ -3643,7 +3712,57 @@ export function createManagedReadServices(config) {
     return (async () => ({
       viewer: { administrator: v.administrator, sections },
       defaults: await readableDefaults(tx, actor, now, ledger),
+      packages: await readablePackages(tx, actor, now, ledger),
     }))();
+  }
+  /** Whether `actor` may read publication `id`, charged to `ledger`; other failures propagate. */
+  async function readsPublication(tx, actor, now, ledger, id) {
+    const resource = { kind: "publication", id };
+    try {
+      const facts = await factsFor(
+        tx,
+        actor,
+        now,
+        "publication.read",
+        resource,
+        {},
+        ledger.remaining,
+      );
+      ledger.charge(facts.readConsumption);
+      requireAllowed(
+        policyDecision(facts, actor, now, "publication.read", resource),
+      );
+      return true;
+    } catch (e) {
+      if (e.code !== "not-found" && e.code !== "forbidden") throw e;
+      return false;
+    }
+  }
+  /**
+   * DG-547: the current version of every theme package `actor` may read, by name, with the
+   * designs it holds: `[{ documentId, name, label, version, publicationId, members }]`.
+   */
+  async function readablePackages(tx, actor, now, ledger) {
+    const seen = [];
+    const entries = (await loadPackageEntries(tx, MAX_DESIGN_PUBLICATIONS))
+      .filter((entry) => entry.current)
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+      .slice(0, MAX_AREA_PACKAGES);
+    for (const entry of entries)
+      if (await readsPublication(tx, actor, now, ledger, entry.publicationId))
+        seen.push(entry);
+    if (!seen.length) return [];
+    const rows = await tx.designRecords.packageReleaseMembers(
+      seen.map((entry) => entry.publicationId),
+    );
+    return seen.map((entry) => ({
+      documentId: entry.documentId,
+      name: entry.name,
+      label: entry.manifest.label ?? null,
+      version: entry.version,
+      publicationId: entry.publicationId,
+      members: releaseMembers(rows, entry.publicationId),
+    }));
   }
   /**
    * The tenant's defaults as `actor` may see them: one `publication.read` decision per kind
@@ -3662,34 +3781,12 @@ export function createManagedReadServices(config) {
       kind,
       documentId,
       publicationId,
-    } of await tx.designRecords.defaultPublications(settings.tenantId)) {
-      if (publicationId === null) continue;
-      const resource = { kind: "publication", id: publicationId };
-      try {
-        const defaultFacts = await factsFor(
-          tx,
-          actor,
-          now,
-          "publication.read",
-          resource,
-          {},
-          ledger.remaining,
-        );
-        ledger.charge(defaultFacts.readConsumption);
-        requireAllowed(
-          policyDecision(
-            defaultFacts,
-            actor,
-            now,
-            "publication.read",
-            resource,
-          ),
-        );
+    } of await tx.designRecords.defaultPublications(settings.tenantId))
+      if (
+        publicationId !== null &&
+        (await readsPublication(tx, actor, now, ledger, publicationId))
+      )
         out[kind] = documentId;
-      } catch (e) {
-        if (e.code !== "not-found" && e.code !== "forbidden") throw e;
-      }
-    }
     return out;
   }
   /** One curated area's root (slot `slot`, ID from `rootIdOf`) and a page of its children. */

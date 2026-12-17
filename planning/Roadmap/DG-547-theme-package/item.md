@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Theme package: one version for a theme and its templates"
 description: "A theme and its story designs and document designs form one package with one version number, one draft, one proposal, one impact report, one approval and one publication; content follows the package version."
 tags: ["roadmap", "DG-547"]
-timestamp: "2026-12-07T14:42:10Z"
-status: "planned"
+timestamp: "2026-12-17T14:50:00Z"
+status: "active"
 depends_on: ["DG-546"]
 mcp: "in-item"
 ---
@@ -21,9 +21,9 @@ Owner 2026-12-05: a rebrand is one change, not several separately versioned and 
 
 ## Milestones
 
-- [ ] Package record pinning one revision of each member; package versions and version rules
-- [ ] One proposal, impact report and approval for the whole package, browser and MCP
-- [ ] Follow and pin move to the package; today's corporate designs migrate to package 1.0.0 with no visible change
+- [x] Package record pinning one revision of each member; package versions and version rules
+- [x] One proposal, impact report and approval for the whole package, browser and MCP
+- [x] Follow and pin move to the package; today's corporate designs migrate to package 1.0.0 with no visible change
 
 ## Scope
 
@@ -75,10 +75,15 @@ Read on 2026-12-05.
 ## Settled decisions
 
 - A theme and its templates move as one package: one version, one proposal, one review, one approval, one publication (owner 2026-12-05, chosen over separate linked designs).
-
-## Open decisions
-
-- How content pinned to an old story or document design version maps to a package version during migration (RS-41 open question 2). Resolve with the owner before building.
+- Migration of pinned content (owner 2026-12-06, RS-41 open question 2): every older story or document design version that content still pins becomes a package version in the package history, so pinned content keeps its exact look and every pin is a package pin from the start.
+- Approver (owner 2026-12-06): an administrator or a person allowed to approve every changed member's section approves a package version; approval stays in the browser.
+- Pins (owner 2026-12-06): a pin freezes the whole package, theme included; today a pinned story design still takes theme updates.
+- Build plan with the lead's technical decisions (historic versions `1.0.0-pinned.N`, members with their own version line, `base` designs join the default package, packages shown in Design › Themes, backfill after the starter design delivery): [build plan](/Research/RS-41-complete-theme-ai-operable/outputs/2026-12-06-theme-package-build-plan.md).
+- Member versions (lead 2026-12-07, replacing the lockstep rule of 2026-12-06): members keep their own version line and the package has its own number, because migrated members already have numbers above the package's. A person sets only the package's number; the server steps each changed member at submit.
+- Theme major (lead 2026-12-07, following from the owner's decisions that a rebrand is one change and that a pin freezes the whole package, theme included): a theme major reaches content only through a package major, and then it reaches every design in the package. In the package's first major a design approved on an older theme major stays on it. Content approved before packages counts as being on the first major. Pins and as-approved views do not change.
+- Accepted edge (lead 2026-12-07): a theme major that older code publishes alone during a rollback window becomes a package major through the backfill, so new content then draws it. Approved content stays held back.
+- Known limit (commit 1 review, 2026-12-06): the package backfill reads at most 10,000 stories and 10,000 documents (and as many package versions) for the history it writes. A tenant with more gets no packages: the server log shows `design-package-backfill-failed` with code `capacity-exceeded` at each start, every story and document keeps resolving exactly as before packages (the legacy path), and nothing else is refused. Raising the bound or batching the read is a later change if a tenant reaches it.
+- Coordination (owner 2026-12-06): the remaining milestones of DG-326 (package drafts, one impact report and approval per package, section owners edit their members) and DG-329 (one package version line in Properties) were reworded for the package model; DG-340 is unaffected.
 
 ## Linked research
 

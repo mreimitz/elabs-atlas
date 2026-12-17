@@ -33,6 +33,10 @@ export const REVIEWS_MODAL_LABELS = {
   pick: "Choose a review to see what it proposes.",
   back: "Back to list",
   documentsInProposal: (n: number) => `Documents in this proposal · ${n}`,
+  designsInPackage: (n: number) => `Designs in this proposal · ${n}`,
+  packageFile: "Package file",
+  designsChanged: (n: number) =>
+    n === 1 ? "design changed" : "designs changed",
   toggleDocument: (title: string) => `Show the changes in ${title}`,
   open: "Open",
   openDocument: (title: string) => `Open ${title}`,
@@ -115,6 +119,8 @@ const DESIGN_SECTIONS: Partial<Record<DocumentKind, string>> = {
   theme: "Design › Themes",
   "story-template": "Design › Story designs",
   "document-design": "Design › Document designs",
+  // DG-547: a theme package lives beside its theme.
+  "design-package": "Design › Themes",
 };
 
 /**

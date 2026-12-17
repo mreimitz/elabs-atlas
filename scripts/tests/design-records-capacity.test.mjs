@@ -5,7 +5,10 @@
  */
 import assert from "node:assert/strict";
 import test from "node:test";
-import { designRecordRepositories } from "../../server/managed/repositories/design-records.mjs";
+import {
+  MAX_DESIGN_BATCH,
+  designRecordRepositories,
+} from "../../server/managed/repositories/design-records.mjs";
 
 function fakeTx(count) {
   const calls = [];
@@ -48,4 +51,25 @@ test("DG-323: the published document design texts are read up to their limit and
     { code: "capacity-exceeded" },
   );
   assert.equal(many.calls[0].params.at(-1), 201);
+});
+
+test("DG-547: more package memberships than one read takes are refused, not cut", async () => {
+  const limited = (count) => ({
+    async query(_text, params) {
+      return {
+        rows: Array.from({ length: Math.min(count, params[0]) }, (_, i) => ({
+          member_document_id: `member-${i}`,
+          package_document_id: "package",
+          kind: "story-template",
+          name: `deck-${i}`,
+        })),
+      };
+    },
+  });
+  const read = (count) =>
+    designRecordRepositories(limited(count)).designRecords.packageMemberships();
+  assert.equal((await read(MAX_DESIGN_BATCH)).size, MAX_DESIGN_BATCH);
+  await assert.rejects(read(MAX_DESIGN_BATCH + 1), {
+    code: "capacity-exceeded",
+  });
 });

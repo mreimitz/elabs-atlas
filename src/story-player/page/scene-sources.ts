@@ -332,12 +332,18 @@ export function createHostedSceneSources(
     return signal ? raceAbort(read, signal) : read;
   };
 
-  const contract = (template: string, version: string | null) => {
-    const key = `${template}@${version ?? ""}`;
+  const contract = (
+    template: string,
+    version: string | null,
+    packageVersion: string | null = null,
+  ) => {
+    const key = `${template}@${version ?? ""}@${packageVersion ?? ""}`;
     let read = contracts.get(key);
     if (!read) {
       const query = new URLSearchParams({ template });
       if (version) query.set("version", version);
+      // DG-547: a story pinning its theme package version reads that version's contract.
+      if (packageVersion) query.set("packageVersion", packageVersion);
       read = run(`/api/v1/story-contract?${query}`, {
         cache: "no-store",
         credentials: "same-origin",
@@ -389,9 +395,11 @@ export function createHostedSceneSources(
           : await defaultStoryDesign();
       if (!name) return null;
       const pinned = front?.["template-version"];
+      const packagePinned = front?.["package-version"];
       const body = await contract(
         name,
         pinned === undefined ? null : String(pinned),
+        packagePinned === undefined ? null : String(packagePinned),
       );
       return body.theme?.effective ?? null;
     } catch {
@@ -633,9 +641,11 @@ export function createHostedSceneSources(
       const name = named ?? (await defaultStoryDesign());
       if (!name) throw new Error("story names no template");
       const pinned = front?.["template-version"];
+      const packagePinned = front?.["package-version"];
       const body = await contract(
         name,
         pinned === undefined ? null : String(pinned),
+        packagePinned === undefined ? null : String(packagePinned),
       );
       if (!body.contract || !body.publicationId)
         throw new Error("template contract unavailable");

@@ -106,11 +106,11 @@ function templateKey(source: string): string | null {
   const template = text(meta.template);
   if (!template) return null;
   const pinned = meta["template-version"];
-  return `${template}\n${
-    typeof pinned === "string" || typeof pinned === "number"
-      ? String(pinned)
-      : ""
-  }`;
+  // DG-547: the theme package version the story pins is part of the key and the read.
+  const packagePinned = meta["package-version"];
+  const asText = (v: unknown) =>
+    typeof v === "string" || typeof v === "number" ? String(v) : "";
+  return `${template}\n${asText(pinned)}\n${asText(packagePinned)}`;
 }
 
 /** One read per template and version for the page, however many places check the same story. */
@@ -119,9 +119,17 @@ const contracts = new Map<string, Promise<StoryKindRules | null>>();
 function contractFor(key: string): Promise<StoryKindRules | null> {
   const known = contracts.get(key);
   if (known) return known;
-  const [template, version] = key.split("\n") as [string, string];
+  const [template, version, packageVersion] = key.split("\n") as [
+    string,
+    string,
+    string,
+  ];
   const read = getStoryContract(
-    { template, version: version || null },
+    {
+      template,
+      version: version || null,
+      packageVersion: packageVersion || null,
+    },
     new AbortController().signal,
   ).then(
     (answer) => answer.contract as StoryKindRules,

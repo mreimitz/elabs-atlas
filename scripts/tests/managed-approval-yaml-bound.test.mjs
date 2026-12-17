@@ -91,6 +91,8 @@ function double(path, impl, calls) {
 
 /** What an approval may do before it reads the submitted text: authenticate, lock, look up. */
 const BEFORE_TEXT = new Set([
+  // DG-547: whether the proposal is a theme package's, before any lock.
+  "designRecords.packageProposal",
   // The write-transaction probe (service-context.mjs `operationMutates`): it writes nothing.
   "canWrite",
   "write",
@@ -171,6 +173,7 @@ function world(kind, yaml) {
         lockId: async () => {},
         registersCatalog: async () => false,
       },
+      designRecords: { packageProposal: async () => false },
       idempotency: {
         lockOnly: async () => {},
         getBounded: async () => ({ record: null, metadataBytes: 0 }),

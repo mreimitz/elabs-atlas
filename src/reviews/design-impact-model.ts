@@ -13,7 +13,7 @@ import type {
   DesignImpactGroup,
   DesignImpactGroupName,
   DesignMigrationReport,
-  DesignRecordKind,
+  DesignProposalKind,
   DocumentKind,
 } from "../managed/guards";
 import type { Route } from "../routes/use-hash";
@@ -23,12 +23,14 @@ export const DESIGN_PROPOSAL_KINDS: readonly DocumentKind[] = [
   "theme",
   "story-template",
   "document-design",
+  "design-package",
 ];
 
-const KIND_WORD: Record<DesignRecordKind, string> = {
+const KIND_WORD: Record<DesignProposalKind, string> = {
   theme: "theme",
   "story-template": "story design",
   "document-design": "document design",
+  "design-package": "theme package",
 };
 
 /** The groups a report may hold, in the order a reader takes them in. */
@@ -115,7 +117,7 @@ export const DESIGN_IMPACT_LABELS = {
     "Counts cover everyone's work, including private work you cannot open. Samples show only what you can read.",
   capped:
     "A number with a + stopped counting at the newest 500 of that kind, so the real number may be higher.",
-  nothingFollows: (kind: DesignRecordKind) =>
+  nothingFollows: (kind: DesignProposalKind) =>
     `Nothing follows this ${KIND_WORD[kind]} yet`,
   nothingFollowsBody:
     "Approving publishes this version, and no other work changes.",
@@ -199,6 +201,9 @@ export const DESIGN_IMPACT_LABELS = {
     "You wrote this proposal. As a design owner you may approve it yourself once you have read the report.",
   selfApproval: "As a design owner you may approve your own proposal.",
   ownersOnly: "Only this section's design owners can approve this proposal.",
+  /** DG-547: a package needs the approval right for each changed design. */
+  packageOwnersOnly:
+    "Only someone who can approve every design in this proposal can approve it.",
   notPastCurrent: (proposed: string, current: string, author: boolean) =>
     `Version ${proposed} does not go past the current ${current}, so it cannot be approved. ${author ? "Raise" : "Ask the author to raise"} the version in the draft and send it again.`,
   notPastAside: "Approve waits for a higher version number.",
@@ -207,6 +212,8 @@ export const DESIGN_IMPACT_LABELS = {
   nowAvailable: "Approve is now available.",
   approveRefused:
     "Only this section's design owners can approve this proposal. Nothing was published.",
+  packageApproveRefused:
+    "Only someone who can approve every design in this proposal can approve it. Nothing was published.",
   published: (version: string) => `Version ${version} published`,
   migrationTitle: (version: string) => `Version ${version} is published`,
   migrationCapped:
@@ -571,7 +578,7 @@ export function followerRoute(
   id: string,
 ): Route {
   const section =
-    kind === "theme"
+    kind === "theme" || kind === "design-package"
       ? "themes"
       : kind === "story-template"
         ? "stories"
@@ -671,7 +678,11 @@ export function designApprovalGate(
     return {
       ...gate,
       hidden: true,
-      note: stale ? null : DESIGN_IMPACT_LABELS.ownersOnly,
+      note: stale
+        ? null
+        : impact.kind === "design-package"
+          ? DESIGN_IMPACT_LABELS.packageOwnersOnly
+          : DESIGN_IMPACT_LABELS.ownersOnly,
     };
   const ready = {
     ...gate,

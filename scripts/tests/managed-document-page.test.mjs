@@ -808,6 +808,8 @@ test("the client's source format and size limit follow the server's kind registr
       "whiteboard",
       // DG-554: a chart is a YAML source held as plain text, drawn by the chart sheet only.
       "chart",
+      // DG-547: a theme package is a YAML source held as plain text.
+      "design-package",
     ].sort(),
   );
   // DG-326: both design kinds are held as plain text, so a draft saves exactly what was typed
@@ -826,7 +828,8 @@ test("the client's source format and size limit follow the server's kind registr
             kind.id === "theme" ||
             kind.id === "document-design" ||
             kind.id === "whiteboard" ||
-            kind.id === "chart"
+            kind.id === "chart" ||
+            kind.id === "design-package"
           ? "descriptor"
           : "yaml",
       kind.id,

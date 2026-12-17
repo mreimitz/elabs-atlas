@@ -187,8 +187,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // chart kind, the charts tool group on API keys, chart pins); 135 is
   // DG-537's (whiteboard placements in the reference index); 136 is DG-574's
   // (a chart's parent document); 137 records
-  // the first workspace visit (DG-579).
-  assert.equal(SUPPORTED_SCHEMA_VERSION, 137);
+  // the first workspace visit (DG-579); 138 is DG-547's (theme packages).
+  assert.equal(SUPPORTED_SCHEMA_VERSION, 138);
   const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
   cleanups.push(() => rm(prefix, { recursive: true, force: true }));
   for (const name of at104.slice(0, 103))
@@ -258,7 +258,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // migration (DG-493) adds home_pins; the Trash purge migration (DG-125)
   // adds trash_purges; the home-featured migration (DG-494) adds
   // home_featured; the home-announcement migration (DG-494) adds
-  // home_announcements and home_announcement_dismissals.
+  // home_announcements and home_announcement_dismissals; migration 138 (DG-547,
+  // theme packages) adds the five package tables.
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",
@@ -273,6 +274,11 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
     "home_featured",
     "home_announcements",
     "home_announcement_dismissals",
+    "design_package_memberships",
+    "design_package_members",
+    "design_package_draft_members",
+    "design_package_proposal_members",
+    "content_package_publications",
   ];
   const publicTablesBefore107 = async () => {
     const tables = await publicTables();

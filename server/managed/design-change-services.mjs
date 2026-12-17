@@ -136,7 +136,7 @@ async function foldedArtworkOf(tx, tenantId, memo) {
     tenantId,
     subjects: [subject],
   });
-  const artwork = resolveSubject(subject, loaded)?.effective?.artwork;
+  const artwork = (await resolveSubject(subject, loaded))?.effective?.artwork;
   return artwork && typeof artwork === "object" ? artwork : {};
 }
 
@@ -291,7 +291,7 @@ async function ownArtworkOf(tx, tenantId, subject, readable) {
     tenantId,
     subjects: [subject],
   });
-  const resolved = resolveSubject(subject, loaded);
+  const resolved = await resolveSubject(subject, loaded);
   if (!resolved || resolved.defaults?.includes("theme")) return null;
   const artwork = resolved.effective?.artwork;
   return artwork && typeof artwork === "object" ? artwork : null;

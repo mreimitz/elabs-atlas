@@ -25,6 +25,10 @@ import {
   loadVisitedIndex,
   resolveSubject,
 } from "../../server/managed/design-resolution.mjs";
+import {
+  backfillDesignPackages,
+  designPackagesWaiting,
+} from "../../server/managed/design-package-backfill.mjs";
 import { stageStarterContent } from "../build-managed.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
@@ -378,6 +382,61 @@ test("DG-323: the release seeds the corporate theme, both document designs and t
   await assert.rejects(doc("brochure"), { code: "invalid-content" });
   await publish(brochure);
   assert.ok((await doc("brochure")).value.id);
+
+  // DG-547: the seeded designs wait for their theme package; the backfill makes the corporate
+  // package in Design › Themes, every seeded design and the corporate story design in it, and
+  // the story that names no design still resolves to the same theme. A second pass adds nothing.
+  assert.equal(await store.read((tx) => designPackagesWaiting(tx)), true);
+  const backfill = () =>
+    backfillDesignPackages({
+      store,
+      tenantId,
+      directory,
+      administratorEvidence,
+      actor: erin,
+    });
+  const packaged = await backfill();
+  assert.equal(packaged.complete, true);
+  assert.ok(packaged.published >= 1);
+  const packages = (
+    await db.query(
+      "SELECT d.title,f.slot,convert_from(r.source_bytes,'UTF8') AS text FROM documents d JOIN folders f ON f.id=d.folder_id JOIN publications p ON p.id=d.publication_id JOIN revisions r ON r.id=p.revision_id WHERE d.kind='design-package'",
+    )
+  ).rows;
+  assert.deepEqual(
+    packages.map((row) => [row.title, row.slot]),
+    [["corporate package", "design-themes"]],
+  );
+  assert.match(packages[0].text, /^version: 1\.0\.0$/m);
+  assert.deepEqual(
+    (
+      await db.query(
+        "SELECT kind,name FROM design_package_memberships ORDER BY kind,name",
+      )
+    ).rows.map((row) => `${row.kind}:${row.name}`),
+    [
+      "document-design:brochure",
+      "document-design:plain",
+      "document-design:whitepaper",
+      "story-template:corporate",
+      "theme:corporate",
+    ],
+  );
+  assert.equal(await store.read((tx) => designPackagesWaiting(tx)), false);
+  assert.equal((await backfill()).published, 0);
+  const packagedResolution = await store.read(async (tx) => {
+    const loaded = await loadVisitedIndex(tx, {
+      readable: async () => true,
+      tenantId,
+      subjects: [{ kind: "story", data: {} }],
+    });
+    return resolveSubject({ kind: "story", data: {}, records: null }, loaded, {
+      view: "live",
+    });
+  });
+  assert.deepEqual(packagedResolution.theme, resolution.theme);
+  assert.deepEqual(packagedResolution.effective, resolution.effective);
+  assert.equal(packagedResolution.design?.version, resolution.design?.version);
 });
 
 // DG-323 A2, fresh-tenant order: the initial starter run publishes the shipped theme and document

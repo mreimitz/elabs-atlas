@@ -58,6 +58,22 @@ test("a title position is exactly {title, id}: a stored title and a document id"
     assert.throws(() => titlePosition(v), invalid, JSON.stringify(v));
 });
 
+test("DG-547: a proposal list leaves out what a package approval made for its members", async () => {
+  const { reads, sent } = recording();
+  await reads.proposals.listCandidates({
+    tenantId,
+    authorId: randomUUID(),
+    after: null,
+    limit: 5,
+  });
+  const [{ text }] = sent;
+  assert.match(text, /^SELECT id FROM proposals WHERE /);
+  assert.match(
+    text,
+    /NOT \(status='approved' AND EXISTS\(SELECT 1 FROM design_package_proposal_members s /,
+  );
+});
+
 test("a folder's title-ordered page continues after {title, id} by the title key", async () => {
   const { reads, sent } = recording();
   const folderId = randomUUID(),

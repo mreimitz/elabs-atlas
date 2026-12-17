@@ -18,6 +18,8 @@ import { noteAuthRefusal } from "./session-end";
 export interface StoryContractQuery {
   template: string;
   version: string | null;
+  /** DG-547: the theme package version the story pins (`package-version:`). */
+  packageVersion?: string | null;
 }
 
 /** What `GET /api/v1/story-contract` answers. */
@@ -77,6 +79,7 @@ export async function getStoryContract(
 ): Promise<StoryContract> {
   const search = new URLSearchParams({ template: query.template });
   if (query.version) search.set("version", query.version);
+  if (query.packageVersion) search.set("packageVersion", query.packageVersion);
   let response: Response;
   try {
     response = await fetcher(`/api/v1/story-contract?${search}`, {

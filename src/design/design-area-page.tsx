@@ -331,6 +331,7 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
         <NewDraftDialog
           section={drafting}
           entries={draftEntries}
+          packages={shown.data.packages}
           onClose={() => setDrafting(null)}
           onCloseAutoFocus={onCloseAutoFocus}
         />

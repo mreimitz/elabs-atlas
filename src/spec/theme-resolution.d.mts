@@ -47,13 +47,41 @@ export interface IndexedRecord extends DesignRecord {
   name: string;
   version: string;
 }
+/** DG-547: one theme package version and the member publications it froze. */
+export interface PackageRecord {
+  publicationId: string;
+  createdAt?: string;
+  name: string;
+  version: string;
+  readable?: boolean;
+  /** The major of the package's first release; derived from the loaded versions when absent. */
+  firstMajor?: number | null;
+  members: {
+    kind: DesignKind;
+    name: string;
+    publicationId: string;
+    version: string;
+  }[];
+}
 export interface DesignIndex {
   publications(kind: DesignKind, name: string): IndexedRecord[];
+  packageFor(
+    kind: DesignKind,
+    name: string,
+    used?: Set<string> | null,
+  ): {
+    name: string;
+    versions: PackageRecord[];
+    firstMajor: number | null;
+  } | null;
 }
 export function createDesignIndex(records?: {
   themes?: DesignRecord[];
   storyDesigns?: DesignRecord[];
   documentDesigns?: DesignRecord[];
+  packages?: PackageRecord[];
+  /** Publication ids left out at each lookup; the caller may add to it between resolutions. */
+  excluded?: Set<string> | null;
 }): DesignIndex;
 
 export function selectPublication<
@@ -69,6 +97,8 @@ export function selectPublication<
     pin?: string | null;
     approved?: string | null;
     view?: "live" | "as-approved";
+    /** Takes the publication ids the answer rests on. */
+    used?: Set<string> | null;
   },
 ): { publication: T | null; rule: FollowRule; heldBack: string | null };
 
@@ -76,7 +106,35 @@ export interface Link {
   kind?: DesignKind;
   name: string;
   pin: string | null;
+  /** DG-547: a story's or document's `package-version:`, only when present. */
+  packagePin?: string;
 }
+/** DG-547: the theme package version a design link resolves through (`resolveTheme`'s step). */
+export function selectPackageVersion(
+  index: DesignIndex,
+  link: Link,
+  approved?: {
+    design?: string | null;
+    package?: { name: string; version: string } | null;
+  } | null,
+  view?: "live" | "as-approved",
+  used?: Set<string> | null,
+):
+  | {
+      name: string;
+      version: string;
+      publicationId: string;
+      members: PackageRecord["members"];
+      rule: "pin" | "as-approved" | "same-major" | "latest";
+      /** The highest later package release a record kept back, or null. */
+      heldBack: string | null;
+      later: PackageRecord["members"] | null;
+      /** The chosen version is past the package's first major. */
+      laterMajor: boolean;
+      member: PackageRecord["members"][number] | null;
+    }
+  | { missing: { code: string; message: string } }
+  | null;
 export function contentLinks(
   kind: SubjectKind,
   data: unknown,
@@ -133,7 +191,8 @@ export interface ResolutionProblem {
     | "design-version-not-found"
     | "theme-not-found"
     | "theme-version-not-found"
-    | "theme-too-deep";
+    | "theme-too-deep"
+    | "package-version-not-found";
   link: string;
   name: string;
   message: string;
@@ -150,6 +209,15 @@ export interface Resolution {
   } | null;
   chain: ChainLayer[];
   problems: ResolutionProblem[];
+  /** DG-547: the theme package version the design resolved through, when one did. */
+  package?: {
+    name: string;
+    version: string;
+    publicationId: string;
+    rule: FollowRule;
+    /** The highest later package release a record kept back, or null. */
+    heldBack: string | null;
+  };
 }
 export function resolveTheme(
   subject: {
@@ -160,6 +228,7 @@ export function resolveTheme(
       design?: string | null;
       theme?: string | null;
       extends?: string | null;
+      package?: { name: string; version: string } | null;
     } | null;
     overrides?: Record<string, unknown> | null;
     embedded?: boolean;
@@ -170,6 +239,8 @@ export function resolveTheme(
     host?: Resolution | null;
     view?: "live" | "as-approved";
     base?: BaseTheme;
+    /** Takes the publication ids the answer rests on. */
+    used?: Set<string> | null;
   },
 ): Resolution;
 export const TEMPLATE_FONT_WEIGHTS: Readonly<{

@@ -97,7 +97,11 @@ import { sharedArrangementTools } from "./shared-arrangement-tools.mjs";
 import { imageTools } from "./image-tools.mjs";
 import { blockTools } from "./block-tools.mjs";
 import { fileImportTools } from "./file-import-tools.mjs";
-import { designTools, storyTemplateSchemaTool } from "./design-tools.mjs";
+import {
+  DESIGN_WRITE_KINDS,
+  designTools,
+  storyTemplateSchemaTool,
+} from "./design-tools.mjs";
 import { publicEditing } from "./public-edit.mjs";
 import { approvalTitles } from "./approval-title.mjs";
 import { MCP_BODY_BYTES } from "./transport.mjs";
@@ -612,7 +616,8 @@ export const PROPOSAL_KINDS = Object.freeze({
   "design-stories": [STORY_TEMPLATE_KIND],
   // DG-327: a new theme (New theme, an unlinked Personal draft) is proposed into Design › Themes,
   // through the same review service; likewise no folder is marked with it yet.
-  "design-themes": ["theme"],
+  // DG-547: a theme package's draft changes its package there; it is never proposed into a folder.
+  "design-themes": ["theme", "design-package"],
   // Independent document designs use their own Design section for first publication.
   "design-documents": ["document-design"],
   "public-examples": OPEN_KINDS,
@@ -745,8 +750,9 @@ const STEP_IDS_ON_SAVE =
  * `imageFetch` (image-fetch.mjs fetchImage, the downloader image_create's
  * service uses). The comment adapter's `people` with the write adapter's
  * `searchPrincipals` add the DG-335 people facade (people-tools.mjs).
- * `design` (`{impact, uploadArtwork}`: the presentation contract service's
- * `designImpact` and the theme artwork adapter's `upload`) with the personal
+ * `design` (`{impact, packageBump, uploadArtwork}`: the presentation contract
+ * service's `designImpact` and `packageBump` and the theme artwork adapter's
+ * `upload`) with the personal
  * adapter's `designArea` and the copy adapter's `createDesignDraft` add the
  * DG-335 design facade (design-area-tools.mjs). `activity` (routes/stats.mjs
  * statsAdapter), `viewStats` (routes/views.mjs viewsAdapter), `usedIn`
@@ -995,10 +1001,12 @@ export function createManagedTools({
     // The kind's own write tool (DG-144), from the target this person just
     // read; DG-145: an Image asset is saved in Atlas, never through MCP.
     const image = target?.kind === IMAGE_KIND;
-    const [what, saveAgain] = SAVED_WITH.get(target?.kind) ?? [
-      "YAML",
-      "diagram_write",
-    ];
+    // DG-547: a design, a theme package included, is saved with design.
+    const [what, saveAgain] =
+      SAVED_WITH.get(target?.kind) ??
+      (Object.hasOwn(DESIGN_WRITE_KINDS, target?.kind ?? "")
+        ? ["design", "design (verb write)"]
+        : ["YAML", "diagram_write"]);
     const save = image
       ? "the Image asset yourself in Atlas (MCP does not write one)"
       : `the ${what} yourself with ${saveAgain}`;
@@ -1657,7 +1665,7 @@ export function createManagedTools({
           : ""
       } With revisionId: that historical revision only. A document of kind "doc" is Markdown: revision.yaml holds its exact text${
         appOrigin ? " (viewUrl only, no canvasUrl)" : ""
-      }; change it with document_write, never diagram_write. Kinds "doc", "theme" and "document-design" add hint, naming their tools. An Image asset (kind "image"), a story (kind "story"), a story template (kind "story-template"), a project file (kind "project": project_get) and a product file (kind "product") are refused, with that hint.`,
+      }; change it with document_write, never diagram_write. Kinds "doc", "theme", "document-design" and "design-package" add hint, naming their tools. An Image asset (kind "image"), a story (kind "story"), a story template (kind "story-template"), a project file (kind "project": project_get) and a product file (kind "product") are refused, with that hint.`,
       properties: {
         documentId: ids.document,
         revisionId: uuid("A historical revision to read instead of the head."),
@@ -2977,7 +2985,7 @@ export function createManagedTools({
       },
       title: "Propose for publication",
       description:
-        "Propose a revision for publication. A save in Public is live only with editLive: true (its owners); without it the change is saved in your own Personal copy (or made with document_copy) and suggested back here: targetDocumentId = the Public document, submittedDocumentId = your copy, as the write's next says. The revision must be one this person saved, based on the document's current publication. Before the first publication (document.publicationId null, no publishedAs) any such revision qualifies, expectedPublicationId null. After it, save the revision with the write tool of its kind (diagram_write, chart, whiteboard, document_write) and reviewBasePublicationId = document.publicationId, then propose it with the same id as expectedPublicationId. For a shared document targetDocumentId is the document itself (submittedDocumentId defaults to it). To publish a document of your Personal area into Public as a new document, give targetFolderId instead of targetDocumentId: a Public folder whose proposalKinds (workspace_tree) contain the document's kind, with submittedDocumentId (your own document), its latest revision you saved and expectedPublicationId null. An administrator or a co-owner of that folder approves it, creating the Public document; yours stays where it is and later proposes its changes to that Public document (document.publishedAs) with targetDocumentId, against that document's current publicationId (published_read), never its own null one. A refusal lists what did not match. A Markdown document (kind \"doc\", saved with document_write) is proposed the same way; a person approves, rejects or withdraws its proposal in Atlas, never through MCP. An Image asset (kind \"image\"), saved only in Atlas, is proposed the same way. Returns the proposal, idempotencyKey and the submitted documentId, etag and revisionId; a revision already pending is refused (revision-already-proposed).",
+        "Propose a revision for publication. A save in Public is live only with editLive: true (its owners); without it the change is saved in your own Personal copy (or made with document_copy) and suggested back here: targetDocumentId = the Public document, submittedDocumentId = your copy, as the write's next says. The revision must be one this person saved, based on the document's current publication. Before the first publication (document.publicationId null, no publishedAs) any such revision qualifies, expectedPublicationId null. After it, save the revision with the write tool of its kind (diagram_write, chart, whiteboard, document_write) and reviewBasePublicationId = document.publicationId, then propose it with the same id as expectedPublicationId. For a shared document targetDocumentId is the document itself (submittedDocumentId defaults to it). To publish a document of your Personal area into Public as a new document, give targetFolderId instead of targetDocumentId: a Public folder whose proposalKinds (workspace_tree) contain the document's kind, with submittedDocumentId (your own document), its latest revision you saved and expectedPublicationId null. An administrator or a co-owner of that folder approves it, creating the Public document; yours stays where it is and later proposes its changes to that Public document (document.publishedAs) with targetDocumentId, against that document's current publicationId (published_read), never its own null one. A refusal lists what did not match. A Markdown document (kind \"doc\", saved with document_write) is proposed the same way; a person approves, rejects or withdraws its proposal in Atlas, never through MCP. An Image asset (kind \"image\"), saved only in Atlas, is proposed the same way. A design in a theme package is proposed with its package, never alone (rule design-package-member): submit the package draft (the design write's next); Atlas snapshots every changed design draft and sets their versions. Returns the proposal, idempotencyKey and the submitted documentId, etag and revisionId; a revision already pending is refused (revision-already-proposed).",
       kind: "write",
       maxBodyBytes: withEnvelope(PROPOSAL_BODY_BYTES),
       properties: {
@@ -3082,7 +3090,8 @@ export function createManagedTools({
             proposal: value,
             documentId: input.submittedDocumentId,
             ...(typeof tag === "string" ? { etag: tag } : {}),
-            revisionId: input.submittedRevisionId,
+            // DG-547: a package submit can append the revision it proposes.
+            revisionId: value?.submittedRevisionId ?? input.submittedRevisionId,
             idempotencyKey,
           };
         } catch (error) {
@@ -3149,7 +3158,7 @@ export function createManagedTools({
       example: { proposalId: "00000000-0000-4000-8000-000000000006" },
       title: "Get proposal",
       description:
-        "One proposal with its etag (needed for proposal_decide and proposal_approve).",
+        "One proposal with its etag (needed for proposal_decide and proposal_approve). A theme package's proposal lists its changed designs in packageMembers.",
       properties: { proposalId: ids.proposal },
       required: ["proposalId"],
       run: async ({ actor, args }) => {
@@ -3169,7 +3178,7 @@ export function createManagedTools({
       example: { proposalId: "00000000-0000-4000-8000-000000000006" },
       title: "Review proposal",
       description:
-        'Everything needed to review a proposal: the proposal, the submitted and base snapshots, their comparison and what the person may do, with the proposal etag. A proposal of a document of kind "doc" (Markdown) is refused: a person reviews it in Atlas (proposal_get shows its status).',
+        'Everything needed to review a proposal: the proposal, the submitted and base snapshots, their comparison and what the person may do, with the proposal etag. The proposal of a theme package lists its changed designs in proposal.packageMembers; design (verb impact) reports what each changes. A proposal of a document of kind "doc" (Markdown) is refused: a person reviews it in Atlas (proposal_get shows its status).',
       properties: { proposalId: ids.proposal },
       required: ["proposalId"],
       run: async ({ actor, args }) => {
@@ -3251,7 +3260,7 @@ export function createManagedTools({
       },
       title: "Approve and publish",
       description:
-        "Approve a proposal and publish it (the document's owner or a folder owner may, including for their own proposal; for a proposal into a Public folder, an administrator or a co-owner of that folder); everyone with access to the folder then sees it, so confirm with the person first. A proposal into a folder (targetFolderId) creates the new document there with its first publication, owned by the person who submitted the proposal: the result's publication.documentId is that document. Approving a Personal draft into the Public area also moves the author's references to the approved copy: up to 50 documents the author may write that include the draft by a ws/ id get one new revision naming the copy instead; documents in the Public area, locked ones and ones past the bound stay as they are, and the result names none of them. Needs the proposal etag, its submittedRevisionId and expectedPublicationId. idempotencyKey (a UUID) makes retries safe; when omitted one is generated and returned, also with errors: retry with that key. A proposal of a document of kind \"doc\" (Markdown) or of a design (a theme, story design or document design) is refused: a person approves it in Atlas.",
+        "Approve a proposal and publish it (the document's owner or a folder owner may, including for their own proposal; for a proposal into a Public folder, an administrator or a co-owner of that folder); everyone with access to the folder then sees it, so confirm with the person first. A proposal into a folder (targetFolderId) creates the new document there with its first publication, owned by the person who submitted the proposal: the result's publication.documentId is that document. Approving a Personal draft into the Public area also moves the author's references to the approved copy: up to 50 documents the author may write that include the draft by a ws/ id get one new revision naming the copy instead; documents in the Public area, locked ones and ones past the bound stay as they are, and the result names none of them. Needs the proposal etag, its submittedRevisionId and expectedPublicationId. idempotencyKey (a UUID) makes retries safe; when omitted one is generated and returned, also with errors: retry with that key. A proposal of a document of kind \"doc\" (Markdown) or of a design (a theme, story design, document design or theme package) is refused: a person approves it in Atlas.",
       kind: "write",
       maxBodyBytes: withEnvelope(PROPOSAL_BODY_BYTES),
       properties: {
@@ -3313,7 +3322,7 @@ export function createManagedTools({
       example: { documentId: "00000000-0000-4000-8000-000000000002" },
       title: "Publication history",
       description:
-        "One page of a document's publications, current and earlier. Pages follow publication IDs, not time: order them by number (1 is the first) or createdAt.",
+        "One page of a document's publications, current and earlier. Pages follow publication IDs, not time: order them by number (1 is the first) or createdAt. A theme package's publication lists the designs it released in members; a design's names the package version that first released it in package.",
       properties: { documentId: ids.document, ...paging() },
       required: ["documentId"],
       run: ({ actor, args }) =>
@@ -3383,7 +3392,7 @@ export function createManagedTools({
       example: { documentId: "00000000-0000-4000-8000-000000000002" },
       title: "Read published diagram",
       description:
-        'A document\'s current publication with its published YAML snapshot; works for people who may read but not edit it. A document of kind "doc" carries its published Markdown in snapshot.root.yaml.',
+        'A document\'s current publication with its published YAML snapshot; works for people who may read but not edit it. A document of kind "doc" carries its published Markdown in snapshot.root.yaml. A theme package lists its members, a design its package.',
       properties: { documentId: ids.document },
       required: ["documentId"],
       run: ({ actor, args }) =>
@@ -3398,7 +3407,7 @@ export function createManagedTools({
       example: { publicationId: "00000000-0000-4000-8000-000000000007" },
       title: "Read publication",
       description:
-        'One publication, current or historical, with its YAML snapshot (Markdown for a document of kind "doc").',
+        'One publication, current or historical, with its YAML snapshot (Markdown for a document of kind "doc"), and the members of a theme package or the package of a design.',
       properties: { publicationId: ids.publication },
       required: ["publicationId"],
       run: ({ actor, args }) =>
@@ -4468,6 +4477,7 @@ export function createManagedTools({
         writes,
         copies,
         proposals,
+        design,
         writeBodyBytes: MCP_BODY_BYTES,
       }),
     );

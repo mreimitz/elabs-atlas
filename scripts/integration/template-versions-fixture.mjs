@@ -259,7 +259,8 @@ export async function templateWorld(t, { seams = {} } = {}) {
   });
   t.after(() => composed.close());
   // DG-228 D3: the composed adapter also carries the six template version reads and the
-  // review story choice, in this order; DG-326 adds a design's impact report.
+  // review story choice, in this order; DG-326 adds a design's impact report, DG-547 what
+  // proposing a theme package draft would publish.
   assert.deepEqual(Object.keys(composed.dependencies.presentationContracts), [
     "contract",
     "publicationContract",
@@ -268,6 +269,8 @@ export async function templateWorld(t, { seams = {} } = {}) {
     "setReviewStories",
     "storyPanel",
     "migrationDetail",
+    "packageBump",
+    "draftPackage",
     "designImpact",
   ]);
   const settings = {

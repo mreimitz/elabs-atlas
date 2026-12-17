@@ -33,16 +33,28 @@
  *    client and name (as `design-default.ts` keeps the tenant default), counted from when the
  *    Document designs listing it reads was read, so it is never older than a minute; a failed
  *    read is not kept.
+ *
+ * 3. `loadDocumentDesign(client, name, frontMatter)` (DG-547): the same for a whole document, its
+ *    theme package first. The shared resolver chooses the package version
+ *    (`selectPackageVersion`: `package-version:` exactly, an old `design-version:` the first
+ *    package version that froze it, else the latest release), and only the design publication
+ *    that version froze is read. `loadDesignTheme` then resolves the theme as the document, so
+ *    the theme is that package version's too. A design in no package is part 2, unchanged.
  */
 import { parse } from "yaml";
 import {
+  contentLinks,
   createDesignIndex,
   resolveTheme,
+  selectPackageVersion,
   selectPublication,
   type DesignRecord,
   type EffectiveTheme,
+  type Link,
+  type PackageRecord,
 } from "../../../spec/theme-resolution.mjs";
 import { isManagedApiError, type ManagedClient } from "../../client";
+import type { DesignAreaPackage, PackageReleaseMember } from "../../guards";
 import {
   coverLogoArt,
   type DocumentCoverMark,
@@ -162,6 +174,22 @@ export interface PublishedDocumentDesign {
   logo: CoverLogoSetting;
   /** DG-328 G: its manifest, which the theme's logo is resolved for (`loadDocumentCoverMark`). */
   manifest: Record<string, unknown>;
+  /** DG-547: the theme package version it was resolved through; absent for none. */
+  through?: PackageThrough;
+}
+
+/** DG-547: what `loadDesignTheme` resolves a packaged design's theme from. */
+export interface PackageThrough {
+  /** The chosen package version's publication. */
+  publicationId: string;
+  /** The document's own design keys (`documentData`). */
+  data: Record<string, unknown>;
+  /** The package versions the choice was made from. */
+  entries: PackageRecord[];
+  /** The design publication that version froze. */
+  design: DesignRecord;
+  /** The theme publication that version froze; null when it holds no theme. */
+  themePublicationId: string | null;
 }
 
 /** The publication reads the loader uses (no draft read among them). */
@@ -232,6 +260,8 @@ export interface CurrentDocumentDesign {
 export interface DocumentDesignsSection {
   folderId: string;
   mayChange: boolean;
+  /** DG-547: the current version of every theme package the reader may read. */
+  packages: DesignAreaPackage[];
   designs(): Promise<{ current: CurrentDocumentDesign[]; failed: unknown[] }>;
 }
 
@@ -286,6 +316,7 @@ async function readSection(
         (section) => section.folderId === folder.id && section.changes,
       ),
     ),
+    packages: area.packages ?? [],
     designs() {
       if (listing) return listing;
       const read = list();
@@ -372,16 +403,20 @@ async function readDesign(
     });
   }
   const chosen = selectPublication(candidates, { pin }).publication;
-  if (!chosen) return null;
-  return {
-    name,
-    version: chosen.version,
-    publicationId: chosen.publicationId,
-    placements: zonePlacements(chosen.manifest.zones),
-    logo: coverLogoSetting(chosen.manifest),
-    manifest: chosen.manifest,
-  };
+  return chosen ? publishedDesign(name, chosen) : null;
 }
+
+const publishedDesign = (
+  name: string,
+  chosen: Candidate,
+): PublishedDocumentDesign => ({
+  name,
+  version: chosen.version,
+  publicationId: chosen.publicationId,
+  placements: zonePlacements(chosen.manifest.zones),
+  logo: coverLogoSetting(chosen.manifest),
+  manifest: chosen.manifest,
+});
 
 const kept = new WeakMap<
   object,
@@ -399,24 +434,266 @@ export function loadPublishedDocumentDesign(
   name: string,
   pin: string | null = null,
 ): Promise<PublishedDocumentDesign | null> {
-  let reads = kept.get(client);
+  return keep(client, kept, `${name}\u0000${pin ?? ""}`, (section) =>
+    readDesign(client, name, pin, section),
+  );
+}
+
+/** One design read, held in `store` by `key` (`loadPublishedDocumentDesign`). */
+function keep(
+  client: DocumentDesignReader,
+  store: typeof kept,
+  key: string,
+  load: (
+    section: Promise<DocumentDesignsSection | null>,
+  ) => Promise<PublishedDocumentDesign | null>,
+): Promise<PublishedDocumentDesign | null> {
+  let reads = store.get(client);
   if (!reads) {
     reads = new Map();
-    kept.set(client, reads);
+    store.set(client, reads);
   }
-  const key = `${name}\u0000${pin ?? ""}`;
   const held = reads.get(key);
   if (held && Date.now() - held.at < KEPT_FOR_MS) return held.read;
   // The design is read from the held section's listing, so it expires when that listing does
   // (review 2026-11-20, D2-2): never held past a minute after the listing was read.
   const section = sectionEntry(client);
-  const read = readDesign(client, name, pin, section.read);
+  const read = load(section.read);
   const entry = { at: Math.min(Date.now(), section.at), read };
   reads.set(key, entry);
   read.catch(() => {
     if (reads.get(key) === entry) reads.delete(key);
   });
   return read;
+}
+
+// ── DG-547: the theme package ────────────────────────────────────────────────
+
+const DESIGN_KIND = "document-design";
+
+/**
+ * What the resolver reads of a document drawn with the design `name`: the design by name (a
+ * document that names none is drawn with the tenant's default, as the server resolves it) and
+ * its pins. Pins beside another design's name are not this design's.
+ */
+function documentData(
+  name: string,
+  frontMatter: Record<string, unknown> | null,
+): Record<string, unknown> {
+  const data: Record<string, unknown> = { design: name };
+  const own = contentLinks("document", frontMatter).design;
+  if (!own || own.name === name)
+    for (const key of ["design-version", "package-version"])
+      if (frontMatter?.[key] !== undefined && frontMatter[key] !== null)
+        data[key] = frontMatter[key];
+  return data;
+}
+
+/** The versions package texts name, by publication (a publication's text never changes). */
+const packageVersions = new WeakMap<object, Map<string, string | null>>();
+
+async function packageVersionOf(
+  client: DocumentDesignReader,
+  publicationId: string,
+): Promise<string | null> {
+  let versions = packageVersions.get(client);
+  if (!versions) packageVersions.set(client, (versions = new Map()));
+  const held = versions.get(publicationId);
+  if (held !== undefined) return held;
+  const read = await client.getPublicationSnapshot(publicationId);
+  const { version } = manifestOf(read.snapshot.root.yaml);
+  const found = typeof version === "string" ? version : null;
+  versions.set(publicationId, found);
+  return found;
+}
+
+/**
+ * Every version of the theme package `documentId` as the resolver's entries (as the server's
+ * `packageEntries`), `firstMajor` the major of its first release. A pin may name any of them.
+ */
+async function packageHistory(
+  client: DocumentDesignReader,
+  documentId: string,
+  name: string,
+): Promise<PackageRecord[]> {
+  const publications = [];
+  let cursor: string | undefined;
+  do {
+    const page = await client.listPublications(documentId, {
+      limit: LIST_LIMIT,
+      cursor,
+    });
+    publications.push(...page.items);
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor);
+  publications.sort((a, b) => a.number - b.number);
+  const versions = await Promise.all(
+    publications.map((one) => packageVersionOf(client, one.id)),
+  );
+  const first = versions.find((one) => one !== null && !one.includes("-"));
+  const firstMajor = first ? Number(first.split(".")[0]) : null;
+  return publications.flatMap((one, index) => {
+    const version = versions[index];
+    return version
+      ? [
+          {
+            publicationId: one.id,
+            createdAt: one.createdAt,
+            name,
+            version,
+            firstMajor,
+            members: one.members ?? [],
+          },
+        ]
+      : [];
+  });
+}
+
+/**
+ * The package versions the design `link` names resolves among; none: it is in no package. A
+ * following document, or one pinned to the current version, needs only that one (the highest
+ * release, or no release yet). Its entry has no `firstMajor`: that only holds content back by an
+ * approval record, and these reads carry none. A design its package no longer holds keeps that package's older versions, as on
+ * the server.
+ */
+async function packageEntriesOf(
+  client: DocumentDesignReader,
+  section: DocumentDesignsSection,
+  { name, pin, packagePin }: Link,
+): Promise<PackageRecord[]> {
+  const holds = (member: PackageReleaseMember) =>
+    member.kind === DESIGN_KIND && member.name === name;
+  const held = section.packages.find((one) => one.members.some(holds));
+  if (
+    held &&
+    (packagePin ?? (pin === null ? held.version : null)) === held.version
+  )
+    return [held];
+  if (held) return packageHistory(client, held.documentId, held.name);
+  const { current } = await section.designs();
+  const left = current.find(({ manifest }) => manifest.design === name)?.read
+    .publication.package;
+  if (!left) return [];
+  try {
+    return await packageHistory(client, left.documentId, left.name);
+  } catch (error) {
+    // A package this person may not read is none to them.
+    if (isManagedApiError(error) && [403, 404].includes(error.status))
+      return [];
+    throw error;
+  }
+}
+
+async function readDocumentDesign(
+  client: DocumentDesignReader,
+  name: string,
+  data: Record<string, unknown>,
+  ownPin: string | null,
+  sectionRead: Promise<DocumentDesignsSection | null>,
+): Promise<PublishedDocumentDesign | null> {
+  const section = await sectionRead;
+  if (!section) return null;
+  const link = contentLinks("document", data).design!;
+  const entries = await packageEntriesOf(client, section, link);
+  const step = selectPackageVersion(
+    createDesignIndex({ packages: entries }),
+    link,
+  );
+  if (!step) return loadPublishedDocumentDesign(client, name, ownPin);
+  // A pinned package version that does not exist: no published version, as an unknown
+  // `design-version:`, never the latest.
+  if ("missing" in step || !step.member) return null;
+  const read = await client.getPublicationSnapshot(step.member.publicationId);
+  const chosen = candidateOf(read.publication, read.snapshot.root.yaml);
+  if (!chosen || chosen.manifest.design !== name) return null;
+  return {
+    ...publishedDesign(name, chosen),
+    through: {
+      publicationId: step.publicationId,
+      data,
+      entries,
+      design: chosen,
+      themePublicationId:
+        step.members.find((member) => member.kind === "theme")?.publicationId ??
+        null,
+    },
+  };
+}
+
+const keptForDocuments: typeof kept = new WeakMap();
+
+/**
+ * The published document design `name` as a document with `frontMatter` draws it: through the
+ * design's theme package when it is in one, else `loadPublishedDocumentDesign` with the
+ * document's `design-version:`. Null and rejections as there; kept as there, per pin.
+ */
+export function loadDocumentDesign(
+  client: DocumentDesignReader,
+  name: string,
+  frontMatter: Record<string, unknown> | null,
+): Promise<PublishedDocumentDesign | null> {
+  const data = documentData(name, frontMatter);
+  const own = contentLinks("document", frontMatter).design;
+  const ownPin = own?.name === name ? own.pin : null;
+  const key = [name, data["design-version"], data["package-version"], ownPin]
+    .map((part) => String(part ?? ""))
+    .join("\u0000");
+  return keep(client, keptForDocuments, key, (section) =>
+    readDocumentDesign(client, name, data, ownPin, section),
+  );
+}
+
+/**
+ * The effective theme of a published document design: a packaged one's is resolved as the
+ * document (`resolveTheme`), so the theme its package version froze applies; any other's as
+ * before (`loadDocumentTheme`). The other published themes are read only when the chain needs
+ * them: the design names no theme, pins a version of its own, or its theme extends another.
+ */
+export async function loadDesignTheme(
+  client: ThemeLogoReader,
+  design: Pick<PublishedDocumentDesign, "manifest" | "through">,
+): Promise<EffectiveTheme | null> {
+  const { through } = design;
+  if (!through) return loadDocumentTheme(client, design.manifest);
+  const frozen: DesignRecord[] = [];
+  if (through.themePublicationId) {
+    const read = await client.getPublicationSnapshot(
+      through.themePublicationId,
+    );
+    frozen.push({
+      publicationId: read.publication.id,
+      createdAt: read.publication.createdAt,
+      manifest: manifestOf(read.snapshot.root.yaml),
+    });
+  }
+  const resolve = (themes: DesignRecord[], defaultTheme: string | null) =>
+    resolveTheme(
+      { kind: "document", data: through.data },
+      createDesignIndex({
+        themes,
+        documentDesigns: [through.design],
+        packages: through.entries,
+      }),
+      { defaultTheme },
+    );
+  if (contentLinks(DESIGN_KIND, design.manifest).theme) {
+    const alone = resolve(frozen, null);
+    if (!alone.problems.length) return alone.effective;
+  }
+  const published = await readThemes(client, design.manifest);
+  if (!published) return null;
+  return resolve(
+    [
+      ...published.records,
+      ...frozen.filter(
+        (one) =>
+          !published.records.some(
+            (held) => held.publicationId === one.publicationId,
+          ),
+      ),
+    ],
+    published.defaultTheme,
+  ).effective;
 }
 
 // ── DG-328 G: the cover logo ─────────────────────────────────────────────────
@@ -504,10 +781,14 @@ export type ThemeLogoReader = DocumentDesignReader;
 /** The Design area's Themes section (`design-source.ts` `SECTION_SLOTS`). */
 const THEMES_SLOT = "design-themes";
 
-export async function loadDocumentTheme(
+/**
+ * The published themes a design `manifest` may resolve to: every current one, and all versions
+ * of the theme whose older version it pins. Null when the Design area is not opened yet.
+ */
+async function readThemes(
   client: ThemeLogoReader,
   manifest: Record<string, unknown>,
-): Promise<EffectiveTheme | null> {
+): Promise<{ records: DesignRecord[]; defaultTheme: string | null } | null> {
   let area: Awaited<ReturnType<ThemeLogoReader["getDesignArea"]>>["value"];
   try {
     area = (await client.getDesignArea({ limit: LIST_LIMIT })).value;
@@ -576,12 +857,21 @@ export async function loadDocumentTheme(
         });
     }
   }
-  const resolution = resolveTheme(
+  return { records, defaultTheme };
+}
+
+/** The effective theme a document design `manifest` takes among the published themes. */
+export async function loadDocumentTheme(
+  client: ThemeLogoReader,
+  manifest: Record<string, unknown>,
+): Promise<EffectiveTheme | null> {
+  const published = await readThemes(client, manifest);
+  if (!published) return null;
+  return resolveTheme(
     { kind: "document-design", data: manifest },
-    createDesignIndex({ themes: records }),
-    { defaultTheme },
-  );
-  return resolution.effective;
+    createDesignIndex({ themes: published.records }),
+    { defaultTheme: published.defaultTheme },
+  ).effective;
 }
 
 const keptLogos = new WeakMap<
@@ -597,21 +887,25 @@ const keptLogos = new WeakMap<
  * `theme-version:`, else the tenant's default theme, else base), resolved by the shared resolver
  * (src/spec/theme-resolution.mjs `resolveTheme`) over the published themes only: a theme draft's
  * logo reaches no document until it is approved. Null when the Design area is not opened yet; a
- * read that fails rejects and is not kept. Kept for a minute per client and design publication.
+ * read that fails rejects and is not kept. Kept for a minute per client, design publication and
+ * theme package version: two package versions may hold one design publication and two themes.
  */
 export function loadThemeLogos(
   client: ThemeLogoReader,
-  design: Pick<PublishedDocumentDesign, "publicationId" | "manifest">,
+  design: Pick<
+    PublishedDocumentDesign,
+    "publicationId" | "manifest" | "through"
+  >,
 ): Promise<Record<string, string | null> | null> {
   let reads = keptLogos.get(client);
   if (!reads) {
     reads = new Map();
     keptLogos.set(client, reads);
   }
-  const key = design.publicationId;
+  const key = `${design.publicationId}\u0000${design.through?.publicationId ?? ""}`;
   const held = reads.get(key);
   if (held && Date.now() - held.at < KEPT_FOR_MS) return held.read;
-  const read = loadDocumentTheme(client, design.manifest).then(
+  const read = loadDesignTheme(client, design).then(
     (theme) => theme?.logos ?? null,
   );
   const entry = { at: Date.now(), read };

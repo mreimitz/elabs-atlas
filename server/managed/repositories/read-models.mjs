@@ -249,6 +249,8 @@ const contentBytes = (id) => `(
 // hence NULL), where the upgrade suites seed legacy proposals.
 const PROPOSAL_SELECT =
   "id,target_document_id,(to_jsonb(p)->>'target_folder_id')::uuid AS target_folder_id,submitted_document_id,submitted_revision_id,expected_publication_id,author_id,status,version,created_at,creation_xid,decision_actor_id,decision_at,decision_comment,(to_jsonb(p)->>'created_document_id')::uuid AS created_document_id,(to_jsonb(p)->>'created_revision_id')::uuid AS created_revision_id,(to_jsonb(p)->>'approved_revision_id')::uuid AS approved_revision_id";
+/** DG-547: the most folders the changed members of one theme package proposal may lie in. */
+const MAX_PACKAGE_FOLDERS = 20;
 // A publication's display metadata with its reviewed summary, as JSON.
 const PUBLICATION_JOINED_JSON =
   "canonical_catalog_json(to_jsonb(m)||jsonb_build_object('submission_summary',reviewed.submission_summary))";
@@ -328,6 +330,15 @@ export function titlePosition(v) {
   uuid(v.id);
   return v;
 }
+/**
+ * DG-547: a theme package's approval publishes each changed member through an internal proposal of
+ * its own (`publishPackageProposal`). Nobody submitted or decided it, so a proposal list names the
+ * package's proposal only. Such a row is the approved one whose member draft and revision a package
+ * proposal's snapshot holds; an added or removed member's snapshot row names the design itself, not
+ * a draft, and hides nothing.
+ */
+const NOT_A_PACKAGE_MEMBERS_OWN =
+  "NOT (status='approved' AND EXISTS(SELECT 1 FROM design_package_proposal_members s WHERE s.member_document_id=proposals.target_document_id AND s.submitted_document_id=proposals.submitted_document_id AND s.submitted_revision_id=proposals.submitted_revision_id AND s.submitted_document_id<>s.member_document_id))";
 const perRow = {
   size: (table, id) => [
     `SELECT octet_length(canonical_catalog_json(${table === "proposals" ? "to_jsonb(t)-'comment'" : "to_jsonb(t)"}))::bigint AS bytes FROM ${table} t WHERE id=$1`,
@@ -1693,6 +1704,20 @@ export function readModelRepositories(
     }
     p.displayMetadata = display(m);
     delete p.comment;
+    // DG-547: the folders of the members a theme package proposal changes (its submit's member
+    // snapshot), which decide who reviews it (policy.mjs `reviewer`). No other kind has any.
+    if (m.submittedKind === "design-package") {
+      const rows = (
+        await tx.query(
+          "SELECT DISTINCT d.folder_id FROM design_package_proposal_members m JOIN documents d ON d.id=m.member_document_id WHERE m.proposal_id=$1 ORDER BY d.folder_id LIMIT $2",
+          [id, MAX_PACKAGE_FOLDERS + 1],
+        )
+      ).rows;
+      if (rows.length > MAX_PACKAGE_FOLDERS)
+        throw new StoreError("read-budget-exceeded");
+      reserveMetadata(BigInt(rows.length) * 40n);
+      p.memberFolderIds = rows.map((r) => r.folder_id);
+    }
     return p;
   }
   async function revisionLink({ tenantId, id, revisionId }) {
@@ -3528,6 +3553,7 @@ export function readModelRepositories(
             status: "status",
           },
           proposal,
+          NOT_A_PACKAGE_MEMBERS_OWN,
         );
       },
     },

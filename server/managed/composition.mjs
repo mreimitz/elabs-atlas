@@ -1620,16 +1620,20 @@ function composeWith({
       });
       // DG-335: the design facade's services, the ones the Design routes
       // use: the impact report (getDesignImpact) and the theme artwork
-      // upload (uploadThemeArtwork). Built here once so the MCP adapter and
+      // upload (uploadThemeArtwork); DG-547: the version a theme package
+      // draft needs (packageBump, a design write's dry run). Built here once so the MCP adapter and
       // anything composing from these dependencies share the same object.
       if (
         typeof dependencies.presentationContracts?.designImpact ===
           "function" &&
+        typeof dependencies.presentationContracts.packageBump === "function" &&
         typeof dependencies.themeArtwork?.upload === "function"
       )
         dependencies.design = Object.freeze({
           impact: (args) =>
             dependencies.presentationContracts.designImpact(args),
+          packageBump: (args) =>
+            dependencies.presentationContracts.packageBump(args),
           uploadArtwork: (args) => dependencies.themeArtwork.upload(args),
         });
       // DG-143 "Used in": the documents that pin a document, filtered for

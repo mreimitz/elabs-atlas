@@ -626,6 +626,7 @@ const DESIGN_PROPOSAL_NOUN: Partial<
   theme: "theme",
   "story-template": "story-design",
   "document-design": "document-design",
+  "design-package": "theme-package",
 };
 
 /**
@@ -822,6 +823,7 @@ export async function loadHostedDesign(
       artwork: artworkOf(artwork),
       storyDesigns,
       documentDesigns,
+      ...(body.packages ? { packages: body.packages } : {}),
       owners,
       proposals: [],
       changes: {

@@ -18,6 +18,8 @@ import {
   checkDesignPublication,
   requiredDesignBump,
 } from "../../server/managed/design-versions.mjs";
+// DG-547: the package rules through the namespace, so a tree without them fails on assertions.
+import * as designVersions from "../../server/managed/design-versions.mjs";
 import {
   checkPublication,
   parseTemplate,
@@ -470,4 +472,210 @@ test("a first publication is accepted; an unknown kind is refused", () => {
     },
   );
   assert.throws(() => requiredDesignBump("diagram", {}, {}), TypeError);
+});
+
+// ---------------------------------------------------------------------------------------------
+// DG-547 (RS-41 build plan 2026-12-06 §3): the version rules of a theme package.
+
+/** Package "corporate": theme A, two story designs and two document designs. */
+const pkg = (version, change = (p) => p) =>
+  change({
+    package: "corporate",
+    label: "Corporate",
+    version,
+    theme: "corporate",
+    "theme-version": "1.0.0",
+    "story-designs": { "deck-a": "1.0.0", "deck-b": "1.0.0" },
+    "document-designs": { whitepaper: "1.0.0", brief: "1.0.0" },
+  });
+
+/** The story design deck-a at 1.0.0, and at 1.1.0 with one layout removed (mis-versioned). */
+const deckA = { ...withoutTokens("1.0.0", "corporate"), template: "deck-a" };
+const deckWithoutLayout = (() => {
+  const next = structuredClone(deckA);
+  next.version = "1.1.0";
+  const layout = Object.keys(next.layouts).find(
+    (id) => !Object.values(next.kinds).some((k) => k.defaultLayout === id),
+  );
+  delete next.layouts[layout];
+  return next;
+})();
+const manifests = {
+  "story-template\u0000deck-a\u00001.0.0": deckA,
+  "story-template\u0000deck-a\u00001.1.0": deckWithoutLayout,
+};
+const manifest = (kind, name, version) => {
+  const found = manifests[`${kind}\u0000${name}\u0000${version}`];
+  return found
+    ? effective(kind, found, [movedTokensTheme()], {
+        defaultTheme: "corporate",
+      })
+    : null;
+};
+
+test("P3: removing a layout from one story design needs a major package release", () => {
+  const previous = pkg("1.0.0");
+  const next = pkg("1.1.0", (p) => ({
+    ...p,
+    "story-designs": { ...p["story-designs"], "deck-a": "1.1.0" },
+  }));
+  const required = designVersions.requiredPackageBump(previous, next, {
+    manifest,
+  });
+  assert.equal(required.bump, "major");
+  assert.ok(
+    required.reasons.some(
+      (r) =>
+        r.bump === "major" &&
+        r.path.startsWith("/story-designs/deck-a/layouts/") &&
+        r.message.startsWith("The story design deck-a 1.0.0 to 1.1.0:"),
+    ),
+    "the reason names the member and the removed layout",
+  );
+  const minor = designVersions.checkPackagePublication(previous, next, {
+    manifest,
+  });
+  assert.equal(minor.ok, false);
+  assert.deepEqual(
+    minor.problems.map((p) => p.code),
+    ["version-bump-too-small"],
+  );
+  assert.equal(
+    designVersions.checkPackagePublication(
+      previous,
+      { ...next, version: "2.0.0" },
+      { manifest },
+    ).ok,
+    true,
+  );
+});
+
+test("P3: removing a whole member is major, adding one minor", () => {
+  const previous = pkg("1.0.0");
+  const removed = pkg("1.1.0", (p) => ({
+    ...p,
+    "document-designs": { whitepaper: "1.0.0" },
+  }));
+  const result = designVersions.requiredPackageBump(previous, removed);
+  assert.equal(result.bump, "major");
+  assert.deepEqual(
+    result.reasons.map((r) => [r.bump, r.path]),
+    [["major", "/document-designs/brief"]],
+  );
+  assert.equal(
+    designVersions.checkPackagePublication(previous, removed).ok,
+    false,
+  );
+  const added = pkg("1.1.0", (p) => ({
+    ...p,
+    "story-designs": { ...p["story-designs"], "deck-c": "1.0.0" },
+  }));
+  const grown = designVersions.requiredPackageBump(previous, added);
+  assert.deepEqual([grown.bump, grown.suggested], ["patch", "minor"]);
+  assert.equal(
+    designVersions.checkPackagePublication(previous, added).ok,
+    true,
+  );
+});
+
+test("P2: one changed document design needs a new package version stepping by its own rules", () => {
+  const previous = pkg("1.0.0");
+  const next = pkg("1.0.1", (p) => ({
+    ...p,
+    "document-designs": { ...p["document-designs"], whitepaper: "1.0.1" },
+  }));
+  const result = designVersions.requiredPackageBump(previous, next);
+  assert.deepEqual(
+    result.reasons.map((r) => [r.bump, r.path]),
+    [["patch", "/document-designs/whitepaper"]],
+  );
+  assert.equal(designVersions.checkPackagePublication(previous, next).ok, true);
+  // The same change under the same package version is refused.
+  assert.deepEqual(
+    designVersions
+      .checkPackagePublication(previous, {
+        ...next,
+        version: "1.0.0",
+      })
+      .problems.map((p) => p.code),
+    ["version-not-greater"],
+  );
+  // A member major without manifests steps the package by a major; an older member is major.
+  const major = pkg("1.1.0", (p) => ({ ...p, "theme-version": "2.0.0" }));
+  assert.equal(
+    designVersions.requiredPackageBump(previous, major).bump,
+    "major",
+  );
+  const older = pkg("1.0.1", (p) => ({
+    ...p,
+    "story-designs": { ...p["story-designs"], "deck-b": "0.9.0" },
+  }));
+  assert.equal(
+    designVersions.requiredPackageBump(previous, older).bump,
+    "major",
+  );
+});
+
+test("a label-only change is a patch; a rename is major; nothing changed is refused", () => {
+  const previous = pkg("1.0.0");
+  const label = pkg("1.0.1", (p) => ({ ...p, label: "Corporate 2" }));
+  assert.deepEqual(
+    designVersions
+      .requiredPackageBump(previous, label)
+      .reasons.map((r) => [r.bump, r.path]),
+    [["patch", "/label"]],
+  );
+  assert.equal(
+    designVersions.checkPackagePublication(previous, label).ok,
+    true,
+  );
+  const renamed = pkg("2.0.0", (p) => ({ ...p, package: "corporate-2" }));
+  assert.equal(
+    designVersions.requiredPackageBump(previous, renamed).bump,
+    "major",
+  );
+  const same = designVersions.checkPackagePublication(previous, pkg("1.0.1"));
+  assert.equal(same.ok, false);
+  assert.deepEqual(
+    same.problems.map((p) => p.code),
+    ["package-unchanged"],
+  );
+});
+
+test("pre-release: refused for a new version, allowed for historic versions and the release after them", () => {
+  assert.deepEqual(
+    designVersions
+      .checkPackagePublication(null, pkg("1.0.0-pinned.1"))
+      .problems.map((p) => p.code),
+    ["version-pre-release"],
+  );
+  assert.equal(
+    designVersions.checkPackagePublication(null, pkg("1.0.0-pinned.1"), {
+      historic: true,
+    }).ok,
+    true,
+  );
+  assert.equal(
+    designVersions.checkPackagePublication(null, pkg("1.0.0")).ok,
+    true,
+  );
+  // pinned.1 -> pinned.2 (historic) and pinned.2 -> 1.0.0 are held to order only, even across a
+  // member major.
+  const h1 = pkg("1.0.0-pinned.1", (p) => ({ ...p, "theme-version": "1.0.0" }));
+  const h2 = pkg("1.0.0-pinned.2", (p) => ({
+    ...p,
+    "document-designs": { whitepaper: "1.0.0" },
+  }));
+  assert.equal(
+    designVersions.checkPackagePublication(h1, h2, { historic: true }).ok,
+    true,
+  );
+  const release = pkg("1.0.0", (p) => ({ ...p, "theme-version": "2.0.0" }));
+  assert.equal(designVersions.checkPackagePublication(h2, release).ok, true);
+  assert.deepEqual(
+    designVersions
+      .checkPackagePublication(release, h2, { historic: true })
+      .problems.map((p) => p.code),
+    ["version-not-greater"],
+  );
 });

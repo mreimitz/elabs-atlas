@@ -128,6 +128,7 @@ const NOT_PUBLIC_WORK: ReadonlySet<DocumentKind> = new Set([
   "image",
   "theme",
   "document-design",
+  "design-package",
 ]);
 
 /**

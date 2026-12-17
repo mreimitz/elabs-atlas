@@ -89,6 +89,7 @@ test("New in Public: only Public work, newest publication first, four at most", 
     item("theme", "pub", "theme", 27),
     item("entry", "pub", "catalog-entry", 26),
     item("design", "pub", "document-design", 25),
+    item("package", "pub", "design-package", 24),
     item("part", "pub", "component", 10),
     item("plan", "pub-docs", "diagram", 5),
   ];

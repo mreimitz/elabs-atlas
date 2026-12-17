@@ -78,6 +78,7 @@ function validTheme(value) {
 /** Theme and story design publications in memory; `calls` lists every design-record read. */
 function world() {
   const publications = [];
+  const releases = [];
   const texts = new Map();
   const calls = [];
   let clock = 0;
@@ -101,6 +102,36 @@ function world() {
     publications.push(row);
     return row;
   };
+  /** A release `version` of the theme package `house` that freezes `members` (kind, name, version, row). */
+  const release = (version, members) => {
+    const revisionId = randomUUID();
+    texts.set(
+      revisionId,
+      YAML.stringify({
+        package: "house",
+        version,
+        theme: "corporate",
+        "theme-version": version,
+      }),
+    );
+    for (const r of releases) r.current = false;
+    releases.push({
+      publicationId: randomUUID(),
+      documentId: "house-package",
+      number: releases.length + 1,
+      revisionId,
+      createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, clock++)).toISOString(),
+      current: true,
+      text: null,
+      members: members.map(([kind, name, at, row]) => ({
+        kind,
+        name,
+        version: at,
+        memberPublicationId: row.publicationId,
+        memberDocumentId: row.documentId,
+      })),
+    });
+  };
   const counted =
     (name, fn) =>
     async (...args) => {
@@ -121,6 +152,7 @@ function world() {
           .filter((p) => ids.includes(p.publicationId))
           .map((p) => ({ ...p })),
       ),
+      packagePublications: async () => releases.map((r) => ({ ...r })),
       revisionTexts: counted(
         "revisionTexts",
         async (ids) => new Map(ids.map((id) => [id, texts.get(id)])),
@@ -142,6 +174,7 @@ function world() {
   return {
     tx,
     publish,
+    release,
     calls,
     setStoryDefault: (documentId) => (storyDefault = documentId),
   };
@@ -319,6 +352,46 @@ test("the contract decides readability for the chain it visits, not for every de
     decided,
     found.theme.chain.slice(0, 3).map((l) => l.publicationId),
   );
+});
+
+test("after 30 theme package releases the contract needs no more decisions than after 3 (DG-547)", async () => {
+  const after = async (count) => {
+    await clearDesignResolutionCache();
+    const w = world();
+    const deck = w.publish("story-template", await design("1.0.0"));
+    let drawn;
+    for (let n = 0; n < count; n++) {
+      const version = `1.${n}.0`;
+      drawn = w.publish(
+        "theme",
+        themeAt(version, "#123456"),
+        drawn?.documentId,
+      );
+      w.release(version, [
+        ["theme", "corporate", version, drawn],
+        ["story-template", "house", "1.0.0", deck],
+      ]);
+    }
+    const asked = {};
+    for (const packageVersion of [null, "1.0.0"]) {
+      const decided = [];
+      const found = await services(w, new Set(), decided).contract({
+        actor: ACTOR,
+        template: "house",
+        packageVersion,
+      });
+      assert.equal(
+        found.theme.theme.version,
+        packageVersion ?? `1.${count - 1}.0`,
+      );
+      assert.deepEqual(found.theme.problems, []);
+      asked[packageVersion ?? "newest"] = decided.length;
+    }
+    return asked;
+  };
+  const few = await after(3);
+  const many = await after(30);
+  assert.deepEqual(many, few);
 });
 
 test("theme: false answers the contract alone and reads no design records", async () => {

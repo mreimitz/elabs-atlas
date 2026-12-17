@@ -60,6 +60,8 @@ export const HIDDEN_KINDS = Object.freeze([
   "theme",
   "document-design",
   "story-template",
+  // DG-547: found in Design, beside its theme.
+  "design-package",
 ]);
 /** Contract 3, section 2: the `partTypes` of objective `reference`. */
 export const PART_TYPES = Object.freeze([

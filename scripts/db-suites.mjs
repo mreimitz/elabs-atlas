@@ -34,6 +34,10 @@ export const DB_SUITES = [
   "scripts/integration/managed-template-migration-inbox.test.mjs",
   "scripts/integration/managed-template-proposal-review.test.mjs",
   "scripts/integration/managed-theme-resolution.test.mjs",
+  // DG-547 P5: its own database (template-versions-fixture), at the current schema.
+  "scripts/integration/managed-design-packages-migration.test.mjs",
+  // DG-547 P1 to P4 and the package lock: a database per test, as above.
+  "scripts/integration/managed-design-packages.test.mjs",
   "scripts/integration/hosted-design-review.test.mjs",
   "scripts/integration/hosted-theme-artwork.test.mjs",
   "scripts/integration/managed-markdown-import.test.mjs",

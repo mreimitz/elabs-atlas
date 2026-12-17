@@ -58,7 +58,7 @@ DG-321, DG-325, DG-322, DG-228. Every Design UI item depends on DG-322 (prototyp
 
 - [ ] Creating from each starter writes the chosen design's name into the front matter; switching changes one front-matter line in one undo step (browser test).
 - [ ] A story without `template:` renders with the default and shows the diagnostic; a document without `design:` likewise.
-- [ ] Properties shows one line ("Design corporate 1.4 · Theme corporate 1.2 · following latest") and no theme pin control.
+- [ ] Properties shows one line with the package version once ("Corporate 2027 · story design Bright · version 1.4 · following latest") and no separate design or theme pin control (reworded for the theme package, owner 2026-12-06).
 - [ ] Named browser test: proposed walk step `designPickerWalk`; `createTemplateWalk` and DG-228's starter walk step stay green.
 **Binding UI checks (owner 2026-11-07, concept §6; none is optional):**
 - [ ] Screenshot set in light, dark and a 390 px phone, empty and filled, for every screen this item touches, matching the approved DG-322 prototype reference (differences listed and accepted by the design critic).

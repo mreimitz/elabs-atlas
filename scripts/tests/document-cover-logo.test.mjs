@@ -893,9 +893,9 @@ test("print path: the paged view and the PDF pass the published cover logo to th
   const loader = read("load-print-design.ts");
   assert.match(
     loader,
-    /loadPublishedDocumentDesign\(\s*client,\s*name,\s*link\?\.name === name \? link\.pin : null,?\s*\)/,
+    /loadDocumentDesign\(\s*client,\s*name,\s*frontMatter,?\s*\)/,
   );
-  assert.match(loader, /loadDocumentTheme\(client, published\.manifest\)/);
+  assert.match(loader, /loadDesignTheme\(client, published\)/);
   assert.match(
     loader,
     /logo: published\s*\? coverLogoOf\(published\.logo, theme\?\.logos \?\? null\)\s*: DEFAULT_COVER_LOGO/,

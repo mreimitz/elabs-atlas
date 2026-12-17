@@ -171,7 +171,8 @@ export function RevisionPreview({
     kind === "product" ||
     kind === "theme" ||
     kind === "story-template" ||
-    kind === "document-design"
+    kind === "document-design" ||
+    kind === "design-package"
   )
     return (
       <ProjectRevisionPreview
@@ -366,7 +367,13 @@ function ProjectRevisionPreview({
 }: {
   revision: ManagedRevision;
   name: string;
-  kind: "project" | "product" | "theme" | "story-template" | "document-design";
+  kind:
+    | "project"
+    | "product"
+    | "theme"
+    | "story-template"
+    | "document-design"
+    | "design-package";
   bare: boolean;
 }) {
   const when = formatWhen(revision.createdAt);

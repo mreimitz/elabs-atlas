@@ -33,7 +33,7 @@ import { catalogSession } from "../catalog/catalog-source";
 import type { DesignPlacement } from "./document-export/designs/types";
 import type {
   DocumentDesignReader,
-  loadDocumentTheme,
+  loadDesignTheme,
 } from "./document-export/designs/zones";
 import type { defaultDesignName } from "./design-default";
 import {
@@ -177,18 +177,15 @@ export type DocumentDesignArtReader = DocumentDesignReader &
   Parameters<typeof defaultDesignName>[0];
 
 /** DG-569: the theme read of each published design read (`loadDocumentDesignArt`). */
-const designThemes = new WeakMap<
-  object,
-  ReturnType<typeof loadDocumentTheme>
->();
+const designThemes = new WeakMap<object, ReturnType<typeof loadDesignTheme>>();
 
 /**
  * The document design `text` draws with and its placements, as the print view resolves them
  * (`print-document.tsx`): the front matter's design, else the tenant's default; its published
- * version's zones (pinned by `design-version:` when the document names it), else its frozen
- * layout or code placements (`designPlacementsOf`). The reads are the print view's own, kept for
- * a minute per client and name, so the two share them. A failed design read places as though
- * there were no published design, as the print view does.
+ * version's zones (its theme package's version or the pinned one, `loadDocumentDesign`), else its
+ * frozen layout or code placements (`designPlacementsOf`). The reads are the print view's own,
+ * kept for a minute per client, name and pin, so the two share them. A failed design read places
+ * as though there were no published design, as the print view does.
  */
 export async function loadDocumentDesignArt(
   text: string,
@@ -205,26 +202,26 @@ export async function loadDocumentDesignArt(
   const tenantDefault = documentChosenDesign(frontMatter)
     ? null
     : await design.defaultDesignName(client, "document-design");
-  // The name selects the published design; only its family selects code (`loadPrintDesign`). A
-  // design with a name of its own is not the built-in plain one.
+  // The name selects the published design (the version its theme package pins, DG-547); only its
+  // family selects code (`loadPrintDesign`). A design with a name of its own is not the built-in
+  // plain one.
   const name = cover.designOf(frontMatter, tenantDefault);
-  const link = contentLinks("document", frontMatter).design;
-  const pin = link?.name === name ? link.pin : null;
   const published = await zones
-    .loadPublishedDocumentDesign(client, name, pin)
+    .loadDocumentDesign(client, name, frontMatter)
     .catch(() => null);
   const chosen = designs.resolvedDocumentDesign(
     name,
     published?.manifest ?? null,
   );
   const ownLabel = published?.manifest.label;
-  // DG-569: the design's own theme chain, which its pictures resolve through first. One read per
-  // published design read (that one is kept for a minute), so the hooks share it.
-  let theme: ReturnType<typeof zones.loadDocumentTheme> | null = null;
+  // DG-569: the design's own theme chain, which its pictures resolve through first (the theme its
+  // package version froze, DG-547). One read per published design read (that one is kept for a
+  // minute), so the hooks share it.
+  let theme: ReturnType<typeof zones.loadDesignTheme> | null = null;
   if (published) {
     theme = designThemes.get(published) ?? null;
     if (!theme) {
-      theme = zones.loadDocumentTheme(client, published.manifest);
+      theme = zones.loadDesignTheme(client, published);
       designThemes.set(published, theme);
       theme.catch(() => designThemes.delete(published));
     }
@@ -259,7 +256,14 @@ export function useDocumentDesignArt(
   const own = documentChosenDesign(frontMatter);
   const link = contentLinks("document", frontMatter).design;
   const key = active
-    ? `${own ?? ""}\u0000${link?.name ?? ""}\u0000${link?.pin ?? ""}`
+    ? [
+        own,
+        link?.name,
+        frontMatter?.["design-version"],
+        frontMatter?.["package-version"],
+      ]
+        .map((part) => String(part ?? ""))
+        .join("\u0000")
     : null;
   const [art, setArt] = useState<{
     key: string;

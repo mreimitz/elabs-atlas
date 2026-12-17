@@ -363,14 +363,11 @@ const MEDIA_MOVE = Object.freeze({
   depth: "Folders in Media cannot be nested any deeper.",
 });
 /**
- * DG-222-D: the sentence of a refused brand template approval from the
+ * DG-222-D: the sentence of a refused design or (DG-547) theme package version from the
  * service's `reasons` (plain strings), control characters removed, within the
  * 2000-character error budget; a generic sentence when there are none.
  */
-function templateRefusal(
-  reasons,
-  lead = "This template version cannot be published.",
-) {
+function templateRefusal(reasons, lead = "This version cannot be published.") {
   const clean = (Array.isArray(reasons) ? reasons : [])
     .filter((reason) => typeof reason === "string")
     .map((reason) =>

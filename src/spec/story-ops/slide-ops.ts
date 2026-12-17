@@ -235,6 +235,12 @@ export interface FrontmatterSet {
   template?: string;
   /** The pinned template version; null returns to following the latest. */
   templateVersion?: string | number | null;
+  /**
+   * DG-547: the pinned theme package version, which freezes the design and its theme together;
+   * null returns to following. A story has one pin: setting this removes `templateVersion`, and
+   * the other way round.
+   */
+  packageVersion?: string | number | null;
   surface?: string;
   /** DG-386: the status word (Draft, Confidential) drawn in the design's stamp place on every slide. */
   stamp?: string;
@@ -1073,11 +1079,15 @@ const FRONT_KEYS: readonly [FrontmatterKey, string][] = [
   ["customer", "customer"],
   ["template", "template"],
   ["templateVersion", "template-version"],
+  ["packageVersion", "package-version"],
   ["surface", "surface"],
   ["stamp", "stamp"],
   ["defaults", "defaults"],
 ];
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$/;
+/** DG-547: the two pins, of which a story has at most one. */
+const isPin = (key: FrontmatterKey) =>
+  key === "templateVersion" || key === "packageVersion";
 /** DG-360: the longest story description, in code points. */
 export const STORY_DESCRIPTION_MAX = 600;
 
@@ -1235,12 +1245,12 @@ function scalarText(
       );
     return JSON.stringify(value);
   }
-  if (key === "templateVersion") {
+  if (isPin(key)) {
     const text = typeof value === "number" ? String(value) : value;
     if (typeof text !== "string" || !VERSION.test(text))
       return refuse(
         "invalid-value",
-        `${String(value)} is not a template version; null follows the latest.`,
+        `${String(value)} is not a ${key === "packageVersion" ? "theme package" : "template"} version; null follows the latest.`,
       );
     return JSON.stringify(text);
   }
@@ -1288,8 +1298,7 @@ function frontEdit(
   if (key !== "defaults") {
     const written = scalarText(key, value);
     if (typeof written !== "string") return written;
-    const parsed =
-      key === "templateVersion" ? String(value) : (value as string);
+    const parsed = isPin(key) ? String(value) : (value as string);
     return setMapKey(
       front,
       front.root,
@@ -1400,7 +1409,9 @@ function setStoryDefault(
 /**
  * Sets or removes front matter keys: `title`, `description`, `cover` (a scene id of the story),
  * `customer`, `template`, `templateVersion` (the
- * `template-version` pin; null returns to following the latest), `surface`, `stamp` (DG-386: the
+ * `template-version` pin; null returns to following the latest), `packageVersion` (DG-547: the
+ * `package-version` pin of the design's theme package; a story has one pin, so setting either
+ * removes the other, and null or unset of either removes both), `surface`, `stamp` (DG-386: the
  * status word every slide draws in the design's stamp place), `defaults`. Text
  * values are written double-quoted, names plain; a new key goes before `story:`. Only the
  * edited lines change; setting the current value writes nothing.
@@ -1435,19 +1446,30 @@ export function setFrontmatter(
   }
   const chrome = chromeIn(JSON.stringify(set), "The front matter");
   if (chrome) return chrome;
+  const pins = FRONT_KEYS.map(([key]) => key).filter(isPin);
+  const pinned = pins.filter((key) => key in set && set[key] !== null);
+  if (pinned.length > 1)
+    return refuse(
+      "invalid-value",
+      "A story pins its theme package version or its template version, not both.",
+    );
+  const named = (key: FrontmatterKey) => key in set || unset.includes(key);
+  const pinsChange = pins.some(named);
   let current = text;
   const parts: string[] = [];
   for (const [key, source] of FRONT_KEYS) {
     const remove =
       unset.includes(key) ||
-      (key === "templateVersion" && key in set && set[key] === null);
+      (isPin(key) && pinsChange && !pinned.includes(key));
     if (!(key in set) && !remove) continue;
     const next = frontEdit(current, key, source, set[key], remove);
     if (typeof next !== "string") return next;
+    // The pin the caller did not name is reported only when it was there.
+    if (isPin(key) && !named(key) && next === current) continue;
     current = next;
     parts.push(
-      key === "templateVersion" && remove
-        ? "template-version removed (follows the latest template)"
+      isPin(key) && remove && !pinned.length
+        ? `${source} removed (follows the latest template)`
         : remove
           ? `${source} removed`
           : `${source} set`,

@@ -7,8 +7,10 @@ import {
   resolveTemplate,
 } from "./story-templates.mjs";
 import {
+  loadVisitedIndex,
   presentResolution,
   resolvePublications,
+  resolveSubject,
 } from "./design-resolution.mjs";
 import { createTemplateReviewServices } from "./template-review-services.mjs";
 import { defaultThemeArtwork } from "./design-change-services.mjs";
@@ -61,6 +63,7 @@ export function createPresentationContractServices(config) {
       actor,
       template,
       version = null,
+      packageVersion = null,
       theme = true,
       tenantDefault = false,
     }) {
@@ -70,13 +73,12 @@ export function createPresentationContractServices(config) {
           : typeof template !== "string" || !NAME.test(template)
       )
         throw new StoreError("invalid-input");
-      if (
-        version !== null &&
-        (typeof version !== "string" ||
-          version.length > 64 ||
-          !VERSION.test(version))
-      )
-        throw new StoreError("invalid-input");
+      for (const pin of [version, packageVersion])
+        if (
+          pin !== null &&
+          (typeof pin !== "string" || pin.length > 64 || !VERSION.test(pin))
+        )
+          throw new StoreError("invalid-input");
       return c.store
         .read(async (tx) => {
           const state = await c.authenticate(tx, actor);
@@ -84,27 +86,13 @@ export function createPresentationContractServices(config) {
             ? await defaultTemplateName(tx, c.settings.tenantId)
             : template;
           if (!name) throw new StoreError("not-found");
+          // One reader for the template and its theme, so each version is decided at most once.
+          const readable = publicationReader(c, tx, actor, state);
           const found = await resolveTemplate(tx, {
             name,
             version,
-            readable: async ({ publicationId }) => {
-              const resource = { kind: "publication", id: publicationId };
-              try {
-                const facts = await c.load(
-                  tx,
-                  actor,
-                  state,
-                  "publication.read",
-                  resource,
-                );
-                c.decide(facts, actor, state.now, "publication.read", resource);
-                return true;
-              } catch (e) {
-                if (e instanceof StoreError && e.code === "not-found")
-                  return false;
-                throw e;
-              }
-            },
+            packageVersion,
+            readable,
           });
           if (!found) throw new StoreError("not-found");
           const contract = await compatibility().presentationContract(
@@ -112,12 +100,28 @@ export function createPresentationContractServices(config) {
           );
           if (!contract) throw new StoreError("unavailable");
           let effective = null;
-          if (theme) {
+          if (theme && packageVersion !== null) {
+            // DG-547: a story pinning its theme package version draws with that version's
+            // theme (a pin freezes the whole package), so the theme is resolved as such a
+            // story's, not as the template publication's own.
+            const data = { template: name, "package-version": packageVersion };
+            const loaded = await loadVisitedIndex(tx, {
+              readable,
+              tenantId: c.settings.tenantId,
+              subjects: [{ kind: "story", data }],
+            });
+            const resolved = await resolveSubject(
+              { kind: "story", data },
+              loaded,
+              { view: "live" },
+            );
+            effective = resolved ? presentResolution(resolved) : null;
+          } else if (theme) {
             const resolved = (
               await resolvePublications(tx, {
                 publicationIds: [found.publicationId],
                 view: "live",
-                readable: publicationReader(c, tx, actor, state),
+                readable,
                 tenantId: c.settings.tenantId,
               })
             ).get(found.publicationId);

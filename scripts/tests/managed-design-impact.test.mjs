@@ -752,6 +752,7 @@ test("DG-327: a new theme's DesignDraft has no lineage, base or version", () => 
     basePublicationId: null,
     sourceVersion: null,
     currentVersion: null,
+    packageDraftId: null,
   });
 });
 

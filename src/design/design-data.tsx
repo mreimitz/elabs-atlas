@@ -21,7 +21,7 @@ import {
   type StoryDesignSummary,
   type ThemeSummary,
 } from "./design-fixtures";
-import type { ThemeLayer } from "./design-model";
+import type { DesignPackage, ThemeLayer } from "./design-model";
 
 /** The surfaces whose entries a design owner changes (Artwork lives inside each theme). */
 export type DesignSectionKey = "themes" | "stories" | "documents";
@@ -33,6 +33,11 @@ export interface DesignData {
   artwork: readonly ArtworkPiece[];
   storyDesigns: readonly StoryDesignSummary[];
   documentDesigns: readonly DocumentDesignSummary[];
+  /**
+   * Hosted only (DG-547): the published theme packages, each with the designs its version holds.
+   * Absent, as in the prototype: every design stands alone.
+   */
+  packages?: readonly DesignPackage[];
   /** The named design owners and what each owns, for the restricted notice. */
   owners: readonly { person: Person; scope: string }[];
   proposals: readonly DesignProposal[];

@@ -495,7 +495,7 @@ export const THEME_SUMMARIES: readonly ThemeSummary[] = [
 
 export interface DesignProposal {
   id: string;
-  kind: "theme" | "story-design" | "document-design";
+  kind: "theme" | "story-design" | "document-design" | "theme-package";
   subject: string;
   version: string;
   by: Person;

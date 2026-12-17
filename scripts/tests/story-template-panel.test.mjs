@@ -34,7 +34,7 @@ globalThis.window = {
   localStorage: globalThis.localStorage,
 };
 const panelModule = (
-  await runnerImport(`${root}src/managed/story-template-panel.tsx`, {
+  await runnerImport(`${root}scripts/tests/helpers/story-template-entry.ts`, {
     root,
     configFile: false,
     logLevel: "error",
@@ -60,6 +60,8 @@ const {
   comparesAVersion,
   previousPublication,
   readPrevious,
+  packagedDesign,
+  readPackageVersions,
 } = panelModule;
 
 const STORY = uuid(7401);
@@ -577,5 +579,162 @@ test("the block's states: restricted names the people to ask, a conflict overwri
   assert.match(
     visible(failed),
     /The design could not be loaded It broke Try again/,
+  );
+});
+
+// DG-547: the design of a theme package is pinned by the package's version.
+const packages = [
+  {
+    documentId: uuid(7490),
+    name: "corporate",
+    label: "Corporate",
+    version: "1.2.0",
+    publicationId: uuid(7491),
+    members: [
+      {
+        documentId: TEMPLATE,
+        kind: "story-template",
+        name: "corporate",
+        version: "1.4.0",
+        publicationId: pub(3),
+      },
+    ],
+  },
+];
+const packageHistory = {
+  all: true,
+  versions: [
+    { version: "1.2.0", designs: { corporate: "1.4.0" } },
+    { version: "1.1.0", designs: { corporate: "1.3.0" } },
+    { version: "1.0.0", designs: { corporate: "1.3.0" } },
+    { version: "1.0.0-pinned.1", designs: { corporate: "1.0.0" } },
+    { version: "0.9.0", designs: { other: "1.0.0" } },
+  ],
+};
+const storyNaming = (...lines) =>
+  ["---", "template: corporate", ...lines, "---", "", "--- {#s-a}", ""].join(
+    "\n",
+  );
+const packagedIn = (text, read = packageHistory, data = {}) =>
+  packagedDesign(text, "story", { ...designData, packages, ...data }, read);
+
+test("DG-547: a design's theme package: what Pin writes, what the pin holds, what is missing", () => {
+  const follows = packagedIn(storyNaming(), null);
+  assert.deepEqual(follows, {
+    latest: "1.2.0",
+    pinned: null,
+    versions: [],
+    design: null,
+    missing: false,
+    pending: false,
+  });
+  const held = packagedIn(storyNaming("package-version: 1.1.0"));
+  assert.equal(held.design, "1.3.0", "the design's version in that package");
+  // Only versions that hold the design, and none the move to packages made for older pins.
+  assert.deepEqual(held.versions, ["1.2.0", "1.1.0", "1.0.0"]);
+  assert.equal(
+    packagedIn(storyNaming("package-version: 1.1.0"), null).pending,
+    true,
+  );
+  assert.equal(
+    packagedIn(storyNaming("package-version: 1.2.0"), null).design,
+    "1.4.0",
+    "the latest is known before the history is read",
+  );
+  const moved = packagedIn(storyNaming("package-version: 1.0.0-pinned.1"));
+  assert.equal(moved.design, "1.0.0");
+  assert.ok(moved.versions.includes("1.0.0-pinned.1"), "its own pin is shown");
+  for (const gone of ["9.9.9", "0.9.0"]) {
+    const text = storyNaming(`package-version: ${gone}`);
+    assert.equal(packagedIn(text).missing, true, gone);
+    assert.equal(
+      packagedIn(text, { ...packageHistory, all: false }).missing,
+      false,
+      "an older version may lie past the ones read",
+    );
+  }
+  // A design in no package keeps its own pin; the server ignores a package pin there.
+  const alone = storyNaming("package-version: 1.1.0");
+  assert.equal(packagedIn(alone, null, { packages: [] }), null);
+  assert.equal(packagedDesign(alone, "story", null, null).pinned, "1.1.0");
+});
+
+test("DG-547: the block of a packaged design pins the package and says which number is which", () => {
+  const panel = {
+    ...ownPanel,
+    template: "corporate",
+    templateDocument: { documentId: TEMPLATE, title: "Corporate" },
+    latest: { ...ownPanel.latest, version: "1.4.0" },
+  };
+  const at = (text, pinned = null) =>
+    renderOwn(
+      "corporate",
+      { status: "ready", panel },
+      {
+        pinned,
+        design: {
+          named: "corporate",
+          designs: {
+            status: "ready",
+            hosted: { data: designData, entries: new Map(), absent: false },
+          },
+          onRetry() {},
+          onSwitch() {},
+          readOnlyNote: "",
+          packaged: packagedIn(text),
+        },
+      },
+    );
+  const follows = at(storyNaming());
+  assert.match(line(follows), /^Design Corporate 1\.4 .* following latest$/);
+  assert.match(visible(follows), /Follow latest Pin package 1\.2/);
+  const held = at(storyNaming("package-version: 1.1.0"), "1.1.0");
+  assert.match(held, /data-mode="pinned" data-version="1.3.0"/);
+  assert.match(line(held), /^Design Corporate 1\.3 .* pinned to package 1\.1$/);
+  assert.match(visible(held), /Latest is package 1\.2\./);
+  assert.match(visible(held), /Follow latest Pin package 1\.1/);
+  assert.match(held, /data-slot="story-template-switch"/);
+  // A pin written before packages still reads as the design's own version.
+  const own = at(storyNaming("template-version: 1.0.0"), "1.0.0");
+  assert.match(line(own), /^Design Corporate 1\.0 .* pinned to 1\.0$/);
+  const gone = at(storyNaming("package-version: 9.9.9"), "9.9.9");
+  assert.match(gone, /data-design-state="conflict"/);
+  assert.match(visible(gone), /asks for 9\.9\.9; the latest is 1\.2\./);
+  assert.match(visible(gone), /Follow latest Pin package 1\.2/);
+});
+
+test("DG-547: the package's versions are read newest first, with the designs each holds", async () => {
+  const yaml = {
+    [pub(1)]:
+      "package: corporate\nversion: 1.0.0\ntheme: corporate\nstory-designs:\n  corporate: 1.3.0\n",
+    [pub(2)]:
+      "package: corporate\nversion: 1.1.0\ntheme: corporate\nstory-designs:\n  corporate: 1.4.0\ndocument-designs:\n  report: 2.0.0\n",
+  };
+  const client = {
+    listPublications: async () => ({
+      items: [
+        { id: pub(1), number: 1 },
+        { id: pub(2), number: 2 },
+      ],
+    }),
+    getPublicationSnapshot: async (id) => ({
+      snapshot: { root: { yaml: yaml[id] } },
+    }),
+  };
+  const { signal } = new AbortController();
+  assert.deepEqual(
+    await readPackageVersions(client, uuid(7490), "story", signal),
+    {
+      versions: [
+        { version: "1.1.0", designs: { corporate: "1.4.0" } },
+        { version: "1.0.0", designs: { corporate: "1.3.0" } },
+      ],
+      all: true,
+    },
+  );
+  assert.deepEqual(
+    (await readPackageVersions(client, uuid(7490), "document", signal))
+      .versions[0].designs,
+    { report: "2.0.0" },
   );
 });

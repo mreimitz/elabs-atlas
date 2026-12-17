@@ -22,4 +22,5 @@ export declare function buildDocumentStory(options: {
   fallbackTitle?: string;
   headings?: string[];
   version?: string;
+  packageVersion?: string;
 }): DocumentStory;

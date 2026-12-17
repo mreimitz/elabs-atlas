@@ -2315,7 +2315,8 @@ export function createSourceSelection(config) {
       namespace = registrationNamespace(slots);
     } else if (selections !== undefined) namespace = registrationNamespace([]);
     // DG-222: a story compiles against the publication of the template its front
-    // matter names (the `template-version` it pins, else the highest of the major its current
+    // matter names (the `template-version` it pins, DG-547: or the theme package version its
+    // `package-version` pins, else the highest of the major its current
     // publication recorded, else the latest) that the saver may read.
     let presentationTemplate;
     if (completion && assetKind(completion.kind)?.format === "story") {
@@ -2343,6 +2344,11 @@ export function createSourceSelection(config) {
         defaulted: defaultName !== null,
         publicationId: found?.publicationId ?? null,
         manifest: found?.manifest ?? null,
+        // DG-547: the theme package version the template resolved through (null: none), for
+        // the compiler's `package-version` pin check.
+        package: found?.package
+          ? { name: found.package.name, version: found.package.version }
+          : null,
         // DG-224: the slide-body embed targets the references stage checks (L-301..L-303).
         embeds: await storyEmbeds(tx, actor, state, {
           yamlText: completion.yamlText,
@@ -2627,6 +2633,7 @@ export function createSourceSelection(config) {
                 embeds: p.presentationTemplate.embeds,
                 sections: p.presentationTemplate.sections,
                 defaulted: p.presentationTemplate.defaulted,
+                package: p.presentationTemplate.package ?? null,
               }
             : null,
           ...(p.designSlugs ? { designSlugs: p.designSlugs } : {}),

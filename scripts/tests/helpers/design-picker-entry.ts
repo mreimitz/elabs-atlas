@@ -3,9 +3,11 @@ export {
   designPin,
   diagramTheme,
   namedDesign,
+  packagePin,
   setDesignName,
   setDesignPin,
   setDiagramTheme,
+  setPackagePin,
 } from "../../../src/story-player/compare/template-pin";
 export {
   defaultDesignName,

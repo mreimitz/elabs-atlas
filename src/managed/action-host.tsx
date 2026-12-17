@@ -34,6 +34,12 @@ import { AccessDialog, type AccessTarget } from "./access-dialog";
 import { managedErrorMessage } from "./client";
 import { makeCopy } from "./copy-document";
 import { DeleteDocumentDialog, type DeleteTarget } from "./delete-document";
+import {
+  maybePackagedDraft,
+  openPackageDraft,
+  readPackagedDraft,
+  type PackagedDraft,
+} from "./design-draft-package";
 import { DeleteFolderDialog, type DeleteFolderTarget } from "./delete-folder";
 import { proposalRefusal } from "./document-permissions";
 import { requestDocumentRefresh } from "./document-refresh";
@@ -735,7 +741,61 @@ function PublishProfileFolder({
   );
 }
 
-function ProposeAction({
+/** DG-547: what Suggest changes… says for a design that goes for review with its package. */
+export const PACKAGE_MEMBER_LABELS = {
+  title: "This design is reviewed with its theme package",
+  description:
+    "Your change is part of the theme package draft. Submit the package, and the change goes with it.",
+  /** The draft began before its design joined the package. */
+  apart:
+    "This draft is not part of a theme package draft. Make the change in the package draft and submit the package.",
+  confirm: "Open package",
+} as const;
+
+/**
+ * Suggest changes or Publish to Public. DG-547: for a packaged design's draft, where its review
+ * happens instead: the server refuses a packaged design proposed alone.
+ */
+function ProposeAction(props: { request: ProposeRequest; open: boolean }) {
+  const { request, open } = props;
+  const { document } = request;
+  const asks = request.kind === "submit" && maybePackagedDraft(document);
+  const [packaged, setPackaged] = useState<PackagedDraft | null | undefined>(
+    asks ? undefined : null,
+  );
+  useEffect(() => {
+    if (!asks) return;
+    const controller = new AbortController();
+    readPackagedDraft(document.id, controller.signal).then(
+      (answer) => {
+        if (!controller.signal.aborted) setPackaged(answer);
+      },
+      () => undefined,
+    );
+    return () => controller.abort();
+  }, [asks, document.id]);
+  if (packaged === undefined) return null;
+  if (packaged === null) return <ProposeDocumentAction {...props} />;
+  return (
+    <ConfirmDialog
+      open={open}
+      onOpenChange={closer(request)}
+      title={PACKAGE_MEMBER_LABELS.title}
+      description={
+        packaged.packageDraftId === null
+          ? PACKAGE_MEMBER_LABELS.apart
+          : PACKAGE_MEMBER_LABELS.description
+      }
+      confirmLabel={PACKAGE_MEMBER_LABELS.confirm}
+      onConfirm={() => {
+        finish(request);
+        void openPackageDraft(packaged);
+      }}
+    />
+  );
+}
+
+function ProposeDocumentAction({
   request,
   open,
 }: {

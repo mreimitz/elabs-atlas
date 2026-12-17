@@ -88,13 +88,20 @@ assert.ok(ASSET_KIND_IDS.includes("product"));
 assert.ok(ASSET_KIND_IDS.includes("story"));
 /**
  * The kinds a later migration adds (080: the design kinds, DG-320; 130:
- * whiteboard, DG-533; 132: chart, DG-554): refused at 55.
+ * whiteboard, DG-533; 132: chart, DG-554; 138: design-package, DG-547):
+ * refused at 55.
  */
-const LATER_KINDS = ["theme", "document-design", "whiteboard", "chart"];
+const LATER_KINDS = [
+  "theme",
+  "document-design",
+  "whiteboard",
+  "chart",
+  "design-package",
+];
 for (const kind of LATER_KINDS) assert.ok(ASSET_KIND_IDS.includes(kind));
 /**
  * The kinds 130 and 132 also add to the reference index, and those 135
- * (DG-537) adds there, since a whiteboard places any stored kind.
+ * (DG-537) and 138 (DG-547) add there, since a whiteboard places any stored kind.
  */
 const LATER_EDGES = [
   "whiteboard",
@@ -103,6 +110,7 @@ const LATER_EDGES = [
   "story-template",
   "theme",
   "document-design",
+  "design-package",
 ];
 /**
  * What 134 (DG-554) adds: the chart pin to the dependency checks, the

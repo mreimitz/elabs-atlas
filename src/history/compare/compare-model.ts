@@ -121,7 +121,8 @@ export const opensOnText = (kind: string): boolean =>
   kind === "doc" ||
   kind === "theme" ||
   kind === "story-template" ||
-  kind === "document-design";
+  kind === "document-design" ||
+  kind === "design-package";
 
 const KIND_WORD: Record<string, string> = {
   zone: "Zone",

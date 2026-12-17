@@ -150,6 +150,11 @@ function world({ who = "dana", members = {}, edit = () => {} } = {}) {
         registersCatalog: async () => false,
         ...members.proposals,
       },
+      // DG-547: none of these proposals is a theme package's.
+      designRecords: {
+        packageProposal: async () => null,
+        ...members.designRecords,
+      },
       idempotency: {
         lockOnly: async () => {},
         getBounded: async () => ({ record: null, metadataBytes: 0 }),

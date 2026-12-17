@@ -993,6 +993,9 @@ export function createFactsLoader(config) {
           }
         }
         if (full) {
+          // DG-547: a theme package is reviewed by whoever may approve every member it changes.
+          for (const folderId of p.memberFolderIds ?? [])
+            await folders(folderId);
           await rev(
             p.submittedDocumentId,
             p.submittedRevisionId,

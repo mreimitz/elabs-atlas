@@ -25,6 +25,10 @@ import {
 import { StoreError } from "./store-errors.mjs";
 import { foldDesignArtwork, foldDesignLayouts } from "./design-fold.mjs";
 import {
+  backfillDesignPackages,
+  designPackagesWaiting,
+} from "./design-package-backfill.mjs";
+import {
   moveStarterStoryDesigns,
   starterStoryDesignMoveWaiting,
 } from "./design-story-move.mjs";
@@ -238,6 +242,8 @@ export function createStarterContentServices(config) {
     designSeed = seedStarterDesigns,
     designFold = foldDesignArtwork,
     layoutFold = foldDesignLayouts,
+    // DG-547: the theme package backfill, after the designs and the folds (a test replaces it).
+    packageBackfill = backfillDesignPackages,
     // DG-323: the move of a tenant's release story design into Design › Story designs.
     storyDesignMove = moveStarterStoryDesigns,
     batchMs = STARTER_CONTENT_BATCH_MS,
@@ -579,7 +585,7 @@ export function createStarterContentServices(config) {
       logSafely(logger, { event: "starter-templates-held", reason: "theme" });
       return;
     }
-    await republishStarterTemplates({
+    const republished = await republishStarterTemplates({
       store,
       tenantId,
       administratorEvidence,
@@ -592,6 +598,37 @@ export function createStarterContentServices(config) {
       clock,
     });
     templatesChecked = true;
+    // DG-547: a republished story design was published alone, after the designs' own pass.
+    if (republished.items.some((item) => item.result === "republished"))
+      await completePackages(actor);
+  }
+  /**
+   * DG-547: each theme, story design and document design joins its theme package, and a package
+   * whose member the release published alone gets its next version (design-package-backfill.mjs;
+   * idempotent, it appends what a package does not hold yet). A pass cut short by its version
+   * cap or deadline that published something leaves the designs unchecked, so the next delivery
+   * resumes it; a failure is logged and, like a pass that published nothing, waits for the next
+   * start.
+   */
+  async function completePackages(actor) {
+    const packages = await packageBackfill({
+      store,
+      tenantId,
+      directory,
+      administratorEvidence,
+      actor,
+      logger,
+      clock,
+      shippedIcon,
+    }).catch((error) => {
+      logSafely(logger, {
+        event: "design-package-backfill-failed",
+        code: error?.code ?? "internal",
+      });
+      return null;
+    });
+    if (packages?.complete === false && packages.published > 0)
+      designsChecked = false;
   }
   // DG-323: what a tenant's completed starter run did not record (an upgraded tenant, a failed
   // write at the end of the run, a story design published later): the release's designs are
@@ -657,6 +694,7 @@ export function createStarterContentServices(config) {
           code: error?.code ?? "internal",
         });
       });
+      await completePackages(actor);
     }
   }
   // DG-337 (owner decision 2026-11-11): how often a delivery started or ended in this
@@ -686,9 +724,11 @@ export function createStarterContentServices(config) {
         })));
     // DG-323: whether the designs still need an administrator (one statement, none
     // when the release ships no designs or this process has checked them).
+    // DG-547: or a theme package still to write or to complete (design-package-backfill.mjs).
     const designsWaiting =
       !designsChecked &&
-      (await starterDesignsWaiting(tx, { tenantId, designs }));
+      ((await starterDesignsWaiting(tx, { tenantId, designs })) ||
+        (await designPackagesWaiting(tx)));
     return { record, delivered, waiting, designsWaiting };
   }
   // The release's starter files and designs, or null while they cannot be read.
@@ -763,7 +803,8 @@ export function createStarterContentServices(config) {
     await seedDesigns(actor, designs);
     if (!pending.length) {
       await republishTemplates(actor, files, facts.record.folderIds);
-      if (!notRetried.size) deliveryDone = true;
+      // A package backfill left to resume (`seedDesigns`) keeps the delivery open.
+      if (!notRetried.size && designsChecked) deliveryDone = true;
       return outcome({ added: 0, skipped: "done" }, true);
     }
     const summary = await deliverNewStarters({

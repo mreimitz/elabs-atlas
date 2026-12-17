@@ -29,6 +29,8 @@ import type { SlideLayoutContract } from "../story/slide-source-edit";
 export interface TemplateReference {
   template: string;
   version: string | null;
+  /** DG-547: the theme package version the story pins (`package-version:`). */
+  packageVersion?: string | null;
 }
 
 /** What `GET /api/v1/story-contract` answers (`getStoryContract`). */
@@ -74,11 +76,16 @@ export function templateReference(text: string): TemplateReference | null {
   const template = data?.template;
   if (typeof template !== "string" || !template.trim()) return null;
   const version = data?.["template-version"];
+  const packageVersion = data?.["package-version"];
   return {
     template: template.trim(),
     version:
       typeof version === "string" || typeof version === "number"
         ? String(version)
+        : null,
+    packageVersion:
+      typeof packageVersion === "string" || typeof packageVersion === "number"
+        ? String(packageVersion)
         : null,
   };
 }
@@ -127,7 +134,7 @@ const DEFAULT_KEY = "@default";
 
 const keyOf = (reference: TemplateReference | null, loader: TemplateLoader) =>
   reference
-    ? `${reference.template}@${reference.version ?? ""}`
+    ? `${reference.template}@${reference.version ?? ""}@${reference.packageVersion ?? ""}`
     : loader.defaultName
       ? DEFAULT_KEY
       : "";
@@ -148,9 +155,17 @@ async function loadKey(
     );
     return { ...loaded, defaulted: true };
   }
-  const [template, version] = key.split("@") as [string, string];
+  const [template, version, packageVersion] = key.split("@") as [
+    string,
+    string,
+    string,
+  ];
   return loadStoryTemplate(
-    { template, version: version || null },
+    {
+      template,
+      version: version || null,
+      packageVersion: packageVersion || null,
+    },
     loader,
     signal,
   );

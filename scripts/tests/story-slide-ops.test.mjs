@@ -299,6 +299,49 @@ test("a template-version pin goes before story: and null removes it, back to the
   assert.equal(unset.text, mixed);
 });
 
+test("DG-547: a story has one pin, and the package pin takes the template pin's place", () => {
+  const set = (text, change) => {
+    const result = run(text, { op: "setFrontmatter", ...change });
+    assert.equal(result.ok, true, result.message);
+    return result;
+  };
+  const legacy = set(mixed, { set: { templateVersion: "1.0" } }).text;
+  const packaged = set(legacy, { set: { packageVersion: "2.1.0" } });
+  assert.match(packaged.text, /^package-version: "2\.1\.0"$/m);
+  assert.doesNotMatch(packaged.text, /^template-version:/m);
+  assert.match(packaged.preview, /package-version set/);
+  assert.equal(
+    packaged.text,
+    set(mixed, { set: { packageVersion: "2.1.0" } }).text,
+    "the same text as pinning an unpinned story",
+  );
+  // Back to a template pin: the package pin, which would win, goes.
+  assert.equal(
+    set(packaged.text, { set: { templateVersion: "1.0" } }).text,
+    legacy,
+  );
+  // Null or unset of either follows again, whichever pin the story has.
+  for (const text of [legacy, packaged.text])
+    for (const change of [
+      { set: { packageVersion: null } },
+      { set: { templateVersion: null } },
+      { unset: ["packageVersion"] },
+      { unset: ["templateVersion"] },
+    ]) {
+      const followed = set(text, change);
+      assert.equal(followed.text, mixed);
+      assert.match(followed.preview, /follows the latest template/);
+    }
+  const both = run(mixed, {
+    op: "setFrontmatter",
+    set: { packageVersion: "2.1.0", templateVersion: "1.0" },
+  });
+  assert.equal(both.ok, false);
+  assert.match(both.message, /not both/);
+  const other = set(packaged.text, { set: { title: "Another" } });
+  assert.match(other.text, /^package-version: "2\.1\.0"$/m);
+});
+
 test("slide names shared with a story operation write exactly what that operation writes", () => {
   const pairs = [
     [

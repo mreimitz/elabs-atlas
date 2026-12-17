@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.81.0",
+    "version": "1.82.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -8293,7 +8293,54 @@
           }
         },
         "x-policy-gate": "G-PROTECTED-DETACH",
-        "description": "DG-326: a private draft of a design (a theme, story design or document design), from the version sourcePublicationId names, for whoever may change the design's section (an administrator or a design owner of the section or the whole area). Anyone else, and a publication outside the Design area, is the same 404 not-found and writes nothing. The draft lands in the caller's Personal area and goes through the ordinary proposal commands. DG-327: with newTheme {name, label} in place of sourcePublicationId (never both), for whoever may change Design › Themes (anyone else is the same 404 not-found and nothing is written), a new theme: an unlinked draft in the caller's Personal root whose text is exactly `theme: <name>`, `version: 1.0.0`, `extends: base` and `label: <label>`, titled with the label, with lineage, basePublicationId, sourceVersion and currentVersion null. A name a published or drafted theme already uses, base, or a name the active organization pack reserves (its theme.reservedNames), is 409 conflict and nothing is written. Its proposal goes into Design › Themes (a new document, CreateProposal targetFolderId), and its approval publishes a new theme at version 1.0.0. Alternatively, newDocumentDesign {name, label, family?} creates an independent document design for a Document designs section owner or administrator. It starts in Personal with theme base, version 1.0.0 and family plain (default), whitepaper or basic; lineage and version references are null. Existing live design names, plain and whitepaper are conflict. Propose it into Design › Document designs. Creation changes no publication or default."
+        "description": "DG-326: a private draft of a design (a theme, story design or document design), from the version sourcePublicationId names, for whoever may change the design's section (an administrator or a design owner of the section or the whole area). Anyone else, and a publication outside the Design area, is the same 404 not-found and writes nothing. The draft lands in the caller's Personal area and goes through the ordinary proposal commands. DG-327: with newTheme {name, label} in place of sourcePublicationId (never both), for whoever may change Design › Themes (anyone else is the same 404 not-found and nothing is written), a new theme: an unlinked draft in the caller's Personal root whose text is exactly `theme: <name>`, `version: 1.0.0`, `extends: base` and `label: <label>`, titled with the label, with lineage, basePublicationId, sourceVersion and currentVersion null. A name a published or drafted theme already uses, base, or a name the active organization pack reserves (its theme.reservedNames), is 409 conflict and nothing is written. Its proposal goes into Design › Themes (a new document, CreateProposal targetFolderId), and its approval publishes a new theme at version 1.0.0. Alternatively, newDocumentDesign {name, label, family?} creates an independent document design for a Document designs section owner or administrator. It starts in Personal with theme base, version 1.0.0 and family plain (default), whitepaper or basic; lineage and version references are null. Existing live design names, plain and whitepaper are conflict. Propose it into Design › Document designs. Creation changes no publication or default. DG-547: alternatively, packageId (the document id of a theme package) answers the caller's private draft of the package's current version, the open one when there is one, for whoever may change the section of the package or of any design in it; anyone else gets the same 404 not-found and nothing is written. A design in a theme package is drafted inside that package draft: its sourcePublicationId answers the caller's open draft of the design there (packageDraftId), or opens what is missing."
+      }
+    },
+    "/api/v1/design-drafts/{documentId}/package": {
+      "get": {
+        "operationId": "getDesignDraftPackage",
+        "summary": "get the theme package of a design draft",
+        "security": [{ "managedSession": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-547",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": { "type": "string", "minLength": 1 },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": { "const": "no-store" },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DesignDraftPackage" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": { "$ref": "#/components/responses/Error404" },
+          "422": { "$ref": "#/components/responses/Error422" },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
+        },
+        "description": "DG-547: the theme package a design draft belongs to, and what submitting the caller's package draft would publish: the designs that differ, the release the change needs and the package version to set. From the saved texts, by the plan the submit and the MCP design tool's packageBump use. document.write on the draft, and on its package draft (anyone else is the refusal a save gets, 404 not-found). Reads only; an exhausted read budget is 503."
       }
     },
     "/api/v1/copies": {
@@ -10469,6 +10516,17 @@
           {
             "name": "version",
             "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 5,
+              "maxLength": 64,
+              "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+            }
+          },
+          {
+            "name": "packageVersion",
+            "in": "query",
+            "description": "DG-547: the theme package version the story pins (package-version); the contract and theme are those of that package version.",
             "schema": {
               "type": "string",
               "minLength": 5,
@@ -29604,6 +29662,35 @@
             "required": ["kind", "name", "version", "publicationId"],
             "additionalProperties": false
           },
+          "package": {
+            "type": ["object", "null"],
+            "description": "DG-547: the theme package version the design (or a diagram's theme) was taken from; null when none applies. heldBack: the highest package version of a greater major that approved content does not follow on its own, else null.",
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "version": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "publicationId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "rule": {
+                "enum": ["pin", "as-approved", "same-major", "latest"]
+              },
+              "heldBack": {
+                "type": ["string", "null"],
+                "minLength": 1,
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "name",
+              "version",
+              "publicationId",
+              "rule",
+              "heldBack"
+            ],
+            "additionalProperties": false
+          },
           "chain": {
             "type": "array",
             "description": "The layers, nearest first, ending with base.",
@@ -29652,7 +29739,7 @@
                   "type": ["string", "null"],
                   "minLength": 1,
                   "maxLength": 64,
-                  "description": "The highest readable version of a greater major the same-major rule kept back, else null."
+                  "description": "The highest readable version of this layer itself, of a greater major, that the same-major rule kept back, else null. A theme package version that is kept back is in package.heldBack."
                 }
               },
               "required": [
@@ -29677,6 +29764,7 @@
                   "enum": [
                     "design-not-found",
                     "design-version-not-found",
+                    "package-version-not-found",
                     "theme-not-found",
                     "theme-version-not-found",
                     "theme-too-deep"
@@ -29804,6 +29892,7 @@
         "required": [
           "theme",
           "design",
+          "package",
           "chain",
           "problems",
           "defaults",
@@ -30617,9 +30706,10 @@
             "enum": [
               "public-projects-only",
               "revision-already-proposed",
-              "title-too-long"
+              "title-too-long",
+              "design-package-member"
             ],
-            "description": "DG-343 (API contract 1.20.0, tool contract 4.10.0): the named rule a refusal met, answered only with its own status. public-projects-only (400 invalid-request): the top of Public/Projects takes only a project; put the document in a project's folder or create a project. revision-already-proposed (409 conflict): the revision is already in a pending proposal; wait for its decision, or save a new revision and propose that one. title-too-long (DG-525, API contract 1.66.0, tool contract 4.32.0; 400 invalid-request): the title the proposal would publish under (the submitted document's, or for a change to a Public document, that document's) is a legacy title longer than 512 characters or 2048 bytes; rename that document, then propose again. Absent for every other refusal."
+            "description": "DG-343 (API contract 1.20.0, tool contract 4.10.0): the named rule a refusal met, answered only with its own status. public-projects-only (400 invalid-request): the top of Public/Projects takes only a project; put the document in a project's folder or create a project. revision-already-proposed (409 conflict): the revision is already in a pending proposal; wait for its decision, or save a new revision and propose that one. title-too-long (DG-525, API contract 1.66.0, tool contract 4.32.0; 400 invalid-request): the title the proposal would publish under (the submitted document's, or for a change to a Public document, that document's) is a legacy title longer than 512 characters or 2048 bytes; rename that document, then propose again. design-package-member (DG-547, API contract 1.82.0, tool contract 4.58.0; 409 conflict): the design belongs to a theme package and is published with it; propose the package's draft. Absent for every other refusal."
           },
           "problems": {
             "description": "The problems of a refused write, for a client to open: a refused story save's (each one's sentence and the slide or shared section it is about), a refused whiteboard's (DG-533: each one's sentence and the dialect's code, sceneId and line null), a refused chart's (DG-554: each one's sentence and the chart format's code, sceneId and line null), or (DG-165) a refused block definition's (each one's sentence and the dotted key it is about, BlockProblem).",
@@ -32714,7 +32804,8 @@
               "theme",
               "document-design",
               "whiteboard",
-              "chart"
+              "chart",
+              "design-package"
             ],
             "maxLength": 4096
           },
@@ -34044,7 +34135,7 @@
         "additionalProperties": false
       },
       "CreateDesignDraft": {
-        "description": "Start a private draft from a source publication, a new theme, or an independent document design. Exactly one mode is required.",
+        "description": "Start a private draft from a source publication, a theme package, a new theme, or an independent document design. Exactly one mode is required. DG-547: the source publication of a design in a theme package answers the caller's draft of that design inside their package draft (packageDraftId), opening whichever of the two does not exist yet.",
         "oneOf": [
           {
             "type": "object",
@@ -34084,6 +34175,20 @@
               }
             },
             "required": ["newDocumentDesign"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "packageId": {
+                "type": "string",
+                "minLength": 1,
+                "format": "uuid",
+                "maxLength": 4096,
+                "description": "DG-547: the document id of a theme package. Answers the caller's draft of its current version, the open one when there is one."
+              }
+            },
+            "required": ["packageId"],
             "additionalProperties": false
           }
         ]
@@ -34135,7 +34240,7 @@
       },
       "DesignDraft": {
         "type": "object",
-        "description": "DG-326: the private draft. basePublicationId: the design's current publication, which a proposal of this draft is measured against, whichever version it started from. sourceVersion: the version it started from. currentVersion: the design's current version; a proposal has to go past it. DG-327: a new theme's draft has no lineage, no base and neither version: it is proposed into Design › Themes as a new document.",
+        "description": "DG-326: the private draft. basePublicationId: the design's current publication, which a proposal of this draft is measured against, whichever version it started from. sourceVersion: the version it started from. currentVersion: the design's current version; a proposal has to go past it. DG-327: a new theme's draft has no lineage, no base and neither version: it is proposed into Design › Themes as a new document. DG-547: kind design-package is a theme package's draft. packageDraftId: of a draft of a design in a theme package, the package draft it is proposed with; it cannot be proposed on its own.",
         "properties": {
           "id": { "type": "string", "format": "uuid", "maxLength": 36 },
           "documentId": { "type": "string", "format": "uuid", "maxLength": 36 },
@@ -34148,7 +34253,12 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["theme", "story-template", "document-design"],
+            "enum": [
+              "theme",
+              "story-template",
+              "document-design",
+              "design-package"
+            ],
             "maxLength": 32
           },
           "basePublicationId": {
@@ -34178,6 +34288,12 @@
               },
               { "type": "null" }
             ]
+          },
+          "packageDraftId": {
+            "anyOf": [
+              { "type": "string", "format": "uuid", "maxLength": 36 },
+              { "type": "null" }
+            ]
           }
         },
         "required": [
@@ -34188,7 +34304,8 @@
           "kind",
           "basePublicationId",
           "sourceVersion",
-          "currentVersion"
+          "currentVersion",
+          "packageDraftId"
         ],
         "additionalProperties": false
       },
@@ -34306,14 +34423,343 @@
         "required": ["count", "stays", "pinned", "complete", "samples"],
         "additionalProperties": false
       },
+      "DesignImpactFollowers": {
+        "type": "object",
+        "description": "One group per kind of follower: designs, stories, documents, diagrams and illustrations for a theme, documents for a document design, stories for a story design.",
+        "properties": {
+          "designs": { "$ref": "#/components/schemas/DesignImpactGroup" },
+          "stories": { "$ref": "#/components/schemas/DesignImpactGroup" },
+          "documents": { "$ref": "#/components/schemas/DesignImpactGroup" },
+          "diagrams": { "$ref": "#/components/schemas/DesignImpactGroup" },
+          "illustrations": {
+            "$ref": "#/components/schemas/DesignImpactGroup"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DesignImpactStaying": {
+        "type": "object",
+        "description": "Only of a major step: whatever keeps following the old major. total counts the whole tenant; items are what the caller may read.",
+        "properties": {
+          "total": { "type": "integer", "minimum": 0, "maximum": 1000000 },
+          "complete": { "type": "boolean" },
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "$ref": "#/components/schemas/DesignFollowerKind"
+                },
+                "documentId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "maxLength": 36
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+                },
+                "version": {
+                  "type": "string",
+                  "minLength": 5,
+                  "maxLength": 64,
+                  "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+                }
+              },
+              "required": ["kind", "documentId", "title", "version"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["total", "complete", "items"],
+        "additionalProperties": false
+      },
+      "DesignImpactManifests": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "current": {
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "propertyNames": { "type": "string", "maxLength": 128 },
+                    "maxProperties": 256,
+                    "additionalProperties": {}
+                  },
+                  { "type": "null" }
+                ]
+              },
+              "proposed": {
+                "type": "object",
+                "propertyNames": { "type": "string", "maxLength": 128 },
+                "maxProperties": 256,
+                "additionalProperties": {}
+              }
+            },
+            "required": ["current", "proposed"],
+            "additionalProperties": false
+          },
+          { "type": "null" }
+        ],
+        "description": "A document or story design's manifest under both versions, for the client to draw documents with. Null for a theme, whose samples carry looks."
+      },
+      "DesignPackageBumpMember": {
+        "type": "object",
+        "description": "DG-547: one design a theme package draft changes, adds or removes. draftId: the caller's draft of a changed design. proposedVersion: the version the submit would give it; null for a removed design.",
+        "properties": {
+          "documentId": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "draftId": {
+            "anyOf": [
+              { "type": "string", "format": "uuid", "maxLength": 36 },
+              { "type": "null" }
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["theme", "story-template", "document-design"],
+            "maxLength": 32
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "change": {
+            "type": "string",
+            "enum": ["changed", "added", "removed"],
+            "maxLength": 16
+          },
+          "currentVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 64,
+                "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "proposedVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 64,
+                "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "reasons": {
+            "type": "array",
+            "maxItems": 20,
+            "items": { "type": "string", "minLength": 1, "maxLength": 4096 }
+          }
+        },
+        "required": [
+          "documentId",
+          "draftId",
+          "kind",
+          "name",
+          "change",
+          "currentVersion",
+          "proposedVersion",
+          "reasons"
+        ],
+        "additionalProperties": false
+      },
+      "DesignPackageBump": {
+        "type": "object",
+        "description": "DG-547: what submitting a theme package draft would publish, from the same plan the submit uses. packageDraftRevisionId: the package draft's saved text it was read from. required: the release the change needs; suggestedVersion: the smallest package version that passes. ok: the saved draft can be submitted as it is; otherwise problems says why. members: only the designs that differ from the current version.",
+        "properties": {
+          "packageId": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "packageDraftId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "packageDraftRevisionId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "expectedPublicationId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "ok": { "type": "boolean" },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "currentVersion": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 64,
+            "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+          },
+          "proposedVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 64,
+                "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "required": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["major", "minor", "patch"],
+                "maxLength": 16
+              },
+              { "type": "null" }
+            ]
+          },
+          "suggestedVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 64,
+                "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "problems": {
+            "type": "array",
+            "maxItems": 20,
+            "items": { "type": "string", "minLength": 1, "maxLength": 4096 }
+          },
+          "members": {
+            "type": "array",
+            "maxItems": 200,
+            "items": { "$ref": "#/components/schemas/DesignPackageBumpMember" }
+          }
+        },
+        "required": [
+          "packageId",
+          "packageDraftId",
+          "packageDraftRevisionId",
+          "expectedPublicationId",
+          "ok",
+          "name",
+          "currentVersion",
+          "proposedVersion",
+          "required",
+          "suggestedVersion",
+          "problems",
+          "members"
+        ],
+        "additionalProperties": false
+      },
+      "DesignDraftPackage": {
+        "type": "object",
+        "description": "DG-547: the theme package of a design draft. packageId: the package the draft's design belongs to (of a package draft, the package itself), null outside a package. bump: what the package draft would publish; null when the draft is in no package draft.",
+        "properties": {
+          "documentId": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "packageId": {
+            "anyOf": [
+              { "type": "string", "format": "uuid", "maxLength": 36 },
+              { "type": "null" }
+            ]
+          },
+          "bump": {
+            "anyOf": [
+              { "$ref": "#/components/schemas/DesignPackageBump" },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": ["documentId", "packageId", "bump"],
+        "additionalProperties": false
+      },
+      "DesignImpactMember": {
+        "type": "object",
+        "description": "DG-547: what one changed member of a theme package proposal does to the documents that follow it.",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["theme", "story-template", "document-design"],
+            "maxLength": 32
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "currentVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 64,
+                "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "proposedVersion": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 64,
+            "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["major", "minor", "patch"],
+                "maxLength": 16
+              },
+              { "type": "null" }
+            ]
+          },
+          "followers": { "$ref": "#/components/schemas/DesignImpactFollowers" },
+          "staysOnOldMajor": {
+            "$ref": "#/components/schemas/DesignImpactStaying"
+          },
+          "manifests": { "$ref": "#/components/schemas/DesignImpactManifests" }
+        },
+        "required": [
+          "kind",
+          "name",
+          "currentVersion",
+          "proposedVersion",
+          "step",
+          "followers",
+          "staysOnOldMajor",
+          "manifests"
+        ],
+        "additionalProperties": false
+      },
       "DesignImpact": {
         "type": "object",
-        "description": "DG-326 (RS-27 concept 4.2): the impact report of a proposal to a design.",
+        "description": "DG-326 (RS-27 concept 4.2): the impact report of a proposal to a design. DG-547: of a proposal to a theme package, the top level counts every document once, staysOnOldMajor lists everything the package's major holds back, and members holds each changed member's own report.",
         "properties": {
           "proposalId": { "type": "string", "format": "uuid", "maxLength": 36 },
           "kind": {
             "type": "string",
-            "enum": ["theme", "story-template", "document-design"],
+            "enum": [
+              "theme",
+              "story-template",
+              "document-design",
+              "design-package"
+            ],
             "maxLength": 32
           },
           "name": {
@@ -34360,20 +34806,7 @@
             "required": ["author", "reviewer", "mayApprove"],
             "additionalProperties": false
           },
-          "followers": {
-            "type": "object",
-            "description": "One group per kind of follower: designs, stories, documents, diagrams and illustrations for a theme, documents for a document design, stories for a story design.",
-            "properties": {
-              "designs": { "$ref": "#/components/schemas/DesignImpactGroup" },
-              "stories": { "$ref": "#/components/schemas/DesignImpactGroup" },
-              "documents": { "$ref": "#/components/schemas/DesignImpactGroup" },
-              "diagrams": { "$ref": "#/components/schemas/DesignImpactGroup" },
-              "illustrations": {
-                "$ref": "#/components/schemas/DesignImpactGroup"
-              }
-            },
-            "additionalProperties": false
-          },
+          "followers": { "$ref": "#/components/schemas/DesignImpactFollowers" },
           "looks": {
             "type": "array",
             "maxItems": 200,
@@ -34443,74 +34876,46 @@
             }
           },
           "staysOnOldMajor": {
-            "type": "object",
-            "description": "Only of a major step: whatever keeps following the old major. total counts the whole tenant; items are what the caller may read.",
-            "properties": {
-              "total": { "type": "integer", "minimum": 0, "maximum": 1000000 },
-              "complete": { "type": "boolean" },
-              "items": {
-                "type": "array",
-                "maxItems": 100,
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "kind": {
-                      "$ref": "#/components/schemas/DesignFollowerKind"
-                    },
-                    "documentId": {
-                      "type": "string",
-                      "format": "uuid",
-                      "maxLength": 36
-                    },
-                    "title": {
-                      "type": "string",
-                      "maxLength": 512,
-                      "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
-                    },
-                    "version": {
-                      "type": "string",
-                      "minLength": 5,
-                      "maxLength": 64,
-                      "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
-                    }
-                  },
-                  "required": ["kind", "documentId", "title", "version"],
-                  "additionalProperties": false
-                }
-              }
-            },
-            "required": ["total", "complete", "items"],
-            "additionalProperties": false
+            "$ref": "#/components/schemas/DesignImpactStaying"
           },
-          "manifests": {
+          "manifests": { "$ref": "#/components/schemas/DesignImpactManifests" },
+          "package": {
+            "description": "DG-547: what the version rules ask of a theme package proposal; null for any other design.",
             "anyOf": [
               {
                 "type": "object",
                 "properties": {
-                  "current": {
+                  "required": {
                     "anyOf": [
                       {
-                        "type": "object",
-                        "propertyNames": { "type": "string", "maxLength": 128 },
-                        "maxProperties": 256,
-                        "additionalProperties": {}
+                        "type": "string",
+                        "enum": ["major", "minor", "patch"],
+                        "maxLength": 16
                       },
                       { "type": "null" }
                     ]
                   },
-                  "proposed": {
-                    "type": "object",
-                    "propertyNames": { "type": "string", "maxLength": 128 },
-                    "maxProperties": 256,
-                    "additionalProperties": {}
+                  "reasons": {
+                    "type": "array",
+                    "maxItems": 100,
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 2000
+                    }
                   }
                 },
-                "required": ["current", "proposed"],
+                "required": ["required", "reasons"],
                 "additionalProperties": false
               },
               { "type": "null" }
-            ],
-            "description": "A document or story design's manifest under both versions, for the client to draw documents with. Null for a theme, whose samples carry looks."
+            ]
+          },
+          "members": {
+            "type": "array",
+            "maxItems": 200,
+            "description": "DG-547: one entry per member a theme package proposal changes, the theme first; empty for any other design.",
+            "items": { "$ref": "#/components/schemas/DesignImpactMember" }
           }
         },
         "required": [
@@ -34525,7 +34930,9 @@
           "looks",
           "contrastDrops",
           "staysOnOldMajor",
-          "manifests"
+          "manifests",
+          "package",
+          "members"
         ],
         "additionalProperties": false
       },
@@ -36938,7 +37345,8 @@
                     "theme",
                     "document-design",
                     "whiteboard",
-                    "chart"
+                    "chart",
+                    "design-package"
                   ],
                   "maxLength": 4096
                 },
@@ -37520,7 +37928,8 @@
               "theme",
               "document-design",
               "whiteboard",
-              "chart"
+              "chart",
+              "design-package"
             ],
             "maxLength": 4096
           },
@@ -37614,7 +38023,8 @@
                   "theme",
                   "document-design",
                   "whiteboard",
-                  "chart"
+                  "chart",
+                  "design-package"
                 ],
                 "maxLength": 4096
               },
@@ -37703,7 +38113,8 @@
                   "theme",
                   "document-design",
                   "whiteboard",
-                  "chart"
+                  "chart",
+                  "design-package"
                 ],
                 "maxLength": 4096
               },
@@ -37958,7 +38369,8 @@
               "theme",
               "document-design",
               "whiteboard",
-              "chart"
+              "chart",
+              "design-package"
             ],
             "maxLength": 4096
           },
@@ -38045,7 +38457,8 @@
                   "theme",
                   "document-design",
                   "whiteboard",
-                  "chart"
+                  "chart",
+                  "design-package"
                 ],
                 "maxLength": 4096
               },
@@ -38127,7 +38540,8 @@
                   "theme",
                   "document-design",
                   "whiteboard",
-                  "chart"
+                  "chart",
+                  "design-package"
                 ],
                 "maxLength": 4096
               },
@@ -38240,7 +38654,8 @@
               "theme",
               "document-design",
               "whiteboard",
-              "chart"
+              "chart",
+              "design-package"
             ],
             "maxLength": 4096
           },
@@ -38252,6 +38667,13 @@
             "$ref": "#/components/schemas/DesignMigrationReport",
             "description": "DG-326: present only in the approveProposal answer (and its replay) of a theme or document design publication whose version is a major step."
           },
+          "members": {
+            "type": "array",
+            "description": "DG-547: only on a theme package publication: the designs this version holds, the theme first.",
+            "maxItems": 200,
+            "items": { "$ref": "#/components/schemas/PackageReleaseMember" }
+          },
+          "package": { "$ref": "#/components/schemas/PublicationPackage" },
           "displayMetadataStatus": {
             "type": "string",
             "enum": ["recorded", "unavailable"],
@@ -38333,7 +38755,8 @@
                   "theme",
                   "document-design",
                   "whiteboard",
-                  "chart"
+                  "chart",
+                  "design-package"
                 ],
                 "maxLength": 4096
               },
@@ -38345,6 +38768,13 @@
                 "$ref": "#/components/schemas/DesignMigrationReport",
                 "description": "DG-326: present only in the approveProposal answer (and its replay) of a theme or document design publication whose version is a major step."
               },
+              "members": {
+                "type": "array",
+                "description": "DG-547: only on a theme package publication: the designs this version holds, the theme first.",
+                "maxItems": 200,
+                "items": { "$ref": "#/components/schemas/PackageReleaseMember" }
+              },
+              "package": { "$ref": "#/components/schemas/PublicationPackage" },
               "displayMetadataStatus": {
                 "const": "recorded"
               }
@@ -38421,7 +38851,8 @@
                   "theme",
                   "document-design",
                   "whiteboard",
-                  "chart"
+                  "chart",
+                  "design-package"
                 ],
                 "maxLength": 4096
               },
@@ -38433,6 +38864,13 @@
                 "$ref": "#/components/schemas/DesignMigrationReport",
                 "description": "DG-326: present only in the approveProposal answer (and its replay) of a theme or document design publication whose version is a major step."
               },
+              "members": {
+                "type": "array",
+                "description": "DG-547: only on a theme package publication: the designs this version holds, the theme first.",
+                "maxItems": 200,
+                "items": { "$ref": "#/components/schemas/PackageReleaseMember" }
+              },
+              "package": { "$ref": "#/components/schemas/PublicationPackage" },
               "displayMetadataStatus": {
                 "const": "unavailable"
               }
@@ -38453,6 +38891,155 @@
             "additionalProperties": false
           }
         ]
+      },
+      "PackageProposalMember": {
+        "type": "object",
+        "description": "DG-547: one design a theme package proposal changes, adds or removes. submittedRevisionId is the exact revision an approval publishes (for an added or removed design its published one), expectedPublicationId the publication it was made from.",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["theme", "story-template", "document-design"],
+            "maxLength": 32
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "change": {
+            "type": "string",
+            "enum": ["changed", "added", "removed"],
+            "maxLength": 16
+          },
+          "currentVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 64,
+                "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposedVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 64,
+                "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "submittedRevisionId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "expectedPublicationId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          }
+        },
+        "required": [
+          "documentId",
+          "kind",
+          "name",
+          "change",
+          "currentVersion",
+          "proposedVersion",
+          "submittedRevisionId",
+          "expectedPublicationId"
+        ],
+        "additionalProperties": false
+      },
+      "PackageReleaseMember": {
+        "type": "object",
+        "description": "DG-547: one design a theme package version holds, at the publication that version froze. changed tells whether the version published it or kept it.",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["theme", "story-template", "document-design"],
+            "maxLength": 32
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 64,
+            "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+          },
+          "publicationId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "changed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "documentId",
+          "kind",
+          "name",
+          "version",
+          "publicationId",
+          "changed"
+        ],
+        "additionalProperties": false
+      },
+      "PublicationPackage": {
+        "type": "object",
+        "description": "DG-547: the theme package version that first held this publication of a design.",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 64,
+            "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+          },
+          "publicationId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          }
+        },
+        "required": ["documentId", "name", "version", "publicationId"],
+        "additionalProperties": false
       },
       "ReviewProposal": {
         "type": "object",
@@ -38505,7 +39092,8 @@
               "theme",
               "document-design",
               "whiteboard",
-              "chart"
+              "chart",
+              "design-package"
             ],
             "maxLength": 4096
           },
@@ -38598,6 +39186,12 @@
               }
             ]
           },
+          "packageMembers": {
+            "type": "array",
+            "description": "DG-547: only on the single read and the review of a theme package proposal: the designs it changes, adds or removes, the theme first.",
+            "maxItems": 200,
+            "items": { "$ref": "#/components/schemas/PackageProposalMember" }
+          },
           "displayMetadataStatus": {
             "type": "string",
             "enum": ["recorded", "unavailable"],
@@ -38687,7 +39281,8 @@
                   "theme",
                   "document-design",
                   "whiteboard",
-                  "chart"
+                  "chart",
+                  "design-package"
                 ],
                 "maxLength": 4096
               },
@@ -38771,6 +39366,14 @@
                     "type": "null"
                   }
                 ]
+              },
+              "packageMembers": {
+                "type": "array",
+                "description": "DG-547: only on the single read and the review of a theme package proposal: the designs it changes, adds or removes, the theme first.",
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/components/schemas/PackageProposalMember"
+                }
               },
               "displayMetadataStatus": {
                 "const": "recorded"
@@ -38859,7 +39462,8 @@
                   "theme",
                   "document-design",
                   "whiteboard",
-                  "chart"
+                  "chart",
+                  "design-package"
                 ],
                 "maxLength": 4096
               },
@@ -38941,6 +39545,14 @@
                     "type": "null"
                   }
                 ]
+              },
+              "packageMembers": {
+                "type": "array",
+                "description": "DG-547: only on the single read and the review of a theme package proposal: the designs it changes, adds or removes, the theme first.",
+                "maxItems": 200,
+                "items": {
+                  "$ref": "#/components/schemas/PackageProposalMember"
+                }
               },
               "displayMetadataStatus": {
                 "const": "unavailable"
@@ -40088,7 +40700,8 @@
               "theme",
               "document-design",
               "whiteboard",
-              "chart"
+              "chart",
+              "design-package"
             ],
             "maxLength": 4096
           },
@@ -40255,7 +40868,8 @@
               "theme",
               "document-design",
               "whiteboard",
-              "chart"
+              "chart",
+              "design-package"
             ],
             "maxLength": 4096
           },
@@ -40662,7 +41276,8 @@
               "theme",
               "document-design",
               "whiteboard",
-              "chart"
+              "chart",
+              "design-package"
             ]
           },
           "folderId": {
@@ -43548,7 +44163,8 @@
                   "theme",
                   "document-design",
                   "whiteboard",
-                  "chart"
+                  "chart",
+                  "design-package"
                 ]
               },
               "summary": {
@@ -43584,7 +44200,8 @@
                   "theme",
                   "document-design",
                   "whiteboard",
-                  "chart"
+                  "chart",
+                  "design-package"
                 ]
               },
               "summary": {
@@ -43623,7 +44240,8 @@
                   "theme",
                   "document-design",
                   "whiteboard",
-                  "chart"
+                  "chart",
+                  "design-package"
                 ]
               },
               "createdAt": {
@@ -44168,11 +44786,60 @@
           },
           "defaults": {
             "$ref": "#/components/schemas/DesignDefaults"
+          },
+          "packages": {
+            "type": "array",
+            "maxItems": 100,
+            "items": { "$ref": "#/components/schemas/DesignAreaPackage" }
           }
         },
         "required": ["root", "children"],
         "additionalProperties": false,
-        "description": "DG-320: the Design root (slot design-root) and one page of its readable child folders; its three fixed sections carry the slots design-themes, design-stories and design-documents. DG-325: viewer and defaults, which the hosted server always sends."
+        "description": "DG-320: the Design root (slot design-root) and one page of its readable child folders; its three fixed sections carry the slots design-themes, design-stories and design-documents. DG-325: viewer and defaults, which the hosted server always sends. DG-547: packages, the current version of every theme package the caller may read, by name."
+      },
+      "DesignAreaPackage": {
+        "type": "object",
+        "description": "DG-547: a theme package at its current version, with the designs that version holds (the theme first). label is null when the package names none.",
+        "properties": {
+          "documentId": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "label": {
+            "anyOf": [
+              { "type": "string", "maxLength": 2000 },
+              { "type": "null" }
+            ]
+          },
+          "version": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 64,
+            "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+          },
+          "publicationId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "members": {
+            "type": "array",
+            "maxItems": 200,
+            "items": { "$ref": "#/components/schemas/PackageReleaseMember" }
+          }
+        },
+        "required": [
+          "documentId",
+          "name",
+          "label",
+          "version",
+          "publicationId",
+          "members"
+        ],
+        "additionalProperties": false
       },
       "DesignAreaViewer": {
         "type": "object",
@@ -45524,7 +46191,8 @@
               "theme",
               "document-design",
               "whiteboard",
-              "chart"
+              "chart",
+              "design-package"
             ],
             "maxLength": 4096
           },
@@ -45600,7 +46268,8 @@
                   "theme",
                   "document-design",
                   "whiteboard",
-                  "chart"
+                  "chart",
+                  "design-package"
                 ]
               },
               {
@@ -45687,7 +46356,8 @@
                   "theme",
                   "document-design",
                   "whiteboard",
-                  "chart"
+                  "chart",
+                  "design-package"
                 ]
               },
               {
@@ -49199,7 +49869,8 @@
               "theme",
               "document-design",
               "whiteboard",
-              "chart"
+              "chart",
+              "design-package"
             ],
             "maxLength": 32
           },
@@ -49680,7 +50351,8 @@
               "theme",
               "document-design",
               "whiteboard",
-              "chart"
+              "chart",
+              "design-package"
             ]
           },
           "title": {
@@ -52412,7 +53084,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.57.0"
+      "version": "4.58.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -53443,7 +54115,8 @@
           "getRevision",
           "getPublishedDocument",
           "uploadThemeArtwork",
-          "saveRevision"
+          "saveRevision",
+          "getDesignDraftPackage"
         ],
         "actions": [
           "mcp.connect",
@@ -53455,7 +54128,7 @@
           "publication.read",
           "document.write"
         ],
-        "authorization": "DG-335 facade over the Design area (DG-320, DG-323), design drafts (DG-326, DG-327), the design impact report and a theme's artwork pieces (DG-328), with the same permissions as the Design routes. Each verb calls the same service as its route, as the key's person, and maps failures with that route's mapper; the facade authorizes nothing itself. area (getDesignArea) is for everyone signed in (the first page lets an administrator provision a missing area; anyone else gets not-found until then), pages with the route's sealed cursors (purpose design-area.children) and maps through domainError. draft (createDesignDraft) is allowed to an administrator or a design owner of the design's section (of Design > Themes for newTheme, Design > Document designs for newDocumentDesign); anyone else, and an unreadable publication, is not-found and nothing is written; copyError. impact (getDesignImpact) needs proposal.read on a proposal to a design; templateError. artwork-list reads the theme (document.read; another kind is not-found), then the text of its current publication (getPublishedDocument) or, for the person's own private draft, its head (getRevision); domainError. read (DG-546, 4.43.0; getDocument, then getPublishedDocument for a published design or getRevision for the person's own draft; document.read; a kind other than theme, story-template or document-design is not-found) answers a design's whole text and head revision; domainError. write (DG-546, 4.43.0) saves a whole theme, story design or document design text: the ordinary save run as a dry run (saveRevision with dryRun) plus the kind's own checks first (errors: validation-failed with the diagnostics, nothing written); then, for a draft the person owns (private, or never published: a new theme or document design, shared in the author's Personal root until proposed), saveRevision under the document ETag (revision kind mcp; the save's policy decides: document.write, a design owner of the section or an administrator); for a published design createDesignDraft first (copy.create, as draft) and the save into that draft; another person's unpublished document is invalid-request; expectedRevision other than the head is conflict; dryRun answers the check and writes nothing; copyError. artwork-add, artwork-replace and artwork-retire change only a draft of a theme the person owns (private, or since DG-546 a new theme never published; any other readable document is invalid-request naming verb draft; an unreadable one not-found), at expectedRevision (conflict otherwise); add and replace store the picture first through the theme artwork upload (uploadThemeArtwork: document.write on the theme and the route's checks: base64 SVG or PNG of at most 512 KiB decoded, an unsafe SVG or malformed PNG 422 validation-failed, a new picture audited as theme-artwork.upload) and map through uploadError; each then saves one splice of the draft's text with the ordinary save (saveRevision under the document ETag, revision kind mcp; writeError). Picture bytes (getThemeArtwork) are not readable (raw-bytes). Approval and the tenant default are no verb (owner decision 2026-12-05). Retry: optional idempotencyKey on the write verbs draft, write (not with dryRun), artwork-add, artwork-replace and artwork-retire (DG-343, 4.10.0, the generic MCP key; a read verb, and area, an idempotent page that at most creates what is missing, refuse it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
+        "authorization": "DG-335 facade over the Design area (DG-320, DG-323), design drafts (DG-326, DG-327), the design impact report and a theme's artwork pieces (DG-328), with the same permissions as the Design routes. Each verb calls the same service as its route, as the key's person, and maps failures with that route's mapper; the facade authorizes nothing itself. area (getDesignArea) is for everyone signed in (the first page lets an administrator provision a missing area; anyone else gets not-found until then), pages with the route's sealed cursors (purpose design-area.children) and maps through domainError; DG-547 (4.58.0): its packages lists only the theme packages whose publication the person may read (publication.read), each with its members. draft (createDesignDraft) is allowed to an administrator or a design owner of the design's section (of Design > Themes for newTheme, Design > Document designs for newDocumentDesign; DG-547: with packageId, of the section of the package or of any of its members); anyone else, and an unreadable publication, is not-found and nothing is written; copyError. DG-547: a design in a theme package is drafted inside the person's one draft of that package (packageDraftId), opened with it; an open package or member draft is answered again as it is. impact (getDesignImpact) needs proposal.read on a proposal to a design or theme package; a package's report lists its changed members and names only content the person may read; templateError. artwork-list reads the theme (document.read; another kind is not-found), then the text of its current publication (getPublishedDocument) or, for the person's own private draft, its head (getRevision); domainError. read (DG-546, 4.43.0; getDocument, then getPublishedDocument for a published design or getRevision for the person's own draft; document.read; a kind other than theme, story-template, document-design or design-package is not-found) answers a design's whole text and head revision; domainError. write (DG-546, 4.43.0) saves a whole theme, story design, document design or (DG-547) theme package text: the ordinary save run as a dry run (saveRevision with dryRun) plus the kind's own checks first (errors: validation-failed with the diagnostics, nothing written); then, for a draft the person owns (private, or never published: a new theme or document design, shared in the author's Personal root until proposed), saveRevision under the document ETag (revision kind mcp; the save's policy decides: document.write, a design owner of the section or an administrator); for a published design createDesignDraft first (copy.create, as draft) and the save into that draft; another person's unpublished document is invalid-request; expectedRevision other than the head is conflict; dryRun answers the check and writes nothing; DG-547: for a draft inside the person's own package draft the answer adds packageBump, the plan the submit uses (document.write on the draft and its package draft), and an open package or member draft that holds other changes is never written over (invalid-request naming it); copyError. artwork-add, artwork-replace and artwork-retire change only a draft of a theme the person owns (private, or since DG-546 a new theme never published; any other readable document is invalid-request naming verb draft; an unreadable one not-found), at expectedRevision (conflict otherwise); add and replace store the picture first through the theme artwork upload (uploadThemeArtwork: document.write on the theme and the route's checks: base64 SVG or PNG of at most 512 KiB decoded, an unsafe SVG or malformed PNG 422 validation-failed, a new picture audited as theme-artwork.upload) and map through uploadError; each then saves one splice of the draft's text with the ordinary save (saveRevision under the document ETag, revision kind mcp; writeError). Picture bytes (getThemeArtwork) are not readable (raw-bytes). Approval and the tenant default are no verb (owner decision 2026-12-05). Retry: optional idempotencyKey on the write verbs draft, write (not with dryRun), artwork-add, artwork-replace and artwork-retire (DG-343, 4.10.0, the generic MCP key; a read verb, and area, an idempotent page that at most creates what is missing, refuse it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "comment",

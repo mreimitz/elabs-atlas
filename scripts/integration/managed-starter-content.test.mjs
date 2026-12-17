@@ -34,6 +34,10 @@ import { eligibilityVersion } from "../../server/managed/directory.mjs";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
 import { createStarterContentServices } from "../../server/managed/starter-content-services.mjs";
 import {
+  backfillDesignPackages,
+  designPackagesWaiting,
+} from "../../server/managed/design-package-backfill.mjs";
+import {
   FIRST_RELEASE_STARTERS,
   readStarterContent,
   republishStarterTemplates,
@@ -2650,6 +2654,13 @@ const designCounts = async (db) =>
       "SELECT (SELECT count(*) FROM documents d WHERE d.kind IN ('theme','document-design') AND d.publication_id IS NOT NULL)::int AS published,(SELECT count(*) FROM design_defaults)::int AS defaults",
     )
   ).rows[0];
+/** DG-547: every theme package version's text, oldest first. */
+const packageTexts = async (db) =>
+  (
+    await db.query(
+      "SELECT convert_from(r.source_bytes,'UTF8') AS text FROM publications p JOIN documents d ON d.id=p.document_id JOIN revisions r ON r.id=p.revision_id WHERE d.kind='design-package' ORDER BY d.id,p.number",
+    )
+  ).rows.map((row) => row.text);
 const themeRecordOf = async (db, publicationId) =>
   (
     await db.query(
@@ -2869,6 +2880,76 @@ test("DG-323: the shipped story design is republished only once its theme is pub
     theme_name: "corporate",
     theme_version: "1.0.0",
   });
+  // DG-547: the release publishes the story design without a package proposal; the same
+  // delivery ends with a package version that holds it.
+  const packages = await packageTexts(db);
+  assert.equal(packages.length, 2, packages.join("\n"));
+  assert.match(packages[0], /^version: 1\.0\.0$/m);
+  assert.ok(packages[0].includes(`corporate: ${EARLIER}`), packages[0]);
+  assert.ok(packages[1].includes(`corporate: ${NEXT}`), packages[1]);
+  assert.equal(await pgStore.read((tx) => designPackagesWaiting(tx)), false);
+});
+
+// DG-547: a theme package backfill that stopped part way is resumed by the next delivery of the
+// same process; one that failed or wrote nothing waits for the next start.
+test("DG-547: a delivery resumes a theme package backfill that stopped part way, and not one that failed", async (t) => {
+  const s = await stack(t);
+  await addStarterDesigns(s.root, s.dir, { story: true });
+  const gail = await s.employee("Gail Admin", [groupId, s.adminGroup]);
+  assert.equal((await s.drive(gail)).at(-1).json.state, "complete");
+  // The run publishes the designs; packages are the delivery's, after it.
+  assert.deepEqual(await packageTexts(s.db), []);
+  const actor = await s.identity.authenticate({ sessionToken: gail.token });
+  const starting = (passes) => {
+    const calls = [];
+    const logs = [];
+    const services = createStarterContentServices({
+      store: s.pgStore,
+      tenantId,
+      directory: s.directory,
+      administratorEvidence: s.groupSeam,
+      root: s.root,
+      logger: (entry) => logs.push(entry),
+      packageBackfill: async (run) => {
+        calls.push(run.actor.id);
+        return passes[calls.length - 1](run);
+      },
+    });
+    const deliver = async () =>
+      assert.deepEqual(await services.deliverNew({ actor }), {
+        added: 0,
+        skipped: "done",
+      });
+    return { calls, logs, deliver };
+  };
+
+  const failing = starting([
+    async () => {
+      throw new StoreError("unavailable");
+    },
+  ]);
+  await failing.deliver();
+  await failing.deliver();
+  assert.equal(failing.calls.length, 1);
+  assert.deepEqual(
+    failing.logs.filter((e) => e.event === "design-package-backfill-failed"),
+    [{ event: "design-package-backfill-failed", code: "unavailable" }],
+  );
+
+  const partial = starting([
+    // Its deadline passed after one version of another package.
+    async () => ({ published: 1, complete: false, counts: {} }),
+    backfillDesignPackages,
+  ]);
+  await partial.deliver();
+  assert.equal(partial.calls.length, 1);
+  assert.deepEqual(await packageTexts(s.db), []);
+  await partial.deliver();
+  assert.equal(partial.calls.length, 2);
+  assert.equal((await packageTexts(s.db)).length, 1);
+  // Complete: no further pass.
+  await partial.deliver();
+  assert.equal(partial.calls.length, 2);
 });
 
 // DG-263: the Atlas project the image stages (project file, about, releases

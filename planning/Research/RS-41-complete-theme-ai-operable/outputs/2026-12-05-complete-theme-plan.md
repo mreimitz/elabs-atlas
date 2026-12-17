@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Plan: one complete theme, operable by AI"
 description: "Seven delivery steps that make one Design-area theme package carry every asset's design except the application look, and let a design owner's AI session take it from start to proposal with preview over MCP."
 tags: ["research", "output", "RS-41"]
-timestamp: "2026-12-05T12:00:00Z"
+timestamp: "2026-12-06T12:00:00Z"
 status: "review"
 ---
 
@@ -232,8 +232,8 @@ A person then approves it and sets the default in the browser.
 
 1. Which MCP clients can send files by plain HTTP? A client that cannot needs a fallback, such as
    today's base64 path for small files.
-2. How are existing stories and documents that pin an old story or document design version mapped to
-   package versions during migration?
+2. Settled (owner 2026-12-06): every older story or document design version that content still pins
+   becomes a package version in the package history.
 3. Do font licence records need a review step of their own, or is the proposal review enough?
 
 # Citations

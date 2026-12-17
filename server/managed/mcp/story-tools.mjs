@@ -358,13 +358,15 @@ function storyTools({ reads, writes, stories, flow, personalRootId }) {
    * save does (source-selection); with no default the compiler reports the missing name.
    */
   async function contractFor(actor, text) {
-    const { name, version } = presentationFront(text);
+    const { name, version, packageVersion } = presentationFront(text);
     try {
       // The compiler needs the contract only; the effective theme is verb contract's.
       const found = await stories.contract({
         actor,
         ...(name ? { template: name } : { tenantDefault: true }),
         version,
+        // DG-547: a package pin reaches the design version its package holds.
+        ...(packageVersion !== null ? { packageVersion } : {}),
         theme: false,
       });
       return found?.contract ?? null;
@@ -584,6 +586,13 @@ function storyTools({ reads, writes, stories, flow, personalRootId }) {
     description:
       "Exact published version of template (semver). Default: the highest you may read.",
   };
+  const packageVersion = {
+    type: "string",
+    minLength: 1,
+    maxLength: 64,
+    description:
+      "from-document: pin the new story to this version of the design's theme package (design, verb area, packages), which freezes the design and its theme together. Not with version. Default: the story follows.",
+  };
   // The Public guard (public-edit.mjs, FACADE_VERBS) reads one editLive argument for every
   // verb it guards; one shared property says what it means for each of them.
   const editLiveAll = {
@@ -717,7 +726,13 @@ function storyTools({ reads, writes, stories, flow, personalRootId }) {
             // DG-329: a story naming none is compiled against the tenant's default; with no
             // default, the contract read answers not-found.
             query = front.name
-              ? { template: front.name, version: front.version }
+              ? {
+                  template: front.name,
+                  version: front.version,
+                  ...(front.packageVersion !== null
+                    ? { packageVersion: front.packageVersion }
+                    : {}),
+                }
               : { tenantDefault: true, version: front.version };
           }
           const found = await stories.contract({ actor, ...query });
@@ -827,6 +842,7 @@ function storyTools({ reads, writes, stories, flow, personalRootId }) {
           title,
           template,
           version,
+          packageVersion,
           headings: {
             type: "array",
             minItems: 1,
@@ -858,6 +874,10 @@ function storyTools({ reads, writes, stories, flow, personalRootId }) {
         cost: 5,
         mapError: writeError,
         run: async ({ actor, args, requestId, state }) => {
+          if (args.version !== undefined && args.packageVersion !== undefined)
+            throw new ToolArgumentError([
+              "Give version or packageVersion, not both.",
+            ]);
           const found = await reads.getDocument({
             actor,
             documentId: args.documentId,
@@ -875,6 +895,9 @@ function storyTools({ reads, writes, stories, flow, personalRootId }) {
               ? { template: args.template }
               : { tenantDefault: true }),
             version: args.version ?? null,
+            ...(args.packageVersion !== undefined
+              ? { packageVersion: args.packageVersion }
+              : {}),
             theme: false,
           });
           let built;
@@ -887,6 +910,7 @@ function storyTools({ reads, writes, stories, flow, personalRootId }) {
               fallbackTitle: found.value.title,
               headings: args.headings,
               version: args.version,
+              packageVersion: args.packageVersion,
             });
           } catch (error) {
             if (error instanceof DocumentStoryError)

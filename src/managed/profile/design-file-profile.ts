@@ -38,6 +38,22 @@ export const STORY_DESIGN_DRAFT_PROFILE: ProfileWorkspace = Object.freeze({
   sourceLabel: "Story design file (YAML)",
 });
 
+/** DG-547: a published theme package shows its file alone, as a published theme does. */
+export const DESIGN_PACKAGE_FILE_PROFILE: ProfileWorkspace = Object.freeze({
+  Page: null,
+  sourceLabel: "Theme package file (YAML)",
+});
+
+/** DG-547: a theme package's draft: its designs, its version and Submit package. */
+export const DESIGN_PACKAGE_DRAFT_PROFILE: ProfileWorkspace = Object.freeze({
+  Page: lazy(() =>
+    import("./package-draft-page").then((module) => ({
+      default: module.PackageDraftPage,
+    })),
+  ),
+  sourceLabel: "Theme package file (YAML)",
+});
+
 /** DG-328: a document design draft in Personal, edited with the document design editor. */
 export const DOCUMENT_DESIGN_DRAFT_PROFILE: ProfileWorkspace = Object.freeze({
   Page: lazy(() =>

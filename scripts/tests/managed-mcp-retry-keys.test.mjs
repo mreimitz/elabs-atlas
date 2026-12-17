@@ -420,6 +420,7 @@ test("only a listed rule on its own status rides along", async () => {
     "public-projects-only": 400,
     "revision-already-proposed": 409,
     "title-too-long": 400,
+    "design-package-member": 409,
   });
   assert.deepEqual(
     Object.values(assetKinds.OWN_SLOT_RULES).filter(

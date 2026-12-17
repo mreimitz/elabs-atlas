@@ -28,3 +28,40 @@ export function checkDesignPublication(
   reasons: BumpReason[];
   problems: { code: string; message: string }[];
 };
+
+/** DG-547: a parsed theme package (design-packages.mjs `parsePackage`). */
+export interface PackageManifest {
+  package: string;
+  label?: string;
+  description?: string;
+  version: string;
+  theme?: string;
+  "theme-version"?: string;
+  "story-designs"?: Record<string, string>;
+  "document-designs"?: Record<string, string>;
+}
+export type MemberManifest = (
+  kind: DesignKind,
+  name: string,
+  version: string,
+) => Record<string, unknown> | null;
+export function requiredPackageBump(
+  previous: PackageManifest,
+  next: PackageManifest,
+  options?: { manifest?: MemberManifest },
+): { bump: "major" | "patch"; suggested: Bump; reasons: BumpReason[] };
+export function checkPackagePublication(
+  previous: PackageManifest | null,
+  next: PackageManifest,
+  options?: { manifest?: MemberManifest; historic?: boolean },
+): {
+  ok: boolean;
+  declared: Bump | null;
+  required: "major" | "patch" | null;
+  reasons: BumpReason[];
+  problems: { code: string; message: string }[];
+};
+export function packageMemberList(
+  pkg: PackageManifest | Record<string, unknown> | null,
+): { kind: DesignKind; name: string; version: string }[];
+export function versionStep(a: string, b: string): "major" | "minor" | "patch";

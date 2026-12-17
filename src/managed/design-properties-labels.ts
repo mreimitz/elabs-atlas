@@ -20,6 +20,7 @@ export const DESIGN_PROPERTIES_LABELS = {
   versions: "Versions",
   follow: "Follow latest",
   pin: (version: string) => `Pin ${version}`,
+  package: (version: string) => `package ${shortVersion(version)}`,
   followHint: (section: DesignSection) =>
     `New published versions apply the next time the ${NOUN[section]} opens.`,
   pinHint: (section: DesignSection, version: string) =>

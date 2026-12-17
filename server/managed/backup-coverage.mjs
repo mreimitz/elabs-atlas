@@ -39,6 +39,10 @@ export const KIND_COVERAGE = Object.freeze({
   "story-template": { restore: "open", reason: "DG-572" },
   theme: { restore: "open", reason: "DG-572, with the pictures it names" },
   "document-design": { restore: "open", reason: "DG-572" },
+  "design-package": {
+    restore: "open",
+    reason: "DG-572, with the designs it names and the versions it froze",
+  },
   project: {
     restore: "open",
     reason: "one project file per folder, checked against the folder",
@@ -376,6 +380,26 @@ export const TABLE_COVERAGE = Object.freeze({
     backup: "open",
     reason:
       "which theme, template and document design a new asset starts with (DG-572)",
+  },
+  design_package_memberships: {
+    backup: "open",
+    reason: "which theme package a design belongs to (DG-572)",
+  },
+  design_package_members: {
+    backup: "open",
+    reason: "the design versions each package version froze (DG-572)",
+  },
+  design_package_draft_members: {
+    backup: "open",
+    reason: "the design drafts opened inside a package draft (DG-572)",
+  },
+  design_package_proposal_members: {
+    backup: "open",
+    reason: "the design versions a package proposal submitted (DG-572)",
+  },
+  content_package_publications: {
+    backup: "open",
+    reason: "the package version published content used (DG-572)",
   },
   theme_artwork: {
     backup: "carried",

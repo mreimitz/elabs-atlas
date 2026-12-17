@@ -128,7 +128,8 @@ is a reported limitation, not permission to bypass the server with local filesys
   `revision-already-proposed`: that revision already waits in a pending proposal; wait for its
   decision, or save a new revision and propose that one. `title-too-long`: the title it would
   publish under is longer than 512 characters (an old title); rename that document with
-  `diagram_rename`, then propose again.
+  `diagram_rename`, then propose again. `design-package-member`: that design is published with
+  its theme package, so propose the package's draft.
 - A lost answer (a timeout or a dropped connection) of `diagram_create`, `document_create`,
   `diagram_write`, `document_write`, `proposal_submit` or another tool that returns an
   `idempotencyKey`: repeat the same call with that `idempotencyKey` (every answer returns it, an

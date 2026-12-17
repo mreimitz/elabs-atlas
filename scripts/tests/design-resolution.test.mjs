@@ -10,7 +10,6 @@ import {
   followerIndex,
   impactIndexes,
   loadDesignEntries,
-  loadVisitedIndex,
   presentResolution,
   recordApprovalDesigns,
   resolvePublications,
@@ -25,6 +24,7 @@ import {
   resolveTemplate,
 } from "../../server/managed/story-templates.mjs";
 import { SHIPPED_BASE } from "../../src/spec/theme-resolution.mjs";
+import { decidedFirst } from "./helpers/design-worlds.mjs";
 import { sampleDesign } from "./helpers/presentation-brand.mjs";
 
 /**
@@ -344,19 +344,23 @@ test("the number of releases adds no permission decisions for a reader or an app
     w.tx,
     await loadDesignEntries(w.tx, TENANT),
     {
-      kind: "theme",
-      documentId: themes[0].documentId,
-      manifest: YAML.parse(themeAt("1.30.0")),
+      proposed: [
+        {
+          kind: "theme",
+          documentId: themes[0].documentId,
+          manifest: YAML.parse(themeAt("1.30.0")),
+        },
+      ],
       readable: impact.readable,
       subjects: [subject],
     },
   );
   assert.equal(
-    resolveSubject(subject, indexes.current).theme.version,
+    (await resolveSubject(subject, indexes.current)).theme.version,
     "1.29.0",
   );
   assert.equal(
-    resolveSubject(subject, indexes.proposed).theme.version,
+    (await resolveSubject(subject, indexes.proposed)).theme.version,
     "1.30.0",
   );
   assert.deepEqual([...new Set(impact.asked)].sort(), [...newest].sort());
@@ -548,6 +552,7 @@ test("a result is the one over every readable version, in generated worlds", asy
         .map((row) => row.publicationId),
     );
     const readable = async ({ publicationId }) => !refused.has(publicationId);
+    const designs = await loadDesignEntries(w.tx, TENANT);
     for (const view of ["live", "as-approved"]) {
       const asOne = await resolvePublications(w.tx, {
         publicationIds: subjects.map((s) => s.publicationId),
@@ -566,14 +571,10 @@ test("a result is the one over every readable version, in generated worlds", asy
           publicationId: s.publicationId,
         };
         assert.ok(subject.data, `a valid ${s.kind}`);
-        // Every version of every name the subject reaches, as before.
-        const all = resolveSubject(
+        // Every version of every name the subject reaches, decided first.
+        const all = await resolveSubject(
           subject,
-          await loadVisitedIndex(w.tx, {
-            readable: async (p) => readable(p),
-            tenantId: TENANT,
-            subjects: [subject],
-          }),
+          decidedFirst(designs, [subject], refused),
           { view },
         );
         const alone = (
@@ -608,28 +609,30 @@ test("a result is the one over every readable version, in generated worlds", asy
       }
     }
     if (refused.size) seen.refused += 1;
-    // The index itself, which an impact report resolves its followers with, holds none either.
+    // What an impact report resolves its followers with gives the same answers.
     const manifests = await w.tx.designRecords.revisionTexts(
       subjects.map((s) => s.revisionId),
     );
-    const { index } = await followerIndex(
-      w.tx,
-      await loadDesignEntries(w.tx, TENANT),
-      {
-        readable,
-        subjects: subjects.map((s) => ({
-          kind: s.kind,
-          data: subjectData(s.kind, manifests.get(s.revisionId)),
-          records: w.records.get(s.publicationId) ?? null,
-          publicationId: s.publicationId,
-        })),
-      },
-    );
-    for (const row of Object.values(rows).flat())
-      for (const entry of index.publications(row.kind, row.name)) {
-        assert.ok(!refused.has(entry.publicationId), "no refused version");
-        seen.indexed += 1;
-      }
+    const followers = subjects.map((s) => ({
+      kind: s.kind,
+      data: subjectData(s.kind, manifests.get(s.revisionId)),
+      records: w.records.get(s.publicationId) ?? null,
+      publicationId: s.publicationId,
+    }));
+    const index = await followerIndex(w.tx, designs, {
+      readable,
+      subjects: followers,
+    });
+    for (const subject of followers) {
+      assert.deepEqual(
+        await resolveSubject(subject, index),
+        await resolveSubject(
+          subject,
+          decidedFirst(designs, [subject], refused),
+        ),
+      );
+      seen.indexed += 1;
+    }
   }
   for (const [what, count] of Object.entries(seen))
     assert.ok(count >= 10, `the worlds cover ${what} (${count})`);

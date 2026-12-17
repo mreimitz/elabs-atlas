@@ -12,12 +12,12 @@
  * editor draws no editing control (§6), and a reader of someone else's draft reads only too.
  *
  * The published designs the draft builds on (its parent theme, the artwork, a story design's
- * versions) come from the Design area's read (`loadHostedDesign`), once per page. A document
+ * versions) come from the Design area's read (`useHostedDesign`), once per page. A document
  * design draft also reads the published version of its design once (what it overrides, which
  * the Design area's read leaves out), so the editor marks what the draft changed.
  */
 import { useIsMobile } from "@elabs-ai/components-ui";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { parse } from "yaml";
 import { designPieces } from "../../catalog/design-catalog";
 import {
@@ -33,11 +33,7 @@ import {
   type DesignRoute,
   type DesignView,
 } from "../../design/design-shared";
-import {
-  emptyHostedDesign,
-  loadHostedDesign,
-  type HostedDesign,
-} from "../../design/design-source";
+import { emptyHostedDesign } from "../../design/design-source";
 import { StoryDesignEditor } from "../../design/story-design-editor";
 import { ThemeEditor } from "../../design/theme-editor";
 import { navigate as navigateHash } from "../../routes/use-hash";
@@ -52,15 +48,9 @@ import {
 } from "../markdown-document-workspace";
 import { managedClient } from "../store";
 import type { ProfilePageProps } from "./profile-area";
+import { useHostedDesign } from "./use-hosted-design";
 
 type DraftKind = "theme" | "story-template" | "document-design";
-
-/**
- * The published designs as last read. The page to read and the Form are separate mounts of the
- * page (`ProfileContent`), so Edit and Done would otherwise show the loading skeleton while the
- * read repeats; the page draws the last read at once and refreshes it behind.
- */
-let lastHosted: HostedDesign | null = null;
 
 /** The Design area section a route of the editors names (only reached by a link the bar drew). */
 function sectionOf(route: DesignRoute): DesignSectionKey | undefined {
@@ -93,25 +83,7 @@ function DesignDraftPage({
   const title = shown?.title ?? "";
   const documentId = shown?.id;
   const phone = useIsMobile();
-  const [hosted, setHosted] = useState<HostedDesign | null>(lastHosted);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    loadHostedDesign(managedClient(), designPieces(), controller.signal).then(
-      (next) => {
-        if (controller.signal.aborted) return;
-        lastHosted = next;
-        setHosted(next);
-      },
-      // Without the published designs the draft still draws, over the shipped base.
-      () => {
-        if (!controller.signal.aborted)
-          setHosted((kept) => kept ?? emptyHostedDesign(designPieces()));
-      },
-    );
-    return () => controller.abort();
-  }, [attempt]);
+  const { hosted, retry } = useHostedDesign();
 
   // Only the Form changes the draft, never for a reader. A phone draws no editing control: the
   // editors leave them out themselves and say where to change the draft (§6).
@@ -132,11 +104,6 @@ function DesignDraftPage({
     }),
     [text, status, documentId, formEdits, mayEdit, path, toggle, form],
   );
-  const retry = useCallback(() => {
-    lastHosted = null;
-    setHosted(null);
-    setAttempt((value) => value + 1);
-  }, []);
   const view = useMemo<DesignView>(
     () => ({
       state: hosted ? "filled" : "loading",

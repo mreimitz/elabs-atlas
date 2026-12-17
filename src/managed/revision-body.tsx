@@ -66,7 +66,8 @@ export function RevisionBody({
   if (
     kind === "theme" ||
     kind === "story-template" ||
-    kind === "document-design"
+    kind === "document-design" ||
+    kind === "design-package"
   )
     return (
       <div className="flex h-full min-h-0 flex-col gap-2">

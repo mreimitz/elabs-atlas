@@ -388,6 +388,8 @@ export const YAML_SOURCE_FORMATS = Object.freeze([
   "whiteboard",
   // DG-554: a chart's whole source is YAML.
   "chart",
+  // DG-547: a theme package's whole source is YAML.
+  "design-package",
 ]);
 /**
  * DG-64: the contract diagnostics of YAML source `yaml` of kind `kind` past a bound of its

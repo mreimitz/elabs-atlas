@@ -73,6 +73,8 @@ const NOT_PUBLIC_WORK = new Set([
   "image",
   "theme",
   "document-design",
+  // DG-547: a theme package lives in Design, like its theme.
+  "design-package",
 ]);
 /**
  * One writer at a time: the transaction-scoped advisory lock on

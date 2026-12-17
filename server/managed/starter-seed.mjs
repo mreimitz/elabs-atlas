@@ -1790,6 +1790,9 @@ export async function republishStarterTemplates({
               summary: republishSummary(shipped),
             },
             requestId: requestId(),
+            // DG-547: a packaged story design too; the package backfill that follows the
+            // republish (starter-content-services.mjs) gives its package a version.
+            serverRelease: true,
           })
         ).id;
       const current = await review.proposal({ actor, proposalId });
@@ -1804,6 +1807,7 @@ export async function republishStarterTemplates({
         ifMatch: current.etag,
         idempotencyKey: randomUUID(),
         requestId: requestId(),
+        serverRelease: true,
       });
     } catch (error) {
       if (

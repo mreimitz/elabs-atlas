@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { after, test } from "node:test";
+import { JSDOM } from "jsdom";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { parse, stringify } from "yaml";
@@ -169,6 +170,53 @@ test("New theme (DG-327): only on the Themes page, for its owner on a wide scree
       render(createElement(screen), value, { canEdit: true }),
       /data-create-theme|New theme/,
     );
+});
+
+test("DG-547: the Themes page groups a theme package's designs under its name and version", () => {
+  const member = (kind, name) => ({
+    documentId: `${kind}-${name}`,
+    kind,
+    name,
+    version: "1.0.0",
+    publicationId: `publication-${kind}-${name}`,
+  });
+  const packages = [
+    {
+      documentId: "package",
+      name: "corporate",
+      label: "Corporate kit",
+      version: "1.2.0",
+      publicationId: "publication-package",
+      members: [
+        member("theme", "corporate"),
+        member("story-template", "corporate"),
+        member("document-design", "whitepaper"),
+      ],
+    },
+  ];
+  const dom = (extra) =>
+    new JSDOM(
+      render(createElement(overview.ThemesList), hosted(extra), {
+        canEdit: true,
+      }),
+    ).window.document;
+  const page = dom({ packages });
+  const group = page.querySelector('[data-design-package="corporate"]');
+  assert.equal(group.querySelector("h2").textContent, "Corporate kit");
+  assert.equal(
+    group.querySelector("[data-design-package-version]").textContent,
+    "Theme package · 1.2 · 3 designs",
+  );
+  assert.equal(group.querySelectorAll("ul > li").length, 3);
+  assert.match(group.textContent, /Story design · 1\.0/);
+  assert.match(group.textContent, /Document design · 1\.0/);
+  const rest = page.querySelector("[data-design-package-none]");
+  assert.equal(rest.querySelector("h2").textContent, "Other themes");
+  assert.doesNotMatch(rest.textContent, /Corporate kit/);
+  // Without a package the page is the plain grid of before: no group and no "Other themes".
+  const plain = dom({});
+  assert.equal(plain.querySelector("[data-design-package]"), null);
+  assert.equal(plain.querySelector("[data-design-package-none]"), null);
 });
 
 test("New theme (DG-327): an empty Themes page offers it, where no draft can start", () => {

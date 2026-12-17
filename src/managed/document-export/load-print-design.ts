@@ -1,10 +1,9 @@
-import { contentLinks } from "../../spec/theme-resolution.mjs";
 import { contentThemeRoot } from "../../themes/content-root.mjs";
 import { designPlacementsOf } from "../../catalog/design-overrides";
 import { resolvedDocumentDesign, type DocumentDesign } from "./designs";
 import {
-  loadPublishedDocumentDesign,
-  loadDocumentTheme,
+  loadDesignTheme,
+  loadDocumentDesign,
   coverLogoOf,
   DEFAULT_COVER_LOGO,
   zonePlacements,
@@ -19,14 +18,9 @@ export async function loadPrintDesign(
   frontMatter: Record<string, unknown> | null,
 ): Promise<DocumentDesign> {
   const legacy = name === "plain" || name === "whitepaper";
-  const link = contentLinks("document", frontMatter).design;
-  let published: Awaited<ReturnType<typeof loadPublishedDocumentDesign>> = null;
+  let published: Awaited<ReturnType<typeof loadDocumentDesign>> = null;
   try {
-    published = await loadPublishedDocumentDesign(
-      client,
-      name,
-      link?.name === name ? link.pin : null,
-    );
+    published = await loadDocumentDesign(client, name, frontMatter);
   } catch (cause) {
     if (!legacy)
       throw new Error(`The document design “${name}” could not be loaded.`, {
@@ -38,10 +32,10 @@ export async function loadPrintDesign(
       `The document design “${name}” has no readable published version.`,
     );
   const chosen = resolvedDocumentDesign(name, published?.manifest ?? null);
-  let theme: Awaited<ReturnType<typeof loadDocumentTheme>> = null;
+  let theme: Awaited<ReturnType<typeof loadDesignTheme>> = null;
   if (published) {
     try {
-      theme = await loadDocumentTheme(client, published.manifest);
+      theme = await loadDesignTheme(client, published);
     } catch (cause) {
       if (!legacy)
         throw new Error(

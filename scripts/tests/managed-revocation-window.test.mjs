@@ -1195,6 +1195,7 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // marker (recordFold and its audit) gates directly with c.authenticate(tx)
     // and checks administrator evidence.
     "design-fold.mjs": 1,
+    "design-package-backfill.mjs": 1,
     // DG-323: the release story design move's marker (`mark` and its audit)
     // gates directly with c.authenticate(tx) and checks administrator evidence.
     "design-story-move.mjs": 1,

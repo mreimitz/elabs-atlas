@@ -216,10 +216,15 @@ const HISTORY_TIMELINE_METHODS = Object.freeze([
   "editSummary",
   "compareHistory",
 ]);
-// DG-335: the design facade's own services (optional; the facade needs both):
-// the presentation contract service's `designImpact` (getDesignImpact) and the
-// theme artwork adapter's `upload` (uploadThemeArtwork).
-const DESIGN_METHODS = Object.freeze(["impact", "uploadArtwork"]);
+// DG-335: the design facade's own services (optional; the facade needs all):
+// the presentation contract service's `designImpact` (getDesignImpact) and
+// `packageBump` (DG-547), and the theme artwork adapter's `upload`
+// (uploadThemeArtwork).
+const DESIGN_METHODS = Object.freeze([
+  "impact",
+  "packageBump",
+  "uploadArtwork",
+]);
 // DG-335 E2a: the activity facade's adapters, each the one its routes use
 // (optional; a verb whose adapter is absent answers service-unavailable):
 // the statistics adapter (statsAdapter: getDocumentActivity, getMyActivity),
@@ -511,10 +516,10 @@ const pastWriteBound = (text) =>
  *   `historyTimeline` (historyTimelineAdapter, DG-212) is optional and adds
  *   the history facade (DG-335): the timeline list, compare and summary
  *   edits, through the same adapter as the history timeline routes.
- *   `design` (`{impact, uploadArtwork}`, DG-335) is optional and, with the
+ *   `design` (`{impact, packageBump, uploadArtwork}`, DG-335) is optional and, with the
  *   personal adapter's `designArea` and the copy adapter's
  *   `createDesignDraft`, adds the design facade: the presentation contract
- *   service's `designImpact` and the theme artwork adapter's `upload`, the
+ *   service's `designImpact` and `packageBump` and the theme artwork adapter's `upload`, the
  *   services of the Design routes. `projects` (projectAdapter, DG-260) is optional and
  *   adds project_list, project_get, project_create and project_set,
  *   project_stage_set (DG-261), and project_apply,

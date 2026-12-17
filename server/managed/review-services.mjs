@@ -102,13 +102,31 @@ import {
   yamlLimitError,
 } from "./safe-yaml.mjs";
 import {
+  MAX_DESIGN_PUBLICATIONS,
   RESOLVER_KIND,
   checkDesignApproval,
   effectivePair,
+  loadDesignEntries,
   previousRecords,
   recordApprovalDesigns,
   designIdentity,
 } from "./design-resolution.mjs";
+import {
+  PACKAGE_MEMBER_KINDS,
+  packageOf,
+  packageRows,
+  parsePackage,
+} from "./design-packages.mjs";
+import {
+  memberDraftTexts,
+  packageDocuments,
+  packagePlan,
+  proposalSnapshot,
+  requirePlan,
+  withPackageMembers,
+} from "./package-plan.mjs";
+import { checkPackagePublication } from "./design-versions.mjs";
+import { parseVersion } from "../../src/spec/semver.mjs";
 import {
   designMigrationReport,
   fanOutOf,
@@ -235,6 +253,12 @@ const FAILS_THE_SAVE = new Set([
  * told the revision is already proposed.
  */
 export const REVISION_PROPOSED_RULE = "revision-already-proposed";
+/**
+ * DG-547: the rule a theme, story design or document design that belongs to a theme package
+ * meets when it is proposed or published on its own: its package is proposed instead
+ * (`conflict` with `rule` set to this).
+ */
+export const PACKAGE_MEMBER_RULE = "design-package-member";
 /**
  * DG-343: the idempotency operation of a keyed submit (MCP `proposal_submit`
  * only; the HTTP route takes no key). The stored result is
@@ -624,6 +648,8 @@ export function createReviewServices(config) {
       d.visibility !== "shared" ||
       d.lineage !== null ||
       (d.publishedAs ?? null) !== null ||
+      // DG-547: the server makes every package; people propose its next version.
+      d.kind === "design-package" ||
       r.actorId !== actor.id ||
       r.reviewTargetId !== d.id ||
       !(await publicPlacement(tx, state, input.targetFolderId, d.kind))
@@ -676,7 +702,7 @@ export function createReviewServices(config) {
     // Themes and document designs publish only in their matching Design sections. A new
     // independent draft in Personal must target that section, never publish in place.
     if (
-      (target.kind === "theme" || target.kind === "document-design") &&
+      ["theme", "document-design", "design-package"].includes(target.kind) &&
       !(await publicPlacement(tx, state, target.folderId, target.kind))
     )
       throw new StoreError("invalid-input");
@@ -814,11 +840,143 @@ export function createReviewServices(config) {
     return authorDto(f.proposals[proposalId]);
   }
   /**
+   * DG-547: the plan of proposing the theme package `facts` (`submitFacts`) names, with its live
+   * member drafts (package-plan.mjs `packagePlan`), and every document it reads or writes
+   * (`ids`). Read only. Called once, under the locks: what `actor` may read is decided after
+   * them, and every design and package version decided here costs a permission load.
+   */
+  async function submittedPackage(tx, actor, state, { f, d, target }) {
+    const drafts = await memberDraftTexts(tx, d.id);
+    const plan = await packagePlan(tx, {
+      packageDocumentId: target.id,
+      text: f.revisions[d.headRevisionId]?.yaml ?? "",
+      drafts,
+      readable: publicationReader(c, tx, actor, state),
+      tenantId: c.settings.tenantId,
+    });
+    return {
+      plan,
+      ids: [
+        ...plan.members.map((m) => m.memberDocumentId),
+        ...drafts.flatMap((draft) => [draft.draftId, draft.memberDocumentId]),
+      ],
+    };
+  }
+  /**
+   * DG-547 (RS-41 build plan 2026-12-06 §4; lead decision 2026-12-07), under the package lock
+   * and the locks of `ids`: the texts a theme package proposal publishes are written before its
+   * snapshot is taken, so the reviewers see exactly the bytes an approval publishes. A changed
+   * member's version is stepped and the package's member lines are set (`packagePlan`), each as
+   * an ordinary revision of the person's own draft. Answers `{ submittedRevisionId, rows }`: the
+   * package revision to propose and a design_package_proposal_members row per changed, added or
+   * removed member (an added or removed one at its published revision).
+   *
+   * The head must be the revision asked for (`conflict`), and a plan that cannot be proposed is
+   * refused (`requirePlan`). When the package text stays the same but a member moved on since
+   * the revision was last proposed, the same text is appended again: one revision is in one open
+   * proposal (DG-343), and each proposal has its own snapshot.
+   */
+  async function packageSubmission(
+    tx,
+    actor,
+    state,
+    { current, input, ids, requestId },
+  ) {
+    const { f, d, target } = current;
+    if (d.headRevisionId !== input.submittedRevisionId)
+      throw new StoreError("conflict");
+    const { plan, ids: needed } = await submittedPackage(
+      tx,
+      actor,
+      state,
+      current,
+    );
+    if (needed.some((id) => !ids.includes(id)))
+      throw new StoreError("transaction-retry-required");
+    requirePlan(plan);
+    const append = async (documentId, revisionId, text, summary) => {
+      await authorized(tx, actor, state, "document.write", {
+        kind: "document",
+        id: documentId,
+      });
+      const [doc, r] = [
+        await tx.documents.get(documentId),
+        await tx.revisions.get(revisionId),
+      ];
+      requireYamlBounds(doc.kind, text);
+      const { headRevisionId } = await tx.documents.append({
+        documentId,
+        expectedHeadRevisionId: revisionId,
+        expectedVersion: doc.version,
+        revision: revisionFrom(
+          r,
+          text,
+          summary,
+          actor,
+          r.reviewBasePublicationId,
+        ),
+        audit: commandAudit(actor, "proposal.submit", requestId),
+      });
+      return headRevisionId;
+    };
+    const published = new Map(
+      (
+        await tx.designRecords.publications(
+          plan.members.map((m) => m.publicationId),
+        )
+      ).map((pub) => [pub.publicationId, pub]),
+    );
+    const rows = [];
+    for (const m of plan.members) {
+      const changed = m.change === "changed";
+      rows.push({
+        memberDocumentId: m.memberDocumentId,
+        submittedDocumentId: changed
+          ? m.draftId
+          : published.get(m.publicationId).revisionDocumentId,
+        submittedRevisionId: !changed
+          ? m.revisionId
+          : m.stepped
+            ? await append(
+                m.draftId,
+                m.draftRevisionId,
+                m.text,
+                `Version ${m.version}, set with the theme package`,
+              )
+            : m.draftRevisionId,
+        expectedPublicationId: m.publicationId,
+      });
+    }
+    let submittedRevisionId = d.headRevisionId;
+    const same = plan.text === f.revisions[d.headRevisionId].yaml;
+    if (
+      !same ||
+      (await tx.designRecords.proposedWithOtherMembers({
+        submittedDocumentId: d.id,
+        submittedRevisionId,
+        rows,
+      }))
+    )
+      submittedRevisionId = await append(
+        d.id,
+        d.headRevisionId,
+        plan.text,
+        `${target.title} ${plan.manifest.version}`.slice(0, 200),
+      );
+    return { submittedRevisionId, rows };
+  }
+  /**
    * Submits a proposal as `actor`. `besideOpen: true` is the design fold's
    * alone (design-fold.mjs `proposeAndApprove`; no route or MCP tool passes
    * it): its own proposal of the theme's head is not refused because a
    * person's proposal of that revision is open, since the fold approves it at
    * once and leaves theirs open (owner decision 2026-11-29, DG-461).
+   *
+   * DG-547: a theme package is proposed with its member drafts (`packageSubmission`); a packaged
+   * member alone is refused (PACKAGE_MEMBER_RULE). `serverRelease: true` lifts that for the
+   * design folds and the release republish alone (no route or MCP tool passes it, here or in
+   * `approve`): the package backfill that follows in the same delivery gives the package its
+   * next version.
    */
   async function submit(args) {
     closedInput(args, [
@@ -827,13 +985,15 @@ export function createReviewServices(config) {
       "requestId",
       "idempotencyKey",
       "besideOpen",
+      "serverRelease",
     ]);
-    if (args.besideOpen !== undefined && args.besideOpen !== true)
-      throw new StoreError("invalid-input");
+    for (const flag of ["besideOpen", "serverRelease"])
+      if (args[flag] !== undefined && args[flag] !== true)
+        throw new StoreError("invalid-input");
     const { actor, requestId } = args,
-      input = structuredClone(validateRequest("CreateProposal", args.input));
+      asked = structuredClone(validateRequest("CreateProposal", args.input));
     commandAudit(actor, "proposal.submit", requestId);
-    const retry = submitRetry(actor, args.idempotencyKey, input);
+    const retry = submitRetry(actor, args.idempotencyKey, asked);
     if (retry) {
       // A replay answers a write's result: refused in read-only outage grace
       // (`effect: "mutation"`), as the submit itself is.
@@ -855,12 +1015,51 @@ export function createReviewServices(config) {
         const earlier = await submittedBefore(tx, actor, state, retry, true);
         if (earlier) return earlier;
       }
+      let input = asked;
       const initial = await submitFacts(tx, actor, state, input),
-        ids = await lock(tx, actor, state, initial.ids),
-        current = await submitFacts(tx, actor, state, input);
+        packaged = initial.d.kind === "design-package";
+      // DG-547: the package lock before any document's (design-records.mjs `lockPackages`).
+      if (packaged) await tx.designRecords.lockPackages(c.settings.tenantId);
+      const ids = await lock(tx, actor, state, [
+        ...initial.ids,
+        ...(packaged
+          ? await packageDocuments(tx, {
+              packageDocumentId: initial.target.id,
+              packageDraftId: initial.d.id,
+              text: initial.f.revisions[initial.d.headRevisionId]?.yaml ?? "",
+              tenantId: c.settings.tenantId,
+            })
+          : []),
+      ]);
+      let current = await submitFacts(tx, actor, state, input);
       sameLocks(current.f, ids);
       if (current.ids.some((id) => !ids.includes(id)))
         throw new StoreError("transaction-retry-required");
+      if (
+        args.serverRelease !== true &&
+        current.target &&
+        PACKAGE_MEMBER_KINDS.includes(current.target.kind) &&
+        (await packageOf(tx, current.target.id))
+      )
+        throw Object.assign(new StoreError("conflict"), {
+          rule: PACKAGE_MEMBER_RULE,
+        });
+      let snapshot = null;
+      if (packaged) {
+        snapshot = await packageSubmission(tx, actor, state, {
+          current,
+          input,
+          ids,
+          requestId,
+        });
+        if (snapshot.submittedRevisionId !== input.submittedRevisionId) {
+          input = {
+            ...input,
+            submittedRevisionId: snapshot.submittedRevisionId,
+          };
+          current = await submitFacts(tx, actor, state, input);
+        }
+      }
       // DG-343: a revision is in at most one open proposal. Decided under
       // the submitted document's row lock (`lock` above), which every submit
       // of its revisions takes, so two submits of one revision never both
@@ -928,6 +1127,12 @@ export function createReviewServices(config) {
         submissionSummary: input.summary,
         audit: commandAudit(actor, "proposal.submit", requestId),
       });
+      // Before the decision below: who may review it follows from its members.
+      if (snapshot)
+        await tx.designRecords.insertProposalMembers({
+          proposalId: p.id,
+          rows: snapshot.rows,
+        });
       // The policy's `proposal.submit` decision requires a current base. A
       // stale base that `submitFacts` allowed above (DG-315: a Public
       // document of a kind that merges, based on an earlier publication of
@@ -1569,12 +1774,23 @@ export function createReviewServices(config) {
       previousPublicationId: null,
       content: overrideContent(),
     });
-    await templateRecords(tx, actor, state, submitted.kind, {
-      documentId: created.id,
-      publicationId: pub.id,
-      number: 1,
-      revisionId: created.headRevisionId,
-    });
+    await templateRecords(
+      tx,
+      actor,
+      state,
+      submitted.kind,
+      {
+        documentId: created.id,
+        publicationId: pub.id,
+        number: 1,
+        revisionId: created.headRevisionId,
+      },
+      {
+        changes: replay.changes,
+        requestId: replay.requestId,
+        profile: replay.profile,
+      },
+    );
     await projectCatalog(tx, actor, created.id, replay.changes);
     await projectProducts(tx, actor, state, created, {
       changes: replay.changes,
@@ -3456,6 +3672,11 @@ export function createReviewServices(config) {
    *
    * DG-574: `withParent` (`publishOwnedIn` alone) publishes an owned chart
    * together with its parent.
+   *
+   * DG-547: `packaged` publishes a theme package's member: `{ version, details, fanOut }`,
+   * `version` the package version it belongs to (design-resolution.mjs `packageVersion`; null for
+   * a server release, whose package version follows), `details` for its audit rows, `fanOut`
+   * collects its publication when its followers are told later, with the whole package.
    */
   async function publishDocumentProposal(
     tx,
@@ -3475,9 +3696,20 @@ export function createReviewServices(config) {
       drafts = null,
       waitsOn = null,
       withParent = false,
+      packaged = null,
     },
   ) {
     const target = f.documents[p.targetDocumentId];
+    // DG-547: a packaged design is published with its package (`packaged`), or by the release
+    // itself; every other way to publish one alone ends here.
+    if (
+      packaged === null &&
+      PACKAGE_MEMBER_KINDS.includes(target.kind) &&
+      (await packageOf(tx, target.id))
+    )
+      throw Object.assign(new StoreError("conflict"), {
+        rule: PACKAGE_MEMBER_RULE,
+      });
     // DG-533 invariant 2: a whiteboard's approval never publishes an ID the target's chain
     // retired, before anything is written. A proposal is not stale (a whiteboard never merges,
     // K10), but a copy's text may still carry an ID the target deleted after the copy was
@@ -3511,7 +3743,9 @@ export function createReviewServices(config) {
         : null;
     const audit = {
         ...commandAudit(actor, "publication.approve", requestId),
-        ...(server ? { details: server } : {}),
+        ...((server ?? packaged?.details)
+          ? { details: server ?? packaged.details }
+          : {}),
       },
       switched = switchCopies ? await publicCopySwitch(tx, f, p) : null,
       // Owner decision 2026-11-05 (DG-315): what sits in Public is what
@@ -3667,6 +3901,7 @@ export function createReviewServices(config) {
             manifest,
             readable: publicationReader(c, tx, actor, state),
             tenantId: c.settings.tenantId,
+            packageVersion: packaged?.version ?? null,
           }),
       });
     if (target.kind === "theme" || target.kind === "document-design")
@@ -3676,6 +3911,7 @@ export function createReviewServices(config) {
         text: f.revisions[p.submittedRevisionId].yaml,
         readable: publicationReader(c, tx, actor, state),
         tenantId: c.settings.tenantId,
+        packageVersion: packaged?.version ?? null,
       });
     // DG-224 (D11): a story's slide-body embeds are published.
     if (target.kind === "story")
@@ -3750,12 +3986,19 @@ export function createReviewServices(config) {
       // nothing about its own chart.
       parentId: withParent ? target.parentDocumentId : null,
     });
-    await templateRecords(tx, actor, state, target.kind, {
-      documentId: target.id,
-      publicationId: pub.id,
-      number: Number(number),
-      revisionId: published.revisionId,
-    });
+    await templateRecords(
+      tx,
+      actor,
+      state,
+      target.kind,
+      {
+        documentId: target.id,
+        publicationId: pub.id,
+        number: Number(number),
+        revisionId: published.revisionId,
+      },
+      packaged ?? {},
+    );
     await projectCatalog(tx, actor, target.id, changes);
     await projectProducts(tx, actor, state, target, {
       changes,
@@ -4167,8 +4410,21 @@ export function createReviewServices(config) {
    * view's template); a brand template publication writes its inbox fan-out
    * (`templateFanOut`: entries, and for a major step the migration
    * diagnostics of every following story, compiled under the new manifest).
+   * DG-547: `version` and `fanOut` as `publishDocumentProposal`'s `packaged`.
    */
-  async function templateRecords(tx, actor, state, kind, publication) {
+  async function templateRecords(
+    tx,
+    actor,
+    state,
+    kind,
+    publication,
+    { version = null, fanOut = null } = {},
+  ) {
+    // DG-547: a theme package publication records the member publications it froze.
+    if (kind === "design-package") {
+      await packageRecords(tx, publication);
+      return;
+    }
     // DG-321 D2: every kind that resolves a theme records what its approved
     // text resolves for the approver (content_theme_publications, and for a
     // document document_publication_designs), following the majors the
@@ -4202,14 +4458,21 @@ export function createReviewServices(config) {
         text: row.text,
         readable,
         tenantId: c.settings.tenantId,
+        packageVersion: version,
       });
     }
-    if (kind === "theme" || kind === "document-design") {
-      await designFanOut(tx, actor, state, kind, publication);
-      return;
-    }
-    if (kind !== "story-template") return;
-    const fanOut = await templateFanOut(tx, {
+    if (!PACKAGE_MEMBER_KINDS.includes(kind)) return;
+    if (fanOut) fanOut.push({ kind, publication });
+    else
+      await tellFollowers(tx, publication, {
+        entries: await followerEntries(tx, actor, state, kind, publication),
+      });
+  }
+  /** The inbox entries of design `publication`, its migration diagnostics written. */
+  async function followerEntries(tx, actor, state, kind, publication) {
+    if (kind !== "story-template")
+      return designFanOut(tx, actor, state, kind, publication);
+    const told = await templateFanOut(tx, {
       ...publication,
       inspect: async (yamlText, manifest) => {
         const inspection = await overrideContent().inspectContent({
@@ -4226,13 +4489,14 @@ export function createReviewServices(config) {
         };
       },
     });
-    if (fanOut)
-      await recordTemplateEntries(tx, {
-        templateDocumentId: publication.documentId,
-        publicationId: publication.publicationId,
-        entries: fanOut.entries,
-      });
+    return told?.entries ?? [];
   }
+  const tellFollowers = (tx, publication, { entries }) =>
+    recordTemplateEntries(tx, {
+      templateDocumentId: publication.documentId,
+      publicationId: publication.publicationId,
+      entries,
+    });
   /**
    * DG-326: what a publication of a theme or document design did to its followers (null for a
    * first publication, or none newer under the same name), as `publishedFollowers`.
@@ -4256,21 +4520,203 @@ export function createReviewServices(config) {
       tenantId: c.settings.tenantId,
     });
   }
-  /** DG-326: a theme's or document design's inbox entries and diagnostics rows, in the approval. */
+  /**
+   * DG-547 (RS-41 build plan 2026-12-06 §1 and §4), in package publication `publication`'s
+   * own transaction: the package's text is a valid package whose version follows its previous
+   * publication's by the version rules (`checkPackagePublication`; a pre-release only before
+   * the package's first release, the backfill's history), its name is no other package's, and
+   * each member it names is the live publication of that name and version, in no other
+   * package. Writes the member publications it froze (design_package_members) and each new
+   * member's membership. Refused as `template-version-refused` with plain reasons.
+   */
+  async function packageRecords(tx, publication) {
+    const tenantId = c.settings.tenantId;
+    const refuse = (reasons) => {
+      throw Object.assign(new StoreError("template-version-refused"), {
+        reasons: reasons.slice(0, 20),
+      });
+    };
+    const row = await tx.presentationTemplates.revisionText(
+      publication.revisionId,
+    );
+    if (!row) throw new StoreError("unavailable");
+    const { manifest, diagnostics } = parsePackage(row.text);
+    if (!manifest)
+      refuse(
+        diagnostics.length
+          ? diagnostics.map((d) => d.message)
+          : ["The theme package is not valid."],
+      );
+    await tx.designRecords.lockPackages(tenantId);
+    const all = await tx.designRecords.packagePublications({
+      limit: MAX_DESIGN_PUBLICATIONS,
+    });
+    if (all.length > MAX_DESIGN_PUBLICATIONS)
+      throw new StoreError("capacity-exceeded");
+    const earlier = all.filter(
+      (p) =>
+        p.documentId === publication.documentId &&
+        p.publicationId !== publication.publicationId,
+    );
+    const before = earlier.at(-1) ?? null;
+    const previous = before ? parsePackage(before.text).manifest : null;
+    if (
+      all.some(
+        (p) =>
+          p.current &&
+          p.documentId !== publication.documentId &&
+          parsePackage(p.text).manifest?.package === manifest.package,
+      )
+    )
+      refuse([
+        `Another theme package already publishes the name ${manifest.package}.`,
+      ]);
+    if (previous && previous.package !== manifest.package)
+      refuse([
+        "A theme package keeps its name; publish the new name from a new package.",
+      ]);
+    // The history (`1.0.0-pinned.N`) comes before the package's first release only.
+    const historic =
+      !previous || (parseVersion(previous.version)?.pre.length ?? 0) > 0;
+    const check = checkPackagePublication(previous, manifest, { historic });
+    if (!check.ok) refuse(check.problems.map((p) => p.message));
+    const { entries } = await loadDesignEntries(tx, tenantId);
+    const { rows, missing } = packageRows(
+      manifest,
+      entries,
+      before?.members ?? [],
+    );
+    if (missing.length)
+      refuse(
+        missing.map(
+          (m) => `No published ${m.kind} ${m.name} has version ${m.version}.`,
+        ),
+      );
+    const memberships = await tx.designRecords.packageMemberships(
+      rows.map((r) => r.memberDocumentId),
+    );
+    for (const r of rows) {
+      const held = memberships.get(r.memberDocumentId);
+      if (held && held.packageDocumentId !== publication.documentId)
+        refuse([`The ${r.kind} ${r.name} already belongs to another package.`]);
+    }
+    await tx.designRecords.insertPackageMembers({
+      publicationId: publication.publicationId,
+      packageDocumentId: publication.documentId,
+      rows,
+    });
+    await tx.designRecords.insertPackageMemberships({
+      tenantId,
+      packageDocumentId: publication.documentId,
+      rows: rows
+        .filter((r) => !memberships.has(r.memberDocumentId))
+        .map((r) => ({
+          memberDocumentId: r.memberDocumentId,
+          kind: r.kind,
+          name: r.name,
+        })),
+    });
+  }
+  /**
+   * DG-547: publishes `text` as theme package `documentId`'s next version, as `actor` (the
+   * package backfill's administrator), in its own transaction: its first publication from the
+   * document's head (`text` appended first when the head holds other text), each later one as
+   * a server revision (`publishServerRevision`). `details` goes into every audit row. Answers
+   * `{ publicationId }`, or null when the document is gone. Not a transport operation.
+   */
+  async function publishPackageVersion({
+    actor,
+    documentId,
+    text,
+    details,
+    requestId,
+  }) {
+    requireUuid(documentId);
+    commandAudit(actor, "publication.approve", requestId);
+    const profile = await preparation.prepareCompatibility(),
+      changes = { catalog: false };
+    return withProjection(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      // The package lock before the document's (design-records.mjs `lockPackages`).
+      await tx.designRecords.lockPackages(c.settings.tenantId);
+      await lock(tx, actor, state, [documentId]);
+      const d = await tx.documents.get(documentId);
+      if (!d || d.deletedAt || d.kind !== "design-package") return null;
+      if (d.publicationId) {
+        const pub = await publishServerRevision(tx, actor, state, {
+          documentId,
+          text,
+          summary: "Theme package version",
+          details,
+          changes,
+          requestId,
+          profile,
+        });
+        return pub ? { publicationId: pub.id } : null;
+      }
+      const audit = {
+        ...commandAudit(actor, "publication.approve", requestId),
+        details,
+      };
+      const head = await tx.presentationTemplates.revisionText(
+        d.headRevisionId,
+      );
+      if (!head) throw new StoreError("unavailable");
+      let submittedRevisionId = d.headRevisionId;
+      // A head that is not `text` (a backfill resumed after its facts changed) gets `text`
+      // appended on top first, so the first version is always the text asked for.
+      if (head.text !== text) {
+        requireYamlBounds(d.kind, text);
+        const r = await tx.revisions.get(d.headRevisionId);
+        const appended = await tx.documents.append({
+          documentId,
+          expectedHeadRevisionId: d.headRevisionId,
+          expectedVersion: d.version,
+          revision: revisionFrom(r, text, "Theme package version", actor, null),
+          audit,
+        });
+        submittedRevisionId = appended.headRevisionId;
+      }
+      const proposal = await tx.proposals.insert({
+        targetDocumentId: documentId,
+        submittedDocumentId: documentId,
+        submittedRevisionId,
+        expectedPublicationId: null,
+        authorId: actor.id,
+        tenantId: c.settings.tenantId,
+        submittedTitle: d.title,
+        submittedKind: d.kind,
+        submissionSummary: "Theme package version",
+        audit,
+      });
+      const f = await c.load(tx, actor, state, "publication.approve", {
+        kind: "proposal",
+        id: proposal.id,
+      });
+      const { pub } = await publishDocumentProposal(tx, actor, state, {
+        f,
+        p: f.proposals[proposal.id],
+        comment: "Theme package version",
+        requestId,
+        changes,
+        profile,
+        switchCopies: false,
+        server: details,
+      });
+      return { publicationId: pub.id };
+    });
+  }
+  /** DG-326: a theme's or document design's inbox entries; writes its diagnostics rows. */
   async function designFanOut(tx, actor, state, kind, publication) {
     const result = await designFollowers(tx, actor, state, kind, publication);
-    if (!result) return;
+    if (!result) return [];
     const { entries, rows } = fanOutOf(result);
     await tx.designRecords.recordMigrations({
       publicationId: publication.publicationId,
       templateDocumentId: publication.documentId,
       rows,
     });
-    await recordTemplateEntries(tx, {
-      templateDocumentId: publication.documentId,
-      publicationId: publication.publicationId,
-      entries,
-    });
+    return entries;
   }
   /**
    * DG-222-D: an approval result `{ value, etag }` with the migration report of a brand
@@ -4604,6 +5050,162 @@ export function createReviewServices(config) {
       }
     });
   }
+  /**
+   * DG-547 (RS-41 build plan 2026-12-06 §4): publishes theme package proposal `p` in the
+   * approval's transaction: every changed member, the theme first, then the package version that
+   * freezes them. All or nothing, under the package lock and the locks of the package, the
+   * members and their drafts.
+   *
+   * The submit's plan is made again from the snapshot (`packagePlan`), so every rule is checked on
+   * what is published now; a member, or anything else the plan reads, that moved on since the
+   * submit is a `conflict`. Nothing is stepped here: the snapshot's versions are published as the
+   * reviewers read them. Each member goes through its own internal proposal and
+   * `publishDocumentProposal`, with its ordinary checks and the approver's own authority over it.
+   * Followers are told once, after the package version exists: one entry per document, a
+   * migration before a notice.
+   */
+  async function publishPackageProposal(
+    tx,
+    actor,
+    state,
+    { f, p, comment, requestId, changes, profile, locked },
+  ) {
+    const tenantId = c.settings.tenantId;
+    const { rows, isChanged, drafts } = await proposalSnapshot(tx, p.id);
+    if (
+      rows.some(
+        (row) =>
+          !locked.includes(row.memberDocumentId) ||
+          !locked.includes(row.submittedDocumentId),
+      )
+    )
+      throw new StoreError("transaction-retry-required");
+    const text = f.revisions[p.submittedRevisionId].yaml;
+    const plan = requirePlan(
+      await packagePlan(tx, {
+        packageDocumentId: p.targetDocumentId,
+        text,
+        drafts,
+        readable: publicationReader(c, tx, actor, state),
+        tenantId,
+      }),
+    );
+    const snapshot = new Map(rows.map((row) => [row.memberDocumentId, row]));
+    if (
+      plan.text !== text ||
+      plan.members.length !== rows.length ||
+      plan.members.some((m) => {
+        const row = snapshot.get(m.memberDocumentId);
+        return (
+          !row ||
+          row.expectedPublicationId !== m.publicationId ||
+          isChanged(row) !== (m.change === "changed") ||
+          m.stepped === true
+        );
+      })
+    )
+      throw new StoreError("conflict");
+    const details = {
+      reason: "design-package",
+      packageDocumentId: p.targetDocumentId,
+      packageProposalId: p.id,
+    };
+    const packaged = {
+      version: { documentId: p.targetDocumentId, manifest: plan.manifest },
+      details,
+      fanOut: [],
+    };
+    for (const m of plan.members.filter((one) => one.change === "changed")) {
+      const [target, draft] = [
+        await tx.documents.get(m.memberDocumentId),
+        await tx.documents.get(m.draftId),
+      ];
+      if (
+        !target ||
+        target.deletedAt ||
+        target.publicationId !== m.publicationId ||
+        !draft ||
+        draft.deletedAt
+      )
+        throw new StoreError("conflict");
+      requireYamlBounds(target.kind, m.text);
+      const member = await tx.proposals.insert({
+        targetDocumentId: target.id,
+        submittedDocumentId: m.draftId,
+        submittedRevisionId: m.draftRevisionId,
+        expectedPublicationId: m.publicationId,
+        authorId: p.authorId,
+        tenantId,
+        submittedTitle: target.title,
+        submittedKind: target.kind,
+        submissionSummary: p.displayMetadata?.summary ?? "",
+        audit: {
+          ...commandAudit(actor, "publication.approve", requestId),
+          details,
+        },
+      });
+      const facts = await c.load(tx, actor, state, "publication.approve", {
+        kind: "proposal",
+        id: member.id,
+      });
+      requireDecision(
+        authorizePublicationApprover({
+          actor,
+          proposalId: member.id,
+          facts,
+          now: state.now,
+        }),
+      );
+      await publishDocumentProposal(tx, actor, state, {
+        f: facts,
+        p: facts.proposals[member.id],
+        comment,
+        requestId,
+        changes,
+        profile,
+        packaged,
+      });
+    }
+    const result = await publishDocumentProposal(tx, actor, state, {
+      f,
+      p,
+      comment,
+      requestId,
+      changes,
+      profile,
+    });
+    await tellPackageFollowers(tx, actor, state, packaged.fanOut);
+    return result;
+  }
+  /** One inbox entry per document that follows any of `members`, a migration first. */
+  async function tellPackageFollowers(tx, actor, state, members) {
+    const told = [];
+    for (const { kind, publication } of members)
+      for (const entry of await followerEntries(
+        tx,
+        actor,
+        state,
+        kind,
+        publication,
+      ))
+        told.push({ entry, publication });
+    const chosen = new Map();
+    for (const one of told) {
+      const other = chosen.get(one.entry.documentId);
+      if (
+        !other ||
+        (other.entry.event !== "template-migration" &&
+          one.entry.event === "template-migration")
+      )
+        chosen.set(one.entry.documentId, one);
+    }
+    for (const { publication } of members)
+      await tellFollowers(tx, publication, {
+        entries: [...chosen.values()]
+          .filter((one) => one.publication === publication)
+          .map((one) => one.entry),
+      });
+  }
   async function approve(args) {
     closedInput(args, [
       "actor",
@@ -4612,7 +5214,11 @@ export function createReviewServices(config) {
       "ifMatch",
       "idempotencyKey",
       "requestId",
+      // DG-547: the release alone (see `submit`).
+      "serverRelease",
     ]);
+    if (args.serverRelease !== undefined && args.serverRelease !== true)
+      throw new StoreError("invalid-input");
     const { actor, proposalId, ifMatch, idempotencyKey, requestId } = args,
       input = structuredClone(validateRequest("ApproveRequest", args.input));
     requireUuid(proposalId);
@@ -4636,9 +5242,12 @@ export function createReviewServices(config) {
       // DG-129: an approval that registers a catalog slot holds the policy
       // lock exclusively. DG-275: in the registry mode, which leaves the
       // policy epoch alone (a slot is no authorization fact).
-      registers = await c.store.read((tx) =>
-        tx.proposals.registersCatalog(proposalId),
-      ),
+      // DG-547: and whether the package lock comes before the documents' (a proposal's kind
+      // never changes, so it is read without a lock).
+      [registers, packageProposal] = await c.store.read(async (tx) => [
+        await tx.proposals.registersCatalog(proposalId),
+        await tx.designRecords.packageProposal(proposalId),
+      ]),
       // DG-315: a stale proposal into a Public document is merged with the
       // document's current publication; the transaction below publishes the
       // merge only while the target is still as it was merged against.
@@ -4651,14 +5260,16 @@ export function createReviewServices(config) {
       });
     const result = await withProjection(
       async (tx, notify) => {
-        const state = await c.authenticate(tx, actor),
-          initial = await structuralProposal(
-            tx,
-            actor,
-            state,
-            proposalId,
-            "publication.approve",
-          );
+        const state = await c.authenticate(tx, actor);
+        if (packageProposal)
+          await tx.designRecords.lockPackages(c.settings.tenantId);
+        const initial = await structuralProposal(
+          tx,
+          actor,
+          state,
+          proposalId,
+          "publication.approve",
+        );
         requireDecision(
           authorizePublicationApprover({
             actor,
@@ -4667,11 +5278,20 @@ export function createReviewServices(config) {
             now: state.now,
           }),
         );
+        const members = packageProposal
+          ? await tx.designRecords.proposalMembers(proposalId)
+          : [];
         const ids = await lock(
           tx,
           actor,
           state,
-          Object.keys(initial.documents),
+          [
+            ...Object.keys(initial.documents),
+            ...members.flatMap((m) => [
+              m.memberDocumentId,
+              m.submittedDocumentId,
+            ]),
+          ],
           proposalId,
         );
         await tx.idempotency.lockOnly(identity);
@@ -4999,17 +5619,28 @@ export function createReviewServices(config) {
             rendererVersion: r.rendererVersion,
           };
         }
-        const { q, pub } = await publishDocumentProposal(tx, actor, state, {
-          f,
-          p,
-          comment: input.comment,
-          requestId,
-          changes,
-          profile,
-          merged,
-          run,
-          drafts,
-        });
+        const { q, pub } = packageProposal
+          ? await publishPackageProposal(tx, actor, state, {
+              f,
+              p,
+              comment: input.comment,
+              requestId,
+              changes,
+              profile,
+              locked: ids,
+            })
+          : await publishDocumentProposal(tx, actor, state, {
+              f,
+              p,
+              comment: input.comment,
+              requestId,
+              changes,
+              profile,
+              merged,
+              run,
+              drafts,
+              packaged: args.serverRelease === true ? {} : null,
+            });
         // DG-262: a publication of a project's releases document tells the
         // project's members and followers (contract §5).
         notify(
@@ -5062,7 +5693,10 @@ export function createReviewServices(config) {
           }),
           p = f.proposals[proposalId];
         return {
-          value: reviewDto(p, f, actor, state.now),
+          value: await withPackageMembers(
+            tx,
+            reviewDto(p, f, actor, state.now),
+          ),
           etag: proposalTag(p),
         };
       } catch (e) {
@@ -5259,6 +5893,9 @@ export function createReviewServices(config) {
     // DG-258: the in-transaction server publication of a catalog file's next
     // revision; not a transport operation (exposed for DG-443's bound test).
     publishServerRevision,
+    // DG-547: a theme package version the package backfill publishes; not a transport
+    // operation.
+    publishPackageVersion,
     // DG-259: the starter products' catalog entry; not a transport operation.
     addCatalogEntry,
     // Owner decision 2026-11-04: a save in Public publishes; not a transport operation.

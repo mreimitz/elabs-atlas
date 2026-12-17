@@ -191,6 +191,8 @@ function adapters({ answers = {}, text = DRAFT_TEXT } = {}) {
         kind: "theme",
         name: "harbour",
       })),
+      // DG-547: null is a draft in no theme package.
+      packageBump: record("packageBump", () => null),
       uploadArtwork: record("uploadArtwork", () => ({
         image: STORED,
         format: "png",
@@ -711,7 +713,7 @@ test("composition offers the facade with the design services; mcpAdapter fails c
     writes: stub,
     authenticateBearer: async () => ({}),
   };
-  for (const name of ["impact", "uploadArtwork"]) {
+  for (const name of ["impact", "packageBump", "uploadArtwork"]) {
     const partial = { ...adapters().design };
     delete partial[name];
     assert.throws(
@@ -757,6 +759,7 @@ test("composition offers the facade with the design services; mcpAdapter fails c
   assert.ok(Object.isFrozen(composed.dependencies.design));
   assert.deepEqual(Object.keys(composed.dependencies.design).sort(), [
     "impact",
+    "packageBump",
     "uploadArtwork",
   ]);
   assert.equal(uploads.length, 0);
@@ -779,6 +782,7 @@ test("the contract lists the facade with its operations, actions and version", (
     "getPublishedDocument",
     "uploadThemeArtwork",
     "saveRevision",
+    "getDesignDraftPackage",
   ]);
   assert.deepEqual(entry.actions, [
     "mcp.connect",
@@ -791,7 +795,7 @@ test("the contract lists the facade with its operations, actions and version", (
     assert.ok(!mcp.exclusions.planned.some((e) => e.family === family), family);
   const raw = mcp.exclusions.excluded.find((e) => e.family === "raw-bytes");
   assert.ok(raw.operations.includes("getThemeArtwork"));
-  assert.equal(mcp.serverInfo.version, "4.57.0"); // DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0, DG-494 (admin_home_featured) to 4.30.0, DG-486 (find comments) to 4.31.0
+  assert.equal(mcp.serverInfo.version, "4.58.0"); // DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0, DG-494 (admin_home_featured) to 4.30.0, DG-486 (find comments) to 4.31.0
   assert.ok(GUIDE_TOPICS.includes("design"));
   // The DG-420 design tools stay as they are.
   for (const name of [
@@ -856,10 +860,11 @@ test("write saves into the person's new shared draft as into a private one", asy
     assert.deepEqual(names(calls), [
       "getDocument",
       "saveRevision",
+      "packageBump",
       "saveRevision",
     ]);
     const [, check] = calls[1];
-    const [, saved] = calls[2];
+    const [, saved] = calls[3];
     assert.equal(check.dryRun, true);
     assert.equal(saved.dryRun, undefined);
     for (const call of [check, saved]) {
@@ -894,12 +899,13 @@ test("write of a published design, owned or not, drafts it first", async () => {
       "saveRevision",
       "createDesignDraft",
       "getDocument",
+      "packageBump",
       "saveRevision",
     ]);
     assert.equal(calls[1][1].dryRun, true);
     assert.equal(calls[1][1].documentId, documentId);
     assert.deepEqual(calls[2][1].input, { sourcePublicationId: PUBLICATION });
-    assert.equal(calls[4][1].documentId, DRAFT);
+    assert.equal(calls[5][1].documentId, DRAFT);
     assert.equal(result.draft.created, true);
     assert.match(result.next, new RegExp(`targetDocumentId ${documentId}`));
   }
@@ -914,7 +920,11 @@ test("write with dryRun checks the text and stores nothing", async () => {
     text: "design: memo\nversion: 1.0.0\ntheme: base\nfamily: plain\nlabel: Memo\n",
     dryRun: true,
   });
-  assert.deepEqual(names(valid.calls), ["getDocument", "saveRevision"]);
+  assert.deepEqual(names(valid.calls), [
+    "getDocument",
+    "saveRevision",
+    "packageBump",
+  ]);
   assert.equal(valid.calls[1][1].dryRun, true);
   assert.equal(checked.dryRun, true);
   assert.equal(checked.valid, true);
@@ -993,6 +1003,194 @@ test("write refuses another kind, a stale revision and an invalid text before st
   const extra = invalid.tool.errorExtra(state);
   assert.equal(extra.valid, false);
   assert.ok(extra.diagnosticCount > 0);
+});
+
+// DG-547: the theme package over MCP.
+
+const PACKAGE = "12121212-1212-4212-8212-121212121212";
+const PACKAGE_DRAFT = "13131313-1313-4313-8313-131313131313";
+const PACKAGE_HEAD = "14141414-1414-4414-8414-141414141414";
+const PACKAGE_PUBLICATION = "15151515-1515-4515-8515-151515151515";
+const PACKAGE_TEXT =
+  "package: harbour\nlabel: Harbour\nversion: 1.1.0\ntheme: harbour\ntheme-version: 1.1.0\n";
+const THEME_TEXT =
+  "theme: harbour\nversion: 1.1.0\nextends: base\nlabel: Harbour\n";
+const bumpOf = (over = {}) => ({
+  packageId: PACKAGE,
+  packageDraftId: PACKAGE_DRAFT,
+  packageDraftRevisionId: PACKAGE_HEAD,
+  expectedPublicationId: PACKAGE_PUBLICATION,
+  ok: true,
+  name: "harbour",
+  currentVersion: "1.0.0",
+  proposedVersion: "1.1.0",
+  required: "patch",
+  suggestedVersion: "1.1.0",
+  problems: [],
+  members: [],
+  ...over,
+});
+
+test("DG-547: area lists the packages and draft opens one by its packageId", async () => {
+  const released = [{ documentId: PACKAGE, name: "harbour", version: "1.0.0" }];
+  const { tool, calls } = await facadeOf({
+    answers: {
+      designArea: {
+        root: { value: { id: "root", slot: "design-root" }, etag: ETAG },
+        viewer: { administrator: false, sections: [] },
+        defaults: { theme: "corporate" },
+        packages: released,
+        items: [],
+      },
+      createDesignDraft: {
+        value: {
+          documentId: PACKAGE_DRAFT,
+          kind: "design-package",
+          packageDraftId: null,
+        },
+        etag: ETAG,
+      },
+    },
+  });
+  assert.deepEqual((await run(tool, { verb: "area" })).packages, released);
+  const draft = await run(tool, { verb: "draft", packageId: PACKAGE });
+  assert.equal(draft.documentId, PACKAGE_DRAFT);
+  assert.deepEqual(
+    calls.find(([name]) => name === "createDesignDraft")[1].input,
+    { packageId: PACKAGE },
+  );
+});
+
+test("DG-547: a write into a packaged design's draft proposes the package, never the design", async () => {
+  const { tool, calls } = await facadeOf({
+    answers: { packageBump: bumpOf() },
+  });
+  const args = {
+    verb: "write",
+    documentId: DRAFT,
+    expectedRevision: HEAD,
+    text: THEME_TEXT,
+  };
+  const dry = await run(tool, { ...args, dryRun: true });
+  assert.deepEqual(dry.packageBump, bumpOf());
+  // The plan is asked for the text being written, which no revision holds yet.
+  assert.deepEqual(calls.at(-1), [
+    "packageBump",
+    { actor: ACTOR, documentId: DRAFT, text: THEME_TEXT },
+  ]);
+  const written = await run(tool, args);
+  assert.deepEqual(written.packageBump, bumpOf());
+  for (const id of [
+    `targetDocumentId ${PACKAGE}`,
+    `submittedDocumentId ${PACKAGE_DRAFT}`,
+    `submittedRevisionId ${PACKAGE_HEAD}`,
+    `expectedPublicationId ${PACKAGE_PUBLICATION}`,
+  ])
+    assert.ok(written.next.includes(id), `${id} in ${written.next}`);
+  assert.ok(!written.next.includes(`submittedDocumentId ${DRAFT}`));
+});
+
+test("DG-547: a package number that is too small names the problem and the package draft, not the design's version", async () => {
+  const problem = "Package harbour needs a major version: use 2.0.0.";
+  const { tool } = await facadeOf({
+    answers: {
+      packageBump: bumpOf({
+        ok: false,
+        required: "major",
+        suggestedVersion: "2.0.0",
+        problems: [problem],
+      }),
+    },
+  });
+  for (const dryRun of [true, undefined]) {
+    const answer = await run(tool, {
+      verb: "write",
+      documentId: DRAFT,
+      expectedRevision: HEAD,
+      text: THEME_TEXT,
+      ...(dryRun ? { dryRun } : {}),
+    });
+    assert.ok(answer.next.includes(problem));
+    assert.ok(answer.next.includes(`documentId ${PACKAGE_DRAFT}`));
+  }
+});
+
+test("DG-547: a package draft is written as a design is, and proposed at the revision just saved", async () => {
+  const { tool } = await facadeOf({
+    answers: {
+      getDocument: {
+        value: {
+          id: PACKAGE_DRAFT,
+          kind: "design-package",
+          visibility: "private",
+          ownerId: PERSON,
+          headRevisionId: HEAD,
+          publicationId: null,
+        },
+        etag: ETAG,
+      },
+      packageBump: bumpOf(),
+    },
+    text: PACKAGE_TEXT,
+  });
+  const written = await run(tool, {
+    verb: "write",
+    documentId: PACKAGE_DRAFT,
+    expectedRevision: HEAD,
+    text: PACKAGE_TEXT,
+  });
+  assert.equal(written.kind, "design-package");
+  assert.equal(written.name, "harbour");
+  assert.equal(written.version, "1.1.0");
+  assert.ok(written.next.includes(`submittedRevisionId ${NEW_REVISION}`));
+  const read = await run(tool, { verb: "read", documentId: PACKAGE_DRAFT });
+  assert.equal(read.kind, "design-package");
+  assert.equal(read.text, PACKAGE_TEXT);
+  assert.equal(read.draft, true);
+});
+
+test("DG-547: writing a published packaged design never overwrites an open draft with other changes", async () => {
+  const open = (text) =>
+    facadeOf({
+      text,
+      answers: {
+        createDesignDraft: {
+          value: {
+            documentId: DRAFT,
+            kind: "theme",
+            packageDraftId: PACKAGE_DRAFT,
+          },
+          etag: ETAG,
+          existing: true,
+        },
+        packageBump: bumpOf(),
+      },
+    });
+  const args = {
+    verb: "write",
+    documentId: PUBLISHED,
+    expectedRevision: HEAD,
+    text: THEME_TEXT,
+  };
+  const changed = await open(DRAFT_TEXT);
+  await assert.rejects(run(changed.tool, args), (error) => {
+    assert.equal(error.name, "ToolArgumentError");
+    assert.match(JSON.stringify(error.issues ?? error.message), /open draft/);
+    return true;
+  });
+  // Only the check ran: no save without dryRun.
+  assert.deepEqual(
+    changed.calls
+      .filter(([name]) => name === "saveRevision")
+      .map(([, input]) => input.dryRun),
+    [true],
+  );
+  // A draft that still holds the published text is written, and is not called new.
+  const untouched = await open(PUBLISHED_TEXT);
+  const written = await run(untouched.tool, args);
+  assert.equal(written.draft.created, false);
+  assert.equal(written.draft.packageDraftId, PACKAGE_DRAFT);
+  assert.equal(written.draft.documentId, DRAFT);
 });
 
 test("artwork-add works on the person's new shared theme draft", async () => {

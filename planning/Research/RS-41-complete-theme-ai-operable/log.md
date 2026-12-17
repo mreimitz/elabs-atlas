@@ -1,5 +1,9 @@
 # One complete theme, operable by AI Update Log
 
+## 2026-12-06
+
+* **Decision**: Open question 2 settled by the owner: older design versions that content still pins become package versions in the package history. DG-326 and DG-329 reworded for the package model (owner-confirmed); DG-340 unaffected.
+
 ## 2026-12-05
 
 * **Initialization**: Created research topic [topic.md](topic.md).

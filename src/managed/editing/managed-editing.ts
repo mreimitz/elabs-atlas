@@ -85,6 +85,8 @@ const MAX_BYTES: Readonly<Record<DocumentKind, number>> = Object.freeze({
   whiteboard: MAX_SOURCE_BYTES,
   // DG-554: a chart (server registry maxBytes, the format's own byte limit).
   chart: 1_000_000,
+  // DG-547: a theme package (server registry maxBytes).
+  "design-package": 64_000,
 });
 
 export function maxSourceBytes(kind: DocumentKind): number {
@@ -111,7 +113,9 @@ export function sourceFormat(kind: DocumentKind): SourceFormat {
     kind === "document-design" ||
     kind === "whiteboard" ||
     // DG-554: a chart's source too: the chart view reads it.
-    kind === "chart"
+    kind === "chart" ||
+    // DG-547: a theme package's YAML too: nothing of the diagram pipeline reads it.
+    kind === "design-package"
   )
     return "descriptor";
   // DG-221: a story's slides and a story template's manifest are held as plain text, so
@@ -211,6 +215,13 @@ export const DESIGN_EDITING_LABELS = {
   forbidden: "You can no longer edit this design.",
 } as const;
 
+/** DG-547: the same messages for a theme package's smaller file. */
+export const PACKAGE_EDITING_LABELS = {
+  ...DESIGN_EDITING_LABELS,
+  tooLarge:
+    "This theme package file is larger than 64,000 bytes, so it cannot be saved.",
+} as const;
+
 export const PRODUCT_EDITING_LABELS = {
   ...EDITING_LABELS,
   tooLarge:
@@ -246,6 +257,7 @@ export function editingLabels(kind: DocumentKind): EditingLabels {
   if (kind === "product") return PRODUCT_EDITING_LABELS;
   if (kind === "theme" || kind === "document-design")
     return DESIGN_EDITING_LABELS;
+  if (kind === "design-package") return PACKAGE_EDITING_LABELS;
   if (kind === "story") return STORY_EDITING_LABELS;
   if (kind === "chart") return CHART_EDITING_LABELS;
   if (kind === "whiteboard") return WHITEBOARD_EDITING_LABELS;
@@ -625,7 +637,9 @@ export function saveCodec(kind: DocumentKind): SaveCodec {
     kind === "document-design" ||
     kind === "whiteboard" ||
     // DG-554: a chart's source too.
-    kind === "chart"
+    kind === "chart" ||
+    // DG-547: a theme package's file too.
+    kind === "design-package"
   )
     return IMAGE_CODEC;
   // DG-225: a story takes its own id passes, never a Markdown document's heading ids: its title

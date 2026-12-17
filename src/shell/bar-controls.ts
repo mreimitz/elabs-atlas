@@ -72,7 +72,9 @@ export function barControls(
     kind === "product" ||
     kind === "whiteboard" ||
     // DG-554: nor to a chart, which draws its own sheet.
-    kind === "chart"
+    kind === "chart" ||
+    // DG-547: nor to a theme package, which lists its designs.
+    kind === "design-package"
     ? DOCUMENT
     : DIAGRAM;
 }

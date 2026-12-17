@@ -221,7 +221,7 @@ test("DG-325: an administrator sets a design default; owners and readers cannot"
       });
       return {
         name: loaded.defaults.documentDesign,
-        resolved: resolveSubject(
+        resolved: await resolveSubject(
           { kind: "doc", data: {}, records: null },
           loaded,
           {

@@ -1193,6 +1193,7 @@ test("New theme starts an unlinked draft with a free name, for whoever may chang
       basePublicationId: null,
       sourceVersion: null,
       currentVersion: null,
+      packageDraftId: null,
     },
   );
   assert.equal(draft.id, draft.documentId);

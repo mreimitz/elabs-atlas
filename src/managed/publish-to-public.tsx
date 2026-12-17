@@ -71,6 +71,7 @@ export const PUBLISH_LABELS = {
     "document-design": "document design",
     whiteboard: "whiteboard",
     chart: "chart",
+    "design-package": "theme package",
   } satisfies Record<DocumentKind, string>,
 } as const;
 
@@ -108,6 +109,9 @@ export const PUBLIC_SLOTS: Record<DocumentKind, readonly FolderSlot[]> = {
   whiteboard: ANY_KIND,
   // DG-554: a chart too.
   chart: ANY_KIND,
+  // DG-547: a theme package is never published into Public: the server makes it in Design ›
+  // Themes, and a change to it is proposed from its draft.
+  "design-package": [],
 };
 
 /**

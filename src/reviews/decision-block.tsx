@@ -395,6 +395,62 @@ function DecisionForm<D extends string>({
   );
 }
 
+/**
+ * What the confirmation says when the server refuses a decision on a proposal. `stale` offers
+ * Reload, so only for a refusal a fresh read can cure.
+ */
+export function proposalRefusal(
+  caught: unknown,
+  {
+    deciding,
+    gated,
+    isPackage,
+  }: {
+    deciding: ProposalDecision | null;
+    /** The proposal carries an impact report (DG-326). */
+    gated: boolean;
+    isPackage: boolean;
+  },
+): { stale: boolean; blocked?: boolean; message: string } {
+  // The report's hint can be out of date; the server decides, and says only no.
+  if (
+    gated &&
+    deciding === "approve" &&
+    isManagedApiError(caught) &&
+    (caught.status === 403 || caught.status === 404)
+  )
+    return {
+      stale: false,
+      message: isPackage
+        ? DESIGN_IMPACT_LABELS.packageApproveRefused
+        : DESIGN_IMPACT_LABELS.approveRefused,
+    };
+  // DG-547: proposed alone before its package existed. Reading it again changes nothing.
+  if (isManagedApiError(caught) && caught.rule === "design-package-member")
+    return { stale: false, message: REVIEW_LABELS.packageMemberApproval };
+  const conflict = isManagedApiError(caught) && caught.code === "conflict";
+  const changed =
+    isManagedApiError(caught) &&
+    ["precondition-failed", "precondition-required"].includes(caught.code);
+  // Approving after another publication landed is a 409: say so in plain words, unless
+  // the server says why it refused (DG-129: another entry provides that catalog file).
+  return {
+    stale: changed || conflict,
+    blocked: isBlockedContent(caught),
+    message:
+      // DG-533: a whiteboard change that brings back a deleted ID says how to recover.
+      whiteboardReusedIdRefusal(caught) ??
+      explainedConflict(caught) ??
+      (conflict && deciding === "approve"
+        ? isPackage
+          ? REVIEW_LABELS.packageStaleBody
+          : REVIEW_LABELS.staleApproval
+        : changed || conflict
+          ? REVIEW_LABELS.changed
+          : managedErrorMessage(caught)),
+  };
+}
+
 /** A proposal's Decision block. Renders nothing when the person has nothing to decide. */
 export function ProposalDecisionBlock({
   review,
@@ -421,6 +477,7 @@ export function ProposalDecisionBlock({
   onApproved?: (publication: Publication) => void;
 }) {
   const { proposal } = review;
+  const isPackage = proposal.kind === "design-package";
   const choices = applyApprovalGate(
     proposalChoices(review, subjectId, openThreads),
     approval,
@@ -528,41 +585,13 @@ export function ProposalDecisionBlock({
           }
           return true;
         }}
-        refusal={(caught) => {
-          // The report's hint can be out of date; the server decides, and says only no.
-          if (
-            approval &&
-            deciding === "approve" &&
-            isManagedApiError(caught) &&
-            (caught.status === 403 || caught.status === 404)
-          )
-            return {
-              stale: false,
-              message: DESIGN_IMPACT_LABELS.approveRefused,
-            };
-          const conflict =
-            isManagedApiError(caught) && caught.code === "conflict";
-          const changed =
-            isManagedApiError(caught) &&
-            ["precondition-failed", "precondition-required"].includes(
-              caught.code,
-            );
-          // Approving after another publication landed is a 409: say so in plain words, unless
-          // the server says why it refused (DG-129: another entry provides that catalog file).
-          return {
-            stale: changed || conflict,
-            blocked: isBlockedContent(caught),
-            message:
-              // DG-533: a whiteboard change that brings back a deleted ID says how to recover.
-              whiteboardReusedIdRefusal(caught) ??
-              explainedConflict(caught) ??
-              (conflict && deciding === "approve"
-                ? REVIEW_LABELS.staleApproval
-                : changed || conflict
-                  ? REVIEW_LABELS.changed
-                  : managedErrorMessage(caught)),
-          };
-        }}
+        refusal={(caught) =>
+          proposalRefusal(caught, {
+            deciding,
+            gated: approval !== null,
+            isPackage,
+          })
+        }
       />
     </>
   );

@@ -27,7 +27,9 @@ export type DocumentKind =
   // DG-533: the whiteboard (RS-40): created from the Create dialog, edited on its page (DG-534).
   | "whiteboard"
   // DG-554: the chart (RS-42): created from the Create dialog, edited on its page (DG-555).
-  | "chart";
+  | "chart"
+  // DG-547: the theme package (RS-41): made by the server, changed through a draft of it.
+  | "design-package";
 export type Visibility = "shared" | "private";
 
 /**
@@ -396,6 +398,8 @@ export const DOCUMENT_KINDS = [
   "whiteboard",
   // DG-554: the contract lists it; without it no chart could be read or created here.
   "chart",
+  // DG-547: the contract lists it; a theme package is read and drafted here, never created.
+  "design-package",
 ] as const;
 export const VISIBILITIES = ["shared", "private"] as const;
 export const ACCESS_MODES = ["inherited", "restricted"] as const;
@@ -2031,13 +2035,25 @@ export interface DesignDefaults {
 export interface DesignAreaBody extends PersonalAreaBody {
   viewer?: DesignAreaViewer;
   defaults?: DesignDefaults;
+  /** DG-547: the current version of every theme package the caller may read. */
+  packages?: DesignAreaPackage[];
+}
+/** DG-547 `DesignAreaPackage`. */
+export interface DesignAreaPackage extends PublicationPackage {
+  label: string | null;
+  members: PackageReleaseMember[];
 }
 
 export function parseDesignArea(
   value: unknown,
   where = "DesignArea",
 ): DesignAreaBody {
-  const v = shape(value, where, ["root", "children"], ["viewer", "defaults"]);
+  const v = shape(
+    value,
+    where,
+    ["root", "children"],
+    ["viewer", "defaults", "packages"],
+  );
   const body: DesignAreaBody = {
     root: parseFolder(v.root, `${where}.root`),
     children: parseFolderPage(v.children),
@@ -2061,6 +2077,34 @@ export function parseDesignArea(
   }
   if (v.defaults !== undefined)
     body.defaults = parseDesignDefaults(v.defaults, `${where}.defaults`);
+  if (v.packages !== undefined)
+    body.packages = array(
+      v.packages,
+      `${where}.packages`,
+      100,
+      (item, w): DesignAreaPackage => {
+        const { label, members, ...rest } = shape(item, w, [
+          "documentId",
+          "name",
+          "label",
+          "version",
+          "publicationId",
+          "members",
+        ]);
+        return {
+          ...parsePublicationPackage(rest, w),
+          label: nullable(label, `${w}.label`, (x, lw) =>
+            string(x, lw, { max: 2000 }),
+          ),
+          members: array(
+            members,
+            `${w}.members`,
+            200,
+            parsePackageReleaseMember,
+          ),
+        };
+      },
+    );
   return body;
 }
 
@@ -2276,6 +2320,62 @@ export interface ReviewProposal {
   decisionAt: string | null;
   decisionComment: string | null;
   displayMetadataStatus: "recorded" | "unavailable";
+  /** DG-547: what a theme package proposal changes; only on its single read and its review. */
+  packageMembers?: PackageProposalMember[];
+}
+
+/** DG-547 `PackageProposalMember`: one design a theme package proposal changes. */
+export interface PackageProposalMember {
+  documentId: string;
+  kind: DesignRecordKind;
+  name: string;
+  change: "changed" | "added" | "removed";
+  currentVersion: string | null;
+  proposedVersion: string | null;
+  submittedRevisionId: string;
+  expectedPublicationId: string;
+}
+
+function parsePackageProposalMember(
+  value: unknown,
+  where: string,
+): PackageProposalMember {
+  const v = shape(value, where, [
+    "documentId",
+    "kind",
+    "name",
+    "change",
+    "currentVersion",
+    "proposedVersion",
+    "submittedRevisionId",
+    "expectedPublicationId",
+  ]);
+  return {
+    documentId: shortUuid(v.documentId, `${where}.documentId`),
+    kind: oneOf(v.kind, `${where}.kind`, DESIGN_RECORD_KINDS),
+    name: templateName(v.name, `${where}.name`),
+    change: oneOf(v.change, `${where}.change`, [
+      "changed",
+      "added",
+      "removed",
+    ] as const),
+    currentVersion: optionalVersion(
+      v.currentVersion,
+      `${where}.currentVersion`,
+    ),
+    proposedVersion: optionalVersion(
+      v.proposedVersion,
+      `${where}.proposedVersion`,
+    ),
+    submittedRevisionId: shortUuid(
+      v.submittedRevisionId,
+      `${where}.submittedRevisionId`,
+    ),
+    expectedPublicationId: shortUuid(
+      v.expectedPublicationId,
+      `${where}.expectedPublicationId`,
+    ),
+  };
 }
 
 function nullableText(value: unknown, where: string): string | null {
@@ -2444,26 +2544,31 @@ export function parseReviewProposal(
   value: unknown,
   where = "ReviewProposal",
 ): ReviewProposal {
-  const v = shape(value, where, [
-    "id",
-    "targetDocumentId",
-    "targetFolderId",
-    "targetFolderPath",
-    "createdDocumentId",
-    "submittedTitle",
-    "kind",
-    "author",
-    "submittedRevisionId",
-    "expectedPublicationId",
-    "status",
-    "baseStatus",
-    "summary",
-    "createdAt",
-    "decisionActor",
-    "decisionAt",
-    "decisionComment",
-    "displayMetadataStatus",
-  ]);
+  const v = shape(
+    value,
+    where,
+    [
+      "id",
+      "targetDocumentId",
+      "targetFolderId",
+      "targetFolderPath",
+      "createdDocumentId",
+      "submittedTitle",
+      "kind",
+      "author",
+      "submittedRevisionId",
+      "expectedPublicationId",
+      "status",
+      "baseStatus",
+      "summary",
+      "createdAt",
+      "decisionActor",
+      "decisionAt",
+      "decisionComment",
+      "displayMetadataStatus",
+    ],
+    ["packageMembers"],
+  );
   const out: ReviewProposal = {
     id: shortUuid(v.id, `${where}.id`),
     targetDocumentId: nullable(
@@ -2536,6 +2641,13 @@ export function parseReviewProposal(
     (out.summary !== null || out.submittedTitle !== UNRECORDED_PROPOSAL_TITLE)
   )
     fail(`${where}.displayMetadataStatus`);
+  if (v.packageMembers !== undefined)
+    out.packageMembers = array(
+      v.packageMembers,
+      `${where}.packageMembers`,
+      200,
+      parsePackageProposalMember,
+    );
   return out;
 }
 
@@ -2628,6 +2740,65 @@ export interface Publication {
   displayMetadataStatus: "recorded" | "unavailable";
   /** DG-326: only in the answer that approved a theme's or document design's major version. */
   designMigrationReport?: DesignMigrationReport;
+  /** DG-547: the designs a theme package version holds; only on reads of one. */
+  members?: PackageReleaseMember[];
+  /** DG-547: the theme package version that first held this design publication. */
+  package?: PublicationPackage;
+}
+
+/** DG-547 `PackageReleaseMember`: a design at the publication a package version froze. */
+export interface PackageReleaseMember {
+  documentId: string;
+  kind: DesignRecordKind;
+  name: string;
+  version: string;
+  publicationId: string;
+  /** Whether this package version published it, or kept it. */
+  changed: boolean;
+}
+/** DG-547 `PublicationPackage`. */
+export interface PublicationPackage {
+  documentId: string;
+  name: string;
+  version: string;
+  publicationId: string;
+}
+
+function parsePublicationPackage(
+  value: unknown,
+  where: string,
+): PublicationPackage {
+  const v = shape(value, where, [
+    "documentId",
+    "name",
+    "version",
+    "publicationId",
+  ]);
+  return {
+    documentId: shortUuid(v.documentId, `${where}.documentId`),
+    name: templateName(v.name, `${where}.name`),
+    version: templateVersion(v.version, `${where}.version`),
+    publicationId: shortUuid(v.publicationId, `${where}.publicationId`),
+  };
+}
+
+function parsePackageReleaseMember(
+  value: unknown,
+  where: string,
+): PackageReleaseMember {
+  const { kind, changed, ...rest } = shape(value, where, [
+    "documentId",
+    "kind",
+    "name",
+    "version",
+    "publicationId",
+    "changed",
+  ]);
+  return {
+    ...parsePublicationPackage(rest, where),
+    kind: oneOf(kind, `${where}.kind`, DESIGN_RECORD_KINDS),
+    changed: boolean(changed, `${where}.changed`),
+  };
 }
 
 export function parsePublication(
@@ -2652,7 +2823,7 @@ export function parsePublication(
     ],
     // The approve answer's reports. A story design's `migrationReport` is read by its inbox
     // entries (DG-228), so nothing here draws it; a major approval still has to parse.
-    ["migrationReport", "designMigrationReport"],
+    ["migrationReport", "designMigrationReport", "members", "package"],
   );
   const out: Publication = {
     id: shortUuid(v.id, `${where}.id`),
@@ -2688,6 +2859,15 @@ export function parsePublication(
       v.designMigrationReport,
       `${where}.designMigrationReport`,
     );
+  if (v.members !== undefined)
+    out.members = array(
+      v.members,
+      `${where}.members`,
+      200,
+      parsePackageReleaseMember,
+    );
+  if (v.package !== undefined)
+    out.package = parsePublicationPackage(v.package, `${where}.package`);
   return out;
 }
 
@@ -5421,6 +5601,12 @@ export const DESIGN_RECORD_KINDS = [
   "document-design",
 ] as const;
 export type DesignRecordKind = (typeof DESIGN_RECORD_KINDS)[number];
+/** DG-547: the kinds a design proposal is about: a design, or the theme package holding it. */
+const DESIGN_PROPOSAL_KINDS = [
+  ...DESIGN_RECORD_KINDS,
+  "design-package",
+] as const;
+export type DesignProposalKind = (typeof DESIGN_PROPOSAL_KINDS)[number];
 /** The stored kind of a document that follows a design; an illustration is a stored diagram. */
 export const DESIGN_FOLLOWER_KINDS = [
   "story",
@@ -5453,13 +5639,15 @@ const optionalVersion = (value: unknown, where: string) =>
  */
 export interface DesignDraft extends Omit<ManagedCopy, "lineage"> {
   lineage: Lineage | null;
-  kind: DesignRecordKind;
+  kind: DesignProposalKind;
   /** The design's current publication, which a proposal of this draft is measured against. */
   basePublicationId: string | null;
   /** The version it started from. */
   sourceVersion: string | null;
   /** The design's current version; a proposal has to go past it. */
   currentVersion: string | null;
+  /** DG-547: of a draft of a design in a theme package, the package draft it is proposed with. */
+  packageDraftId: string | null;
 }
 
 export function parseDesignDraft(
@@ -5475,13 +5663,14 @@ export function parseDesignDraft(
     "basePublicationId",
     "sourceVersion",
     "currentVersion",
+    "packageDraftId",
   ]);
   return {
     id: uuid(v.id, `${where}.id`),
     documentId: uuid(v.documentId, `${where}.documentId`),
     authorId: uuid(v.authorId, `${where}.authorId`),
     lineage: nullable(v.lineage, `${where}.lineage`, parseLineage),
-    kind: oneOf(v.kind, `${where}.kind`, DESIGN_RECORD_KINDS),
+    kind: oneOf(v.kind, `${where}.kind`, DESIGN_PROPOSAL_KINDS),
     basePublicationId: nullable(
       v.basePublicationId,
       `${where}.basePublicationId`,
@@ -5492,6 +5681,149 @@ export function parseDesignDraft(
       v.currentVersion,
       `${where}.currentVersion`,
     ),
+    packageDraftId: nullable(
+      v.packageDraftId,
+      `${where}.packageDraftId`,
+      (value, at) => uuid(value, at, 36),
+    ),
+  };
+}
+
+/** DG-547 `DesignPackageBumpMember`: one design a theme package draft changes, adds or removes. */
+export interface DesignPackageBumpMember {
+  documentId: string;
+  /** The person's draft of a changed design; null for an added or removed one. */
+  draftId: string | null;
+  kind: DesignRecordKind;
+  name: string;
+  change: "changed" | "added" | "removed";
+  currentVersion: string | null;
+  proposedVersion: string | null;
+  reasons: string[];
+}
+/** DG-547 `DesignPackageBump`: what submitting the package draft as saved would publish. */
+export interface DesignPackageBump {
+  packageId: string;
+  packageDraftId: string;
+  packageDraftRevisionId: string;
+  expectedPublicationId: string;
+  /** Whether the saved draft can be submitted; `problems` says why not. */
+  ok: boolean;
+  name: string;
+  currentVersion: string;
+  proposedVersion: string | null;
+  required: TemplateStep | null;
+  /** The smallest package version that passes: offered, never set for the author. */
+  suggestedVersion: string | null;
+  problems: string[];
+  /** Only the designs that differ from the current package version. */
+  members: DesignPackageBumpMember[];
+}
+/** DG-547 `DesignDraftPackage`: the theme package of a design draft. */
+export interface DesignDraftPackage {
+  documentId: string;
+  /** Null outside a theme package. */
+  packageId: string | null;
+  /** Null when the draft is in no package draft. */
+  bump: DesignPackageBump | null;
+}
+
+function parsePackageBump(value: unknown, where: string): DesignPackageBump {
+  const v = shape(value, where, [
+    "packageId",
+    "packageDraftId",
+    "packageDraftRevisionId",
+    "expectedPublicationId",
+    "ok",
+    "name",
+    "currentVersion",
+    "proposedVersion",
+    "required",
+    "suggestedVersion",
+    "problems",
+    "members",
+  ]);
+  const sentences = (list: unknown, at: string) =>
+    array(list, at, 20, (item, w) => string(item, w, { max: 4096 }));
+  return {
+    packageId: uuid(v.packageId, `${where}.packageId`, 36),
+    packageDraftId: uuid(v.packageDraftId, `${where}.packageDraftId`, 36),
+    packageDraftRevisionId: uuid(
+      v.packageDraftRevisionId,
+      `${where}.packageDraftRevisionId`,
+      36,
+    ),
+    expectedPublicationId: uuid(
+      v.expectedPublicationId,
+      `${where}.expectedPublicationId`,
+      36,
+    ),
+    ok: boolean(v.ok, `${where}.ok`),
+    name: templateName(v.name, `${where}.name`),
+    currentVersion: templateVersion(
+      v.currentVersion,
+      `${where}.currentVersion`,
+    ),
+    proposedVersion: optionalVersion(
+      v.proposedVersion,
+      `${where}.proposedVersion`,
+    ),
+    required: nullable(v.required, `${where}.required`, (x, w) =>
+      oneOf(x, w, TEMPLATE_STEPS),
+    ),
+    suggestedVersion: optionalVersion(
+      v.suggestedVersion,
+      `${where}.suggestedVersion`,
+    ),
+    problems: sentences(v.problems, `${where}.problems`),
+    members: array(v.members, `${where}.members`, 200, (item, w) => {
+      const m = shape(item, w, [
+        "documentId",
+        "draftId",
+        "kind",
+        "name",
+        "change",
+        "currentVersion",
+        "proposedVersion",
+        "reasons",
+      ]);
+      return {
+        documentId: uuid(m.documentId, `${w}.documentId`, 36),
+        draftId: nullable(m.draftId, `${w}.draftId`, (x, at) =>
+          uuid(x, at, 36),
+        ),
+        kind: oneOf(m.kind, `${w}.kind`, DESIGN_RECORD_KINDS),
+        name: templateName(m.name, `${w}.name`),
+        change: oneOf(m.change, `${w}.change`, [
+          "changed",
+          "added",
+          "removed",
+        ] as const),
+        currentVersion: optionalVersion(
+          m.currentVersion,
+          `${w}.currentVersion`,
+        ),
+        proposedVersion: optionalVersion(
+          m.proposedVersion,
+          `${w}.proposedVersion`,
+        ),
+        reasons: sentences(m.reasons, `${w}.reasons`),
+      };
+    }),
+  };
+}
+
+export function parseDesignDraftPackage(
+  value: unknown,
+  where = "DesignDraftPackage",
+): DesignDraftPackage {
+  const v = shape(value, where, ["documentId", "packageId", "bump"]);
+  return {
+    documentId: uuid(v.documentId, `${where}.documentId`, 36),
+    packageId: nullable(v.packageId, `${where}.packageId`, (x, w) =>
+      uuid(x, w, 36),
+    ),
+    bump: nullable(v.bump, `${where}.bump`, parsePackageBump),
   };
 }
 
@@ -5543,19 +5875,14 @@ export interface DesignStayingItem {
   title: string;
   version: string;
 }
-/** `DesignImpact`: what a proposal to a design would change, for this person. */
-export interface DesignImpact {
-  proposalId: string;
+/** `DesignImpactMember`: what one design's new version does to the documents that follow it. */
+export interface DesignImpactMember {
   kind: DesignRecordKind;
   name: string;
   currentVersion: string | null;
   proposedVersion: string;
   step: TemplateStep | null;
-  /** A display hint only; the server decides the approval again. */
-  viewer: { author: boolean; reviewer: boolean; mayApprove: boolean };
   followers: Partial<Record<DesignImpactGroupName, DesignImpactGroup>>;
-  looks: DesignImpactLook[];
-  contrastDrops: DesignContrastDrop[];
   staysOnOldMajor: {
     total: number;
     complete: boolean;
@@ -5566,6 +5893,21 @@ export interface DesignImpact {
     current: Record<string, unknown> | null;
     proposed: Record<string, unknown>;
   } | null;
+}
+/**
+ * `DesignImpact`: what a proposal to a design would change, for this person. DG-547: of a theme
+ * package, every document counted once, with one entry in `members` per changed design.
+ */
+export interface DesignImpact extends Omit<DesignImpactMember, "kind"> {
+  proposalId: string;
+  kind: DesignProposalKind;
+  /** A display hint only; the server decides the approval again. */
+  viewer: { author: boolean; reviewer: boolean; mayApprove: boolean };
+  looks: DesignImpactLook[];
+  contrastDrops: DesignContrastDrop[];
+  /** What the version rules ask of a theme package; null for any other design. */
+  package: { required: TemplateStep | null; reasons: string[] } | null;
+  members: DesignImpactMember[];
 }
 
 function parseImpactSide(value: unknown, where: string): DesignImpactSide {
@@ -5628,29 +5970,11 @@ function parseImpactGroup(value: unknown, where: string): DesignImpactGroup {
 const manifestRecord = (value: unknown, where: string) =>
   object(value, where, Object.keys(value ?? {}));
 
-export function parseDesignImpact(
-  value: unknown,
-  where = "DesignImpact",
-): DesignImpact {
-  const v = shape(value, where, [
-    "proposalId",
-    "kind",
-    "name",
-    "currentVersion",
-    "proposedVersion",
-    "step",
-    "viewer",
-    "followers",
-    "looks",
-    "contrastDrops",
-    "staysOnOldMajor",
-    "manifests",
-  ]);
-  const viewer = shape(v.viewer, `${where}.viewer`, [
-    "author",
-    "reviewer",
-    "mayApprove",
-  ]);
+/** The fields a report's top level and each of its `members` share. */
+function parseImpactReach(
+  v: Record<string, unknown>,
+  where: string,
+): Omit<DesignImpactMember, "kind"> {
   const followers = shape(
     v.followers,
     `${where}.followers`,
@@ -5682,8 +6006,6 @@ export function parseDesignImpact(
     };
   }
   return {
-    proposalId: uuid(v.proposalId, `${where}.proposalId`, 36),
-    kind: oneOf(v.kind, `${where}.kind`, DESIGN_RECORD_KINDS),
     name: templateName(v.name, `${where}.name`),
     currentVersion: optionalVersion(
       v.currentVersion,
@@ -5696,12 +6018,72 @@ export function parseDesignImpact(
     step: nullable(v.step, `${where}.step`, (step, w) =>
       oneOf(step, w, TEMPLATE_STEPS),
     ),
+    followers: groups,
+    staysOnOldMajor: {
+      total: designCount(staying.total, `${where}.staysOnOldMajor.total`),
+      complete: boolean(staying.complete, `${where}.staysOnOldMajor.complete`),
+      items: array(
+        staying.items,
+        `${where}.staysOnOldMajor.items`,
+        100,
+        (item, w) => {
+          const row = shape(item, w, [
+            "kind",
+            "documentId",
+            "title",
+            "version",
+          ]);
+          return {
+            kind: oneOf(row.kind, `${w}.kind`, DESIGN_FOLLOWER_KINDS),
+            documentId: uuid(row.documentId, `${w}.documentId`, 36),
+            title: followerTitle(row.title, `${w}.title`),
+            version: templateVersion(row.version, `${w}.version`),
+          };
+        },
+      ),
+    },
+    manifests,
+  };
+}
+
+const IMPACT_REACH = [
+  "kind",
+  "name",
+  "currentVersion",
+  "proposedVersion",
+  "step",
+  "followers",
+  "staysOnOldMajor",
+  "manifests",
+] as const;
+
+export function parseDesignImpact(
+  value: unknown,
+  where = "DesignImpact",
+): DesignImpact {
+  const v = shape(value, where, [
+    ...IMPACT_REACH,
+    "proposalId",
+    "viewer",
+    "looks",
+    "contrastDrops",
+    "package",
+    "members",
+  ]);
+  const viewer = shape(v.viewer, `${where}.viewer`, [
+    "author",
+    "reviewer",
+    "mayApprove",
+  ]);
+  return {
+    ...parseImpactReach(v, where),
+    proposalId: uuid(v.proposalId, `${where}.proposalId`, 36),
+    kind: oneOf(v.kind, `${where}.kind`, DESIGN_PROPOSAL_KINDS),
     viewer: {
       author: boolean(viewer.author, `${where}.viewer.author`),
       reviewer: boolean(viewer.reviewer, `${where}.viewer.reviewer`),
       mayApprove: boolean(viewer.mayApprove, `${where}.viewer.mayApprove`),
     },
-    followers: groups,
     looks: array(v.looks, `${where}.looks`, 200, (item, w) => {
       const look = shape(item, w, ["id", "attributes", "light", "dark"]);
       const attributes = manifestRecord(look.attributes, `${w}.attributes`);
@@ -5750,30 +6132,24 @@ export function parseDesignImpact(
         };
       },
     ),
-    staysOnOldMajor: {
-      total: designCount(staying.total, `${where}.staysOnOldMajor.total`),
-      complete: boolean(staying.complete, `${where}.staysOnOldMajor.complete`),
-      items: array(
-        staying.items,
-        `${where}.staysOnOldMajor.items`,
-        100,
-        (item, w) => {
-          const row = shape(item, w, [
-            "kind",
-            "documentId",
-            "title",
-            "version",
-          ]);
-          return {
-            kind: oneOf(row.kind, `${w}.kind`, DESIGN_FOLLOWER_KINDS),
-            documentId: uuid(row.documentId, `${w}.documentId`, 36),
-            title: followerTitle(row.title, `${w}.title`),
-            version: templateVersion(row.version, `${w}.version`),
-          };
-        },
-      ),
-    },
-    manifests,
+    package: nullable(v.package, `${where}.package`, (item, w) => {
+      const check = shape(item, w, ["required", "reasons"]);
+      return {
+        required: nullable(check.required, `${w}.required`, (step, at) =>
+          oneOf(step, at, TEMPLATE_STEPS),
+        ),
+        reasons: array(check.reasons, `${w}.reasons`, 100, (reason, at) =>
+          string(reason, at, { min: 1, max: 2000 }),
+        ),
+      };
+    }),
+    members: array(v.members, `${where}.members`, 200, (item, w) => {
+      const member = shape(item, w, [...IMPACT_REACH]);
+      return {
+        ...parseImpactReach(member, w),
+        kind: oneOf(member.kind, `${w}.kind`, DESIGN_RECORD_KINDS),
+      };
+    }),
   };
 }
 

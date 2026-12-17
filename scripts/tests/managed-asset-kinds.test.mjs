@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sampleDesignFile } from "./helpers/presentation-brand.mjs";
 import { randomUUID } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { runnerImport } from "vite";
 import {
   folderProposalPlaceable,
   ASSET_KINDS,
@@ -72,8 +74,10 @@ const BEFORE_WHITEBOARD = [
 ];
 // DG-533: the whiteboard kind (migration 130).
 const BEFORE_CHART = [...BEFORE_WHITEBOARD, "whiteboard"];
-// DG-554: the chart kind (migration 132), last in registry order.
-const KNOWN = [...BEFORE_CHART, "chart"];
+// DG-554: the chart kind (migration 132).
+const BEFORE_PACKAGE = [...BEFORE_CHART, "chart"];
+// DG-547: the theme package kind (migration 138), last in registry order.
+const KNOWN = [...BEFORE_PACKAGE, "design-package"];
 const UNKNOWN = [
   "document",
   "markdown",
@@ -525,6 +529,38 @@ test("the registry holds the three YAML kinds with today's values and the doc ki
       id,
     );
   }
+  // DG-547: a theme package is a small YAML (64,000 bytes) in Design › Themes, where its
+  // proposals go.
+  {
+    const kind = assetKind("design-package");
+    assert.deepEqual(
+      [
+        kind.mediaType,
+        kind.maxBytes,
+        kind.format,
+        kind.catalog,
+        kind.dependencies,
+        kind.references,
+        kind.exportRoot,
+      ],
+      [
+        "application/yaml",
+        64000,
+        "design-package",
+        false,
+        false,
+        "none",
+        "design-packages",
+      ],
+    );
+    assert.deepEqual(kind.proposalSlots, ["design-themes"]);
+    assert.deepEqual(kind.refusedSlots, [
+      "catalog-root",
+      "public-root",
+      "design-stories",
+      "design-documents",
+    ]);
+  }
   // No kind before the product is offered Public/Products, and only the
   // project refuses it.
   for (const id of BEFORE_PROJECT) {
@@ -560,7 +596,7 @@ test("the Design root itself takes no theme or document design; its own section 
     assert.ok(Object.isFrozen(kind.refusedOwnSlots), kind.id);
     assert.deepEqual(
       [...kind.refusedOwnSlots],
-      DESIGN_KINDS.includes(kind.id)
+      [...DESIGN_KINDS, "design-package"].includes(kind.id)
         ? ["design-root", "public-projects"]
         : kind.id === "project"
           ? []
@@ -614,6 +650,7 @@ test("an unknown kind id, including prototype keys and non-strings, resolves to 
     product: "products",
     whiteboard: "whiteboards",
     chart: "charts",
+    "design-package": "design-packages",
   });
 });
 
@@ -645,6 +682,7 @@ test("export roots and history paths are the former literals, and nothing sorts 
     product: "products",
     whiteboard: "whiteboards",
     chart: "charts",
+    "design-package": "design-packages",
   });
   assert.ok(Object.isFrozen(KIND_ROOTS));
   // DG-297: an item created at the Personal top stays there; nothing sorts
@@ -681,6 +719,7 @@ test("export paths name each kind's root and extension; an unknown kind is refus
       ["catalog-entry", "p/catalog/Team/Same title.yaml"],
       ["chart", "p/charts/Team/Same title.yaml"],
       ["component", "p/components/Team/Same title.yaml"],
+      ["design-package", "p/design-packages/Team/Same title.yaml"],
       ["diagram", "p/diagrams/Team/Same title.yaml"],
       ["document-design", "p/document-designs/Team/Same title.yaml"],
       ["doc", "p/documents/Team/Same title.md"],
@@ -1183,8 +1222,12 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
     ).schema.enum,
   ]);
   assert.equal(enums.filter((list) => recent.has(list)).length, 2);
+  // DG-547: and theme packages, which open from their theme.
   const RECENT = KNOWN.filter(
-    (kind) => kind !== "image" && kind !== "story-template",
+    (kind) =>
+      kind !== "image" &&
+      kind !== "story-template" &&
+      kind !== "design-package",
   );
   for (const list of enums)
     assert.deepEqual(
@@ -1547,9 +1590,9 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
     ]),
   );
   assert.deepEqual(lists132, {
-    documents_kind_check: [...KNOWN].sort(),
-    proposal_display_metadata_submitted_kind_check: [...KNOWN].sort(),
-    publication_display_metadata_kind_check: [...KNOWN].sort(),
+    documents_kind_check: [...BEFORE_PACKAGE].sort(),
+    proposal_display_metadata_submitted_kind_check: [...BEFORE_PACKAGE].sort(),
+    publication_display_metadata_kind_check: [...BEFORE_PACKAGE].sort(),
     reference_edges_kind_check: [
       ...storyPins.filter((k) => k !== "catalog"),
       "whiteboard",
@@ -1560,8 +1603,8 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
     sql132,
     /_dependencies_kind_check|ADD COLUMN|PRIMARY KEY|DROP COLUMN|UPDATE public/,
   );
-  // DG-537: migration 135, the newest edge kind CHECK, admits every stored
-  // kind (a whiteboard can place each of them; a component is stored as a
+  // DG-537: migration 135, admits every kind
+  // stored before DG-547 (a whiteboard can place each of them; a component is stored as a
   // diagram and the catalog is no placement), and widens no other list.
   const sql135 = readFileSync(
     new URL(
@@ -1583,7 +1626,7 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
       .split(",")
       .map((v) => v.trim().replace(/^'|'$/g, ""))
       .sort(),
-    KNOWN.filter((k) => k !== "component" && k !== "catalog").sort(),
+    BEFORE_PACKAGE.filter((k) => k !== "component" && k !== "catalog").sort(),
   );
   // One row per placement: the object's ID is part of the key, '' for a pin.
   assert.match(sql135, /ADD COLUMN source_object_id text NOT NULL DEFAULT ''/);
@@ -1593,6 +1636,40 @@ test("drift: registry ids equal every stored-kind enum in the contract and migra
   );
   assert.match(sql135, /'rect','scene','part'\)/);
   assert.doesNotMatch(sql135, /DROP COLUMN|UPDATE public|GRANT /);
+  // DG-547: migration 138, the newest kind CHECK, widens the three stored-kind
+  // lists and the reference index (a whiteboard can place a package too) by
+  // `design-package` alone; a package is never a pin, so the pin lists stay.
+  const sql138 = readFileSync(
+    new URL(
+      "../../server/managed/migrations/138-design-packages.sql",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  assert.match(sql138, /^-- rollback: add-only\n/);
+  const lists138 = Object.fromEntries(
+    [
+      ...sql138.matchAll(/ADD CONSTRAINT (\w+) CHECK \(\w+ IN \(([^)]*)\)\)/g),
+    ].map((m) => [
+      m[1],
+      m[2]
+        .split(",")
+        .map((v) => v.trim().replace(/^'|'$/g, ""))
+        .sort(),
+    ]),
+  );
+  assert.deepEqual(lists138, {
+    documents_kind_check: [...KNOWN].sort(),
+    proposal_display_metadata_submitted_kind_check: [...KNOWN].sort(),
+    publication_display_metadata_kind_check: [...KNOWN].sort(),
+    reference_edges_kind_check: KNOWN.filter(
+      (k) => k !== "component" && k !== "catalog",
+    ).sort(),
+  });
+  assert.doesNotMatch(
+    sql138,
+    /_dependencies_kind_check|DROP COLUMN|UPDATE public/,
+  );
 });
 
 // DG-554: the registry's byte limit for a chart is the chart format's own, so a chart the
@@ -1938,4 +2015,23 @@ test("an independent document design can be proposed only into Document designs"
       false,
       slots.join(),
     );
+});
+
+test("DG-547: a theme package stays out of search and of a project's related picks, as its theme does", async () => {
+  const { HIDDEN_KINDS } =
+    await import("../../server/managed/search-query.mjs");
+  const { module } = await runnerImport(
+    fileURLToPath(
+      new URL("../../src/managed/project/project-pick.ts", import.meta.url),
+    ),
+    { configFile: false, logLevel: "error" },
+  );
+  for (const kind of ["theme", "document-design", "design-package"]) {
+    assert.ok(ASSET_KIND_IDS.includes(kind), kind);
+    assert.ok(HIDDEN_KINDS.includes(kind), `${kind} in search`);
+    assert.ok(
+      !module.PROJECT_PICK_KINDS.related.includes(kind),
+      `${kind} as related`,
+    );
+  }
 });

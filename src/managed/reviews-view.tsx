@@ -36,6 +36,7 @@ import {
   type ReviewProposal,
   type StalePin,
 } from "./guards";
+import { refusalDetail } from "./client";
 import { pinTime, STALE_PINS_LABELS } from "./stale-pins";
 import { CompareResult } from "./history-panel";
 import { snapshotCatalog, snapshotComponentFiles } from "./component-files";
@@ -91,6 +92,9 @@ export const REVIEW_LABELS = {
   staleTitle: "The published version changed",
   staleBody:
     "Someone published another version after this was submitted. It cannot be approved as is; the author needs to update the draft and submit again.",
+  /** DG-547: a theme package is never merged. */
+  packageStaleBody:
+    "A design in this package, or the package itself, was published again after this was submitted. It cannot be approved; the author needs to open a new package draft and make the change there.",
   destination: (path: string) => `New document in ${path}`,
   destinationGone: "New document in a Public folder that no longer exists",
   folderStaleTitle: "This can no longer be published there",
@@ -131,6 +135,9 @@ export const REVIEW_LABELS = {
   decided: "Decision recorded",
   staleApproval:
     "The published version changed after this was submitted, so it cannot be approved as is. The author needs to bring the draft up to date and submit it again.",
+  /** DG-547: a design proposed alone before its theme package existed. */
+  packageMemberApproval:
+    "This design is now approved together with its theme package, so it cannot be approved alone. Its author needs to make the change in the theme package and propose that.",
   changed:
     "This proposal changed since you opened it. Reload the review and decide again.",
   reload: "Reload",
@@ -365,19 +372,6 @@ export function ReviewBody({ review }: { review: Review }) {
       ) : null}
     </Tabs>
   );
-}
-
-/**
- * A content refusal's sentences under the dialog's own "This cannot be published yet" title: the
- * server's lead ("This story cannot be published.") would say it twice, so the alert starts at
- * what is wrong ("Stop 3, “Pricing”: the content area is empty.", P12). A refusal that is only its
- * lead stays whole.
- */
-export function refusalDetail(message: string): string {
-  const rest = message
-    .replace(/^This [^.:]*cannot be published(?: yet)?\.\s*/, "")
-    .trim();
-  return rest || message;
 }
 
 /** The words of one decision's confirmation. */

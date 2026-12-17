@@ -114,7 +114,13 @@ test("only an administrator, and only a Public publication that is Public work, 
     ),
     false,
   );
-  for (const kind of ["catalog-entry", "image", "theme", "document-design"])
+  for (const kind of [
+    "catalog-entry",
+    "image",
+    "theme",
+    "document-design",
+    "design-package",
+  ])
     assert.equal(
       ui.featurable(fx.sessions.admin, { ...listing, kind }, known),
       false,

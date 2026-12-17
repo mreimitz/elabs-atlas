@@ -1,7 +1,8 @@
 /**
  * DG-327 step 1b (owner decision 2026-11-10): which document page is a design draft's, edited
  * with the Design area's editor (`design-draft-page.tsx`). A theme, story design or (DG-328)
- * document design in the person's Personal area, shown as itself (not a publication). A
+ * document design, or (DG-547) a theme package's draft (`package-draft-page.tsx`), in the
+ * person's Personal area, shown as itself (not a publication). A
  * published design opened from the Design area keeps its page as it was: the theme's file, the
  * story design's template preview, the document design's file.
  *
@@ -11,12 +12,15 @@ import type { DocumentKind } from "../guards";
 import { useShownManagedDocument } from "../document-store";
 import { inPersonalTree, useManagedNav } from "../store";
 
-/** The kinds whose draft page draws a design editor. */
+/** The kinds whose draft page draws a design editor, or a theme package's designs. */
 export function designDraftKind(
   kind: DocumentKind | null | undefined,
-): kind is "theme" | "story-template" | "document-design" {
+): kind is "theme" | "story-template" | "document-design" | "design-package" {
   return (
-    kind === "theme" || kind === "story-template" || kind === "document-design"
+    kind === "theme" ||
+    kind === "story-template" ||
+    kind === "document-design" ||
+    kind === "design-package"
   );
 }
 

@@ -79,6 +79,7 @@ import {
 import { unfinishedSlides } from "../../server/managed/story-save-problems.mjs";
 import { PUBLISH_COPY, proposeCopy } from "../shell/copy";
 import { approvesOwnProposal } from "./self-approval";
+import { requestDocumentRefresh } from "./document-refresh";
 import {
   PUBLISH_STEP_LABELS,
   approveOwnChange,
@@ -266,6 +267,16 @@ export const DESIGN_PROPOSAL_LABELS = {
   notPublished: "This design has no approved version yet.",
 } as const;
 
+/** DG-547: the same strings for a theme package, approved by the owners of what it changes. */
+export const PACKAGE_PROPOSAL_LABELS = {
+  ...DESIGN_PROPOSAL_LABELS,
+  submitDescription:
+    "The design owners of every design it changes review the package as one. Readers see it only after it is approved.",
+  publicationsDescription:
+    "Every approved version of this theme package, newest first.",
+  notPublished: "This theme package has no approved version yet.",
+} as const;
+
 /** The proposal and publication strings for a document of `kind`. */
 export function proposalLabels(
   kind: ManagedDocument["kind"],
@@ -275,7 +286,8 @@ export function proposalLabels(
   | typeof IMAGE_PROPOSAL_LABELS
   | typeof PROJECT_PROPOSAL_LABELS
   | typeof PRODUCT_PROPOSAL_LABELS
-  | typeof DESIGN_PROPOSAL_LABELS {
+  | typeof DESIGN_PROPOSAL_LABELS
+  | typeof PACKAGE_PROPOSAL_LABELS {
   if (kind === "image") return IMAGE_PROPOSAL_LABELS;
   if (kind === "project") return PROJECT_PROPOSAL_LABELS;
   if (kind === "product") return PRODUCT_PROPOSAL_LABELS;
@@ -285,6 +297,7 @@ export function proposalLabels(
     kind === "document-design"
   )
     return DESIGN_PROPOSAL_LABELS;
+  if (kind === "design-package") return PACKAGE_PROPOSAL_LABELS;
   return kind === "doc" ? DOCUMENT_PROPOSAL_LABELS : PROPOSAL_LABELS;
 }
 
@@ -389,6 +402,8 @@ function useProposalSubmit({
       const proposal = await client.submitProposal(
         proposalInput(document, head, text, targetFolderId),
       );
+      // DG-547: submitting a theme package saved its designs' new versions into the drafts.
+      if (document.kind === "design-package") requestDocumentRefresh();
       const outcome = selfApproval
         ? await approveOwnChange(client, proposal)
         : null;

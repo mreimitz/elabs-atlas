@@ -10,6 +10,8 @@ import { readFileSync } from "node:fs";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { managedValidator } from "./helpers/managed-ui-fixtures.mjs";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
 
@@ -60,6 +62,8 @@ const impactOf = (extra = {}) => {
     contrastDrops: [],
     staysOnOldMajor: { total: 0, complete: true, items: [] },
     manifests: null,
+    package: null,
+    members: [],
     ...extra,
   };
   const validate = managedValidator("DesignImpact");
@@ -190,6 +194,71 @@ test("the server's hint hides Approve; a design owner's own proposal says so", (
     stuck.note,
     null,
     "nothing says it may be approved when it cannot",
+  );
+});
+
+test("DG-547: a package names who may approve it: whoever may approve every design in it", () => {
+  const viewer = { author: false, reviewer: true, mayApprove: false };
+  const refused = gateOf(impactOf({ kind: "design-package", viewer }), true);
+  assert.equal(refused.hidden, true);
+  assert.equal(refused.note, model.DESIGN_IMPACT_LABELS.packageOwnersOnly);
+  const unopened = gateOf(impactOf({ kind: "design-package" }), false);
+  assert.equal(unopened.needsOpening, true, "a package waits for its report");
+});
+
+test("DG-547: a package's report has one part per changed design, under that design's versions", async () => {
+  const report = await server.ssrLoadModule(
+    "/src/reviews/design-impact-report.tsx",
+  );
+  const followers = (stories) => ({
+    designs: group(0),
+    stories: group(stories),
+    documents: group(0),
+    diagrams: group(0),
+    illustrations: group(0),
+  });
+  const part = (kind, name, stories) => ({
+    kind,
+    name,
+    currentVersion: "1.0.0",
+    proposedVersion: "1.1.0",
+    step: "minor",
+    followers: followers(stories),
+    staysOnOldMajor: { total: 0, complete: true, items: [] },
+    manifests: null,
+  });
+  const packaged = impactOf({
+    kind: "design-package",
+    name: "north-star",
+    followers: followers(2),
+    members: [part("theme", "north", 2), part("document-design", "report", 0)],
+  });
+  const view = new JSDOM(
+    renderToStaticMarkup(
+      createElement(report.default, {
+        load: { status: "ready", impact: packaged },
+        onRetry: () => {},
+      }),
+    ),
+  ).window.document;
+  const parts = [...view.querySelectorAll("[data-impact-member]")];
+  assert.deepEqual(
+    parts.map((section) => [
+      section.dataset.impactMember,
+      section.querySelector("h3").textContent,
+    ]),
+    [
+      ["theme:north", "North"],
+      ["document-design:report", "Report"],
+    ],
+  );
+  assert.match(parts[0].textContent, /Theme · 1\.0 to 1\.1/);
+  assert.ok(
+    parts[0].querySelector('[data-slot="design-impact-group-stories"]'),
+  );
+  assert.match(
+    parts[1].textContent,
+    new RegExp(model.DESIGN_IMPACT_LABELS.nothingFollows("document-design")),
   );
 });
 
@@ -702,6 +771,55 @@ test("an approve answer may carry either report (a story design's major among th
   };
   const parsed = guards.parsePublication(story);
   assert.equal(parsed.id, story.id, "a story design's major answer parses");
+});
+
+test("DG-547: a publication carries what a theme package holds", () => {
+  const release = {
+    documentId: uuid(20),
+    name: "corporate",
+    version: "1.0.1",
+    publicationId: uuid(21),
+  };
+  const member = {
+    documentId: uuid(22),
+    kind: "story-template",
+    name: "house",
+    version: "2.1.1",
+    publicationId: uuid(23),
+    changed: true,
+  };
+  const base = {
+    id: uuid(4),
+    documentId: uuid(5),
+    number: 2,
+    revisionId: uuid(6),
+    author: person,
+    approver: person,
+    createdAt: "2026-12-07T09:00:00.000Z",
+    rendererVersion: "atlas-1",
+    title: "Corporate",
+    displayMetadataStatus: "recorded",
+  };
+  const valid = managedValidator("PublicPublication");
+  for (const body of [
+    { ...base, kind: "design-package", members: [member] },
+    { ...base, kind: "story-template", package: release },
+  ]) {
+    assert.ok(valid(body), JSON.stringify(valid.errors));
+    const parsed = guards.parsePublication(body);
+    assert.deepEqual(parsed.members, body.members);
+    assert.deepEqual(parsed.package, body.package);
+  }
+  for (const bad of [
+    { members: [{ ...member, kind: "doc" }] },
+    { members: [{ ...member, changed: "yes" }] },
+    { package: { ...release, version: "new" } },
+    { package: { ...release, extra: 1 } },
+  ])
+    assert.throws(
+      () => guards.parsePublication({ ...base, kind: "theme", ...bad }),
+      guards.ManagedResponseError,
+    );
 });
 
 test("the versions a draft can start from read newest first; a stored version names itself", async () => {

@@ -258,7 +258,8 @@ const regionMax = (layout, name) => {
  * `contract`: the brand template's compiler contract or manifest (documentBrand reads it). `documentId`: the source,
  * written as the story's `source` field (`ws/<documentId>`). `title`: the story's title
  * (default the document's front matter title, else `fallbackTitle`). `headings`: only these
- * `#` sections, by their heading text. `version`: pin the template version.
+ * `#` sections, by their heading text. `version`: pin the template version;
+ * `packageVersion` (DG-547): pin the theme package version instead.
  * Returns `{text, slides, placeholders}`; throws DocumentStoryError when it cannot be built.
  */
 export function buildDocumentStory({
@@ -269,6 +270,7 @@ export function buildDocumentStory({
   fallbackTitle,
   headings,
   version,
+  packageVersion,
 }) {
   const brand = documentBrand(contract);
   const kind = brand.kinds[DOCUMENT_STORY_KIND];
@@ -408,7 +410,13 @@ export function buildDocumentStory({
   const frontMatter = {
     kind: DOCUMENT_STORY_KIND,
     template: brand.template,
-    ...(version ? { "template-version": version } : {}),
+    // DG-547: the theme package pin freezes the design and its theme; the template pin stays for
+    // a design in no package.
+    ...(packageVersion
+      ? { "package-version": packageVersion }
+      : version
+        ? { "template-version": version }
+        : {}),
     title: storyTitle || "{{title}}",
     source: `ws/${documentId}`,
     story: {

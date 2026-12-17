@@ -574,8 +574,8 @@ test("the story kinds migration renames the Presentation kinds and pins in place
         );
       // The reference index also takes the kinds 130 (whiteboard, DG-533)
       // and 132 (chart, DG-554) add to it after this migration (134 makes
-      // chart a pin kind too, above), and those 135 (DG-537) adds, since a
-      // whiteboard places any stored kind.
+      // chart a pin kind too, above), and those 135 (DG-537) and 138
+      // (design-package, DG-547) add, since a whiteboard places any stored kind.
       assert.deepEqual(
         sorted(
           await accepted(
@@ -594,6 +594,7 @@ test("the story kinds migration renames the Presentation kinds and pins in place
           "story-template",
           "theme",
           "document-design",
+          "design-package",
         ]),
       );
     },

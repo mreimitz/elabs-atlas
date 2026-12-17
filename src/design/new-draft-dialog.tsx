@@ -24,12 +24,19 @@ import {
   isAbort,
   isManagedApiError,
   managedErrorMessage,
+  refusalDetail,
 } from "../managed/client";
+import type { DesignDraft } from "../managed/guards";
 import { managedClient } from "../managed/store";
 import { navigate } from "../routes/use-hash";
 import { DialogShell } from "../shell/dialog-shell";
 import type { DesignSectionKey } from "./design-data";
-import { shortVersion, versionWhen } from "./design-model";
+import {
+  packageLabel,
+  shortVersion,
+  versionWhen,
+  type DesignPackage,
+} from "./design-model";
 import {
   loadDesignVersions,
   type DesignEntry,
@@ -56,6 +63,10 @@ export const NEW_DRAFT_LABELS = {
   retry: "Try again",
   earlier:
     "This starts from an earlier version. To be approved, its version number must still go past the latest.",
+  earlierPackaged: "This starts from an earlier version.",
+  /** DG-547: a design in a theme package is changed and sent for review with it. */
+  packaged: (label: string) =>
+    `Part of the ${label} theme package. The draft opens there, and the package goes for review as one.`,
   start: "Start draft",
   starting: "Starting draft…",
   cancel: "Cancel",
@@ -66,7 +77,25 @@ export const NEW_DRAFT_LABELS = {
     version
       ? `Draft started. Raise its version above ${shortVersion(version)} before you send it for review.`
       : "Draft started.",
+  /** DG-547: the package's draft already held this design; Atlas keeps that work. */
+  reopened: (version: string) =>
+    `You already have a draft of this design, started from ${shortVersion(version)}. It opens as you left it.`,
 } as const;
+
+/** What the notice says once the draft is open: only a design on its own sets its own version. */
+export function draftNotice(
+  draft: Pick<
+    DesignDraft,
+    "packageDraftId" | "sourceVersion" | "currentVersion"
+  >,
+  chosen: Pick<DesignVersionChoice, "version">,
+): string {
+  if (draft.packageDraftId === null)
+    return NEW_DRAFT_LABELS.started(draft.currentVersion);
+  return draft.sourceVersion && draft.sourceVersion !== chosen.version
+    ? NEW_DRAFT_LABELS.reopened(draft.sourceVersion)
+    : NEW_DRAFT_LABELS.started(null);
+}
 
 type Versions =
   | { status: "loading" }
@@ -76,6 +105,7 @@ type Versions =
 export function NewDraftDialog({
   section,
   entries,
+  packages,
   onClose,
   onCloseAutoFocus,
 }: {
@@ -83,6 +113,8 @@ export function NewDraftDialog({
   section: DesignSectionKey | null;
   /** The designs of that section. */
   entries: readonly DesignEntry[];
+  /** DG-547: the theme packages; a draft of a design in one opens the package's draft. */
+  packages?: readonly DesignPackage[];
   onClose: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
@@ -96,6 +128,7 @@ export function NewDraftDialog({
           key={section}
           section={section}
           entries={entries}
+          packages={packages}
           onClose={onClose}
           onCloseAutoFocus={onCloseAutoFocus}
         />
@@ -107,11 +140,13 @@ export function NewDraftDialog({
 function NewDraftBody({
   section,
   entries,
+  packages,
   onClose,
   onCloseAutoFocus,
 }: {
   section: DesignSectionKey;
   entries: readonly DesignEntry[];
+  packages?: readonly DesignPackage[];
   onClose: () => void;
   onCloseAutoFocus?: (event: Event) => void;
 }) {
@@ -151,6 +186,9 @@ function NewDraftBody({
         : undefined,
     [versions, publicationId],
   );
+  const pack = packages?.find((entry) =>
+    entry.members.some((member) => member.documentId === documentId),
+  );
   const start = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!chosen || busy) return;
@@ -160,9 +198,13 @@ function NewDraftBody({
       .createDesignDraft({ sourcePublicationId: chosen.publicationId })
       .then(
         (draft) => {
-          toast.success(NEW_DRAFT_LABELS.started(draft.currentVersion));
+          toast.success(draftNotice(draft, chosen));
           onClose();
-          navigate({ kind: "managed", view: "document", id: draft.id });
+          navigate({
+            kind: "managed",
+            view: "document",
+            id: draft.packageDraftId ?? draft.id,
+          });
         },
         (caught: unknown) => {
           setBusy(false);
@@ -170,7 +212,7 @@ function NewDraftBody({
             isManagedApiError(caught) &&
               (caught.status === 403 || caught.status === 404)
               ? NEW_DRAFT_LABELS.refused
-              : managedErrorMessage(caught),
+              : refusalDetail(managedErrorMessage(caught)),
           );
         },
       );
@@ -265,10 +307,15 @@ function NewDraftBody({
         )}
         {chosen && !chosen.latest ? (
           <Text variant="meta" tone="muted" data-slot="new-draft-earlier">
-            {NEW_DRAFT_LABELS.earlier}
+            {pack ? NEW_DRAFT_LABELS.earlierPackaged : NEW_DRAFT_LABELS.earlier}
           </Text>
         ) : null}
       </div>
+      {pack ? (
+        <Text variant="meta" tone="muted" data-slot="new-draft-package">
+          {NEW_DRAFT_LABELS.packaged(packageLabel(pack))}
+        </Text>
+      ) : null}
       {error ? (
         <Alert variant="destructive" data-slot="new-draft-refused">
           <AlertDescription>{error}</AlertDescription>

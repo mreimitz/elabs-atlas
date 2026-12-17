@@ -9,8 +9,9 @@ import {
   subjectData,
   withoutRecord,
 } from "./design-resolution.mjs";
+import { packageMembers } from "./design-packages.mjs";
 import { versionStep } from "./story-templates.mjs";
-import { StoreError } from "./store-errors.mjs";
+import { StoreError, isRefusal } from "./store-errors.mjs";
 
 /**
  * DG-326 (RS-27 concept §4.2, §6): who follows a design, and what a new version does to them.
@@ -50,6 +51,9 @@ export const FOLLOWER_GROUPS = Object.freeze({
   "document-design": ["documents"],
   "story-template": ["stories"],
 });
+
+/** DG-547: the groups of a theme package's report, in order. */
+const PACKAGE_GROUPS = FOLLOWER_GROUPS.theme;
 
 /** The stored kind whose bound a group is subject to. */
 const GROUP_KIND = Object.freeze({
@@ -106,13 +110,14 @@ function remember(revisionId, value) {
 }
 
 /**
- * The documents that can follow a design of `kind`, each with what the resolver reads of them:
- * `{ subjects, truncated }`, `truncated` the stored kinds that had more than the bound.
+ * The documents of the stored kinds `kinds` (`FOLLOWER_KINDS` of a design's kind), each with
+ * what the resolver reads of them: `{ subjects, truncated }`, `truncated` the stored kinds that
+ * had more than the bound.
  */
-export async function contentSubjects(tx, kind) {
+export async function contentSubjects(tx, kinds) {
   const rows = [];
   const truncated = new Set();
-  for (const stored of FOLLOWER_KINDS[kind]) {
+  for (const stored of kinds) {
     const found = await tx.designRecords.followerCandidates({
       kind: stored,
       limit: MAX_FOLLOWERS_PER_KIND,
@@ -170,10 +175,10 @@ function designSubjects(designs, kind, documentId) {
 }
 
 /** Each of `subjects` that reaches the target under `loaded`, with its outcome and link. */
-function classified(subjects, loaded, target) {
+async function classified(subjects, loaded, target) {
   const out = [];
   for (const subject of subjects) {
-    const resolution = resolveSubject(subject, loaded, { view: "live" });
+    const resolution = await resolveSubject(subject, loaded, { view: "live" });
     const found = resolution && followOutcome(resolution.chain, target);
     if (found) out.push({ ...subject, ...found });
   }
@@ -209,42 +214,30 @@ const versionIn = (resolution, target) =>
   )?.version ?? null;
 
 /**
- * A report's body for the proposal of `manifest` to design document `documentId` of `kind`. A
- * follower a major leaves on the old version is sampled as if it had moved, so a reviewer sees
- * what the move would do; `staysOnOldMajor` lists what actually stays.
+ * The groups of the classified followers `found`, with samples the reader may read, each drawn
+ * by the async `pair(subject)` (`{ before, after }` resolutions, `after` of a follower that stays
+ * as if it had moved) and versioned by `versionOf(resolution)`; and `listed`, the list of `staying`.
  */
-export async function impactReport(
+async function followerGroups(
   tx,
-  { kind, documentId, manifest, readable, tenantId, mayRead },
+  {
+    groupNames,
+    found,
+    staying,
+    truncated,
+    sampleLimit,
+    lookList,
+    mayRead,
+    pair,
+    versionOf,
+  },
 ) {
-  const designs = await loadDesignEntries(tx, tenantId);
-  const content = await contentSubjects(tx, kind);
-  const subjects = [
-    ...designSubjects(designs, kind, documentId),
-    ...content.subjects.filter((row) => row.documentId !== documentId),
-  ];
-  const indexes = await impactIndexes(tx, designs, {
-    kind,
-    documentId,
-    manifest,
-    readable,
-    subjects,
-  });
-  const name = indexes.next.name;
-  const target = { kind, name, version: manifest.version };
-  const currentVersion = indexes.own?.version ?? null;
-  const step = currentVersion
-    ? versionStep(currentVersion, manifest.version)
-    : null;
-  const found = classified(subjects, indexes.proposed, target);
   const titles = await tx.designRecords.documentFacts(
     found.filter((s) => s.group === "designs").map((s) => s.documentId),
   );
   const titled = (s) => s.title ?? titles.get(s.documentId)?.title ?? "";
-  const lookList = looks();
   const groups = {};
-  const sampleLimit = kind === "theme" ? THEME_SAMPLES : DESIGN_SAMPLES;
-  for (const group of FOLLOWER_GROUPS[kind]) {
+  for (const group of groupNames) {
     const members = found.filter((s) => s.group === group);
     const samples = [];
     let attempts = 0;
@@ -255,15 +248,7 @@ export async function impactReport(
       if (samples.length >= sampleLimit || attempts >= SAMPLE_ATTEMPTS) break;
       attempts += 1;
       if (!(await mayRead(s))) continue;
-      const before = resolveSubject(s, indexes.current, { view: "live" });
-      const after =
-        s.outcome === "stays"
-          ? resolveSubject(
-              { ...s, records: withoutRecord(s.records, kind) },
-              indexes.followed,
-              { view: "live" },
-            )
-          : resolveSubject(s, indexes.proposed, { view: "live" });
+      const { before, after } = await pair(s);
       samples.push({
         kind: s.kind,
         documentId: s.documentId,
@@ -272,11 +257,11 @@ export async function impactReport(
         revisionId: s.revisionId,
         outcome: s.outcome,
         current: {
-          version: versionIn(before, target),
+          version: versionOf(before),
           look: lookList.of(before),
         },
         proposed: {
-          version: versionIn(after, target),
+          version: versionOf(after),
           look: lookList.of(after),
         },
       });
@@ -286,13 +271,11 @@ export async function impactReport(
       stays: members.filter((m) => m.outcome === "stays").length,
       pinned: members.filter((m) => m.outcome === "pinned").length,
       // Designs come from the design index, which refuses rather than truncates.
-      complete: !content.truncated.has(GROUP_KIND[group]),
+      complete: !truncated.has(GROUP_KIND[group]),
       samples,
     };
   }
   // Whatever a major leaves behind, designs first, as far as this reader may read them.
-  const staying =
-    step === "major" ? found.filter((s) => s.outcome === "stays") : [];
   const items = [];
   let attempts = 0;
   for (const s of staying) {
@@ -303,9 +286,64 @@ export async function impactReport(
       kind: s.kind,
       documentId: s.documentId,
       title: titled(s),
-      version: s.link.version,
+      version: s.version ?? s.link.version,
     });
   }
+  return {
+    groups,
+    listed: {
+      total: staying.length,
+      complete: attempts >= staying.length,
+      items,
+    },
+  };
+}
+
+/**
+ * The report of one proposed design (the `at`th of `indexes`' proposed ones) over `subjects`:
+ * `{ kind, name, currentVersion, proposedVersion, step, followers, contrastDrops,
+ * staysOnOldMajor, manifests }`.
+ */
+async function memberReport(
+  tx,
+  { indexes, at, subjects, truncated, lookList, mayRead },
+) {
+  const own = indexes.own[at];
+  const { kind, name, documentId, manifest } = indexes.next[at];
+  const target = { kind, name, version: manifest.version };
+  const currentVersion = own?.version ?? null;
+  const step = currentVersion
+    ? versionStep(currentVersion, manifest.version)
+    : null;
+  const found = await classified(
+    subjects.filter(
+      (s) =>
+        s.documentId !== documentId && FOLLOWER_GROUPS[kind].includes(s.group),
+    ),
+    indexes.proposed,
+    target,
+  );
+  const { groups, listed } = await followerGroups(tx, {
+    groupNames: FOLLOWER_GROUPS[kind],
+    found,
+    staying: step === "major" ? found.filter((s) => s.outcome === "stays") : [],
+    truncated,
+    sampleLimit: kind === "theme" ? THEME_SAMPLES : DESIGN_SAMPLES,
+    lookList,
+    mayRead,
+    pair: async (s) => ({
+      before: await resolveSubject(s, indexes.current, { view: "live" }),
+      after:
+        s.outcome === "stays"
+          ? await resolveSubject(
+              { ...s, records: withoutRecord(s.records, kind) },
+              indexes.followed,
+              { view: "live" },
+            )
+          : await resolveSubject(s, indexes.proposed, { view: "live" }),
+    }),
+    versionOf: (resolution) => versionIn(resolution, target),
+  });
   return {
     kind,
     name,
@@ -313,26 +351,196 @@ export async function impactReport(
     proposedVersion: manifest.version,
     step,
     followers: groups,
-    looks: lookList.list(),
     contrastDrops:
-      kind === "theme" ? themeContrastDrops(indexes, kind, manifest) : [],
-    staysOnOldMajor: {
-      total: staying.length,
-      complete: attempts >= staying.length,
-      items,
-    },
+      kind === "theme" ? await themeContrastDrops(indexes, own, manifest) : [],
+    staysOnOldMajor: listed,
     manifests:
       kind === "theme"
         ? null
-        : { current: indexes.own?.manifest ?? null, proposed: manifest },
+        : { current: own?.manifest ?? null, proposed: manifest },
   };
 }
 
+/**
+ * A report's body for the proposal of `manifest` to design document `documentId` of `kind`. A
+ * follower a major leaves on the old version is sampled as if it had moved, so a reviewer sees
+ * what the move would do; `staysOnOldMajor` lists what actually stays. `package` and `members`
+ * are a theme package's (`packageImpactReport`).
+ */
+export async function impactReport(
+  tx,
+  { kind, documentId, manifest, readable, tenantId, mayRead },
+) {
+  const designs = await loadDesignEntries(tx, tenantId);
+  const content = await contentSubjects(tx, FOLLOWER_KINDS[kind]);
+  const subjects = [
+    ...designSubjects(designs, kind, documentId),
+    ...content.subjects.filter((row) => row.documentId !== documentId),
+  ];
+  const indexes = await impactIndexes(tx, designs, {
+    proposed: [{ kind, documentId, manifest }],
+    readable,
+    subjects: subjects.map((s) => ({ kind: s.kind, data: s.data })),
+  });
+  const lookList = looks();
+  const report = await memberReport(tx, {
+    indexes,
+    at: 0,
+    subjects,
+    truncated: content.truncated,
+    lookList,
+    mayRead,
+  });
+  return { ...report, looks: lookList.list(), package: null, members: [] };
+}
+
+/**
+ * DG-547 (RS-41 build plan §4 "Impact"): the report of a theme package proposal. `manifest` is
+ * the proposed package, `proposed` its changed members (`[{ kind, documentId, manifest }]`,
+ * theme first), `current` the package's current manifest, `check` the version rule's result
+ * (package-plan.mjs).
+ *
+ * `members` holds each changed member's own report; the top level counts each document once,
+ * by what happens to it as a whole: `count` when it takes any proposed version, `stays` when it
+ * stays on an older one, `pinned` when it is pinned. A theme also reaches the content on the
+ * package's unchanged designs, through the proposed package version. `staysOnOldMajor` lists
+ * everything a package major holds back, also when no design it draws changes its own major.
+ */
+export async function packageImpactReport(
+  tx,
+  {
+    documentId,
+    manifest,
+    current,
+    proposed,
+    check,
+    readable,
+    tenantId,
+    mayRead,
+  },
+) {
+  const designs = await loadDesignEntries(tx, tenantId);
+  const step = current ? versionStep(current.version, manifest.version) : null;
+  const kinds = new Set(proposed.flatMap((p) => FOLLOWER_KINDS[p.kind]));
+  // A package major holds back the content on every design of the package.
+  if (step === "major")
+    for (const member of packageMembers(current))
+      if (member.kind !== "theme")
+        for (const kind of FOLLOWER_KINDS[member.kind]) kinds.add(kind);
+  const content = await contentSubjects(tx, [...kinds]);
+  const theme = proposed.find((p) => p.kind === "theme");
+  const changed = new Set(proposed.map((p) => p.documentId));
+  const subjects = [
+    ...designSubjects(designs, theme?.kind ?? null, theme?.documentId).filter(
+      (s) => !changed.has(s.documentId),
+    ),
+    ...content.subjects,
+  ];
+  const indexes = await impactIndexes(tx, designs, {
+    proposed,
+    packageVersion: { documentId, manifest },
+    readable,
+    subjects: subjects.map((s) => ({ kind: s.kind, data: s.data })),
+  });
+  const lookList = looks();
+  const members = [];
+  for (const at of proposed.keys())
+    members.push(
+      await memberReport(tx, {
+        indexes,
+        at,
+        subjects,
+        truncated: content.truncated,
+        lookList,
+        mayRead,
+      }),
+    );
+  const targets = indexes.next.map(({ kind, name, version }) => ({
+    kind,
+    name,
+    version,
+  }));
+  const found = [];
+  for (const subject of subjects) {
+    const resolution = await resolveSubject(subject, indexes.proposed, {
+      view: "live",
+    });
+    const held = resolution?.package?.heldBack === manifest.version;
+    const outcomes = targets
+      .map((target) => followOutcome(resolution?.chain, target)?.outcome)
+      .filter(Boolean);
+    if (!held && !outcomes.length) continue;
+    found.push({
+      ...subject,
+      version: versionOfPackage(resolution, manifest),
+      held,
+      outcome: held
+        ? "stays"
+        : (["follows", "stays", "pinned"].find((o) => outcomes.includes(o)) ??
+          "stays"),
+    });
+  }
+  const groupNames = PACKAGE_GROUPS.filter(
+    (group) =>
+      found.some((s) => s.group === group) ||
+      proposed.some((p) => FOLLOWER_GROUPS[p.kind].includes(group)),
+  );
+  const { groups, listed } = await followerGroups(tx, {
+    groupNames,
+    found,
+    staying: step === "major" ? found.filter((s) => s.outcome === "stays") : [],
+    truncated: content.truncated,
+    sampleLimit: THEME_SAMPLES,
+    lookList,
+    mayRead,
+    pair: async (s) => ({
+      before: await resolveSubject(s, indexes.current, { view: "live" }),
+      // Moved to the proposed package: what content that was never approved draws on it.
+      after: await resolveSubject(
+        s.outcome === "stays" ? { ...s, records: null } : s,
+        s.outcome === "stays" ? indexes.followed : indexes.proposed,
+        { view: "live" },
+      ),
+    }),
+    versionOf: (resolution) => versionOfPackage(resolution, manifest),
+  });
+  return {
+    kind: "design-package",
+    name: manifest.package,
+    currentVersion: current?.version ?? null,
+    proposedVersion: manifest.version,
+    step,
+    followers: groups,
+    looks: lookList.list(),
+    contrastDrops: members.flatMap((m) => m.contrastDrops),
+    staysOnOldMajor: listed,
+    manifests: null,
+    package: {
+      required: check?.required ?? null,
+      reasons: (check?.reasons ?? [])
+        .slice(0, MAX_LISTED)
+        .map((reason) => reason.message),
+    },
+    members: members.map(({ contrastDrops: _drops, ...member }) => member),
+  };
+}
+
+/**
+ * The version a package report names of a document: the package version its design resolves
+ * through, else (a diagram, a design) its theme's version when that is the package's theme.
+ */
+function versionOfPackage(resolution, manifest) {
+  return (
+    resolution?.package?.version ??
+    versionIn(resolution, { kind: "theme", name: manifest.theme })
+  );
+}
+
 /** Every contrast pair of the theme itself the proposal takes below its threshold, per scheme. */
-function themeContrastDrops(indexes, kind, manifest) {
-  const { own } = indexes;
+async function themeContrastDrops(indexes, own, manifest) {
+  const kind = "theme";
   const before = own
-    ? resolveSubject(
+    ? await resolveSubject(
         {
           kind,
           data: own.manifest,
@@ -341,9 +549,9 @@ function themeContrastDrops(indexes, kind, manifest) {
         },
         indexes.current,
         { view: "live" },
-      )?.effective
+      )
     : null;
-  const after = resolveSubject(
+  const after = await resolveSubject(
     {
       kind,
       data: manifest,
@@ -352,11 +560,12 @@ function themeContrastDrops(indexes, kind, manifest) {
     },
     indexes.proposed,
     { view: "live" },
-  )?.effective;
+  );
   return ["light", "dark"].flatMap((scheme) =>
-    contrastDrops(before?.[scheme]?.roles, after?.[scheme]?.roles).map(
-      (drop) => ({ scheme, ...drop }),
-    ),
+    contrastDrops(
+      before?.effective?.[scheme]?.roles,
+      after?.effective?.[scheme]?.roles,
+    ).map((drop) => ({ scheme, ...drop })),
   );
 }
 
@@ -376,7 +585,7 @@ export async function publishedFollowers(
   // A theme's minor or patch announces nothing, so it scans nothing inside the approval.
   if (kind === "theme" && step !== "major") return null;
   const designs = await loadDesignEntries(tx, tenantId);
-  const content = await contentSubjects(tx, kind);
+  const content = await contentSubjects(tx, FOLLOWER_KINDS[kind]);
   const subjects = [
     ...designSubjects(designs, kind, documentId),
     ...content.subjects.filter((row) => row.documentId !== documentId),
@@ -387,10 +596,12 @@ export async function publishedFollowers(
   try {
     const loaded = await followerIndex(tx, designs, {
       readable,
-      subjects,
+      subjects: subjects.map((s) => ({ kind: s.kind, data: s.data })),
     });
     for (const subject of subjects) {
-      const resolution = resolveSubject(subject, loaded, { view: "live" });
+      const resolution = await resolveSubject(subject, loaded, {
+        view: "live",
+      });
       const found = resolution && followOutcome(resolution.chain, target);
       if (found)
         followers.push({
@@ -403,6 +614,8 @@ export async function publishedFollowers(
     // The approval stands; its report says it could not tell everyone, as a story design's does.
     if (!overBudget(error)) throw error;
     withinBudget = false;
+    // All or nobody: the budget may end between two followers.
+    followers.length = 0;
   }
   const titles = await tx.designRecords.documentFacts(
     followers.filter((f) => f.group === "designs").map((f) => f.documentId),
@@ -513,22 +726,6 @@ export async function designMigrationReport(result, { mayRead }) {
     pinned: counted.pinned,
     followers,
   };
-}
-
-/**
- * Whether `error` says this person may not do this, in any of the words the policy facts use. A
- * display hint or a sample turns it into false; anything else is a failure and propagates.
- */
-const REFUSALS = Object.freeze([
-  "not-found",
-  "forbidden",
-  "invalid-input",
-  "invalid-scope",
-  "dependency-denied",
-  "audience-unproven",
-]);
-export function isRefusal(error) {
-  return error instanceof StoreError && REFUSALS.includes(error.code);
 }
 
 /**

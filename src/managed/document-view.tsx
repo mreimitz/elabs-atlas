@@ -124,6 +124,7 @@ import { isAbort, isManagedApiError, managedErrorMessage } from "./client";
 import type { DocumentKind, ManagedDocument } from "./guards";
 import type { ManagedSession } from "./session-api";
 import { offered, useManagedSession } from "./session";
+import { usePackagedDraft } from "./design-draft-package";
 import { documentPermissions, editable } from "./document-chrome";
 import { publishesInPlace } from "./document-permissions";
 import {
@@ -200,6 +201,8 @@ import {
 import { PROJECT_PROFILE } from "./project/project-profile";
 import { PRODUCT_PROFILE } from "./product/product-profile";
 import {
+  DESIGN_PACKAGE_DRAFT_PROFILE,
+  DESIGN_PACKAGE_FILE_PROFILE,
   DOCUMENT_DESIGN_DRAFT_PROFILE,
   DOCUMENT_DESIGN_FILE_PROFILE,
   STORY_DESIGN_DRAFT_PROFILE,
@@ -884,6 +887,8 @@ export function ManagedDocumentPage({
     [session, document, published, inPersonal, inPlace],
   );
   const settled = saveStatus === "saved";
+  // DG-547: a packaged design's draft is submitted from its theme package's draft.
+  const packaged = usePackagedDraft(document, Boolean(permissions?.edit));
   // The kind is known from the library listing before the document has loaded.
   const listedKind = useManagedNav(
     (s) => allDocuments(s.documents).find((d) => d.id === id)?.kind,
@@ -1391,6 +1396,9 @@ export function ManagedDocumentPage({
       head &&
       etag &&
       document.lineage &&
+      // DG-547: a theme package and its designs never merge; the package's page says what to do.
+      document.kind !== "design-package" &&
+      packaged === null &&
       !presentation &&
       !canvasOnly ? (
         <SourceUpdateNotice
@@ -1525,7 +1533,11 @@ export function ManagedDocumentPage({
                           ? designDraft
                             ? DOCUMENT_DESIGN_DRAFT_PROFILE
                             : DOCUMENT_DESIGN_FILE_PROFILE
-                          : null
+                          : document.kind === "design-package"
+                            ? designDraft
+                              ? DESIGN_PACKAGE_DRAFT_PROFILE
+                              : DESIGN_PACKAGE_FILE_PROFILE
+                            : null
               }
               picture={
                 document.kind === "image"

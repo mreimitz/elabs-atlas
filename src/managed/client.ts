@@ -38,6 +38,7 @@ import {
   parseDocumentPage,
   parseErrorBody,
   parseEtag,
+  parseResponseEtag,
   parseFolder,
   parseFolderPage,
   parseRenderSnapshot,
@@ -2136,14 +2137,14 @@ export function createManagedClient(
   }
 
   function etagOf(response: Response): string {
-    const etag = parseEtag(response.headers.get("ETag"));
+    const etag = parseResponseEtag(response.headers.get("ETag"));
     if (!etag) throw invalid();
     return etag;
   }
 
   /** A command's new ETag when one is sent; callers re-read before the next command. */
   async function adminResult(response: Response): Promise<AdminCommandResult> {
-    const etag = parseEtag(response.headers.get("ETag"));
+    const etag = parseResponseEtag(response.headers.get("ETag"));
     return { value: await json(response, parseAdminUser), etag };
   }
 
@@ -2288,7 +2289,7 @@ export function createManagedClient(
       }
       if (response.status < 200 || response.status > 299)
         throw refusal(response.status, "", parsed);
-      const etag = parseEtag(response.headers.get("ETag"));
+      const etag = parseResponseEtag(response.headers.get("ETag"));
       if (!etag || parsed === null) throw invalid();
       try {
         return { value: parse(parsed), etag };
@@ -2384,7 +2385,7 @@ export function createManagedClient(
       })}`;
       const response = await send(path, { signal });
       // A reader's answer and a deleted block carry no ETag.
-      const etag = parseEtag(response.headers.get("ETag"));
+      const etag = parseResponseEtag(response.headers.get("ETag"));
       return { value: await json(response, parseBlockDetail), etag };
     },
     createBlock: async (documentId, input) =>
@@ -2858,7 +2859,7 @@ export function createManagedClient(
         `${V1}/documents/${id(documentId)}/component`,
         { signal },
       );
-      const etag = parseEtag(response.headers.get("ETag"));
+      const etag = parseResponseEtag(response.headers.get("ETag"));
       return { value: await json(response, parseComponentStatus), etag };
     },
     listComponentMatches: async ({ view, folderId, cursor, limit, signal }) =>
@@ -3066,7 +3067,7 @@ export function createManagedClient(
         { body: { category, subjects: people.map(personBody) }, etag },
       );
       const resolved = await json(response, parseProductResolved);
-      const fresh = parseEtag(response.headers.get("ETag"));
+      const fresh = parseResponseEtag(response.headers.get("ETag"));
       return fresh ? { ...resolved, etag: fresh } : resolved;
     },
     setProjectStage: async (documentId, etag, { stage, reason }) => {
@@ -3084,7 +3085,7 @@ export function createManagedClient(
         },
       );
       const resolved = await json(response, parseProjectResolved);
-      const fresh = parseEtag(response.headers.get("ETag"));
+      const fresh = parseResponseEtag(response.headers.get("ETag"));
       return fresh ? { ...resolved, etag: fresh } : resolved;
     },
     setProjectContributors: async (documentId, etag, subjects) => {
@@ -3097,7 +3098,7 @@ export function createManagedClient(
         },
       );
       const resolved = await json(response, parseProjectResolved);
-      const fresh = parseEtag(response.headers.get("ETag"));
+      const fresh = parseResponseEtag(response.headers.get("ETag"));
       return fresh ? { ...resolved, etag: fresh } : resolved;
     },
     setProjectOwner: async (documentId, etag, subject) => {
@@ -3110,7 +3111,7 @@ export function createManagedClient(
         },
       );
       const resolved = await json(response, parseProjectResolved);
-      const fresh = parseEtag(response.headers.get("ETag"));
+      const fresh = parseResponseEtag(response.headers.get("ETag"));
       return fresh ? { ...resolved, etag: fresh } : resolved;
     },
     applyToProject: async (documentId, note) =>

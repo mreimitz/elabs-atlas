@@ -158,6 +158,45 @@ test("folder choice: original while usable, else a fallback that is not another 
   );
 });
 
+test("folder choice: a Personal area's content goes back into that area or nowhere", () => {
+  const team = { trashed: false, curated: false, personalOwnerId: null },
+    mine = { ...team, personalOwnerId: A },
+    base = {
+      ownerId: A,
+      areaOwnerId: A,
+      originalFolderId: F,
+      original: mine,
+      personalRootId: R,
+      personalRoot: mine,
+      fallbackFolderId: G,
+      fallback: team,
+    };
+  assert.deepEqual(chooseRestoreFolder(base), {
+    folderId: F,
+    folderSource: "original",
+  });
+  // The folder is gone, in the Trash, or now lies where other people read.
+  for (const original of [
+    null,
+    { ...mine, trashed: true },
+    team,
+    { ...mine, personalOwnerId: B },
+  ])
+    assert.deepEqual(chooseRestoreFolder({ ...base, original }), {
+      folderId: R,
+      folderSource: "personal-area",
+    });
+  for (const root of [
+    { personalRootId: null, personalRoot: null },
+    { personalRoot: { ...mine, trashed: true } },
+    { personalRoot: { ...mine, personalOwnerId: B } },
+  ])
+    assert.deepEqual(
+      chooseRestoreFolder({ ...base, original: null, ...root }),
+      { reason: "personal-area-missing" },
+    );
+});
+
 test("item decision: append, skip, create, private draft and every refusal", () => {
   const live = {
     documentId: A,
@@ -170,9 +209,12 @@ test("item decision: append, skip, create, private draft and every refusal", () 
   const item = {
     kind: "diagram",
     contentHash: DIGEST,
+    originalVisibility: "shared",
+    areaOwnerId: null,
     existing: null,
     existingPlace: null,
     ownerKnown: true,
+    authorKnown: true,
     folder: { folderId: F, folderSource: "original" },
     placeable: true,
     valid: true,
@@ -217,6 +259,37 @@ test("item decision: append, skip, create, private draft and every refusal", () 
     planRestoreItem({ ...item, ownerKnown: false }).reason,
     "owner-missing",
   );
+  // Only a private draft needs its author: nobody else could read it.
+  assert.equal(
+    planRestoreItem({
+      ...item,
+      originalVisibility: "private",
+      authorKnown: false,
+    }).reason,
+    "author-missing",
+  );
+  assert.equal(
+    planRestoreItem({ ...item, authorKnown: false }).action,
+    "create",
+  );
+  // A draft's text never goes into a document that other people read now.
+  const draft = { originalVisibility: "private" };
+  assert.equal(on(live, draft).reason, "audience-wider-now");
+  assert.deepEqual(on({ ...live, visibility: "private" }, draft), {
+    action: "append",
+  });
+  assert.equal(on(live, { areaOwnerId: A }).reason, "audience-wider-now");
+  assert.deepEqual(
+    on(live, {
+      areaOwnerId: A,
+      existingPlace: { ...place, personalOwnerId: A },
+    }),
+    { action: "append" },
+  );
+  // Those readers have the version in the document's own history already.
+  assert.deepEqual(on({ ...live, sourceRevisionPresent: true }, draft), {
+    action: "append",
+  });
   assert.equal(
     planRestoreItem({ ...item, folder: { reason: "folder-missing" } }).reason,
     "folder-missing",
@@ -243,7 +316,9 @@ test("the plan digest covers every decision field", () => {
       action: "create",
       disposition: "original-visibility",
       folderId: F,
+      folderSource: "original",
       ownerId: B,
+      authorId: B,
       visibility: "shared",
       targetDocumentId: A,
     },
@@ -261,6 +336,8 @@ test("the plan digest covers every decision field", () => {
     ["folderId", G],
     ["visibility", "private"],
     ["ownerId", A],
+    ["authorId", A],
+    ["folderSource", "fallback"],
     ["action", "append"],
     ["targetDocumentId", null],
     ["title", "B"],
@@ -289,6 +366,7 @@ function fakeStore() {
 }
 const entry = (bytes, extra = {}) => ({
   path: "team/a.yaml",
+  area: "team",
   documentId: A,
   revisionId: R,
   contentHash: sha(bytes),
@@ -297,6 +375,7 @@ const entry = (bytes, extra = {}) => ({
   visibility: "shared",
   title: "A",
   owner: { id: B, displayName: "B" },
+  author: { id: B, displayName: "B" },
   folderId: F,
   ...extra,
 });
@@ -310,6 +389,7 @@ test("the service refuses a backup whose bytes, format or tenant do not match be
     formatVersion: RESTORE_FORMAT_VERSION,
     tenantId: T,
     manifestHash: DIGEST,
+    areas: [{ path: "team", kind: "team", documentCount: 1 }],
     items: [item],
     ...over,
   });
@@ -342,6 +422,32 @@ test("the service refuses a backup whose bytes, format or tenant do not match be
     ),
     "backup-manifest-invalid",
   );
+  // Who may read an item is never guessed: no author, no known area, no areas.
+  for (const extra of [
+    { author: undefined },
+    { author: { id: "nope" } },
+    { area: undefined },
+    { area: "personal/somebody" },
+  ])
+    assert.equal(
+      await code(backup({}, { entry: entry(bytes, extra), bytes })),
+      "backup-manifest-invalid",
+      JSON.stringify(extra),
+    );
+  for (const areas of [
+    undefined,
+    [{ path: "team", kind: "other" }],
+    [{ path: "team", kind: "personal", owner: { id: "nope" } }],
+    [
+      { path: "team", kind: "team" },
+      { path: "team", kind: "personal", owner: { id: B } },
+    ],
+  ])
+    assert.equal(
+      await code(backup({ areas })),
+      "backup-manifest-invalid",
+      JSON.stringify(areas),
+    );
   await assert.rejects(
     services.apply({
       actor,
@@ -712,4 +818,47 @@ test("the job's report names documents by ID, never by path or title", () => {
   assert.match(text, new RegExp(`create  document ${A}`));
   assert.equal(text.includes("Secret"), false);
   assert.match(formatRestoreReport(report), /Secret plans/);
+});
+
+test("the report ends with what was not restored, each with its reason", () => {
+  const report = {
+    mode: "preview",
+    manifestHash: DIGEST,
+    planDigest: DIGEST,
+    scope: { notRestored: ["blocks"] },
+    summary: { rejected: 1, create: 1 },
+    items: [
+      {
+        action: "rejected",
+        reason: "author-missing",
+        sourceDocumentId: A,
+        path: "team/Secret plans.yaml",
+        title: "Secret plans",
+      },
+      { action: "create", sourceDocumentId: B, path: "b.yaml", title: "B" },
+    ],
+  };
+  assert.match(
+    formatRestoreReport(report),
+    /Will not be restored \(1\):\n {2}author-missing {2}team\/Secret plans\.yaml/,
+  );
+  const job = formatRestoreReport(report, { titles: false });
+  assert.match(job, new RegExp(`author-missing {2}document ${A}`));
+  assert.equal(job.includes("Secret"), false);
+  const applied = formatRestoreReport({
+    ...report,
+    mode: "apply",
+    items: [
+      { ...report.items[0], result: "not-applied" },
+      { ...report.items[1], result: "failed", code: "precondition-failed" },
+    ],
+  });
+  assert.match(applied, /Not restored \(2\):/);
+  assert.match(applied, /\n {2}precondition-failed {2}b\.yaml/);
+  assert.equal(
+    formatRestoreReport({ ...report, items: [report.items[1]] }).includes(
+      "Will not be restored",
+    ),
+    false,
+  );
 });

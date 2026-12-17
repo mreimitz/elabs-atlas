@@ -349,6 +349,10 @@ export function formatRestoreReport(report, { titles = true } = {}) {
     `Atlas restore ${report.mode} of backup manifest ${report.manifestHash}`,
     `Plan digest: ${report.planDigest}`,
   ];
+  const nameOf = (item) =>
+    titles
+      ? `${printable(item.path)}  "${printable(item.title)}"`
+      : `document ${printable(String(item.sourceDocumentId))}`;
   for (const item of report.items) {
     const outcome = item.result ? ` -> ${item.result}` : "";
     const where =
@@ -366,13 +370,21 @@ export function formatRestoreReport(report, { titles = true } = {}) {
     ]
       .filter(Boolean)
       .join(", ");
-    const name = titles
-      ? `${printable(item.path)}  "${printable(item.title)}"`
-      : `document ${printable(String(item.sourceDocumentId))}`;
     lines.push(
-      `  ${item.action}${outcome}  ${name}${detail ? `  (${detail})` : ""}`,
+      `  ${item.action}${outcome}  ${nameOf(item)}${detail ? `  (${detail})` : ""}`,
     );
   }
+  // What the operator still has to see to, in one place and with each reason.
+  const left = report.items.filter(
+    (i) => i.action === "rejected" || i.result === "failed",
+  );
+  if (left.length)
+    lines.push(
+      `${report.mode === "preview" ? "Will not be restored" : "Not restored"} (${left.length}):`,
+      ...left.map(
+        (i) => `  ${i.code ?? i.reason ?? "unavailable"}  ${nameOf(i)}`,
+      ),
+    );
   lines.push(
     `Summary: ${JSON.stringify(report.results ?? report.summary)}`,
     `Restored kinds: ${RESTORABLE_KINDS.join(", ")}. Not restored: ${report.scope.notRestored.join(", ")}.`,
@@ -492,6 +504,7 @@ export async function runRestoreCli({
         formatVersion: manifest.formatVersion,
         tenantId: manifest.tenantId,
         manifestHash,
+        areas: manifest.areas,
         items,
       },
       ...(args.fallbackFolderId

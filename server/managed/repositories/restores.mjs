@@ -37,7 +37,8 @@ export function restoreRepositories(tx) {
       /**
        * The stored state of each named document that exists (live or in the Trash):
        * its folder, owner, kind, visibility, version, head revision and that head's
-       * content hash, and whether the paired backed-up revision is one of its own.
+       * content hash, its author (who wrote its first version: the only person a
+       * private draft is readable by), and whether the paired backed-up revision is one of its own.
        * A document whose owner belongs to another tenant is reported as `foreign`.
        */
       async documentStates({ tenantId, pairs }) {
@@ -51,6 +52,7 @@ export function restoreRepositories(tx) {
           await tx.query(
             `SELECT d.id, d.folder_id, d.owner_id, d.kind, d.visibility, d.version, d.head_revision_id,
                d.deleted_at, h.content_hash AS head_content_hash, s.tenant_id<>$3 AS foreign_tenant,
+               (SELECT r.actor_id FROM revisions r WHERE r.document_id=d.id AND r.parent_revision_id IS NULL) AS author_id,
                EXISTS(SELECT 1 FROM revisions r WHERE r.document_id=d.id AND r.id=q.revision_id) AS source_revision_present
              FROM unnest($1::uuid[], $2::uuid[]) AS q(document_id, revision_id)
              JOIN documents d ON d.id=q.document_id
@@ -62,6 +64,7 @@ export function restoreRepositories(tx) {
           documentId: r.id,
           folderId: r.folder_id,
           ownerId: r.owner_id,
+          authorId: r.author_id,
           kind: r.kind,
           visibility: r.visibility,
           version: String(r.version),

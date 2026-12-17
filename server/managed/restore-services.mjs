@@ -38,10 +38,15 @@ import {
  *   curated area, the operator's fallback folder), owned by its original owner
  *   with its original visibility; an absent document keeps its id, so the
  *   `ws/<id>` references other documents make to it resolve again;
+ * - nobody reads more after a restore than before it (DG-572): a new
+ *   document's first version names the backed-up author, because a private
+ *   draft is readable by that person only, and content of a Personal area goes
+ *   back into that person's Personal area and nowhere else. Where either is
+ *   impossible the item is rejected, and the preview says so;
  * - nothing is ever overwritten or deleted: every write appends, and each
  *   writes exactly one audit row (`operator.restore.create` or
- *   `operator.restore.append`) whose details name the backed-up document,
- *   revision, hash, path and the plan digest.
+ *   `operator.restore.append`) in the operator's name, whose details name the
+ *   backed-up document, revision, hash, path and the plan digest.
  *
  * Content is checked as the operator, as an import checks it: a text whose
  * references the operator cannot pin is invalid, so a new document becomes
@@ -69,6 +74,8 @@ export const RESTORE_AUDIT_ACTIONS = Object.freeze({
   create: RESTORE_CREATE_ACTION,
   append: RESTORE_APPEND_ACTION,
 });
+/** What the version's history line says: its author may not be the one who restored it. */
+export const RESTORE_SUMMARY = "Restored from a backup";
 export const RESTORE_SCOPE = Object.freeze({
   kinds: RESTORABLE_KINDS,
   writes: "append-only",
@@ -133,18 +140,33 @@ export function selectBackupItems(manifest, { documentIds, paths, all } = {}) {
  * Where a new document goes: its original folder while that exists, is
  * outside the Trash and outside the curated areas; else the operator's
  * fallback folder under the same rules, which must not be another person's
- * Personal area. Pure.
+ * Personal area. An item of a Personal area (`areaOwnerId`, that person) goes
+ * only into that area: its original folder while that still lies there, else
+ * the top of the area (`personalRootId`), never the fallback folder. Pure.
  */
 export function chooseRestoreFolder({
   ownerId,
+  areaOwnerId = null,
   originalFolderId,
   original,
+  personalRootId = null,
+  personalRoot = null,
   fallbackFolderId,
   fallback,
 }) {
   const usable = (p) => p !== null && !p.trashed && !p.curated;
-  if (originalFolderId !== null && usable(original))
+  if (
+    originalFolderId !== null &&
+    usable(original) &&
+    (areaOwnerId === null || original.personalOwnerId === areaOwnerId)
+  )
     return { folderId: originalFolderId, folderSource: "original" };
+  if (areaOwnerId !== null)
+    return personalRootId !== null &&
+      usable(personalRoot) &&
+      personalRoot.personalOwnerId === areaOwnerId
+      ? { folderId: personalRootId, folderSource: "personal-area" }
+      : { reason: "personal-area-missing" };
   if (fallbackFolderId === null) return { reason: "folder-missing" };
   if (!usable(fallback)) return { reason: "fallback-folder-unusable" };
   if (fallback.personalOwnerId !== null && fallback.personalOwnerId !== ownerId)
@@ -153,18 +175,42 @@ export function chooseRestoreFolder({
 }
 
 /**
+ * Whether the live document lets more people read the backed-up text than the
+ * backup did: a private draft that is shared now, or an item of a Personal
+ * area whose document has left it. A version the document itself holds is
+ * already in the history those people read, so it is no widening. Pure.
+ */
+export function widensAudience({
+  originalVisibility,
+  areaOwnerId,
+  existing,
+  existingPlace,
+}) {
+  if (existing.sourceRevisionPresent) return false;
+  return (
+    (originalVisibility === "private" && existing.visibility !== "private") ||
+    (areaOwnerId !== null && existingPlace?.personalOwnerId !== areaOwnerId)
+  );
+}
+
+/**
  * Pure per-item decision. `existing` is the live document the item restores
  * onto (the backed-up document itself, or the document an earlier restore
  * created from it), or null; `existingPlace` that document's folder place;
  * `folder` the chosen folder for a new document; `valid` whether the text
- * checks as the operator.
+ * checks as the operator; `authorKnown` whether the backed-up author is a
+ * person of this server (only a private draft needs that: nobody else may
+ * read it).
  */
 export function planRestoreItem({
   kind,
   contentHash,
+  originalVisibility,
+  areaOwnerId = null,
   existing,
   existingPlace,
   ownerKnown,
+  authorKnown,
   folder,
   placeable,
   valid,
@@ -181,11 +227,22 @@ export function planRestoreItem({
     if (existing.kind !== kind) return rejected("kind-changed");
     if (existingPlace === null) return rejected("folder-unreadable");
     if (existingPlace.curated) return rejected("curated-area");
+    if (
+      widensAudience({
+        originalVisibility,
+        areaOwnerId,
+        existing,
+        existingPlace,
+      })
+    )
+      return rejected("audience-wider-now");
     if (existing.visibility === "shared" && !valid)
       return rejected("invalid-content-on-shared-document");
     return { action: "append" };
   }
   if (!ownerKnown) return rejected("owner-missing");
+  if (originalVisibility === "private" && !authorKnown)
+    return rejected("author-missing");
   if (folder.reason) return rejected(folder.reason);
   if (!placeable) return rejected("folder-refuses-kind");
   return {
@@ -219,7 +276,9 @@ export function restorePlanDigest({
           disposition: i.disposition ?? null,
           targetDocumentId: i.targetDocumentId ?? null,
           folderId: i.folderId ?? null,
+          folderSource: i.folderSource ?? null,
           ownerId: i.ownerId ?? null,
+          authorId: i.authorId ?? null,
           visibility: i.visibility ?? null,
           expectedHeadRevisionId: i.expectedHeadRevisionId ?? null,
           expectedVersion: i.expectedVersion ?? null,
@@ -245,8 +304,32 @@ const titleOf = (entry) => {
   return titleOk(base) ? base : "Restored document";
 };
 
-/** Checks one manifest item and its bytes. A hash or length mismatch refuses the whole run. */
-function localItem({ entry, bytes }) {
+/**
+ * The Personal areas and the team area of the manifest, by the path its items
+ * name: the owner of a Personal one, null for the team area.
+ */
+function backupAreas(areas) {
+  if (!Array.isArray(areas)) throw new StoreError("backup-manifest-invalid");
+  const out = new Map();
+  for (const a of areas) {
+    const personal = a?.kind === "personal";
+    if (
+      typeof a?.path !== "string" ||
+      out.has(a.path) ||
+      (personal ? !isUuid(a.owner?.id) : a.kind !== "team")
+    )
+      throw new StoreError("backup-manifest-invalid");
+    out.set(a.path, personal ? a.owner.id : null);
+  }
+  return out;
+}
+
+/**
+ * Checks one manifest item and its bytes. A hash or length mismatch refuses
+ * the whole run, and so does an item without its author or its area: what the
+ * item may be read by is then unknown.
+ */
+function localItem({ entry, bytes }, areas) {
   if (
     !entry ||
     typeof entry !== "object" ||
@@ -261,6 +344,8 @@ function localItem({ entry, bytes }) {
     typeof entry.kind !== "string" ||
     !["shared", "private"].includes(entry.visibility) ||
     !isUuid(entry.owner?.id) ||
+    !isUuid(entry.author?.id) ||
+    !areas.has(entry.area) ||
     !(entry.folderId === null || isUuid(entry.folderId))
   )
     throw new StoreError("backup-manifest-invalid");
@@ -279,6 +364,8 @@ function localItem({ entry, bytes }) {
     kind: entry.kind,
     title: titleOf(entry),
     ownerId: entry.owner.id,
+    authorId: entry.author.id,
+    areaOwnerId: areas.get(entry.area),
     originalFolderId: entry.folderId,
     originalVisibility: entry.visibility,
   };
@@ -304,6 +391,7 @@ function validateBackup(backup, tenantId) {
     "formatVersion",
     "tenantId",
     "manifestHash",
+    "areas",
     "items",
   ]);
   if (
@@ -324,11 +412,12 @@ function validateBackup(backup, tenantId) {
     backup.items.length > RESTORE_LIMITS.maxItems
   )
     throw new StoreError("invalid-input");
+  const areas = backupAreas(backup.areas);
   let total = 0;
   const seen = new Set();
   const items = backup.items.map((i) => {
     closedInput(i ?? {}, ["entry", "bytes"]);
-    const l = localItem(i);
+    const l = localItem(i, areas);
     if (seen.has(l.sourceDocumentId)) throw new StoreError("invalid-input");
     seen.add(l.sourceDocumentId);
     total += l.byteLength;
@@ -368,13 +457,14 @@ export function createRestoreServices(config) {
   /**
    * The stored facts the per-item decisions need, read in `tx`: the live
    * document each item restores onto, that document's folder place, the
-   * original owner, the folder a new document would go to and whether that
-   * folder takes the kind.
+   * original owner and author, the folder a new document would go to and
+   * whether that folder takes the kind.
    */
   async function gather(tx, state, locals, fallbackFolderId) {
     const tenantId = c.settings.tenantId,
       places = new Map(),
-      owners = new Map(),
+      people = new Map(),
+      personalRoots = new Map(),
       placeable = new Map();
     const place = async (folderId) => {
       if (folderId === null) return null;
@@ -389,8 +479,16 @@ export function createRestoreServices(config) {
         );
       return places.get(folderId);
     };
-    const ownerKnown = async (id) => {
-      if (!owners.has(id)) {
+    const personalRootId = async (ownerId) => {
+      if (!personalRoots.has(ownerId))
+        personalRoots.set(
+          ownerId,
+          (await tx.folders.personalRoot(ownerId))?.id ?? null,
+        );
+      return personalRoots.get(ownerId);
+    };
+    const personKnown = async (id) => {
+      if (!people.has(id)) {
         let known = false;
         try {
           const s = await tx.subjects.get(id);
@@ -398,9 +496,9 @@ export function createRestoreServices(config) {
         } catch (error) {
           if (error?.code !== "not-found") throw error;
         }
-        owners.set(id, known);
+        people.set(id, known);
       }
-      return owners.get(id);
+      return people.get(id);
     };
     const takes = async (folderId, kind) => {
       const key = `${folderId}\n${kind}`;
@@ -424,21 +522,33 @@ export function createRestoreServices(config) {
         })),
       }))
         states.set(s.documentId, s);
+    // A private document whose only reader is neither the backed-up author nor, for text that
+    // was shared, its owner: releases before DG-572 restored drafts under the operator's name.
+    // It is not the backed-up draft, so the item gets a new document of its own.
+    const misattributed = (l, s) =>
+      s.foreign !== true &&
+      s.visibility === "private" &&
+      s.authorId !== l.authorId &&
+      (l.originalVisibility === "private" || s.authorId !== l.ownerId);
+    const usableState = (l, s) =>
+      s !== null && s.deletedAt === null && !misattributed(l, s);
     // A deleted or absent document an earlier restore re-created is restored onto that copy.
-    const gone = restorable.filter((l) => {
-      const own = states.get(l.sourceDocumentId);
-      return !own || own.deletedAt !== null;
-    });
+    const gone = restorable.filter(
+      (l) => !usableState(l, states.get(l.sourceDocumentId) ?? null),
+    );
     const copies = new Map();
     for (const part of chunks(gone))
       for (const p of await tx.restores.priorCreates({
         tenantId,
         sourceDocumentIds: part.map((l) => l.sourceDocumentId),
       }))
-        if (p.deletedAt === null && !copies.has(p.sourceDocumentId))
-          copies.set(p.sourceDocumentId, p.documentId);
+        if (p.deletedAt === null)
+          copies.set(p.sourceDocumentId, [
+            ...(copies.get(p.sourceDocumentId) ?? []),
+            p.documentId,
+          ]);
     const copyStates = new Map();
-    const copyPairs = [...copies.values()].map((documentId) => ({
+    const copyPairs = [...copies.values()].flat().map((documentId) => ({
       documentId,
       // No backed-up revision is one of a copy's own; any id of the right shape.
       revisionId: documentId,
@@ -453,25 +563,32 @@ export function createRestoreServices(config) {
     for (const l of restorable) {
       const own = states.get(l.sourceDocumentId) ?? null;
       let existing = null;
-      if (own && own.deletedAt === null) existing = own;
-      else if (copies.has(l.sourceDocumentId))
-        existing = {
-          ...copyStates.get(copies.get(l.sourceDocumentId)),
-          viaEarlierRestore: true,
-        };
+      if (usableState(l, own)) existing = own;
+      else {
+        const copy = (copies.get(l.sourceDocumentId) ?? [])
+          .map((id) => copyStates.get(id) ?? null)
+          .find((s) => usableState(l, s));
+        if (copy) existing = { ...copy, viaEarlierRestore: true };
+      }
       const facts = {
         existing,
         absent: own === null,
         existingPlace: existing ? await place(existing.folderId) : null,
-        ownerKnown: existing ? true : await ownerKnown(l.ownerId),
+        ownerKnown: existing ? true : await personKnown(l.ownerId),
+        authorKnown: existing ? true : await personKnown(l.authorId),
         folder: { reason: "not-needed" },
         placeable: false,
       };
       if (!existing) {
+        const rootId =
+          l.areaOwnerId === null ? null : await personalRootId(l.areaOwnerId);
         facts.folder = chooseRestoreFolder({
           ownerId: l.ownerId,
+          areaOwnerId: l.areaOwnerId,
           originalFolderId: l.originalFolderId,
           original: await place(l.originalFolderId),
+          personalRootId: rootId,
+          personalRoot: await place(rootId),
           fallbackFolderId,
           fallback: await place(fallbackFolderId),
         });
@@ -518,6 +635,13 @@ export function createRestoreServices(config) {
         folderId: facts.folder.folderId,
         folderSource: facts.folder.folderSource,
         ownerId: l.ownerId,
+        // Who a private draft is readable by. Shared text that does not check becomes its
+        // owner's draft; shared text whose author left this server names its owner.
+        authorId:
+          l.originalVisibility === "private" ||
+          (inspection.valid && facts.authorKnown)
+            ? l.authorId
+            : l.ownerId,
         visibility: inspection.valid ? l.originalVisibility : "private",
         // An absent document keeps its id; a deleted one gets a new id.
         targetDocumentId: facts.absent ? l.sourceDocumentId : null,
@@ -604,6 +728,8 @@ export function createRestoreServices(config) {
           : planRestoreItem({
               kind: l.kind,
               contentHash: l.contentHash,
+              originalVisibility: l.originalVisibility,
+              areaOwnerId: l.areaOwnerId,
               ...facts,
               valid: inspection?.valid ?? true,
             });
@@ -647,7 +773,9 @@ export function createRestoreServices(config) {
       "disposition",
       "targetDocumentId",
       "folderId",
+      "folderSource",
       "ownerId",
+      "authorId",
       "visibility",
       "expectedHeadRevisionId",
       "expectedVersion",
@@ -679,6 +807,8 @@ export function createRestoreServices(config) {
       const decision = planRestoreItem({
         kind: l.kind,
         contentHash: l.contentHash,
+        originalVisibility: l.originalVisibility,
+        areaOwnerId: l.areaOwnerId,
         ...facts,
         valid: item.inspection.valid,
       });
@@ -695,7 +825,7 @@ export function createRestoreServices(config) {
         actorId: actor.id,
         schemaVersion: item.inspection.schemaVersion,
         rendererVersion: CONTENT_RENDERER,
-        summary: "",
+        summary: RESTORE_SUMMARY,
         kind: "restore",
         restoredFromRevisionId: planned.restoredFromRevisionId ?? null,
         valid: data.valid === true,
@@ -739,7 +869,12 @@ export function createRestoreServices(config) {
         title: l.title,
         kind: l.kind,
         visibility: planned.visibility,
-        revision: { ...revision, restoredFromRevisionId: null },
+        // The document's author, from the verified backup; the audit row names the operator.
+        revision: {
+          ...revision,
+          actorId: planned.authorId,
+          restoredFromRevisionId: null,
+        },
         audit: {
           ...commandAudit(actor, RESTORE_CREATE_ACTION, requestId),
           details,

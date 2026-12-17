@@ -192,8 +192,8 @@ DG-80. Four recovery paths exist; pick by what was lost. The restore inventory b
 
    Paste the value of your `__Host-atlas_session` cookie at the hidden prompt. The script starts one execution of `atlas-restore` on the image `atlas-migrate` runs (the live release), waits, and prints where its console log is. The log holds the report: one decision per item, documents named by ID only (no titles or paths reach Log Analytics), and the plan digest. A whole-backup preview is the usual first run; name documents afterwards when only some should come back.
 
-3. Read every decision. `append` adds the backed-up bytes as a new version of a live document; `create` brings back a deleted or absent one in its original owner's original folder; `skip-identical` needs nothing. For each `rejected` item the reason says why: `folder-missing` needs `--fallback-folder <folderId>` (a team folder, or the owner's own Personal area), `invalid-content-on-shared-document` needs the owner to fix the text by hand, `kind-not-restorable` has no restore path (see the inventory).
-4. Tell the owners of the documents that will change before you apply: an `append` becomes the document's current version, and a restored private draft comes back private to its owner.
+3. Read every decision. `append` adds the backed-up bytes as a new version of a live document; `create` brings back a deleted or absent one in its original owner's original folder; `skip-identical` needs nothing. For each `rejected` item the reason says why: `folder-missing` needs `--fallback-folder <folderId>` (a team folder, or the owner's own Personal area), `personal-area-missing` needs the person to sign in once so that their Personal area exists (content of a Personal area is never put anywhere else), `author-missing` means the draft's author is not a person of this server, so nobody may read it, `audience-wider-now` means more people read the document today than when the backup was made, so its author must decide, `invalid-content-on-shared-document` needs the owner to fix the text by hand, `kind-not-restorable` has no restore path (see the inventory). The report ends with the list of everything that will not be restored: keep it, and tell the owners.
+4. Tell the owners of the documents that will change before you apply: an `append` becomes the document's current version, and a restored private draft comes back private to the person who wrote it (shared text that no longer checks becomes its owner's private draft).
 5. Apply exactly the reviewed plan: the same command with `--apply --expect-plan <plan digest from step 2> --confirm <app> --confirm <app>`, naming the Container App (`atlas` unless you deployed another name) twice. There is no target parameter: the job writes into the database of the server it belongs to. If anything changed since the preview, it refuses with `precondition-failed` and writes nothing; preview again. A failed item does not stop the others; the execution fails when any item failed.
 6. Rerun the same command if it stopped half way: what was written is skipped (`skip-identical`, `restored-earlier`).
 7. **Sign out of Atlas** right after the last run. The session token is part of the execution's template, which anyone who may read the restore job's executions (an operator with rights on the resource group; a deploy identity too until the owner redeploys the narrower deploy roles, DG-64) can read until the session ends.
@@ -204,7 +204,30 @@ Without the job (a deployment that has not added the read key), the same restore
 
 **Verify.** Every applied item reports success; the restored documents open for their owners; `SELECT count(*) FROM audit WHERE action LIKE 'operator.restore.%' AND details->>'planDigest' = '<digest>'` equals the number of written items.
 
-**Not verified live.** The tool is tested against a disposable PostgreSQL only (`scripts/integration/managed-restore.test.mjs`), as the runtime role with the production grants; the job and the start script are tested with stand-ins for `git` and `az`. No restore job has been deployed or started on Azure: that is DG-456 (pilot acceptance), together with adding the read-only deploy key.
+**After a restore with an earlier release.** Releases up to 0.1.0-rc.5 had two faults: a restored private draft named the operator as its author, so its real author could not open it and the operator could where they reach the folder; and content of a Personal area whose folder was gone went to the fallback folder, where others can read it. On a server where such a release ran a restore, list both:
+
+```sql
+SELECT CASE WHEN d.visibility = 'private' THEN 'draft under the operator''s name'
+         ELSE 'Personal content outside its area' END AS fault,
+       a.resource_id AS document_id, a.details->>'sourceDocumentId' AS backed_up_document_id,
+       a.created_at, a.actor_id
+FROM audit a
+JOIN documents d ON d.id = a.resource_id AND d.deleted_at IS NULL
+JOIN revisions r ON r.document_id = d.id AND r.parent_revision_id IS NULL
+WHERE a.action = 'operator.restore.create'
+  AND ((d.visibility = 'private' AND r.actor_id = a.actor_id)
+    OR (d.visibility = 'shared' AND a.details->>'path' LIKE 'personal/%' AND NOT EXISTS (
+      WITH RECURSIVE up AS (
+        SELECT id, parent_id, personal_owner_id FROM folders WHERE id = d.folder_id
+        UNION ALL
+        SELECT f.id, f.parent_id, f.personal_owner_id FROM folders f JOIN up ON f.id = up.parent_id)
+      SELECT 1 FROM up WHERE personal_owner_id IS NOT NULL)))
+ORDER BY a.created_at;
+```
+
+A draft the operator wrote personally is listed too and is right. For the other drafts, restore `backed_up_document_id` again with this release, from a commit made **before** the faulty restore (later backups name the operator as author): the real author gets a copy of their own. Move Personal content that lies in a team folder back, or to the Trash, after asking its owner, and tell them who could read it since `created_at`.
+
+**Not verified live.** The tool is tested against a disposable PostgreSQL only (`scripts/integration/managed-restore.test.mjs`, `managed-restore-privacy.test.mjs`), as the runtime role with the production grants; the job and the start script are tested with stand-ins for `git` and `az`. No restore job has been deployed or started on Azure: that is DG-456 (pilot acceptance), together with adding the read-only deploy key.
 
 ### 8b. Point-in-time restore of the database
 

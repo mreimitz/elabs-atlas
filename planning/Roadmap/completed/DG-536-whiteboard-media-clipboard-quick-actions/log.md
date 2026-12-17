@@ -24,6 +24,7 @@
 * **M15, results**: `stress-v2` (50 images, 14 tiles in view) on the owner's Mac while it was in use: the editor opens cold in 1.29 s p95 (limit 2 s), a pan keeps a frame interval of 16.7 ms p95 (limit 20 ms). Only what is within one screen of the view is loaded. The harness found no empty spot on that full board, so its pan now starts on an object; the Hand tool pans from anywhere.
 * **M11, correction to the plan**: "Keep mine" after Paste as stickies is new behaviour with no earlier state to go back to, so it has no fail-without-fix proof; the walk shows ten notes, not twenty.
 * **Craft review**: The design review agent `brand-ui-visual-ux-reviewer` read 22 pictures against the three mocks, Light and Dark, desktop, tablet and phone. Corrected: a failed image's tile covers what is under it, so its reason and buttons can be read over a picture or words; the "Paste here" field has no resize grip. Not changed, with the reason: the failed tile's touch buttons are 44 px high (measured in the walk); a small failed tile says the reason in its tooltips and to a screen reader; the refusal under the link field is announced already; the menu's "Whiteboard" heading and its distance from the window's edge are those of every Atlas menu; "Cancel" and "Place" stay equal gray plates, because Done is the screen's one accent.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-10. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-12-07
 

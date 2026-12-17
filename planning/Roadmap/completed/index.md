@@ -441,6 +441,7 @@
 * [Whiteboard asset kind, source contract and lifecycle](DG-533-whiteboard-asset-kind/) - Browse whiteboard asset kind, source contract and lifecycle.
 * [Whiteboard canvas editing: objects, selection, undo and saves](DG-534-whiteboard-canvas-editing/) - Browse whiteboard canvas editing: objects, selection, undo and saves.
 * [Whiteboard ink and Smart assist](DG-535-whiteboard-ink/) - Browse whiteboard ink and smart assist.
+* [Whiteboard images, clipboard and quick actions](DG-536-whiteboard-media-clipboard-quick-actions/) - Browse whiteboard images, clipboard and quick actions.
 * [Whiteboard governed asset placement](DG-537-whiteboard-asset-placement/) - Browse whiteboard governed asset placement.
 * [Whiteboard layout containers](DG-538-whiteboard-layouts/) - Browse whiteboard layout containers.
 * [Whiteboard precision, line styles and arrange commands](DG-545-whiteboard-precision-line-styles/) - Browse whiteboard precision, line styles and arrange commands.

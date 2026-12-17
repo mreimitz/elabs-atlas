@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-17T17:37:45Z"
+timestamp: "2026-12-17T20:07:08Z"
 status: "active"
 ---
 
@@ -77,7 +77,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `planned`
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `planned`
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
-* [DG-536-whiteboard-media-clipboard-quick-actions](DG-536-whiteboard-media-clipboard-quick-actions/item.md) — Whiteboard images, clipboard and quick actions · `active`
 * [DG-539-whiteboard-walkthrough-story](DG-539-whiteboard-walkthrough-story/item.md) — Whiteboard walkthrough and Story scene · `planned`
 * [DG-540-whiteboard-document-embeds](DG-540-whiteboard-document-embeds/item.md) — Whiteboard scoped references in Documents · `planned`
 * [DG-541-whiteboard-review-recovery](DG-541-whiteboard-review-recovery/item.md) — Whiteboard review and recovery · `planned`
@@ -544,6 +543,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-533-whiteboard-asset-kind](completed/DG-533-whiteboard-asset-kind/item.md) — Whiteboard asset kind, source contract and lifecycle · `done`
 * [DG-534-whiteboard-canvas-editing](completed/DG-534-whiteboard-canvas-editing/item.md) — Whiteboard canvas editing: objects, selection, undo and saves · `done`
 * [DG-535-whiteboard-ink](completed/DG-535-whiteboard-ink/item.md) — Whiteboard ink and Smart assist · `done`
+* [DG-536-whiteboard-media-clipboard-quick-actions](completed/DG-536-whiteboard-media-clipboard-quick-actions/item.md) — Whiteboard images, clipboard and quick actions · `done`
 * [DG-537-whiteboard-asset-placement](completed/DG-537-whiteboard-asset-placement/item.md) — Whiteboard governed asset placement · `done`
 * [DG-538-whiteboard-layouts](completed/DG-538-whiteboard-layouts/item.md) — Whiteboard layout containers · `done`
 * [DG-545-whiteboard-precision-line-styles](completed/DG-545-whiteboard-precision-line-styles/item.md) — Whiteboard precision, line styles and arrange commands · `done`

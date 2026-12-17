@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Whiteboards: delivery order, dependencies and launch gates"
 description: "Delivery order of DG-532 to DG-545 (editor study, the whiteboard kind, canvas editing, precision and line styles, ink, media and clipboard, asset placement, layouts, review and recovery, walkthrough and Story, Document embeds, copy and export, launch acceptance, merge), the reasons for the order, shared fixtures and cast, the MCP budget, the risk register, launch gates traced to fixtures and budgets, and the settled, proposed and open decisions."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-17T16:52:41Z"
+timestamp: "2026-12-17T20:07:08Z"
 status: "planned"
 ---
 
@@ -24,7 +24,7 @@ Research: [RS-40](../../Research/RS-40-atlas-whiteboards/topic.md), in particula
 | 2 | [DG-534](../completed/DG-534-whiteboard-canvas-editing/item.md) Canvas editing: objects, selection, undo and saves | DG-532, DG-533 | Objects, selection, groups, frames, connectors, undo and redo, the save loop with in-session recovery. | in-item |
 | 3 | [DG-545](../completed/DG-545-whiteboard-precision-line-styles/item.md) Precision and line styles | DG-534 | Snapping, guides, exact dimensions, Clean and Sketch, patterns, Add connected item, Tidy selection. | in-item |
 | 3 | [DG-535](../completed/DG-535-whiteboard-ink/item.md) Ink and Smart assist | DG-534 | Pen, brushes, width, colors, whole-stroke erase, Smart assist. | in-item |
-| 3 | [DG-536](../DG-536-whiteboard-media-clipboard-quick-actions/item.md) Images, clipboard and quick actions | DG-534 | Board-owned media, drops, paste, Paste as stickies, public image link import, quick actions. | in-item |
+| 3 | [DG-536](../completed/DG-536-whiteboard-media-clipboard-quick-actions/item.md) Images, clipboard and quick actions | DG-534 | Board-owned media, drops, paste, Paste as stickies, public image link import, quick actions. | in-item |
 | 3 | [DG-537](../completed/DG-537-whiteboard-asset-placement/item.md) Governed asset placement | DG-534 | Picker, Explorer drops, readable tiles, live and approved, placeholders, placement edges. | in-item |
 | 3 | [DG-538](../completed/DG-538-whiteboard-layouts/item.md) Layout containers | DG-534 | Grid, Bento, Card, Card grid on one geometry model. | in-item |
 | 3 | [DG-541](../DG-541-whiteboard-review-recovery/item.md) Review and recovery | DG-534 | Scoped links, anchored comments, Used in for board scopes, durable recovery, compare, selective restore. | in-item |

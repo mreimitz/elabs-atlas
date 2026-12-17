@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard images, clipboard and quick actions"
 description: "Authors bring content onto a board fast: external image drops and paste, plain text paste, Paste as stickies with a preview, a stored copy from a public image link, and the same insert commands from right-click, keyboard and tablet quick actions, all reusing the managed media pipeline and its fetch protections."
 tags: ["roadmap", "DG-536"]
-timestamp: "2026-12-17T19:30:00Z"
-status: "active"
+timestamp: "2026-12-17T20:07:08Z"
+status: "done"
 depends_on: ["DG-534"]
 mcp: "in-item"
 ---

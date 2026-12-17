@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard canvas editing: objects, selection, undo and saves"
 description: "Authors on desktop and tablet edit a board in the hosted editor: text, stickies, shapes, connectors, groups and named frames; universal resize; click, marquee and keyboard selection; undo and redo; and saves that survive failure, a stale revision, a lost acknowledgement and revoked access without losing or duplicating an edit. Precision, line styles and arrange commands follow in DG-545."
 tags: ["roadmap", "DG-534"]
-timestamp: "2026-12-08T03:03:15Z"
+timestamp: "2026-12-17T20:07:08Z"
 status: "done"
 depends_on: ["DG-532", "DG-533"]
 mcp: "in-item"
@@ -36,7 +36,7 @@ This is the core of the first-release editor. The launch criteria make speed, pl
 - Undo and redo as one operation per command.
 - Save loop inside one editing session: local feedback, background saves, retry, the stale-save banner, the kept edit at session end, and a retry key on every save.
 - MCP object writes sharing the membership and geometry code.
-- Moved out on 2026-12-05 to [DG-545](/Roadmap/completed/DG-545-whiteboard-precision-line-styles/item.md): snapping, guides, typed geometry, line styles, Add connected item and Tidy selection, and their MCP operations. This item moves and resizes freely with the plain 8-unit grid step on arrow keys and nothing else. Paste as stickies ships with the clipboard in [DG-536](/Roadmap/DG-536-whiteboard-media-clipboard-quick-actions/item.md).
+- Moved out on 2026-12-05 to [DG-545](/Roadmap/completed/DG-545-whiteboard-precision-line-styles/item.md): snapping, guides, typed geometry, line styles, Add connected item and Tidy selection, and their MCP operations. This item moves and resizes freely with the plain 8-unit grid step on arrow keys and nothing else. Paste as stickies ships with the clipboard in [DG-536](/Roadmap/completed/DG-536-whiteboard-media-clipboard-quick-actions/item.md).
 
 ### Boundary with review and recovery
 

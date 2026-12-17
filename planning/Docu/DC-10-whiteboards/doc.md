@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Whiteboards"
 description: "Hosted whiteboards: the whiteboard source format, the whiteboard asset kind with its scopes, search, create and board view, its MCP tools, and the later drawing, collaboration and placement work of the Whiteboards track."
 tags: ["documentation", "DC-10"]
-timestamp: "2026-12-17T16:52:40Z"
+timestamp: "2026-12-17T20:07:08Z"
 status: "current"
 ---
 
@@ -82,6 +82,23 @@ Completed 2026-12-08. Roadmap item: [DG-535](/Roadmap/completed/DG-535-whiteboar
 - `src/spec/whiteboard-assist.mjs`
 - `src/spec/whiteboard-ink-edit.mjs`
 - `server/managed/whiteboard-operations.mjs`
+
+### DG-536 — Whiteboard images, clipboard and quick actions
+
+Completed 2026-12-17. Roadmap item: [DG-536](/Roadmap/completed/DG-536-whiteboard-media-clipboard-quick-actions/item.md).
+
+**Shipped:** Right click, long press or Shift+F10 opens a quick menu that pastes and adds notes, text, shapes, frames, Atlas assets and images at that point. Paste as stickies shows one pale note per line or table cell before one undo step places them. From link stores a copy of a public picture through the documents' guarded download. Crop image shows a part of a picture and leaves the stored picture as it is. On a touch screen the bar has Image and Paste. A board's pictures may take 60 MB together, one picture 12 MB. Assistants do the same over MCP: the whiteboard operation stickies with validate as its preview, crop on images, and pictures by bytes or a public link (MCP 4.64.0, API contract 1.84.0).
+
+**Planned vs delivered:** Image and Paste stand in the bar for touch only; with a mouse the quick menu and the keys are the one way in.; The total of a board's pictures grew from 12 MB to 60 MB; documents keep their limit.; The speed was measured on a Mac in use, not on a quiet one: cold open 1.29 s p95 (limit 2 s), pan frame interval 16.7 ms p95 (limit 20 ms).
+
+**Known gaps:** An Atlas version from before this part cannot open a board that has a cropped picture, and refuses to save a board with more than 12 MB of pictures. Both stay stored unchanged.; An upload checks the right to write the board, not who holds its edit lock, so a picture can be stored in the Media without appearing on the board when the lock passes on during the upload.
+
+**Where the code lives:**
+
+- `src/whiteboard/`
+- `src/spec/whiteboard-stickies.mjs`
+- `server/managed/mcp/whiteboard-tools.mjs`
+- `server/managed/media-services.mjs`
 
 ### DG-537 — Whiteboard governed asset placement
 

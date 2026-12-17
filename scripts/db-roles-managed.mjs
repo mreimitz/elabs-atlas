@@ -44,6 +44,15 @@ import {
  * Passwords never reach the server or any log in clear text: roles are given
  * a SCRAM-SHA-256 verifier computed here, and a password is only (re)set when
  * logging in with it fails. Output is one JSON line without secrets.
+ *
+ * The one exception is Neon (detected by its neon_superuser role, or chosen
+ * with ATLAS_DB_PASSWORD_FORMAT=plaintext). Neon's compute extension forwards
+ * every CREATE ROLE and ALTER ROLE ... PASSWORD, with the literal as typed, to
+ * Neon's control plane, which refuses a hashed password ("Neon only supports
+ * being given plaintext passwords"); the statement then fails with XX000. For
+ * Neon the password is therefore sent as an escaped plaintext literal, which
+ * the server hashes before storing it. Every other provider keeps the
+ * verifier, so the clear text stays out of its server logs.
  */
 
 export const ROLES = Object.freeze({
@@ -73,6 +82,10 @@ const DATABASE_NAME = /^[a-z_][a-z0-9_]{0,62}$/;
 // URL-unreserved characters only: a password can then be placed in a
 // postgresql:// URL unencoded, and SASLprep leaves it unchanged.
 const PASSWORD = /^[A-Za-z0-9._~-]{24,256}$/;
+/** ATLAS_DB_PASSWORD_FORMAT: how a role password is sent in CREATE/ALTER ROLE. */
+export const PASSWORD_FORMATS = Object.freeze(["auto", "scram", "plaintext"]);
+/** A role that exists only on Neon; its administrators are members of it. */
+export const NEON_MARKER_ROLE = "neon_superuser";
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 const USAGE =
   "Usage: node scripts/db-roles-managed.mjs --phase roles|grants  (environment: see docs/managed-deployment.md)";
@@ -153,6 +166,12 @@ export function loadDbRolesEnvironment(env, phase) {
       "tls-invalid",
       "ATLAS_DB_ADMIN_TLS=disable is accepted only for a loopback host.",
     );
+  const passwordFormat = env.ATLAS_DB_PASSWORD_FORMAT || "auto";
+  if (!PASSWORD_FORMATS.includes(passwordFormat))
+    throw new DbRolesError(
+      "password-format-invalid",
+      "ATLAS_DB_PASSWORD_FORMAT must be auto, scram or plaintext.",
+    );
   const passwords = {};
   if (phase === "roles") {
     for (const [role, name] of Object.entries(PASSWORD_ENVIRONMENT)) {
@@ -181,6 +200,7 @@ export function loadDbRolesEnvironment(env, phase) {
     database,
     tls,
     caPath: env.ATLAS_DB_ADMIN_CA || null,
+    passwordFormat,
     passwords: Object.freeze(passwords),
   });
 }
@@ -206,6 +226,33 @@ export function scramVerifier(
   const storedKey = createHash("sha256").update(clientKey).digest();
   const serverKey = createHmac("sha256", salted).update("Server Key").digest();
   return `SCRAM-SHA-256$${iterations}:${salt.toString("base64")}$${storedKey.toString("base64")}:${serverKey.toString("base64")}`;
+}
+
+/**
+ * The format role passwords are sent in: the configured one, or for "auto"
+ * plaintext when the server is Neon (its neon_superuser role exists) and a
+ * SCRAM-SHA-256 verifier everywhere else.
+ */
+export async function resolvePasswordFormat(client, configured = "auto") {
+  if (configured !== "auto") return configured;
+  const neon = (
+    await client.query(
+      "SELECT EXISTS(SELECT 1 FROM pg_roles WHERE rolname = $1) AS neon",
+      [NEON_MARKER_ROLE],
+    )
+  ).rows[0].neon;
+  return neon ? "plaintext" : "scram";
+}
+
+/**
+ * The PASSWORD literal of a CREATE or ALTER ROLE statement, escaped by the
+ * driver in either format. The password pattern is checked again here.
+ */
+export function passwordLiteral(client, password, format) {
+  if (!PASSWORD.test(password)) throw new DbRolesError("password-invalid");
+  if (format === "plaintext") return client.escapeLiteral(password);
+  if (format === "scram") return client.escapeLiteral(scramVerifier(password));
+  throw new DbRolesError("password-format-invalid");
 }
 
 /** The grant files, in name order, with their SHA-256. */
@@ -249,7 +296,7 @@ function urlFor(base, { database, user, password } = {}) {
   return url.href;
 }
 
-function connect(connectionString, ssl) {
+function defaultConnect(connectionString, ssl) {
   return new pg.Client({
     connectionString,
     ssl,
@@ -260,8 +307,9 @@ function connect(connectionString, ssl) {
   });
 }
 
-async function withClient(connectionString, ssl, step, fn) {
-  const client = connect(connectionString, ssl);
+/** link: the TLS options and the client factory ({ ssl, connect }). */
+async function withClient(connectionString, link, step, fn) {
+  const client = link.connect(connectionString, link.ssl);
   try {
     await client.connect();
   } catch (error) {
@@ -316,14 +364,14 @@ const canSetMigrator = async (client) =>
     )
   ).rows[0].ok;
 
-async function canLogin(config, ssl, role, password) {
-  const client = connect(
+async function canLogin(config, link, role, password) {
+  const client = link.connect(
     urlFor(config.adminUrl, {
       database: config.database,
       user: role,
       password,
     }),
-    ssl,
+    link.ssl,
   );
   try {
     await client.connect();
@@ -380,8 +428,11 @@ async function ensureAuditReader(client) {
 }
 
 /** Phase "roles": login roles, administrator membership, database ownership. */
-export async function applyRoles(config, { readFileImpl } = {}) {
-  const ssl = await sslOptions(config, readFileImpl);
+export async function applyRoles(
+  config,
+  { readFileImpl, connect = defaultConnect } = {},
+) {
+  const link = { ssl: await sslOptions(config, readFileImpl), connect };
   const changes = {
     rolesCreated: [],
     attributesCorrected: [],
@@ -392,9 +443,13 @@ export async function applyRoles(config, { readFileImpl } = {}) {
     schemaPrivilegesGranted: false,
   };
   let adminModel = "createrole";
-  await withClient(config.adminUrl, ssl, "admin-connect", async (admin) => {
+  let passwordFormat = "scram";
+  await withClient(config.adminUrl, link, "admin-connect", async (admin) => {
     const me = await step("admin-check", () => administrator(admin));
     if (me.rolsuper) adminModel = "superuser";
+    passwordFormat = await step("password-format", () =>
+      resolvePasswordFormat(admin, config.passwordFormat),
+    );
     for (const role of Object.values(ROLES)) {
       const row = (
         await step("role-read", () =>
@@ -407,7 +462,7 @@ export async function applyRoles(config, { readFileImpl } = {}) {
       if (!row) {
         await step("role-create", () =>
           admin.query(
-            `CREATE ROLE ${role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD ${admin.escapeLiteral(scramVerifier(config.passwords[role]))}`,
+            `CREATE ROLE ${role} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD ${passwordLiteral(admin, config.passwords[role], passwordFormat)}`,
           ),
         );
         changes.rolesCreated.push(role);
@@ -467,7 +522,7 @@ export async function applyRoles(config, { readFileImpl } = {}) {
   });
   await withClient(
     urlFor(config.adminUrl, { database: config.database }),
-    ssl,
+    link,
     "database-connect",
     async (app) => {
       // The database owner owns schema public through pg_database_owner
@@ -494,10 +549,11 @@ export async function applyRoles(config, { readFileImpl } = {}) {
       }
       for (const role of Object.values(ROLES)) {
         if (changes.rolesCreated.includes(role)) continue;
-        if (await canLogin(config, ssl, role, config.passwords[role])) continue;
+        if (await canLogin(config, link, role, config.passwords[role]))
+          continue;
         await step("password-set", () =>
           app.query(
-            `ALTER ROLE ${role} PASSWORD ${app.escapeLiteral(scramVerifier(config.passwords[role]))}`,
+            `ALTER ROLE ${role} PASSWORD ${passwordLiteral(app, config.passwords[role], passwordFormat)}`,
           ),
         );
         changes.passwordsSet.push(role);
@@ -505,7 +561,7 @@ export async function applyRoles(config, { readFileImpl } = {}) {
     },
   );
   for (const role of Object.values(ROLES))
-    if (!(await canLogin(config, ssl, role, config.passwords[role])))
+    if (!(await canLogin(config, link, role, config.passwords[role])))
       throw new DbRolesError(
         "login-failed",
         "A role cannot log in with its configured password.",
@@ -523,6 +579,7 @@ export async function applyRoles(config, { readFileImpl } = {}) {
     phase: "roles",
     database: config.database,
     administrator: adminModel,
+    passwordFormat,
     changed,
     changes,
   };
@@ -531,13 +588,13 @@ export async function applyRoles(config, { readFileImpl } = {}) {
 /** Phase "grants": apply the grant files as the migrator, then verify. */
 export async function applyGrants(
   config,
-  { directory = SQL_DIRECTORY, readFileImpl } = {},
+  { directory = SQL_DIRECTORY, readFileImpl, connect = defaultConnect } = {},
 ) {
-  const ssl = await sslOptions(config, readFileImpl);
+  const link = { ssl: await sslOptions(config, readFileImpl), connect };
   const files = await loadSqlFiles(directory);
   return withClient(
     urlFor(config.adminUrl, { database: config.database }),
-    ssl,
+    link,
     "database-connect",
     async (app) => {
       const me = await step("admin-check", () => administrator(app));

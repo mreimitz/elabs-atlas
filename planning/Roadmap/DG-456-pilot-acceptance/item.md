@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-12-06T20:00:00Z"
+timestamp: "2026-12-17T16:10:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -161,6 +161,8 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The owner confirms the lead decision of 2026-11-30 that the setup wizard's first administrator is the person whose test sign-in passed (provider issuer and subject, cleared when the sign-in settings change), replacing the prototype's typed email address (from DG-401)
 - [ ] The S1 comparison across machines: `pnpm builder:parity` run on a second machine for the same pack and commit reports an identical runtime file tree, so builder output is reproducible beyond one machine's Docker cache (from DG-390)
 - [ ] The owner makes the `atlas-local` package on GitHub Container Registry public (0.1.0-rc.2 published it private; the other four are public), pushes main so the README's Compose link resolves, and one person on a clean Docker Desktop (Windows or Intel, and Apple silicon) follows the README prompt with no login (from DG-528)
+- [ ] On a live Neon project, `node scripts/db-roles-managed.mjs --phase roles` with `ATLAS_DB_PASSWORD_FORMAT` unset reports `passwordFormat` `plaintext`, creates the three login roles and the password-less `NOLOGIN` audit reader with no hand-made roles, a password rotation re-runs clean, and the `grants` phase then passes (from DG-582)
+  - 2026-12-17: the owner reported that the roles phase on this branch now works on their Neon deploy. Not yet recorded: the report's `passwordFormat`, whether the audit reader was created without a password, the rotation re-run and the `grants` phase. The box stays open until those are confirmed.
 
 ## Linked research
 

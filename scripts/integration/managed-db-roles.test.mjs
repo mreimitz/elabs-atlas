@@ -444,6 +444,57 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
     },
   );
 
+  // Neon forwards the PASSWORD literal of a role change to its control plane,
+  // which refuses a pre-hashed verifier. With neon_superuser present (or
+  // ATLAS_DB_PASSWORD_FORMAT=plaintext) the plaintext goes as an escaped
+  // literal; the server still stores its own SCRAM-SHA-256 hash.
+  await t.test(
+    "on Neon (neon_superuser exists) or by override the password goes as plaintext; the server hashes it",
+    async () => {
+      const verifier = async (role) =>
+        (
+          await su.query(
+            "SELECT rolpassword FROM pg_authid WHERE rolname = $1",
+            [role],
+          )
+        ).rows[0].rolpassword;
+      const logsIn = async (role, password) => {
+        const client = new pg.Client({
+          connectionString: at(role, password, database),
+        });
+        await client.connect();
+        await client.end();
+      };
+      await su.query("CREATE ROLE neon_superuser NOLOGIN");
+      cleanups.push(() => su.query("DROP ROLE IF EXISTS neon_superuser"));
+      await su.query(`ALTER ROLE ${ROLES.runtime} PASSWORD '${secret()}'`);
+      const neon = await applyRoles(config());
+      assert.equal(neon.passwordFormat, "plaintext");
+      assert.deepEqual(neon.changes.passwordsSet, [ROLES.runtime]);
+      await logsIn(ROLES.runtime, passwords.runtime);
+      assert.match(await verifier(ROLES.runtime), /^SCRAM-SHA-256\$/);
+      await su.query("DROP ROLE neon_superuser");
+
+      // The explicit override, through the real entry point.
+      await su.query(`ALTER ROLE ${ROLES.backup} PASSWORD '${secret()}'`);
+      const forced = cli("roles", { ATLAS_DB_PASSWORD_FORMAT: "plaintext" });
+      assert.equal(forced.status, 0, JSON.stringify(forced.err));
+      assert.equal(forced.out.passwordFormat, "plaintext");
+      assert.deepEqual(forced.out.changes.passwordsSet, [ROLES.backup]);
+      await logsIn(ROLES.backup, passwords.backup);
+      assert.match(await verifier(ROLES.backup), /^SCRAM-SHA-256\$/);
+
+      // Without the marker, auto detection is back on the hashed path.
+      const back = cli("roles");
+      assert.equal(back.status, 0, JSON.stringify(back.err));
+      assert.equal(back.out.passwordFormat, "scram");
+      assert.equal(back.out.changed, false);
+      const invalid = cli("roles", { ATLAS_DB_PASSWORD_FORMAT: "md5" });
+      assert.equal(invalid.status, 1);
+      assert.equal(invalid.err.code, "password-format-invalid");
+    },
+  );
+
   await t.test(
     "the real migrations run as atlas_migrator; the grants phase applies the files",
     async () => {

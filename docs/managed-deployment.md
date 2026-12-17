@@ -239,7 +239,7 @@ All three are `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSR
 **Phases.** `node scripts/db-roles-managed.mjs --phase roles|grants` (also `--phase=roles`):
 
 - **`roles`** (the `atlas-db-roles-init` job), before the first migration, and to rotate a password. Connects to the maintenance database named in `ATLAS_DB_ADMIN_URL` and requires `CREATEROLE` and `CREATEDB`. Then, in order:
-  1. Creates each missing role with a SCRAM-SHA-256 verifier computed locally, so the clear-text password never reaches the server or a server log.
+  1. Creates each missing role with a SCRAM-SHA-256 verifier computed locally, so the clear-text password never reaches the server or a server log. **Neon is the exception:** its compute forwards each role change's `PASSWORD` literal, as typed, to Neon's control plane, which refuses a pre-hashed verifier (the statement fails with SQLSTATE `XX000`). When the role `neon_superuser` exists, or `ATLAS_DB_PASSWORD_FORMAT=plaintext`, the script sends the password as an escaped plaintext literal instead, for both the create and the password reset in step 6; the server stores its own SCRAM-SHA-256 hash. `ATLAS_DB_PASSWORD_FORMAT=scram` forces the verifier. The password-less `NOLOGIN` audit reader needs no exception: Neon documents `NOLOGIN` roles, and its compute forwards a role created without a password without one.
   2. Removes `CREATEDB`, `CREATEROLE` or `NOLOGIN` if someone added them. It refuses to continue when a role has `SUPERUSER`, `REPLICATION` or `BYPASSRLS`, which only a superuser can remove.
   3. Grants the migrator membership described above.
   4. Creates `ATLAS_DB_NAME` (default `atlas`) as `OWNER atlas_migrator TEMPLATE template0 ENCODING 'UTF8'`, or transfers an existing database to the migrator.
@@ -256,9 +256,10 @@ All three are `LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSR
 
 **Configuration and output.**
 
-- **Environment:** `ATLAS_DB_ADMIN_URL`, optional `ATLAS_DB_NAME`, `ATLAS_DB_ADMIN_TLS` (`verify` by default; `disable` is accepted only for a loopback host), optional `ATLAS_DB_ADMIN_CA`, and for `roles` the three password variables. No `PG*` variable is read.
-- **Output:** one JSON line, `{"dbRoles":"complete",…}` with `changed` and the list of changes, or `{"dbRoles":"failed","code":…}` with a step and SQLSTATE. A failing grant file adds the server's message. Never a URL, password or verifier.
+- **Environment:** `ATLAS_DB_ADMIN_URL`, optional `ATLAS_DB_NAME`, `ATLAS_DB_ADMIN_TLS` (`verify` by default; `disable` is accepted only for a loopback host), optional `ATLAS_DB_ADMIN_CA`, optional `ATLAS_DB_PASSWORD_FORMAT` (`auto` by default: `plaintext` when `neon_superuser` exists, else `scram`; any other value fails with `password-format-invalid`), and for `roles` the three password variables. No `PG*` variable is read.
+- **Output:** one JSON line, `{"dbRoles":"complete",…}` with `changed`, the list of changes and, for `roles`, the `passwordFormat` used, or `{"dbRoles":"failed","code":…}` with a step and SQLSTATE. A failing grant file adds the server's message. Never a URL, password or verifier.
 - **Exit codes:** 0 on success, 1 on failure, 2 on wrong usage.
+- **Neon status:** the plaintext path is proved against PostgreSQL with a stand-in `neon_superuser` role and a fake Neon server that refuses verifiers (`scripts/tests/managed-db-roles-neon.test.mjs`); on a live Neon project, the owner reported a working roles phase on 2026-12-17; the full check (rotation re-run, `grants` phase) is not yet recorded.
 - **Repeated runs:** both phases are idempotent. A repeated run changes no role, membership, password, ownership or privilege.
 
 **Database and schema privileges** (`infra/azure/sql/10-database-and-schema.sql`):

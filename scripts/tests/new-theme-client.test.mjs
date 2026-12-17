@@ -166,6 +166,8 @@ test("DG-548: an empty start and a separate copy send their own fields alone", a
     ["document-design", { newDocumentDesign: { ...named, family: "basic" } }],
     ["story-template", { sourcePublicationId: source, asNew: named }],
     ["design-package", { packageId: source, asNew: named }],
+    ["story-template", { newStoryDesign: named, packageDraftId: source }],
+    ["document-design", { newDocumentDesign: named, packageDraftId: source }],
   ]) {
     const { fetcher, calls } = scriptedFetch({
       "GET /api/auth/csrf": () => respond(200, { token: CSRF }),

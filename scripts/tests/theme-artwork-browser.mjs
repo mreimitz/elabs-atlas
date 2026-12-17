@@ -402,11 +402,11 @@ try {
   await dialog.getByLabel("Name").fill("Wave");
   check(
     "a wrong file type is refused before sending",
-    /Only SVG and PNG/.test((await dialog.textContent()) ?? ""),
+    /Only SVG, PNG, JPEG and WebP/.test((await dialog.textContent()) ?? ""),
   );
   await input.setInputFiles(file("big.svg", Buffer.alloc(600 * 1024, 32)));
   check(
-    "a file over 512 KB is refused before sending",
+    "an SVG over 512 KB is refused before sending",
     /512 KB/.test((await dialog.textContent()) ?? ""),
   );
   await input.setInputFiles(file("unsafe.svg", UNSAFE));

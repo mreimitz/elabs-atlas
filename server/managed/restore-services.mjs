@@ -1058,7 +1058,10 @@ export function createRestoreServices(config) {
         ...(await themeArtworkDiagnostics(tx, {
           tenantId: c.settings.tenantId,
           text: l.text,
-          available: run.backed.artwork.keys(),
+          available: [...run.backed.artwork].map(([hash, f]) => [
+            hash,
+            { mediaType: f.contentType, byteLength: f.byteLength },
+          ]),
         })),
       );
     return captured;

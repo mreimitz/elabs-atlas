@@ -552,6 +552,15 @@ GRANT SELECT, INSERT ON public.design_package_draft_members TO atlas_runtime;
 GRANT SELECT, INSERT ON public.design_package_proposal_members TO atlas_runtime;
 GRANT SELECT, INSERT ON public.content_package_publications TO atlas_runtime;
 
+-- DG-551 (schema 141): the short-lived links that carry a theme package's
+-- files (server/managed/repositories/design-transfers.mjs). The runtime
+-- inserts a link with its files, marks each file used once (the trigger
+-- guard_design_transfer_file refuses a second time) and deletes ended links;
+-- the foreign key deletes their files. The backup role has no access.
+GRANT SELECT, INSERT, DELETE ON public.design_transfers TO atlas_runtime;
+GRANT SELECT, INSERT ON public.design_transfer_files TO atlas_runtime;
+GRANT UPDATE (used_at, content) ON public.design_transfer_files TO atlas_runtime;
+
 -- File import sources (DG-388, schema 100): the file a draft was imported
 -- from, written once in the import's own transaction
 -- (server/managed/file-import-services.mjs) and read by the import-source

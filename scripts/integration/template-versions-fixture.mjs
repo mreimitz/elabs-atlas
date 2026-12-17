@@ -87,6 +87,7 @@ export function call(port, path, { method = "GET", headers = {}, body } = {}) {
             status: res.statusCode,
             headers: res.headers,
             body: bytes.toString(),
+            bytes,
             json: json && bytes.length ? JSON.parse(bytes) : undefined,
           });
         });

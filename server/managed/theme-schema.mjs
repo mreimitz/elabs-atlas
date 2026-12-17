@@ -10,6 +10,11 @@ import {
   extensionRoles,
 } from "../../src/themes/extension-defaults.mjs";
 import { ZONE_ANCHORS } from "./design-zone-schema.mjs";
+import {
+  MAX_THEME_ARTWORK_PIECES,
+  THEME_ARTWORK_FORMATS,
+  THEME_ARTWORK_KINDS,
+} from "./theme-artwork-rules.mjs";
 
 /**
  * The brand-ui token names a theme may override, in contract order (241 for 6.0.0): the light
@@ -102,7 +107,7 @@ export default {
       description:
         "Artwork pieces by slug (a design piece slug), pictures by content hash; `design/<slug>` resolves here. Merges by slug. A piece is null when this theme retires it: the slug draws nothing, whatever a farther layer or the release holds (DG-323: a retired DG-178 piece folds to null).",
       type: "object",
-      maxProperties: 64,
+      maxProperties: MAX_THEME_ARTWORK_PIECES,
       propertyNames: { $ref: "#/$defs/piece-slug" },
       additionalProperties: {
         anyOf: [{ $ref: "#/$defs/artwork" }, { type: "null" }],
@@ -159,7 +164,12 @@ export default {
       required: ["image"],
       properties: {
         image: { type: "string", pattern: "^sha256:[0-9a-f]{64}$" },
-        format: { enum: ["svg", "png"] },
+        format: { enum: [...THEME_ARTWORK_FORMATS] },
+        kind: {
+          description:
+            "What the piece is for, and so how large its picture may be: a logo, an icon or an element (the default) up to 512 KiB, a background or a photo up to 8 MiB; an SVG always up to 512 KiB (DG-551).",
+          enum: [...THEME_ARTWORK_KINDS],
+        },
         label: { type: "string", minLength: 1, maxLength: 80 },
         family: { $ref: "#/$defs/name" },
         anchor: { enum: [...ZONE_ANCHORS] },

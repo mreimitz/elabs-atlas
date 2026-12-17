@@ -61,11 +61,19 @@ import {
 } from "./design-model";
 import { ArtworkPicture, GRID, ListSkeleton } from "./design-overview";
 import { PieceImage } from "./document-look";
-import { artworkSlug } from "../spec/artwork-splice.mjs";
+import {
+  artworkSlug,
+  type ArtworkFormat,
+  type ArtworkKind,
+} from "../spec/artwork-splice.mjs";
+import { THEME_ARTWORK_KINDS } from "../../server/managed/theme-artwork-rules.mjs";
 import {
   addArtwork,
+  ARTWORK_KIND_WORDS,
   artworkFileRefusal,
+  artworkKindOf,
   artworkPiecesOf,
+  likelyArtworkKind,
   replaceArtwork,
   retireArtwork,
   themeArtworkSrc,
@@ -74,6 +82,7 @@ import {
   retiredMemoryOf,
   type ArtworkOutcome,
   type ArtworkTarget,
+  type DraftArtworkPiece,
 } from "./theme-artwork-client";
 import {
   BlockedAction,
@@ -110,6 +119,8 @@ const KINDS: readonly ArtworkPiece["kind"][] = [
   "Wash",
 ];
 const ACCEPT = ".svg,.png,image/svg+xml,image/png";
+/** What a theme draft's dialog offers to choose from (DG-551). */
+const DRAFT_ACCEPT = `${ACCEPT},.jpg,.jpeg,.webp,image/jpeg,image/webp`;
 const MAX_BYTES = 1_000_000;
 /** What a colleague published while the draft was open (the conflict state). */
 const THEIRS_RETIRED = "streak";
@@ -652,16 +663,19 @@ function PieceDialog({
   draftMode,
 }: {
   /**
-   * A theme draft's dialog (DG-328): the piece takes a file and a name only (the splice's
-   * defaults place it), the file limit is the store's, and `run` stores the picture and writes
-   * the draft; it answers the words of a failure, or null once the draft holds the piece.
+   * A theme draft's dialog (DG-328): the piece takes a file, a name and a kind (the splice's
+   * defaults place it), the file limit is its kind's (DG-551), and `run` stores the picture and
+   * writes the draft; it answers the words of a failure, or null once the draft holds the piece.
+   * `kindOf` is the kind a piece to replace has now.
    */
   draftMode?: {
     run: (input: {
       file: File;
       name: string;
+      kind: ArtworkKind;
       replace: string | null;
     }) => Promise<string | null>;
+    kindOf: (id: string) => ArtworkKind;
     maxName: number;
   };
   dialog: { mode: "add" } | { mode: "replace"; id: string } | null;
@@ -675,6 +689,8 @@ function PieceDialog({
   const [file, setFile] = useState<File | null>(null);
   const [title, setTitle] = useState("");
   const [kind, setKind] = useState<ArtworkPiece["kind"]>("Line art");
+  // What the person chose; until then the file says what the piece most likely is.
+  const [chosenKind, setChosenKind] = useState<ArtworkKind | null>(null);
   const [submitted, setSubmitted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
@@ -698,13 +714,21 @@ function PieceDialog({
     if (open) return;
     setFile(null);
     setTitle("");
+    setChosenKind(null);
     setSubmitted(false);
     setBusy(false);
     setFailed(null);
     submitting.current = false;
   }, [open]);
   const add = dialog?.mode === "add";
-  const fileProblem = draftMode ? artworkFileRefusal(file) : fileRefusal(file);
+  const pieceKind: ArtworkKind =
+    chosenKind ??
+    (dialog?.mode === "replace" && draftMode
+      ? draftMode.kindOf(dialog.id)
+      : likelyArtworkKind(file));
+  const fileProblem = draftMode
+    ? artworkFileRefusal(file, pieceKind)
+    : fileRefusal(file);
   const id = draftMode ? (artworkSlug(title) ?? "") : slug(title);
   const nameProblem = !add
     ? null
@@ -728,6 +752,7 @@ function PieceDialog({
         .run({
           file,
           name: title.trim(),
+          kind: pieceKind,
           replace: dialog.mode === "replace" ? dialog.id : null,
         })
         .then((words) => {
@@ -758,7 +783,7 @@ function PieceDialog({
             </DialogTitle>
             <DialogDescription>
               {add
-                ? "Choose an SVG or PNG file and name the piece. It joins the theme’s draft."
+                ? "Choose a picture file and name the piece. It joins the theme’s draft."
                 : "Layouts and documents that use the piece keep their place and show the new picture once the version is approved."}
             </DialogDescription>
           </DialogHeader>
@@ -787,7 +812,7 @@ function PieceDialog({
               <input
                 ref={fileInput}
                 type="file"
-                accept={ACCEPT}
+                accept={draftMode ? DRAFT_ACCEPT : ACCEPT}
                 className="sr-only"
                 tabIndex={-1}
                 aria-hidden="true"
@@ -811,7 +836,7 @@ function PieceDialog({
                 {(submitted || file) && fileProblem
                   ? fileProblem
                   : draftMode
-                    ? "SVG or PNG, up to 512 KB."
+                    ? "SVG, PNG, JPEG or WebP, up to 512 KB. A background or a photo up to 8 MB."
                     : "SVG or PNG, up to 1 MB."}
               </p>
               {failed ? (
@@ -882,6 +907,26 @@ function PieceDialog({
                 )}
               </>
             ) : null}
+            {draftMode ? (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="artwork-kind">Kind</Label>
+                <Select
+                  value={pieceKind}
+                  onValueChange={(next) => setChosenKind(next as ArtworkKind)}
+                >
+                  <SelectTrigger id="artwork-kind" className="w-48">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {THEME_ARTWORK_KINDS.map((entry) => (
+                      <SelectItem key={entry} value={entry}>
+                        {ARTWORK_KIND_WORDS[entry]}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            ) : null}
           </DialogBody>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>
@@ -904,14 +949,24 @@ function PieceDialog({
 const DRAFT_NOTE =
   " Changes here are a draft until a design owner approves the version.";
 
-/** What a card says of its picture: the format it is stored in, never a default as a fact. */
-function pictureWords(format: unknown): string {
-  return format === "svg"
-    ? "SVG picture"
-    : format === "png"
-      ? "PNG picture"
+/** What a card says of its picture: its kind when it has one, and the format it is stored in, never a default as a fact. */
+function pictureWords(stored: DraftArtworkPiece["stored"]): string {
+  const format =
+    stored?.format && Object.hasOwn(FORMAT_WORDS, stored.format)
+      ? `${FORMAT_WORDS[stored.format]} picture`
       : "Picture";
+  // An element is every piece that names no kind, so only another kind is worth saying.
+  const kind = artworkKindOf(stored);
+  return kind === "element"
+    ? format
+    : `${ARTWORK_KIND_WORDS[kind]} · ${format}`;
 }
+const FORMAT_WORDS: Readonly<Record<ArtworkFormat, string>> = {
+  svg: "SVG",
+  png: "PNG",
+  jpeg: "JPEG",
+  webp: "WebP",
+};
 
 /** What the artwork screen is about, in one line. */
 function artworkIntro(label: string): string {
@@ -992,6 +1047,7 @@ export function ThemeDraftArtwork({
   const run = async (input: {
     file: File;
     name: string;
+    kind: ArtworkKind;
     replace: string | null;
   }) => {
     const mine = dialogRun.current;
@@ -1000,11 +1056,13 @@ export function ThemeDraftArtwork({
       ? await replaceArtwork(target, {
           slug: input.replace,
           file: input.file,
+          kind: input.kind,
           cancelled,
         })
       : await addArtwork(target, {
           name: input.name,
           file: input.file,
+          kind: input.kind,
           inUse,
           cancelled,
         });
@@ -1221,7 +1279,7 @@ export function ThemeDraftArtwork({
                   <span className="text-caption text-muted-foreground">
                     {entry.retired
                       ? "Retired in this draft"
-                      : pictureWords(entry.stored?.format)}
+                      : pictureWords(entry.stored)}
                   </span>
                 </span>
                 {editable ? (
@@ -1305,7 +1363,12 @@ export function ThemeDraftArtwork({
           setDialog(null);
         }}
         onCloseAutoFocus={focus.onCloseAutoFocus}
-        draftMode={{ run, maxName: 80 }}
+        draftMode={{
+          run,
+          maxName: 80,
+          kindOf: (id) =>
+            artworkKindOf(shown.find((entry) => entry.slug === id)?.stored),
+        }}
       />
       <AlertDialog
         open={retiring !== null}

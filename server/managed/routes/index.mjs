@@ -50,6 +50,7 @@ import {
 } from "./announcements.mjs";
 import { tagRoutes } from "./tags.mjs";
 import { themeArtworkRoutes } from "./theme-artwork.mjs";
+import { designTransferRoutes } from "./design-transfers.mjs";
 import { eventRoutes } from "./events.mjs";
 import { homePinRoutes } from "./home-pins.mjs";
 import { homePublishedRoutes } from "./home-published.mjs";
@@ -161,6 +162,9 @@ const coreRoutes = defineRoutes([
  * 503 until the composition provides `dependencies.tags`.
  * `themeArtworkRoutes` (DG-328) upload a picture a theme draft names and read a stored picture
  * by its content hash; 503 until the composition provides `dependencies.themeArtwork`.
+ * `designTransferRoutes` (DG-551) take and give the files of a theme package over a link an
+ * MCP client asked for (no session; the link is the credential); 503 until the composition
+ * provides `dependencies.designTransfers`.
  * `eventRoutes` (DG-338) stream `document.changed` events the caller may read as server-sent
  * events; 503 `events-disabled` until the composition provides `dependencies.events` (the
  * server setting `ATLAS_EVENT_STREAM_ENABLED`).
@@ -223,6 +227,7 @@ export const managedRouteFragments = Object.freeze([
   announcementRoutes,
   tagRoutes,
   themeArtworkRoutes,
+  designTransferRoutes,
   eventRoutes,
   homePinRoutes,
   homePublishedRoutes,

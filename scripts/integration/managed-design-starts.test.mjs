@@ -16,6 +16,7 @@ import { call } from "./template-versions-fixture.mjs";
  * - S3: a copy as next version stays the same package.
  * - S4: a copy under a new name is a package of its own; the original does not change.
  * - S5: who may not change every section a start needs gets nothing.
+ * - DG-551: an open package draft takes a further new design, or stays as it was.
  */
 function refused(response, status, code) {
   assert.equal(response.status, status, response.body);
@@ -374,4 +375,136 @@ test("a new package whose name or design is gone by the approval publishes nothi
   assert.ok([409, 422].includes(late.status), late.body);
   assert.deepEqual(await d.written(), before);
   assert.equal((await w.record(members.theme[0].id)).publishedAs ?? null, null);
+});
+
+test("DG-551: an open package draft takes a further new design on the package's theme", async (t) => {
+  const d = await startsWorld(t);
+  const { w, erin, paula, theo, nick } = d;
+  const textOf = async (id) =>
+    d.revisionText((await w.record(id)).headRevisionId);
+  const memberTexts = async (id) =>
+    Object.values(await d.members(id))
+      .flat()
+      .map((m) => YAML.parse(m.text));
+
+  // Into a package that was never published.
+  const fresh = await d.draftOf(paula, {
+    newPackage: { name: "autumn", label: "Autumn" },
+  });
+  const started = `# Kept note\n${await textOf(fresh.documentId)}`;
+  await d.saveDraft(paula, fresh.documentId, started);
+  const pitch = await d.draftOf(paula, {
+    newStoryDesign: { name: "pitch", label: "Pitch" },
+    packageDraftId: fresh.documentId,
+  });
+  assert.equal(pitch.kind, "story-template");
+  assert.equal(pitch.packageDraftId, fresh.documentId);
+  const report = await d.draftOf(paula, {
+    newDocumentDesign: { name: "report", label: "Report", family: "basic" },
+    packageDraftId: fresh.documentId,
+  });
+  assert.equal(report.kind, "document-design");
+  const text = await textOf(fresh.documentId);
+  assert.match(text, /^# Kept note$/m);
+  const manifest = YAML.parse(text);
+  assert.deepEqual(manifest["story-designs"], {
+    autumn: "1.0.0",
+    pitch: "1.0.0",
+  });
+  assert.deepEqual(manifest["document-designs"], {
+    autumn: "1.0.0",
+    report: "1.0.0",
+  });
+  for (const design of await memberTexts(fresh.documentId))
+    if (["pitch", "report"].includes(design.template ?? design.design)) {
+      assert.equal(design.theme, "autumn");
+      assert.equal(design.version, "1.0.0");
+    }
+  const { bump } = await d.bump(paula, fresh.documentId);
+  assert.equal(bump.ok, true, JSON.stringify(bump.problems));
+  assert.equal(bump.members.length, 5);
+
+  // Whatever is refused leaves the package draft and the designs as they were.
+  const free = { name: "late", label: "Late" };
+  const before = await d.written();
+  const into = (who, packageDraftId, newStoryDesign = free) =>
+    d.start(who, { newStoryDesign, packageDraftId });
+  for (const who of [erin, theo, nick])
+    refused(await into(who, fresh.documentId), 404, "not-found");
+  refused(await into(paula, pitch.documentId), 404, "not-found");
+  refused(await into(paula, randomUUID()), 404, "not-found");
+  refused(
+    await into(paula, fresh.documentId, { name: "pitch", label: "Pitch" }),
+    409,
+    "conflict",
+  );
+  assert.equal(
+    (
+      await d.start(paula, {
+        newTheme: free,
+        packageDraftId: fresh.documentId,
+      })
+    ).status,
+    400,
+    "a package has exactly one theme",
+  );
+  assert.deepEqual(await d.written(), before);
+
+  const submitted = await d.proposeNew(paula, fresh.documentId);
+  assert.equal(submitted.status, 201, submitted.body);
+  d.published(await w.approve(erin, submitted.json));
+  const { autumn } = await d.packages();
+  assert.equal(autumn.members, 5);
+  // Approved, it is a draft no more: the next version starts from the published package.
+  refused(await into(paula, fresh.documentId), 404, "not-found");
+
+  // Into the next version of a published package; the version stays the person's to raise.
+  const theirs = await d.draftOf(erin, { packageId: autumn.id });
+  const next = await d.draftOf(paula, { packageId: autumn.id });
+  // A draft of a published package may be saved with errors; it takes a design once they are fixed.
+  const sound = await textOf(next.documentId);
+  await d.saveDraft(paula, next.documentId, sound.replace(/^theme: .*$/m, ""));
+  const broken = await d.written();
+  const errors = refused(
+    await into(paula, next.documentId),
+    422,
+    "validation-failed",
+  );
+  assert.match(
+    errors.json.error,
+    /^The design was not added to the theme package\. .*has errors/,
+  );
+  assert.deepEqual(await d.written(), broken);
+  await d.saveDraft(paula, next.documentId, sound);
+  await d.draftOf(paula, {
+    newStoryDesign: { name: "board", label: "Board" },
+    packageDraftId: next.documentId,
+  });
+  const small = (await d.bump(paula, next.documentId)).bump;
+  assert.equal(small.ok, false);
+  assert.deepEqual(
+    small.members.filter((m) => m.change !== "unchanged").map((m) => m.name),
+    ["board"],
+  );
+  await d.setVersion(paula, next.documentId, "1.1.0");
+  const second = await d.submit(paula, autumn.id, next.documentId);
+  assert.equal(second.status, 201, second.body);
+  d.published(await w.approve(erin, second.json));
+  const last = (await d.packages()).autumn;
+  assert.equal(last.version, "1.1.0");
+  assert.equal(last.members, 6);
+  assert.deepEqual(
+    (await d.versions(await d.story("On board", { template: "board" }))).length,
+    3,
+  );
+
+  // A draft behind the published package takes no new design.
+  const behind = await d.written();
+  const late = refused(
+    await into(erin, theirs.documentId),
+    422,
+    "validation-failed",
+  );
+  assert.match(late.body, /newer version/);
+  assert.deepEqual(await d.written(), behind);
 });

@@ -1,9 +1,14 @@
+import { randomUUID } from "node:crypto";
+import { json, logSafely } from "../http.mjs";
+import { MAX_THEME_ARTWORK_BYTES } from "../theme-artwork-rules.mjs";
+import { readMultipartForm } from "./multipart.mjs";
 import { defineRoutes } from "./table.mjs";
 import {
   TransportError,
   clearedSessionCookies,
   managedCookies,
   publicError,
+  singleHeader,
 } from "./transport.mjs";
 import {
   domainError,
@@ -19,9 +24,12 @@ import {
  * key's person (server/managed/mcp/design-area-tools.mjs); reading the bytes stays excluded
  * (raw-bytes).
  */
-const ADAPTER_METHODS = Object.freeze(["upload", "read"]);
-/** The upload body: a 512 KiB picture as a base64 data URL, plus the JSON around it. */
+const ADAPTER_METHODS = Object.freeze(["authorizeUpload", "upload", "read"]);
+/** The JSON upload body: a 512 KiB picture as a base64 data URL, plus the JSON around it. */
 export const THEME_ARTWORK_BODY_BYTES = 768 * 1024;
+/** The multipart upload body (DG-551): the largest picture plus its framing. */
+export const THEME_ARTWORK_FORM_BYTES = MAX_THEME_ARTWORK_BYTES + 64 * 1024;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const IMAGE = /^sha256:[a-f0-9]{64}$/;
 /**
  * The inert image headers of a stored picture. `no-store` like every contract read (the
@@ -77,11 +85,18 @@ export function uploadError(error) {
  * POST /api/v1/documents/{documentId}/theme-artwork: `protectedWrite`'s order (session cookie
  * 401; adapter 503; exact Origin and session-bound X-CSRF-Token 403; canonical UUID and empty
  * query 400; Idempotency-Key and If-Match refused 400; JSON body at most
- * THEME_ARTWORK_BODY_BYTES 413), then the service: the picture's checks (400, 413, 422) and the
+ * THEME_ARTWORK_BODY_BYTES 413; a multipart body goes to `uploadThemeArtworkForm`), then the
+ * service: the picture's checks (400, 413, 422) and the
  * `document.write` decision on a theme document (404 otherwise). 200 with the picture's
  * `image` (`sha256:<hash>`), also when the same bytes were stored before (`created: false`).
  */
 async function uploadThemeArtwork(context) {
+  if (
+    /^multipart\/form-data\b/i.test(
+      singleHeader(context.req, "content-type") ?? "",
+    )
+  )
+    return uploadThemeArtworkForm(context);
   const service = context.dependencies?.themeArtwork;
   if (!managedCookies(context.req).session)
     throw new TransportError(
@@ -100,7 +115,86 @@ async function uploadThemeArtwork(context) {
         requestId,
       }),
     }),
-  )(context);
+  )({ ...context, bodyLimit: THEME_ARTWORK_BODY_BYTES });
+}
+
+/**
+ * The same route with a `multipart/form-data` body (DG-551): the picture's own bytes in `file`
+ * and its type in `contentType`, so an 8 MiB background is not sent as base64. Same order and
+ * answers as the JSON form, with one step more: the `document.write` decision comes before the
+ * body is read, so only someone who may edit the theme sends 8 MiB.
+ */
+async function uploadThemeArtworkForm({
+  req,
+  res,
+  params = {},
+  dependencies,
+  requestId,
+  bodyLimit,
+  logger,
+}) {
+  const cookies = managedCookies(req);
+  if (!cookies.session)
+    throw new TransportError(
+      401,
+      "authentication-required",
+      "Authentication is required.",
+    );
+  const { identity, themeArtwork } = dependencies ?? {};
+  if (
+    typeof identity?.authenticateUnsafe !== "function" ||
+    !themeArtwork ||
+    !Number.isSafeInteger(bodyLimit)
+  )
+    throw unavailable();
+  try {
+    const actor = await identity.authenticateUnsafe({
+      origin: singleHeader(req, "origin"),
+      sessionToken: cookies.session,
+      csrfToken: singleHeader(req, "x-csrf-token"),
+    });
+    parseQuery(req.url);
+    if (
+      !UUID.test(params.documentId) ||
+      singleHeader(req, "idempotency-key") !== undefined ||
+      singleHeader(req, "if-match") !== undefined
+    )
+      throw new TransportError(400, "invalid-request", "Invalid request.");
+    try {
+      await themeArtwork.authorizeUpload({
+        actor,
+        documentId: params.documentId,
+      });
+    } catch (error) {
+      req.on("error", () => {});
+      req.resume();
+      throw error;
+    }
+    const form = await readMultipartForm(req, {
+      limit: bodyLimit,
+      fields: ["contentType"],
+      file: "file",
+    });
+    const auditRequestId = randomUUID();
+    const result = await themeArtwork.upload({
+      actor,
+      documentId: params.documentId,
+      body: { contentType: form.fields.contentType, bytes: form.file },
+      requestId: auditRequestId,
+    });
+    if (logger)
+      logSafely(logger, {
+        event: "command-audited",
+        requestId,
+        auditRequestId,
+      });
+    json(req, res, 200, result);
+  } catch (error) {
+    const mapped = uploadError(error);
+    if (publicError(mapped).status === 401)
+      res.setHeader("Set-Cookie", clearedSessionCookies());
+    throw mapped;
+  }
 }
 
 /**
@@ -162,7 +256,8 @@ export const themeArtworkRoutes = defineRoutes([
     name: "theme-artwork-upload",
     method: "POST",
     path: "/api/v1/documents/{documentId}/theme-artwork",
-    maxBodyBytes: THEME_ARTWORK_BODY_BYTES,
+    maxBodyBytes: THEME_ARTWORK_FORM_BYTES,
+    upload: true,
     handler: uploadThemeArtwork,
   },
   {

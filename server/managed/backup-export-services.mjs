@@ -7,6 +7,7 @@ import {
   sanitizeSegment,
 } from "./export-paths.mjs";
 import { assetKind } from "./asset-kinds.mjs";
+import { themeArtworkFormat } from "./theme-artwork-rules.mjs";
 import { OWNED_KIND, mayOwnCharts } from "./owned-charts.mjs";
 import {
   BACKUP_PAGE,
@@ -578,7 +579,7 @@ export function documentImagesManifest(plan) {
 // Theme artwork (DG-328, lead decision 2026-11-19: user data a published
 // theme depends on is never left out): every picture the tenant holds for
 // a theme to name by `sha256:<hash>`, written once per hash as
-// `theme-artwork/<hash>.<svg|png>`. That is the theme artwork store
+// `theme-artwork/<hash>.<svg|png|jpg|webp>`. That is the theme artwork store
 // (migration 094) and the frozen DG-178 pictures (migrations 035 and 050,
 // read only) a folded default theme names by the same hash, so every hash a
 // restored theme names has its bytes in the backup. Unnamed uploads are
@@ -621,10 +622,7 @@ async function readThemeArtwork(tx, { tenantId }) {
         ])
       ).rows;
       for (const r of rows) {
-        if (
-          !/^[a-f0-9]{64}$/.test(r.hash ?? "") ||
-          !["image/svg+xml", "image/png"].includes(r.type)
-        )
+        if (!/^[a-f0-9]{64}$/.test(r.hash ?? "") || !themeArtworkFormat(r.type))
           throw inconsistent();
         pictures.push({
           source,

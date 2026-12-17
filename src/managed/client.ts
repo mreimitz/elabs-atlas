@@ -1347,6 +1347,8 @@ export interface ManagedClient {
    * one; a version of a packaged design opens its draft inside it (`packageDraftId`).
    * DG-548: `newStoryDesign` and `newPackage` start empty; `asNew` makes the draft a separate
    * design under its own name instead of the next version of its source.
+   * DG-551: `packageDraftId` puts a new story or document design into the caller's open draft of
+   * a theme package.
    */
   createDesignDraft(
     input:
@@ -1354,7 +1356,10 @@ export interface ManagedClient {
       | { sourcePublicationId: string; asNew: { name: string; label: string } }
       | { packageId: string; asNew?: { name: string; label: string } }
       | { newTheme: { name: string; label: string } }
-      | { newStoryDesign: { name: string; label: string } }
+      | {
+          newStoryDesign: { name: string; label: string };
+          packageDraftId?: string;
+        }
       | { newPackage: { name: string; label: string } }
       | {
           newDocumentDesign: {
@@ -1362,6 +1367,7 @@ export interface ManagedClient {
             label: string;
             family?: "plain" | "whitepaper" | "basic";
           };
+          packageDraftId?: string;
         },
   ): Promise<DesignDraft>;
   /**
@@ -2136,9 +2142,13 @@ function designDraftBody(
     name,
     label,
   });
+  const inPackage =
+    "packageDraftId" in input && input.packageDraftId !== undefined
+      ? { packageDraftId: id(input.packageDraftId) }
+      : {};
   if ("newTheme" in input) return { newTheme: named(input.newTheme) };
   if ("newStoryDesign" in input)
-    return { newStoryDesign: named(input.newStoryDesign) };
+    return { newStoryDesign: named(input.newStoryDesign), ...inPackage };
   if ("newPackage" in input) return { newPackage: named(input.newPackage) };
   if ("newDocumentDesign" in input) {
     const { family } = input.newDocumentDesign;
@@ -2147,6 +2157,7 @@ function designDraftBody(
         ...named(input.newDocumentDesign),
         ...(family ? { family } : {}),
       },
+      ...inPackage,
     };
   }
   const asNew =

@@ -71,6 +71,7 @@ import { StoreError } from "./store-errors.mjs";
 import { lru } from "./lru.mjs";
 import { checkDesignPublication } from "./design-versions.mjs";
 import { createDecisions } from "./design-decisions.mjs";
+import { MAX_EFFECTIVE_ARTWORK_PIECES } from "./theme-artwork-rules.mjs";
 import {
   forgetPackagePublication,
   loadPackageEntries,
@@ -483,7 +484,7 @@ export async function resolveSubject(subject, loaded, { view = "live" } = {}) {
 }
 
 /** The most artwork pieces an effective theme lists (`EffectiveTheme.effective.artwork`). */
-export const MAX_EFFECTIVE_ARTWORK = 200;
+export const MAX_EFFECTIVE_ARTWORK = MAX_EFFECTIVE_ARTWORK_PIECES;
 
 /**
  * DG-569: the order a `design/<slug>` picture resolves in. The artwork the design's own theme

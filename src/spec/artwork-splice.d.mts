@@ -1,4 +1,8 @@
 /** Types of artwork-splice.mjs (DG-328): span-scoped edits of a theme's artwork pieces. */
+import type {
+  ThemeArtworkFormat,
+  ThemeArtworkKind,
+} from "../../server/managed/theme-artwork-rules.mjs";
 import type { SpliceResult, SpliceSpan } from "./design-splice.mjs";
 
 /** Why an artwork operation wrote nothing; `taken` is a slug already in use. */
@@ -11,12 +15,15 @@ export type ArtworkSpliceFailure = {
   detail?: string;
 };
 
-export type ArtworkFormat = "svg" | "png";
+export type ArtworkFormat = ThemeArtworkFormat;
+export type ArtworkKind = ThemeArtworkKind;
 
 /** A piece as stored: `image` is `sha256:<64 lowercase hex>`. */
 export interface ArtworkPiece {
   image: string;
   format?: ArtworkFormat;
+  /** What the piece is for (DG-551); absent: an element. */
+  kind?: ArtworkKind;
   label?: string;
   family?: string;
   anchor?: string;
@@ -45,6 +52,8 @@ export declare function addArtworkPiece(
     name: string;
     image: string;
     format: ArtworkFormat;
+    /** Written only when given. */
+    kind?: ArtworkKind;
     /** What the caller saw at the slug: absent is `null`/`undefined`. */
     read: unknown;
     /** Slugs the resolved theme already shows (inherited pieces). */
@@ -56,7 +65,14 @@ export declare function addArtworkPiece(
 
 export declare function replaceArtworkImage(
   text: string,
-  op: { slug: string; image: string; format: ArtworkFormat; read: unknown },
+  op: {
+    slug: string;
+    image: string;
+    format: ArtworkFormat;
+    /** Written only when given (a larger picture can need another kind). */
+    kind?: ArtworkKind;
+    read: unknown;
+  },
 ): SpliceResult | ArtworkSpliceFailure;
 
 export declare function retireArtworkPiece(

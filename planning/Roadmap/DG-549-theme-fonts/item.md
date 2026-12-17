@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Fonts as files in the theme"
 description: "A theme carries its font files with source and licence, and every content surface (canvas, stories, document pages, print and PDF, the offline published viewer) draws with them; the application look keeps the edition build's fonts."
 tags: ["roadmap", "DG-549"]
-timestamp: "2026-12-17T15:10:27Z"
+timestamp: "2026-12-17T19:59:35Z"
 status: "planned"
 depends_on: ["DG-547"]
 mcp: "in-item"
@@ -56,6 +56,7 @@ Read on 2026-12-05.
 | F3 | Font without a licence record | Proposal refused with a message naming the font | DB suite |
 | F4 | Broken font file | Base font used; diagnostic shown | Unit and walk |
 | F5 | Application interface | Unchanged fonts | Walk screenshot |
+| F6 | Import a bundle that holds font files, then export it | One upload pass sends them with the pictures; the draft theme names them; the export gives them back byte for byte (the font half of DG-551's B1) | DB suite |
 
 ## MCP slice
 

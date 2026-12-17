@@ -94,6 +94,59 @@ test("add writes one new piece with the add defaults and leaves every other byte
   });
 });
 
+test("DG-551: a kind is written after the format, and a replace writes one only when given", () => {
+  const added = addArtworkPiece(BASE, {
+    name: "Skyline",
+    image: B,
+    format: "jpeg",
+    kind: "background",
+    read: null,
+  });
+  assert.equal(added.ok, true, added.detail);
+  assert.ok(
+    added.text.includes(
+      `  skyline:\n    image: ${B}\n    format: jpeg\n    kind: background\n    label: Skyline\n`,
+    ),
+  );
+  const read = readArtworkPiece(BASE, "waves").value;
+  const replaced = replaceArtworkImage(BASE, {
+    slug: "waves",
+    image: C,
+    format: "webp",
+    kind: "photo",
+    read,
+  });
+  assert.equal(replaced.ok, true, replaced.detail);
+  assert.deepEqual(readArtworkPiece(replaced.text, "waves").value, {
+    ...read,
+    image: C,
+    format: "webp",
+    kind: "photo",
+  });
+  for (const wrong of [
+    { format: "gif" },
+    { kind: "wallpaper" },
+    { kind: null },
+  ])
+    for (const refused of [
+      addArtworkPiece(BASE, {
+        name: "Skyline",
+        image: B,
+        format: "jpeg",
+        read: null,
+        ...wrong,
+      }),
+      replaceArtworkImage(BASE, {
+        slug: "waves",
+        image: C,
+        format: "jpeg",
+        read,
+        ...wrong,
+      }),
+    ])
+      assert.equal(refused.reason, "invalid", JSON.stringify(wrong));
+});
+
 test("add creates the artwork group after logos when the theme has none", () => {
   const text = "name: T\nlogos:\n  primary: a.svg\nslide:\n  x: 1\n";
   const result = addArtworkPiece(text, {

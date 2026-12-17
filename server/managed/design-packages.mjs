@@ -243,8 +243,8 @@ export function sameExceptVersion(a, b) {
 }
 
 /**
- * Package YAML `text` with its member versions set to `members` (`[{ kind, name, version }]`,
- * each already named by the text); every other key, comment and line stays. The text itself
+ * Package YAML `text` with its member versions set to `members` (`[{ kind, name, version }]`);
+ * one the text does not name yet is added (DG-551). Every other key, comment and line stays. The text itself
  * when nothing differs; null when the result is not a valid package.
  */
 export function withMemberVersions(text, members) {
@@ -303,6 +303,22 @@ export async function packageOf(tx, memberDocumentId) {
       memberDocumentId,
     ) ?? null
   );
+}
+
+/**
+ * DG-551: whether `document` (a stored document or its policy facts) is `actorId`'s own package
+ * draft that still takes changes. Two shapes exist: a draft of a published package is a private
+ * copy with its `lineage`; a package that was never published (DG-548) is an original in the
+ * person's Personal root, so `shared` like every original there, without lineage or publication.
+ * Its approval publishes another document and links it (`publishedAs`), and it is a draft no more.
+ */
+export function isOwnPackageDraft(document, actorId) {
+  if (document?.kind !== "design-package" || document.ownerId !== actorId)
+    return false;
+  return document.lineage
+    ? document.visibility === "private"
+    : (document.publishedAs ?? null) === null &&
+        (document.publicationId ?? null) === null;
 }
 
 /**

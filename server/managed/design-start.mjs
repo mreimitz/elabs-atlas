@@ -121,7 +121,8 @@ export function copiedNames(members, { was, name }) {
 export const tooLongName = (names) =>
   names.find((n) => n.name.length > MAX_NAME)?.name ?? null;
 
-const titleOf = (label, kind) => `${label} (${KIND_TITLES[kind]})`;
+/** The title of the draft of a package's design of `kind`. */
+export const titleOf = (label, kind) => `${label} (${KIND_TITLES[kind]})`;
 
 /**
  * An empty theme package `name`: `{ text, members: [{ kind, name, title, text }] }`, the theme

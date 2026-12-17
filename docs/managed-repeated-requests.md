@@ -227,6 +227,8 @@ nothing. The client shows the refusal; the change was made once.
 - `betterAuthPasskeyRegistration`: a used challenge is 400 and stores nothing.
 - `revokeApiKey`: an already revoked key is 404.
 - `replaceComponentOccurrences`: the selection is stale after the first replace (409).
+- `putDesignTransferFile`: an import link takes each file once; a file it already took is 409 and
+  stores nothing.
 - `submitProposal`: a revision is in at most one open proposal (409 `revision-already-proposed`); a design of a theme package is never proposed alone (409 `design-package-member`, DG-547); a legacy title over 512 characters or 2048 bytes is refused before anything is stored (400 `title-too-long`, DG-525).
 - `createFolderPublication`: one open or publishing publication per folder (unique index); a
   direct publication that already finished in one call is planned and published again with the

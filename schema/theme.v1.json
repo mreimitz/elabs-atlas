@@ -627,7 +627,7 @@
     "artwork": {
       "description": "Artwork pieces by slug (a design piece slug), pictures by content hash; `design/<slug>` resolves here. Merges by slug. A piece is null when this theme retires it: the slug draws nothing, whatever a farther layer or the release holds (DG-323: a retired DG-178 piece folds to null).",
       "type": "object",
-      "maxProperties": 64,
+      "maxProperties": 400,
       "propertyNames": {
         "$ref": "#/$defs/piece-slug"
       },
@@ -886,7 +886,11 @@
           "pattern": "^sha256:[0-9a-f]{64}$"
         },
         "format": {
-          "enum": ["svg", "png"]
+          "enum": ["svg", "png", "jpeg", "webp"]
+        },
+        "kind": {
+          "description": "What the piece is for, and so how large its picture may be: a logo, an icon or an element (the default) up to 512 KiB, a background or a photo up to 8 MiB; an SVG always up to 512 KiB (DG-551).",
+          "enum": ["logo", "icon", "element", "background", "photo"]
         },
         "label": {
           "type": "string",

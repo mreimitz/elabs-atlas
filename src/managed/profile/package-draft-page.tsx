@@ -30,6 +30,7 @@ import {
   packageLabel,
 } from "../../design/design-model";
 import { NEW_DRAFT_LABELS } from "../../design/new-draft-dialog";
+import { NewPackageMemberDialog } from "../../design/new-package-member-dialog";
 import { shortVersion } from "../../design/short-version.mjs";
 import { navigate } from "../../routes/use-hash";
 import { openAction } from "../action-host";
@@ -66,6 +67,7 @@ export const PACKAGE_DRAFT_LABELS = {
     "This version line cannot be changed here. Change it in Source.",
   takeVersion: (version: string) => `Use ${version}`,
   designs: "Designs",
+  addDesign: "Add design",
   submit: "Submit package",
   checking: "Checking what this package would publish…",
   checkFailed: "Atlas could not check this package.",
@@ -117,6 +119,7 @@ export function PackageDraftPage({ path, form, readOnly }: ProfilePageProps) {
     head?.id ?? null,
   );
   const bump = check.status === "ready" ? check.bump : null;
+  const [adding, setAdding] = useState(false);
   const maySubmit = shown?.document.lineage
     ? shown.permissions.submit
     : shown?.permissions.publish;
@@ -248,9 +251,26 @@ export function PackageDraftPage({ path, form, readOnly }: ProfilePageProps) {
         aria-label={PACKAGE_DRAFT_LABELS.designs}
         className="flex min-w-0 flex-col gap-2"
       >
-        <Heading level={2} size="subtitle">
-          {PACKAGE_DRAFT_LABELS.designs}
-        </Heading>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-6 gap-y-2">
+          <Heading level={2} size="subtitle">
+            {PACKAGE_DRAFT_LABELS.designs}
+          </Heading>
+          {/* DG-551: beside the list it lengthens. It writes the saved package, so text not yet
+              saved waits, and an outdated draft takes no more work. */}
+          {mayEdit && shown && draft !== null && !outdated ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              className={PROFILE_PHONE_TARGET}
+              aria-haspopup="dialog"
+              disabled={!shown.settled}
+              data-slot="package-add-design"
+              onClick={() => setAdding(true)}
+            >
+              {PACKAGE_DRAFT_LABELS.addDesign}
+            </Button>
+          ) : null}
+        </div>
         <ul className="m-0 flex list-none flex-col p-0">
           {rows.map((row) => (
             <MemberRow
@@ -270,6 +290,13 @@ export function PackageDraftPage({ path, form, readOnly }: ProfilePageProps) {
           ))}
         </ul>
       </section>
+      {shown ? (
+        <NewPackageMemberDialog
+          open={adding}
+          packageDraftId={shown.document.id}
+          onClose={() => setAdding(false)}
+        />
+      ) : null}
     </ProfilePageFrame>
   );
 }

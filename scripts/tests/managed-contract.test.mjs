@@ -243,6 +243,13 @@ test("managed OpenAPI references, operation IDs and path identities are complete
       if (op.operationId === "downloadMcpSkill" && name === "skill") {
         assert.match(parameter.schema.pattern, /^\^\[a-z\]/);
         assert.ok(parameter.schema.maxLength > 0);
+      } else if (op.path.startsWith("/api/v1/design-transfers/")) {
+        // DG-551: a link's token and a file's content hash, both fixed in form.
+        assert.match(
+          parameter.schema.pattern,
+          /^\^(\[A-Za-z0-9_-\]\{43\}|\(bundle\|\[a-f0-9\]\{64\}\))\$$/,
+        );
+        assert.ok(parameter.schema.maxLength > 0);
       } else assert.equal(parameter.schema.format, "uuid");
     }
     assert.match(op["x-work-item"], /^DG-\d+$/);
@@ -295,6 +302,12 @@ const SETUP_SESSION_OPERATIONS = Object.freeze([
   "testSetupMail",
   "putSetupMail",
   "completeSetup",
+]);
+// DG-551: the files of a theme package over a link. The token in the path is the
+// only credential, so no session, key, CSRF token or Origin is named.
+const DESIGN_LINK_OPERATIONS = Object.freeze([
+  "putDesignTransferFile",
+  "getDesignTransferFile",
 ]);
 const IDENTITY_ENGINE_OPERATIONS = Object.freeze([
   "betterAuthSignInEmail",
@@ -359,6 +372,20 @@ test("every protected operation has identity, policy and CSRF boundaries", () =>
           undefined,
           `${op.operationId}: ${code}`,
         );
+    } else if (DESIGN_LINK_OPERATIONS.includes(op.operationId)) {
+      assert.equal(op.path, "/api/v1/design-transfers/{token}/{file}");
+      assert.deepEqual(op.security, [], op.operationId);
+      assert.ok(actions[op["x-authorization-action"]], op.operationId);
+      assert.match(op["x-auth-protocol-exception"], /only credential/);
+      // One uniform refusal: never 401 or 403, which would tell links apart.
+      for (const code of [404, 409, 503])
+        assert.ok(op.responses[code], `${op.operationId}: ${code}`);
+      for (const code of [401, 403])
+        assert.equal(
+          op.responses[code],
+          undefined,
+          `${op.operationId}: ${code}`,
+        );
     } else {
       assert.deepEqual(
         op.security,
@@ -400,6 +427,15 @@ test("every protected operation has identity, policy and CSRF boundaries", () =>
       // No session, so no CSRF token, Origin or any other parameter.
       assert.deepEqual(op.parameters, [], op.operationId);
       assert.equal(op.requestBody, undefined, op.operationId);
+    } else if (DESIGN_LINK_OPERATIONS.includes(op.operationId)) {
+      assert.deepEqual(
+        op.parameters.map(resolve).map((item) => [item.in, item.name]),
+        [
+          ["path", "token"],
+          ["path", "file"],
+        ],
+        op.operationId,
+      );
     } else if (["post", "put", "patch", "delete"].includes(op.method)) {
       assert.ok(
         op.parameters
@@ -613,6 +649,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/deleted-folders/{folderId}",
     "GET /api/v1/design-area",
     "GET /api/v1/design-drafts/{documentId}/package",
+    "GET /api/v1/design-transfers/{token}/{file}",
     "GET /api/v1/documents",
     "GET /api/v1/documents/{documentId}",
     "GET /api/v1/documents/{documentId}/access",
@@ -755,6 +792,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "PUT /api/v1/admin/home/featured",
     "PUT /api/v1/admin/sign-in",
     "PUT /api/v1/admin/users/{subjectId}/administrator",
+    "PUT /api/v1/design-transfers/{token}/{file}",
     "PUT /api/v1/documents/{documentId}/access",
     "PUT /api/v1/documents/{documentId}/owner",
     "PUT /api/v1/documents/{documentId}/watch",
@@ -3581,6 +3619,8 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "uploadThemeArtwork",
         "saveRevision",
         "getDesignDraftPackage",
+        "putDesignTransferFile",
+        "getDesignTransferFile",
       ],
     ],
     [
@@ -3596,6 +3636,8 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "uploadThemeArtwork",
         "saveRevision",
         "getDesignDraftPackage",
+        "putDesignTransferFile",
+        "getDesignTransferFile",
       ],
     ],
     // DG-335 (4.1.0): the comment, proposal and access facades.
@@ -4146,11 +4188,12 @@ test("authoring, public and review routes have explicit safe response contracts"
   for (const op of operations) {
     // The scheduler trigger takes no Origin (no browser; asserted above), nor
     // does the SAML assertion consumer service (the provider's cross-site POST;
-    // asserted above).
+    // asserted above), nor a link's upload (a script; the token is the credential).
     if (
       ["post", "put", "patch", "delete"].includes(op.method) &&
       !SCHEDULER_TRIGGER_OPERATIONS.includes(op.operationId) &&
-      !IDENTITY_CROSS_SITE_OPERATIONS.includes(op.operationId)
+      !IDENTITY_CROSS_SITE_OPERATIONS.includes(op.operationId) &&
+      !DESIGN_LINK_OPERATIONS.includes(op.operationId)
     )
       assert.ok(
         op.parameters
@@ -5448,7 +5491,7 @@ test("DG-382 render features: the contract says a deployment without a render se
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
   // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.64.0");
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.65.0");
 });
 
 // DG-403 (contract 1.32.0, owner decision 2026-11-30).
@@ -5557,8 +5600,10 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
   // 1.80.0 (DG-579) the browser's first workspace visit.
   // 1.81.0 (DG-537) the asset search finds whiteboards.
   // 1.82.0 (DG-547) theme packages.
+  // 1.83.0 (DG-548) designs and packages started empty or as a separate copy.
   // 1.84.0 (DG-536) a Media picture imported from a link.
-  assert.equal(contract.info.version, "1.84.0");
+  // 1.85.0 (DG-551) a theme package's files over a link, a new design in an open package draft.
+  assert.equal(contract.info.version, "1.85.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );
@@ -6167,7 +6212,7 @@ test("DG-399 B1 SAML routes: the assertion consumer service and the metadata und
     assert.ok(auth.operations.includes(operationId), operationId);
   // The MCP tool contract is unchanged by B1 (4.18.0 since DG-487, 4.19.0
   // since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506, 4.25.0 since DG-499, 4.26.0 since DG-502, 4.27.0 since DG-493, 4.28.0 since DG-515, 4.29.0 since DG-514, 4.30.0 since DG-494, 4.31.0 since DG-486).
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.64.0");
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.65.0");
 });
 
 // DG-399 deliverable B2 (contract 1.48.0, the version the DG-401 test pins): the methods answer
@@ -6215,7 +6260,7 @@ test("DG-399 B2: the methods answer's sso flag, 409 email-invitations-off and th
   for (const tool of contract["x-managed-mcp"].tools)
     assert.equal(tool.operations.includes("inviteEmail"), false, tool.name);
   // The MCP tool contract is unchanged by B2 (4.19.0 since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506, 4.25.0 since DG-499, 4.26.0 since DG-502, 4.27.0 since DG-493, 4.28.0 since DG-515, 4.29.0 since DG-514, 4.30.0 since DG-494, 4.31.0 since DG-486).
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.64.0");
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.65.0");
 });
 
 // DG-488 step 5 (contract 1.44.0, landed after 1.43.0; the DG-401 test pins the version;
@@ -6308,7 +6353,7 @@ test("DG-488 Home reads: needs, since and seen are implemented; needs and since 
   // (4.27.0), DG-515's reference target (4.28.0), DG-514's timeline per
   // kind (4.29.0), DG-494's admin_home_featured (4.30.0) and DG-486's
   // comment hits (4.31.0) follow the two reads.
-  assert.equal(mcp.serverInfo.version, "4.64.0");
+  assert.equal(mcp.serverInfo.version, "4.65.0");
   const inbox = mcp.tools.find((t) => t.name === "inbox");
   assert.deepEqual(inbox.operations.slice(-4), [
     "listNeeds",
@@ -6460,7 +6505,7 @@ test("DG-495 published work: listMyPublished mounted, its limit, the closed Publ
   // No MCP surface change from DG-495: the tool contract stayed at 4.28.0 (DG-515);
   // DG-514 then raised it to 4.29.0, DG-494 to 4.30.0 (the Home featured tool)
   // and DG-486 to 4.31.0 (find comments).
-  assert.equal(mcp.serverInfo.version, "4.64.0");
+  assert.equal(mcp.serverInfo.version, "4.65.0");
   const tools = mcp.tools.flatMap((t) => t.operations ?? []);
   assert.ok(!tools.includes("listMyPublished"));
   const excluded = mcp.exclusions.excluded.find(

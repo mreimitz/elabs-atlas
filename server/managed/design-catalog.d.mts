@@ -23,7 +23,8 @@ export interface DesignEntry {
   readonly size: number;
   readonly tone: DesignTone;
   /** The file format (`svg` unless the catalog says otherwise). */
-  readonly format: DesignFormat;
+  /** A theme's piece may also be a WebP (DG-551); a release file never is. */
+  readonly format: DesignFormat | "webp";
   readonly source: string;
   readonly curated: boolean;
   readonly tags: readonly string[];

@@ -236,6 +236,9 @@ test("every write tool and facade write verb takes an optional idempotencyKey, a
   assert.deepEqual(keyless.sort(), [
     "activity visit no-key",
     "design area idempotent",
+    "design bundle-export no-key",
+    "design bundle-import idempotent",
+    "design upload-links no-key",
     "inbox mark-all-read idempotent",
     "inbox mark-read idempotent",
     "inbox set-pins idempotent",

@@ -10,6 +10,7 @@ import { createAssetServices } from "../../server/managed/asset-services.mjs";
 import { createByteStore } from "../../server/managed/byte-store.mjs";
 import { createCommentServices } from "../../server/managed/comment-services.mjs";
 import { withRestoreWorld } from "./helpers/restore-world.mjs";
+import { jpegPicture } from "../tests/helpers/theme-pictures.mjs";
 
 const hex = (b) => createHash("sha256").update(b).digest("hex");
 const sha = (b) => `sha256:${hex(b)}`;
@@ -310,6 +311,23 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
         }),
       );
     }
+    // DG-551: a JPEG background larger than an SVG or a logo may be.
+    const ground = jpegPicture({ atLeast: 600_000, mark: "restore" });
+    themeValue.artwork.ground = {
+      image: sha(ground),
+      format: "jpeg",
+      kind: "background",
+    };
+    artwork.push(hex(ground));
+    await store.transaction((tx) =>
+      tx.themeArtwork.put({
+        tenantId,
+        mediaType: "image/jpeg",
+        bytes: ground,
+        actorId: bob.id,
+        requestId: randomUUID(),
+      }),
+    );
     const theme = await create(
       bob,
       platform,

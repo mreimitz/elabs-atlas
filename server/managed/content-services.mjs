@@ -21,7 +21,13 @@ import {
   DESIGN_RECORD_KINDS,
   MAX_DESIGN_BATCH,
 } from "./repositories/design-records.mjs";
-import { packageMembers, parsePackage } from "./design-packages.mjs";
+import {
+  MAX_PACKAGE_MEMBERS,
+  isOwnPackageDraft,
+  packageMembers,
+  parsePackage,
+  withMemberVersions,
+} from "./design-packages.mjs";
 import {
   copiedDesignText,
   copiedNames,
@@ -2278,6 +2284,29 @@ export function createContentServices(config) {
         ...input.newTheme,
         text: newThemeText,
       });
+    if (input.packageDraftId)
+      return addedPackageDesign({
+        actor,
+        requestId,
+        packageDraftId: input.packageDraftId,
+        ...(input.newStoryDesign
+          ? {
+              kind: "story-template",
+              ...input.newStoryDesign,
+              text: newStoryDesignText,
+            }
+          : {
+              kind: "document-design",
+              ...input.newDocumentDesign,
+              text: ({ name, label, theme }) =>
+                newDocumentDesignText({
+                  name,
+                  label,
+                  theme,
+                  family: input.newDocumentDesign.family ?? "plain",
+                }),
+            }),
+      });
     if (input.newStoryDesign)
       return newDesignDraft({
         actor,
@@ -2490,6 +2519,7 @@ export function createContentServices(config) {
       if (!row) return null;
       if (!row.live)
         throw Object.assign(new StoreError("template-version-refused"), {
+          lead: "This design cannot be opened.",
           reasons: [
             "Your draft of this design is in the Trash. Restore it there, then open it again.",
           ],
@@ -2633,7 +2663,7 @@ export function createContentServices(config) {
     await designNameFree(tx, kind, name);
   }
   /** The `DesignDraft` of a design that was never published: no source and no version yet. */
-  const firstDraftAnswer = (actor, kind, created) => ({
+  const firstDraftAnswer = (actor, kind, created, packageDraftId = null) => ({
     value: validateManagedModel("DesignDraft", {
       id: created.value.id,
       documentId: created.value.id,
@@ -2643,7 +2673,7 @@ export function createContentServices(config) {
       basePublicationId: null,
       sourceVersion: null,
       currentVersion: null,
-      packageDraftId: null,
+      packageDraftId,
     }),
     etag: created.etag,
   });
@@ -2683,6 +2713,116 @@ export function createContentServices(config) {
       }),
     );
     return firstDraftAnswer(actor, kind, created);
+  }
+  /**
+   * DG-551: a new, empty story or document design `name` inside the actor's open package draft
+   * `packageDraftId`, on the package's own theme. The draft's text names it at its first version
+   * and the design is the draft's member, as every new design of a package is; both are written
+   * in one transaction under the package lock, or neither. The actor must own the design's
+   * section. The package's version stays the person's to raise.
+   */
+  async function addedPackageDesign({
+    actor,
+    requestId,
+    packageDraftId,
+    kind,
+    name,
+    label: given,
+    text,
+  }) {
+    const label = given.trim();
+    commandAudit(actor, "copy.create", requestId);
+    const plan = async (tx, state) => {
+      const d = (
+        await authorized(tx, actor, state, "document.read", {
+          kind: "document",
+          id: packageDraftId,
+        })
+      ).documents[packageDraftId];
+      if (!isOwnPackageDraft(d, actor.id)) throw new StoreError("not-found");
+      await newDesignAllowed(tx, actor, state, { kind, name });
+      const before =
+        (await tx.designRecords.revisionTexts([d.headRevisionId])).get(
+          d.headRevisionId,
+        ) ?? "";
+      const refused = (reason) =>
+        Object.assign(new StoreError("template-version-refused"), {
+          lead: "The design was not added to the theme package.",
+          reasons: [reason],
+        });
+      const { manifest } = parsePackage(before);
+      if (!manifest)
+        throw refused(
+          "This theme package has errors. Fix them in its Source first.",
+        );
+      const source = d.lineage
+        ? await tx.documents.get(d.lineage.sourceDocumentId)
+        : null;
+      const { r } = await head(tx, actor, state, packageDraftId);
+      if (source && source.publicationId !== r.reviewBasePublicationId)
+        throw refused(
+          "This theme package has a newer version than this draft started from. Open a new package draft and add the design there.",
+        );
+      const members = packageMembers(manifest);
+      if (members.length >= MAX_PACKAGE_MEMBERS)
+        throw refused(
+          `A theme package names at most ${MAX_PACKAGE_MEMBERS} designs.`,
+        );
+      const after = withMemberVersions(before, [
+        { kind, name, version: "1.0.0" },
+      ]);
+      if (after === null || after === before)
+        throw refused(
+          after === null
+            ? "This theme package's text cannot take a new design. Change it in its Source first."
+            : `This theme package already names a design ${name}. Choose another name.`,
+        );
+      return {
+        after,
+        theme: members.find((m) => m.kind === "theme")?.name,
+      };
+    };
+    const { theme } = await c.store.read(async (tx) =>
+      plan(tx, await c.authenticate(tx, actor)),
+    );
+    const personal = (await ensurePersonalRoot(c, { actor, requestId })).value;
+    const manifest = text({ name, label, theme });
+    for (let attempt = 1; ; attempt++) {
+      const handle = await prepareCreateTemplate({
+        actor,
+        folderId: personal.id,
+        title: label,
+        manifest,
+        requestId,
+        kind,
+        newDesign: name,
+      });
+      try {
+        return await c.store.transaction(async (tx) => {
+          const state = await c.authenticate(tx, actor);
+          await tx.designRecords.lockPackages(c.settings.tenantId);
+          const now = await plan(tx, state);
+          if (now.theme !== theme) throw new StoreError("conflict");
+          const created = await execute(tx, { actor, prepared: handle });
+          await tx.designRecords.insertPackageDraftMember({
+            packageDraftId,
+            memberDocumentId: created.value.id,
+            memberDraftId: created.value.id,
+          });
+          await saveDraftText(tx, {
+            actor,
+            documentId: packageDraftId,
+            text: now.after,
+            requestId,
+          });
+          return firstDraftAnswer(actor, kind, created, packageDraftId);
+        });
+      } catch (error) {
+        // As `settled`: the catalog changed between the capture and the commit.
+        if (attempt >= NAMESPACE_ATTEMPTS || !namespaceChanged(error))
+          throw error;
+      }
+    }
   }
   /** DG-548: an empty theme package: a theme, a story design and a document design, all `name`. */
   async function newPackageDraft({ actor, requestId, name, label: given }) {
@@ -2781,6 +2921,7 @@ export function createContentServices(config) {
     commandAudit(actor, "copy.create", requestId);
     const refused = (reason) =>
       Object.assign(new StoreError("template-version-refused"), {
+        lead: "This theme package cannot be copied.",
         reasons: [reason],
       });
     const source = await c.store.read(async (tx) => {
@@ -2882,7 +3023,20 @@ export function createContentServices(config) {
    * files a member draft under `packageDraftId`. A package is drafted by the owners of any
    * of its sections, so `existing` decides instead of the source folder's draft rule.
    */
-  async function copyPublication({
+  async function copyPublication(args) {
+    const commit = await prepareCopy(args);
+    return c.store.transaction(async (tx) => {
+      const state = await c.authenticate(tx, args.actor);
+      return commit(tx, state);
+    });
+  }
+  /**
+   * The reads of `copyPublication` (who may, the source, the Personal root), answering
+   * `commit(tx, state)`, which makes the copy in a write transaction whose `state` its caller
+   * authenticated there. DG-551: a bundle import commits several copies in one transaction;
+   * `packaged.packageDraftId` is read at the commit, so it may name a draft made just before.
+   */
+  async function prepareCopy({
     actor,
     input,
     requestId,
@@ -2933,8 +3087,7 @@ export function createContentServices(config) {
     // (DG-297): nothing is sorted by kind.
     const destinationFolderId =
       named ?? (await ensurePersonalRoot(c, { actor, requestId })).value.id;
-    return c.store.transaction(async (tx) => {
-      const state = await c.authenticate(tx, actor);
+    return async (tx, state) => {
       if (packaged) {
         // The package lock before any document row (repositories `lockPackages`).
         await tx.designRecords.lockPackages(c.settings.tenantId);
@@ -3076,7 +3229,40 @@ export function createContentServices(config) {
           version: String(d.version),
         }),
       };
-    });
+    };
+  }
+  /**
+   * DG-551: saves `text` as the next revision of the actor's draft `documentId`, inside the
+   * caller's write transaction `tx` (so it also saves a draft made there). Answers the save's
+   * value, `valid` and `diagnostics` among it: a private draft saves invalid text too.
+   */
+  async function saveDraftText(
+    tx,
+    { actor, documentId, text, requestId, revisionKind },
+  ) {
+    const d = await tx.documents.get(documentId);
+    const handle = await prepareSave(
+      {
+        actor,
+        documentId,
+        input: {
+          expectedRevisionId: d.headRevisionId,
+          yaml: text,
+          schemaVersion: assetKind(d.kind).schemaVersion,
+          summary: "",
+          dependencySelections: [],
+        },
+        ifMatch: tags.aggregateEtag({
+          tenantId: c.settings.tenantId,
+          kind: "document",
+          id: documentId,
+          version: String(d.version),
+        }),
+        requestId,
+      },
+      { tx, revisionKind: callerKind(revisionKind) },
+    );
+    return (await execute(tx, { actor, prepared: handle })).value;
   }
   return {
     designDraft,
@@ -3366,6 +3552,20 @@ export function createContentServices(config) {
         // run()'s own transaction to the registry mode).
         return p.policyMutation || p.registry === true;
       },
+    }),
+    // DG-551: what the bundle import (design-bundle-services.mjs) opens and fills a theme
+    // package draft with, inside one write transaction of its own; no route reaches it.
+    designDrafts: Object.freeze({
+      authorized,
+      personalRoot: async (args) =>
+        (await ensurePersonalRoot(c, args)).value.id,
+      draftablePackage,
+      designSectionsAllowed,
+      designNameFree,
+      mayDraftIn,
+      openDraftAnswer,
+      prepareCopy,
+      saveDraftText,
     }),
     // Trusted history adapter retains immutable pins; HTTP never receives this entrypoint.
     async restoreRevision({

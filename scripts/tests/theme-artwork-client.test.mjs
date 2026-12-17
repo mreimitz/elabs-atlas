@@ -23,6 +23,8 @@ const {
   uploadThemeArtwork,
   artworkPiecesOf,
   artworkFileRefusal,
+  artworkKindOf,
+  likelyArtworkKind,
   artworkIsSourceOnly,
   humaniseSlug,
   retiredMemoryOf,
@@ -105,6 +107,72 @@ test("a replace changes only that piece's image", async () => {
   assert.equal(state.uploads.length, 1);
 });
 
+test("DG-551: a kind is written when it is not the default, and a replace writes only a changed one", async () => {
+  const { state, target, upload } = draft();
+  const photo = new File(["x"], "skyline.jpg", { type: "image/jpeg" });
+  const jpeg = async (id, file) => ({
+    ...(await upload(id, file)),
+    format: "jpeg",
+  });
+  await addArtwork(
+    target,
+    { name: "Skyline", file: photo, kind: "background" },
+    jpeg,
+  );
+  await addArtwork(
+    target,
+    { name: "Dot", file: svg(), kind: "element" },
+    upload,
+  );
+  const kinds = () =>
+    Object.fromEntries(
+      artworkPiecesOf(state.text).map((p) => [p.slug, p.stored.kind]),
+    );
+  assert.deepEqual(kinds(), {
+    harbour: undefined,
+    skyline: "background",
+    dot: undefined,
+  });
+  assert.equal(
+    artworkPiecesOf(state.text).find((p) => p.slug === "skyline").stored.format,
+    "jpeg",
+  );
+  await replaceArtwork(
+    target,
+    { slug: "harbour", file: svg(), kind: "element" },
+    upload,
+  );
+  assert.equal(kinds().harbour, undefined);
+  await replaceArtwork(
+    target,
+    { slug: "harbour", file: photo, kind: "photo" },
+    jpeg,
+  );
+  assert.equal(kinds().harbour, "photo");
+  await replaceArtwork(
+    target,
+    { slug: "skyline", file: svg(), kind: "element" },
+    upload,
+  );
+  assert.equal(
+    artworkKindOf(
+      artworkPiecesOf(state.text).find((p) => p.slug === "skyline").stored,
+    ),
+    "element",
+  );
+});
+
+test("DG-551: the likely kind of a file: a JPEG, a WebP and a large PNG are backgrounds", () => {
+  const of = (name, size = 10) => likelyArtworkKind({ name, type: "", size });
+  assert.equal(of("a.jpg"), "background");
+  assert.equal(of("a.webp"), "background");
+  assert.equal(of("a.png"), "element");
+  assert.equal(of("a.png", 600_000), "background");
+  assert.equal(of("a.svg", 600_000), "element");
+  assert.equal(likelyArtworkKind(null), "element");
+  assert.equal(artworkKindOf({ kind: "wallpaper" }), "element");
+});
+
 test("a retire marks the slug null; undo with the piece puts it back", () => {
   const { state, target } = draft();
   const stored = artworkPiecesOf(TEXT)[0].stored;
@@ -142,7 +210,7 @@ test("a taken name writes and uploads nothing", async () => {
 });
 
 for (const [status, words] of [
-  [413, /larger than 512 KB/],
+  [413, /An SVG may have 512 KB, another picture 8 MB/],
   [422, /cannot use this picture/],
 ]) {
   test(`an upload refused with ${status} leaves the text unchanged and says why`, async () => {
@@ -169,7 +237,7 @@ for (const [status, words] of [
   });
 }
 
-test("the upload request carries the CSRF token, the data URL and the draft's document id", async () => {
+test("the upload request carries the CSRF token, the picture's own bytes and the draft's document id", async () => {
   const calls = [];
   const fetcher = async (path, init) => {
     calls.push({ path, init });
@@ -182,10 +250,12 @@ test("the upload request carries the CSRF token, the data URL and the draft's do
   assert.equal(calls[1].path, "/api/v1/documents/doc-1/theme-artwork");
   assert.equal(calls[1].init.method, "POST");
   assert.equal(calls[1].init.headers["X-CSRF-Token"], "t".repeat(40));
-  assert.match(
-    JSON.parse(calls[1].init.body).data,
-    /^data:image\/svg\+xml;base64,[A-Za-z0-9+/]+=*$/,
-  );
+  // DG-551: a multipart form, and the browser writes its Content-Type with the boundary.
+  assert.equal(calls[1].init.headers["Content-Type"], undefined);
+  const form = calls[1].init.body;
+  assert.deepEqual([...form.keys()], ["contentType", "file"]);
+  assert.equal(form.get("contentType"), "image/svg+xml");
+  assert.equal(await form.get("file").text(), await svg().text());
 });
 
 test("a source-only answer writes nothing and says only Source can change it", async () => {
@@ -357,11 +427,24 @@ test("files are refused before they are sent", () => {
   assert.match(artworkFileRefusal(null), /Choose/);
   assert.match(
     artworkFileRefusal({ name: "a.gif", type: "image/gif", size: 5 }),
-    /SVG and PNG/,
+    /SVG, PNG, JPEG and WebP/,
+  );
+  const png = { name: "a.png", type: "image/png", size: 600_000 };
+  assert.match(artworkFileRefusal(png), /larger than 512 KB.*an element/);
+  assert.match(artworkFileRefusal(png, "logo"), /a logo/);
+  // DG-551: a background or a photo may have 8 MB; an SVG never more than 512 KB.
+  assert.equal(artworkFileRefusal(png, "background"), null);
+  assert.equal(artworkFileRefusal(png, "photo"), null);
+  assert.match(
+    artworkFileRefusal({ ...png, size: 9_000_000 }, "background"),
+    /larger than 8 MB/,
   );
   assert.match(
-    artworkFileRefusal({ name: "a.png", type: "image/png", size: 600_000 }),
-    /512 KB/,
+    artworkFileRefusal(
+      { name: "a.svg", type: "image/svg+xml", size: 600_000 },
+      "background",
+    ),
+    /SVG is at most 512 KB/,
   );
   assert.equal(
     artworkFileRefusal({ name: "a.svg", type: "", size: 100 }),

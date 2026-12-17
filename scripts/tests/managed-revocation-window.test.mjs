@@ -1177,9 +1177,16 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // DG-110 step 1b: one gated save site (saveOne) for link and replace.
     "component-services.mjs": 1,
     // Create/save/copy plus document rename, (DG-574) a chart's move to the
-    // library, and (DG-548) a new theme package with its first designs (each
-    // gates directly with c.authenticate(tx)).
-    "content-services.mjs": 5,
+    // library, (DG-548) a new theme package with its first designs, and
+    // (DG-551) a new design inside an open package draft (each gates directly
+    // with c.authenticate(tx)).
+    "content-services.mjs": 6,
+    // DG-551: one import writes a theme package and its designs, or nothing.
+    "design-bundle-services.mjs": 1,
+    // DG-551: an upload link, a download link, the description and a picture
+    // that arrive over one, and a file given over one; each gates directly
+    // with c.authenticate(tx) as the link's person.
+    "design-transfer-services.mjs": 5,
     // Document delete and restore, and (GitHub #16) the folder restore; each gates
     // directly with c.authenticate(tx).
     "deletion-services.mjs": 3,

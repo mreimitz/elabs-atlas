@@ -419,6 +419,7 @@ export const DIAGNOSTIC_STAGES = [
 export const DIAGNOSTIC_CODES = [
   "ambiguous-entry",
   "ambiguous-story-target",
+  "art-too-large",
   "bad-figure",
   "bad-flow",
   "bad-id",

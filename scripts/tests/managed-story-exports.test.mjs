@@ -2203,8 +2203,10 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // 1.80.0 (DG-579) the browser's first workspace visit.
   // 1.81.0 (DG-537) the asset search finds whiteboards.
   // 1.82.0 (DG-547) theme packages.
+  // 1.83.0 (DG-548) designs and packages started empty or as a separate copy.
   // 1.84.0 (DG-536) a Media picture imported from a link.
-  assert.equal(contract.info.version, "1.84.0");
+  // 1.85.0 (DG-551) a theme package's files over a link, a new design in an open package draft.
+  assert.equal(contract.info.version, "1.85.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

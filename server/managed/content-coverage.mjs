@@ -726,6 +726,14 @@ export const TABLE_COVERAGE = Object.freeze({
     backup: "excluded",
     reason: "previews of a move; they expire after 5 minutes",
   },
+  design_transfers: {
+    backup: "excluded",
+    reason: "links to send or fetch a theme's files; they last 15 minutes",
+  },
+  design_transfer_files: {
+    backup: "excluded",
+    reason: "the files such a link names; the pictures themselves are carried",
+  },
   file_import_jobs: {
     backup: "excluded",
     reason: "the progress of a file import; the imported document is carried",

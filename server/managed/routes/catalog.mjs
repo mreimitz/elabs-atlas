@@ -4,6 +4,7 @@ import {
   DesignMovedError,
 } from "../design-change-services.mjs";
 import { json, logSafely } from "../http.mjs";
+import { themeArtworkExtension } from "../theme-artwork-rules.mjs";
 import { CatalogError } from "../../catalog-core.mjs";
 import { defineRoutes } from "./table.mjs";
 import {
@@ -322,8 +323,7 @@ const postDesignUndo = catalogHandler(
     designReady(catalog).undoDesign({ actor, input }),
 );
 
-const DESIGN_ART_FILE = /^([a-f0-9]{64})\.(svg|png)$/;
-const DESIGN_ART_TYPES = { svg: "image/svg+xml", png: "image/png" };
+const DESIGN_ART_FILE = /^([a-f0-9]{64})\.(svg|png|jpg|webp)$/;
 /**
  * GET /api/catalog/design-art/<slug>/<revision>.<ext> (DG-178): a stored design picture, for
  * any signed-in person. Content-addressed (the revision is the picture's SHA-256), so it is
@@ -352,7 +352,7 @@ async function getDesignArt({ req, res, dependencies, params }) {
       res.setHeader("Set-Cookie", clearedSessionCookies());
     throw mapped;
   }
-  if (!image || image.mediaType !== DESIGN_ART_TYPES[file[2]])
+  if (!image || themeArtworkExtension(image.mediaType) !== file[2])
     throw new TransportError(404, "not-found", "Resource was not found.");
   res.writeHead(200, {
     "Content-Type": image.mediaType,

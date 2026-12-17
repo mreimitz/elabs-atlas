@@ -409,6 +409,7 @@ import {
 } from "./helpers/managed-dev-harness.mjs";
 import { pdfPageCount } from "../../services/render/service.mjs";
 import { pdfPageExtents } from "./helpers/pdf-page-extent.mjs";
+import { jpegPicture } from "./helpers/theme-pictures.mjs";
 import { startFakeGitHub } from "./helpers/fake-github.mjs";
 import { FAKE_ENTRA, fakeEntraAuthorize } from "../dev-entra-fake.mjs";
 import { ORGANIZATION_META } from "../../server/managed/organization-meta.mjs";
@@ -86170,7 +86171,7 @@ const magentaPixels = (page, png) =>
 async function ownThemeArtworkChecks(
   origin,
   { admin, reader },
-  { who, suffix, designName, paperName, artwork, made, open },
+  { who, suffix, designName, paperName, artwork, backgroundHash, made, open },
 ) {
   const publicArea = await api(admin, "GET", "/api/v1/public?limit=50");
   const folderId = publicArea.body?.children?.items?.find(
@@ -86250,19 +86251,26 @@ async function ownThemeArtworkChecks(
       `      ref: ws/${tile.id}`,
       '      explanation: "The diagram as a scene."',
       '      fallback: "The diagram as a picture"',
+      "    - type: slide",
+      "      id: s-ground",
+      '      explanation: "The background picture of the theme."',
       "  connections:",
       "    - { id: cn-mark, from: s-embed, to: sc-mark, meaning: continue }",
+      "    - { id: cn-ground, from: sc-mark, to: s-ground, meaning: continue }",
       "  routes:",
       "    - id: rt-main",
       "      title: Main",
       "      default: true",
-      "      stops: [s-embed, sc-mark]",
+      "      stops: [s-embed, sc-mark, s-ground]",
       "---",
       "",
       "--- {#s-embed layout=title-content}",
       "# The diagram on a slide",
       "",
       `::diagram{ref="ws/${tile.id}" lens="technical"}`,
+      "",
+      "--- {#s-ground layout=cover}",
+      "# The background of its own theme",
       "",
     ].join("\n"),
   });
@@ -86399,7 +86407,12 @@ async function ownThemeArtworkChecks(
             loaded: image.complete && image.naturalWidth > 0,
           }));
         });
-    const pageChecks = (where, art) =>
+    const pageChecks = (where, art) => {
+      record(
+        `${who}: ${where} carries the background picture the story design names too, loaded (DG-551)`,
+        art.some((image) => image.loaded && image.src.includes(backgroundHash)),
+        JSON.stringify(art),
+      );
       record(
         `${who}: the cover and a later page of ${where} carry its own theme's picture, loaded (DG-569)`,
         [true, false].every((cover) =>
@@ -86412,6 +86425,7 @@ async function ownThemeArtworkChecks(
         ),
         JSON.stringify(art),
       );
+    };
     pageChecks("the paged view", await pageArt('[data-slot="paged-view"]'));
     await paints(
       "a diagram on a page of the paged view",
@@ -86502,6 +86516,37 @@ async function ownThemeArtworkChecks(
     "story-print-slide",
   );
 
+  // DG-551: one background picture of the theme, named by the story design and the document design.
+  for (const [hash, where, name] of [
+    [
+      `#story/${story.id}/s-ground`,
+      "a cover slide of a published story",
+      "slide",
+    ],
+    [
+      `#story/${story.id}&print-pdf`,
+      "the cover slide on the story's print page",
+      "print",
+    ],
+  ]) {
+    const ground = admin.locator(`img[src*="${backgroundHash}"]`);
+    await open(hash, `img[src*="${backgroundHash}"]`, "light");
+    await verify(
+      `${who}: ${where} carries the background picture the document design names too, loaded (DG-551)`,
+      () =>
+        expect
+          .poll(
+            () =>
+              ground
+                .first()
+                .evaluate((image) => image.complete && image.naturalWidth > 0),
+            { timeout: 30000 },
+          )
+          .toBe(true),
+    );
+    await shot(admin, `own-theme-background-${name}`);
+  }
+
   if (!RENDER_SERVICE_CONFIGURED) {
     const skipped = `${who}: a story's server PDF and thumbnail draw its own theme's picture (DG-569): the walk's server has no render service; run this step with --render`;
     report.skipped.push(skipped);
@@ -86572,7 +86617,7 @@ async function ownThemeArtworkChecks(
   const colours = answer.status === 200 ? pdfMagentaFills(file) : 0;
   record(
     `${who}: the story's server PDF draws the story theme's picture in its diagram scene (DG-569)`,
-    answer.status === 200 && pdfPageCount(file) === 2 && colours >= 1,
+    answer.status === 200 && pdfPageCount(file) === 3 && colours >= 1,
     `${answer.status} ${answer.type}, ${colours} magenta fills`,
   );
 }
@@ -86604,7 +86649,8 @@ function pdfMagentaFills(pdf) {
  * and the illustration's accent paint the theme's colour in the story and not on their own pages,
  * and a control of the application outside the story's content root keeps the shipped `--primary`
  * (H11). The theme also holds a picture of its own: `ownThemeArtworkChecks` reads it in every view
- * of a document and a story (DG-569). The step deletes what it made.
+ * of a document and a story (DG-569), and the JPEG background both designs name on a slide, a page
+ * and both prints (DG-551). The step deletes what it made.
  *
  * No route creates a theme or a story design from text: the document create refuses both kinds and
  * only the starter seed makes them. So both are seeded through the hosted database as the starting
@@ -86634,6 +86680,9 @@ async function themedDiagramWalk(origin, { admin, reader }) {
   const artwork = {
     hash: createHash("sha256").update(picture).digest("hex"),
   };
+  // DG-551: a JPEG background the story design's cover and the document design's pages both name.
+  const background = jpegPicture({ mark: suffix });
+  const backgroundHash = createHash("sha256").update(background).digest("hex");
   const ACCENT = { light: [123, 45, 142], dark: [183, 132, 198] };
   const HERO =
     '[data-slot="mk-tile"][data-emphasis="hero"] [data-slot="mk-tile-frame"]';
@@ -86746,15 +86795,19 @@ async function themedDiagramWalk(origin, { admin, reader }) {
   try {
     try {
       // Stored as an upload stores it: a theme may name only a picture the tenant holds (DG-328).
-      await store.transaction((tx) =>
-        tx.themeArtwork.put({
-          tenantId: session?.tenantId,
-          mediaType: "image/svg+xml",
-          bytes: picture,
-          actorId: ownerId,
-          requestId: randomUUID(),
-        }),
-      );
+      for (const [mediaType, bytes] of [
+        ["image/svg+xml", picture],
+        ["image/jpeg", background],
+      ])
+        await store.transaction((tx) =>
+          tx.themeArtwork.put({
+            tenantId: session?.tenantId,
+            mediaType,
+            bytes,
+            actorId: ownerId,
+            requestId: randomUUID(),
+          }),
+        );
       const piece = (slug, tone) =>
         `  ${slug}: { image: "sha256:${artwork.hash}", family: streak, anchor: right-middle, bleed: true, size: 0.75, tone: ${tone} }`;
       made.push(
@@ -86769,6 +86822,7 @@ async function themedDiagramWalk(origin, { admin, reader }) {
             "artwork:",
             piece("streak-light", "light"),
             piece("streak-on-dark", "dark"),
+            `  background: { image: "sha256:${backgroundHash}", format: jpeg, kind: background }`,
             "",
           ].join("\n"),
         ),
@@ -86780,7 +86834,8 @@ async function themedDiagramWalk(origin, { admin, reader }) {
           "story-template",
           readFileSync(TEMPLATE_STARTER, "utf8")
             .replace(/^template: corporate$/m, `template: ${designName}`)
-            .replace(/^theme: corporate$/m, `theme: ${themeName}`),
+            .replace(/^theme: corporate$/m, `theme: ${themeName}`)
+            .replace(/design\/deck-cover-(?:arcs|tiles)/g, "design/background"),
         ),
       );
       made.push(
@@ -86788,10 +86843,13 @@ async function themedDiagramWalk(origin, { admin, reader }) {
           slot("design-documents"),
           paperName,
           "document-design",
-          fixture("tests/fixtures/design/whitepaper.document-design.yaml")
+          `${fixture("tests/fixtures/design/whitepaper.document-design.yaml")
             .replace(/^design: whitepaper$/m, `design: ${paperName}`)
             .replace(/^theme: corporate$/m, `theme: ${themeName}`)
-            .replace(/^theme-version: .*\n/m, ""),
+            .replace(
+              /^theme-version: .*\n/m,
+              "",
+            )}  ground:\n    content: { art: background }\n    on: every\n    anchor: bottom-left\n    size: 0.1\n`,
         ),
       );
     } finally {
@@ -87009,6 +87067,7 @@ async function themedDiagramWalk(origin, { admin, reader }) {
           designName,
           paperName,
           artwork,
+          backgroundHash,
           made,
           open,
         },
@@ -107123,8 +107182,9 @@ async function themeEditorWalk(
  * designStartsWalk (DG-548, S1, S2 and S4): starting a design empty, or as a copy under a name of
  * its own, in the browser. As the administrator (a design owner of every section), on Design ›
  * Themes: New theme, "A theme package", opens the new package's draft with a theme, a story design
- * and a document design, drafts only their author reads; Submit sends it into Design › Themes as a
- * new theme package and one approval lists it with its three designs at 1.0.0. On Design › Story
+ * and a document design, drafts only their author reads; Add design puts a fourth one into it
+ * (DG-551); Submit sends it into Design › Themes as a
+ * new theme package and one approval lists it with its four designs at 1.0.0. On Design › Story
  * designs: New story design opens the story design editor on a draft of its own, with the layouts
  * drawn, and Suggest changes… sends it into Design › Story designs. On Design › Themes again: New
  * draft of the corporate theme package as "A separate theme package" opens a draft with every
@@ -107351,6 +107411,54 @@ async function designStartsWalk(
       unread.length === 4 && unread.every((status) => status === 404),
       unread.join(" "),
     );
+    // DG-551: a further design inside the open draft, on the package's own theme.
+    const extra = named("Report");
+    await admin
+      .getByRole("button", { name: "Add design", exact: true })
+      .click();
+    const addDesign = dialogNamed("Add design");
+    await expect(addDesign).toBeVisible({ timeout: 15000 });
+    await addDesign
+      .getByRole("radio", { name: "Document design", exact: true })
+      .click();
+    await addDesign
+      .getByRole("textbox", { name: "Name", exact: true })
+      .fill(extra.label);
+    await shotBoth("design-starts-add-design-dialog");
+    const addedAnswer = await responseTo(
+      admin,
+      answers("POST", (path) => path === "/api/v1/design-drafts"),
+      () =>
+        addDesign
+          .getByRole("button", { name: "Add design", exact: true })
+          .click(),
+    );
+    const added = await addedAnswer.json().catch(() => ({}));
+    if (added.documentId) drafts.unshift(added.documentId);
+    await expect(addDesign).toHaveCount(0, { timeout: 30000 });
+    await admin.goto(`${origin}/#m/doc/${emptyId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(
+      admin.locator(`[data-package-member="document-design:${extra.name}"]`),
+    ).toBeVisible({ timeout: 30000 });
+    const withExtra = await membersShown();
+    const extraHead = added.documentId
+      ? await headOf(admin, added.documentId)
+      : {};
+    check(
+      `${who}: Add design puts an empty document design into the open package draft, on the package's theme`,
+      addedAnswer.status() === 201 &&
+        withExtra.length === 4 &&
+        withExtra.some(
+          (row) =>
+            row.kind === "document-design" &&
+            row.name === extra.name &&
+            row.change === "added",
+        ) &&
+        new RegExp(`^theme: ${empty.name}$`, "m").test(extraHead.yaml ?? ""),
+      `${addedAnswer.status()} ${JSON.stringify(withExtra)} ${(extraHead.yaml ?? "").slice(0, 200)}`,
+    );
     check(
       `${who}: nothing is published by starting it`,
       (await packOf(empty.name)) === null,
@@ -107368,17 +107476,17 @@ async function designStartsWalk(
     const emptyPack = await packOf(empty.name);
     keepPackage(emptyPack);
     check(
-      `${who}: one approval publishes the new package at 1.0.0 with its three designs`,
+      `${who}: one approval publishes the new package at 1.0.0 with its four designs`,
       emptyApproved.status === 201 &&
         emptyPack?.version === "1.0.0" &&
-        emptyPack.members.length === 3,
+        emptyPack.members.length === 4,
       `${outcome(emptyApproved)} ${JSON.stringify(emptyPack)}`,
     );
     await designSection(admin, origin, "themes");
     await verify(`${who}: Design › Themes lists the new package`, () =>
       expect(
         admin.locator(`[data-design-package="${empty.name}"]`),
-      ).toContainText("Theme package · 1.0 · 3 designs", { timeout: 30000 }),
+      ).toContainText("Theme package · 1.0 · 4 designs", { timeout: 30000 }),
     );
     await shot(admin, "design-starts-empty-package-listed");
 

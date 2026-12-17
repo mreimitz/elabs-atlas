@@ -582,7 +582,8 @@ export async function storeThemeArtwork(
       if (held.has(hash)) continue;
       const f = artwork.get(hash);
       const checked = checkThemeArtwork({
-        data: `data:${f.contentType};base64,${(await read(f)).toString("base64")}`,
+        contentType: f.contentType,
+        bytes: await read(f),
       });
       const put = await tx.themeArtwork.put({
         tenantId,

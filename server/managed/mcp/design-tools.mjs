@@ -1,21 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { assetKind } from "../asset-kinds.mjs";
+import { ownDiagnostics } from "../design-diagnostics.mjs";
 import { designDraftText } from "../design-draft-text.mjs";
 import { MAX_PACKAGE_LENGTH, parsePackage } from "../design-packages.mjs";
 import { designIdentity } from "../design-resolution.mjs";
-import {
-  MAX_DOCUMENT_DESIGN_LENGTH,
-  parseDocumentDesign,
-} from "../document-design.mjs";
+import { MAX_DOCUMENT_DESIGN_LENGTH } from "../document-design.mjs";
 import { copyError } from "../routes/copies.mjs";
 import { domainError } from "../routes/domain.mjs";
 import { StoreError } from "../store-errors.mjs";
-import {
-  MAX_TEMPLATE_LENGTH,
-  parseTemplate,
-  TEMPLATE_SCHEMA,
-} from "../story-template.mjs";
-import { MAX_THEME_LENGTH, parseTheme } from "../theme.mjs";
+import { MAX_TEMPLATE_LENGTH, TEMPLATE_SCHEMA } from "../story-template.mjs";
+import { MAX_THEME_LENGTH } from "../theme.mjs";
 import { ToolArgumentError } from "./errors.mjs";
 import { uuid } from "./schemas.mjs";
 
@@ -248,30 +242,6 @@ function diagnosticsOf(list) {
       message: typeof d?.message === "string" ? d.message : "",
     })),
   };
-}
-
-/**
- * The text's own diagnostics, as the save's content check finds them (content-compatibility.mjs:
- * the theme or story template schema and its cross-references, stage `template`). A shared
- * document's refused save carries only its dependency diagnostics (the artwork check among
- * them), so a refusal adds these, as document_write's does.
- */
-function ownDiagnostics(kind, text) {
-  const { diagnostics } =
-    kind === "theme"
-      ? parseTheme(text)
-      : kind === "document-design"
-        ? parseDocumentDesign(text)
-        : kind === "design-package"
-          ? parsePackage(text)
-          : parseTemplate(text);
-  return diagnostics.map((d) => ({
-    stage: "template",
-    code: d.code,
-    severity: "error",
-    path: d.path ?? "",
-    message: d.message,
-  }));
 }
 
 /** `carried` then `own`, each problem once. */

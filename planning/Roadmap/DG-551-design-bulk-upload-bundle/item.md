@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Theme image library, bulk upload and bundle import and export"
 description: "A theme holds every image of a rebrand (logos, icons, elements, backgrounds, photos) in SVG, PNG, JPEG or WebP, usable by every template kind; a design owner's AI session sends every artwork, font and template picture of a package in one upload pass outside the model's context, and one manifest creates or updates the package draft in one transaction; export gives the same bundle back."
 tags: ["roadmap", "DG-551"]
-timestamp: "2026-12-17T15:10:27Z"
-status: "planned"
+timestamp: "2026-12-17T17:45:00Z"
+status: "active"
 depends_on: ["DG-547"]
 mcp: "in-item"
 ---
@@ -53,7 +53,7 @@ Read on 2026-12-05.
 
 | # | Action | Observable result | Proof |
 | --- | --- | --- | --- |
-| B1 | Manifest with 49 artwork pieces and four fonts | One manifest call, one upload pass; the draft holds every file; the model never carries file bytes | DB suite and a scripted MCP session |
+| B1 | Bundle with 49 artwork pieces (fonts join with DG-549) | One import call, one upload pass; the draft holds every file; the model never carries file bytes | DB suite and a scripted MCP session |
 | B2 | Same bundle again | No file sent twice; nothing duplicated | DB suite |
 | B3 ◆ | Expired or reused upload link | Refused | DB suite |
 | B4 | Export, then import into a fresh server | Byte-identical package texts and files | DB suite |

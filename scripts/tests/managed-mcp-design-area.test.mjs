@@ -11,6 +11,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { parse } from "yaml";
 import { assetKind } from "../../server/managed/asset-kinds.mjs";
+import { MAX_BUNDLE_PICTURES } from "../../server/managed/design-bundle.mjs";
 import { composeManagedServices } from "../../server/managed/composition.mjs";
 import {
   facadeProblems,
@@ -60,6 +61,10 @@ const NEW_THEME = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const NEW_DOCUMENT_DESIGN = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const OWNED_PUBLISHED = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 const DIAGRAM = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+// DG-551: a link and the hash of a picture sent over it.
+const UPLOAD = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const LINK = "https://atlas.example.test/api/v1/design-transfers/token";
+const HASH = "a".repeat(64);
 const ETAG = '"d-1"';
 const WAVE = `sha256:${"b".repeat(64)}`;
 const STORED = `sha256:${"c".repeat(64)}`;
@@ -200,6 +205,36 @@ function adapters({ answers = {}, text = DRAFT_TEXT } = {}) {
         byteLength: 68,
         created: true,
       })),
+      // DG-551: a theme package as one bundle, its files over a link.
+      uploadLink: record("uploadLink", ({ files = [] }) => ({
+        uploadId: UPLOAD,
+        url: LINK,
+        expiresAt: "2026-12-17T10:05:00.000Z",
+        missing: files,
+      })),
+      uploadedBundle: record("uploadedBundle", () => "the bundle's text"),
+      importBundle: record("importBundle", () => ({
+        package: {
+          documentId: DRAFT,
+          name: "harbour",
+          version: "1.1.0",
+          publishedDocumentId: null,
+        },
+        created: true,
+        changed: true,
+        designs: [],
+        leftOut: [],
+        pictures: 49,
+      })),
+      exportBundle: record("exportBundle", () => ({
+        name: "harbour",
+        version: "1.0.0",
+        designs: [],
+        pictures: [{ hash: HASH }, { hash: "b".repeat(64) }],
+        notCarried: [],
+        url: LINK,
+        expiresAt: "2026-12-17T10:05:00.000Z",
+      })),
     },
     reads: {
       getDocument: record("getDocument", ({ documentId }) => {
@@ -253,6 +288,9 @@ test("design follows the facade convention in group documents", async () => {
     "artwork-add",
     "artwork-replace",
     "artwork-retire",
+    "upload-links",
+    "bundle-import",
+    "bundle-export",
   ]);
   for (const spec of Object.values(tool.facade.verbs))
     for (const code of spec.errors)
@@ -267,6 +305,9 @@ test("design follows the facade convention in group documents", async () => {
     "artwork-add",
     "artwork-replace",
     "artwork-retire",
+    "upload-links",
+    "bundle-import",
+    "bundle-export",
   ])
     assert.equal(tool.writeFor({ verb }), true, verb);
   assert.equal(tool.costFor({ verb: "area" }), 2);
@@ -275,6 +316,9 @@ test("design follows the facade convention in group documents", async () => {
   assert.equal(tool.costFor({ verb: "artwork-retire" }), 2);
   assert.equal(tool.costFor({ verb: "read" }), 2);
   assert.equal(tool.costFor({ verb: "write" }), 4);
+  assert.equal(tool.costFor({ verb: "upload-links" }), 2);
+  assert.equal(tool.costFor({ verb: "bundle-import" }), 5);
+  assert.equal(tool.costFor({ verb: "bundle-export" }), 3);
 });
 
 test("artwork data has the upload route's 512 KiB cap and picture types", async () => {
@@ -411,6 +455,8 @@ test("artwork-list reads a published theme's publication and an own draft's head
       retired: false,
       image: WAVE,
       format: "svg",
+      // DG-551: a piece that names no kind is an element.
+      kind: "element",
     },
   ]);
   const own = await facadeOf();
@@ -485,6 +531,50 @@ test("artwork-add uploads as the route does, then saves one splice into the own 
   assert.equal(added.revision.id, NEW_REVISION);
   assert.equal("yaml" in added.revision, false);
   assert.equal(added.etag, '"d-2"');
+});
+
+test("DG-551: a JPEG background is added with its kind, and a replace may change the kind", async () => {
+  const picture = { data: PNG_BASE64, mediaType: "image/jpeg" };
+  const add = await facadeOf();
+  await run(add.tool, {
+    verb: "artwork-add",
+    documentId: DRAFT,
+    expectedRevision: HEAD,
+    name: "Skyline",
+    kind: "background",
+    ...picture,
+  });
+  assert.deepEqual(add.calls[2][1].body, {
+    data: `data:image/jpeg;base64,${PNG_BASE64}`,
+  });
+  assert.equal(
+    parse(add.calls[3][1].input.yaml).artwork.skyline.kind,
+    "background",
+  );
+  const replace = await facadeOf();
+  await run(replace.tool, {
+    verb: "artwork-replace",
+    documentId: DRAFT,
+    expectedRevision: HEAD,
+    slug: "wave",
+    kind: "photo",
+    ...picture,
+  });
+  const wave = parse(replace.calls.at(-1)[1].input.yaml).artwork.wave;
+  assert.equal(wave.kind, "photo");
+  assert.equal(wave.image, STORED);
+  // The argument check refuses an unknown kind before the verb runs.
+  const { validate } = compileInput(add.tool.inputSchema);
+  const args = (kind) => ({
+    verb: "artwork-add",
+    documentId: DRAFT,
+    expectedRevision: HEAD,
+    name: "Skyline",
+    kind,
+    ...picture,
+  });
+  assert.equal(validate(args("photo")), true);
+  assert.equal(validate(args("wallpaper")), false);
 });
 
 test("an artwork change outside the own current draft stores nothing", async () => {
@@ -661,6 +751,59 @@ test("artwork-replace and artwork-retire splice only the named piece", async () 
   assert.deepEqual(names(again.calls), ["getDocument", "getRevision"]);
 });
 
+test("DG-551 a theme package travels over links, never through the model", async () => {
+  const { tool, calls } = await facadeOf();
+  const { validate } = compileInput(tool.inputSchema);
+  assert.equal(validate({ verb: "upload-links" }), true);
+  assert.equal(validate({ verb: "upload-links", files: [HASH] }), true);
+  for (const files of [
+    ["A".repeat(64)],
+    ["abc"],
+    Array(MAX_BUNDLE_PICTURES + 1).fill(HASH),
+  ])
+    assert.equal(validate({ verb: "upload-links", files }), false);
+  assert.equal(validate({ verb: "bundle-export" }), false);
+
+  const link = await run(tool, { verb: "upload-links", files: [HASH] });
+  assert.deepEqual([link.url, link.missing], [LINK, [HASH]]);
+  await run(tool, { verb: "upload-links" });
+  const sent = await run(tool, { verb: "bundle-import", uploadId: UPLOAD });
+  assert.equal(sent.package.documentId, DRAFT);
+  const bundle = { format: "atlas-design-bundle", version: 1 };
+  await run(tool, { verb: "bundle-import", bundle });
+  const given = await run(tool, { verb: "bundle-export", documentId: DRAFT });
+  assert.equal(given.pictureCount, 2);
+  assert.equal("pictures" in given, false, "the hashes are in the bundle");
+  assert.deepEqual(calls, [
+    ["uploadLink", { actor: ACTOR, files: [HASH] }],
+    ["uploadLink", { actor: ACTOR }],
+    ["uploadedBundle", { actor: ACTOR, uploadId: UPLOAD }],
+    [
+      "importBundle",
+      { actor: ACTOR, bundle: "the bundle's text", requestId: "req-1" },
+    ],
+    ["importBundle", { actor: ACTOR, bundle, requestId: "req-1" }],
+    ["exportBundle", { actor: ACTOR, documentId: DRAFT }],
+  ]);
+});
+
+test("DG-551 an import names one bundle, and no service means unavailable", async () => {
+  const { tool, calls } = await facadeOf();
+  for (const args of [{}, { uploadId: UPLOAD, bundle: {} }])
+    await assert.rejects(run(tool, { verb: "bundle-import", ...args }), {
+      name: "ToolArgumentError",
+    });
+  assert.deepEqual(calls, []);
+  const { designFacade } = await facadeModule();
+  const bare = designFacade({ ...adapters(), design: {}, maxBodyBytes: 1 });
+  for (const args of [
+    { verb: "upload-links" },
+    { verb: "bundle-import", bundle: {} },
+    { verb: "bundle-export", documentId: DRAFT },
+  ])
+    await assert.rejects(run(bare, args), { code: "unavailable" });
+});
+
 test("failures map through the routes' own mappers", async () => {
   const { uploadError } = await artworkRoutes();
   const { tool } = await facadeOf();
@@ -743,6 +886,7 @@ test("composition offers the facade with the design services; mcpAdapter fails c
     seams: {
       store,
       createThemeArtworkServices: () => ({
+        authorizeUpload: async () => {},
         upload: async (input) => {
           uploads.push(input);
           return { image: STORED, format: "png" };
@@ -758,9 +902,13 @@ test("composition offers the facade with the design services; mcpAdapter fails c
   assert.equal(typeof composed.dependencies.design, "object");
   assert.ok(Object.isFrozen(composed.dependencies.design));
   assert.deepEqual(Object.keys(composed.dependencies.design).sort(), [
+    "exportBundle",
     "impact",
+    "importBundle",
     "packageBump",
     "uploadArtwork",
+    "uploadLink",
+    "uploadedBundle",
   ]);
   assert.equal(uploads.length, 0);
 });
@@ -783,6 +931,8 @@ test("the contract lists the facade with its operations, actions and version", (
     "uploadThemeArtwork",
     "saveRevision",
     "getDesignDraftPackage",
+    "putDesignTransferFile",
+    "getDesignTransferFile",
   ]);
   assert.deepEqual(entry.actions, [
     "mcp.connect",
@@ -795,7 +945,7 @@ test("the contract lists the facade with its operations, actions and version", (
     assert.ok(!mcp.exclusions.planned.some((e) => e.family === family), family);
   const raw = mcp.exclusions.excluded.find((e) => e.family === "raw-bytes");
   assert.ok(raw.operations.includes("getThemeArtwork"));
-  assert.equal(mcp.serverInfo.version, "4.64.0"); // DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0, DG-494 (admin_home_featured) to 4.30.0, DG-486 (find comments) to 4.31.0
+  assert.equal(mcp.serverInfo.version, "4.65.0"); // DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0, DG-494 (admin_home_featured) to 4.30.0, DG-486 (find comments) to 4.31.0
   assert.ok(GUIDE_TOPICS.includes("design"));
   // The DG-420 design tools stay as they are.
   for (const name of [
@@ -1068,6 +1218,8 @@ test("DG-548: draft passes every empty start and every copy under a new name to 
     { newPackage: named },
     { sourcePublicationId: PUBLICATION, asNew: named },
     { packageId: PACKAGE, asNew: named },
+    { newStoryDesign: named, packageDraftId: PACKAGE_DRAFT },
+    { newDocumentDesign: named, packageDraftId: PACKAGE_DRAFT },
   ]) {
     const { tool, calls } = await facadeOf();
     await run(tool, { verb: "draft", ...input });

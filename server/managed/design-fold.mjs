@@ -17,6 +17,10 @@ import {
 } from "./safe-yaml.mjs";
 import { commandAudit, createServiceContext } from "./service-context.mjs";
 import { StoreError } from "./store-errors.mjs";
+import {
+  MAX_THEME_ARTWORK_PIECES,
+  themeArtworkFormat,
+} from "./theme-artwork-rules.mjs";
 
 /**
  * DG-323 deliverable B (RS-27 concept §3.3 and §7): the DG-178 design changes a tenant made
@@ -36,8 +40,6 @@ export const DESIGN_FOLD_AUDIT_ACTION = "admin.design-fold";
 /** The summary of the fold's theme revision and proposal. */
 export const DESIGN_FOLD_SUMMARY = "Design changes folded into the theme.";
 const FAMILY = /^[a-z][a-z0-9-]*$/;
-const MEDIA_FORMAT = { "image/svg+xml": "svg", "image/png": "png" };
-const MAX_THEME_ARTWORK = 64;
 
 /**
  * DG-441: a published theme or document design text `text` parsed (`parseDocument`), held to
@@ -62,10 +64,10 @@ const grouped = (rows) => {
   return out;
 };
 const picture = (row) =>
-  row?.revision && MEDIA_FORMAT[row.mediaType]
+  row?.revision && themeArtworkFormat(row.mediaType)
     ? {
         image: `sha256:${row.revision}`,
-        format: MEDIA_FORMAT[row.mediaType],
+        format: themeArtworkFormat(row.mediaType),
       }
     : null;
 
@@ -130,7 +132,7 @@ const nextMinor = (version) => {
  * step: design-versions.mjs), comments and the rest of the text kept; null when the theme
  * already carries every override (nothing to write). Throws `invalid-content` when the text is
  * not a theme manifest, is past a YAML write bound (DG-441, `yamlLimitError`, never parsed), or
- * the artwork would pass the theme contract's 64 pieces.
+ * the artwork would pass the theme contract's piece limit.
  */
 export function foldedThemeText(published, overrides) {
   const doc = boundedDocument(published);
@@ -146,7 +148,7 @@ export function foldedThemeText(published, overrides) {
   if (!version) throw new StoreError("invalid-content");
   if (
     new Set([...Object.keys(current), ...Object.keys(overrides)]).size >
-    MAX_THEME_ARTWORK
+    MAX_THEME_ARTWORK_PIECES
   )
     throw new StoreError("invalid-content");
   if (!doc.has("artwork") || doc.get("artwork") === null)

@@ -948,6 +948,9 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     "feedback_settings.updated_at": "UPDATE",
     "feedback_settings.updated_by": "UPDATE",
     "feedback_settings.version": "UPDATE",
+    // DG-551: a design link's file is marked used once.
+    "design_transfer_files.content": "UPDATE",
+    "design_transfer_files.used_at": "UPDATE",
     // DG-388 milestone 5: a file import job finishes, renews or is interrupted in place.
     "file_import_jobs.document_id": "UPDATE",
     "file_import_jobs.error": "UPDATE",

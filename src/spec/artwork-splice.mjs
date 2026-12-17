@@ -7,21 +7,30 @@
 // target's bytes change: comments, key order, quoting and line endings elsewhere are kept, and
 // every result is checked to parse to the old value with exactly the intended change.
 //
-// - addArtworkPiece: a new `artwork.<slug>` (slug from its name) with its picture, label and the
-//   DG-178 add defaults. A slug the text already holds (a piece, or a retired `null`) or the
+// - addArtworkPiece: a new `artwork.<slug>` (slug from its name) with its picture, label, the
+//   DG-178 add defaults and, when the caller names one, its kind (DG-551). A slug the text already holds (a piece, or a retired `null`) or the
 //   caller names as in use (an inherited piece) is refused as `taken`.
-// - replaceArtworkImage: a piece's `image` and `format`.
+// - replaceArtworkImage: a piece's `image` and `format`, and its `kind` when the caller names one
+//   (a larger picture can need another kind, DG-551).
 // - retireArtworkPiece: `artwork.<slug>: null`, the theme's retirement of that piece (also of an
 //   inherited piece the text does not hold).
 // - unretireArtworkPiece: undoes a retirement within a draft: with `piece` the mapping comes back
 //   in place of `null`; without it the `null` entry is removed, so the piece is inherited again.
 import { isMap, isScalar, parse, parseDocument } from "yaml";
+import {
+  THEME_ARTWORK_FORMATS,
+  THEME_ARTWORK_KINDS,
+} from "../../server/managed/theme-artwork-rules.mjs";
 import { readAt, removeEntry, setScalar } from "./design-splice.mjs";
 
 /** A piece's slug (theme schema `piece-slug`). */
 export const ARTWORK_SLUG = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const IMAGE = /^sha256:[a-f0-9]{64}$/;
-const FORMATS = new Set(["svg", "png"]);
+const FORMATS = new Set(THEME_ARTWORK_FORMATS);
+const FORMAT_WORDS = `format is ${THEME_ARTWORK_FORMATS.join(", ")}`;
+const KIND_WORDS = `kind is ${THEME_ARTWORK_KINDS.join(", ")}`;
+const isKind = (kind) =>
+  kind === undefined || THEME_ARTWORK_KINDS.includes(kind);
 const MAX_LABEL = 80;
 
 /**
@@ -40,6 +49,7 @@ export const ADDED_ARTWORK_DEFAULTS = Object.freeze({
 const PIECE_KEYS = Object.freeze([
   "image",
   "format",
+  "kind",
   "label",
   "family",
   "anchor",
@@ -264,17 +274,19 @@ function replaceValue(text, pair, insert) {
 /**
  * Adds `artwork.<slug>` for a picture named `name`: `{ image, format, label: name }` and the
  * add defaults. `read` is what the caller saw at that slug (absent: `null`/`undefined`);
- * `inUse` lists slugs the resolved theme already shows (inherited pieces). Answers the slug.
+ * `inUse` lists slugs the resolved theme already shows (inherited pieces). `kind` (DG-551) is
+ * written only when given: a piece without one is an element. Answers the slug.
  */
 export function addArtworkPiece(text, op) {
   if (!hasRead(op)) return invalid("no read snapshot");
-  const { name, image, format, inUse = [] } = op;
+  const { name, image, format, kind, inUse = [] } = op;
   const slug = artworkSlug(name);
   if (!slug) return invalid("the name has no letters or digits");
   if (!isLabel(name)) return invalid(`a name is 1 to ${MAX_LABEL} characters`);
   if (typeof image !== "string" || !IMAGE.test(image))
     return invalid("image is sha256:<64 lowercase hex>");
-  if (!FORMATS.has(format)) return invalid("format is svg or png");
+  if (!FORMATS.has(format)) return invalid(FORMAT_WORDS);
+  if (!isKind(kind)) return invalid(KIND_WORDS);
   if (!Array.isArray(inUse)) return invalid("bad arguments");
   const now = current(text, slug);
   if (!now) return invalid("the text does not parse");
@@ -285,6 +297,7 @@ export function addArtworkPiece(text, op) {
   const piece = {
     image,
     format,
+    ...(kind === undefined ? {} : { kind }),
     label: name.trim(),
     ...ADDED_ARTWORK_DEFAULTS,
   };
@@ -303,15 +316,19 @@ export function addArtworkPiece(text, op) {
   return result.ok ? { ...result, slug } : result;
 }
 
-/** Replaces the picture of `artwork.<slug>`; `read` is the piece the caller saw. */
+/**
+ * Replaces the picture of `artwork.<slug>`; `read` is the piece the caller saw. `kind` (DG-551)
+ * is written only when given.
+ */
 export function replaceArtworkImage(text, op) {
   if (!hasRead(op)) return invalid("no read snapshot");
-  const { slug, image, format } = op;
+  const { slug, image, format, kind } = op;
   if (typeof slug !== "string" || !ARTWORK_SLUG.test(slug))
     return invalid("bad slug");
   if (typeof image !== "string" || !IMAGE.test(image))
     return invalid("image is sha256:<64 lowercase hex>");
-  if (!FORMATS.has(format)) return invalid("format is svg or png");
+  if (!FORMATS.has(format)) return invalid(FORMAT_WORDS);
+  if (!isKind(kind)) return invalid(KIND_WORDS);
   const now = current(text, slug);
   if (!now) return invalid("the text does not parse");
   if (now.blocked) return sourceOnly("artwork is not a mapping");
@@ -331,10 +348,25 @@ export function replaceArtworkImage(text, op) {
         value: format,
         read: now.value.format,
       }),
+    ...(kind === undefined
+      ? []
+      : [
+          (out) =>
+            setScalar(out, {
+              path: ["artwork", slug, "kind"],
+              value: kind,
+              read: now.value.kind,
+            }),
+        ]),
   ]);
   if (!written.ok) return written;
   return finish(text, written.text, (artwork) => {
-    artwork[slug] = { ...artwork[slug], image, format };
+    artwork[slug] = {
+      ...artwork[slug],
+      image,
+      format,
+      ...(kind === undefined ? {} : { kind }),
+    };
   });
 }
 

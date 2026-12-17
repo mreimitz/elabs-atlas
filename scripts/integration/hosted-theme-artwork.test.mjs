@@ -20,6 +20,11 @@ import {
   call,
   templateWorld,
 } from "./template-versions-fixture.mjs";
+import {
+  WEBP_PICTURE,
+  jpegPicture,
+  svgPicture,
+} from "../tests/helpers/theme-pictures.mjs";
 
 /**
  * DG-328 deliverable B1: the theme artwork store (migration 094) over the real routes and a
@@ -259,6 +264,110 @@ test("a theme save naming a picture the tenant does not hold is refused; a store
   );
   const retired = themeWith({ waves: null });
   await w.save(w.theo, w.theme.id, retired);
+});
+
+/** One picture as multipart/form-data, as the Design area sends it. */
+function formOf(bytes, contentType) {
+  const boundary = `----atlas${randomUUID()}`;
+  return {
+    contentType: `multipart/form-data; boundary=${boundary}`,
+    body: Buffer.concat([
+      Buffer.from(
+        `--${boundary}\r\nContent-Disposition: form-data; name="contentType"\r\n\r\n${contentType}\r\n` +
+          `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="picture"\r\nContent-Type: ${contentType}\r\n\r\n`,
+      ),
+      bytes,
+      Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]),
+  };
+}
+
+test("DG-551: a theme holds 150 pieces, a 4 MiB JPEG background and a WebP among them", async (t) => {
+  const w = await artworkWorld(t);
+  const send = async (who, bytes, type) => {
+    const form = formOf(bytes, type);
+    return call(w.port, `/api/v1/documents/${w.theme.id}/theme-artwork`, {
+      method: "POST",
+      headers: w.headers(who, { "Content-Type": form.contentType }),
+      body: form.body,
+    });
+  };
+  const background = jpegPicture({ atLeast: 4 * 1024 * 1024 });
+  const stored = await send(w.theo, background, "image/jpeg");
+  assert.equal(stored.status, 200, stored.body);
+  assert.deepEqual(stored.json, {
+    image: `sha256:${sha(background)}`,
+    format: "jpeg",
+    mediaType: "image/jpeg",
+    byteLength: background.length,
+    created: true,
+  });
+  const webp = await send(w.theo, WEBP_PICTURE, "image/webp");
+  assert.equal(webp.status, 200, webp.body);
+  assertError(await send(w.nick, WEBP_PICTURE, "image/webp"), 404, "not-found");
+  // The bytes decide the type, and a script in an SVG stays refused in this form too (B8).
+  assertError(
+    await send(w.theo, WEBP_PICTURE, "image/jpeg"),
+    422,
+    "validation-failed",
+  );
+  assertError(
+    await send(w.theo, SCRIPTED, "image/svg+xml"),
+    422,
+    "validation-failed",
+  );
+  const pieces = {
+    sky: {
+      image: stored.json.image,
+      format: "jpeg",
+      label: "Sky",
+      kind: "background",
+    },
+    mist: { image: webp.json.image, format: "webp", label: "Mist" },
+  };
+  for (let n = Object.keys(pieces).length; n < 150; n += 1) {
+    const bytes = svgPicture(`piece ${n}`);
+    await w.store.transaction((tx) =>
+      tx.query(
+        "INSERT INTO theme_artwork (tenant_id, content_hash, media_type, image_bytes, uploaded_by, request_id) VALUES ($1,$2,'image/svg+xml',$3,$4,$5)",
+        [tenantId, sha(bytes), bytes, w.theo.actor.id, randomUUID()],
+      ),
+    );
+    pieces[`piece-${n}`] = {
+      image: `sha256:${sha(bytes)}`,
+      format: "svg",
+      label: `Piece ${n}`,
+    };
+  }
+  await w.save(w.theo, w.theme.id, themeWith(pieces));
+  // The same background as an element is over the kind's limit: the shared theme is not saved.
+  await assert.rejects(
+    w.save(
+      w.theo,
+      w.theme.id,
+      themeWith({ ...pieces, sky: { ...pieces.sky, kind: "element" } }),
+    ),
+    (error) =>
+      error.code === "invalid-content" &&
+      error.diagnostics.some(
+        (d) => d.code === "art-too-large" && /artwork\.sky /.test(d.message),
+      ),
+  );
+  // Drawn under its own type and extension.
+  const drawn = await call(
+    w.port,
+    `/api/catalog/design-art/sky/${sha(background)}.jpg`,
+    { headers: w.headers(w.nick) },
+  );
+  assert.equal(drawn.status, 200);
+  assert.equal(drawn.headers["content-type"], "image/jpeg");
+  assertError(
+    await call(w.port, `/api/catalog/design-art/sky/${sha(background)}.png`, {
+      headers: w.headers(w.nick),
+    }),
+    404,
+    "not-found",
+  );
 });
 
 test("stored rows are immutable", async (t) => {

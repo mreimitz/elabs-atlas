@@ -872,10 +872,12 @@ export function writeError(error) {
       // DG-222-D: a brand template's version rules refused the approval. The
       // reasons are plain sentences that name versions only, never a kind,
       // layout, region or template name (DG-228 D3, story-templates.mjs).
+      // DG-551: a refusal before any approval (a draft, an import) brings its own `lead`, a
+      // fixed sentence of the service, since nothing was to be published.
       return new TransportError(
         422,
         "validation-failed",
-        templateRefusal(error.reasons),
+        templateRefusal(error.reasons, error.lead),
       );
     case "story-sections-refused":
       // DG-294: the story's section instance tree has an error at approval

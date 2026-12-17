@@ -20,11 +20,37 @@ import {
   retireArtworkPiece,
   unretireArtworkPiece,
   type ArtworkFormat,
+  type ArtworkKind,
   type ArtworkPiece as StoredPiece,
 } from "../spec/artwork-splice.mjs";
+import {
+  DEFAULT_THEME_ARTWORK_KIND,
+  MAX_THEME_ARTWORK_BYTES,
+  SMALL_THEME_ARTWORK_BYTES,
+  THEME_ARTWORK_KINDS,
+  THEME_ARTWORK_MEDIA_TYPES,
+  themeArtworkFormat,
+  themeArtworkLimit,
+} from "../../server/managed/theme-artwork-rules.mjs";
 
-/** The store's limit (the contract: 413 over 512 KiB). */
-export const MAX_ARTWORK_BYTES = 512 * 1024;
+/** The kinds a piece may have, in the words the dialog and the cards use. */
+export const ARTWORK_KIND_WORDS: Readonly<Record<ArtworkKind, string>> = {
+  logo: "Logo",
+  icon: "Icon",
+  element: "Element",
+  background: "Background",
+  photo: "Photo",
+};
+
+/** The kind a stored piece has: an unnamed or unknown one is an element, as the server reads it. */
+export function artworkKindOf(
+  piece: { kind?: unknown } | null | undefined,
+): ArtworkKind {
+  return (
+    THEME_ARTWORK_KINDS.find((kind) => kind === piece?.kind) ??
+    DEFAULT_THEME_ARTWORK_KIND
+  );
+}
 
 /** A refused upload: the HTTP status and the sentence to show. */
 export class ThemeArtworkError extends Error {
@@ -47,23 +73,46 @@ export type UploadArtwork = (
   file: File,
 ) => Promise<UploadedArtwork>;
 
-/** The format of a chosen file, or null when it is neither an SVG nor a PNG. */
+/** The format of a chosen file, or null when it is no SVG, PNG, JPEG or WebP. */
 export function artworkFormatOf(
   file: Pick<File, "name" | "type">,
 ): ArtworkFormat | null {
   if (/\.svg$/i.test(file.name) || file.type === "image/svg+xml") return "svg";
   if (/\.png$/i.test(file.name) || file.type === "image/png") return "png";
-  return null;
+  if (/\.jpe?g$/i.test(file.name)) return "jpeg";
+  if (/\.webp$/i.test(file.name)) return "webp";
+  return themeArtworkFormat(file.type);
+}
+
+/**
+ * The kind a file most likely is, before the person says: a JPEG, a WebP or a PNG too large for
+ * an element is a background, anything else an element.
+ */
+export function likelyArtworkKind(
+  file: Pick<File, "name" | "type" | "size"> | null | undefined,
+): ArtworkKind {
+  const format = file ? artworkFormatOf(file) : null;
+  if (!file || !format || format === "svg") return DEFAULT_THEME_ARTWORK_KIND;
+  return format !== "png" || file.size > SMALL_THEME_ARTWORK_BYTES
+    ? "background"
+    : DEFAULT_THEME_ARTWORK_KIND;
 }
 
 /** Why a chosen file is refused before it is sent, in words; null when it is fine. */
 export function artworkFileRefusal(
   file: Pick<File, "name" | "type" | "size"> | null | undefined,
+  kind: ArtworkKind = DEFAULT_THEME_ARTWORK_KIND,
 ): string | null {
-  if (!file) return "Choose an SVG or PNG file.";
-  if (!artworkFormatOf(file)) return "Only SVG and PNG files can be artwork.";
-  if (file.size > MAX_ARTWORK_BYTES) return "The file is larger than 512 KB.";
-  return null;
+  if (!file) return "Choose a picture file.";
+  const format = artworkFormatOf(file);
+  if (!format) return "Only SVG, PNG, JPEG and WebP files can be artwork.";
+  if (file.size <= themeArtworkLimit(format, kind)) return null;
+  if (format === "svg") return "An SVG is at most 512 KB.";
+  if (file.size > MAX_THEME_ARTWORK_BYTES)
+    return "The file is larger than 8 MB.";
+  return `The file is larger than 512 KB, the most for ${
+    kind === "logo" ? "a" : "an"
+  } ${ARTWORK_KIND_WORDS[kind].toLowerCase()}. A background or a photo may have 8 MB.`;
 }
 
 /** What the store said, in plain words (the server's own sentence for a refused picture). */
@@ -79,7 +128,8 @@ function refusalWords(
   const own = said
     ? `${said.charAt(0).toUpperCase()}${said.slice(1)}${/[.!?]$/.test(said) ? "" : "."}`
     : null;
-  if (status === 413) return "The picture is larger than 512 KB.";
+  if (status === 413)
+    return "The picture is too large. An SVG may have 512 KB, another picture 8 MB.";
   if (status === 422)
     return own
       ? `Atlas cannot use this picture. ${own}`
@@ -93,16 +143,10 @@ function refusalWords(
   return "Atlas could not store the picture. Try again in a moment.";
 }
 
-function base64(bytes: Uint8Array): string {
-  let out = "";
-  for (let i = 0; i < bytes.length; i += 0x8000)
-    out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(out);
-}
-
 /**
  * Stores one picture for the theme draft `documentId` and answers its `image` and format. The
- * body shape is the contract's `{ data }` data URL; the browser session and CSRF token apply.
+ * body is the contract's multipart form (`contentType`, `file`), so a large background is not
+ * sent as base64; the browser session and CSRF token apply.
  */
 export async function uploadThemeArtwork(
   documentId: string,
@@ -110,11 +154,9 @@ export async function uploadThemeArtwork(
   fetcher: typeof fetch = (...args) => globalThis.fetch(...args),
 ): Promise<UploadedArtwork> {
   const format = artworkFormatOf(file);
-  const refusal = artworkFileRefusal(file);
+  // The caller checked the size against the piece's kind; here only the store's own limit counts.
+  const refusal = artworkFileRefusal(file, "background");
   if (!format || refusal) throw new ThemeArtworkError(400, refusal ?? "");
-  const data = `data:image/${format === "svg" ? "svg+xml" : "png"};base64,${base64(
-    new Uint8Array(await file.arrayBuffer()),
-  )}`;
   const send = async (path: string, init: RequestInit) => {
     try {
       return await fetcher(path, {
@@ -159,16 +201,18 @@ export async function uploadThemeArtwork(
       } | null
     )?.token;
     if (typeof token !== "string") return csrf;
+    const form = new FormData();
+    form.append("contentType", THEME_ARTWORK_MEDIA_TYPES[format]);
+    form.append("file", file, "artwork");
     return send(
       `/api/v1/documents/${encodeURIComponent(documentId)}/theme-artwork`,
       {
         method: "POST",
         headers: {
           Accept: "application/json",
-          "Content-Type": "application/json",
           "X-CSRF-Token": token,
         },
-        body: JSON.stringify({ data }),
+        body: form,
       },
     );
   };
@@ -351,9 +395,10 @@ function finish(
 async function store(
   target: ArtworkTarget,
   file: File | null,
+  kind: ArtworkKind | undefined,
   upload: UploadArtwork,
 ): Promise<UploadedArtwork | ArtworkOutcome> {
-  const refusal = artworkFileRefusal(file);
+  const refusal = artworkFileRefusal(file, kind);
   if (refusal || !file) return fail("file", refusal ?? "Choose a file.");
   if (!target.documentId)
     return fail(
@@ -385,6 +430,8 @@ export async function addArtwork(
   op: {
     name: string;
     file: File | null;
+    /** What the piece is for; an element (the default) is not written into the text. */
+    kind?: ArtworkKind;
     inUse?: readonly string[];
     /** True once the person cancelled: the picture may be stored, the draft is not written. */
     cancelled?: () => boolean;
@@ -401,7 +448,7 @@ export async function addArtwork(
   const here = readArtworkPiece(target.text(), slug);
   if ((op.inUse ?? []).includes(slug) || (here.ok && here.value !== undefined))
     return fail("taken", SPLICE_WORDS.taken);
-  const uploaded = await store(target, op.file, upload);
+  const uploaded = await store(target, op.file, op.kind, upload);
   if (!stored(uploaded)) return uploaded;
   if (op.cancelled?.()) return fail("cancelled", "Cancelled.");
   const before = target.text();
@@ -409,22 +456,35 @@ export async function addArtwork(
     name: op.name,
     image: uploaded.image,
     format: uploaded.format,
+    ...(op.kind && op.kind !== DEFAULT_THEME_ARTWORK_KIND
+      ? { kind: op.kind }
+      : {}),
     read: null,
     inUse: op.inUse,
   });
   return finish(target, before, result, slug);
 }
 
-/** Swaps the picture of an existing piece; nothing else of the piece changes. */
+/**
+ * Swaps the picture of an existing piece. Its kind changes only when the caller names another
+ * one (a larger picture can need it); nothing else of the piece changes.
+ */
 export async function replaceArtwork(
   target: ArtworkTarget,
-  op: { slug: string; file: File | null; cancelled?: () => boolean },
+  op: {
+    slug: string;
+    file: File | null;
+    kind?: ArtworkKind;
+    cancelled?: () => boolean;
+  },
   upload: UploadArtwork = uploadThemeArtwork,
 ): Promise<ArtworkOutcome> {
   // What the person saw, read before the upload: a text that moves meanwhile answers `changed`.
   const seen = readArtworkPiece(target.text(), op.slug);
   if (!seen.ok) return fail("invalid", SPLICE_WORDS.invalid);
-  const uploaded = await store(target, op.file, upload);
+  const had = artworkKindOf(seen.value as { kind?: unknown } | null);
+  const kind = op.kind ?? had;
+  const uploaded = await store(target, op.file, kind, upload);
   if (!stored(uploaded)) return uploaded;
   if (op.cancelled?.()) return fail("cancelled", "Cancelled.");
   const before = target.text();
@@ -435,6 +495,7 @@ export async function replaceArtwork(
       slug: op.slug,
       image: uploaded.image,
       format: uploaded.format,
+      ...(kind === had ? {} : { kind }),
       read: seen.value,
     }),
     op.slug,

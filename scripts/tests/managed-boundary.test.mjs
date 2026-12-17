@@ -247,6 +247,8 @@ test("the backup-only modules load no HTTP, identity, policy, route or repositor
     "server/managed/postgres-options.mjs",
     "server/managed/schema-version.mjs",
     "server/managed/store-errors.mjs",
+    // DG-551: the picture formats and limits a theme holds (pure, no imports).
+    "server/managed/theme-artwork-rules.mjs",
   ]);
   const forbidden = [
     /^server\/managed\/(?:http|app|start|composition|identity|identity-config|directory|dev-identity|policy|session-issue|api-keys|service-context|facts|postgres)\.mjs$/,

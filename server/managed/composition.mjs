@@ -82,6 +82,9 @@ import { createAnnouncementServices } from "./announcement-services.mjs";
 import { tagsAdapter } from "./routes/tags.mjs";
 import { themeArtworkAdapter } from "./routes/theme-artwork.mjs";
 import { createThemeArtworkServices } from "./theme-artwork-services.mjs";
+import { designTransfersAdapter } from "./routes/design-transfers.mjs";
+import { createDesignBundleServices } from "./design-bundle-services.mjs";
+import { createDesignTransferServices } from "./design-transfer-services.mjs";
 import { createTagServices } from "./tag-services.mjs";
 import { createDatabaseJobLedger } from "./daily-jobs.mjs";
 import { createScheduler } from "./scheduler.mjs";
@@ -1620,6 +1623,31 @@ function composeWith({
           seams.createThemeArtworkServices ?? createThemeArtworkServices
         )(serviceConfig),
       });
+      // DG-551: a whole theme package in and out as one bundle, its files over
+      // links of their own. Both go through the content services' design
+      // drafts, so a composition whose content services have none offers neither.
+      let designBundles = null;
+      if (contentServices.designDrafts) {
+        const bundles = (
+          seams.createDesignBundleServices ?? createDesignBundleServices
+        )({ ...serviceConfig, content: contentServices });
+        const transfers = (
+          seams.createDesignTransferServices ?? createDesignTransferServices
+        )({
+          ...serviceConfig,
+          content: contentServices,
+          bundles,
+          // The configured public origin, never a request header.
+          origin: identityConfig.origin,
+        });
+        dependencies.designTransfers = designTransfersAdapter({ transfers });
+        designBundles = {
+          uploadLink: (args) => transfers.uploadLink(args),
+          uploadedBundle: (args) => transfers.uploadedBundle(args),
+          importBundle: (args) => bundles.importBundle(args),
+          exportBundle: (args) => transfers.downloadLink(args),
+        };
+      }
       // DG-335: the design facade's services, the ones the Design routes
       // use: the impact report (getDesignImpact) and the theme artwork
       // upload (uploadThemeArtwork); DG-547: the version a theme package
@@ -1637,6 +1665,7 @@ function composeWith({
           packageBump: (args) =>
             dependencies.presentationContracts.packageBump(args),
           uploadArtwork: (args) => dependencies.themeArtwork.upload(args),
+          ...designBundles,
         });
       // DG-143 "Used in": the documents that pin a document, filtered for
       // the caller, paged with the read adapter's cursor pagination.

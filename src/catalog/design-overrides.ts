@@ -35,13 +35,21 @@ import {
   DESIGN_FAMILIES,
   DESIGN_TONES,
 } from "../../server/managed/design-catalog.mjs";
+import {
+  THEME_ARTWORK_FORMATS,
+  THEME_ARTWORK_MEDIA_TYPES,
+  themeArtworkExtension,
+  themeArtworkFormat,
+  type ThemeArtworkFormat,
+  type ThemeArtworkMediaType,
+} from "../../server/managed/theme-artwork-rules.mjs";
 import { ADDED_ARTWORK_DEFAULTS } from "../spec/artwork-splice.mjs";
 
 export interface DesignPieceChange {
   slug: string;
   /** The stored picture's SHA-256; null when the piece shows the release's picture again. */
   revision: string | null;
-  mediaType: "image/svg+xml" | "image/png" | null;
+  mediaType: ThemeArtworkMediaType | null;
   changedAt: string;
   canUndo: boolean;
 }
@@ -57,7 +65,7 @@ export interface DesignAddedPiece {
   bleed: boolean;
   tone: DesignPiece["tone"];
   revision: string;
-  mediaType: "image/svg+xml" | "image/png";
+  mediaType: ThemeArtworkMediaType;
   changedAt: string;
   canUndo: boolean;
 }
@@ -67,7 +75,7 @@ export interface DesignRetiredPiece {
   slug: string;
   label: string | null;
   revision: string | null;
-  mediaType: "image/svg+xml" | "image/png" | null;
+  mediaType: ThemeArtworkMediaType | null;
   changedAt: string;
   canUndo: boolean;
 }
@@ -117,9 +125,8 @@ interface DesignStateBody {
   editable: boolean;
 }
 
-const EXTENSIONS = { "image/svg+xml": "svg", "image/png": "png" } as const;
-const storedUrl = (slug: string, revision: string, mediaType: keyof typeof EXTENSIONS) =>
-  `${URL_BASE}/design-art/${slug}/${revision}.${EXTENSIONS[mediaType]}`;
+const storedUrl = (slug: string, revision: string, mediaType: ThemeArtworkMediaType) =>
+  `${URL_BASE}/design-art/${slug}/${revision}.${themeArtworkExtension(mediaType)}`;
 
 /**
  * The tenant's current pieces as catalog entries: the release's without the retired ones, then
@@ -143,7 +150,7 @@ export function currentDesignPieces(
         bleed: piece.bleed,
         size: piece.size,
         tone: piece.tone,
-        format: piece.mediaType === "image/png" ? "png" : "svg",
+        format: themeArtworkFormat(piece.mediaType) ?? "svg",
         source: "Added by an administrator",
         curated: false,
         tags: [],
@@ -177,6 +184,10 @@ function install(body: DesignStateBody) {
  */
 export type ContentArtwork = Readonly<Record<string, unknown>> | null | undefined;
 
+/** The format a theme's piece names; a piece without a known one is drawn as an SVG. */
+const formatOf = (record: Record<string, unknown>): ThemeArtworkFormat =>
+  THEME_ARTWORK_FORMATS.find((format) => format === record.format) ?? "svg";
+
 const ARTWORK_IMAGE = /^sha256:([a-f0-9]{64})$/;
 
 /**
@@ -194,7 +205,7 @@ function ownPiece(
   const record = typeof piece === "object" ? (piece as Record<string, unknown>) : {};
   const hash = ARTWORK_IMAGE.exec(typeof record.image === "string" ? record.image : "");
   if (!hash) return "release";
-  return storedUrl(slug, hash[1]!, record.format === "png" ? "image/png" : "image/svg+xml");
+  return storedUrl(slug, hash[1]!, THEME_ARTWORK_MEDIA_TYPES[formatOf(record)]);
 }
 
 /**
@@ -258,7 +269,7 @@ function ownAddedPiece(slug: string, piece: unknown, src: string): DesignPiece {
     bleed: typeof record.bleed === "boolean" ? record.bleed : d.bleed,
     size: Number.isFinite(size) && size >= 0.05 && size <= 1 ? size : d.size,
     tone: pick(record.tone, DESIGN_TONES, d.tone as DesignPiece["tone"]),
-    format: record.format === "png" ? "png" : "svg",
+    format: formatOf(record),
     source: "Added in the theme",
     curated: false,
     tags: [],

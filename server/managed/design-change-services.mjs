@@ -10,6 +10,11 @@ import { isDocumentDesign } from "./design-layouts.mjs";
 import { logSafely } from "./http.mjs";
 import { loadVisitedIndex, resolveSubject } from "./design-resolution.mjs";
 import { changeStack } from "./repositories/design-changes.mjs";
+import {
+  THEME_ARTWORK_MEDIA_TYPES,
+  themeArtworkExtension,
+  themeArtworkFormat,
+} from "./theme-artwork-rules.mjs";
 
 /**
  * DG-178 (owner decisions 2026-10-19): administrators change a tenant's design pieces (the
@@ -110,7 +115,6 @@ const grouped = (rows, key) => {
   }
   return groups;
 };
-const MEDIA_TYPE = { svg: "image/svg+xml", png: "image/png" };
 const HASH = /^sha256:([a-f0-9]{64})$/;
 const everyone = async () => true;
 
@@ -177,7 +181,8 @@ export function piecesOfTheme(artwork) {
       continue;
     }
     const hash = HASH.exec(typeof piece?.image === "string" ? piece.image : "");
-    const mediaType = MEDIA_TYPE[piece?.format] ?? "image/svg+xml";
+    const mediaType =
+      THEME_ARTWORK_MEDIA_TYPES[piece?.format] ?? "image/svg+xml";
     const picture = hash
       ? { revision: hash[1], mediaType, changedAt: null, canUndo: false }
       : null;
@@ -393,7 +398,7 @@ export function createDesignChangeOperations({
       return latest?.revision ? latest : null;
     };
     const url = (slug, picture) =>
-      `/api/catalog/design-art/${slug}/${picture.revision}.${picture.mediaType === "image/png" ? "png" : "svg"}`;
+      `/api/catalog/design-art/${slug}/${picture.revision}.${themeArtworkExtension(picture.mediaType) ?? "svg"}`;
     const out = [];
     for (const entry of release) {
       if (!pieces.live.has(entry.slug) || pieces.live.get(entry.slug)) continue;
@@ -402,7 +407,7 @@ export function createDesignChangeOperations({
         picture
           ? {
               ...entry,
-              format: picture.mediaType === "image/png" ? "png" : "svg",
+              format: themeArtworkFormat(picture.mediaType) ?? "svg",
               src: url(entry.slug, picture),
             }
           : entry,
@@ -421,7 +426,7 @@ export function createDesignChangeOperations({
           bleed: piece.bleed,
           size: piece.size,
           tone: piece.tone,
-          format: picture.mediaType === "image/png" ? "png" : "svg",
+          format: themeArtworkFormat(picture.mediaType) ?? "svg",
           source: "Added by an administrator",
           curated: false,
           tags: Object.freeze([]),

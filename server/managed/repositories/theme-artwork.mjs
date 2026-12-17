@@ -1,18 +1,21 @@
 import { createHash } from "node:crypto";
 import { StoreError } from "../store-errors.mjs";
+import {
+  MAX_THEME_ARTWORK_BYTES,
+  SMALL_THEME_ARTWORK_BYTES,
+  themeArtworkFormat,
+} from "../theme-artwork-rules.mjs";
 
 /**
- * Theme artwork (migration 094, DG-328): the bytes of the pictures a theme names as
+ * Theme artwork (migration 094, DG-328; JPEG, WebP and larger pictures since 140, DG-551): the bytes of the pictures a theme names as
  * `sha256:<hash>`, one immutable row per tenant and content hash. The services decide who may
- * upload and read and check the picture (the catalog image rules); this module stores and reads
+ * upload and read and check the picture; this module stores and reads
  * bytes. `known` also counts the tenant's frozen DG-178 pictures (migrations 035 and 050, read
  * only since 082), because the fold names those in the default theme by the same hash.
  */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA256 = /^[a-f0-9]{64}$/;
-const MEDIA_TYPES = new Set(["image/svg+xml", "image/png"]);
-export const MAX_THEME_ARTWORK_BYTES = 512 * 1024;
-/** The most hashes one `known` call checks (a theme holds at most 64 pieces). */
+/** The most hashes one `known` call checks. */
 const MAX_KNOWN = 256;
 
 const bad = () => {
@@ -34,11 +37,15 @@ export function themeArtworkRepositories(tx) {
         tx.write();
         uuid(tenantId);
         uuid(actorId);
-        if (!MEDIA_TYPES.has(mediaType)) bad();
+        const format = themeArtworkFormat(mediaType);
+        if (!format) bad();
         if (
           !(bytes instanceof Uint8Array) ||
           bytes.length < 1 ||
-          bytes.length > MAX_THEME_ARTWORK_BYTES
+          bytes.length >
+            (format === "svg"
+              ? SMALL_THEME_ARTWORK_BYTES
+              : MAX_THEME_ARTWORK_BYTES)
         )
           bad();
         if (
@@ -116,21 +123,27 @@ export function themeArtworkRepositories(tx) {
           : null;
       },
       /**
-       * The subset of `hashes` the tenant holds a picture for: stored theme artwork, or a frozen
-       * DG-178 picture (a folded theme names those by the same hash).
+       * The pictures of `hashes` the tenant holds, as a Map of hash to `{ mediaType, byteLength }`:
+       * stored theme artwork, or a frozen DG-178 picture (a folded theme names those by the same
+       * hash). A hash it holds no picture for is absent.
        */
       async known({ tenantId, hashes }) {
         uuid(tenantId);
         if (!Array.isArray(hashes) || hashes.length > MAX_KNOWN) bad();
         const wanted = [...new Set(hashes.map(hash))];
-        if (!wanted.length) return new Set();
+        if (!wanted.length) return new Map();
         const rows = (
           await tx.query(
-            "SELECT content_hash AS hash FROM theme_artwork WHERE tenant_id=$1 AND content_hash=ANY($2::text[]) UNION SELECT revision FROM hosted_design_art WHERE tenant_id=$1 AND revision=ANY($2::text[]) UNION SELECT revision FROM hosted_design_pieces WHERE tenant_id=$1 AND revision=ANY($2::text[])",
+            "SELECT content_hash AS hash, media_type, octet_length(image_bytes) AS size FROM theme_artwork WHERE tenant_id=$1 AND content_hash=ANY($2::text[]) UNION SELECT revision, media_type, octet_length(image_bytes) FROM hosted_design_art WHERE tenant_id=$1 AND revision=ANY($2::text[]) UNION SELECT revision, media_type, octet_length(image_bytes) FROM hosted_design_pieces WHERE tenant_id=$1 AND revision=ANY($2::text[])",
             [tenantId, wanted],
           )
         ).rows;
-        return new Set(rows.map((row) => row.hash));
+        return new Map(
+          rows.map((row) => [
+            row.hash,
+            { mediaType: row.media_type, byteLength: Number(row.size) },
+          ]),
+        );
       },
     }),
   };

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Fonts as files in the theme"
 description: "A theme carries its font files with source and licence, and every content surface (canvas, stories, document pages, print and PDF, the offline published viewer) draws with them; the application look keeps the edition build's fonts."
 tags: ["roadmap", "DG-549"]
-timestamp: "2026-12-05T10:12:46Z"
+timestamp: "2026-12-17T15:10:27Z"
 status: "planned"
 depends_on: ["DG-547"]
 mcp: "in-item"
@@ -36,7 +36,7 @@ Owner 2026-12-05: everything except the app look is part of the theme. Today a t
 
 ## Dependencies
 
-- [DG-547](/Roadmap/DG-547-theme-package/item.md): fonts are package content.
+- [DG-547](/Roadmap/completed/DG-547-theme-package/item.md): fonts are package content.
 
 ## Affected interfaces
 

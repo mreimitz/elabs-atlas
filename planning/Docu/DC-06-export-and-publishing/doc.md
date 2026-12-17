@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Export and publishing"
 description: "Image export and the self-contained interactive HTML viewer."
 tags: ["documentation", "DC-06"]
-timestamp: "2026-12-07T14:42:13Z"
+timestamp: "2026-12-17T15:10:34Z"
 status: "current"
 ---
 
@@ -384,6 +384,21 @@ Completed 2026-12-07. Roadmap item: [DG-568](/Roadmap/completed/DG-568-document-
 
 - `src/managed/document-web/role-tracks.ts`
 - `src/managed/document-web/web-grid.css`
+
+### DG-569 — Design pictures resolve through their own theme
+
+Completed 2026-12-17. Roadmap item: [DG-569](/Roadmap/completed/DG-569-design-pictures-resolve-through/item.md).
+
+**Shipped:** A design's picture resolves through the theme of the design that names it, then the default theme, then the release: on screen, in the PDF, in the hosted published view, in the Web reader's hero and in an assistant's document check (0efa882f31)
+
+**Planned vs delivered:** Frozen design pictures from before themes held artwork are served too, by their hash and only when the bytes match it
+
+**Known gaps:** The exported HTML file holds no design pictures and draws a tile's icon, which is its contract; a figure already drawn follows a later change of the default theme's picture only after a reload
+
+**Where the code lives:**
+
+- `server/managed/design-resolution.mjs`
+- `src/catalog/design-overrides.ts`
 
 ### DG-571 — Document design print roles
 

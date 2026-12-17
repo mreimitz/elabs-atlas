@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Theme package: one version for a theme and its templates"
 description: "A theme and its story designs and document designs form one package with one version number, one draft, one proposal, one impact report, one approval and one publication; content follows the package version."
 tags: ["roadmap", "DG-547"]
-timestamp: "2026-12-17T14:50:00Z"
-status: "active"
+timestamp: "2026-12-17T15:10:27Z"
+status: "done"
 depends_on: ["DG-546"]
 mcp: "in-item"
 ---

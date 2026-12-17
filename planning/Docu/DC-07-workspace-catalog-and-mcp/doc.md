@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-08T01:46:47Z"
+timestamp: "2026-12-17T15:10:34Z"
 status: "current"
 ---
 
@@ -707,6 +707,22 @@ Completed 2026-12-07. Roadmap item: [DG-546](/Roadmap/completed/DG-546-design-mc
 - `server/managed/mcp/design-area-tools.mjs`
 - `server/managed/mcp/documents.mjs`
 
+### DG-547 — Theme package: one version for a theme and its templates
+
+Completed 2026-12-17. Roadmap item: [DG-547](/Roadmap/completed/DG-547-theme-package/item.md).
+
+**Shipped:** A theme and its story designs and document designs are one package: one version, one draft, one proposal, one impact report, one approval, in the browser and over MCP; content follows or pins the package version (2e3336cd57, schema 138, API 1.82.0, MCP 4.58.0)
+
+**Planned vs delivered:** Designs of a package keep their own version numbers, which the server raises at submit; a person sets only the package's number; A theme major reaches content only through a package major, and then every design in the package
+
+**Known gaps:** After a server start, Design shows no packages until an administrator first reads Public; a tenant with more than 10,000 stories or documents gets no packages from the migration and resolves as before; Releasing a package without a limit is DG-573; the empty and copy starts are DG-548
+
+**Where the code lives:**
+
+- `server/managed/package-plan.mjs`
+- `server/managed/design-resolution.mjs`
+- `server/managed/migrations/138-design-packages.sql`
+
 ### DG-554 — Chart asset kind
 
 Completed 2026-12-07. Roadmap item: [DG-554](/Roadmap/completed/DG-554-chart-asset-kind/item.md).
@@ -805,6 +821,21 @@ Completed 2026-12-07. Roadmap item: [DG-562](/Roadmap/completed/DG-562-chart-fig
 - `src/chart/`
 - `src/spec/`
 - `server/managed/chart-operations.mjs`
+
+### DG-569 — Design pictures resolve through their own theme
+
+Completed 2026-12-17. Roadmap item: [DG-569](/Roadmap/completed/DG-569-design-pictures-resolve-through/item.md).
+
+**Shipped:** A design's picture resolves through the theme of the design that names it, then the default theme, then the release: on screen, in the PDF, in the hosted published view, in the Web reader's hero and in an assistant's document check (0efa882f31)
+
+**Planned vs delivered:** Frozen design pictures from before themes held artwork are served too, by their hash and only when the bytes match it
+
+**Known gaps:** The exported HTML file holds no design pictures and draws a tile's icon, which is its contract; a figure already drawn follows a later change of the default theme's picture only after a reload
+
+**Where the code lives:**
+
+- `server/managed/design-resolution.mjs`
+- `src/catalog/design-overrides.ts`
 
 ### DG-574 — Charts owned by a document, story or whiteboard
 

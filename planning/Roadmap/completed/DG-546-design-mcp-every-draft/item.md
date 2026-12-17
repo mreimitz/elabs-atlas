@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Design MCP works on every draft"
 description: "A design owner's AI session can create, write, add artwork to and propose any design over MCP, including a brand-new theme, story design or document design, with the same permissions as the browser and without a client reconnect."
 tags: ["roadmap", "DG-546"]
-timestamp: "2026-12-07T14:42:10Z"
+timestamp: "2026-12-17T15:10:27Z"
 status: "done"
 mcp: "in-item"
 ---
@@ -35,7 +35,7 @@ The 2027 corporate design update was refused at every first version (new drafts 
 
 ## Dependencies
 
-- None. It can start now and does not wait for the package ([DG-547](/Roadmap/DG-547-theme-package/item.md)); DG-547 later extends the same write verb to packages.
+- None. It can start now and does not wait for the package ([DG-547](/Roadmap/completed/DG-547-theme-package/item.md)); DG-547 later extends the same write verb to packages.
 
 ## Affected interfaces
 

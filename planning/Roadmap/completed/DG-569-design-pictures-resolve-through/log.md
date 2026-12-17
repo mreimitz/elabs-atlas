@@ -5,6 +5,7 @@
 * **Plan for the last milestone**: the check an assistant runs on a text before any save (`document_validate` without a document) knew only the default theme's pieces. Pass: a text on a design whose theme adds a piece finds it, a piece that theme retires is reported, and a text without a design keeps the default's pieces. Fail: any of the three differs from what a save says.
 * **Built**: `designSlugs` of the catalog service takes the text, reads its design from the front matter and puts that design's own theme chain before the default theme, with the caller's own read permission, as a save does. A check that names a document or a folder already ran as a save and was right. The hero part of the milestone was done on 2026-12-07.
 * **Last milestone met**: `hosted-theme-artwork` passes on PostgreSQL, 11 tests, and `managed-mcp-document-write` passes, 38 tests. With only the server change reverted, one test fails in each: the check does not find theme B's added piece (`hosted-theme-artwork`, test 10), and the tool does not hand over the text (`managed-mcp-document-write`, test 23). The permission is unchanged: the service asked for a signed-in session before and asks for the same one now, and reads the design with that person's own access.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-06, DC-05, DC-07. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-12-07
 

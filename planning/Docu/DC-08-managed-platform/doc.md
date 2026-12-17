@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-07T09:37:09Z"
+timestamp: "2026-12-17T15:10:27Z"
 status: "current"
 ---
 
@@ -3271,6 +3271,22 @@ Completed 2026-12-03. Roadmap item: [DG-528](/Roadmap/completed/DG-528-try-atlas
 - `infra/local/`
 - `deploy/docker-desktop/`
 - `scripts/release/`
+
+### DG-547 — Theme package: one version for a theme and its templates
+
+Completed 2026-12-17. Roadmap item: [DG-547](/Roadmap/completed/DG-547-theme-package/item.md).
+
+**Shipped:** A theme and its story designs and document designs are one package: one version, one draft, one proposal, one impact report, one approval, in the browser and over MCP; content follows or pins the package version (2e3336cd57, schema 138, API 1.82.0, MCP 4.58.0)
+
+**Planned vs delivered:** Designs of a package keep their own version numbers, which the server raises at submit; a person sets only the package's number; A theme major reaches content only through a package major, and then every design in the package
+
+**Known gaps:** After a server start, Design shows no packages until an administrator first reads Public; a tenant with more than 10,000 stories or documents gets no packages from the migration and resolves as before; Releasing a package without a limit is DG-573; the empty and copy starts are DG-548
+
+**Where the code lives:**
+
+- `server/managed/package-plan.mjs`
+- `server/managed/design-resolution.mjs`
+- `server/managed/migrations/138-design-packages.sql`
 
 ### DG-553 — A release publishes images only; the deploy kit is a labelled reference
 

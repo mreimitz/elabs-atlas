@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Design pictures resolve through their own theme"
 description: "A design/<slug> picture in a story, a document zone or a decoration resolves through the theme of the design that names it first, then the tenant default theme, then the release, so changing the default theme never blanks another design's pictures."
 tags: ["roadmap", "DG-569"]
-timestamp: "2026-12-17T15:05:00Z"
-status: "active"
+timestamp: "2026-12-17T15:10:34Z"
+status: "done"
 mcp: "n/a: fixes how existing design pictures resolve; no new hosted capability"
 ---
 
@@ -29,7 +29,7 @@ Found on rc.4 production by the partner edition (2026-12-06): pictures resolve o
 - Resolution order for every `design/<slug>`: the theme chain of the design that names it (story design, document design, decoration), then the tenant default theme, then the release file. A retired piece still draws nothing.
 - Same order in the browser canvas, the paged document view, the document's PDF, the story's server PDF and scene pictures, and the hosted published view of a document and a story.
 - Not the exported HTML file: it holds no design pictures and draws a tile's icon instead, which is its contract (`docs/dialect-v2.md`, sections 13 and 14; product call 2026-12-07).
-- [DG-547](/Roadmap/DG-547-theme-package/item.md) keeps this order for packages.
+- [DG-547](/Roadmap/completed/DG-547-theme-package/item.md) keeps this order for packages.
 
 ## Affected interfaces
 

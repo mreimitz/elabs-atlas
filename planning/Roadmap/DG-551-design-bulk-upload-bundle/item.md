@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Theme image library, bulk upload and bundle import and export"
 description: "A theme holds every image of a rebrand (logos, icons, elements, backgrounds, photos) in SVG, PNG, JPEG or WebP, usable by every template kind; a design owner's AI session sends every artwork, font and template picture of a package in one upload pass outside the model's context, and one manifest creates or updates the package draft in one transaction; export gives the same bundle back."
 tags: ["roadmap", "DG-551"]
-timestamp: "2026-12-05T12:00:00Z"
+timestamp: "2026-12-17T15:10:27Z"
 status: "planned"
 depends_on: ["DG-547"]
 mcp: "in-item"
@@ -37,7 +37,7 @@ The 2027 update uploaded 49 artwork pieces one by one through the browser file p
 
 ## Dependencies
 
-- [DG-547](/Roadmap/DG-547-theme-package/item.md): the manifest describes a package.
+- [DG-547](/Roadmap/completed/DG-547-theme-package/item.md): the manifest describes a package.
 
 ## Affected interfaces
 

@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "The diagram look in the theme"
 description: "The theme carries the technical and visual diagram look (cards, lines, spacing, labels), today's style profiles, so a theme changes how its diagrams and illustrations look and not only their colours; diagram files are unchanged."
 tags: ["roadmap", "DG-550"]
-timestamp: "2026-12-05T10:12:47Z"
+timestamp: "2026-12-17T15:10:27Z"
 status: "planned"
 depends_on: ["DG-547", "DG-324"]
 mcp: "in-item"
@@ -35,7 +35,7 @@ Owner 2026-12-05: everything except the app look is part of the theme. Today onl
 
 ## Dependencies
 
-- [DG-547](/Roadmap/DG-547-theme-package/item.md): the look is package content.
+- [DG-547](/Roadmap/completed/DG-547-theme-package/item.md): the look is package content.
 - [DG-324](/Roadmap/DG-324-diagrams-illustrations-read-theme/item.md): diagrams and illustrations read every colour from the theme first.
 
 ## Affected interfaces

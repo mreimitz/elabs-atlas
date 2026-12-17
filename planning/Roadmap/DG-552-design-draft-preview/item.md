@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Preview real content against a draft design"
 description: "Before publishing, a design owner and their AI session render chosen real stories, documents, diagrams and illustrations against a draft package in light and dark, as page images or PDF, and see the version the change needs."
 tags: ["roadmap", "DG-552"]
-timestamp: "2026-12-05T10:12:50Z"
+timestamp: "2026-12-17T15:10:27Z"
 status: "planned"
 depends_on: ["DG-547"]
 mcp: "in-item"
@@ -35,7 +35,7 @@ Content renders with published designs only, so the 2027 update built throwaway 
 
 ## Dependencies
 
-- [DG-547](/Roadmap/DG-547-theme-package/item.md): preview is of a package draft.
+- [DG-547](/Roadmap/completed/DG-547-theme-package/item.md): preview is of a package draft.
 
 ## Affected interfaces
 

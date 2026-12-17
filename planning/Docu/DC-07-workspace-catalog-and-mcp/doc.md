@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-17T15:10:34Z"
+timestamp: "2026-12-17T17:37:45Z"
 status: "current"
 ---
 
@@ -722,6 +722,23 @@ Completed 2026-12-17. Roadmap item: [DG-547](/Roadmap/completed/DG-547-theme-pac
 - `server/managed/package-plan.mjs`
 - `server/managed/design-resolution.mjs`
 - `server/managed/migrations/138-design-packages.sql`
+
+### DG-548 — Start a design empty or as a copy of the published one
+
+Completed 2026-12-17. Roadmap item: [DG-548](/Roadmap/completed/DG-548-design-start-empty-or-copy/item.md).
+
+**Shipped:** A theme, story design, document design or theme package starts empty, as the next version of a published one, or as a separate copy under a new name that leaves the original as it is, in the browser and over MCP; a new package is approved with all its designs at once (API 1.83.0, MCP 4.62.0, no migration)
+
+**Planned vs delivered:** The MCP arguments mirror the API (newStoryDesign, newPackage, asNew) instead of the planned start and as arguments; An empty story design carries the neutral starter's own fonts and colours, because slides are drawn from the story design alone
+
+**Known gaps:** A theme's colours and fonts do not reach the slides of the story designs that name it; a follow-up item is to be created; A design draft that names a theme which is itself a draft is drawn with the base theme, and an approver does not see the contents of a new design before approval, until DG-552; Adding a further new design to an open package draft has no screen or tool yet; it is part of DG-551
+
+**Where the code lives:**
+
+- `server/managed/design-start.mjs`
+- `server/managed/package-plan.mjs`
+- `src/design/new-design-dialog.tsx`
+- `src/design/new-story-design-dialog.tsx`
 
 ### DG-554 — Chart asset kind
 

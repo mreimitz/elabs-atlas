@@ -20,6 +20,7 @@
 * **What an approver sees of a new design**: the proposal lists the package's designs by name and version and nothing of their contents, and the designs themselves stay private to their author until approval. The review screen offers Open on them only to their author, because for anyone else it would lead to a refusal. Showing the contents is [DG-552](/Roadmap/DG-552-design-draft-preview/item.md).
 * **Impact of something new is not-found**, in the API and over MCP: nothing follows a design that is not published yet. `docs/managed-mcp.md` and the tool text say so.
 * **One badge, one name**: the bar's mark for a new design's draft is `new-design-draft-badge` for every design kind, where it was named after themes only.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05, DC-07, DC-08. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-12-05
 

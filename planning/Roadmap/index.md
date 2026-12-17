@@ -50,7 +50,6 @@
 * [Whiteboard copy and scoped export](DG-542-whiteboard-copy-export/) - Browse whiteboard copy and scoped export.
 * [Whiteboard merge and consolidation](DG-543-whiteboard-merge/) - Browse whiteboard merge and consolidation.
 * [Whiteboard launch acceptance](DG-544-whiteboard-launch-acceptance/) - Browse whiteboard launch acceptance.
-* [Start a design empty or as a copy of the published one](DG-548-design-start-empty-or-copy/) - Browse start a design empty or as a copy of the published one.
 * [Fonts as files in the theme](DG-549-theme-fonts/) - Browse fonts as files in the theme.
 * [The diagram look in the theme](DG-550-theme-diagram-look/) - Browse the diagram look in the theme.
 * [Theme image library, bulk upload and bundle import and export](DG-551-design-bulk-upload-bundle/) - Browse theme image library, bulk upload and bundle import and export.

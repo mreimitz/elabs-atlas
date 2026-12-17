@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-17T17:23:00Z"
+timestamp: "2026-12-17T17:37:45Z"
 status: "active"
 ---
 
@@ -84,7 +84,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-542-whiteboard-copy-export](DG-542-whiteboard-copy-export/item.md) — Whiteboard copy and scoped export · `planned`
 * [DG-543-whiteboard-merge](DG-543-whiteboard-merge/item.md) — Whiteboard merge and consolidation · `planned`
 * [DG-544-whiteboard-launch-acceptance](DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `planned`
-* [DG-548-design-start-empty-or-copy](DG-548-design-start-empty-or-copy/item.md) — Start a design empty or as a copy of the published one · `active`
 * [DG-549-theme-fonts](DG-549-theme-fonts/item.md) — Fonts as files in the theme · `planned`
 * [DG-550-theme-diagram-look](DG-550-theme-diagram-look/item.md) — The diagram look in the theme · `planned`
 * [DG-551-design-bulk-upload-bundle](DG-551-design-bulk-upload-bundle/item.md) — Theme image library, bulk upload and bundle import and export · `planned`
@@ -550,6 +549,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-545-whiteboard-precision-line-styles](completed/DG-545-whiteboard-precision-line-styles/item.md) — Whiteboard precision, line styles and arrange commands · `done`
 * [DG-546-design-mcp-every-draft](completed/DG-546-design-mcp-every-draft/item.md) — Design MCP works on every draft · `done`
 * [DG-547-theme-package](completed/DG-547-theme-package/item.md) — Theme package: one version for a theme and its templates · `done`
+* [DG-548-design-start-empty-or-copy](completed/DG-548-design-start-empty-or-copy/item.md) — Start a design empty or as a copy of the published one · `done`
 * [DG-553-a-release-publishes-images](completed/DG-553-a-release-publishes-images/item.md) — A release publishes images only; the deploy kit is a labelled reference · `done`
 * [DG-554-chart-asset-kind](completed/DG-554-chart-asset-kind/item.md) — Chart asset kind · `done`
 * [DG-555-chart-workbench-core](completed/DG-555-chart-workbench-core/item.md) — Chart workbench · `done`

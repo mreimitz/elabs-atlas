@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Start a design empty or as a copy of the published one"
 description: "Starting a design, the authorized person chooses a neutral empty design or a copy of the current published version, for the package and each member kind, in the browser and over MCP; a copy may also take a new name and become a separate design."
 tags: ["roadmap", "DG-548"]
-timestamp: "2026-12-17T17:22:55Z"
-status: "active"
+timestamp: "2026-12-17T17:37:45Z"
+status: "done"
 depends_on: ["DG-547"]
 mcp: "in-item"
 ---

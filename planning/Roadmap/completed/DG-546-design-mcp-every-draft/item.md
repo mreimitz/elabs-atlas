@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Design MCP works on every draft"
 description: "A design owner's AI session can create, write, add artwork to and propose any design over MCP, including a brand-new theme, story design or document design, with the same permissions as the browser and without a client reconnect."
 tags: ["roadmap", "DG-546"]
-timestamp: "2026-12-17T15:10:27Z"
+timestamp: "2026-12-17T17:37:45Z"
 status: "done"
 mcp: "in-item"
 ---
@@ -26,7 +26,7 @@ The 2027 corporate design update was refused at every first version (new drafts 
 
 ## Scope
 
-- Every new design draft (New theme, New document design, and the story design start of [DG-548](/Roadmap/DG-548-design-start-empty-or-copy/item.md)) is private to its author until proposed, as copied drafts already are. If that changes what the browser shows in Personal, the alternative is an MCP check that accepts any draft the caller owns; the builder picks one and records why.
+- Every new design draft (New theme, New document design, and the story design start of [DG-548](/Roadmap/completed/DG-548-design-start-empty-or-copy/item.md)) is private to its author until proposed, as copied drafts already are. If that changes what the browser shows in Personal, the alternative is an MCP check that accepts any draft the caller owns; the builder picks one and records why.
 - One write verb in the `design` facade for theme, story design and document design, with `dryRun` returning diagnostics. `theme_write` and `story_template_write` stay as aliases for one contract minor, then their rows say "use design write".
 - Permissions as in the browser: a section's design owners write, upload artwork and propose in that section; administrators everywhere; readers nothing.
 - Design writes live in the `design` facade of the `documents` group: a design owner's client lists them after one `tools_enable` with `documents` and one reconnect (owner 2026-12-06; the always-on list has no room for the facade).

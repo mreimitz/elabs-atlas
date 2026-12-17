@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Theme package: one version for a theme and its templates"
 description: "A theme and its story designs and document designs form one package with one version number, one draft, one proposal, one impact report, one approval and one publication; content follows the package version."
 tags: ["roadmap", "DG-547"]
-timestamp: "2026-12-17T15:10:27Z"
+timestamp: "2026-12-17T17:37:45Z"
 status: "done"
 depends_on: ["DG-546"]
 mcp: "in-item"
@@ -33,7 +33,7 @@ Owner 2026-12-05: a rebrand is one change, not several separately versioned and 
 - Version rules apply across the package: a removal or narrowing in any member is a major release of the package.
 - Migration: today's corporate theme and the designs that name it become package 1.0.0. Every as-approved view and every pinned story or document keeps its exact look.
 - Browser: the Design area shows packages with their members; one proposal reviews them together. MCP: the design write verb and the proposal verbs take a package.
-- Not here: the empty and copy starts ([DG-548](/Roadmap/DG-548-design-start-empty-or-copy/item.md)); fonts, diagram look, bulk upload, preview (DG-549 to DG-552).
+- Not here: the empty and copy starts ([DG-548](/Roadmap/completed/DG-548-design-start-empty-or-copy/item.md)); fonts, diagram look, bulk upload, preview (DG-549 to DG-552).
 
 ## Dependencies
 

@@ -26,36 +26,21 @@
 export const KIND_COVERAGE = Object.freeze({
   diagram: { restore: "restored" },
   component: { restore: "restored" },
-  "catalog-entry": {
-    restore: "open",
-    reason: "needs its catalog descriptor, which the manifest carries",
-  },
+  "catalog-entry": { restore: "restored" },
   doc: { restore: "restored" },
-  image: {
-    restore: "open",
-    reason: "its text only names a picture; the picture must come with it",
-  },
-  story: { restore: "open", reason: "DG-572" },
-  "story-template": { restore: "open", reason: "DG-572" },
-  theme: { restore: "open", reason: "DG-572, with the pictures it names" },
-  "document-design": { restore: "open", reason: "DG-572" },
+  image: { restore: "restored" },
+  story: { restore: "restored" },
+  "story-template": { restore: "restored" },
+  theme: { restore: "restored" },
+  "document-design": { restore: "restored" },
   "design-package": {
     restore: "open",
     reason: "DG-572, with the designs it names and the versions it froze",
   },
-  project: {
-    restore: "open",
-    reason: "one project file per folder, checked against the folder",
-  },
-  product: {
-    restore: "open",
-    reason: "one product file per folder, checked against the folder",
-  },
-  whiteboard: { restore: "open", reason: "DG-572, with the pictures it names" },
-  chart: {
-    restore: "open",
-    reason: "belongs to a document, story or whiteboard and follows its access",
-  },
+  project: { restore: "restored" },
+  product: { restore: "restored" },
+  whiteboard: { restore: "restored" },
+  chart: { restore: "restored" },
 });
 
 /** The kinds the operator restore writes back. */
@@ -164,8 +149,7 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   catalog_source_descriptors: {
     backup: "carried",
-    restore: "open",
-    reason: "comes back with the catalog entry kind (DG-572)",
+    restore: "restored",
   },
   document_blocks: {
     backup: "carried",

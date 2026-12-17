@@ -450,7 +450,10 @@ export function contentRepositories(tx) {
     // their documents' `ws/<id>` references name each other before any exists.
     if (givenId !== undefined) requireUuid(givenId);
     const id = givenId ?? randomUUID();
-    const revisionId = randomUUID();
+    // DG-572: so does an operator restore of documents that name each other: each pins the
+    // other's first revision before it is written.
+    if (input?.id !== undefined) requireUuid(input.id);
+    const revisionId = input?.id ?? randomUUID();
     if (origin && visibility !== "private")
       throw new StoreError("invalid-input");
     if (parentDocumentId !== null) requireUuid(parentDocumentId);

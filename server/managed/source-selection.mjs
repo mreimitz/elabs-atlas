@@ -403,7 +403,10 @@ export function createSourceSelection(config) {
   const c = config.context ?? createServiceContext(config),
     content = config.contentCompatibility ?? createContentCompatibility(),
     catalog = config.catalogCompatibility ?? createCatalogCompatibility(),
-    handles = new WeakMap();
+    handles = new WeakMap(),
+    // DG-572: what an operator restore knows beside the stored facts, by its policy state
+    // (`restoring`). Every other caller's state has no entry.
+    restores = new WeakMap();
   async function load(tx, actor, state, action, resource, operation = {}) {
     // Policy validation flags are trusted service evidence, not loader inputs.
     const factualOperation = Object.fromEntries(
@@ -463,17 +466,35 @@ export function createSourceSelection(config) {
   }
   async function selected(tx, actor, state, source, expectedKind) {
     validateRequest("SourceSelection", source);
-    const f =
-      source.type === "publication"
+    const restoring = restores.get(state),
+      planned =
+        source.type === "revision"
+          ? restoring?.planned.get(source.documentId)
+          : undefined,
+      trusted =
+        source.type === "revision" &&
+        restoring?.trusted.has(source.documentId) === true,
+      resource = {
+        kind: "document",
+        id: source.documentId,
+        revisionId: source.revisionId,
+      };
+    if (planned && planned.r.id !== source.revisionId)
+      throw new StoreError("not-found");
+    const f = planned
+      ? {
+          documents: { [planned.d.id]: planned.d },
+          revisions: { [planned.r.id]: planned.r },
+          publications: {},
+        }
+      : source.type === "publication"
         ? await load(tx, actor, state, "publication.read", {
             kind: "publication",
             id: source.publicationId,
           })
-        : await load(tx, actor, state, "reference.read", {
-            kind: "document",
-            id: source.documentId,
-            revisionId: source.revisionId,
-          });
+        : trusted
+          ? await c.load(tx, actor, state, "reference.read", resource, {})
+          : await load(tx, actor, state, "reference.read", resource);
     const p =
         source.type === "publication"
           ? f.publications[source.publicationId]
@@ -481,7 +502,7 @@ export function createSourceSelection(config) {
       r = f.revisions[p?.revisionId ?? source.revisionId],
       d = f.documents[r.documentId];
     exactSource(r.yaml);
-    if (!p) requireAuthoring(f, actor, state.now, d.id);
+    if (!p && !planned && !trusted) requireAuthoring(f, actor, state.now, d.id);
     // DG-137: a document is pinned as `doc` (an ::include of it); DG-145: an
     // Image asset as `image` (a Markdown image naming it); DG-260: a project
     // file as `project` (another project's `related`).
@@ -550,7 +571,7 @@ export function createSourceSelection(config) {
     documentId,
     { known, parentId = null } = {},
   ) {
-    const row = known ?? (await documentRow(tx, documentId));
+    const row = known ?? (await documentRow(tx, documentId, state));
     if (!row) return null;
     const kind = assetKind(row.kind)?.dependencySource ?? null;
     if (!kind) return null;
@@ -576,8 +597,13 @@ export function createSourceSelection(config) {
     }
     return published;
   }
-  /** The document row `documentId`, null when there is none; infrastructure failures propagate. */
-  async function documentRow(tx, documentId) {
+  /**
+   * The document row `documentId`, null when there is none; infrastructure failures propagate.
+   * A document the same operator restore is about to write counts as there (`restoring`).
+   */
+  async function documentRow(tx, documentId, state) {
+    const planned = restores.get(state)?.planned.get(documentId);
+    if (planned) return planned.d;
     try {
       return await tx.documents.get(documentId);
     } catch (e) {
@@ -609,7 +635,7 @@ export function createSourceSelection(config) {
       text: yamlText,
       self: documentId,
       lookup: async (id) => {
-        const row = await documentRow(tx, id);
+        const row = await documentRow(tx, id, state);
         const kind = assetKind(row?.kind)?.dependencySource ?? null;
         if (!row || !kind) return null;
         if (row.deletedAt == null) {
@@ -651,7 +677,7 @@ export function createSourceSelection(config) {
       text: yamlText,
       self: documentId,
       lookup: async (id) => {
-        const row = await documentRow(tx, id);
+        const row = await documentRow(tx, id, state);
         if (
           !row ||
           row.deletedAt != null ||
@@ -731,7 +757,7 @@ export function createSourceSelection(config) {
    * the Trash: false for an unknown, live or unreadable one, which stay indistinguishable.
    */
   async function trashedTarget(tx, actor, state, documentId) {
-    const row = await documentRow(tx, documentId);
+    const row = await documentRow(tx, documentId, state);
     const kind = assetKind(row?.kind)?.dependencySource ?? null;
     if (!row || !kind || row.deletedAt == null) return false;
     return (await withdrawnTarget(tx, actor, state, row, kind)) !== null;
@@ -1145,7 +1171,7 @@ export function createSourceSelection(config) {
               : undefined,
             svg:
               product && role === "icon" && got.d.kind === "image"
-                ? await tx.products.linksSvg(got.r.id)
+                ? (got.r.planned?.svg ?? (await tx.products.linksSvg(got.r.id)))
                 : undefined,
             illustration:
               product && role === "illustration" && got.d.kind === "diagram"
@@ -1317,6 +1343,8 @@ export function createSourceSelection(config) {
     return { selections, kept, diagnostics, overrides: [] };
   }
   function compilerInputs(root, facts) {
+    // DG-572: a diagram the same restore writes has no stored pins yet, only derived ones.
+    if (root.planned) return structuredClone(root.planned.inputs);
     const list = new Map(),
       seen = new Set();
     function put(v) {
@@ -2769,6 +2797,41 @@ export function createSourceSelection(config) {
     inspect,
     recheck,
     selected,
+    /**
+     * DG-572, the operator restore only (restore-services.mjs; managed-boundary.test.mjs keeps
+     * every other caller out): what `state` may pin beyond the actor's own rights.
+     * - `trusted`: the ids of stored documents whose only reader is also the only reader of the
+     *   text being restored, or that belong to the document it is the text of. Their head is
+     *   pinned without the operator's rights; nobody reads more through it.
+     * - `planned`: by document id, the documents the same restore writes with this one, each
+     *   `{ d, r }` shaped as the facts a stored one has (`r.planned`: its compiler `inputs` and,
+     *   for an image, `svg`).
+     * The writing transaction's `recheck` reads the same, so it needs the same call.
+     */
+    restoring(state, { trusted = new Set(), planned = new Map() } = {}) {
+      restores.set(state, { trusted, planned });
+    },
+    /**
+     * DG-572: the diagram pins of a restored diagram's text: one selection per `ws/<id>` it
+     * names that the actor may pin. A create gets these from its client; a backup has none.
+     */
+    async diagramSelections(tx, { actor, state, yamlText, excludePrivate }) {
+      const used = await content.wsReferencesOf(yamlText).catch((cause) => {
+        throw new StoreError("unavailable", { cause });
+      });
+      const memo = new Map(),
+        selections = [];
+      for (const reference of new Set(used)) {
+        const id = wsDocumentId(reference);
+        if (!id) continue;
+        const got = await readableTarget(memo, tx, actor, state, id);
+        if (got?.kind !== "diagram") continue;
+        if (excludePrivate && !got.p && got.d.visibility === "private")
+          continue;
+        selections.push({ kind: "diagram", reference, source: got.source });
+      }
+      return selections;
+    },
     storyEmbeds,
     storySections,
     load,

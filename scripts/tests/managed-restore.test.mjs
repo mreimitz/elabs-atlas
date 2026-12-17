@@ -23,7 +23,12 @@ import {
   RESTORE_FORMAT,
   RESTORE_FORMAT_VERSION,
   selectBackupItems,
+  soleReader,
 } from "../../server/managed/restore-services.mjs";
+import {
+  referencedIds,
+  restoreUnits,
+} from "../../server/managed/restore-order.mjs";
 import {
   formatRestoreReport,
   loadRestoreEnvironment,
@@ -95,6 +100,116 @@ test("selection: exactly one mode, every name in the backup, no repeats", () => 
     code(() => selectBackupItems(manifest, { paths: ["team/x.yaml"] })),
     "not-in-backup",
   );
+});
+
+test("selection: a document brings the charts that belong to it", () => {
+  const manifest = {
+    items: [
+      { documentId: A, path: "team/a.yaml", kind: "story" },
+      {
+        documentId: F,
+        path: "team/c1.yaml",
+        kind: "chart",
+        parentDocumentId: A,
+      },
+      { documentId: B, path: "team/b.yaml", kind: "story" },
+      {
+        documentId: G,
+        path: "team/c2.yaml",
+        kind: "chart",
+        parentDocumentId: B,
+      },
+    ],
+  };
+  const ids = (selection) =>
+    selectBackupItems(manifest, selection).map((i) => i.documentId);
+  assert.deepEqual(ids({ documentIds: [A] }), [A, F]);
+  assert.deepEqual(ids({ paths: ["team/b.yaml"] }), [B, G]);
+  // Named as well, it still comes once; alone, it brings nothing.
+  assert.deepEqual(ids({ documentIds: [F, A] }), [F, A]);
+  assert.deepEqual(ids({ documentIds: [G] }), [G]);
+  assert.equal(ids({ all: true }).length, 4);
+});
+
+test("references: each document a text names, once, and nothing that only looks like one", () => {
+  assert.deepEqual(
+    referencedIds(
+      "doc",
+      `a: ws/${A}\nb: ws/${B}@3\nc: "ws/${A}"\nd: ws/${F}0\ne: ws/name\nf: news/${G}`,
+    ),
+    [A, B],
+  );
+  assert.deepEqual(referencedIds("doc", "no references"), []);
+  // A whiteboard places a document by its bare id.
+  assert.deepEqual(
+    referencedIds(
+      "whiteboard",
+      `whiteboard: 1\nobjects:\n  - { id: p, type: placement, asset: ${B} }\n  - { id: q, type: placement, asset: ${B} }\n  - { id: n, type: sticky, text: ws/${A} }\n`,
+    ),
+    [B],
+  );
+  assert.deepEqual(referencedIds("whiteboard", "a: [unreadable"), []);
+});
+
+test("write order: targets first, charts after what they belong to, rings together", () => {
+  const item = (refs = [], extra = {}) => ({
+    refs,
+    parent: null,
+    exists: false,
+    ...extra,
+  });
+  assert.deepEqual(restoreUnits([]), []);
+  assert.deepEqual(restoreUnits([item([1]), item([2]), item()]), [
+    [2],
+    [1],
+    [0],
+  ]);
+  // A text that names itself is no ring.
+  assert.deepEqual(restoreUnits([item([0])]), [[0]]);
+  // A new story and the chart it names are one unit; nothing else joins it.
+  assert.deepEqual(
+    restoreUnits([item([1, 2]), item([], { parent: 0 }), item()]),
+    [[2], [0, 1]],
+  );
+  // With the story live, its chart is written first and the story names it.
+  assert.deepEqual(
+    restoreUnits([item([1], { exists: true }), item([], { parent: 0 })]),
+    [[1], [0]],
+  );
+  // A ring through a live document is written one by one, around that document.
+  const order = restoreUnits([
+    item([1]),
+    item([2]),
+    item([0], { exists: true }),
+  ]);
+  assert.deepEqual(
+    order.map((unit) => unit.length),
+    [1, 1, 1],
+  );
+  assert.ok(
+    order.findIndex((u) => u[0] === 1) < order.findIndex((u) => u[0] === 0),
+  );
+  // As long as a backup may be, without running out of stack.
+  const chain = Array.from({ length: 5000 }, (_, i) =>
+    item(i < 4999 ? [i + 1] : []),
+  );
+  assert.deepEqual(restoreUnits(chain)[0], [4999]);
+  assert.equal(restoreUnits(chain).length, 5000);
+});
+
+test("one reader: a draft's author, or the owner of the Personal area it lies in", () => {
+  const reader = (x) =>
+    soleReader({
+      visibility: "shared",
+      authorId: A,
+      personalOwnerId: null,
+      ...x,
+    });
+  assert.equal(reader({}), null);
+  assert.equal(reader({ visibility: "private" }), A);
+  assert.equal(reader({ personalOwnerId: B }), B);
+  // A draft in another person's area is still its author's alone.
+  assert.equal(reader({ visibility: "private", personalOwnerId: B }), A);
 });
 
 test("folder choice: original while usable, else a fallback that is not another person's area", () => {
@@ -299,8 +414,81 @@ test("item decision: append, skip, create, private draft and every refusal", () 
     "folder-refuses-kind",
   );
   assert.equal(
-    planRestoreItem({ ...item, kind: "presentation" }).reason,
-    "kind-not-restorable",
+    planRestoreItem({
+      ...item,
+      placementRefusal: "only-a-story-belongs-here",
+    }).reason,
+    "only-a-story-belongs-here",
+  );
+  for (const kind of ["presentation", "design-package"])
+    assert.equal(
+      planRestoreItem({ ...item, kind }).reason,
+      "kind-not-restorable",
+    );
+  // A draft that does not check comes back as the draft it was.
+  assert.deepEqual(
+    planRestoreItem({ ...item, originalVisibility: "private", valid: false }),
+    { action: "create", disposition: "original-visibility" },
+  );
+});
+
+test("item decision: a chart goes back to what it belongs to, never to more readers", () => {
+  const parent = {
+    curated: false,
+    visibility: "shared",
+    authorId: B,
+    personalOwnerId: null,
+  };
+  const chart = (extra = {}, on = {}) =>
+    planRestoreItem({
+      kind: "chart",
+      contentHash: DIGEST,
+      originalVisibility: "shared",
+      areaOwnerId: null,
+      authorId: B,
+      existing: null,
+      existingPlace: null,
+      // Its owner, folder and placement are the parent's, so these do not count.
+      ownerKnown: false,
+      authorKnown: false,
+      folder: { reason: "folder-missing" },
+      placeable: false,
+      valid: true,
+      parent: { ...parent, ...on },
+      ...extra,
+    });
+  assert.deepEqual(chart(), {
+    action: "create",
+    disposition: "original-visibility",
+  });
+  assert.equal(chart({ parent: null }).reason, "parent-missing");
+  assert.equal(chart({}, { curated: true }).reason, "curated-area");
+  assert.equal(
+    chart({ valid: false }).reason,
+    "invalid-content-on-shared-document",
+  );
+  // Its document came back as a draft, so the chart is one too.
+  assert.deepEqual(chart({ valid: false }, { visibility: "private" }), {
+    action: "create",
+    disposition: "private-draft",
+  });
+  // A chart of a draft never joins a document others read, nor another person's draft.
+  const draft = { originalVisibility: "private" };
+  assert.equal(chart(draft).reason, "audience-wider-now");
+  assert.equal(
+    chart(draft, { visibility: "private", authorId: A }).reason,
+    "audience-wider-now",
+  );
+  assert.equal(chart(draft, { visibility: "private" }).action, "create");
+  // Nor does a chart of a Personal area leave it with its document.
+  assert.equal(chart({ areaOwnerId: B }).reason, "audience-wider-now");
+  assert.equal(
+    chart({ areaOwnerId: B }, { personalOwnerId: A }).reason,
+    "audience-wider-now",
+  );
+  assert.equal(
+    chart({ areaOwnerId: B }, { personalOwnerId: B }).action,
+    "create",
   );
 });
 
@@ -341,6 +529,7 @@ test("the plan digest covers every decision field", () => {
     ["action", "append"],
     ["targetDocumentId", null],
     ["title", "B"],
+    ["parentDocumentId", G],
   ])
     assert.notEqual(
       restorePlanDigest({ ...base, items: [{ ...items[0], [key]: value }] }),
@@ -818,6 +1007,30 @@ test("the job's report names documents by ID, never by path or title", () => {
   assert.match(text, new RegExp(`create  document ${A}`));
   assert.equal(text.includes("Secret"), false);
   assert.match(formatRestoreReport(report), /Secret plans/);
+});
+
+test("the report says which document a restored chart belongs to", () => {
+  const text = formatRestoreReport({
+    mode: "preview",
+    manifestHash: DIGEST,
+    planDigest: DIGEST,
+    scope: { notRestored: [] },
+    summary: { create: 1 },
+    items: [
+      {
+        action: "create",
+        path: "team/c.yaml",
+        title: "C",
+        folderSource: "parent",
+        folderId: F,
+        parentDocumentId: A,
+        visibility: "shared",
+        disposition: "original-visibility",
+      },
+    ],
+  });
+  assert.match(text, new RegExp(`new chart of ${A}, shared`));
+  assert.doesNotMatch(text, /parent folder/);
 });
 
 test("the report ends with what was not restored, each with its reason", () => {

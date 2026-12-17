@@ -37,7 +37,7 @@ export function restoreRepositories(tx) {
       /**
        * The stored state of each named document that exists (live or in the Trash):
        * its folder, owner, kind, visibility, version, head revision and that head's
-       * content hash, its author (who wrote its first version: the only person a
+       * content hash, the document it belongs to (an owned chart), its author (who wrote its first version: the only person a
        * private draft is readable by), and whether the paired backed-up revision is one of its own.
        * A document whose owner belongs to another tenant is reported as `foreign`.
        */
@@ -51,7 +51,7 @@ export function restoreRepositories(tx) {
         return (
           await tx.query(
             `SELECT d.id, d.folder_id, d.owner_id, d.kind, d.visibility, d.version, d.head_revision_id,
-               d.deleted_at, h.content_hash AS head_content_hash, s.tenant_id<>$3 AS foreign_tenant,
+               d.parent_document_id, d.deleted_at, h.content_hash AS head_content_hash, s.tenant_id<>$3 AS foreign_tenant,
                (SELECT r.actor_id FROM revisions r WHERE r.document_id=d.id AND r.parent_revision_id IS NULL) AS author_id,
                EXISTS(SELECT 1 FROM revisions r WHERE r.document_id=d.id AND r.id=q.revision_id) AS source_revision_present
              FROM unnest($1::uuid[], $2::uuid[]) AS q(document_id, revision_id)
@@ -69,11 +69,27 @@ export function restoreRepositories(tx) {
           visibility: r.visibility,
           version: String(r.version),
           headRevisionId: r.head_revision_id,
+          parentDocumentId: r.parent_document_id,
           deletedAt: r.deleted_at,
           headContentHash: r.head_content_hash,
           sourceRevisionPresent: r.source_revision_present === true,
           foreign: r.foreign_tenant === true,
         }));
+      },
+      /**
+       * The stored, validated picture with these exact bytes, by content hash: its id and
+       * media type, or null. An image asset's text names its picture by that hash.
+       */
+      async imageObject(contentHash) {
+        if (!/^sha256:[a-f0-9]{64}$/.test(contentHash ?? ""))
+          throw new StoreError("invalid-input");
+        const found = (
+          await tx.query(
+            "SELECT id, content_type FROM asset_objects WHERE content_hash=$1 AND status='validated' AND content_type LIKE 'image/%' ORDER BY created_at, id LIMIT 1",
+            [contentHash],
+          )
+        ).rows[0];
+        return found ? { id: found.id, contentType: found.content_type } : null;
       },
       /**
        * Where a folder sits: null when it does not exist or its chain is deeper than

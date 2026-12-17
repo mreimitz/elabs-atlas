@@ -170,17 +170,21 @@ export async function withRestoreWorld(run) {
     const create = (who, f, title, text, extra = {}) =>
       store.transaction((tx) =>
         tx.documents.createWithRevision({
+          ...(extra.id ? { id: extra.id } : {}),
           folderId: f.id,
           ownerId: (extra.owner ?? who).id,
           title,
           kind: extra.kind ?? "diagram",
           visibility: extra.visibility ?? "shared",
+          parentDocumentId: extra.parentDocumentId ?? null,
+          catalogSource: extra.catalogSource ?? null,
           revision: {
             sourceBytes: Buffer.from(text, "utf8"),
             actorId: who.id,
             valid: extra.valid ?? true,
             schemaVersion: "1",
             rendererVersion: "fixture",
+            assetIds: extra.assetIds ?? [],
           },
           audit: {
             actorId: who.id,
@@ -280,6 +284,42 @@ export async function withRestoreWorld(run) {
         },
         { policyMutation: true },
       );
+    /**
+     * The documents `list` as if they had never been stored: every row of a table that names
+     * one of them or one of their revisions is gone, and so is the document.
+     */
+    const lose = async (list) => {
+      const documentIds = list.map((d) => d.id);
+      await client.query("BEGIN");
+      await client.query("SET LOCAL session_replication_role = replica");
+      const revisionIds = (
+        await client.query(
+          "SELECT id FROM revisions WHERE document_id=ANY($1::uuid[])",
+          [documentIds],
+        )
+      ).rows.map((r) => r.id);
+      const columns = (
+        await client.query(
+          `SELECT c.table_name, c.column_name FROM information_schema.columns c
+             JOIN information_schema.tables t USING (table_schema, table_name)
+            WHERE c.table_schema='public' AND t.table_type='BASE TABLE' AND c.data_type='uuid'
+              AND c.column_name IN ('document_id','revision_id') AND c.table_name<>'documents'`,
+        )
+      ).rows;
+      for (const { table_name: table, column_name: column } of columns)
+        await client.query(
+          `DELETE FROM "${table}" WHERE "${column}"=ANY($1::uuid[])`,
+          [column === "document_id" ? documentIds : revisionIds],
+        );
+      await client.query(
+        "DELETE FROM reference_edges WHERE source_document_id=ANY($1::uuid[]) OR target_document_id=ANY($1::uuid[])",
+        [documentIds],
+      );
+      await client.query("DELETE FROM documents WHERE id=ANY($1::uuid[])", [
+        documentIds,
+      ]);
+      await client.query("COMMIT");
+    };
     await run({
       client,
       store,
@@ -298,6 +338,7 @@ export async function withRestoreWorld(run) {
       create,
       edit,
       remove,
+      lose,
       exportBackup,
       cli,
     });

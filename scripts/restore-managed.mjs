@@ -357,7 +357,9 @@ export function formatRestoreReport(report, { titles = true } = {}) {
     const outcome = item.result ? ` -> ${item.result}` : "";
     const where =
       item.action === "create"
-        ? `new document in ${item.folderSource} folder ${item.folderId}, ${item.visibility}`
+        ? item.folderSource === "parent"
+          ? `new chart of ${item.parentDocumentId}, ${item.visibility}`
+          : `new document in ${item.folderSource} folder ${item.folderId}, ${item.visibility}`
         : item.action === "append"
           ? `new version of ${item.targetDocumentId}`
           : null;

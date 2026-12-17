@@ -156,6 +156,18 @@ test("only the operator restore service uses the restore repository", () => {
   assert.deepEqual(violations, []);
 });
 
+// DG-572: `restoring` lets a selection pin documents without asking who may
+// read them. Only the restore service, which decides that itself, may use it.
+test("only the operator restore service pins what it does not ask the reader for", () => {
+  const callers = [
+    ...sources(join(root, "server")),
+    ...sources(join(root, "src")),
+  ]
+    .filter((file) => /\.restoring\(/.test(readFileSync(file, "utf8")))
+    .map((file) => relative(root, file).split("\\").join("/"));
+  assert.deepEqual(callers, [RESTORE_ONLY]);
+});
+
 // DG-125 permanent Trash purge (owner decision 2026-12-01: built and switched
 // off): a migration-credential CLI, never an HTTP route, job or MCP tool. Only
 // scripts/purge-managed.mjs and tests load the purge module.

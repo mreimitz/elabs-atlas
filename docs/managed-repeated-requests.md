@@ -259,8 +259,9 @@ Records others see:
 - `createProductFromCatalog`: as `createProduct`; an entry a Public product binds is refused.
 - `importStoryTemplate`: each call creates a new document.
 - `importFile`: a second document.
-- `uploadMedia`, `importMediaFromLink`: a second picture, named with " (2)"; on a whiteboard the
-  picture its Media already holds.
+- `uploadMedia`: a second picture, named with " (2)"; on a whiteboard the picture its Media
+  already holds.
+- `importMediaFromLink`: downloads the picture again, then as `uploadMedia`.
 
 Records only the caller sees:
 

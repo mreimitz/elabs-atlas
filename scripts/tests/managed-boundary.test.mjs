@@ -123,6 +123,8 @@ test("no server or app module imports the Git history reader", () => {
 // (scripts/restore-managed.mjs) and tests load the restore service, and only the
 // service reads through the restore repository.
 const RESTORE_ONLY = "server/managed/restore-services.mjs";
+// What belongs to a restored document beside its text: part of the same service.
+const RESTORE_DETAILS = "server/managed/restore-details.mjs";
 
 test("no server or app module imports the operator restore service", () => {
   const violations = [];
@@ -145,6 +147,7 @@ test("no server or app module imports the operator restore service", () => {
 test("only the operator restore service uses the restore repository", () => {
   const allowed = new Set([
     RESTORE_ONLY,
+    RESTORE_DETAILS,
     "server/managed/repositories/restores.mjs",
   ]);
   const violations = [];
@@ -169,6 +172,22 @@ test("only the operator restore service pins what it does not ask the reader for
     .filter((file) => /\.restoring\(/.test(readFileSync(file, "utf8")))
     .map((file) => relative(root, file).split("\\").join("/"));
   assert.deepEqual(callers, [RESTORE_ONLY]);
+});
+
+test("only the operator restore tool writes what belongs to a restored document", () => {
+  const importers = [
+    ...sources(join(root, "server")),
+    ...sources(join(root, "src")),
+  ]
+    .filter((file) =>
+      [...readFileSync(file, "utf8").matchAll(SPECIFIER)].some(
+        ([, specifier]) =>
+          specifier.startsWith(".") &&
+          resolved(file, specifier) === RESTORE_DETAILS,
+      ),
+    )
+    .map((file) => relative(root, file).split("\\").join("/"));
+  assert.deepEqual(importers, [RESTORE_ONLY]);
 });
 
 // DG-125 permanent Trash purge (owner decision 2026-12-01: built and switched

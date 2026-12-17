@@ -151,8 +151,7 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   document_blocks: {
     backup: "carried",
-    restore: "open",
-    reason: "the charts and tables a document's text names (DG-572)",
+    restore: "restored",
     omits: {
       [LOCKING]: ["version"],
       [WHO]: ["created_by", "deleted_by"],
@@ -161,24 +160,20 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   document_block_revisions: {
     backup: "carried",
-    restore: "open",
-    reason: "the text of each block (DG-572)",
+    restore: "restored",
     omits: { [WHO]: ["actor_id"], [WHEN]: ["created_at"] },
   },
   revision_block_pins: {
     backup: "carried",
-    restore: "open",
-    reason: "which version of each block a document shows (DG-572)",
+    restore: "restored",
   },
   revision_assets: {
     backup: "carried",
-    restore: "open",
-    reason: "which pictures a document uses (DG-572)",
+    restore: "restored",
   },
   asset_objects: {
     backup: "carried",
-    restore: "open",
-    reason: "the record of each picture (DG-572)",
+    restore: "restored",
     omits: {
       "the result of the upload check, which every stored picture passed": [
         "status",
@@ -188,25 +183,23 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   asset_bytes: {
     backup: "carried",
-    restore: "open",
-    reason: "the bytes of each picture (DG-572)",
+    restore: "restored",
   },
   document_tags: {
     backup: "carried",
-    restore: "open",
-    reason: "a document's tags (DG-572)",
+    restore: "restored",
     omits: { [WHEN]: ["created_at"] },
   },
   folder_tags: {
     backup: "carried",
-    restore: "open",
-    reason: "a folder's tags (DG-572)",
+    restore: "context",
+    reason:
+      "a restore creates no folder, so a folder that still exists keeps the tags it has",
     omits: { [WHEN]: ["created_at"] },
   },
   document_folders: {
     backup: "carried",
-    restore: "open",
-    reason: "the folders of a document's Media (DG-572)",
+    restore: "restored",
     omits: {
       [LOCKING]: ["version"],
       [WHO]: ["created_by"],
@@ -215,8 +208,7 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   document_media_items: {
     backup: "carried",
-    restore: "open",
-    reason: "the pictures in a document's Media, used or not (DG-572)",
+    restore: "restored",
     omits: {
       [LOCKING]: ["version"],
       [WHO]: ["created_by"],
@@ -225,31 +217,26 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   document_import_sources: {
     backup: "carried",
-    restore: "open",
-    reason: "the file a document was imported from (DG-572)",
+    restore: "restored",
     omits: { [WHO]: ["created_by"], [WHEN]: ["created_at"] },
   },
 
   // Comments.
   comment_threads: {
     backup: "carried",
-    restore: "open",
-    reason: "comes back with comments (DG-572)",
+    restore: "restored",
   },
   comment_entries: {
     backup: "carried",
-    restore: "open",
-    reason: "comes back with comments (DG-572)",
+    restore: "restored",
   },
   comment_participants: {
     backup: "carried",
-    restore: "open",
-    reason: "comes back with comments (DG-572)",
+    restore: "restored",
   },
   comment_pictures: {
     backup: "carried",
-    restore: "open",
-    reason: "comes back with comments (DG-572)",
+    restore: "restored",
   },
 
   // Review: publications, proposals and folder requests.
@@ -396,14 +383,14 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   theme_artwork: {
     backup: "carried",
-    restore: "open",
-    reason: "the pictures a theme names (DG-572)",
+    restore: "restored",
     omits: { [WHO]: ["uploaded_by", "request_id"], [WHEN]: ["created_at"] },
   },
   hosted_design_art: {
     backup: "carried",
-    restore: "open",
-    reason: "older pictures a theme may name (DG-572)",
+    restore: "context",
+    reason:
+      "a picture a restored theme names comes back as theme artwork; the frozen table is never written",
     omits: {
       "the frozen design tables of before DG-323; only the pictures are used": [
         "id",
@@ -416,8 +403,9 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   hosted_design_pieces: {
     backup: "carried",
-    restore: "open",
-    reason: "older pictures a theme may name (DG-572)",
+    restore: "context",
+    reason:
+      "a picture a restored theme names comes back as theme artwork; the frozen table is never written",
     omits: {
       "the frozen design tables of before DG-323; only the pictures are used": [
         "id",

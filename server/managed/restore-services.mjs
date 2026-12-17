@@ -28,6 +28,18 @@ import { themeArtworkDiagnostics } from "./theme-artwork-services.mjs";
 import { MAX_OWNED_CHARTS, OWNED_KIND } from "./owned-charts.mjs";
 import { referencedIds, restoreUnits } from "./restore-order.mjs";
 import { RESTORABLE_KINDS } from "./content-coverage.mjs";
+import { createByteStore } from "./byte-store.mjs";
+import {
+  peopleOfDetails,
+  planRestoreDetails,
+  readRestoreDetails,
+  RESTORE_DETAIL_PARTS,
+  storedDetails,
+  storeImageAsset,
+  storeThemeArtwork,
+  writeAfterVersion,
+  writeBeforeVersion,
+} from "./restore-details.mjs";
 import {
   RESTORE_APPEND_ACTION,
   RESTORE_CREATE_ACTION,
@@ -68,8 +80,9 @@ import {
  * document is refused and reported, and a private draft comes back as that
  * person's draft whether or not it checks. Which kinds come back, and why one
  * does not, is the register in `content-coverage.mjs`. A catalog entry comes
- * back as a document of its folder; it claims no slot of the Catalog. Images,
- * comments, tags, publications, proposals and grants are not restored.
+ * back as a document of its folder; it claims no slot of the Catalog. Its
+ * pictures, blocks, tags, comments, Media and theme artwork come back with it
+ * (`restore-details.mjs`). Publications, proposals and grants are not restored.
  *
  * The caller (`scripts/restore-managed.mjs`) verifies every file of the
  * backup against its manifest before calling; this module re-checks each
@@ -95,15 +108,7 @@ export const RESTORE_SUMMARY = "Restored from a backup";
 export const RESTORE_SCOPE = Object.freeze({
   kinds: RESTORABLE_KINDS,
   writes: "append-only",
-  notRestored: [
-    "blocks",
-    "images",
-    "comments",
-    "tags",
-    "publications",
-    "proposals",
-    "grants",
-  ],
+  notRestored: ["publications", "proposals", "grants"],
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -340,6 +345,7 @@ export function restorePlanDigest({
           expectedVersion: i.expectedVersion ?? null,
           restoredFromRevisionId: i.restoredFromRevisionId ?? null,
           parentDocumentId: i.parentDocumentId ?? null,
+          details: i.details ?? null,
         })),
       }),
     )
@@ -469,7 +475,13 @@ function validateBackup(backup, tenantId) {
     "manifestHash",
     "areas",
     "items",
+    "details",
   ]);
+  if (
+    backup.details !== undefined &&
+    typeof closedInput(backup.details, ["sections", "read"]).read !== "function"
+  )
+    throw new StoreError("invalid-input");
   if (
     backup.format !== RESTORE_FORMAT ||
     backup.formatVersion !== RESTORE_FORMAT_VERSION
@@ -524,7 +536,9 @@ export function createRestoreServices(config) {
     administrators = createAdministratorAuthority({
       tenantId: c.settings.tenantId,
       groupEvidence: config.administratorEvidence,
-    });
+    }),
+    // The database adapter, the only one there is: bytes are rows of the same transaction.
+    byteStore = createByteStore({ store: c.store });
   const maxDepth = () => c.settings.limits.maxFolderDepth - 1;
 
   async function requireAdministrator(tx, actor, state) {
@@ -554,7 +568,7 @@ export function createRestoreServices(config) {
    * whether that folder takes the kind, the live document a chart belongs to,
    * and the live documents its text names.
    */
-  async function gather(tx, state, locals, fallbackFolderId) {
+  async function gather(tx, state, locals, fallbackFolderId, backed) {
     const tenantId = c.settings.tenantId,
       places = new Map(),
       people = new Map(),
@@ -756,6 +770,33 @@ export function createRestoreServices(config) {
       }
       out.set(l.sourceDocumentId, facts);
     }
+    // What belongs to each document that is written, beside its text.
+    const pairs = restorable
+      .filter((l) => {
+        const { existing } = out.get(l.sourceDocumentId);
+        return existing?.headContentHash !== l.contentHash;
+      })
+      .map((l) => ({
+        local: l,
+        details: backed.of.get(l.sourceDocumentId),
+      }));
+    const stored = await storedDetails(tx, pairs);
+    for (const { local: l, details } of pairs) {
+      const facts = out.get(l.sourceDocumentId),
+        known = new Set();
+      if (!facts.existing)
+        for (const id of peopleOfDetails(details))
+          if (await personKnown(id)) known.add(id);
+      facts.details = planRestoreDetails({
+        local: l,
+        details,
+        commentPictures: backed.commentPictures,
+        stored,
+        known,
+        create: !facts.existing,
+        ownVersion: facts.existing?.sourceRevisionPresent === true,
+      });
+    }
     return out;
   }
 
@@ -824,6 +865,8 @@ export function createRestoreServices(config) {
         // An absent document keeps its id; a deleted one gets a new id.
         targetDocumentId: facts.absent ? l.sourceDocumentId : null,
       });
+    if (["create", "append"].includes(decision.action) && facts.details.summary)
+      r.details = facts.details.summary;
     return r;
   }
 
@@ -974,6 +1017,7 @@ export function createRestoreServices(config) {
           folderId: context.self.folderId,
           excludePrivate: shared,
           parentPins: [],
+          blockTargets: run.facts.details.blockTargets,
         },
       });
     const captured = await sources.capture(tx, {
@@ -999,9 +1043,11 @@ export function createRestoreServices(config) {
     });
     if (l.kind === "image") {
       const asset = inspectImageDescriptor(l.text).asset,
-        object = asset ? await tx.restores.imageObject(asset) : null;
+        backed = asset ? backedImage(run, asset) : null,
+        object =
+          (asset ? await tx.restores.imageObject(asset) : null) ?? backed?.file;
       if (!object) throw new StoreError("image-file-missing");
-      run.assetIds = [object.id];
+      run.image = { contentHash: asset, backed };
       run.svg = object.contentType === "image/svg+xml";
       captured.referenceDiagnostics.push(
         ...imageLinkDiagnostics(asset, [asset]),
@@ -1012,9 +1058,17 @@ export function createRestoreServices(config) {
         ...(await themeArtworkDiagnostics(tx, {
           tenantId: c.settings.tenantId,
           text: l.text,
+          available: run.backed.artwork.keys(),
         })),
       );
     return captured;
+  }
+  /** The backup's file of an image asset's picture, found by the hash its text names. */
+  function backedImage(run, contentHash) {
+    const { pictures } = run.backed.of.get(run.local.sourceDocumentId);
+    for (const [assetId, file] of pictures)
+      if (file.contentHash === contentHash) return { assetId, file };
+    return null;
   }
   async function derive(actor, run, context) {
     const { local: l } = run;
@@ -1160,10 +1214,29 @@ export function createRestoreServices(config) {
     if (fallbackFolderId !== null) requireUuid(fallbackFolderId);
     commandAudit(actor ?? {}, RESTORE_CREATE_ACTION, requestId);
     const locals = validateBackup(backup, c.settings.tenantId);
+    // Who asks is proved before any file of the backup is read.
+    await c.store.read(async (tx) =>
+      requireAdministrator(tx, actor, await c.authenticate(tx, actor)),
+    );
+    const restorable = locals.filter(
+        (l) => l.ok && RESTORABLE_KINDS.includes(l.kind),
+      ),
+      backed = await readRestoreDetails(backup.details, restorable);
+    // A block that draws a diagram names that document as the text does.
+    for (const l of restorable)
+      l.refs = [
+        ...new Set([
+          ...l.refs,
+          ...backed.of
+            .get(l.sourceDocumentId)
+            .blockTargets.map((t) => t.documentId)
+            .filter((id) => id !== l.sourceDocumentId),
+        ]),
+      ];
     const facts = await c.store.read(async (tx) => {
       const state = await c.authenticate(tx, actor);
       await requireAdministrator(tx, actor, state);
-      return gather(tx, state, locals, fallbackFolderId);
+      return gather(tx, state, locals, fallbackFolderId, backed);
     });
     const folders = new Map();
     const readable = (folderId) =>
@@ -1183,7 +1256,7 @@ export function createRestoreServices(config) {
       facts: facts.get(local.sourceDocumentId) ?? null,
       // The version a new document gets, known before it is written: others name it.
       revisionId: randomUUID(),
-      assetIds: [],
+      backed,
     }));
     const runs = new Map(planned.map((r) => [r.local.sourceDocumentId, r])),
       position = new Map(planned.map((r, i) => [r.local.sourceDocumentId, i]));
@@ -1210,6 +1283,7 @@ export function createRestoreServices(config) {
       planned,
       units,
       runs,
+      backed,
       fallbackFolderId,
       report: {
         version: RESTORE_REPORT_VERSION,
@@ -1219,6 +1293,8 @@ export function createRestoreServices(config) {
         manifestHash: backup.manifestHash,
         fallbackFolderId,
         scope: RESTORE_SCOPE,
+        // Parts the backup does not have: it is an older one, or there were none.
+        backupLacks: backed.lacks.map((name) => RESTORE_DETAIL_PARTS[name]),
         planDigest: restorePlanDigest({
           tenantId: c.settings.tenantId,
           manifestHash: backup.manifestHash,
@@ -1246,6 +1322,8 @@ export function createRestoreServices(config) {
       "expectedVersion",
       "restoredFromRevisionId",
     ].every((k) => (now[k] ?? null) === (planned[k] ?? null)) &&
+    JSON.stringify(now.details ?? null) ===
+      JSON.stringify(planned.details ?? null) &&
     (!planned.parentDocumentId ||
       planned.parentDocumentId === now.parentDocumentId);
 
@@ -1256,12 +1334,19 @@ export function createRestoreServices(config) {
    * text names others of this run are checked again first, because those are stored by now or
    * are written with them.
    */
-  async function applyUnit({ actor, unit, runs, fallbackFolderId, audits }) {
+  async function applyUnit({
+    actor,
+    unit,
+    runs,
+    backed,
+    fallbackFolderId,
+    audits,
+  }) {
     const plannedReports = new Map(unit.map((r) => [r, r.report])),
       folders = new Map(),
       locals = unit.map((r) => r.local);
     const refresh = async (tx, state) => {
-      const facts = await gather(tx, state, locals, fallbackFolderId);
+      const facts = await gather(tx, state, locals, fallbackFolderId, backed);
       for (const run of unit)
         run.facts = facts.get(run.local.sourceDocumentId) ?? null;
     };
@@ -1363,7 +1448,9 @@ export function createRestoreServices(config) {
       const ids = new Map(
         unit.map((r) => [r, r.report.targetDocumentId ?? randomUUID()]),
       );
-      const results = new Map();
+      const results = new Map(),
+        io = { byteStore, read: backed.read },
+        at = new Date(state.now).toISOString();
       const write = async (position) => {
         const run = ordered[position],
           { local: l, report } = run,
@@ -1381,15 +1468,60 @@ export function createRestoreServices(config) {
           dependencies: d.dependencies,
           overrideBases: d.overrideBases ?? [],
           manifest: d.manifest.version === 2 ? d.manifest : undefined,
-          assetIds: run.assetIds,
+          // Filled before they are linked, once the pictures are stored (`before`).
+          assetIds: [],
         };
         const { requestId, details } = audits.get(run);
-        if (report.action === "append") {
+        const create = report.action === "create",
+          what = {
+            plan: run.facts.details,
+            details: backed.of.get(l.sourceDocumentId),
+            kind: l.kind,
+            documentId: create ? ids.get(run) : report.targetDocumentId,
+            create,
+            keepsId: create && report.targetDocumentId !== null,
+            // As the version itself: its author's on a new document, the operator's otherwise.
+            actorId: create ? report.authorId : actor.id,
+            at,
+          };
+        // The document and version rows exist; what the version links and pins does not yet.
+        const before = async () => {
+          if (l.kind === "theme")
+            await storeThemeArtwork(tx, io, {
+              tenantId: c.settings.tenantId,
+              hashes: what.details.artwork,
+              artwork: backed.artwork,
+              actorId: what.actorId,
+              requestId,
+            });
+          const written = await writeBeforeVersion(tx, io, what);
+          what.refused = written.refused;
+          what.assetIds = written.assetIds;
+          if (run.image)
+            what.assetIds.push(await storeImageAsset(tx, io, run.image));
+          revision.assetIds.push(...what.assetIds);
+        };
+        const after = async (written) => {
+          await writeAfterVersion(tx, io, {
+            ...what,
+            revisionId: written.headRevisionId,
+          });
+          return what.refused.size
+            ? { picturesRefused: what.refused.size }
+            : {};
+        };
+        if (!create) {
           const written = await tx.documents.append({
             documentId: report.targetDocumentId,
             expectedHeadRevisionId: report.expectedHeadRevisionId,
             expectedVersion: report.expectedVersion,
-            revision,
+            revision: {
+              ...revision,
+              dependencies: async () => {
+                await before();
+                return revision.dependencies;
+              },
+            },
             audit: {
               ...commandAudit(actor, RESTORE_APPEND_ACTION, requestId),
               details,
@@ -1399,6 +1531,7 @@ export function createRestoreServices(config) {
             result: "appended",
             documentId: written.id,
             revisionId: written.headRevisionId,
+            ...(await after(written)),
           });
           return;
         }
@@ -1425,6 +1558,7 @@ export function createRestoreServices(config) {
             // Documents that name each other: the next one's first version is stored before
             // the pins to it are written.
             dependencies: async () => {
+              await before();
               if (position + 1 < ordered.length) await write(position + 1);
               return revision.dependencies;
             },
@@ -1438,6 +1572,7 @@ export function createRestoreServices(config) {
           result: "created",
           documentId: written.id,
           revisionId: written.headRevisionId,
+          ...(await after(written)),
         });
       };
       await write(0);
@@ -1459,10 +1594,8 @@ export function createRestoreServices(config) {
         !SHA256.test(expectedPlanDigest)
       )
         throw new StoreError("invalid-input");
-      const { planned, units, runs, fallbackFolderId, report } = await plan(
-        rest,
-        KEYS,
-      );
+      const { planned, units, runs, backed, fallbackFolderId, report } =
+        await plan(rest, KEYS);
       if (expectedPlanDigest !== report.planDigest)
         throw new StoreError("precondition-failed");
       const outcomes = new Map(),
@@ -1495,6 +1628,7 @@ export function createRestoreServices(config) {
             actor: rest.actor,
             unit: writing,
             runs,
+            backed,
             fallbackFolderId,
             audits,
           });

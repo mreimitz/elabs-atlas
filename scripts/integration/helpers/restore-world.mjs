@@ -185,6 +185,15 @@ export async function withRestoreWorld(run) {
             schemaVersion: "1",
             rendererVersion: "fixture",
             assetIds: extra.assetIds ?? [],
+            // What the first version shows, written before it is pinned (blocks).
+            ...(extra.before
+              ? {
+                  dependencies: async () => {
+                    await extra.before(tx);
+                    return [];
+                  },
+                }
+              : {}),
           },
           audit: {
             actorId: who.id,
@@ -286,9 +295,10 @@ export async function withRestoreWorld(run) {
       );
     /**
      * The documents `list` as if they had never been stored: every row of a table that names
-     * one of them or one of their revisions is gone, and so is the document.
+     * one of them or one of their revisions is gone, and so is the document. `assetIds` and
+     * `artwork` (theme pictures, bare hashes) name stored files to lose with them.
      */
-    const lose = async (list) => {
+    const lose = async (list, { assetIds = [], artwork = [] } = {}) => {
       const documentIds = list.map((d) => d.id);
       await client.query("BEGIN");
       await client.query("SET LOCAL session_replication_role = replica");
@@ -318,6 +328,21 @@ export async function withRestoreWorld(run) {
       await client.query("DELETE FROM documents WHERE id=ANY($1::uuid[])", [
         documentIds,
       ]);
+      for (const table of ["comment_entries", "comment_participants"])
+        await client.query(
+          `DELETE FROM ${table} e WHERE NOT EXISTS(SELECT 1 FROM comment_threads t WHERE t.id=e.thread_id)`,
+        );
+      await client.query(
+        "DELETE FROM asset_bytes b USING asset_objects o WHERE o.object_key=b.object_key AND o.id=ANY($1::uuid[])",
+        [assetIds],
+      );
+      await client.query("DELETE FROM asset_objects WHERE id=ANY($1::uuid[])", [
+        assetIds,
+      ]);
+      await client.query(
+        "DELETE FROM theme_artwork WHERE content_hash=ANY($1::text[])",
+        [artwork],
+      );
       await client.query("COMMIT");
     };
     await run({

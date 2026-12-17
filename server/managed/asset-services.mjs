@@ -68,6 +68,14 @@ const IMAGE_SOURCES = Object.freeze({
   },
 });
 
+/** DG-572: the ids of the uploaded pictures `text` names, each once; none for a kind that owns none. */
+export function sourcePictureIds(kind, text) {
+  const { format, ownedMedia } = assetKind(kind) ?? {};
+  return ownedMedia
+    ? [...new Set(IMAGE_SOURCES[format].references(text).map(({ id }) => id))]
+    : [];
+}
+
 /**
  * DG-536: the picture of whiteboard `document`'s Media that already holds
  * the validated upload `checked`, or null; always null for another kind. The

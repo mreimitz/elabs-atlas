@@ -39,7 +39,7 @@ export const BACKUP_CONTENT_DETAILS_SCOPE = Object.freeze({
   designDefaults: "every-choice",
   catalogImages: "current",
   catalogHistory: "every-change",
-  restore: "not-supported",
+  restore: "media-and-imported-files",
 });
 export const BACKUP_MAX_DETAILS_RECORD_BYTES = 128 * 1024 * 1024;
 

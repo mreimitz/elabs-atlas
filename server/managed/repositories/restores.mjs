@@ -92,6 +92,177 @@ export function restoreRepositories(tx) {
         return found ? { id: found.id, contentType: found.content_type } : null;
       },
       /**
+       * DG-572: the stored objects with these ids, by id: their bytes' hash, media type, whether
+       * the upload check passed, and whether a comment or an imported document already holds the
+       * object alone (`taken`).
+       */
+      async assetObjects(assetIds) {
+        const out = new Map();
+        for (let at = 0; at < assetIds.length; at += MAX_IDS)
+          for (const r of (
+            await tx.query(
+              `SELECT o.id, o.content_hash, o.content_type, o.status,
+                 EXISTS(SELECT 1 FROM comment_pictures p WHERE p.asset_id=o.id)
+                   OR EXISTS(SELECT 1 FROM document_import_sources s WHERE s.asset_id=o.id) AS taken
+               FROM asset_objects o WHERE o.id=ANY($1::uuid[])`,
+              [ids(assetIds.slice(at, at + MAX_IDS))],
+            )
+          ).rows)
+            out.set(r.id, {
+              contentHash: r.content_hash,
+              contentType: r.content_type,
+              validated: r.status === "validated",
+              taken: r.taken === true,
+            });
+        return out;
+      },
+      /**
+       * DG-572: the validated pictures each of `pairs` (`{documentId, revisionId}`) links, by
+       * `<documentId>/<revisionId>`; a pair that is not stored has no entry.
+       */
+      async revisionPictures(pairs) {
+        const out = new Map();
+        for (let at = 0; at < pairs.length; at += MAX_IDS) {
+          const part = pairs.slice(at, at + MAX_IDS);
+          for (const r of (
+            await tx.query(
+              `SELECT r.document_id, r.id, a.asset_id
+               FROM unnest($1::uuid[], $2::uuid[]) AS q(document_id, revision_id)
+               JOIN revisions r ON r.document_id=q.document_id AND r.id=q.revision_id
+               JOIN revision_assets a ON a.revision_id=r.id
+               JOIN asset_objects o ON o.id=a.asset_id AND o.status='validated'
+               ORDER BY r.id, a.asset_id`,
+              [
+                ids(part.map((p) => p.documentId)),
+                ids(part.map((p) => p.revisionId)),
+              ],
+            )
+          ).rows) {
+            const key = `${r.document_id}/${r.id}`;
+            if (!out.has(key)) out.set(key, []);
+            out.get(key).push(r.asset_id);
+          }
+        }
+        return out;
+      },
+      /**
+       * DG-572: the blocks of `documentId` with these ids, deleted ones included, by id, and the
+       * lower-case titles its live blocks hold.
+       */
+      async blocks(documentId, blockIds) {
+        requireUuid(documentId);
+        const held = (
+          await tx.query(
+            `SELECT b.id, b.kind, b.title, b.version, b.deleted_at, r.definition_yaml
+             FROM document_blocks b JOIN document_block_revisions r ON r.id=b.head_revision_id
+             WHERE b.document_id=$1 AND b.id=ANY($2::uuid[])`,
+            [documentId, ids(blockIds)],
+          )
+        ).rows;
+        const titles = (
+          await tx.query(
+            "SELECT lower(title) AS title FROM document_blocks WHERE document_id=$1 AND deleted_at IS NULL",
+            [documentId],
+          )
+        ).rows;
+        return {
+          held: new Map(
+            held.map((r) => [
+              r.id,
+              {
+                kind: r.kind,
+                title: r.title,
+                version: String(r.version),
+                deleted: r.deleted_at !== null,
+                definition: r.definition_yaml,
+              },
+            ]),
+          ),
+          titles: new Set(titles.map((r) => r.title)),
+        };
+      },
+      /** DG-572: makes a deleted block live again under `title`; its new version. */
+      async returnBlock({ documentId, blockId, title }) {
+        tx.write();
+        requireUuid(documentId);
+        requireUuid(blockId);
+        const found = (
+          await tx.query(
+            "UPDATE document_blocks SET deleted_at=NULL,deleted_by=NULL,title=$3,version=version+1 WHERE id=$1 AND document_id=$2 AND deleted_at IS NOT NULL RETURNING version",
+            [blockId, documentId, title],
+          )
+        ).rows[0];
+        if (!found) throw new StoreError("precondition-failed");
+        return String(found.version);
+      },
+      /**
+       * DG-572: one comment thread as the backup has it, on `revisionId`, the created document's
+       * first version. It names no publication: those are not restored with it, and a thread
+       * without one is read by fewer people, never more.
+       */
+      async commentThread(t) {
+        tx.write();
+        await tx.query(
+          `INSERT INTO comment_threads
+             (id, document_id, anchor, anchor_label, revision_id, mode, patch, status, created_by, created_at,
+              resolved_by, resolved_at, resolved_note, resolved_revision_id, orphaned, orphaned_revision_id)
+           VALUES($1,$2,$3::jsonb,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12,$13,
+                  CASE WHEN $11::uuid IS NULL THEN NULL ELSE $5::uuid END,$14,
+                  CASE WHEN $14::boolean THEN $5::uuid ELSE NULL END)`,
+          [
+            t.id,
+            t.documentId,
+            JSON.stringify(t.anchor),
+            t.anchorLabel,
+            t.revisionId,
+            t.mode,
+            t.patch ? JSON.stringify(t.patch) : null,
+            t.status,
+            t.createdBy,
+            t.createdAt,
+            t.resolvedBy,
+            t.resolvedAt,
+            t.resolvedNote,
+            t.orphaned,
+          ],
+        );
+      },
+      async commentPicture({ assetId, documentId, uploadedBy, createdAt }) {
+        tx.write();
+        await tx.query(
+          "INSERT INTO comment_pictures(asset_id, document_id, uploaded_by, created_at) VALUES($1,$2,$3,$4)",
+          [assetId, documentId, uploadedBy, createdAt],
+        );
+      },
+      async commentEntry(e) {
+        tx.write();
+        await tx.query(
+          `INSERT INTO comment_entries
+             (id, thread_id, author_id, body, mentions, mention_groups, picture_id, via, created_at, edited_at, deleted_at)
+           VALUES($1,$2,$3,$4,$5::uuid[],$6::text[],$7,$8,$9,$10,$11)`,
+          [
+            e.id,
+            e.threadId,
+            e.authorId,
+            e.body,
+            e.mentions,
+            e.mentionGroups,
+            e.pictureId,
+            e.via,
+            e.createdAt,
+            e.editedAt,
+            e.deletedAt,
+          ],
+        );
+      },
+      async commentParticipant({ threadId, subjectId, lastReadAt, muted }) {
+        tx.write();
+        await tx.query(
+          "INSERT INTO comment_participants(thread_id, subject_id, last_read_at, muted) VALUES($1,$2,$3,$4)",
+          [threadId, subjectId, lastReadAt, muted],
+        );
+      },
+      /**
        * Where a folder sits: null when it does not exist or its chain is deeper than
        * `maxDepth` (or broken) or its owners are not all of `tenantId`; otherwise whether it or an ancestor is in the Trash,
        * whether it lies in a curated area (Public, Catalog or Design: any area slot

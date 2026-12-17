@@ -14,6 +14,7 @@ import {
   RESTORABLE_KINDS,
   selectBackupItems,
 } from "../server/managed/restore-services.mjs";
+import { RESTORE_DETAIL_PARTS } from "../server/managed/restore-details.mjs";
 import { createEntraIdentity } from "../server/managed/identity.mjs";
 import { validateIdentityConfig } from "../server/managed/identity-config.mjs";
 import { readBoundedFile, terminalJson } from "./import-managed.mjs";
@@ -291,6 +292,41 @@ export async function readVerifiedBackup(dir, cwd = process.cwd()) {
   return { rootReal, manifest, manifestHash };
 }
 
+/** The bytes of one listed file, read again in place and never past its listed length. */
+async function readListedFile(rootReal, entry) {
+  const file = await backupFile(rootReal, entry?.path);
+  try {
+    return await readBoundedFile(
+      file,
+      entry.path,
+      Number.isSafeInteger(entry.byteLength) ? entry.byteLength : 0,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+  } catch {
+    throw integrityFailed("file changed size");
+  }
+}
+
+/**
+ * DG-572: what the backup holds beside the documents' text, for the service: the manifest's
+ * parts, and a reader of one file they list. A path no part lists is never read.
+ */
+export function backupDetails(rootReal, manifest) {
+  const listed = new Set(backupManifestFiles(manifest).map((f) => f.path));
+  return {
+    sections: Object.fromEntries(
+      Object.keys(RESTORE_DETAIL_PARTS).map((name) => [
+        name,
+        manifest[name] ?? null,
+      ]),
+    ),
+    read: async (entry) => {
+      if (!listed.has(entry?.path)) throw integrityFailed("file not listed");
+      return readListedFile(rootReal, entry);
+    },
+  };
+}
+
 /** The selected items with their bytes, re-checked by the service. */
 export async function readSelectedItems(rootReal, items) {
   const out = [];
@@ -305,19 +341,7 @@ export async function readSelectedItems(rootReal, items) {
         "capacity-exceeded",
         `The selection exceeds ${RESTORE_LIMITS.maxTotalBytes} bytes; restore fewer documents at a time.`,
       );
-    const file = await backupFile(rootReal, entry?.path);
-    let bytes;
-    try {
-      bytes = await readBoundedFile(
-        file,
-        entry.path,
-        limit,
-        constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
-      );
-    } catch {
-      throw integrityFailed("file changed size");
-    }
-    out.push({ entry, bytes });
+    out.push({ entry, bytes: await readListedFile(rootReal, entry) });
   }
   return out;
 }
@@ -338,6 +362,19 @@ const printable = (value) =>
         : ch;
     })
     .join("");
+
+// What comes back with a document, and what does not, in the order shown.
+const DETAIL_LABELS = Object.freeze({
+  pictures: "pictures",
+  blocks: "blocks",
+  tags: "tags",
+  comments: "comments",
+  mediaPictures: "Media pictures",
+  importedFile: "imported file",
+  picturesMissing: "pictures missing",
+  blocksMissing: "blocks missing",
+  commentsLeftOut: "comments left out",
+});
 
 /**
  * The terminal report. `{ titles: false }` (the Azure restore job, whose
@@ -368,6 +405,10 @@ export function formatRestoreReport(report, { titles = true } = {}) {
       item.disposition === "private-draft" ? "private draft" : null,
       item.reason,
       item.valid === false ? `${item.diagnosticCount} diagnostics` : null,
+      ...Object.entries(DETAIL_LABELS)
+        .filter(([key]) => item.details?.[key])
+        .map(([key, label]) => `${item.details[key]} ${label}`),
+      item.picturesRefused ? `${item.picturesRefused} pictures refused` : null,
       item.code,
     ]
       .filter(Boolean)
@@ -390,6 +431,11 @@ export function formatRestoreReport(report, { titles = true } = {}) {
   lines.push(
     `Summary: ${JSON.stringify(report.results ?? report.summary)}`,
     `Restored kinds: ${RESTORABLE_KINDS.join(", ")}. Not restored: ${report.scope.notRestored.join(", ")}.`,
+    ...(report.backupLacks?.length
+      ? [
+          `This backup holds no ${report.backupLacks.join(", no ")}: there was none, or an older release made it.`,
+        ]
+      : []),
     "Nothing existing was overwritten or deleted; every write is a new version or a new document.",
   );
   if (report.mode === "preview")
@@ -508,6 +554,7 @@ export async function runRestoreCli({
         manifestHash,
         areas: manifest.areas,
         items,
+        details: backupDetails(rootReal, manifest),
       },
       ...(args.fallbackFolderId
         ? { fallbackFolderId: args.fallbackFolderId }

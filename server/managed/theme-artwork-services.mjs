@@ -92,25 +92,37 @@ function namedImages(value) {
   return out;
 }
 
+const namedIn = (text) =>
+  namedImages(
+    parseDesignYaml(text, {
+      code: "theme-yaml",
+      what: "theme",
+      limit: MAX_THEME_LENGTH,
+    }).value,
+  );
+/** DG-572: the distinct bare hashes of the pictures a theme's `text` names. */
+export const themeArtworkHashes = (text) => [
+  ...new Set(namedIn(text).map((piece) => piece.hash)),
+];
+
 /**
  * The save diagnostics of a theme's `text`: one error per artwork piece naming a picture the
  * tenant does not hold. Text that does not parse, or names no well-formed hash, has none here
- * (the theme's own validation reports it).
+ * (the theme's own validation reports it). `available` names bare hashes the caller stores with
+ * the theme (a restore, DG-572).
  */
-export async function themeArtworkDiagnostics(tx, { tenantId, text }) {
-  const { value } = parseDesignYaml(text, {
-    code: "theme-yaml",
-    what: "theme",
-    limit: MAX_THEME_LENGTH,
-  });
-  const named = namedImages(value);
+export async function themeArtworkDiagnostics(
+  tx,
+  { tenantId, text, available = [] },
+) {
+  const named = namedIn(text);
   if (!named.length) return [];
   if (!tx.themeArtwork) throw new StoreError("unavailable");
   // Distinct hashes, asked in batches the store accepts: a theme over the 64-piece limit gets
   // its unknown-art errors beside the schema's limit error, never a refused request. The text
   // limit bounds the batches (256 KiB holds fewer than 3,000 pieces).
   const hashes = [...new Set(named.map((piece) => piece.hash))];
-  const known = new Set();
+  const known = new Set(available);
   for (let at = 0; at < hashes.length; at += KNOWN_BATCH) {
     const held = await tx.themeArtwork.known({
       tenantId,

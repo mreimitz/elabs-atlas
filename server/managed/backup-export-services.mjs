@@ -473,13 +473,13 @@ export const manifestBytes = (manifest) =>
 // Document images (DG-151, owner decision 2026-11-02): every image the head
 // revision of an exported document links, one file per document and image,
 // so a restored text finds its pictures beside it. An image two documents
-// link is written once for each. Restore is out of scope; the files are a
-// readable record.
+// link is written once for each. The operator restore puts
+// them back with their document (DG-572).
 export const BACKUP_DOCUMENT_IMAGES_ROOT = "document-images";
 export const BACKUP_DOCUMENT_IMAGES_SCOPE = Object.freeze({
   images: "linked-by-head-revision",
   unlinkedUploads: "not-exported",
-  restore: "not-supported",
+  restore: "supported",
 });
 
 /**
@@ -576,13 +576,13 @@ export function documentImagesManifest(plan) {
 // (migration 094) and the frozen DG-178 pictures (migrations 035 and 050,
 // read only) a folded default theme names by the same hash, so every hash a
 // restored theme names has its bytes in the backup. Unnamed uploads are
-// included: the store does not know which drafts name them. Restore is out
-// of scope; the files are a readable record.
+// included: the store does not know which drafts name them. The operator
+// restore puts back those a restored theme names (DG-572).
 export const BACKUP_THEME_ARTWORK_ROOT = "theme-artwork";
 export const BACKUP_THEME_ARTWORK_SCOPE = Object.freeze({
   images: "every-stored-theme-picture",
   frozenDesignPictures: "included",
-  restore: "not-supported",
+  restore: "supported",
 });
 const THEME_ARTWORK_SOURCES = Object.freeze([
   "theme-artwork",
@@ -684,7 +684,8 @@ export function themeArtworkManifest(plan) {
 // Comments (DG-203, owner decisions 2026-10-24): the current threads of every
 // exported document with their entries (deleted entries as the stored
 // tombstones), participants and referenced pictures, plus every person's
-// marker colour. Restore is out of scope; the files are a readable record.
+// marker colour. The operator restore puts back the threads with their pictures
+// (DG-572), not the marker colours.
 export const BACKUP_COMMENTS_ROOT = "comments";
 export const BACKUP_COMMENTS_PEOPLE = "comments/people.json";
 export const BACKUP_COMMENTS_SCOPE = Object.freeze({
@@ -693,7 +694,7 @@ export const BACKUP_COMMENTS_SCOPE = Object.freeze({
   participants: "included",
   pictures: "referenced-by-exported-entries",
   markerColors: "included",
-  restore: "not-supported",
+  restore: "supported",
 });
 // Mutable comment rows are retained in the snapshot, with a bounded memory budget.
 export const BACKUP_MAX_COMMENT_BYTES = 64 * 1024 * 1024;
@@ -1167,15 +1168,15 @@ export function sharedArrangementsManifest(plan) {
 // tags included (they live on its project folder since DG-319, no longer in
 // its YAML). Tags are small and many items have a few, so they go into one
 // file rather than one per item: one more file against maxDocuments, and a
-// tag change shows as one line in the nightly commit. Restore is out of
-// scope; the file is a readable record keyed by the IDs the manifest uses.
+// tag change shows as one line in the nightly commit. The operator
+// restore puts back a document's tags (DG-572), not a folder's.
 export const BACKUP_TAGS_ROOT = "tags";
 export const BACKUP_TAGS_FILE = "tags/tags.json";
 export const BACKUP_TAGS_SCOPE = Object.freeze({
   documents: "live",
   folders: "live",
   order: "as-stored",
-  restore: "not-supported",
+  restore: "documents-only",
 });
 // Tag rows are retained in the snapshot, with a bounded memory budget.
 export const BACKUP_MAX_TAG_BYTES = 64 * 1024 * 1024;
@@ -1305,14 +1306,13 @@ export function tagsManifest(plan) {
 // and every block revision the document's current version pins (a pin can
 // name an older revision, or a block deleted since, and the text shows
 // exactly that one). Each definition is checked against its stored hash.
-// Restore is out of scope here; the file is a readable record keyed by the
-// IDs the manifest uses.
+// The operator restore puts them back with their document (DG-572).
 export const BACKUP_BLOCKS_ROOT = "blocks";
 export const BACKUP_BLOCKS_SCOPE = Object.freeze({
   documents: "live",
   blocks: "live-or-pinned-by-current-revision",
   revisions: "current-and-pinned",
-  restore: "not-supported",
+  restore: "supported",
 });
 // Block definitions are retained in the snapshot, with a bounded memory
 // budget (one definition is at most 1 MiB, migration 096).

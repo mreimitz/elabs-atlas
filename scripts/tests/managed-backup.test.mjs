@@ -1814,7 +1814,7 @@ test("comments export as deterministic per-document files, pictures and people, 
     manifest.comments.scope.entries,
     "current-deleted-as-tombstones",
   );
-  assert.equal(manifest.comments.scope.restore, "not-supported");
+  assert.equal(manifest.comments.scope.restore, "supported");
   assert.deepEqual(
     [
       manifest.comments.documentCount,
@@ -2217,7 +2217,7 @@ test("the tags of every exported document and folder export as one deterministic
       documents: "live",
       folders: "live",
       order: "as-stored",
-      restore: "not-supported",
+      restore: "documents-only",
     },
     documentCount: 2,
     folderCount: 2,
@@ -2452,7 +2452,7 @@ test("each live document's blocks export as one deterministic file with the revi
       documents: "live",
       blocks: "live-or-pinned-by-current-revision",
       revisions: "current-and-pinned",
-      restore: "not-supported",
+      restore: "supported",
     },
     documentCount: 2,
     blockCount: 5,
@@ -3409,7 +3409,7 @@ test("theme pictures export under theme-artwork/ with their exact bytes, listed 
   );
   const manifest = JSON.parse(files.get(BACKUP_MANIFEST_NAME));
   assert.deepEqual(manifest.themeArtwork.scope, BACKUP_THEME_ARTWORK_SCOPE);
-  assert.equal(manifest.themeArtwork.scope.restore, "not-supported");
+  assert.equal(manifest.themeArtwork.scope.restore, "supported");
   assert.equal(manifest.themeArtwork.imageCount, 3);
   for (const f of manifest.themeArtwork.files) {
     assert.equal(sha(files.get(f.path)), f.contentHash);

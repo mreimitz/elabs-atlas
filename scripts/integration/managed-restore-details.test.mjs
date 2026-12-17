@@ -1,0 +1,572 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
+import { cp, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { crc32, deflateSync } from "node:zlib";
+import { parse, stringify } from "yaml";
+import { BACKUP_MANIFEST_NAME } from "../../server/managed/backup-export-services.mjs";
+import { createAssetServices } from "../../server/managed/asset-services.mjs";
+import { createByteStore } from "../../server/managed/byte-store.mjs";
+import { createCommentServices } from "../../server/managed/comment-services.mjs";
+import { withRestoreWorld } from "./helpers/restore-world.mjs";
+
+const hex = (b) => createHash("sha256").update(b).digest("hex");
+const sha = (b) => `sha256:${hex(b)}`;
+const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
+
+function pngChunk(type, data = Buffer.alloc(0)) {
+  const chunk = Buffer.alloc(12 + data.length);
+  chunk.writeUInt32BE(data.length, 0);
+  chunk.write(type, 4, "latin1");
+  data.copy(chunk, 8);
+  chunk.writeUInt32BE(
+    crc32(chunk.subarray(4, 8 + data.length)),
+    8 + data.length,
+  );
+  return chunk;
+}
+/** A one-pixel PNG of its own colour: distinct bytes per `n`. */
+function png(n) {
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(1, 0);
+  header.writeUInt32BE(1, 4);
+  header[8] = 8;
+  header[9] = 6;
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", header),
+    pngChunk("IDAT", deflateSync(Buffer.from([0, n, 0, 0, 255]))),
+    pngChunk("IEND"),
+  ]);
+}
+const AT = "2026-11-24T08:00:00.000Z";
+
+// DG-572: what belongs to a document comes back with it: its pictures, blocks, tags, comments,
+// Media, imported file and a theme's artwork, and nobody reads more of it than before.
+test("a restored document has its pictures, blocks, tags, comments and Media again", () =>
+  withRestoreWorld(async (world) => {
+    const {
+      client,
+      store,
+      settings,
+      tenantId,
+      members,
+      administrators,
+      person,
+      userGrant,
+      folder,
+      personalRoot,
+      create,
+      edit,
+      remove,
+      lose,
+      exportBackup,
+      cli,
+    } = world;
+    const operator = await person("Operator", [members, administrators]),
+      carol = await person("Carol"),
+      bob = await person("Bob"),
+      frank = await person("Frank"),
+      people = { operator, carol, bob };
+    const platform = await folder("Platform", carol, {
+      grants: [
+        userGrant(operator, "contributor"),
+        userGrant(bob, "contributor"),
+      ],
+    });
+    const notes = await folder("Notes", carol, {
+      parentId: (await personalRoot(carol)).id,
+    });
+
+    let colour = 0;
+    const files = new Map();
+    /** A stored file, as the upload path leaves it. */
+    const asset = async (bytes = png((colour += 1)), type = "image/png") => {
+      const id = randomUUID();
+      files.set(id, bytes);
+      await store.transaction(async (tx) => {
+        const objectKey = `image/${randomUUID()}`;
+        await tx.assets.createValidated({
+          id,
+          objectKey,
+          contentHash: sha(bytes),
+          byteLength: bytes.length,
+          contentType: type,
+        });
+        await tx.assetBytes.put(objectKey, bytes);
+      });
+      return id;
+    };
+    const thread = async (d, by, entries, extra = {}) => {
+      const id = randomUUID();
+      await client.query(
+        `INSERT INTO comment_threads(id,document_id,anchor,anchor_label,revision_id,mode,created_by,created_at,status,resolved_by,resolved_at,resolved_note,resolved_revision_id)
+         VALUES($1,$2,'{"kind":"block","blockId":"report"}','Report',$3,'comment',$4,$5,$6,$7,$8,$9,$10)`,
+        [
+          id,
+          d.id,
+          d.headRevisionId,
+          by.id,
+          AT,
+          extra.resolvedBy ? "resolved" : "open",
+          extra.resolvedBy?.id ?? null,
+          extra.resolvedBy ? "2026-11-25T08:00:00.000Z" : null,
+          extra.resolvedBy ? "Fixed" : null,
+          extra.resolvedBy ? d.headRevisionId : null,
+        ],
+      );
+      for (const [n, e] of entries.entries()) {
+        if (e.picture)
+          await client.query(
+            "INSERT INTO comment_pictures(asset_id,document_id,uploaded_by,created_at) VALUES($1,$2,$3,$4)",
+            [e.picture, d.id, e.by.id, AT],
+          );
+        await client.query(
+          "INSERT INTO comment_entries(id,thread_id,author_id,body,mentions,picture_id,via,created_at) VALUES($1,$2,$3,$4,$5::uuid[],$6,$7,$8)",
+          [
+            randomUUID(),
+            id,
+            e.by.id,
+            e.body,
+            (e.mentions ?? []).map((m) => m.id),
+            e.picture ?? null,
+            e.via ?? null,
+            new Date(Date.parse(AT) + n * 1000),
+          ],
+        );
+      }
+      await client.query(
+        "INSERT INTO comment_participants(thread_id,subject_id,last_read_at,muted) VALUES($1,$2,$3,true)",
+        [id, by.id, AT],
+      );
+      return id;
+    };
+    const picture = (id) => `![Boxes](asset:${id})\n`;
+
+    // --- The report: every part a document can have. ---
+    const shown = await asset(),
+      inBlock = await asset(),
+      spareMedia = await asset(),
+      noted = await asset(),
+      imported = await asset(
+        Buffer.from("%PDF-1.7 a small file"),
+        "application/pdf",
+      );
+    const chart = randomUUID(),
+      table = randomUUID(),
+      plans = randomUUID(),
+      hero = randomUUID();
+    const reportId = randomUUID();
+    const block = (tx, documentId, id, kind, title, definitionYaml) =>
+      tx.documentBlocks.create({
+        id,
+        revisionId: randomUUID(),
+        documentId,
+        kind,
+        title,
+        definitionYaml,
+        actorId: bob.id,
+        createdAt: AT,
+      });
+    const reportText = `# Report\n\n${picture(shown)}\n::block{ref="blk/${chart}"}\n\n::block{ref="blk/${table}"}\n\n::block{ref="blk/${hero}"}\n`;
+    const report = await create(bob, platform, "Report", reportText, {
+      id: reportId,
+      kind: "doc",
+      assetIds: [shown, inBlock],
+      before: async (tx) => {
+        await block(tx, reportId, chart, "chart", "Revenue", "type: bar\n");
+        await block(tx, reportId, table, "datatable", "Regions", "a: 1\n");
+        await block(tx, reportId, plans, "pricing", "Plans", "plans: []\n");
+        await block(
+          tx,
+          reportId,
+          hero,
+          "hero",
+          "Opening",
+          `title: Opening\nimage: asset:${inBlock}\n`,
+        );
+      },
+    });
+    await store.transaction(async (tx) => {
+      // The chart moved on after the save, the table was deleted and its title taken again.
+      await tx.documentBlocks.revise({
+        documentId: reportId,
+        blockId: chart,
+        version: "1",
+        revisionId: randomUUID(),
+        definitionYaml: "type: line\n",
+        actorId: bob.id,
+        createdAt: AT,
+      });
+      await tx.documentBlocks.remove({
+        documentId: reportId,
+        blockId: table,
+        version: "1",
+        deletedBy: bob.id,
+        deletedAt: AT,
+      });
+      await tx.tags.lock("document", reportId);
+      await tx.tags.replaceDocument(reportId, ["alpha", "Customer X"]);
+      const outer = randomUUID(),
+        inner = randomUUID();
+      for (const [id, parentId, name] of [
+        [outer, null, "Photos"],
+        [inner, outer, "Autumn"],
+      ])
+        await tx.documentMedia.createFolder({
+          id,
+          documentId: reportId,
+          parentId,
+          name,
+          createdBy: bob.id,
+          createdAt: AT,
+        });
+      for (const [assetId, folderId, name] of [
+        [shown, null, "Boxes.png"],
+        [spareMedia, inner, "Later.png"],
+      ])
+        await tx.documentMedia.file({
+          documentId: reportId,
+          folderId,
+          assetId,
+          name,
+          createdBy: bob.id,
+          createdAt: AT,
+        });
+      await tx.importSources.put({
+        documentId: reportId,
+        assetId: imported,
+        fileName: "Report.pdf",
+        mediaType: "application/pdf",
+        createdBy: bob.id,
+      });
+    });
+    const discussed = await thread(report, carol, [
+      { by: carol, body: "See this, @Bob", mentions: [bob], picture: noted },
+      { by: bob, body: "Thanks", via: "mcp" },
+      { by: frank, body: "From someone who is gone" },
+    ]);
+    await thread(report, bob, [{ by: bob, body: "Typo" }], {
+      resolvedBy: carol,
+    });
+    const reopened = await thread(
+      report,
+      bob,
+      [{ by: bob, body: "Was settled by someone who is gone" }],
+      { resolvedBy: frank },
+    );
+    const gone = await thread(report, frank, [{ by: frank, body: "Alone" }]);
+
+    // --- A private draft and a page in a Personal area, each with a picture and a comment. ---
+    const alone = async (who, f, title, extra = {}) => {
+      const image = await asset(),
+        remark = await asset();
+      const d = await create(who, f, title, `# ${title}\n\n${picture(image)}`, {
+        kind: "doc",
+        assetIds: [image],
+        ...extra,
+      });
+      await thread(d, who, [
+        { by: who, body: "Note to self", picture: remark },
+      ]);
+      return { d, image, remark };
+    };
+    const draft = await alone(bob, platform, "Draft", {
+        visibility: "private",
+      }),
+      own = await alone(carol, notes, "Own page");
+
+    // --- A whiteboard's image, and a theme with its artwork. ---
+    const photo = await asset();
+    const board = await create(
+      bob,
+      platform,
+      "Board",
+      (await read("../tests/fixtures/whiteboards/wb-small.yaml")).replace(
+        "\nareas:\n",
+        () =>
+          `\n  - { id: im-1, type: image, media: ${photo}, box: { x: 0, y: 600, w: 300, h: 200 }, alt: A rack }\nareas:\n`,
+      ),
+      { kind: "whiteboard", assetIds: [photo] },
+    );
+    const themeValue = parse(
+        await read("../../tests/fixtures/design/corporate.theme.yaml"),
+      ),
+      artwork = [];
+    for (const [n, slug] of Object.keys(themeValue.artwork).entries()) {
+      const bytes = Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="#${String(n + 1).repeat(6)}"/></svg>`,
+      );
+      themeValue.artwork[slug].image = sha(bytes);
+      artwork.push(hex(bytes));
+      await store.transaction((tx) =>
+        tx.themeArtwork.put({
+          tenantId,
+          mediaType: "image/svg+xml",
+          bytes,
+          actorId: bob.id,
+          requestId: randomUUID(),
+        }),
+      );
+    }
+    const theme = await create(
+      bob,
+      platform,
+      "House theme",
+      stringify(themeValue),
+      { kind: "theme" },
+    );
+
+    /** Everything that belongs to `documentId`, without the ids a copy gets anew. */
+    const state = async (documentId) => {
+      const rows = async (sql) =>
+        (await client.query(sql, [documentId])).rows.map((r) => ({ ...r }));
+      return {
+        pictures: await rows(
+          "SELECT o.content_hash FROM documents d JOIN revision_assets a ON a.revision_id=d.head_revision_id JOIN asset_objects o ON o.id=a.asset_id WHERE d.id=$1 ORDER BY 1",
+        ),
+        blocks: await rows(
+          "SELECT b.id,b.kind,b.title,b.deleted_at IS NOT NULL AS deleted,r.definition_yaml FROM document_blocks b JOIN document_block_revisions r ON r.id=b.head_revision_id WHERE b.document_id=$1 ORDER BY b.id",
+        ),
+        shown: await rows(
+          "SELECT r.block_id,r.definition_yaml FROM documents d JOIN revision_block_pins p ON p.revision_id=d.head_revision_id JOIN document_block_revisions r ON r.id=p.block_revision_id WHERE d.id=$1 ORDER BY r.block_id",
+        ),
+        tags: await rows(
+          "SELECT label FROM document_tags WHERE document_id=$1 ORDER BY position",
+        ),
+        media: await rows(
+          "SELECT i.name,o.content_hash,f.name AS folder,p.name AS parent FROM document_media_items i JOIN asset_objects o ON o.id=i.asset_id LEFT JOIN document_folders f ON f.id=i.folder_id LEFT JOIN document_folders p ON p.id=f.parent_id WHERE i.document_id=$1 ORDER BY 1",
+        ),
+        imported: await rows(
+          "SELECT s.file_name,s.media_type,o.content_hash FROM document_import_sources s JOIN asset_objects o ON o.id=s.asset_id WHERE s.document_id=$1",
+        ),
+        comments: await rows(
+          "SELECT t.status,t.resolved_by,t.resolved_note,t.created_by,t.anchor,e.author_id,e.body,e.mentions,e.via,e.created_at,o.content_hash FROM comment_threads t JOIN comment_entries e ON e.thread_id=t.id LEFT JOIN asset_objects o ON o.id=e.picture_id WHERE t.document_id=$1 ORDER BY e.body",
+        ),
+      };
+    };
+    const assets = createAssetServices({
+        ...settings,
+        byteStore: createByteStore({ store }),
+      }),
+      comments = createCommentServices(settings);
+    /** Who sees the picture `assetId`, and who the comments of `documentId` and their picture. */
+    const readers = async (documentId, assetId) => {
+      const out = { picture: [], comments: [], commentPicture: [] };
+      const ask = async (key, name, run) => {
+        try {
+          if (await run()) out[key].push(name);
+        } catch (error) {
+          if (!["not-found", "forbidden"].includes(error?.code)) throw error;
+        }
+      };
+      // As the app asks: a linked picture through the version that shows it.
+      const revisionId = (
+        await client.query(
+          "SELECT head_revision_id FROM documents WHERE id=$1",
+          [documentId],
+        )
+      ).rows[0].head_revision_id;
+      const entry = (
+        await client.query(
+          "SELECT e.id FROM comment_entries e JOIN comment_threads t ON t.id=e.thread_id WHERE t.document_id=$1 AND e.picture_id IS NOT NULL",
+          [documentId],
+        )
+      ).rows[0]?.id;
+      for (const [name, actor] of Object.entries(people)) {
+        await ask("picture", name, async () => {
+          const c = await assets.content({
+            actor,
+            assetId,
+            scope: { type: "revision", revisionId },
+          });
+          c.release();
+          return true;
+        });
+        await ask("comments", name, () =>
+          comments.listThreads({ actor, documentId }),
+        );
+        if (entry)
+          await ask("commentPicture", name, () =>
+            comments.readPicture({ actor, entryId: entry }),
+          );
+      }
+      return out;
+    };
+    const watched = [
+        [report.id, shown, ["operator", "carol", "bob"]],
+        [draft.d.id, draft.image, ["bob"]],
+        [own.d.id, own.image, ["carol"]],
+      ],
+      audience = (names) => ({
+        picture: names,
+        comments: names,
+        commentPicture: names,
+      });
+    for (const [id, image, names] of watched)
+      assert.deepEqual(await readers(id, image), audience(names), "before");
+
+    // --- The server was set up again: Frank is nobody it knows. ---
+    const all = [report, draft.d, own.d, board, theme],
+      before = new Map();
+    for (const d of all) before.set(d.id, await state(d.id));
+    const backup = await exportBackup("backup");
+    await lose(all, { assetIds: [...files.keys()], artwork });
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("DELETE FROM subjects WHERE id=$1", [frank.id]);
+    await client.query("COMMIT");
+
+    const detailsOf = (r, id) =>
+      r.items.find((i) => i.sourceDocumentId === id).details;
+    const preview = await cli(operator, ["--all"], backup);
+    assert.deepEqual(preview.backupLacks, []);
+    assert.deepEqual(detailsOf(preview, report.id), {
+      pictures: 2,
+      blocks: 4,
+      tags: 2,
+      comments: 4,
+      commentsLeftOut: 2,
+      mediaPictures: 2,
+      importedFile: 1,
+    });
+    const applied = await cli(
+      operator,
+      ["--all", "--apply", "--expect-plan", preview.planDigest],
+      backup,
+    );
+    assert.deepEqual(applied.results, { created: all.length });
+
+    const knownOnly = (s) => ({
+      ...s,
+      comments: s.comments
+        .filter((e) => e.author_id !== frank.id)
+        .map((e) =>
+          e.resolved_by === frank.id
+            ? { ...e, status: "open", resolved_by: null, resolved_note: null }
+            : e,
+        ),
+    });
+    for (const d of all) {
+      const now = await state(d.id),
+        was = knownOnly(before.get(d.id));
+      // A picture the text shows is in the Media once the document is saved by the service.
+      const { media: mediaNow, ...restNow } = now,
+        { media: mediaWas, ...restWas } = was;
+      assert.deepEqual(restNow, restWas, "as it was");
+      for (const row of mediaWas)
+        assert.ok(
+          mediaNow.some((m) => JSON.stringify(m) === JSON.stringify(row)),
+          `${row.name} is in the Media`,
+        );
+    }
+    for (const id of [shown, inBlock, spareMedia, noted, imported, photo]) {
+      const stored = (
+        await client.query(
+          "SELECT b.bytes FROM asset_objects o JOIN asset_bytes b ON b.object_key=o.object_key WHERE o.id=$1",
+          [id],
+        )
+      ).rows[0];
+      assert.ok(stored?.bytes.equals(files.get(id)), "the same bytes again");
+    }
+    const held = (
+      await client.query(
+        "SELECT id FROM comment_threads WHERE document_id=$1 ORDER BY id",
+        [report.id],
+      )
+    ).rows.map((r) => r.id);
+    assert.ok(held.includes(discussed) && held.includes(reopened));
+    assert.ok(
+      !held.includes(gone),
+      "a thread of an unknown person is left out",
+    );
+    for (const [id, image, names] of watched)
+      assert.deepEqual(await readers(id, image), audience(names), "after");
+    const again = await cli(operator, ["--all"], backup);
+    assert.deepEqual(again.summary, { "skip-identical": all.length });
+
+    // --- A live document: its version comes back with its blocks, and it keeps the rest. ---
+    await store.transaction(async (tx) => {
+      await tx.tags.lock("document", report.id);
+      await tx.tags.replaceDocument(report.id, ["kept"]);
+    });
+    await edit(report, bob, "# Report\n\nRewritten\n");
+    const only = ["--document", report.id];
+    const back = await cli(operator, only, backup);
+    assert.equal(back.items[0].action, "append");
+    assert.deepEqual(detailsOf(back, report.id), { pictures: 2, blocks: 3 });
+    await cli(
+      operator,
+      [...only, "--apply", "--expect-plan", back.planDigest],
+      backup,
+    );
+    const live = await state(report.id),
+      was = knownOnly(before.get(report.id));
+    assert.deepEqual(live.tags, [{ label: "kept" }]);
+    assert.deepEqual(live.pictures, was.pictures);
+    assert.deepEqual(live.shown, was.shown);
+    assert.deepEqual(live.comments, was.comments);
+
+    // --- The original is in the Trash: a new document with its own comments and pictures. ---
+    await remove(report, bob);
+    const copied = await cli(operator, only, backup);
+    const copy = (
+      await cli(
+        operator,
+        [...only, "--apply", "--expect-plan", copied.planDigest],
+        backup,
+      )
+    ).items[0];
+    assert.equal(copy.result, "created");
+    assert.notEqual(copy.documentId, report.id);
+    const second = await state(copy.documentId);
+    for (const part of ["pictures", "blocks", "shown", "tags", "comments"])
+      assert.deepEqual(second[part], was[part], `${part} of the copy`);
+    assert.deepEqual(second.imported, was.imported);
+    assert.deepEqual(
+      (await state(report.id)).comments,
+      was.comments,
+      "the trashed original keeps its own",
+    );
+
+    // --- A backup an older release made has none of these parts. ---
+    const older = `${backup}-older`;
+    await cp(backup, older, { recursive: true });
+    const path = join(older, BACKUP_MANIFEST_NAME),
+      manifest = JSON.parse(await readFile(path, "utf8"));
+    for (const part of [
+      "documentImages",
+      "themeArtwork",
+      "comments",
+      "tags",
+      "blocks",
+      "contentDetails",
+    ])
+      delete manifest[part];
+    await writeFile(path, JSON.stringify(manifest));
+    await lose([own.d], { assetIds: [own.image, own.remark] });
+    const ownOnly = ["--document", own.d.id];
+    const poorer = await cli(operator, ownOnly, older);
+    assert.deepEqual(poorer.backupLacks, [
+      "pictures",
+      "blocks",
+      "tags",
+      "comments",
+      "Media and imported files",
+      "theme artwork",
+    ]);
+    assert.deepEqual(detailsOf(poorer, own.d.id), { picturesMissing: 1 });
+    const plain = await cli(
+      operator,
+      [...ownOnly, "--apply", "--expect-plan", poorer.planDigest],
+      older,
+    );
+    assert.equal(plain.items[0].result, "created");
+    assert.deepEqual((await state(own.d.id)).pictures, []);
+    assert.deepEqual(await readers(own.d.id, own.image), {
+      picture: [],
+      comments: ["carol"],
+      commentPicture: [],
+    });
+  }));

@@ -1,0 +1,477 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  peopleOfDetails,
+  planRestoreDetails,
+  readRestoreDetails,
+  RESTORE_DETAIL_PARTS,
+} from "../../server/managed/restore-details.mjs";
+import { sourcePictureIds } from "../../server/managed/asset-services.mjs";
+import { themeArtworkHashes } from "../../server/managed/theme-artwork-services.mjs";
+import { formatRestoreReport } from "../restore-managed.mjs";
+
+// DG-572 part C2: reading and planning what belongs to a restored document.
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const sha = (value) =>
+  `sha256:${createHash("sha256").update(value).digest("hex")}`;
+const DOC = id(1),
+  REVISION = id(2),
+  ALICE = id(10),
+  BOB = id(11),
+  GONE = id(12),
+  PICTURE = id(20),
+  SPARE = id(21),
+  CHART = id(30),
+  TABLE = id(31),
+  AT = "2026-12-01T10:00:00.000Z";
+const json = (value) => Buffer.from(`${JSON.stringify(value)}\n`);
+
+/** A backup held in memory: sections and a reader, as the CLI hands them over. */
+function backup(parts) {
+  const files = new Map();
+  const put = (path, bytes, extra = {}) => {
+    files.set(path, bytes);
+    return {
+      path,
+      contentHash: sha(bytes),
+      byteLength: bytes.length,
+      ...extra,
+    };
+  };
+  const read = [];
+  return {
+    files,
+    read,
+    details: {
+      sections: parts(put),
+      read: async (entry) => {
+        read.push(entry.path);
+        return files.get(entry.path);
+      },
+    },
+  };
+}
+const block = (blockId, over = {}) => ({
+  blockId,
+  kind: "chart",
+  title: "Revenue",
+  deleted: false,
+  pinnedRevisionId: id(40),
+  headRevisionId: id(40),
+  revisions: [{ revisionId: id(40), definitionYaml: "type: bar\n" }],
+  ...over,
+});
+const entry = (n, over = {}) => ({
+  id: id(n),
+  authorId: ALICE,
+  body: `Comment ${n}`,
+  mentions: [],
+  mentionGroups: [],
+  pictureId: null,
+  via: null,
+  createdAt: AT,
+  editedAt: null,
+  deletedAt: null,
+  ...over,
+});
+const thread = (n, entries, over = {}) => ({
+  id: id(n),
+  anchor: { type: "document" },
+  anchorLabel: "Document",
+  proposalId: null,
+  mode: "comment",
+  patch: null,
+  status: "open",
+  createdBy: ALICE,
+  createdAt: AT,
+  resolvedBy: null,
+  resolvedAt: null,
+  resolvedNote: null,
+  orphaned: false,
+  participants: [],
+  entries,
+  ...over,
+});
+const blocksFile = (put, blocks) => ({
+  files: [
+    put(
+      `blocks/${DOC}.json`,
+      json({
+        format: "atlas-backup-blocks",
+        formatVersion: 1,
+        documentId: DOC,
+        blocks,
+      }),
+      { documentId: DOC },
+    ),
+  ],
+});
+const commentsFile = (put, threads, pictures = []) => ({
+  files: [
+    put(
+      `comments/${DOC}.json`,
+      json({
+        format: "atlas-backup-comments",
+        formatVersion: 1,
+        documentId: DOC,
+        threads,
+      }),
+      { documentId: DOC },
+    ),
+  ],
+  pictures,
+});
+const locals = (text, kind = "doc") => [{ sourceDocumentId: DOC, kind, text }];
+const local = {
+  sourceDocumentId: DOC,
+  sourceRevisionId: REVISION,
+  kind: "doc",
+};
+const nothingStored = { assets: new Map(), links: new Map() };
+const plan = (read, over = {}) =>
+  planRestoreDetails({
+    local,
+    details: read.of.get(DOC),
+    commentPictures: read.commentPictures,
+    stored: nothingStored,
+    known: new Set([ALICE, BOB]),
+    create: true,
+    ownVersion: false,
+    ...over,
+  });
+const refused = (code) => (error) => error.code === code;
+
+test("a backup without the parts restores the text alone and says which it lacks", async () => {
+  for (const details of [undefined, { sections: {}, read: async () => null }]) {
+    const read = await readRestoreDetails(
+      details,
+      locals(`::block{ref="blk/${CHART}"}\n`),
+    );
+    assert.deepEqual(read.lacks, Object.keys(RESTORE_DETAIL_PARTS));
+    // Nothing comes back beside the text, and the gap in it is counted.
+    assert.deepEqual(plan(read).summary, { blocksMissing: 1 });
+  }
+});
+
+test("every file is checked again, and only those of the chosen documents are read", async () => {
+  const parts = (put) => ({ blocks: blocksFile(put, [block(CHART)]) });
+  const good = backup(parts);
+  await readRestoreDetails(good.details, [
+    { sourceDocumentId: id(99), kind: "doc", text: "" },
+  ]);
+  assert.deepEqual(good.read, []);
+  await readRestoreDetails(good.details, locals(""));
+  assert.deepEqual(good.read, [`blocks/${DOC}.json`]);
+
+  const changed = backup(parts);
+  changed.files.set(`blocks/${DOC}.json`, json({ other: true }));
+  await assert.rejects(
+    readRestoreDetails(changed.details, locals("")),
+    refused("backup-integrity-failed"),
+  );
+  // A file of another document, or of another format, is never taken for this one's.
+  for (const value of [
+    {
+      format: "atlas-backup-blocks",
+      formatVersion: 1,
+      documentId: id(98),
+      blocks: [],
+    },
+    {
+      format: "atlas-backup-comments",
+      formatVersion: 1,
+      documentId: DOC,
+      blocks: [],
+    },
+    {
+      format: "atlas-backup-blocks",
+      formatVersion: 2,
+      documentId: DOC,
+      blocks: [],
+    },
+  ]) {
+    const wrong = backup((put) => ({
+      blocks: {
+        files: [
+          put(`blocks/${DOC}.json`, json(value), {
+            documentId: DOC,
+          }),
+        ],
+      },
+    }));
+    await assert.rejects(
+      readRestoreDetails(wrong.details, locals("")),
+      refused("backup-manifest-invalid"),
+    );
+  }
+});
+
+test("pictures: linked by id, but never an id that stands for other bytes here", async () => {
+  const bytes = Buffer.from("a picture"),
+    b = backup((put) => ({
+      documentImages: {
+        files: [
+          put(`document-images/${DOC}/${PICTURE}.png`, bytes, {
+            documentId: DOC,
+            assetId: PICTURE,
+            contentType: "image/png",
+          }),
+        ],
+      },
+    }));
+  const text = `![Map](asset:${PICTURE})\n`;
+  const read = await readRestoreDetails(b.details, locals(text));
+  // A picture is only listed while planning, never read.
+  assert.deepEqual(b.read, []);
+  const held = (contentHash, validated = true) => ({
+    assets: new Map([
+      [
+        PICTURE,
+        { contentHash, contentType: "image/png", validated, taken: true },
+      ],
+    ]),
+    links: new Map(),
+  });
+  assert.deepEqual(plan(read).pictures, [PICTURE]);
+  assert.deepEqual(plan(read, { stored: held(sha(bytes)) }).pictures, [
+    PICTURE,
+  ]);
+  for (const stored of [held(sha("other bytes")), held(sha(bytes), false)]) {
+    const p = plan(read, { stored });
+    assert.deepEqual(p.pictures, []);
+    assert.equal(p.summary.pictures, undefined);
+  }
+  // What the stored backed-up version links itself needs no file.
+  const linked = plan(read, {
+    stored: {
+      assets: new Map(),
+      links: new Map([[`${DOC}/${REVISION}`, [SPARE]]]),
+    },
+  });
+  assert.deepEqual(linked.pictures.toSorted(), [PICTURE, SPARE].toSorted());
+});
+
+test("blocks: all on a new document, only the shown ones on a live one", async () => {
+  const b = backup((put) => ({
+    blocks: blocksFile(put, [
+      block(CHART, {
+        headRevisionId: id(41),
+        revisions: [
+          { revisionId: id(40), definitionYaml: "type: bar\n" },
+          { revisionId: id(41), definitionYaml: "type: line\n" },
+        ],
+      }),
+      // Live, and not named by the text.
+      block(TABLE, { title: "Costs", pinnedRevisionId: null }),
+    ]),
+  }));
+  const text = `::block{ref="blk/${CHART}"}\n\n::block{ref="blk/${id(39)}"}\n`;
+  const read = await readRestoreDetails(b.details, locals(text));
+  const created = plan(read);
+  assert.deepEqual(
+    created.blocks.map((x) => [x.blockId, x.pinned, x.latest]),
+    [
+      [CHART, "type: bar\n", "type: line\n"],
+      [TABLE, null, "type: bar\n"],
+    ],
+  );
+  assert.deepEqual(created.summary, { blocks: 2, blocksMissing: 1 });
+  assert.deepEqual(
+    plan(read, { create: false }).blocks.map((x) => x.blockId),
+    [CHART],
+  );
+  // The document's own version still has its blocks: none is written.
+  assert.equal(plan(read, { create: false, ownVersion: true }).summary, null);
+});
+
+test("a block whose shown version is not in the file refuses the backup", async () => {
+  for (const over of [
+    { pinnedRevisionId: id(44) },
+    { pinnedRevisionId: null, headRevisionId: null },
+    { kind: "unknown-kind" },
+    { deleted: true, pinnedRevisionId: null },
+  ]) {
+    const b = backup((put) => ({
+      blocks: blocksFile(put, [block(CHART, over)]),
+    }));
+    await assert.rejects(
+      readRestoreDetails(b.details, locals("")),
+      refused("backup-manifest-invalid"),
+      JSON.stringify(over),
+    );
+  }
+});
+
+test("comments: under their own author or not at all", async () => {
+  const b = backup((put) => ({
+    comments: commentsFile(put, [
+      thread(
+        50,
+        [
+          entry(60),
+          entry(61, { authorId: GONE }),
+          entry(62, { authorId: BOB, mentions: [ALICE, GONE] }),
+        ],
+        {
+          status: "resolved",
+          resolvedBy: GONE,
+          resolvedAt: AT,
+          resolvedNote: "Done",
+          participants: [
+            { subjectId: BOB, lastReadAt: null, muted: true },
+            { subjectId: GONE, lastReadAt: null, muted: false },
+          ],
+        },
+      ),
+      thread(51, [entry(63, { authorId: GONE }), entry(64)], {
+        createdBy: GONE,
+      }),
+      thread(52, [entry(65)], { proposalId: id(70) }),
+      thread(53, [entry(66, { pictureId: id(80) })], {
+        status: "resolved",
+        resolvedBy: BOB,
+        resolvedAt: AT,
+      }),
+    ]),
+  }));
+  const read = await readRestoreDetails(b.details, locals(""));
+  assert.deepEqual(
+    peopleOfDetails(read.of.get(DOC)).toSorted(),
+    [ALICE, BOB, GONE].toSorted(),
+  );
+  const p = plan(read);
+  assert.deepEqual(
+    p.threads.map((t) => [
+      t.id,
+      t.status,
+      t.resolvedBy,
+      t.resolvedNote,
+      t.entries.map((e) => [e.id, e.authorId, e.mentions]),
+      t.participants.map((x) => x.subjectId),
+    ]),
+    [
+      [
+        id(50),
+        "open",
+        null,
+        null,
+        [
+          [id(60), ALICE, []],
+          [id(62), BOB, [ALICE]],
+        ],
+        [BOB],
+      ],
+      [id(53), "resolved", BOB, null, [[id(66), ALICE, []]], []],
+    ],
+  );
+  // One entry of a person unknown here, a thread such a person started, one on a proposal.
+  assert.deepEqual(p.summary, {
+    comments: 3,
+    commentsLeftOut: 4,
+    picturesMissing: 1,
+  });
+  // A live document keeps its own comments.
+  assert.deepEqual(plan(read, { create: false }).threads, []);
+});
+
+test("Media and tags come back on a new document only, folders before what they hold", async () => {
+  const bytes = Buffer.from("spare picture"),
+    hash = sha(bytes);
+  const b = backup((put) => ({
+    tags: {
+      files: [
+        put(
+          "tags/tags.json",
+          json({
+            format: "atlas-backup-tags",
+            formatVersion: 1,
+            documents: { [DOC]: ["Platform", "Q4"] },
+            folders: {},
+          }),
+        ),
+      ],
+    },
+    contentDetails: {
+      files: [
+        put(
+          `content-details/documents/${DOC}.json`,
+          json({
+            format: "atlas-backup-document-details",
+            formatVersion: 1,
+            documentId: DOC,
+            mediaFolders: [
+              { folderId: id(91), parentId: id(90), name: "Inner" },
+              { folderId: id(90), parentId: null, name: "Outer" },
+            ],
+            mediaItems: [
+              {
+                assetId: SPARE,
+                folderId: id(91),
+                name: "Spare",
+                contentType: "image/png",
+                contentHash: hash,
+              },
+            ],
+            importedFrom: null,
+          }),
+          { kind: "document", id: DOC },
+        ),
+      ],
+      storedFiles: [put(`content-details/files/${hash.slice(7)}.png`, bytes)],
+    },
+  }));
+  const read = await readRestoreDetails(b.details, locals(""));
+  const p = plan(read);
+  assert.deepEqual(
+    p.mediaFolders.map((f) => f.name),
+    ["Outer", "Inner"],
+  );
+  assert.deepEqual(p.summary, { tags: 2, mediaPictures: 1 });
+  // In Media without being shown: never linked to the version.
+  assert.deepEqual(p.pictures, []);
+  assert.equal(plan(read, { create: false }).summary, null);
+});
+
+test("what a text names: pictures by kind, artwork only in a theme", () => {
+  assert.deepEqual(
+    [...sourcePictureIds("doc", `![A](asset:${PICTURE})\n`)],
+    [PICTURE],
+  );
+  assert.deepEqual([...sourcePictureIds("diagram", "nodes: []\n")], []);
+  const hash = "a".repeat(64);
+  assert.deepEqual(themeArtworkHashes("not: a theme\n"), []);
+  assert.ok(Array.isArray(themeArtworkHashes(`art: sha256:${hash}\n`)));
+});
+
+test("the report says what comes back with a document and what the backup lacks", () => {
+  const report = {
+    mode: "preview",
+    planDigest: sha("plan"),
+    manifestHash: sha("manifest"),
+    fallbackFolderId: null,
+    scope: { notRestored: ["publications"] },
+    backupLacks: ["comments", "theme artwork"],
+    summary: { create: 1 },
+    items: [
+      {
+        path: "team/Report.md",
+        sourceDocumentId: DOC,
+        kind: "doc",
+        action: "create",
+        title: "Report",
+        details: { pictures: 2, blocks: 1, picturesMissing: 1 },
+      },
+    ],
+  };
+  const text = formatRestoreReport(report);
+  assert.match(text, /2 pictures.*1 blocks.*1 pictures missing/);
+  assert.match(
+    text,
+    /This backup holds no comments, no theme artwork: there was none, or an older release made it\./,
+  );
+  assert.doesNotMatch(
+    formatRestoreReport({ ...report, backupLacks: [] }),
+    /This backup holds no/,
+  );
+});

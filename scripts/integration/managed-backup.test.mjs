@@ -1585,7 +1585,7 @@ test("nightly backup of every live document as the atlas_backup role against act
         documents: "live",
         folders: "live",
         order: "as-stored",
-        restore: "not-supported",
+        restore: "documents-only",
       },
       documentCount: 1,
       folderCount: 2,
@@ -1627,7 +1627,7 @@ test("nightly backup of every live document as the atlas_backup role against act
         documents: "live",
         blocks: "live-or-pinned-by-current-revision",
         revisions: "current-and-pinned",
-        restore: "not-supported",
+        restore: "supported",
       },
       documentCount: 1,
       blockCount: 3,
@@ -2054,7 +2054,7 @@ test("nightly backup of every live document as the atlas_backup role against act
         sources: ["theme-artwork"],
       },
     ]);
-    assert.equal(manifest.themeArtwork.scope.restore, "not-supported");
+    assert.equal(manifest.themeArtwork.scope.restore, "supported");
     const themeFile = await commentFile(
       `theme-artwork/${themeHash.slice(7)}.svg`,
     );

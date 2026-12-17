@@ -1824,3 +1824,119 @@ test("folder proposal (DG-128): once approved, the created document is the targe
     run(wrongRevision, "publication.read", { kind: "publication", id: "fp" }),
   );
 });
+
+/**
+ * DG-573: the theme `brand` with three releases, the second and third each a private copy of the
+ * one before, and alice's own copy `mine` of the third. The facts are as the loader answers them
+ * after `publications.sourceRun`: the passed-over releases are named but not loaded.
+ */
+function designReleases() {
+  const f = fixture();
+  const { documents, revisions, proposals, publications } = f.facts;
+  const of = (model, id, rest) => ({
+    ...model,
+    id,
+    dependencies: [],
+    assetIds: [],
+    catalogSnapshots: [],
+    ...rest,
+  });
+  const lineage = {
+    sourceDocumentId: "brand",
+    sourcePublicationId: "b3",
+    sourceRevisionId: "t3",
+  };
+  documents.brand = {
+    ...documents.shared,
+    id: "brand",
+    kind: "theme",
+    headRevisionId: "t1",
+    publicationId: "b3",
+  };
+  revisions.t1 = of(revisions.r7, "t1", { documentId: "brand" });
+  proposals.bq1 = {
+    ...proposals.q7,
+    id: "bq1",
+    targetDocumentId: "brand",
+    submittedDocumentId: "brand",
+    submittedRevisionId: "t1",
+  };
+  publications.b1 = {
+    ...publications.p7,
+    id: "b1",
+    documentId: "brand",
+    revisionDocumentId: "brand",
+    revisionId: "t1",
+    proposalId: "bq1",
+  };
+  documents.mine = {
+    ...documents.copy,
+    id: "mine",
+    kind: "theme",
+    headRevisionId: "m1",
+    lineage,
+  };
+  revisions.m1 = of(revisions.r4, "m1", {
+    documentId: "mine",
+    lineage,
+    reviewBasePublicationId: "b3",
+  });
+  f.facts.sourceRuns = {
+    b3: { documentId: "brand", revisionId: "t3", publicationId: "b1" },
+  };
+  return f;
+}
+test("DG-573: the releases between a copy's source and the design's first are passed over, and the design still decides", () => {
+  const read = (f, actor) => run(f, "document.read", d("mine", "m1"), actor);
+  const f = designReleases();
+  f.facts.limits.maxClosureDepth = 1;
+  allowed(read(f));
+  denied(read(f, "bob"));
+  const changes = {
+    "no proof": (g) => delete g.facts.sourceRuns,
+    "a proof of another source": (g) => {
+      g.facts.sourceRuns = { b2: g.facts.sourceRuns.b3 };
+    },
+    "a kind whose revisions name other content": (g) => {
+      g.facts.documents.mine.kind = "diagram";
+      g.facts.documents.brand.kind = "diagram";
+    },
+    "another document": (g) => {
+      g.facts.sourceRuns.b3.documentId = "shared";
+    },
+    "another revision": (g) => {
+      g.facts.sourceRuns.b3.revisionId = "t2";
+    },
+    "a first release of another document": (g) => {
+      g.facts.sourceRuns.b3.publicationId = "p7";
+    },
+    "a first release that was not loaded": (g) => {
+      g.facts.sourceRuns.b3.publicationId = "b0";
+    },
+    "no first release": (g) => {
+      g.facts.sourceRuns.b3.publicationId = null;
+    },
+    "access to the design withdrawn": (g) => {
+      g.facts.documents.brand.folderId = "restricted";
+    },
+    "the design in the Trash": (g) => {
+      g.facts.documents.brand.deletedAt = NOW;
+    },
+  };
+  for (const [what, change] of Object.entries(changes)) {
+    const g = designReleases();
+    change(g);
+    assert.equal(read(g).allowed, false, what);
+  }
+});
+test("DG-573: a decided proposal's base counts by the document its record names", () => {
+  const read = (f) =>
+    run(f, "publication.read", { kind: "publication", id: "p8" });
+  const f = fixture();
+  delete f.facts.publications.p7;
+  denied(read(f));
+  f.facts.proposals.q8.expectedPublicationDocumentId = "shared";
+  allowed(read(f));
+  f.facts.proposals.q8.expectedPublicationDocumentId = "component";
+  denied(read(f));
+});

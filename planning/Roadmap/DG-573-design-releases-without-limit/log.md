@@ -1,5 +1,47 @@
 # A design can be released any number of times Update Log
 
+## 2026-12-17
+
+* **Design chosen: option 1, without a stored list.** When a copy's source is a release of a design, the check goes straight to the design's first release, and authorizes the design there. A statement proves in every load that the releases passed over need nothing but the design itself; if one is not proven, the check goes release by release as before. Nothing is stored and nothing is backfilled, so a changed copy counts at once. The rule is in `docs/managed-policy.md`, "Releases of one design".
+* **Why the stored list is not needed**: the item expected other sources inside the chain. The database allows only private documents to be copies (`check_origin`), and a design is shared, so a chain of releases can hold no source but the design.
+* **L3 is tested in this form**: the case "another document at the start of the chain" cannot be made in storage. The test withdraws a person's access to the design while they hold a copy of its hundredth release, and compares it with a design released three times. It also deletes a copy in the middle of the chain. Storage refuses that ("retained publication container"), so the test forces it: nothing is passed over any more and neither copy opens. The short chain answers 404 at the deleted copy; the long one answers 429, because the depth limit stops it first.
+* **Search**: migration 139 gives the closure stored for search the same rule, so search does not lose a design with many releases.
+* **Template panel**: it asked the reader's permission for every release of the story design. It now asks only for the versions it shows, at most 20 changes.
+* **Not changed**: diagrams, documents and stories keep the limit of 32 levels. Their versions can name other content, and releasing them in place makes no chain.
+
+* **Limits that remain** (in `docs/managed-policy.md`): a chart that belongs to a document or a story, and a release whose approval published another revision than the proposed one, keep the 32 levels. A design with more than 10,000 releases is read release by release. Search leaves out a design whose newest release number is above the node limit of one read (1,000 by default).
+* **Security review** (a separate reviewer, read-only): no access leak found. Its findings are fixed: the deletion case above, the deletion condition that migration 139 stored although it can change (every search checks it itself), the limits above, and a test for each condition of the proof.
+* **Kept on purpose**: when the proof fails, it is asked again at each level of the walk. Stopping after the first failure would refuse a chain that has one unproven release but is short after it.
+
+### Plan (pass/fail)
+
+| # | Check | Passes when |
+| --- | --- | --- |
+| L1 | `managed-design-releases`: a theme, 100 releases, each a draft, save, proposal and approval | Every step is accepted; without the change release 34 at the latest is refused |
+| L2 | The same suite for a story design and a document design (the first 99 written directly), and `managed-design-package-releases` for a package with a theme change in each of 100 releases | Every step is accepted |
+| L3 | A copy of release 100 and a copy of release 3 after access is withdrawn, and after a copy in between is deleted by force | Withdrawn: the same refusal for both. Deleted: neither opens |
+| L4 | Statements for submit, approve, published design, its draft and the story contract | Not more at release 100 than at release 3; the search closure is as deep |
+| L5 | Message at the limit | Dropped: a design's releases no longer reach the limit (see "Limits that remain") |
+| Proof | One passed-over release breaks one condition, for each condition | The policy's shortcut is refused, and search stores the long chain |
+| Review | A separate security review of the access change | No open finding |
+
+### Results (PostgreSQL, through the real server)
+
+* **L1, L2**: a theme passes 99 releases after its first in 62 seconds, a theme package with a changed theme in each passes its hundredth, a story design and a document design pass their hundredth.
+* **L4, statements of one request**, the same at release 3 and at release 100: send for review 176, approve 232, read the published design 29, open its draft 33, read the story contract 35. The search closure keeps depth 1 and 2 nodes; it lists 99 sources instead of 2.
+* **Metadata left of the 16 MB one request may read**, package releases, in MB. The lowest allowance any load of the request started with:
+
+  | Release | Send for review | Approve | A reader's story contract |
+  | --- | --- | --- | --- |
+  | 2 | 15.37 | 15.68 | 15.87 |
+  | 10 | 15.22 | 15.53 | 15.87 |
+  | 18 | 15.22 | 15.53 | 15.87 |
+  | 100 | 15.19 | 15.51 | 15.87 |
+
+  Before DG-547 was finished, the nineteenth package release was refused because this ran out. One package release takes 1.1 seconds at the start and 1.4 seconds at the end of the hundred.
+* **Fails without the change** (only the server files reverted): the theme is refused at release 34, the theme package at release 34, both with the 429 of the depth limit; the story design, the document design and the copy of the hundredth release are refused too; the test of the proof's conditions cannot run.
+* **Regression**: `managed-design-releases` 4/4, `managed-design-package-releases` 1/1, `managed-search-closure` 6/6, `managed-better-auth` 22/22, `hosted-theme-artwork` 11/11; before the last review points also `managed-template-publication` 1/1, `managed-theme-resolution` 7/7, `managed-design-packages` 16/16.
+
 ## 2026-12-07
 
 * **Readers and approvals no longer pay for every release**: `chosenIndex` in `server/managed/design-resolution.mjs` asks the reader's permission only for the versions that are used, not for every version of each design. This removes the read-budget refusals measured below up to 32 releases. It does not remove this item's limit: release 33 from the latest version is still refused by the 32 levels.

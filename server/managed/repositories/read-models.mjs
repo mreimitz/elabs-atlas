@@ -115,8 +115,9 @@ const ACCESS_TREE_SQL =
   "SELECT (SELECT coalesce(json_agg(t ORDER BY t.id),'[]'::json) FROM (SELECT id,parent_id,access_mode,(to_jsonb(f)->>'personal_owner_id')::uuid AS personal_owner_id,to_jsonb(f)->>'slot' AS slot,to_jsonb(f)->>'deleted_at' AS deleted_at,(to_jsonb(f)->>'deleted_root_id')::uuid AS deleted_root_id FROM folders f ORDER BY id LIMIT $1) t) AS folders,(SELECT coalesce(json_agg(t),'[]'::json) FROM (SELECT o.folder_id,o.subject_id,s.tenant_id,s.object_id FROM folder_owners o LEFT JOIN subjects s ON s.id=o.subject_id WHERE NOT EXISTS (SELECT 1 FROM folders OFFSET $3) LIMIT $2) t) AS owners,(SELECT coalesce(json_agg(t),'[]'::json) FROM (SELECT folder_id,id,tenant_id,principal_type,object_id,role,(to_jsonb(g)->>'provisioned')::boolean AS provisioned FROM folder_grants g WHERE NOT EXISTS (SELECT 1 FROM folders OFFSET $3) LIMIT $2) t) AS grants";
 // A publication prefetch follows each proposal's expected publication this
 // many steps back and reads at most this many publications; the rest are
-// read one by one.
-const PUBLICATION_CHAIN = 100,
+// read one by one. One step: a load reads the base an open proposal is
+// compared with and none before it (DG-573).
+const PUBLICATION_CHAIN = 1,
   PREFETCH_PUBLICATIONS = 1000;
 /**
  * The rows the recursive folder walks below return, computed from a
@@ -247,10 +248,51 @@ const contentBytes = (id) => `(
 // approved revision, migration 037) are read through the row's JSON, so a
 // proposal reads the same on schemas before migration 021 (absent there,
 // hence NULL), where the upgrade suites seed legacy proposals.
+//
+// `expected_publication_document_id` (DG-573): the document of the publication
+// the proposal was made against, so that a decided proposal's load needs no
+// earlier publication (facts.mjs `proposal`).
 const PROPOSAL_SELECT =
-  "id,target_document_id,(to_jsonb(p)->>'target_folder_id')::uuid AS target_folder_id,submitted_document_id,submitted_revision_id,expected_publication_id,author_id,status,version,created_at,creation_xid,decision_actor_id,decision_at,decision_comment,(to_jsonb(p)->>'created_document_id')::uuid AS created_document_id,(to_jsonb(p)->>'created_revision_id')::uuid AS created_revision_id,(to_jsonb(p)->>'approved_revision_id')::uuid AS approved_revision_id";
+  "id,target_document_id,(to_jsonb(p)->>'target_folder_id')::uuid AS target_folder_id,submitted_document_id,submitted_revision_id,expected_publication_id,author_id,status,version,created_at,creation_xid,decision_actor_id,decision_at,decision_comment,(to_jsonb(p)->>'created_document_id')::uuid AS created_document_id,(to_jsonb(p)->>'created_revision_id')::uuid AS created_revision_id,(to_jsonb(p)->>'approved_revision_id')::uuid AS approved_revision_id,(SELECT e.document_id FROM publications e WHERE e.id=p.expected_publication_id) AS expected_publication_document_id";
 /** DG-547: the most folders the changed members of one theme package proposal may lie in. */
 const MAX_PACKAGE_FOLDERS = 20;
+// DG-573 (`publications.sourceRun`): from publication $1 of document $2
+// (revision $3) back over each release whose published copy was itself copied
+// from a release of the same document, at most $4 of them. `next_id` is set
+// when the walk stopped before the first release. Only the releases passed
+// over are proven here: the policy decides the first one as it decides any.
+const SOURCE_RUN_SQL = `WITH RECURSIVE run AS (
+  SELECT p.*,o.source_publication_id AS next_id,1 AS n FROM publications p
+    LEFT JOIN copy_origins o ON o.document_id=p.revision_document_id AND o.source_document_id=p.document_id
+    WHERE p.id=$1 AND p.document_id=$2 AND p.revision_id=$3
+  UNION ALL
+  SELECT p.*,o.source_publication_id,run.n+1 FROM run
+    JOIN publications p ON p.id=run.next_id AND p.document_id=run.document_id
+    LEFT JOIN copy_origins o ON o.document_id=p.revision_document_id AND o.source_document_id=p.document_id
+    WHERE run.n<$4)
+SELECT count(*)::int AS releases,
+  (array_agg(run.id ORDER BY run.n DESC))[1] AS first_id,
+  (array_agg(run.next_id ORDER BY run.n DESC))[1] AS next_id,
+  coalesce(bool_and(coalesce(
+    v.valid AND v.actor_id=run.author_id
+    AND v.review_base_publication_id IS NOT DISTINCT FROM q.expected_publication_id
+    AND d.deleted_at IS NULL AND d.visibility='private' AND d.kind=t.kind
+    AND (to_jsonb(d)->>'parent_document_id') IS NULL
+    AND EXISTS(SELECT 1 FROM subjects s WHERE s.id=d.owner_id AND s.tenant_id=$5::uuid)
+    AND EXISTS(SELECT 1 FROM revisions f WHERE f.document_id=d.id AND f.parent_revision_id IS NULL AND f.actor_id=q.author_id)
+    AND q.status='approved' AND q.author_id=run.author_id AND q.target_document_id=run.document_id
+    AND q.submitted_document_id=run.revision_document_id AND q.submitted_revision_id=run.revision_id
+    AND (to_jsonb(q)->>'approved_revision_id') IS NULL
+    AND q.expected_publication_id IS DISTINCT FROM run.id
+    AND (q.expected_publication_id IS NULL OR EXISTS(SELECT 1 FROM publications e WHERE e.id=q.expected_publication_id AND e.document_id=run.document_id))
+    AND NOT EXISTS(SELECT 1 FROM revision_dependencies x WHERE x.revision_id=run.revision_id)
+    AND NOT EXISTS(SELECT 1 FROM revision_catalog_snapshots x WHERE x.revision_id=run.revision_id)
+  ,false)) FILTER (WHERE run.next_id IS NOT NULL),true) AS proven
+FROM run
+LEFT JOIN documents t ON t.id=run.document_id
+LEFT JOIN documents d ON d.id=run.revision_document_id
+LEFT JOIN revisions v ON v.id=run.revision_id AND v.document_id=run.revision_document_id
+LEFT JOIN proposals q ON q.id=run.proposal_id`;
 // A publication's display metadata with its reviewed summary, as JSON.
 const PUBLICATION_JOINED_JSON =
   "canonical_catalog_json(to_jsonb(m)||jsonb_build_object('submission_summary',reviewed.submission_summary))";
@@ -3589,6 +3631,52 @@ export function readModelRepositories(
       getProjectionRecord(v) {
         input(v, ["tenantId", "id"]);
         return publication(v.tenantId, v.id);
+      },
+      /**
+       * DG-573: the run of releases of one document a copy's source ends
+       * in. Every release of a design is a copy of the release before it,
+       * so the policy's walk of copy sources (`traverse`) passes each of
+       * them, and each is the same question: may the caller read that
+       * document? This answers with the run's first release
+       * (`publicationId`), from which the walk goes on, or null when there
+       * is nothing to pass over or a passed release is not proven.
+       *
+       * Proven: what the policy would require of every release passed over
+       * (policy.mjs `publication`, `revision`, `traverse`), besides access
+       * to the document itself, which the walk asks at the first release:
+       * an approved proposal of the same document, by the author of the
+       * release, from a private copy of that author's that still exists
+       * and belongs to no other document; a valid revision; and nothing
+       * else the revision needs (no pins, no catalog entries). Asked in
+       * every load, never remembered: a copy can be deleted or shared.
+       */
+      async sourceRun(v) {
+        input(v, [
+          "tenantId",
+          "documentId",
+          "publicationId",
+          "revisionId",
+          "maxReleases",
+        ]);
+        uuid(v.tenantId);
+        for (const k of ["documentId", "publicationId", "revisionId"])
+          uuid(v[k]);
+        integer(v.maxReleases, 10000);
+        const found = (
+          await tx.query(SOURCE_RUN_SQL, [
+            v.publicationId,
+            v.documentId,
+            v.revisionId,
+            v.maxReleases,
+            v.tenantId.toLowerCase(),
+          ])
+        ).rows[0];
+        reserveMetadata(BigInt(found.releases) * 36n);
+        return found.releases > 1 &&
+          found.proven === true &&
+          found.next_id === null
+          ? { publicationId: found.first_id }
+          : null;
       },
       listCandidates(v) {
         input(v, [

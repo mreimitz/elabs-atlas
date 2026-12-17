@@ -3,10 +3,10 @@ type: "Roadmap Item"
 title: "A design can be released any number of times"
 description: "A theme, story design, document design or theme package can be changed, proposed and approved without an upper limit on the number of releases."
 tags: ["roadmap", "DG-573"]
-timestamp: "2026-12-07T08:29:48Z"
-status: "planned"
+timestamp: "2026-12-17T15:35:00Z"
+status: "active"
 depends_on: ["DG-547"]
-mcp: "in-item"
+mcp: "n/a: an access and storage change, no new capability; the existing design calls stop being refused"
 ---
 
 # A design can be released any number of times
@@ -23,11 +23,9 @@ Before f93a7da2b the limit was reached much earlier: the levels were added up ov
 
 ## Milestones
 
-- [ ] At the limit, the refusal says what happened and how to go on, in the browser and over MCP
-- [ ] The access design is chosen and security-reviewed
-- [ ] A design and a theme package pass 100 releases in a row
-
-The first milestone can ship alone. It is dropped if the third ships at the same time.
+- [x] A clearer refusal at the limit is dropped: a design's releases no longer reach it (the third milestone ships at the same time)
+- [x] The access design is chosen and security-reviewed
+- [x] A design and a theme package pass 100 releases in a row
 
 ## What was measured (2026-12-07, f93a7da2b, one theme, temporary database test)
 
@@ -89,7 +87,7 @@ The chain is followed on purpose. `docs/managed-platform-contract.md`, `sourceLi
 
 ## MCP slice
 
-- The `design` tool's `draft` verb, the design write tools and `proposal` give the same refusal text as the browser.
+- None. The `design` tool's `draft` verb, the design write tools and `proposal` use the same access check as the browser, so they stop being refused too. The refusal text of the dropped first milestone is not needed.
 
 ## Test / gate
 

@@ -335,16 +335,22 @@ export function createTemplateReviewServices({ c, compatibility }) {
         const front = presentationFront(story.text);
         if (!front.name) throw notFound();
         const readable = publicationReader(c, tx, actor, state);
-        const all = [];
-        for (const pub of await publishedTemplates(tx, front.name))
-          if (pub.documentId !== documentId && (await readable(pub)))
-            all.push(pub);
+        const all = (await publishedTemplates(tx, front.name)).filter(
+          (pub) => pub.documentId !== documentId,
+        );
         all.sort(
           (a, b) =>
             compareVersions(b.version, a.version) ||
             a.createdAt.localeCompare(b.createdAt),
         );
-        const latest = all[0];
+        // DG-573: the reader's permission is asked only for the versions the
+        // panel shows, best candidate first, not for every release.
+        let latest = null;
+        for (const pub of all)
+          if (await readable(pub)) {
+            latest = pub;
+            break;
+          }
         // DG-321 D2: the story resolves as its views do (story-templates `resolveTemplate`):
         // its pin, else the highest of the major its current publication recorded for this
         // template, else the highest; a newer major stays `latest` until the story accepts it.
@@ -373,8 +379,8 @@ export function createTemplateReviewServices({ c, compatibility }) {
         const history = await tx.presentationTemplates.documentPublications(
           latest.documentId,
         );
-        const readableIds = new Set(all.map((pub) => pub.publicationId));
-        const changes = [];
+        const known = new Map(all.map((pub) => [pub.publicationId, pub]));
+        const steps = [];
         let previous = null;
         for (const entry of history) {
           const template = await templateOf(tx, entry.revisionId);
@@ -385,18 +391,25 @@ export function createTemplateReviewServices({ c, compatibility }) {
           previous = template.version;
           if (
             !step ||
-            !readableIds.has(entry.publicationId) ||
+            !known.has(entry.publicationId) ||
             compareVersions(template.version, resolved.version) !== 1 ||
             compareVersions(template.version, latest.version) === 1
           )
             continue;
-          changes.push({
+          steps.push({
             version: template.version,
             publicationId: entry.publicationId,
             publishedAt: entry.createdAt,
             step,
             summary: entry.summary.slice(0, 2000),
           });
+        }
+        // The newest the reader may read, newest first.
+        const changes = [];
+        for (const change of steps.reverse()) {
+          if (changes.length === MAX_CHANGES) break;
+          if (await readable(known.get(change.publicationId)))
+            changes.push(change);
         }
         const [migration] = await tx.presentationTemplates.migrations({
           documentId,
@@ -419,7 +432,7 @@ export function createTemplateReviewServices({ c, compatibility }) {
           resolved: point(resolved),
           latest: point(latest),
           step: versionStep(resolved.version, latest.version),
-          changes: changes.reverse().slice(0, MAX_CHANGES),
+          changes,
           migration: migrationReadable
             ? {
                 publicationId: migration.publicationId,

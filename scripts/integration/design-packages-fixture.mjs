@@ -46,15 +46,30 @@ const fixtureAudit = (actor) => ({
   requestId: randomUUID(),
 });
 
-/** A document with one revision, written through the repository. */
-export const stored = (tx, actor, folderId, kind, title, source) =>
+/**
+ * A document with one revision, written through the repository; with `origin` a private copy of
+ * that publication, as a draft of it is.
+ */
+export const stored = (
+  tx,
+  actor,
+  folderId,
+  kind,
+  title,
+  source,
+  origin = null,
+) =>
   tx.documents.createWithRevision({
     folderId,
     ownerId: actor.id,
     title,
     kind,
-    visibility: "shared",
+    visibility: origin ? "private" : "shared",
+    origin,
     revision: {
+      ...(origin
+        ? { reviewBasePublicationId: origin.sourcePublicationId }
+        : {}),
       sourceBytes: Buffer.from(source),
       actorId: actor.id,
       valid: true,
@@ -86,10 +101,17 @@ export async function appendStored(tx, actor, documentId, source) {
 /**
  * A publication of the document's head revision written as an approval leaves it, but without
  * the approval's records and without a package version: what older code (or a repository
- * fixture) leaves. `actor` is the revision's author (check_publication_content).
+ * fixture) leaves. `actor` is the revision's author (check_publication_content). `submittedId` is
+ * the private copy whose head is published, the document itself when omitted.
  */
-export async function publishStored(tx, actor, documentId) {
+export async function publishStored(
+  tx,
+  actor,
+  documentId,
+  submittedId = documentId,
+) {
   const doc = await tx.documents.get(documentId);
+  const { headRevisionId } = await tx.documents.get(submittedId);
   const number =
     Number(
       (
@@ -102,8 +124,8 @@ export async function publishStored(tx, actor, documentId) {
   const proposal = await tx.proposals.insert({
     tenantId,
     targetDocumentId: documentId,
-    submittedDocumentId: documentId,
-    submittedRevisionId: doc.headRevisionId,
+    submittedDocumentId: submittedId,
+    submittedRevisionId: headRevisionId,
     expectedPublicationId: doc.publicationId ?? null,
     authorId: actor.id,
     submittedTitle: doc.title,
@@ -124,8 +146,8 @@ export async function publishStored(tx, actor, documentId) {
     tenantId,
     documentId,
     number,
-    revisionDocumentId: documentId,
-    revisionId: doc.headRevisionId,
+    revisionDocumentId: submittedId,
+    revisionId: headRevisionId,
     proposalId: proposal.id,
     authorId: actor.id,
     approverId: actor.id,
@@ -143,6 +165,36 @@ export async function publishStored(tx, actor, documentId) {
   });
   return publication;
 }
+
+/**
+ * The design released once more per text, each from a private copy of the release before it, as
+ * the Design area releases: written directly, for speed. Not for a design of a package.
+ */
+export const releaseStored = (store, actor, documentId, texts) =>
+  store.transaction(async (tx) => {
+    const design = await tx.documents.get(documentId);
+    let publicationId = design.publicationId;
+    for (const source of texts) {
+      const { rows } = await tx.query(
+        "SELECT revision_id FROM publications WHERE id=$1",
+        [publicationId],
+      );
+      const draft = await stored(
+        tx,
+        actor,
+        design.folderId,
+        design.kind,
+        `${design.title} (draft)`,
+        source,
+        {
+          sourceDocumentId: documentId,
+          sourcePublicationId: publicationId,
+          sourceRevisionId: rows[0].revision_id,
+        },
+      );
+      publicationId = (await publishStored(tx, actor, documentId, draft.id)).id;
+    }
+  });
 
 /** The second story design and the second document design of `packageWorld`. */
 export const NOTES = "house-notes";

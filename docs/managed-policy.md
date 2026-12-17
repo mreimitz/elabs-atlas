@@ -103,6 +103,16 @@ Approval must additionally lock/recheck workflow aggregates, validate content/HT
 
 Run `node --test scripts/tests/managed-policy.test.mjs` for the ten exact contract case IDs, every registered action and additional adversarial boundaries. Fixtures are test-only and never loaded by the production evaluator. Real PostgreSQL policy/write barriers and live identity acceptance belong to subsequent integration work.
 
+### Releases of one design (DG-573)
+
+Every release of a design is a private copy of the release before it, so the lineage of the newest one passes every earlier release, and each step asks the same question again: may this person read the design? For the kinds whose revisions name nothing else (`references: "none"` in `server/managed/asset-kinds.mjs`), the traversal therefore goes from a copy's source straight to the first release of that document, where the design is authorized as ever. The number of releases then costs no depth, no nodes and no bytes.
+
+The facts loader asks for this in every load (`publications.sourceRun`, recorded as `facts.sourceRuns`) and remembers nothing. Every release passed over must be proven to need only the design itself: an approved proposal for the same document by the release's author, from that author's own private copy, not deleted and not owned by another document, with a valid revision that has no pins and no catalog entries. If one is not proven, nothing is passed over and the traversal goes release by release, with the ordinary limits. The policy accepts the record only for exactly the source it was read for.
+
+Three limits remain. A chart that belongs to a document or a story, and a release whose approval published another revision than the one proposed, are never passed over, so those chains keep the ordinary depth limit. A design with more than 10,000 releases is read release by release. Search leaves a design out once the number of its newest release is above the node limit of one read (1,000 by default).
+
+Other sources are not shortened. In storage only a private document can be a copy (`check_origin`), so a shared design never has a source of its own, and the releases between its first and its newest can name no other document. A person's copy of a release stays theirs alone, and it becomes unreadable when access to the design is withdrawn, whatever the number of releases. A diagram or a document still has the ordinary depth limit.
+
 ## Catalog manifest v2 facts
 
 The facts loader consumes `revisions.get(id).manifestVersion`, `.catalogSnapshots` and `.manifest.registrationSnapshot` (normalize the latter to `revision.registrationSnapshot`). Every catalog source document includes the immutable `catalogSource:{format:'atlas-catalog-v1',role,vendor}` from `documents.get(id)`. The normalized snapshot is `{reference,requestedReferences,catalogEntry,metadataHash,adapterVersion,iconIndexHash,provenance,sources:[{role,vendor,documentId,revisionId,contentHash,authority}]}`. Metadata hash covers canonical entry JSON; each source hash covers exact raw YAML. Hashes have exactly one `sha256:` prefix. Source authority uses the same direct/publication union as diagram pins. Source ownership is never replaced by publication target ownership.

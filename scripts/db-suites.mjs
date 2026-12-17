@@ -38,6 +38,9 @@ export const DB_SUITES = [
   "scripts/integration/managed-design-packages-migration.test.mjs",
   // DG-547 P1 to P4 and the package lock: a database per test, as above.
   "scripts/integration/managed-design-packages.test.mjs",
+  // DG-573: a hundred releases in a row, the second file those of a theme package.
+  "scripts/integration/managed-design-releases.test.mjs",
+  "scripts/integration/managed-design-package-releases.test.mjs",
   "scripts/integration/hosted-design-review.test.mjs",
   "scripts/integration/hosted-theme-artwork.test.mjs",
   "scripts/integration/managed-markdown-import.test.mjs",

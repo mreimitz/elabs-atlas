@@ -71,8 +71,21 @@ test("the closure walk's kind lists are the registry's and the policy's", () => 
     listed(statements.match(/rd\.kind NOT IN \(([^)]*)\)/)[1]),
     [...followedPin[1].matchAll(/"([a-z-]+)"/g)].map((m) => m[1]).sort(),
   );
+  // DG-573: the releases of a kind whose revisions name nothing else are
+  // passed over (facts.mjs `firstRelease`, policy.mjs `releaseRun`), in the
+  // walk and in the rows the migration computes anew.
+  const passed = [...statements.matchAll(/\b(?:wd|d)\.kind IN \(([^)]*)\)/g)];
+  assert.equal(passed.length, 2);
+  for (const m of passed)
+    assert.deepEqual(
+      listed(m[1]),
+      kindsOf((k) => k.references === "none"),
+    );
   // A cycle walks past the policy's largest depth limit (facts.mjs, 128).
-  assert.match(statements, /WHERE w\.depth < 129 AND NOT w\.bad/);
+  assert.match(
+    statements,
+    /WHERE w\.depth < 129 AND NOT w\.bad AND NOT w\.passed/,
+  );
 });
 
 test("migration 120 is add-only: new columns, index, function and trigger, no rewrite", () => {

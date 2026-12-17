@@ -979,7 +979,14 @@ export function createFactsLoader(config) {
             // document its approval created; the submitted document and
             // the target folder load with the full proposal.
             await doc(p.createdDocumentId);
-          if (p.expectedPublicationId !== null)
+          // A decided proposal's base is needed only as a publication of the
+          // same document, which its record says
+          // (`expectedPublicationDocumentId`): the publications before it are
+          // not read, whatever their number (DG-573).
+          if (
+            p.expectedPublicationId !== null &&
+            p.expectedPublicationDocumentId === undefined
+          )
             await pub(p.expectedPublicationId, depth, false);
         }
         if (full && p.targetFolderId !== null) {
@@ -1011,6 +1018,37 @@ export function createFactsLoader(config) {
             );
         }
         return facts.proposals[id];
+      }
+      /**
+       * DG-573: the first release of the run a copy's source ends in
+       * (`publications.sourceRun`), recorded for the policy as
+       * `facts.sourceRuns[sourcePublicationId]`, or null: the source is read
+       * and decided one release at a time, up to the depth limit. Only for a
+       * kind whose revisions name nothing else (asset-kinds.mjs,
+       * `references: "none"`): nothing is passed over but the releases.
+       */
+      async function firstRelease(documentId, lineage) {
+        if (
+          typeof reads.publications.sourceRun !== "function" ||
+          assetKind(facts.documents[documentId].kind)?.references !== "none"
+        )
+          return null;
+        const run = await reads.publications.sourceRun({
+          tenantId: facts.tenantId,
+          documentId: lineage.sourceDocumentId,
+          publicationId: lineage.sourcePublicationId,
+          revisionId: lineage.sourceRevisionId,
+          maxReleases: 10000,
+        });
+        chargeHeaders();
+        if (run === null) return null;
+        facts.sourceRuns ??= Object.create(null);
+        facts.sourceRuns[lineage.sourcePublicationId] = {
+          documentId: lineage.sourceDocumentId,
+          revisionId: lineage.sourceRevisionId,
+          publicationId: requireUuid(run.publicationId),
+        };
+        return run.publicationId;
       }
       // `selected`: the caller chose this revision ID (the request's revision
       // or compare base), so a revision of another document is an ordinary
@@ -1133,14 +1171,15 @@ export function createFactsLoader(config) {
           for (const id of r.assetIds) group.assets.add(id);
         }
         if (r.lineage !== null && !expanded.has(key)) {
+          const first = await firstRelease(documentId, r.lineage);
           const source = await pub(
-            r.lineage.sourcePublicationId,
+            first ?? r.lineage.sourcePublicationId,
             depth + 1,
             true,
           );
           if (
             source.documentId !== r.lineage.sourceDocumentId ||
-            source.revisionId !== r.lineage.sourceRevisionId
+            (first === null && source.revisionId !== r.lineage.sourceRevisionId)
           )
             factFailure();
         }

@@ -1180,7 +1180,8 @@ function publication(ctx, id) {
   );
   if (p.expectedPublicationId !== null)
     requireFact(
-      record(ctx, "publications", p.expectedPublicationId).documentId ===
+      (p.expectedPublicationDocumentId ??
+        record(ctx, "publications", p.expectedPublicationId).documentId) ===
         target.id,
       "invalid-scope",
     );
@@ -1449,6 +1450,24 @@ function ownContent(ctx, visit) {
     ctx.unavailable = unavailable;
   }
 }
+/**
+ * DG-573: the facts' proof that a copy's source ends in a run of releases of
+ * one document (`facts.sourceRuns`), or null. It counts only for a kind whose
+ * revisions name nothing else, and only for exactly the source it was read for.
+ */
+function releaseRun(ctx, doc, lineage) {
+  const runs = ctx.facts.sourceRuns;
+  if (!runs || !own(runs, lineage.sourcePublicationId)) return null;
+  const run = runs[lineage.sourcePublicationId];
+  requireFact(
+    assetKind(doc.kind)?.references === "none" &&
+      run.documentId === lineage.sourceDocumentId &&
+      run.revisionId === lineage.sourceRevisionId &&
+      string(run.publicationId),
+    "dependency-denied",
+  );
+  return run;
+}
 function traverse(
   ctx,
   documentId,
@@ -1500,10 +1519,20 @@ function traverse(
   ctx.members.add(JSON.stringify([documentId, revisionId]));
   if (doc.lineage !== null) {
     const lineage = doc.lineage;
-    const source = publication(ctx, lineage.sourcePublicationId);
+    // DG-573: the releases of one design are each a copy of the release
+    // before it. The facts prove that the releases between this source and the
+    // design's first one ask for nothing but the design itself
+    // (`publications.sourceRun`), so the walk goes on at the first: the design
+    // is authorized there, and every source of another document is reached
+    // from there as it would be release by release.
+    const run = releaseRun(ctx, doc, lineage);
+    const source = publication(
+      ctx,
+      run?.publicationId ?? lineage.sourcePublicationId,
+    );
     requireFact(
       source.target.id === lineage.sourceDocumentId &&
-        source.rev.id === lineage.sourceRevisionId,
+        (run !== null || source.rev.id === lineage.sourceRevisionId),
       "dependency-denied",
     );
     traverse(

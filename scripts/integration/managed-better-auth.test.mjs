@@ -261,7 +261,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // adds trash_purges; the home-featured migration (DG-494) adds
   // home_featured; the home-announcement migration (DG-494) adds
   // home_announcements and home_announcement_dismissals; migration 138 (DG-547,
-  // theme packages) adds the five package tables.
+  // theme packages) adds the five package tables; migration 141 (DG-551) adds
+  // design_transfers and design_transfer_files.
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",
@@ -281,6 +282,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
     "design_package_draft_members",
     "design_package_proposal_members",
     "content_package_publications",
+    "design_transfers",
+    "design_transfer_files",
   ];
   const publicTablesBefore107 = async () => {
     const tables = await publicTables();

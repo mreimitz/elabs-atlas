@@ -1276,13 +1276,14 @@ function documentWriteTools({
           headingIdsAddedCount,
         });
         if (!check) {
-          // DG-178: decorations against the tenant's current pieces, as a save checks them.
+          // DG-178: decorations against the current pieces of the text's own design, then the
+          // tenant's (DG-569), as a save checks them.
           // DG-323: a front matter's `design` against the tenant's published names, as a save.
           const own = inspected(prepared, {
             designSlugs:
               typeof catalog?.designSlugs === "function" &&
               prepared.includes("::decoration")
-                ? await catalog.designSlugs({ actor })
+                ? await catalog.designSlugs({ actor, text: prepared })
                 : undefined,
             designNames: await designNamesFor(actor, prepared),
           });

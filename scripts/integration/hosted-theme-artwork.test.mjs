@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
 import YAML from "yaml";
+import { createHostedCatalogServices } from "../../server/managed/catalog-services.mjs";
 import { createDesignDefaultServices } from "../../server/managed/design-default-services.mjs";
 import { foldDesignArtwork } from "../../server/managed/design-fold.mjs";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
@@ -606,6 +607,25 @@ test("DG-569: content on theme B keeps theme B's pictures when the default switc
   await w.save(w.author, doc.id, body(2));
   // Theme B's added piece is known; the piece theme B retires is flagged, though theme A has it.
   assert.deepEqual(await flagged(), ["design/streak-left"]);
+
+  // DG-569: the check an assistant runs on a text before any save knows the same pieces: the
+  // text's own design first, then the default theme. Without a design only the default counts.
+  const catalog = createHostedCatalogServices({
+    store: w.store,
+    tenantId,
+    clock: Date.now,
+    administratorEvidence: w.administratorEvidence,
+    loadEngine: async () => ({}),
+  });
+  const slugsOf = (text) =>
+    catalog.designSlugs({ actor: w.author.actor, text });
+  const ownSlugs = await slugsOf(body(2));
+  assert.ok(ownSlugs.includes("b-mark"), "theme B's added piece");
+  assert.ok(!ownSlugs.includes("streak-left"), "theme B retires it");
+  assert.ok(ownSlugs.includes("a-mark"), "default theme A's own piece");
+  const plainSlugs = await slugsOf("# Report\n");
+  assert.ok(!plainSlugs.includes("b-mark"), "no design, no piece of theme B");
+  assert.ok(plainSlugs.includes("streak-left"), "theme A keeps it");
 
   // The story's pictures: theme B's first, then theme A's for what theme B does not set.
   const artwork = await contractArtwork();

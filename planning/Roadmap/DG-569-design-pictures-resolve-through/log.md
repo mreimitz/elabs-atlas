@@ -1,5 +1,11 @@
 # Design pictures resolve through their own theme Update Log
 
+## 2026-12-17
+
+* **Plan for the last milestone**: the check an assistant runs on a text before any save (`document_validate` without a document) knew only the default theme's pieces. Pass: a text on a design whose theme adds a piece finds it, a piece that theme retires is reported, and a text without a design keeps the default's pieces. Fail: any of the three differs from what a save says.
+* **Built**: `designSlugs` of the catalog service takes the text, reads its design from the front matter and puts that design's own theme chain before the default theme, with the caller's own read permission, as a save does. A check that names a document or a folder already ran as a save and was right. The hero part of the milestone was done on 2026-12-07.
+* **Last milestone met**: `hosted-theme-artwork` passes on PostgreSQL, 11 tests, and `managed-mcp-document-write` passes, 38 tests. With only the server change reverted, one test fails in each: the check does not find theme B's added piece (`hosted-theme-artwork`, test 10), and the tool does not hand over the text (`managed-mcp-document-write`, test 23). The permission is unchanged: the service asked for a signed-in session before and asks for the same one now, and reads the design with that person's own access.
+
 ## 2026-12-07
 
 * **Own theme first**: a `design/<slug>` picture resolves through the theme chain of the design that names it, then the tenant default theme, then the release file; a retired piece draws nothing. This covers the editor and its Insert menu, the paged view and the PDF (decorations, page art, cover logo, figure loads), the story contract, revision previews and a document's saved decoration diagnostics.

@@ -899,8 +899,8 @@ test("DG-178: document_validate of a text checks decorations against the tenant'
     "night-sky",
   ];
   const catalog = {
-    designSlugs: async ({ actor }) => {
-      asked.push(actor);
+    designSlugs: async (input) => {
+      asked.push(input);
       return current;
     },
   };
@@ -922,7 +922,8 @@ test("DG-178: document_validate of a text checks decorations against the tenant'
     flags.map((d) => text.slice(d.range[0], d.range[1])),
     ["design/swoosh"],
   );
-  assert.deepEqual(asked, [ACTOR]);
+  // DG-569: the lookup gets the checked text, whose own design decides first.
+  assert.deepEqual(asked, [{ actor: ACTOR, text }]);
   // The warning the client gives for the same text and pieces (savedDecorationDiagnostics).
   const [expected] = decorationDiagnostics(
     parseDocumentBody(text, documentBodyStart(text)),

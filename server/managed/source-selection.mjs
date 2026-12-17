@@ -2772,6 +2772,7 @@ export function createSourceSelection(config) {
     storyEmbeds,
     storySections,
     load,
+    readablePublication,
     compilerInputs,
     personalCatalog,
     /**

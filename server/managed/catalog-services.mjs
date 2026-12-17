@@ -42,6 +42,7 @@ import { effectiveFolderAccess } from "./policy.mjs";
 import { descriptorOf } from "./catalog-publisher.mjs";
 import { designCatalogOf, designEntryDetail } from "./design-catalog.mjs";
 import { publishedDesignNames } from "./design-names.mjs";
+import { subjectData } from "./design-resolution.mjs";
 import {
   createDesignChangeOperations,
   currentDesignSlugs,
@@ -604,12 +605,17 @@ export function createHostedCatalogServices(config) {
     /**
      * DG-178: the slugs of the tenant's current design pieces (`currentDesignSlugs`), which
      * MCP's `document_validate` checks a text's `::decoration` lines against, for any session.
+     * DG-569: `text` is the Markdown document it checks; the pieces of that document's own
+     * design come first, read with the caller's permission, as a save checks them.
      */
-    designSlugs: ({ actor }) =>
+    designSlugs: ({ actor, text }) =>
       unwrap(() =>
         store.read(async (tx) => {
-          await reader(tx, actor);
-          return currentDesignSlugs(tx, tenantId);
+          const state = await c.authenticate(tx, actor);
+          return currentDesignSlugs(tx, tenantId, {
+            subject: { kind: "doc", data: subjectData("doc", text) ?? {} },
+            readable: sources.readablePublication(tx, actor, state),
+          });
         }),
       ),
     /**

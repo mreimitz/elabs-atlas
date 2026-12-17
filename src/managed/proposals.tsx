@@ -58,7 +58,11 @@ import {
   PUBLICATION_LINK_LABELS,
   publicationLinkUrl,
 } from "./publication-link";
-import { PUBLISH_LABELS, publicDestinations } from "./publish-to-public";
+import {
+  NEW_DESIGN_WORDS,
+  PUBLISH_LABELS,
+  publicDestinations,
+} from "./publish-to-public";
 import { PersonAvatar } from "./person-avatar";
 import {
   FactCard,
@@ -698,10 +702,10 @@ function PublishDocumentDialog({
   const status = useManagedNav((s) =>
     catalog ? s.catalog.status : s.public.status,
   );
-  // A product, a project or a new theme (DG-327: Design › Themes) has one section; what it is
-  // decides where it goes.
-  const theme = kind === "theme";
-  const only = kind === "product" || kind === "project" || theme;
+  // A product, a project or a new design (DG-327, DG-548: its Design section) has one section;
+  // what it is decides where it goes.
+  const design = NEW_DESIGN_WORDS[kind];
+  const only = kind === "product" || kind === "project" || design !== undefined;
   const steps: PublishStepId[] = only ? ["review"] : ["where", "review"];
   const [step, setStep] = useState(0);
   const [folderId, setFolderId] = useState("");
@@ -754,7 +758,7 @@ function PublishDocumentDialog({
     return [
       catalog
         ? AREA_LABELS.catalog
-        : theme
+        : design
           ? PUBLISH_LABELS.designArea
           : AREA_LABELS.public,
       // DG-299: the Catalog root is itself offered; the area's name already says it.
@@ -763,7 +767,7 @@ function PublishDocumentDialog({
         .reverse()
         .map((f) => f.name),
     ];
-  }, [folders, folderId, offered, catalog, theme]);
+  }, [folders, folderId, offered, catalog, design]);
   /** The owner of the Public folder it goes into becomes a co-owner (a section has none). */
   const coOwner: CoOwner | null =
     destination &&
@@ -788,18 +792,14 @@ function PublishDocumentDialog({
       ? PUBLISH_LABELS.titleProduct
       : kind === "project"
         ? PUBLISH_LABELS.titleProject
-        : theme
-          ? PUBLISH_LABELS.titleTheme
-          : PUBLISH_LABELS.titleDocument;
+        : (design?.title ?? PUBLISH_LABELS.titleDocument);
   const revision = revisionText(head, me);
   const hint =
     current === "where"
       ? destination
         ? S.footerGoesTo(destination.name)
         : S.footerChoose
-      : theme
-        ? PUBLISH_LABELS.reviewFooterTheme
-        : S.reviewFooter;
+      : (design?.reviewFooter ?? S.reviewFooter);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -837,9 +837,7 @@ function PublishDocumentDialog({
         className={TWO_PANE_HEIGHT_CLASS}
         onCloseAutoFocus={onCloseAutoFocus}
         title={title}
-        description={
-          theme ? PUBLISH_LABELS.descriptionTheme : PUBLISH_LABELS.description
-        }
+        description={design?.description ?? PUBLISH_LABELS.description}
         headerContent={
           <PublishStepper
             steps={steps}
@@ -961,7 +959,7 @@ function PublishDocumentDialog({
                 </b>
               </FactCard>
               <FactCard label={S.steps.who}>
-                {theme ? PUBLISH_LABELS.whoTextTheme : PUBLISH_LABELS.whoText}
+                {design?.who ?? PUBLISH_LABELS.whoText}
               </FactCard>
               <FactCard label={S.owners}>
                 <span className="flex min-w-0 flex-col gap-1.5">
@@ -973,7 +971,7 @@ function PublishDocumentDialog({
                       />
                     ) : null}
                     <span className="min-w-0">
-                      {theme ? PUBLISH_LABELS.youOwnTheme : S.youOwn}
+                      {design?.youOwn ?? S.youOwn}
                     </span>
                   </span>
                   {coOwner ? (
@@ -1029,7 +1027,7 @@ function PublishDocumentDialog({
                 onChange={(event) => setSummary(event.target.value)}
               />
               <Text variant="meta" tone="muted" id="managed-proposal-hint">
-                {theme ? PUBLISH_LABELS.noteHintTheme : S.noteHint}
+                {design?.noteHint ?? S.noteHint}
               </Text>
             </section>
           </>

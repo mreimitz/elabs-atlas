@@ -103446,6 +103446,14 @@ function walkSteps(origin) {
       await w.ensureStarterContent();
       return documentDesignEditorWalk(origin, await w.admin());
     }),
+    // DG-548: a design or a whole theme package started empty, or as a copy under a new name.
+    step(designStartsWalk, async (w) => {
+      await w.ensureStarterContent();
+      return designStartsWalk(origin, {
+        ...(await w.admin()),
+        ...(await chris(w)),
+      });
+    }),
     // Keep the fresh-account checks above intact; these fixtures deliberately create content.
     admin(enterpriseUxWalk),
     admin(privateFollowUpWalk, starter),
@@ -107032,7 +107040,11 @@ async function themeEditorWalk(
     await newDraft
       .getByRole("combobox", { name: "Theme", exact: true })
       .click();
-    await admin.getByRole("option", { name: /^corporate$/i }).click();
+    // DG-548: the list holds the theme and, in its own group, the package of the same name.
+    await admin
+      .getByRole("group", { name: "Themes", exact: true })
+      .getByRole("option", { name: /^corporate$/i })
+      .click();
     await expect(admin.getByRole("listbox")).toHaveCount(0);
     const startDraft = newDraft.getByRole("button", {
       name: "Start draft",
@@ -107075,6 +107087,492 @@ async function themeEditorWalk(
       `Cleanup: ${who}: the drafts and the published theme are deleted`,
       removed.every((code) => code === 204 || code === 404),
       removed.join(" "),
+    );
+  }
+  const fresh = admin.errors.slice(errorsBefore);
+  check(`${who}: no page error`, fresh.length === 0, fresh.join(" | "));
+  const failed = admin.serverErrors.slice(serverErrorsBefore);
+  check(
+    `${who}: no server error (5xx)`,
+    failed.length === 0,
+    failed.join(", "),
+  );
+}
+
+/**
+ * designStartsWalk (DG-548, S1, S2 and S4): starting a design empty, or as a copy under a name of
+ * its own, in the browser. As the administrator (a design owner of every section), on Design ›
+ * Themes: New theme, "A theme package", opens the new package's draft with a theme, a story design
+ * and a document design, drafts only their author reads; Submit sends it into Design › Themes as a
+ * new theme package and one approval lists it with its three designs at 1.0.0. On Design › Story
+ * designs: New story design opens the story design editor on a draft of its own, with the layouts
+ * drawn, and Suggest changes… sends it into Design › Story designs. On Design › Themes again: New
+ * draft of the corporate theme package as "A separate theme package" opens a draft with every
+ * design of it under the new name; approved, both packages are listed, and the original's version
+ * and designs are the ones published before. Both dialogs are shown in light and in dark. Chris,
+ * who may change no Design section, sees no New story design. Calls its own setup, so
+ * `--only designStartsWalk` runs; it deletes what it made.
+ */
+async function designStartsWalk(
+  origin,
+  { admin, adminName, reader, readerName },
+) {
+  const who = `${adminName}: starting designs (DG-548)`;
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const stamp = randomUUID().slice(0, 6);
+  const named = (word) => ({
+    label: `Walk ${word} ${stamp}`,
+    name: `walk-${word.toLowerCase()}-${stamp}`,
+  });
+  const empty = named("Autumn");
+  const deck = named("Pitch");
+  const copy = named("Winter");
+  const keptTheme = await keepTheme(admin);
+  /** What the step made: drafts, then packages, then the designs published in them. */
+  const drafts = [];
+  const packages = [];
+  const published = [];
+  const shownId = () =>
+    admin.evaluate(() => location.hash.match(/^#m\/doc\/([^/?]+)/)?.[1] ?? "");
+  const area = async () =>
+    (await api(admin, "GET", "/api/v1/design-area?limit=50")).body;
+  const packOf = async (name) =>
+    ((await area())?.packages ?? []).find((entry) => entry.name === name) ??
+    null;
+  const sectionFolder = async (slot) =>
+    (await area())?.children?.items?.find((f) => f.slot === slot)?.id ?? null;
+  const dialogNamed = (name) =>
+    admin.getByRole("dialog", { name, exact: true });
+  /** The page in dark and in light; "As the system" changes it without closing a dialog. */
+  const shotBoth = async (label) => {
+    for (const [scheme, theme] of [
+      ["dark", DARK],
+      ["light", LIGHT],
+    ]) {
+      await admin.emulateMedia({ colorScheme: scheme });
+      await expect
+        .poll(() => appliedTheme(admin), { timeout: 15000 })
+        .toBe(theme);
+      await shot(admin, `${label}-${scheme}`);
+    }
+  };
+  /**
+   * The designs of the new package's draft on screen: `{ kind, name, change }`, `change` as the
+   * server's check of the package says it. The page marks none of them (`packageDraftRows`): in a
+   * new package every design is new.
+   */
+  const membersShown = async () => {
+    await expect(admin.locator('[data-slot="package-draft"]')).toBeVisible({
+      timeout: 30000,
+    });
+    const rows = admin.locator("[data-package-member]");
+    await expect(rows.first()).toBeVisible({ timeout: 30000 });
+    // A row can be edited once the server has checked the package.
+    const total = await rows.count();
+    await expect(rows.locator('[data-slot="package-member-edit"]')).toHaveCount(
+      total,
+      { timeout: 30000 },
+    );
+    await expect(admin.locator("[data-package-change]")).toHaveCount(0);
+    const { body } = await draftPackage(admin, await shownId());
+    const shown = await rows.evaluateAll((all) =>
+      all.map((row) => row.getAttribute("data-package-member").split(":")),
+    );
+    return shown.map(([kind, name]) => ({
+      kind,
+      name,
+      change:
+        body?.bump?.members.find((m) => m.kind === kind && m.name === name)
+          ?.change ?? null,
+    }));
+  };
+  /**
+   * Sends the open "Suggest a new …" dialog for review into `section`, then approves the proposal
+   * through the API. The approval's answer.
+   */
+  const sendAndApprove = async ({ noun, section, slot, label }) => {
+    const suggest = admin.locator(
+      '[role="dialog"][data-slot="managed-publish-public"]',
+    );
+    await expect(suggest).toBeVisible({ timeout: 15000 });
+    await expect(
+      suggest.locator('[data-slot="managed-publish-public-path"]'),
+    ).toContainText(section, { timeout: 30000 });
+    const text = (await suggest.innerText()).replace(/\s+/g, " ");
+    check(
+      `${who}: ${label} goes for review as a new ${noun} into Design › ${section}, never into Public`,
+      text.includes(`Suggest a new ${noun}`) &&
+        text.includes(`Design › ${section}`) &&
+        !/Public/.test(text),
+      text.slice(0, 400),
+    );
+    await shot(
+      admin,
+      `design-starts-suggest-${slot}-${noun.replace(/ /g, "-")}`,
+    );
+    const sent = await responseTo(
+      admin,
+      answers("POST", (path) => path === "/api/v1/proposals"),
+      () =>
+        suggest
+          .getByRole("button", { name: "Send for review", exact: true })
+          .click(),
+    );
+    const proposal = await sent.json().catch(() => ({}));
+    await expect(suggest).toHaveCount(0, { timeout: 30000 });
+    const review = await api(admin, "GET", `/api/v1/proposals/${proposal.id}`);
+    check(
+      `${who}: the proposal of ${label} is for the ${section} section, not onto a published design`,
+      sent.status() === 201 &&
+        review.body?.targetDocumentId == null &&
+        review.body?.targetFolderId === (await sectionFolder(slot)),
+      `${sent.status()} ${JSON.stringify(review.body ?? {}).slice(0, 300)}`,
+    );
+    return api(
+      admin,
+      "POST",
+      `/api/v1/proposals/${proposal.id}/approve`,
+      {
+        expectedPublicationId: review.body?.expectedPublicationId ?? null,
+        submittedRevisionId: review.body?.submittedRevisionId,
+        comment: "Approved by designStartsWalk.",
+      },
+      { "If-Match": review.etag ?? "", "Idempotency-Key": randomUUID() },
+    );
+  };
+  /** The ids a published package takes when it is cleaned up. */
+  const keepPackage = (pack) => {
+    if (!pack) return;
+    packages.push(pack.documentId);
+    published.push(...pack.members.map((member) => member.documentId));
+  };
+  /** A package draft's own designs, for the cleanup and the reader's refusal. */
+  const memberDrafts = async (packageDraftId, rows) => {
+    const ids = [];
+    for (const { kind, name } of rows) {
+      const opened = await openPackageMember(admin, `${kind}:${name}`);
+      ids.push(opened.draftId);
+      await admin.goto(`${origin}/#m/doc/${packageDraftId}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await membersShown();
+    }
+    return ids;
+  };
+
+  try {
+    await starterPackages(admin, who);
+    await admin.emulateMedia({ colorScheme: "light" });
+    await preferTheme(admin, "system");
+
+    // S1. An empty theme package.
+    await designSection(admin, origin, "themes");
+    await admin.getByRole("button", { name: "New theme", exact: true }).click();
+    const newTheme = dialogNamed("New theme");
+    await expect(newTheme).toBeVisible({ timeout: 15000 });
+    await verify(
+      `${who}: New theme offers a theme on its own, chosen, and a theme package`,
+      async () => {
+        const choices = newTheme.getByRole("radio");
+        await expect(choices).toHaveCount(2);
+        await expect(
+          newTheme.getByRole("radio", {
+            name: "A theme on its own",
+            exact: true,
+          }),
+        ).toBeChecked();
+      },
+    );
+    await newTheme
+      .getByRole("radio", { name: "A theme package", exact: true })
+      .click();
+    await newTheme
+      .getByRole("textbox", { name: "Name", exact: true })
+      .fill(empty.label);
+    await verify(`${who}: the dialog shows the new package's id`, () =>
+      expect(newTheme).toContainText(`Package id: ${empty.name}`),
+    );
+    await shotBoth("design-starts-new-package-dialog");
+    await newTheme
+      .getByRole("button", { name: "Start theme", exact: true })
+      .click();
+    await admin.waitForURL(/#m\/doc\//, { timeout: 30000 });
+    const emptyRows = await membersShown();
+    const emptyId = await shownId();
+    drafts.push(emptyId);
+    check(
+      `${who}: the new package's draft holds a theme, a story design and a document design under its name, all new`,
+      JSON.stringify(emptyRows) ===
+        JSON.stringify(
+          ["theme", "story-template", "document-design"].map((kind) => ({
+            kind,
+            name: empty.name,
+            change: "added",
+          })),
+        ),
+      JSON.stringify(emptyRows),
+    );
+    const emptyHead = await headOf(admin, emptyId);
+    check(
+      `${who}: the package draft is in Personal and linked to no published package`,
+      emptyHead.document?.kind === "design-package" &&
+        emptyHead.document?.folderId === (await personalRootId(admin)) &&
+        emptyHead.document?.lineage == null,
+      JSON.stringify(emptyHead.document ?? {}).slice(0, 300),
+    );
+    const emptyMembers = await memberDrafts(emptyId, emptyRows);
+    drafts.unshift(...emptyMembers);
+    const unread = [];
+    for (const id of [emptyId, ...emptyMembers])
+      unread.push((await api(reader, "GET", `/api/v1/documents/${id}`)).status);
+    check(
+      `${who}: ${readerName} can read neither the package draft nor its designs`,
+      unread.length === 4 && unread.every((status) => status === 404),
+      unread.join(" "),
+    );
+    check(
+      `${who}: nothing is published by starting it`,
+      (await packOf(empty.name)) === null,
+    );
+    const submit = admin.locator('[data-slot="package-submit"]');
+    await expect(submit).toBeEnabled({ timeout: 30000 });
+    await shotBoth("design-starts-new-package-draft");
+    await submit.click();
+    const emptyApproved = await sendAndApprove({
+      noun: "theme package",
+      section: "Themes",
+      slot: "design-themes",
+      label: "the empty theme package",
+    });
+    const emptyPack = await packOf(empty.name);
+    keepPackage(emptyPack);
+    check(
+      `${who}: one approval publishes the new package at 1.0.0 with its three designs`,
+      emptyApproved.status === 201 &&
+        emptyPack?.version === "1.0.0" &&
+        emptyPack.members.length === 3,
+      `${outcome(emptyApproved)} ${JSON.stringify(emptyPack)}`,
+    );
+    await designSection(admin, origin, "themes");
+    await verify(`${who}: Design › Themes lists the new package`, () =>
+      expect(
+        admin.locator(`[data-design-package="${empty.name}"]`),
+      ).toContainText("Theme package · 1.0 · 3 designs", { timeout: 30000 }),
+    );
+    await shot(admin, "design-starts-empty-package-listed");
+
+    // S2. An empty story design.
+    await designSection(admin, origin, "stories");
+    await admin
+      .getByRole("button", { name: "New story design", exact: true })
+      .click();
+    const newStory = dialogNamed("New story design");
+    await expect(newStory).toBeVisible({ timeout: 15000 });
+    await newStory
+      .getByRole("textbox", { name: "Name", exact: true })
+      .fill(deck.label);
+    await verify(`${who}: the dialog shows the new story design's id`, () =>
+      expect(newStory).toContainText(`Design id: ${deck.name}`),
+    );
+    await shotBoth("design-starts-new-story-design-dialog");
+    await newStory
+      .getByRole("button", { name: "Start design", exact: true })
+      .click();
+    await admin.waitForURL(/#m\/doc\//, { timeout: 30000 });
+    await designDraftReady(admin, "story-template");
+    const deckId = await shownId();
+    drafts.unshift(deckId);
+    const layouts = admin.locator(
+      '[data-design-draft="story-template"] nav[aria-label="Master and layouts"] [data-layout]',
+    );
+    const deckHead = await headOf(admin, deckId);
+    check(
+      `${who}: the empty story design opens in its editor with its layouts drawn, a draft of its own`,
+      deckHead.document?.kind === "story-template" &&
+        deckHead.document?.lineage == null &&
+        new RegExp(`^template: ${deck.name}$`, "m").test(deckHead.yaml ?? "") &&
+        (await layouts.count()) > 3,
+      `${await layouts.count()} layouts; ${(deckHead.yaml ?? "").slice(0, 200)}`,
+    );
+    await shotBoth("design-starts-empty-story-design");
+    await fileMenu(admin, "Suggest changes…");
+    const deckApproved = await sendAndApprove({
+      noun: "story design",
+      section: "Story designs",
+      slot: "design-stories",
+      label: "the empty story design",
+    });
+    if (deckApproved.body?.documentId)
+      published.push(deckApproved.body.documentId);
+    await designSection(admin, origin, "stories");
+    await verify(`${who}: approved, Design › Story designs lists it`, () =>
+      expect(admin.locator(`[data-open="story-${deck.name}"]`)).toContainText(
+        deck.label,
+        { timeout: 30000 },
+      ),
+    );
+    await shot(admin, "design-starts-empty-story-design-listed");
+
+    // S4. The corporate theme package copied under a name of its own.
+    const original = await packOf("corporate");
+    const publications = async () => {
+      const ids = [];
+      for (const member of original.members)
+        ids.push(
+          (await api(admin, "GET", `/api/v1/documents/${member.documentId}`))
+            .body?.publicationId,
+        );
+      return JSON.stringify(ids);
+    };
+    const before = await publications();
+    await designSection(admin, origin, "themes");
+    await admin.getByRole("button", { name: "New draft", exact: true }).click();
+    const newDraft = dialogNamed("New theme draft");
+    await expect(newDraft).toBeVisible({ timeout: 15000 });
+    await newDraft
+      .getByRole("combobox", { name: "Theme", exact: true })
+      .click();
+    await admin
+      .getByRole("group", { name: "Theme packages", exact: true })
+      .getByRole("option", { name: /^corporate$/i })
+      .click();
+    await expect(admin.getByRole("listbox")).toHaveCount(0);
+    await verify(
+      `${who}: New draft of the package starts from its version, as its next version unless a separate one is chosen`,
+      async () => {
+        await expect(
+          newDraft.locator('[data-slot="new-draft-whole"]'),
+        ).toContainText("latest");
+        await expect(
+          newDraft.getByRole("radio", {
+            name: "The next version",
+            exact: true,
+          }),
+        ).toBeChecked();
+      },
+    );
+    await newDraft
+      .getByRole("radio", { name: "A separate theme package", exact: true })
+      .click();
+    await newDraft
+      .getByRole("textbox", { name: "Name", exact: true })
+      .fill("Corporate");
+    const startDraft = newDraft.getByRole("button", {
+      name: "Start draft",
+      exact: true,
+    });
+    await startDraft.click();
+    await verify(
+      `${who}: the original's own name is refused in the dialog, and nothing opens`,
+      async () => {
+        await expect(newDraft.getByRole("alert")).toContainText(
+          "Choose another name.",
+          { timeout: 30000 },
+        );
+        expect(admin.url()).toContain("#m/design/themes");
+      },
+    );
+    await newDraft
+      .getByRole("textbox", { name: "Name", exact: true })
+      .fill(copy.label);
+    await shotBoth("design-starts-separate-package-dialog");
+    await startDraft.click();
+    await admin.waitForURL(/#m\/doc\//, { timeout: 30000 });
+    const copyRows = await membersShown();
+    const copyId = await shownId();
+    drafts.push(copyId);
+    check(
+      `${who}: the copy holds every design of the original, all new and none under the original's name`,
+      copyRows.length === original.members.length &&
+        copyRows.every(
+          (row) =>
+            row.change === "added" &&
+            !original.members.some(
+              (member) => member.kind === row.kind && member.name === row.name,
+            ),
+        ),
+      `${JSON.stringify(copyRows)} of ${JSON.stringify(original.members.map((m) => m.name))}`,
+    );
+    const copyMembers = await memberDrafts(copyId, copyRows);
+    drafts.unshift(...copyMembers);
+    await expect(submit).toBeEnabled({ timeout: 30000 });
+    await shotBoth("design-starts-separate-package-draft");
+    await submit.click();
+    const copyApproved = await sendAndApprove({
+      noun: "theme package",
+      section: "Themes",
+      slot: "design-themes",
+      label: "the copied theme package",
+    });
+    const copyPack = await packOf(copy.name);
+    keepPackage(copyPack);
+    const after = await packOf("corporate");
+    check(
+      `${who}: both packages are published, the copy at 1.0.0 with as many designs`,
+      copyApproved.status === 201 &&
+        copyPack?.version === "1.0.0" &&
+        copyPack.members.length === original.members.length &&
+        copyPack.documentId !== original.documentId,
+      `${outcome(copyApproved)} ${JSON.stringify(copyPack)}`,
+    );
+    check(
+      `${who}: the original package is the one published before: its version and each of its designs`,
+      after?.documentId === original.documentId &&
+        after.version === original.version &&
+        (await publications()) === before,
+      `${original.version} then ${after?.version}`,
+    );
+    await designSection(admin, origin, "themes");
+    await verify(`${who}: Design › Themes lists both packages`, async () => {
+      for (const name of ["corporate", copy.name])
+        await expect(
+          admin.locator(`[data-design-package="${name}"]`),
+        ).toBeVisible({ timeout: 30000 });
+    });
+    await shotBoth("design-starts-both-packages-listed");
+
+    // A reader who may start no design sees no New story design.
+    await designSection(reader, origin, "stories");
+    await reader
+      .locator('[data-open^="story-"]')
+      .first()
+      .waitFor({ timeout: 30000 });
+    check(
+      `${who}: ${readerName}, who may change no Design section, sees no New story design`,
+      (await reader
+        .getByRole("button", { name: "New story design", exact: true })
+        .count()) === 0,
+    );
+  } finally {
+    await admin.emulateMedia({ colorScheme: "light" });
+    await restoreTheme(admin, keptTheme);
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    const remove = async (id) => {
+      const current = await api(admin, "GET", `/api/v1/documents/${id}`);
+      if (current.status === 404) return "404";
+      const removed = await api(
+        admin,
+        "DELETE",
+        `/api/v1/documents/${id}`,
+        undefined,
+        { "If-Match": current.etag ?? "" },
+      );
+      return removed.status === 409 &&
+        removed.body?.error ===
+          "A published version came from this document, so it stays."
+        ? "stays"
+        : String(removed.status);
+    };
+    const ofDrafts = [];
+    for (const id of drafts.filter(Boolean)) ofDrafts.push(await remove(id));
+    const rest = [];
+    for (const id of [...packages, ...published]) rest.push(await remove(id));
+    check(
+      `Cleanup: ${who}: its drafts are deleted or stay with their published version, what it published is deleted`,
+      ofDrafts.every((result) => ["204", "404", "stays"].includes(result)) &&
+        rest.every((result) => result === "204"),
+      `${ofDrafts.join(" ")} | ${rest.join(" ")}`,
     );
   }
   const fresh = admin.errors.slice(errorsBefore);

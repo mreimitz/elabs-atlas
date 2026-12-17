@@ -60,6 +60,8 @@ export interface DesignData {
   createTheme?: () => void;
   /** Starts an independent document design in Personal. */
   createDocumentDesign?: () => void;
+  /** DG-548: starts an empty story design in Personal. */
+  createStoryDesign?: () => void;
   /**
    * DG-328: the theme whose draft "New draft" on Design › Artwork opens (artwork is edited in a
    * theme draft). Absent: no such control, as in hosted Atlas until its draft page exists.

@@ -180,7 +180,12 @@ export function declaredDocumentDesignName(text) {
     ? value.design
     : null;
 }
-/** A new independent design starts from the built-in Base theme. */
-export function newDocumentDesignText({ name, label, family = "plain" }) {
-  return `design: ${name}\nversion: 1.0.0\ntheme: base\nfamily: ${family}\nlabel: ${stringify(label, { lineWidth: 0 }).trimEnd()}\n`;
+/** A new design starts from the built-in Base theme, or (DG-548) its new package's `theme`. */
+export function newDocumentDesignText({
+  name,
+  label,
+  family = "plain",
+  theme = "base",
+}) {
+  return `design: ${name}\nversion: 1.0.0\ntheme: ${theme}\nfamily: ${family}\nlabel: ${stringify(label, { lineWidth: 0 }).trimEnd()}\n`;
 }

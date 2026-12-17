@@ -343,6 +343,18 @@ test("folder and diagram menus: Share… for owners, Access… for everyone else
     "move",
     "delete",
   ]);
+  // DG-548: a new design has one way to review, into Design; a diagram keeps both.
+  const sends = (kind) =>
+    ui
+      .documentMenuItems({}, "tree", {
+        kind,
+        draft: true,
+        permissions: { submit: true, publish: true },
+      })
+      .filter((id) => id === "submit" || id === "publish");
+  for (const kind of ["theme", "story-template", "document-design"])
+    assert.deepEqual(sends(kind), ["publish"], kind);
+  assert.deepEqual(sends("diagram"), ["submit", "publish"]);
   // Rename… for a diagram, component or template (owner report 2026-10-07), where the session
   // offers document.write.
   assert.deepEqual(ui.documentMenuItems({ ...full, renameDocument: share }), [

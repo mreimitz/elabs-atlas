@@ -386,22 +386,38 @@ function useCreate(
     : null;
 }
 
+const NEW_DESIGN = {
+  themes: { label: "New theme", mark: { "data-create-theme": "" } },
+  stories: {
+    label: "New story design",
+    mark: { "data-create-story-design": "" },
+  },
+  documents: {
+    label: "New document design",
+    mark: { "data-create-document-design": "" },
+  },
+} as const;
+
 /**
- * DG-327: "New theme" on the Themes page, for those who may change Themes. Unlike a draft it
- * needs no published version, so it shows on an empty page too; the server decides again.
+ * DG-327, DG-548: "New theme" on the Themes page and its like on the other two, for those who may
+ * change the section. Unlike a draft it needs no published version, so it shows on an empty page
+ * too; the server decides again.
  */
-function useCreateTheme(
+function useCreateNew(
   section: DesignSectionKey,
   editable: boolean,
   artwork: boolean,
 ) {
-  const { createTheme, createDocumentDesign } = useDesignData();
+  const { createTheme, createStoryDesign, createDocumentDesign } =
+    useDesignData();
   if (!editable || artwork) return null;
-  return section === "themes"
-    ? (createTheme ?? null)
-    : section === "documents"
-      ? (createDocumentDesign ?? null)
-      : null;
+  return (
+    {
+      themes: createTheme,
+      stories: createStoryDesign,
+      documents: createDocumentDesign,
+    }[section] ?? null
+  );
 }
 
 /**
@@ -505,18 +521,17 @@ function SectionPage({
     artwork && startDraft && artworkDraftTheme
       ? () => navigate({ surface: "theme-artwork", name: artworkDraftTheme })
       : startDraft;
-  const createTheme = useCreateTheme(section, editable, artwork);
-  const newTheme = (size?: "sm") =>
-    createTheme ? (
+  const createNew = useCreateNew(section, editable, artwork);
+  const newDesign = (size?: "sm") =>
+    createNew ? (
       <Button
         size={size}
-        variant={create ? "outline" : "default"}
-        onClick={createTheme}
-        data-create-theme={section === "themes" ? "" : undefined}
-        data-create-document-design={section === "documents" ? "" : undefined}
+        variant={create ? "secondary" : "default"}
+        onClick={createNew}
+        {...NEW_DESIGN[section].mark}
       >
         <Plus aria-hidden="true" />
-        {section === "documents" ? "New document design" : "New theme"}
+        {NEW_DESIGN[section].label}
       </Button>
     ) : null;
   return (
@@ -527,11 +542,9 @@ function SectionPage({
           { label: title },
         ]}
         actions={
-          (create || createTheme) &&
-          state !== "loading" &&
-          state !== "error" ? (
+          (create || createNew) && state !== "loading" && state !== "error" ? (
             <>
-              {newTheme("sm")}
+              {newDesign("sm")}
               {create ? (
                 <Button size="sm" onClick={create} data-create-draft={section}>
                   <Plus aria-hidden="true" />
@@ -560,9 +573,9 @@ function SectionPage({
                 <span className="block text-pretty">{emptyText}</span>
               }
               actions={
-                create || createTheme ? (
+                create || createNew ? (
                   <>
-                    {newTheme()}
+                    {newDesign()}
                     {create ? (
                       <Button onClick={create} data-create-draft={section}>
                         <Plus aria-hidden="true" />

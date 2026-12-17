@@ -20,9 +20,9 @@ export interface PackageDraftRow {
   /** Why a changed design needs its step. */
   reasons: readonly string[];
   /**
-   * What Edit opens: the person's draft of the design, else a draft from the version the package
-   * holds. Null where there is nothing to edit here: a removed design, or an added one, whose
-   * changes are its own until the package holds it.
+   * What Edit opens: the person's draft of the design (DG-548: a new design has one from the
+   * start), else a draft from the version the package holds. Null where there is nothing to edit
+   * here: a removed design, or an added one that is published on its own.
    */
   edit: { draftId: string } | { publicationId: string } | null;
 }
@@ -120,7 +120,7 @@ export function packageDraftRows(
               : (before?.version ?? diff?.proposedVersion ?? (version || null)),
         reasons: diff?.reasons ?? [],
         edit:
-          change === "removed" || change === "added"
+          change === "removed"
             ? null
             : diff?.draftId
               ? { draftId: diff.draftId }

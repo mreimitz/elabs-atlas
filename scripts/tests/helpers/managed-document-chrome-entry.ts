@@ -6,10 +6,10 @@ export { modeActions } from "../../../src/shell/mode-store";
 export { editorModeActions } from "../../../src/document-editor/editor-mode-store";
 export { managedDocumentActions } from "../../../src/managed/document-store";
 export {
-  isNewThemeDraft,
   managedFileMenuEntries,
-  NewThemeDraftBadge,
+  NewDesignDraftBadge,
 } from "../../../src/managed/document-chrome";
+export { isNewDesignDraft } from "../../../src/managed/publish-to-public";
 export { managedPath } from "../../../src/state/managed-path";
 export { reviewSnapshotView } from "../../../src/managed/reviews-view";
 export { ImageReviewSnapshot } from "../../../src/managed/image-asset-preview";

@@ -648,8 +648,6 @@ export function createReviewServices(config) {
       d.visibility !== "shared" ||
       d.lineage !== null ||
       (d.publishedAs ?? null) !== null ||
-      // DG-547: the server makes every package; people propose its next version.
-      d.kind === "design-package" ||
       r.actorId !== actor.id ||
       r.reviewTargetId !== d.id ||
       !(await publicPlacement(tx, state, input.targetFolderId, d.kind))
@@ -844,11 +842,13 @@ export function createReviewServices(config) {
    * member drafts (package-plan.mjs `packagePlan`), and every document it reads or writes
    * (`ids`). Read only. Called once, under the locks: what `actor` may read is decided after
    * them, and every design and package version decided here costs a permission load.
+   * DG-548: without a `target` the package is proposed for the first time, into a folder.
    */
   async function submittedPackage(tx, actor, state, { f, d, target }) {
     const drafts = await memberDraftTexts(tx, d.id);
     const plan = await packagePlan(tx, {
-      packageDocumentId: target.id,
+      packageDocumentId: target?.id ?? d.id,
+      newPackage: target === null,
       text: f.revisions[d.headRevisionId]?.yaml ?? "",
       drafts,
       readable: publicationReader(c, tx, actor, state),
@@ -869,7 +869,8 @@ export function createReviewServices(config) {
    * member's version is stepped and the package's member lines are set (`packagePlan`), each as
    * an ordinary revision of the person's own draft. Answers `{ submittedRevisionId, rows }`: the
    * package revision to propose and a design_package_proposal_members row per changed, added or
-   * removed member (an added or removed one at its published revision).
+   * removed member (an added or removed one at its published revision). DG-548: a design the
+   * package publishes for the first time is its own draft's revision, with no publication expected.
    *
    * The head must be the revision asked for (`conflict`), and a plan that cannot be proposed is
    * refused (`requirePlan`). When the package text stays the same but a member moved on since
@@ -922,19 +923,19 @@ export function createReviewServices(config) {
     const published = new Map(
       (
         await tx.designRecords.publications(
-          plan.members.map((m) => m.publicationId),
+          plan.members.map((m) => m.publicationId).filter((id) => id !== null),
         )
       ).map((pub) => [pub.publicationId, pub]),
     );
     const rows = [];
     for (const m of plan.members) {
-      const changed = m.change === "changed";
+      const drafted = m.draftId !== undefined;
       rows.push({
         memberDocumentId: m.memberDocumentId,
-        submittedDocumentId: changed
+        submittedDocumentId: drafted
           ? m.draftId
           : published.get(m.publicationId).revisionDocumentId,
-        submittedRevisionId: !changed
+        submittedRevisionId: !drafted
           ? m.revisionId
           : m.stepped
             ? await append(
@@ -961,9 +962,14 @@ export function createReviewServices(config) {
         d.id,
         d.headRevisionId,
         plan.text,
-        `${target.title} ${plan.manifest.version}`.slice(0, 200),
+        `${(target ?? d).title} ${plan.manifest.version}`.slice(0, 200),
       );
     return { submittedRevisionId, rows };
+  }
+  /** DG-548: whether new design `documentId` is a draft of a package draft that is not in the Trash. */
+  async function heldByPackageDraft(tx, documentId) {
+    const id = await tx.designRecords.packageDraftOf(documentId);
+    return id !== null && (await documentRow(tx, id))?.deletedAt === null;
   }
   /**
    * Submits a proposal as `actor`. `besideOpen: true` is the design fold's
@@ -973,7 +979,8 @@ export function createReviewServices(config) {
    * once and leaves theirs open (owner decision 2026-11-29, DG-461).
    *
    * DG-547: a theme package is proposed with its member drafts (`packageSubmission`); a packaged
-   * member alone is refused (PACKAGE_MEMBER_RULE). `serverRelease: true` lifts that for the
+   * member alone is refused (PACKAGE_MEMBER_RULE), and so is a new design that a live package
+   * draft holds (DG-548). `serverRelease: true` lifts that for the
    * design folds and the release republish alone (no route or MCP tool passes it, here or in
    * `approve`): the package backfill that follows in the same delivery gives the package its
    * next version.
@@ -1024,7 +1031,7 @@ export function createReviewServices(config) {
         ...initial.ids,
         ...(packaged
           ? await packageDocuments(tx, {
-              packageDocumentId: initial.target.id,
+              packageDocumentId: initial.target?.id ?? initial.d.id,
               packageDraftId: initial.d.id,
               text: initial.f.revisions[initial.d.headRevisionId]?.yaml ?? "",
               tenantId: c.settings.tenantId,
@@ -1037,9 +1044,10 @@ export function createReviewServices(config) {
         throw new StoreError("transaction-retry-required");
       if (
         args.serverRelease !== true &&
-        current.target &&
-        PACKAGE_MEMBER_KINDS.includes(current.target.kind) &&
-        (await packageOf(tx, current.target.id))
+        PACKAGE_MEMBER_KINDS.includes(current.d.kind) &&
+        (current.target
+          ? await packageOf(tx, current.target.id)
+          : await heldByPackageDraft(tx, current.d.id))
       )
         throw Object.assign(new StoreError("conflict"), {
           rule: PACKAGE_MEMBER_RULE,
@@ -1593,9 +1601,16 @@ export function createReviewServices(config) {
    * The writes of a folder proposal's approval (`approveIntoFolder`) without
    * its idempotent result: the created document, the decision, publication
    * 1 and the submitted document's link. Answers `{ q, pub, created }`.
+   * DG-548: `replay.packaged` publishes a design a theme package proposes for the first time, as
+   * `publishDocumentProposal`'s; `replay.createdId` is the created document's id when the caller
+   * chose it.
    */
   async function intoFolder(tx, actor, state, f, p, input, replay) {
-    const audit = commandAudit(actor, "publication.approve", replay.requestId),
+    const packaged = replay.packaged ?? null,
+      audit = {
+        ...commandAudit(actor, "publication.approve", replay.requestId),
+        ...(packaged?.details ? { details: packaged.details } : {}),
+      },
       submitted = f.documents[p.submittedDocumentId],
       r = f.revisions[p.submittedRevisionId],
       bases = tx.overrideBases ? await tx.overrideBases.list(r.id) : [],
@@ -1610,7 +1625,7 @@ export function createReviewServices(config) {
       next = plan ? publicRevision(engine, r, bases, plan) : null,
       // DG-434: the new document's id is chosen here, so its headings' ids
       // are those its later publications give them too.
-      createdId = randomUUID(),
+      createdId = replay.createdId ?? randomUUID(),
       published = publishedWithHeadingIds(submitted.kind, r, next, createdId);
     // DG-315 (migration 072): its text differs from the submitted one only
     // by the Public documents its parts were published as (DG-434, migration
@@ -1634,6 +1649,7 @@ export function createReviewServices(config) {
         text: r.yaml,
         readable: publicationReader(c, tx, actor, state),
         tenantId: c.settings.tenantId,
+        packageVersion: packaged?.version ?? null,
       });
     // DG-224 (D11): a story's slide-body embeds are published.
     if (submitted.kind === "story" && !own.size)
@@ -1785,11 +1801,7 @@ export function createReviewServices(config) {
         number: 1,
         revisionId: created.headRevisionId,
       },
-      {
-        changes: replay.changes,
-        requestId: replay.requestId,
-        profile: replay.profile,
-      },
+      packaged ?? {},
     );
     await projectCatalog(tx, actor, created.id, replay.changes);
     await projectProducts(tx, actor, state, created, {
@@ -5063,14 +5075,20 @@ export function createReviewServices(config) {
    * `publishDocumentProposal`, with its ordinary checks and the approver's own authority over it.
    * Followers are told once, after the package version exists: one entry per document, a
    * migration before a notice.
+   *
+   * DG-548: a design the package publishes for the first time goes through an internal folder
+   * proposal into its Design section (`publishNewMember`). `publish(packageId)` publishes the
+   * package itself and answers the result; `packageId` is the document a new package becomes.
    */
   async function publishPackageProposal(
     tx,
     actor,
     state,
-    { f, p, comment, requestId, changes, profile, locked },
+    { f, p, comment, requestId, changes, profile, locked, publish },
   ) {
     const tenantId = c.settings.tenantId;
+    const newPackage = p.targetDocumentId === null;
+    const packageId = p.targetDocumentId ?? randomUUID();
     const { rows, isChanged, drafts } = await proposalSnapshot(tx, p.id);
     if (
       rows.some(
@@ -5083,7 +5101,8 @@ export function createReviewServices(config) {
     const text = f.revisions[p.submittedRevisionId].yaml;
     const plan = requirePlan(
       await packagePlan(tx, {
-        packageDocumentId: p.targetDocumentId,
+        packageDocumentId: p.targetDocumentId ?? p.submittedDocumentId,
+        newPackage,
         text,
         drafts,
         readable: publicationReader(c, tx, actor, state),
@@ -5099,7 +5118,7 @@ export function createReviewServices(config) {
         return (
           !row ||
           row.expectedPublicationId !== m.publicationId ||
-          isChanged(row) !== (m.change === "changed") ||
+          isChanged(row) !== (m.draftId !== undefined) ||
           m.stepped === true
         );
       })
@@ -5107,15 +5126,27 @@ export function createReviewServices(config) {
       throw new StoreError("conflict");
     const details = {
       reason: "design-package",
-      packageDocumentId: p.targetDocumentId,
+      packageDocumentId: packageId,
       packageProposalId: p.id,
     };
     const packaged = {
-      version: { documentId: p.targetDocumentId, manifest: plan.manifest },
+      version: { documentId: packageId, manifest: plan.manifest },
       details,
       fanOut: [],
     };
-    for (const m of plan.members.filter((one) => one.change === "changed")) {
+    for (const m of plan.members.filter((one) => one.draftId !== undefined)) {
+      if (m.publicationId === null) {
+        await publishNewMember(tx, actor, state, {
+          p,
+          m,
+          comment,
+          requestId,
+          changes,
+          profile,
+          packaged,
+        });
+        continue;
+      }
       const [target, draft] = [
         await tx.documents.get(m.memberDocumentId),
         await tx.documents.get(m.draftId),
@@ -5166,16 +5197,79 @@ export function createReviewServices(config) {
         packaged,
       });
     }
-    const result = await publishDocumentProposal(tx, actor, state, {
-      f,
-      p,
-      comment,
-      requestId,
-      changes,
-      profile,
-    });
+    const result = await publish(packageId);
     await tellPackageFollowers(tx, actor, state, packaged.fanOut);
     return result;
+  }
+  /**
+   * DG-548: publishes design `m` of a package plan, which no document publishes yet, into the
+   * Design section of its kind: an internal folder proposal of the package proposal's author,
+   * with a new design's ordinary checks and the approver's own authority over that section.
+   */
+  async function publishNewMember(
+    tx,
+    actor,
+    state,
+    { p, m, comment, requestId, changes, profile, packaged },
+  ) {
+    const draft = await documentRow(tx, m.draftId);
+    if (
+      !draft ||
+      draft.deletedAt ||
+      draft.ownerId !== p.authorId ||
+      (draft.publishedAs ?? null) !== null
+    )
+      throw new StoreError("conflict");
+    requireYamlBounds(m.kind, m.text);
+    const root = await tx.folders.designRoot();
+    const section =
+      root &&
+      (await tx.folders.slotChildren(root.id))[
+        assetKind(m.kind).proposalSlots[0]
+      ];
+    if (!section) throw new StoreError("not-found");
+    const member = await tx.proposals.insert({
+      targetFolderId: section.id,
+      submittedDocumentId: draft.id,
+      submittedRevisionId: m.draftRevisionId,
+      expectedPublicationId: null,
+      authorId: p.authorId,
+      tenantId: c.settings.tenantId,
+      submittedTitle: draft.title,
+      submittedKind: draft.kind,
+      submissionSummary: p.displayMetadata?.summary ?? "",
+      audit: {
+        ...commandAudit(actor, "publication.approve", requestId),
+        details: packaged.details,
+      },
+    });
+    const facts = await structuralProposal(
+      tx,
+      actor,
+      state,
+      member.id,
+      "publication.approve",
+    );
+    requireDecision(
+      authorizePublicationApprover({
+        actor,
+        proposalId: member.id,
+        facts,
+        now: state.now,
+      }),
+    );
+    const own = facts.proposals[member.id];
+    await approvalPolicy(tx, actor, state, facts, own);
+    preparation.assertRetainedCompatible(facts, member.id, profile);
+    await intoFolder(
+      tx,
+      actor,
+      state,
+      facts,
+      own,
+      { comment },
+      { requestId, changes, profile, packaged },
+    );
   }
   /** One inbox entry per document that follows any of `members`, a migration first. */
   async function tellPackageFollowers(tx, actor, state, members) {
@@ -5470,15 +5564,29 @@ export function createReviewServices(config) {
             new Set(folderPlan.own.keys()),
           );
           preparation.assertRetainedCompatible(f, proposalId, profile);
-          return approveIntoFolder(tx, actor, state, f, p, input, {
-            identity,
-            fingerprint,
-            requestId,
-            changes,
-            profile,
-            plan: planned(folderPlan) ? folderPlan : null,
-            run: folderRun,
-          });
+          const publish = (createdId) =>
+            approveIntoFolder(tx, actor, state, f, p, input, {
+              identity,
+              fingerprint,
+              requestId,
+              changes,
+              profile,
+              plan: planned(folderPlan) ? folderPlan : null,
+              run: folderRun,
+              createdId,
+            });
+          return packageProposal
+            ? publishPackageProposal(tx, actor, state, {
+                f,
+                p,
+                comment: input.comment,
+                requestId,
+                changes,
+                profile,
+                locked: ids,
+                publish,
+              })
+            : publish();
         }
         // DG-315: the text published is the merge when the proposal was
         // stale (checked above to be still current), else the submission.
@@ -5628,6 +5736,15 @@ export function createReviewServices(config) {
               changes,
               profile,
               locked: ids,
+              publish: () =>
+                publishDocumentProposal(tx, actor, state, {
+                  f,
+                  p,
+                  comment: input.comment,
+                  requestId,
+                  changes,
+                  profile,
+                }),
             })
           : await publishDocumentProposal(tx, actor, state, {
               f,

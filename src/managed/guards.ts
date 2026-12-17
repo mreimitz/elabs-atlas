@@ -2333,7 +2333,8 @@ export interface PackageProposalMember {
   currentVersion: string | null;
   proposedVersion: string | null;
   submittedRevisionId: string;
-  expectedPublicationId: string;
+  /** DG-548: null for a design that was never published. */
+  expectedPublicationId: string | null;
 }
 
 function parsePackageProposalMember(
@@ -2371,9 +2372,10 @@ function parsePackageProposalMember(
       v.submittedRevisionId,
       `${where}.submittedRevisionId`,
     ),
-    expectedPublicationId: shortUuid(
+    expectedPublicationId: nullable(
       v.expectedPublicationId,
       `${where}.expectedPublicationId`,
+      shortUuid,
     ),
   };
 }
@@ -5692,7 +5694,7 @@ export function parseDesignDraft(
 /** DG-547 `DesignPackageBumpMember`: one design a theme package draft changes, adds or removes. */
 export interface DesignPackageBumpMember {
   documentId: string;
-  /** The person's draft of a changed design; null for an added or removed one. */
+  /** The person's draft of a changed or brand-new design; null for an added or removed one. */
   draftId: string | null;
   kind: DesignRecordKind;
   name: string;
@@ -5701,16 +5703,20 @@ export interface DesignPackageBumpMember {
   proposedVersion: string | null;
   reasons: string[];
 }
-/** DG-547 `DesignPackageBump`: what submitting the package draft as saved would publish. */
+/**
+ * DG-547 `DesignPackageBump`: what submitting the package draft as saved would publish. DG-548: a
+ * package that was never published has no id, publication or version, and every design is a member.
+ */
 export interface DesignPackageBump {
-  packageId: string;
+  packageId: string | null;
   packageDraftId: string;
   packageDraftRevisionId: string;
-  expectedPublicationId: string;
+  expectedPublicationId: string | null;
   /** Whether the saved draft can be submitted; `problems` says why not. */
   ok: boolean;
-  name: string;
-  currentVersion: string;
+  /** Null while the saved text names none. */
+  name: string | null;
+  currentVersion: string | null;
   proposedVersion: string | null;
   required: TemplateStep | null;
   /** The smallest package version that passes: offered, never set for the author. */
@@ -5722,7 +5728,7 @@ export interface DesignPackageBump {
 /** DG-547 `DesignDraftPackage`: the theme package of a design draft. */
 export interface DesignDraftPackage {
   documentId: string;
-  /** Null outside a theme package. */
+  /** Null outside a theme package, and for a package that was never published (DG-548). */
   packageId: string | null;
   /** Null when the draft is in no package draft. */
   bump: DesignPackageBump | null;
@@ -5746,21 +5752,23 @@ function parsePackageBump(value: unknown, where: string): DesignPackageBump {
   const sentences = (list: unknown, at: string) =>
     array(list, at, 20, (item, w) => string(item, w, { max: 4096 }));
   return {
-    packageId: uuid(v.packageId, `${where}.packageId`, 36),
+    packageId: nullable(v.packageId, `${where}.packageId`, (x, w) =>
+      uuid(x, w, 36),
+    ),
     packageDraftId: uuid(v.packageDraftId, `${where}.packageDraftId`, 36),
     packageDraftRevisionId: uuid(
       v.packageDraftRevisionId,
       `${where}.packageDraftRevisionId`,
       36,
     ),
-    expectedPublicationId: uuid(
+    expectedPublicationId: nullable(
       v.expectedPublicationId,
       `${where}.expectedPublicationId`,
-      36,
+      (x, w) => uuid(x, w, 36),
     ),
     ok: boolean(v.ok, `${where}.ok`),
-    name: templateName(v.name, `${where}.name`),
-    currentVersion: templateVersion(
+    name: nullable(v.name, `${where}.name`, templateName),
+    currentVersion: optionalVersion(
       v.currentVersion,
       `${where}.currentVersion`,
     ),

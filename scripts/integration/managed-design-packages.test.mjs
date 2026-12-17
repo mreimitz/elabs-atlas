@@ -265,9 +265,11 @@ test("P1, P4: five designs, one proposal, one impact report, one approval", asyn
       `/api/v1/proposals?view=${view}&status=approved&limit=100`,
     );
     assert.equal(page.status, 200, page.body);
-    const submitted = new Set(Object.values(members));
+    const submitted = new Set();
+    for (const id of Object.values(members))
+      submitted.add((await w.record(id)).headRevisionId);
     assert.deepEqual(
-      page.json.items.filter((one) => submitted.has(one.submittedDocumentId)),
+      page.json.items.filter((one) => submitted.has(one.submittedRevisionId)),
       [],
       `${view}: no internal proposal`,
     );

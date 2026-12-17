@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Start a design empty or as a copy of the published one"
 description: "Starting a design, the authorized person chooses a neutral empty design or a copy of the current published version, for the package and each member kind, in the browser and over MCP; a copy may also take a new name and become a separate design."
 tags: ["roadmap", "DG-548"]
-timestamp: "2026-12-17T15:10:27Z"
-status: "planned"
+timestamp: "2026-12-17T17:22:55Z"
+status: "active"
 depends_on: ["DG-547"]
 mcp: "in-item"
 ---
@@ -21,9 +21,9 @@ Owner 2026-12-05. Story designs have no empty start today (only a PowerPoint imp
 
 ## Milestones
 
-- [ ] Empty start for every kind, story designs included
-- [ ] Copy of the published package or member as next version or as a separate design under a new name
-- [ ] Same two choices over MCP
+- [x] Empty start for every kind, story designs included
+- [x] Copy of the published package or member as next version or as a separate design under a new name
+- [x] Same two choices over MCP
 
 ## Scope
 
@@ -56,7 +56,7 @@ Read on 2026-12-05.
 
 ## MCP slice
 
-- `design` draft verb: `start: empty | copy`, `as: next-version | new` with `name`. Rows, skill reference, contract next minor.
+- `design` draft verb, as the API has it: `newPackage` and `newStoryDesign` (empty), `packageId` or `sourcePublicationId` (the next version), and either of those with `asNew {name, label}` (a separate design). Rows, skill reference, contract next minor.
 
 ## Test / gate
 

@@ -627,12 +627,15 @@ test("a design draft refused by the service is the same 404, and a server withou
   );
 });
 
-test("DG-327: a new theme's taken name is 409 conflict with the service's sentence", async (t) => {
+test("DG-327, DG-548: a new design's taken name is 409 conflict with the service's sentence", async (t) => {
   const sentence =
     "Another theme already uses the name acme. Choose another name.";
   for (const [fail, error] of [
     [Object.assign(new StoreError("theme-name-taken"), { sentence }), sentence],
     [new StoreError("theme-name-taken"), null],
+    // DG-548: a story design, a theme package and a document design answer the same way.
+    [new StoreError("design-name-taken"), null],
+    [new StoreError("document-design-name-taken"), null],
   ]) {
     const state = newState();
     state.fail = fail;

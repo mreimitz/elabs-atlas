@@ -26,7 +26,8 @@ import { call, templateWorld } from "./template-versions-fixture.mjs";
  * verb gives what the route gives the same person; each refusal is the
  * route's status code and sentence, and nothing is written.
  *
- * DG-547 P6, the last test: a theme package over MCP, from the area to a person's approval.
+ * DG-547 P6: a theme package over MCP, from the area to a person's approval.
+ * DG-548, the last test: a package and a story design started empty or as a copy over MCP.
  *
  * Run: node scripts/test-managed-db.mjs --suite managed-mcp-design-area
  */
@@ -1053,5 +1054,129 @@ test("DG-547 P6: a design owner's key changes a theme package's five designs and
   assert.equal(
     ok(await design(paula, { verb: "area" })).packages[0].version,
     "1.1.0",
+  );
+});
+
+test("DG-548: a design owner's key starts packages and designs empty or as a copy, and proposes a new package", async (t) => {
+  const d = await packageWorld(t);
+  const { w, erin, paula, theo, nick, ids } = d;
+  const { tool, design } = mcpFacade(w, {
+    store: w.store,
+    tenantId,
+    clock: Date.now,
+    administratorEvidence: w.administratorEvidence,
+  });
+  const ok = (answer) => {
+    assert.equal(answer.ok, true, JSON.stringify(answer.value));
+    return answer.value;
+  };
+  await d.backfill();
+  const released = ok(await design(paula, { verb: "area" })).packages[0];
+  const autumn = { name: "autumn", label: "Autumn" };
+  const copied = { name: "corporate-two", label: "Corporate two" };
+  const housePublication = (await w.record(ids.house)).publicationId;
+
+  // S5: someone without every section a start needs gets the route's refusal and no draft.
+  const before = await d.written();
+  for (const [who, input] of [
+    [nick, { newStoryDesign: autumn }],
+    [nick, { newPackage: autumn }],
+    [theo, { newPackage: autumn }],
+    [theo, { packageId: released.documentId, asNew: copied }],
+    [nick, { sourcePublicationId: housePublication, asNew: copied }],
+  ])
+    sameRefusal(
+      await w.post(who, "/api/v1/design-drafts", input),
+      await design(who, { verb: "draft", ...input }),
+      404,
+      "not-found",
+      JSON.stringify(input),
+    );
+  assert.deepEqual(await d.written(), before);
+
+  // An empty package, then one of its designs changed: `next` proposes the new package.
+  const opened = ok(await design(paula, { verb: "draft", newPackage: autumn }));
+  assert.equal(opened.kind, "design-package");
+  assert.equal(opened.lineage, null);
+  // A name in use is the route's own sentence, so the model can choose another.
+  sameRefusal(
+    await w.post(erin, "/api/v1/design-drafts", { newPackage: autumn }),
+    await design(erin, { verb: "draft", newPackage: autumn }),
+    409,
+    "conflict",
+    "a taken name",
+  );
+  const { rows } = await w.db.query(
+    "SELECT m.member_draft_document_id AS id FROM design_package_draft_members m JOIN documents x ON x.id=m.member_draft_document_id WHERE m.package_draft_document_id=$1 AND x.kind='theme'",
+    [opened.documentId],
+  );
+  const theme = ok(
+    await design(paula, { verb: "read", documentId: rows[0].id }),
+  );
+  const wrote = ok(
+    await design(paula, {
+      verb: "write",
+      documentId: rows[0].id,
+      expectedRevision: theme.revisionId,
+      text: theme.text.replace(/^label: .*$/m, "label: Autumn leaves"),
+    }),
+  );
+  const bump = wrote.packageBump;
+  assert.equal(bump.packageId, null);
+  assert.equal(bump.ok, true, JSON.stringify(bump.problems));
+  assert.match(wrote.next, /targetFolderId Design › Themes/);
+  const submitted = ok(
+    await tool(paula, "proposal_submit", {
+      targetFolderId: d.sections["design-themes"].id,
+      submittedDocumentId: bump.packageDraftId,
+      submittedRevisionId: bump.packageDraftRevisionId,
+      expectedPublicationId: null,
+    }),
+  );
+  const { proposal } = ok(
+    await tool(paula, "proposal_get", { proposalId: submitted.proposal.id }),
+  );
+  assert.equal(proposal.packageMembers.length, 3);
+  // Nothing follows a package that was never published: there is no impact to report, as on the
+  // route.
+  sameRefusal(
+    await w.get(paula, `/api/v1/proposals/${proposal.id}/design-impact`),
+    await design(paula, { verb: "impact", proposalId: proposal.id }),
+    404,
+    "not-found",
+    "the impact of a new package",
+  );
+  d.published(await w.approve(erin, proposal));
+  assert.deepEqual(
+    ok(await design(paula, { verb: "area" }))
+      .packages.map((each) => [each.name, each.version])
+      .sort(),
+    [
+      ["autumn", "1.0.0"],
+      [released.name, released.version],
+    ],
+  );
+
+  // A copy of the package, an empty story design, and a copy of one: each a draft of its own.
+  for (const input of [
+    { packageId: released.documentId, asNew: copied },
+    { newStoryDesign: { name: "winter", label: "Winter" } },
+    {
+      sourcePublicationId: housePublication,
+      asNew: { name: "house-two", label: "House two" },
+    },
+  ]) {
+    const draft = ok(await design(paula, { verb: "draft", ...input }));
+    assert.equal(draft.lineage, null, JSON.stringify(draft));
+    const held = ok(
+      await design(paula, { verb: "read", documentId: draft.documentId }),
+    );
+    assert.equal(held.name, (input.asNew ?? input.newStoryDesign).name);
+    assert.equal(held.version, "1.0.0");
+  }
+  assert.equal(
+    ok(await design(paula, { verb: "area" })).packages.length,
+    2,
+    "a copy publishes nothing",
   );
 });

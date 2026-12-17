@@ -16,17 +16,21 @@ import type { DesignDraft, ManagedDocument } from "./guards";
 import { managedClient } from "./store";
 
 export interface PackagedDraft {
-  packageId: string;
+  /** The published package; null while the package is new (DG-548), which then has a draft. */
+  packageId: string | null;
   /** The package draft that holds this design's draft; null when the draft is in none. */
   packageDraftId: string | null;
 }
 
-/** Whether `document` can be a design's draft of a packaged design: a design, and a copy. */
+/**
+ * Whether `document` can be a packaged design's draft: a design that is a copy, or a new one
+ * (DG-548: a new package's designs have no published source). A published design is neither.
+ */
 export function maybePackagedDraft(
-  document: Pick<ManagedDocument, "kind" | "lineage">,
+  document: Pick<ManagedDocument, "kind" | "lineage" | "publicationId">,
 ): boolean {
   return (
-    document.lineage !== null &&
+    (document.lineage !== null || document.publicationId === null) &&
     (document.kind === "theme" ||
       document.kind === "story-template" ||
       document.kind === "document-design")
@@ -43,9 +47,10 @@ export async function readPackagedDraft(
       documentId,
       signal,
     );
-    return packageId === null
+    const packageDraftId = bump?.packageDraftId ?? null;
+    return packageId === null && packageDraftId === null
       ? null
-      : { packageId, packageDraftId: bump?.packageDraftId ?? null };
+      : { packageId, packageDraftId };
   } catch (error) {
     if (isAbort(error)) throw error;
     return null;
@@ -74,7 +79,10 @@ export function useKnownPackagedDraft(
 
 /** Asks for the open design draft's package. Null at once for a page that cannot be one. */
 export function usePackagedDraft(
-  document: Pick<ManagedDocument, "id" | "kind" | "lineage"> | null,
+  document: Pick<
+    ManagedDocument,
+    "id" | "kind" | "lineage" | "publicationId"
+  > | null,
   mayEdit: boolean,
 ): PackagedDraft | null | undefined {
   const id =
@@ -96,16 +104,19 @@ export function usePackagedDraft(
 
 /** Opens the person's draft of the package: the one around the design, else theirs or a new one. */
 export async function openPackageDraft(packaged: PackagedDraft): Promise<void> {
+  const { packageId } = packaged;
   let id = packaged.packageDraftId;
-  if (id === null)
+  if (id === null) {
+    if (packageId === null) return;
     try {
       const draft: DesignDraft = await managedClient().createDesignDraft({
-        packageId: packaged.packageId,
+        packageId,
       });
       id = draft.packageDraftId ?? draft.id;
     } catch (error) {
       toast.error(refusalDetail(managedErrorMessage(error)));
       return;
     }
+  }
   navigate({ kind: "managed", view: "document", id });
 }

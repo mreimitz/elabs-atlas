@@ -377,10 +377,11 @@ export function titlePosition(v) {
  * its own (`publishPackageProposal`). Nobody submitted or decided it, so a proposal list names the
  * package's proposal only. Such a row is the approved one whose member draft and revision a package
  * proposal's snapshot holds; an added or removed member's snapshot row names the design itself, not
- * a draft, and hides nothing.
+ * a draft, and hides nothing. DG-548: a design the package published for the first time was an
+ * internal proposal into its Design section; its snapshot row expects no publication.
  */
 const NOT_A_PACKAGE_MEMBERS_OWN =
-  "NOT (status='approved' AND EXISTS(SELECT 1 FROM design_package_proposal_members s WHERE s.member_document_id=proposals.target_document_id AND s.submitted_document_id=proposals.submitted_document_id AND s.submitted_revision_id=proposals.submitted_revision_id AND s.submitted_document_id<>s.member_document_id))";
+  "NOT (status='approved' AND EXISTS(SELECT 1 FROM design_package_proposal_members s WHERE s.submitted_document_id=proposals.submitted_document_id AND s.submitted_revision_id=proposals.submitted_revision_id AND ((s.member_document_id=proposals.target_document_id AND s.submitted_document_id<>s.member_document_id) OR (proposals.target_document_id IS NULL AND s.expected_publication_id IS NULL))))";
 const perRow = {
   size: (table, id) => [
     `SELECT octet_length(canonical_catalog_json(${table === "proposals" ? "to_jsonb(t)-'comment'" : "to_jsonb(t)"}))::bigint AS bytes FROM ${table} t WHERE id=$1`,
@@ -1748,10 +1749,12 @@ export function readModelRepositories(
     delete p.comment;
     // DG-547: the folders of the members a theme package proposal changes (its submit's member
     // snapshot), which decide who reviews it (policy.mjs `reviewer`). No other kind has any.
+    // DG-548: a design it publishes for the first time counts as in the Design section it will be
+    // published into; without that section it stays in its author's folder, which no one reviews.
     if (m.submittedKind === "design-package") {
       const rows = (
         await tx.query(
-          "SELECT DISTINCT d.folder_id FROM design_package_proposal_members m JOIN documents d ON d.id=m.member_document_id WHERE m.proposal_id=$1 ORDER BY d.folder_id LIMIT $2",
+          "SELECT DISTINCT COALESCE(s.id,d.folder_id) AS folder_id FROM design_package_proposal_members m JOIN documents d ON d.id=m.member_document_id LEFT JOIN folders s ON m.expected_publication_id IS NULL AND s.deleted_at IS NULL AND s.slot=CASE d.kind WHEN 'theme' THEN 'design-themes' WHEN 'story-template' THEN 'design-stories' WHEN 'document-design' THEN 'design-documents' END WHERE m.proposal_id=$1 ORDER BY 1 LIMIT $2",
           [id, MAX_PACKAGE_FOLDERS + 1],
         )
       ).rows;

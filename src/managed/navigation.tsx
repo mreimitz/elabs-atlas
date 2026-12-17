@@ -160,6 +160,7 @@ import {
   useFolderAudience,
 } from "./folder-audience";
 import { homeMenuHandlers } from "./home-menu-handlers"; // DG-315
+import { NEW_DESIGN_WORDS } from "./publish-to-public";
 import { approvesOwnProposal, withProposeLabel } from "./self-approval"; // DG-315
 import { NAV_LABELS } from "./nav-labels";
 import { openAction } from "./action-host";
@@ -585,7 +586,11 @@ export function documentMenuItems(
   if (actions.moveDocument) items.push("move");
   if (document?.permissions.copy) items.push("copy");
   if (document) {
-    if (document.permissions.submit) items.push("submit");
+    // DG-548: a new design is never published in place: its one entry proposes it into Design.
+    const newDesign =
+      document.permissions.publish &&
+      NEW_DESIGN_WORDS[document.kind] !== undefined;
+    if (document.permissions.submit && !newDesign) items.push("submit");
     if (document.permissions.publish) items.push("publish");
     if (document.permissions.history) items.push("history");
     if (usedIn) items.push("used-in");

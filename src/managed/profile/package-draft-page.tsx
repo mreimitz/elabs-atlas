@@ -117,6 +117,9 @@ export function PackageDraftPage({ path, form, readOnly }: ProfilePageProps) {
     head?.id ?? null,
   );
   const bump = check.status === "ready" ? check.bump : null;
+  const maySubmit = shown?.document.lineage
+    ? shown.permissions.submit
+    : shown?.permissions.publish;
   const packageId = shown?.document.lineage?.sourceDocumentId ?? null;
   const pack = hosted?.data.packages?.find(
     (entry) => entry.documentId === packageId,
@@ -169,7 +172,7 @@ export function PackageDraftPage({ path, form, readOnly }: ProfilePageProps) {
           {draft?.description ? <Text>{draft.description}</Text> : null}
         </div>
         {/* While editing, the bar's Done is the screen's one accent. */}
-        {!form && mayEdit && shown?.permissions.submit ? (
+        {!form && mayEdit && shown && maySubmit ? (
           <Button
             className={PROFILE_PHONE_TARGET}
             aria-haspopup="dialog"
@@ -177,7 +180,8 @@ export function PackageDraftPage({ path, form, readOnly }: ProfilePageProps) {
             data-slot="package-submit"
             onClick={() =>
               openAction({
-                kind: "submit",
+                // DG-548: a new package has no published one to change: it is proposed into Design.
+                kind: shown.document.lineage ? "submit" : "publish",
                 document: shown.document,
                 head: shown.head,
               })

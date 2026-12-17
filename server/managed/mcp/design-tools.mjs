@@ -545,7 +545,7 @@ export function designWriter({ reads, writes, copies, proposals, design }) {
     const { diagnostics, ...rest } = revision;
     const revisionId = rest.id ?? "revision.id";
     // A draft of a published design goes back to it; a never-published draft of the
-    // caller's own (a new theme or document design) goes into its Design section.
+    // caller's own (a new or copied design) goes into its Design section.
     const next = bump
       ? proposePackage(
           bump,
@@ -607,9 +607,16 @@ const versionAdvice = (bump) =>
     ? ""
     : ` The theme package cannot be proposed like this yet: ${bump.problems.join(" ")} Its version is set in the package draft (documentId ${bump.packageDraftId}).`;
 
-/** DG-547: how to propose the package draft `bump` is about, at its revision `revisionId`. */
+/**
+ * DG-547: how to propose the package draft `bump` is about, at its revision `revisionId`. A
+ * package that is not published yet (DG-548) goes into Design › Themes instead of back to one.
+ */
 const proposePackage = (bump, revisionId) =>
-  `Propose the theme package, which holds this change, with proposal_submit: targetDocumentId ${bump.packageId}, submittedDocumentId ${bump.packageDraftId}, submittedRevisionId ${revisionId}, expectedPublicationId ${bump.expectedPublicationId}.${versionAdvice(bump)}`;
+  `Propose the theme package, which holds this change, with proposal_submit: ${
+    bump.packageId
+      ? `targetDocumentId ${bump.packageId}`
+      : "targetFolderId Design › Themes (design verb area)"
+  }, submittedDocumentId ${bump.packageDraftId}, submittedRevisionId ${revisionId}, expectedPublicationId ${bump.expectedPublicationId ?? "null"}.${versionAdvice(bump)}`;
 
 /** What a failed write carries besides its code: the diagnostics and a draft already made. */
 export const designWriteExtra = (state) => ({

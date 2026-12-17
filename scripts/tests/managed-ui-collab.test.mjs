@@ -1239,6 +1239,19 @@ test("Publish to Public: offered on own Personal documents, folders of the match
   );
   assert.deepEqual(ids("story-template"), []);
   assert.deepEqual(PUBLIC_SLOTS["story-template"], ["design-stories"]);
+  // DG-327, DG-548: every new design has its one Design section, as the server's registry says.
+  const { assetKind } = await import("../../server/managed/asset-kinds.mjs");
+  for (const kind of [
+    "theme",
+    "story-template",
+    "document-design",
+    "design-package",
+  ])
+    assert.deepEqual(
+      PUBLIC_SLOTS[kind],
+      [...assetKind(kind).proposalSlots],
+      kind,
+    );
   assert.deepEqual(publicDestinations("diagram", null, folders), []);
   assert.deepEqual(
     publicDestinations("diagram", { status: "absent" }, folders),

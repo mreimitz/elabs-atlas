@@ -35,18 +35,6 @@ export const PUBLISH_LABELS = {
   titleDocument: "Publish document to Public",
   titleProduct: "Publish product to Public",
   titleProject: "Publish project to Public",
-  /**
-   * DG-327: a new theme's draft is proposed into Design › Themes, its one section; a draft of a
-   * published theme is a copy and goes through Suggest changes to its source instead.
-   */
-  titleTheme: "Suggest a new theme",
-  descriptionTheme:
-    "Once a design owner approves it, it is published as a new theme in Design › Themes. Base stays as it is, and this draft stays in Personal.",
-  whoTextTheme: "Everyone who chooses a theme for their work.",
-  youOwnTheme: "You own the new theme.",
-  noteHintTheme: "A design owner of Themes reads this before approving.",
-  reviewFooterTheme:
-    "A design owner of Themes approves it before anyone else sees it.",
   designArea: "Design",
   description:
     "Once it is approved, a copy appears in the Public folder you choose. This document stays in Personal as your draft.",
@@ -75,6 +63,89 @@ export const PUBLISH_LABELS = {
   } satisfies Record<DocumentKind, string>,
 } as const;
 
+/** What the publish dialog and the bar's badge say about a new design of one kind. */
+export interface NewDesignWords {
+  /** The Design section it is proposed into, as Design names it. */
+  section: string;
+  title: string;
+  description: string;
+  who: string;
+  youOwn: string;
+  noteHint: string;
+  reviewFooter: string;
+}
+
+const newDesignWords = (
+  noun: string,
+  section: string,
+  who: string,
+  kept = "",
+): NewDesignWords => ({
+  section,
+  title: `Suggest a new ${noun}`,
+  description: `Once a design owner approves it, it is published as a new ${noun} in Design › ${section}. ${kept}This draft stays in Personal.`,
+  who,
+  youOwn: `You own the new ${noun}.`,
+  noteHint: `A design owner of ${section} reads this before approving.`,
+  reviewFooter: `A design owner of ${section} approves it before anyone else sees it.`,
+});
+
+/**
+ * DG-327, DG-548: a new design's draft is proposed into its one Design section; a draft of a
+ * published design is a copy and goes through Suggest changes to its source instead. A theme
+ * package is reviewed by the owners of every design it holds (DG-547).
+ */
+export const NEW_DESIGN_WORDS: Partial<Record<DocumentKind, NewDesignWords>> = {
+  theme: newDesignWords(
+    "theme",
+    "Themes",
+    "Everyone who chooses a theme for their work.",
+    "Base stays as it is. ",
+  ),
+  "story-template": newDesignWords(
+    "story design",
+    "Story designs",
+    "Everyone who chooses a design for a story.",
+  ),
+  "document-design": newDesignWords(
+    "document design",
+    "Document designs",
+    "Everyone who chooses a design for a document.",
+  ),
+  "design-package": {
+    ...newDesignWords(
+      "theme package",
+      "Themes",
+      "Everyone who chooses a design for their work.",
+    ),
+    description:
+      "Once the design owners approve it, the package and every design in it are published in Design together. The drafts stay in Personal.",
+    noteHint:
+      "The design owners of every design in it read this before approving.",
+    reviewFooter:
+      "The design owners of every design in it approve it before anyone else sees it.",
+  },
+};
+
+/**
+ * A new design's draft: a design in the person's own Personal area that is neither a copy of a
+ * published one nor already published from here.
+ */
+export function isNewDesignDraft(
+  document: Partial<Pick<ManagedDocument, "kind" | "publishedAs">> & {
+    lineage?: unknown;
+  },
+  inPersonal: boolean,
+): boolean {
+  return (
+    inPersonal &&
+    document.kind !== undefined &&
+    NEW_DESIGN_WORDS[document.kind] !== undefined &&
+    (document.lineage ?? null) === null &&
+    (document.publishedAs ?? null) === null
+  );
+}
+
 /**
  * The fixed Public folders each kind may be proposed into, in the order offered: with their
  * subfolders. Catalog entries go to the Catalog area (DG-299): its root and every folder below it. DG-298:
@@ -101,17 +172,16 @@ export const PUBLIC_SLOTS: Record<DocumentKind, readonly FolderSlot[]> = {
   project: ["public-projects"],
   // DG-256: a Product goes public with its whole folder, into Public/Products.
   product: ["public-products"],
-  // DG-327: a new theme goes to Design › Themes. DG-320: a theme or a document design is never
-  // published into Public; a document design's review into the Design area is a later item.
+  // DG-327, DG-548: a new design goes to its own Design section, never into Public.
   theme: ["design-themes"],
-  "document-design": [],
+  "document-design": ["design-documents"],
   // DG-533: a whiteboard goes where a document goes (the server's `proposalSlots`).
   whiteboard: ANY_KIND,
   // DG-554: a chart too.
   chart: ANY_KIND,
-  // DG-547: a theme package is never published into Public: the server makes it in Design ›
-  // Themes, and a change to it is proposed from its draft.
-  "design-package": [],
+  // DG-548: a new theme package goes to Design › Themes, which lists packages; a change to a
+  // published one is proposed from its draft.
+  "design-package": ["design-themes"],
 };
 
 /**

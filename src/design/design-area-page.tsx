@@ -35,6 +35,7 @@ import {
 } from "./design-source";
 import { NewDraftDialog } from "./new-draft-dialog";
 import { NewDocumentDesignDialog } from "./new-document-design-dialog";
+import { NewStoryDesignDialog } from "./new-story-design-dialog";
 import { NewThemeDialog } from "./new-theme-dialog";
 import type { DesignDefaults } from "../managed/guards";
 import { reviewsActions, useReviews } from "../reviews/reviews-store";
@@ -166,16 +167,18 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
     },
     [remember],
   );
-  // New theme (DG-327): a brand-new theme starts as a private draft; the server decides again.
-  const [startingTheme, setStartingTheme] = useState(false);
-  const createTheme = useCallback(() => {
-    remember();
-    setStartingTheme(true);
-  }, [remember]);
-  const [startingDocumentDesign, setStartingDocumentDesign] = useState(false);
-  const createDocumentDesign = useCallback(() => {
-    remember();
-    setStartingDocumentDesign(true);
+  // A brand-new design (DG-327, DG-548) starts as a private draft; the server decides again.
+  const [starting, setStarting] = useState<DesignSectionKey | null>(null);
+  const startNew = useMemo(() => {
+    const opens = (key: DesignSectionKey) => () => {
+      remember();
+      setStarting(key);
+    };
+    return {
+      themes: opens("themes"),
+      stories: opens("stories"),
+      documents: opens("documents"),
+    };
   }, [remember]);
   const draftEntries = useMemo(
     () =>
@@ -208,8 +211,13 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
       ...(shown.data.administrator ? { setDefault } : {}),
       createDraft,
       draftable,
-      ...(shown.data.changes?.themes ? { createTheme } : {}),
-      ...(shown.data.changes?.documents ? { createDocumentDesign } : {}),
+      ...(shown.data.changes?.themes ? { createTheme: startNew.themes } : {}),
+      ...(shown.data.changes?.stories
+        ? { createStoryDesign: startNew.stories }
+        : {}),
+      ...(shown.data.changes?.documents
+        ? { createDocumentDesign: startNew.documents }
+        : {}),
       proposals,
       proposalsFailed,
       retryProposals: () => setProposalsAttempt((value) => value + 1),
@@ -221,8 +229,7 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
       setDefault,
       createDraft,
       draftable,
-      createTheme,
-      createDocumentDesign,
+      startNew,
       proposals,
       proposalsFailed,
     ],
@@ -335,14 +342,19 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
           onClose={() => setDrafting(null)}
           onCloseAutoFocus={onCloseAutoFocus}
         />
-        <NewDocumentDesignDialog
-          open={startingDocumentDesign}
-          onClose={() => setStartingDocumentDesign(false)}
+        <NewThemeDialog
+          open={starting === "themes"}
+          onClose={() => setStarting(null)}
           onCloseAutoFocus={onCloseAutoFocus}
         />
-        <NewThemeDialog
-          open={startingTheme}
-          onClose={() => setStartingTheme(false)}
+        <NewStoryDesignDialog
+          open={starting === "stories"}
+          onClose={() => setStarting(null)}
+          onCloseAutoFocus={onCloseAutoFocus}
+        />
+        <NewDocumentDesignDialog
+          open={starting === "documents"}
+          onClose={() => setStarting(null)}
           onCloseAutoFocus={onCloseAutoFocus}
         />
       </div>

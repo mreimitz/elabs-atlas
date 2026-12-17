@@ -30,6 +30,7 @@ import {
   requirePlan,
   withPackageMembers,
 } from "../../server/managed/package-plan.mjs";
+import { newPackageTexts } from "../../server/managed/design-start.mjs";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
 import { sampleDesign } from "./helpers/presentation-brand.mjs";
 import { managedValidator } from "./helpers/managed-ui-fixtures.mjs";
@@ -217,6 +218,7 @@ function world() {
       const row = {
         memberDocumentId: pub.documentId,
         memberDraftId: randomUUID(),
+        kind: pub.kind,
         headRevisionId: save(text),
         basePublicationId: pub.publicationId,
         live,
@@ -224,9 +226,24 @@ function world() {
       drafts.push(row);
       return row;
     },
+    /** DG-548: the member draft of a design of `kind` that does not exist yet. */
+    fresh(kind, text) {
+      const id = randomUUID();
+      const row = {
+        memberDocumentId: id,
+        memberDraftId: id,
+        kind,
+        headRevisionId: save(text),
+        basePublicationId: null,
+        live: true,
+      };
+      drafts.push(row);
+      return row;
+    },
     async plan(pack, text, readable = everyone) {
       return packagePlan(tx, {
         packageDocumentId: pack.documentId,
+        newPackage: pack.newPackage === true,
         text,
         drafts: await memberDraftTexts(tx, randomUUID()),
         readable,
@@ -799,6 +816,7 @@ test("a package proposal names its changed, added and removed designs, open or d
   const proposalId = randomUUID();
   const asIs = (pub) => ({
     memberDocumentId: pub.documentId,
+    kind: pub.kind,
     submittedDocumentId: pub.documentId,
     submittedRevisionId: pub.revisionId,
     expectedPublicationId: pub.publicationId,
@@ -840,6 +858,155 @@ test("a package proposal names its changed, added and removed designs, open or d
   const other = { kind: "theme", targetDocumentId: themePub.documentId };
   assert.equal(await withPackageMembers(w.tx, other), other);
   assert.equal("packageMembers" in other, false);
+});
+
+/** DG-548: an empty theme package `name` as its author starts it, every design a new draft. */
+function emptyPackage(w, name = "harbour") {
+  const start = newPackageTexts({ name, label: "Harbour" });
+  return {
+    start,
+    pack: { documentId: randomUUID(), newPackage: true },
+    rows: start.members.map((m) => w.fresh(m.kind, m.text)),
+  };
+}
+
+test("a new package: every design is added at its first version, and any first release passes", async () => {
+  const { w } = migrated();
+  const { start, pack, rows } = emptyPackage(w);
+  const plan = await w.plan(pack, start.text);
+  assert.deepEqual(plan.problems, []);
+  assert.equal(plan.current, null);
+  assert.deepEqual(brief(plan), [
+    ["added", "harbour", null, "1.0.0"],
+    ["added", "harbour", null, "1.0.0"],
+    ["added", "harbour", null, "1.0.0"],
+  ]);
+  assert.deepEqual(
+    plan.members.map((m) => [m.kind, m.draftId, m.publicationId, m.text]),
+    rows.map((row, at) => [
+      row.kind,
+      row.memberDraftId,
+      null,
+      start.members[at].text,
+    ]),
+  );
+  assert.equal(plan.text, start.text);
+  const bump = {
+    packageId: null,
+    packageDraftId: pack.documentId,
+    packageDraftRevisionId: randomUUID(),
+    expectedPublicationId: null,
+    ...packageBump(plan),
+  };
+  assert.equal(bump.ok, true);
+  assert.equal(bump.name, "harbour");
+  assert.equal(bump.currentVersion, null);
+  validateManagedModel("DesignPackageBump", bump);
+
+  // The version a member's draft declares is its first; the package line follows it.
+  w.texts.set(
+    rows[0].headRevisionId,
+    start.members[0].text.replace("version: 1.0.0", "version: 1.3.0"),
+  );
+  const later = await w.plan(pack, start.text);
+  assert.deepEqual(later.problems, []);
+  assert.equal(later.manifest["theme-version"], "1.3.0");
+  // The current packages are untouched by it.
+  await assert.rejects(
+    w.plan({ documentId: pack.documentId }, start.text),
+    (error) => error.code === "not-found",
+  );
+});
+
+test("a new package or design under a name in use is refused, and so is one left out", async () => {
+  const { w } = migrated();
+  const taken = emptyPackage(w, "corporate");
+  const plan = await w.plan(taken.pack, taken.start.text);
+  assert.deepEqual(plan.members, []);
+  assert.deepEqual(plan.problems, [
+    "A theme named corporate already exists. Give the new one another name, in its draft and in the package.",
+    "A theme package named corporate already exists. Give the new one another name.",
+  ]);
+  assert.throws(() => requirePlan(plan), {
+    code: "template-version-refused",
+  });
+
+  const other = migrated().w;
+  const { start, pack } = emptyPackage(other);
+  other.fresh("document-design", start.members[2].text);
+  other.fresh(
+    "story-template",
+    start.members[1].text.replace("template: harbour", "template: pier"),
+  );
+  other.fresh("theme", "theme: [");
+  assert.deepEqual((await other.plan(pack, start.text)).problems, [
+    "Two new drafts are both the document design harbour. Rename one, or delete it.",
+    "The new story design pier is not in the theme package. Add it to the package, or delete that draft.",
+    "The draft of a new theme is not valid. Fix its diagnostics and save it.",
+  ]);
+});
+
+test("a design that is new joins a published package with a minor", async () => {
+  const { w, pack } = migrated();
+  const second = w.fresh(
+    "story-template",
+    deckAt("1.0.0", (d) => d, "second"),
+  );
+  const named = { "story-designs": { house: "2.1.0", second: "0.0.1" } };
+  const plan = await w.plan(pack, at("1.1.0", named));
+  assert.deepEqual(plan.problems, []);
+  assert.deepEqual(brief(plan), [["added", "second", null, "1.0.0"]]);
+  assert.equal(plan.members[0].draftId, second.memberDraftId);
+  assert.equal(plan.manifest["story-designs"].second, "1.0.0");
+  assert.equal((await w.plan(pack, at("1.0.1", named))).suggested, "1.1.0");
+});
+
+test("a proposal of a new package names its designs, and its snapshot plans the same", async () => {
+  const { w } = migrated();
+  const { start, pack, rows } = emptyPackage(w);
+  const proposalId = randomUUID();
+  w.snapshots.set(
+    proposalId,
+    rows.map((row) => ({
+      memberDocumentId: row.memberDocumentId,
+      kind: row.kind,
+      submittedDocumentId: row.memberDraftId,
+      submittedRevisionId: row.headRevisionId,
+      expectedPublicationId: null,
+    })),
+  );
+  const dto = await withPackageMembers(w.tx, {
+    id: proposalId,
+    kind: "design-package",
+    targetDocumentId: null,
+    submittedRevisionId: w.save(start.text),
+  });
+  const validate = managedValidator("PackageProposalMember");
+  for (const member of dto.packageMembers)
+    assert.ok(validate(member), JSON.stringify(validate.errors));
+  assert.deepEqual(
+    dto.packageMembers.map((m) => [
+      m.change,
+      m.kind,
+      m.name,
+      m.currentVersion,
+      m.proposedVersion,
+      m.expectedPublicationId,
+    ]),
+    start.members.map((m) => ["added", m.kind, "harbour", null, "1.0.0", null]),
+  );
+  const snapshot = await proposalSnapshot(w.tx, proposalId);
+  assert.ok(snapshot.rows.every(snapshot.isChanged));
+  const plan = await packagePlan(w.tx, {
+    packageDocumentId: pack.documentId,
+    newPackage: true,
+    text: start.text,
+    drafts: snapshot.drafts,
+    readable: everyone,
+    tenantId: TENANT,
+  });
+  assert.deepEqual(plan.problems, []);
+  assert.equal(plan.members.length, 3);
 });
 
 /** The services over world `w`: `documents` by id, `writes` the ids the person may save. */

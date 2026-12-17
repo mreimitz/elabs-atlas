@@ -21,7 +21,18 @@ import {
   DESIGN_RECORD_KINDS,
   MAX_DESIGN_BATCH,
 } from "./repositories/design-records.mjs";
-import { parsePackage } from "./design-packages.mjs";
+import { packageMembers, parsePackage } from "./design-packages.mjs";
+import {
+  copiedDesignText,
+  copiedNames,
+  copiedPackageTexts,
+  newPackageTexts,
+  tooLongName,
+} from "./design-start.mjs";
+import {
+  declaredStoryDesignName,
+  newStoryDesignText,
+} from "./story-template-start.mjs";
 import { designIdentity } from "./design-resolution.mjs";
 import {
   declaredThemeName,
@@ -243,7 +254,7 @@ function saveKind(input, options) {
 /** Transport-independent commands. preparedCommands is trusted internal composition only. */
 /**
  * The kinds the internal manifest create makes (createTemplate, createDesign; DG-323; DG-547:
- * a theme package, which the package backfill alone creates; a person's draft is a copy).
+ * a theme package, which the package backfill creates, and since DG-548 a person who starts one).
  */
 const DESIGN_CREATE_KINDS = Object.freeze([
   "story-template",
@@ -251,6 +262,28 @@ const DESIGN_CREATE_KINDS = Object.freeze([
   "document-design",
   "design-package",
 ]);
+/** DG-548: the Design section each kind is published in, and what a refused name calls it. */
+const DESIGN_SECTIONS = Object.freeze({
+  theme: { slot: "design-themes", noun: "theme", code: "theme-name-taken" },
+  "story-template": {
+    slot: "design-stories",
+    noun: "story design",
+    code: "design-name-taken",
+  },
+  "document-design": {
+    slot: "design-documents",
+    noun: "document design",
+    code: "document-design-name-taken",
+  },
+  "design-package": {
+    slot: "design-themes",
+    noun: "theme package",
+    code: "design-name-taken",
+  },
+});
+/** Whether package document `doc` (`followerCandidates`) is the workspace's, not a person's draft. */
+export const inDesignArea = (doc) =>
+  Boolean(doc.publicationId) || doc.slot === DESIGN_SECTIONS.theme.slot;
 
 export function createContentServices(config) {
   const c = createServiceContext(config),
@@ -722,8 +755,7 @@ export function createContentServices(config) {
     manifest,
     requestId,
     kind = "story-template",
-    newTheme,
-    newDocumentDesign,
+    newDesign,
     revisionKind,
   }) {
     requireUuid(folderId);
@@ -780,11 +812,11 @@ export function createContentServices(config) {
       source,
       policyMutation: false,
       ...(firstKind ? { revisionKind: firstKind } : {}),
-      // DG-327: a new theme's draft decides its section and its name again when it is written.
-      ...(newTheme ? { newTheme } : {}),
-      ...(newDocumentDesign ? { newDocumentDesign } : {}),
-      // DG-547: a new theme package's name, checked again under the package lock.
-      ...(kind === "design-package"
+      // DG-327, DG-548: a new design's draft decides its section and its name again when it is
+      // written.
+      ...(newDesign ? { newDesign: { kind, name: newDesign } } : {}),
+      // DG-547: the backfill's new theme package, its name checked again under the package lock.
+      ...(kind === "design-package" && !newDesign
         ? { newPackage: { name: parsePackage(manifest).manifest?.package } }
         : {}),
     });
@@ -1492,7 +1524,7 @@ export function createContentServices(config) {
       data = sources.get(p.source);
     if (p.type === "create") {
       // DG-547: the package lock before any document row (repositories `lockPackages`).
-      if (p.newPackage)
+      if (p.input.kind === "design-package")
         await tx.designRecords.lockPackages(c.settings.tenantId);
       const owner = p.input.parentDocumentId ?? null;
       await lock(
@@ -1530,14 +1562,13 @@ export function createContentServices(config) {
         });
       // DG-260: a project file only in a project folder of its homes.
       await profilesPlaceable(tx, c, state, folderId, [p.input.kind]);
-      // DG-327: a new theme's draft, decided again in the transaction that writes it.
-      if (p.newTheme) await newThemeAllowed(tx, actor, state, p.newTheme);
-      if (p.newDocumentDesign) {
-        await tx.designRecords.lockName(
-          "document-design",
-          p.newDocumentDesign.name,
-        );
-        await newDocumentDesignAllowed(tx, actor, state, p.newDocumentDesign);
+      // DG-327, DG-548: a new design's draft, decided again in the transaction that writes it.
+      if (p.newDesign) {
+        if (p.newDesign.kind === "story-template")
+          await tx.presentationTemplates.lockName(p.newDesign.name);
+        else if (p.newDesign.kind !== "design-package")
+          await tx.designRecords.lockName(p.newDesign.kind, p.newDesign.name);
+        await newDesignAllowed(tx, actor, state, p.newDesign);
       }
       if (p.newPackage) await newPackageAllowed(tx, p.newPackage);
       // DG-145: an Image asset's one image object (createImage), re-read.
@@ -2229,9 +2260,45 @@ export function createContentServices(config) {
     const input = structuredClone(
       validateRequest("CreateDesignDraft", request),
     );
-    if (input.newTheme) return newThemeDraft({ actor, input, requestId });
+    if (input.newPackage)
+      return newPackageDraft({ actor, requestId, ...input.newPackage });
+    if (input.asNew)
+      return copiedAsNew({
+        actor,
+        requestId,
+        packageId: input.packageId,
+        publicationId: input.sourcePublicationId,
+        ...input.asNew,
+      });
+    if (input.newTheme)
+      return newDesignDraft({
+        actor,
+        requestId,
+        kind: "theme",
+        ...input.newTheme,
+        text: newThemeText,
+      });
+    if (input.newStoryDesign)
+      return newDesignDraft({
+        actor,
+        requestId,
+        kind: "story-template",
+        ...input.newStoryDesign,
+        text: newStoryDesignText,
+      });
     if (input.newDocumentDesign)
-      return newDocumentDesignDraft({ actor, input, requestId });
+      return newDesignDraft({
+        actor,
+        requestId,
+        kind: "document-design",
+        ...input.newDocumentDesign,
+        text: ({ name, label }) =>
+          newDocumentDesignText({
+            name,
+            label,
+            family: input.newDocumentDesign.family ?? "plain",
+          }),
+      });
     if (input.packageId)
       return (
         await packageDraft({ actor, packageId: input.packageId, requestId })
@@ -2458,173 +2525,354 @@ export function createContentServices(config) {
     );
   }
   /**
-   * DG-547: a new theme package document named `name` is created under the package lock
-   * (repositories `lockPackages`), so two backfill passes never both create one. A live
-   * package document of that name already there (published, or a draft another pass made) is
-   * refused as `conflict` carrying its id (`packageDocumentId`); the backfill uses that one.
+   * DG-547: the live theme package document that declares `name`, or null. DG-548: `drafts`
+   * counts every person's draft too, so two people never start one name; without it only a
+   * package published, or lying in Design › Themes, counts (a person's draft is theirs).
    */
-  async function newPackageAllowed(tx, { name }) {
-    if (typeof name !== "string") throw new StoreError("invalid-input");
-    await tx.designRecords.lockPackages(c.settings.tenantId);
+  async function packageNamed(tx, name, { drafts }) {
     const docs = await tx.designRecords.followerCandidates({
       kind: "design-package",
       limit: MAX_DESIGN_BATCH,
     });
     if (docs.length > MAX_DESIGN_BATCH)
       throw new StoreError("capacity-exceeded");
+    const counted = docs.filter((d) => drafts || inDesignArea(d));
     const texts = await tx.designRecords.revisionTexts(
-      docs.map((d) => d.revisionId),
+      counted.map((d) => d.revisionId),
     );
-    const taken = docs.find(
-      (d) =>
-        parsePackage(texts.get(d.revisionId) ?? "").manifest?.package === name,
+    return (
+      counted.find(
+        (d) =>
+          parsePackage(texts.get(d.revisionId) ?? "").manifest?.package ===
+          name,
+      )?.documentId ?? null
     );
+  }
+  /**
+   * DG-547: the backfill's new theme package document named `name` is created under the package
+   * lock (repositories `lockPackages`), so two passes never both create one. A package document
+   * of that name already there (published, or one another pass made) is refused as `conflict`
+   * carrying its id (`packageDocumentId`); the backfill uses that one.
+   */
+  async function newPackageAllowed(tx, { name }) {
+    if (typeof name !== "string") throw new StoreError("invalid-input");
+    await tx.designRecords.lockPackages(c.settings.tenantId);
+    const taken = await packageNamed(tx, name, { drafts: false });
     if (taken)
       throw Object.assign(new StoreError("conflict"), {
-        packageDocumentId: taken.documentId,
+        packageDocumentId: taken,
       });
   }
   /**
-   * DG-327: whether the actor may start a new theme now, in `tx`: Design › Themes exists and
-   * the actor may change it (`designDraftDecision`, as a draft of one of its themes), and no
-   * live theme document declares `name` in its head or its current publication, nor is it
-   * reserved (base or a name the organization pack reserves). Refused by section first, so someone who may not draft there learns nothing about
-   * names. Answers the section's folder id.
+   * DG-327, DG-548: whether the actor may start designs of `kinds` now, in `tx`: the Design
+   * section of every one exists and the actor may change it (`designDraftDecision`, as a draft
+   * of a design there). Anyone else gets not-found.
    */
-  async function newThemeAllowed(tx, actor, state, { name }) {
+  async function designSectionsAllowed(tx, actor, state, kinds) {
     const root = await tx.folders.designRoot();
-    const section = root
-      ? (await tx.folders.slotChildren(root.id))["design-themes"]
-      : undefined;
-    if (!section) throw new StoreError("not-found");
-    const f = await authorized(tx, actor, state, "folder.read", {
-      kind: "folder",
-      id: section.id,
-    });
-    requireDecision(
-      designDraftDecision({
-        actor,
-        folderId: section.id,
-        facts: f,
-        now: state.now,
-      }),
-    );
-    const taken = Object.hasOwn(RESERVED_THEME_NAMES, name)
-      ? RESERVED_THEME_NAMES[name]
-      : (await tx.designRecords.themeNameTexts(name)).some(
-            (text) => declaredThemeName(text) === name,
-          )
-        ? `Another theme already uses the name ${name}. Choose another name.`
+    const children = root ? await tx.folders.slotChildren(root.id) : {};
+    for (const slot of new Set(kinds.map((k) => DESIGN_SECTIONS[k].slot))) {
+      const section = children[slot];
+      if (!section) throw new StoreError("not-found");
+      const facts = await authorized(tx, actor, state, "folder.read", {
+        kind: "folder",
+        id: section.id,
+      });
+      requireDecision(
+        designDraftDecision({
+          actor,
+          folderId: section.id,
+          facts,
+          now: state.now,
+        }),
+      );
+    }
+  }
+  /**
+   * DG-327, DG-548: refuses `name` for a new design of `kind` when a live one declares it, in
+   * its head or its current publication (drafts count, wherever they are), or it is reserved
+   * (base, a name the organization pack reserves, a built-in page layout). The refusal's
+   * `sentence` is for the person who chose the name.
+   */
+  async function designNameFree(tx, kind, name) {
+    const { noun, code } = DESIGN_SECTIONS[kind];
+    const inUse = `Another ${noun} already uses the name ${name}. Choose another name.`;
+    const declared = async (declaredName) =>
+      (await tx.designRecords.designNameTexts(kind, name)).some(
+        (text) => declaredName(text) === name,
+      );
+    let sentence = null;
+    if (kind === "theme")
+      sentence = Object.hasOwn(RESERVED_THEME_NAMES, name)
+        ? RESERVED_THEME_NAMES[name]
+        : (await tx.designRecords.themeNameTexts(name)).some(
+              (text) => declaredThemeName(text) === name,
+            )
+          ? inUse
+          : null;
+    else if (kind === "design-package")
+      sentence = (await packageNamed(tx, name, { drafts: true }))
+        ? inUse
         : null;
-    if (taken)
-      throw Object.assign(new StoreError("theme-name-taken"), {
-        sentence: taken,
-      });
-    return section.id;
+    else if (kind === "story-template")
+      sentence = (await declared(declaredStoryDesignName)) ? inUse : null;
+    else
+      sentence =
+        ["plain", "whitepaper"].includes(name) ||
+        (await declared(declaredDocumentDesignName))
+          ? inUse
+          : null;
+    if (sentence) throw Object.assign(new StoreError(code), { sentence });
   }
   /**
-   * DG-327: a new theme's draft. Refused (404) before the Personal root is provisioned, so a
-   * refusal writes nothing; then the internal design create makes the unlinked theme in the
-   * actor's Personal root, its text `newThemeText`, deciding the section and the name again in
-   * its own transaction. Answers the `DesignDraft` of a design with no version yet.
+   * Both of the above for one design. The section comes first, so someone who may not draft
+   * there learns nothing about names.
    */
-  async function newThemeDraft({ actor, input, requestId }) {
-    const name = input.newTheme.name,
-      label = input.newTheme.label.trim();
+  async function newDesignAllowed(tx, actor, state, { kind, name }) {
+    await designSectionsAllowed(tx, actor, state, [kind]);
+    await designNameFree(tx, kind, name);
+  }
+  /** The `DesignDraft` of a design that was never published: no source and no version yet. */
+  const firstDraftAnswer = (actor, kind, created) => ({
+    value: validateManagedModel("DesignDraft", {
+      id: created.value.id,
+      documentId: created.value.id,
+      authorId: actor.id,
+      lineage: null,
+      kind,
+      basePublicationId: null,
+      sourceVersion: null,
+      currentVersion: null,
+      packageDraftId: null,
+    }),
+    etag: created.etag,
+  });
+  /**
+   * DG-327, DG-548: the draft of a new design `name`, its text `text({ name, label })`. Refused
+   * before the Personal root is provisioned, so a refusal writes nothing; then the internal
+   * design create makes the unlinked design in the actor's Personal root, deciding the section
+   * and the name again in its own transaction.
+   */
+  async function newDesignDraft({
+    actor,
+    requestId,
+    kind,
+    name,
+    label: given,
+    text,
+  }) {
+    const label = given.trim();
     commandAudit(actor, "copy.create", requestId);
-    await c.store.read(async (tx) => {
-      const state = await c.authenticate(tx, actor);
-      await newThemeAllowed(tx, actor, state, { name });
-    });
+    await c.store.read(async (tx) =>
+      newDesignAllowed(tx, actor, await c.authenticate(tx, actor), {
+        kind,
+        name,
+      }),
+    );
+    const manifest = text({ name, label });
     const personal = (await ensurePersonalRoot(c, { actor, requestId })).value;
     const created = await settled(actor, () =>
       prepareCreateTemplate({
         actor,
         folderId: personal.id,
         title: label,
-        manifest: newThemeText({ name, label }),
+        manifest,
         requestId,
-        kind: "theme",
-        newTheme: { name },
+        kind,
+        newDesign: name,
       }),
     );
-    return {
-      value: validateManagedModel("DesignDraft", {
-        id: created.value.id,
-        documentId: created.value.id,
-        authorId: actor.id,
-        lineage: null,
-        kind: "theme",
-        basePublicationId: null,
-        sourceVersion: null,
-        currentVersion: null,
-        packageDraftId: null,
-      }),
-      etag: created.etag,
-    };
+    return firstDraftAnswer(actor, kind, created);
   }
-  async function newDocumentDesignAllowed(tx, actor, state, { name }) {
-    const root = await tx.folders.designRoot();
-    const section = root
-      ? (await tx.folders.slotChildren(root.id))["design-documents"]
-      : undefined;
-    if (!section) throw new StoreError("not-found");
-    const facts = await authorized(tx, actor, state, "folder.read", {
-      kind: "folder",
-      id: section.id,
+  /** DG-548: an empty theme package: a theme, a story design and a document design, all `name`. */
+  async function newPackageDraft({ actor, requestId, name, label: given }) {
+    const label = given.trim();
+    commandAudit(actor, "copy.create", requestId);
+    return startPackage({
+      actor,
+      requestId,
+      name,
+      label,
+      ...newPackageTexts({ name, label }),
     });
-    requireDecision(
-      designDraftDecision({
-        actor,
-        folderId: section.id,
-        facts,
-        now: state.now,
-      }),
-    );
-    if (
-      ["plain", "whitepaper"].includes(name) ||
-      (await tx.designRecords.documentDesignNameTexts(name)).some(
-        (text) => declaredDocumentDesignName(text) === name,
-      )
-    )
-      throw Object.assign(new StoreError("document-design-name-taken"), {
-        sentence: `Another document design already uses the name ${name}. Choose another name.`,
+  }
+  /**
+   * DG-548: the draft of a theme package that does not exist yet: the package text `text` and a
+   * draft of each of its designs `members` (`[{ kind, name, title, text }]`), all in the actor's
+   * Personal root, in one transaction under the package lock: every document or none. The actor
+   * must own the section of every kind in it, and every name must be free. Answers the package
+   * draft; each design is its own member of it (`insertPackageDraftMember`).
+   */
+  async function startPackage({
+    actor,
+    requestId,
+    name,
+    label,
+    text,
+    members,
+  }) {
+    await c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      await designSectionsAllowed(tx, actor, state, [
+        "design-package",
+        ...members.map((m) => m.kind),
+      ]);
+      await designNameFree(tx, "design-package", name);
+      for (const m of members) await designNameFree(tx, m.kind, m.name);
+    });
+    const personal = (await ensurePersonalRoot(c, { actor, requestId })).value;
+    const parts = [
+      ...members,
+      { kind: "design-package", name, title: label, text },
+    ];
+    for (let attempt = 1; ; attempt++) {
+      const handles = [];
+      for (const part of parts)
+        handles.push(
+          await prepareCreateTemplate({
+            actor,
+            folderId: personal.id,
+            title: part.title,
+            manifest: part.text,
+            requestId,
+            kind: part.kind,
+            newDesign: part.name,
+          }),
+        );
+      try {
+        return await c.store.transaction(async (tx) => {
+          await tx.designRecords.lockPackages(c.settings.tenantId);
+          const created = [];
+          for (const handle of handles)
+            created.push(await execute(tx, { actor, prepared: handle }));
+          const own = created.pop();
+          for (const member of created)
+            await tx.designRecords.insertPackageDraftMember({
+              packageDraftId: own.value.id,
+              memberDocumentId: member.value.id,
+              memberDraftId: member.value.id,
+            });
+          return firstDraftAnswer(actor, "design-package", own);
+        });
+      } catch (error) {
+        // As `settled`: the catalog changed between the capture and the commit.
+        if (attempt >= NAMESPACE_ATTEMPTS || !namespaceChanged(error))
+          throw error;
+      }
+    }
+  }
+  /**
+   * DG-548: a published design or theme package as a separate one named `name`: publication
+   * `publicationId`, or the current one of package `packageId`. Nothing of it points back: a new
+   * draft with version 1.0.0 and no source, proposed like any new design. The original stays as
+   * it is. A package's copy has a draft of every design it holds, under new names
+   * (design-start.mjs `copiedNames`); a single design keeps the theme it names.
+   */
+  async function copiedAsNew({
+    actor,
+    requestId,
+    packageId,
+    publicationId,
+    name,
+    label: given,
+  }) {
+    const label = given.trim();
+    commandAudit(actor, "copy.create", requestId);
+    const refused = (reason) =>
+      Object.assign(new StoreError("template-version-refused"), {
+        reasons: [reason],
       });
-  }
-  async function newDocumentDesignDraft({ actor, input, requestId }) {
-    const { name, family = "plain" } = input.newDocumentDesign;
-    const label = input.newDocumentDesign.label.trim();
-    commandAudit(actor, "copy.create", requestId);
-    await c.store.read(async (tx) => {
+    const source = await c.store.read(async (tx) => {
       const state = await c.authenticate(tx, actor);
-      await newDocumentDesignAllowed(tx, actor, state, { name });
+      const published = async (id) => {
+        const f = await authorized(tx, actor, state, "publication.read", {
+          kind: "publication",
+          id,
+        });
+        const p = f.publications[id];
+        return { kind: f.documents[p.documentId].kind, revision: p.revisionId };
+      };
+      let id = publicationId;
+      if (packageId !== undefined) {
+        const f = await authorized(tx, actor, state, "document.read", {
+          kind: "document",
+          id: packageId,
+        });
+        const d = f.documents[packageId];
+        if (d.kind !== "design-package" || !d.publicationId)
+          throw new StoreError("not-found");
+        id = d.publicationId;
+      }
+      const from = await published(id);
+      if (!Object.hasOwn(DESIGN_SECTIONS, from.kind))
+        throw new StoreError("not-found");
+      const text = async (revision) =>
+        designDraftText(
+          (await tx.designRecords.revisionTexts([revision])).get(revision) ??
+            "",
+        ).text;
+      if (from.kind !== "design-package")
+        return { kind: from.kind, text: await text(from.revision) };
+      const { manifest } = parsePackage(await text(from.revision));
+      if (!manifest) throw new StoreError("not-found");
+      const members = await tx.designRecords.packageReleaseMembers([id]);
+      await designSectionsAllowed(tx, actor, state, [
+        from.kind,
+        ...members.map((m) => m.kind),
+      ]);
+      const texts = new Map();
+      for (const m of members)
+        texts.set(
+          `${m.kind}\u0000${m.name}`,
+          await text((await published(m.memberPublicationId)).revision),
+        );
+      return { kind: from.kind, manifest, texts };
     });
-    const personal = (await ensurePersonalRoot(c, { actor, requestId })).value;
-    const created = await settled(actor, () =>
-      prepareCreateTemplate({
+    if (source.kind !== "design-package")
+      return newDesignDraft({
         actor,
-        folderId: personal.id,
-        title: label,
-        manifest: newDocumentDesignText({ name, label, family }),
         requestId,
-        kind: "document-design",
-        newDocumentDesign: { name },
+        kind: source.kind,
+        name,
+        label,
+        text: () => {
+          const text = copiedDesignText(source.kind, source.text, {
+            name,
+            label,
+          });
+          if (text === null)
+            throw refused(
+              "This design's text cannot be read, so it was not copied.",
+            );
+          return text;
+        },
+      });
+    const long = tooLongName(
+      copiedNames(packageMembers(source.manifest), {
+        was: source.manifest.package,
+        name,
       }),
     );
-    return {
-      value: validateManagedModel("DesignDraft", {
-        id: created.value.id,
-        documentId: created.value.id,
-        authorId: actor.id,
-        lineage: null,
-        kind: "document-design",
-        basePublicationId: null,
-        sourceVersion: null,
-        currentVersion: null,
-        packageDraftId: null,
-      }),
-      etag: created.etag,
-    };
+    if (long !== null)
+      throw refused(
+        `A design of this package would be named ${long}, which is longer than 64 characters. Choose a shorter name.`,
+      );
+    const copy = copiedPackageTexts(source.manifest, source.texts, {
+      name,
+      label,
+    });
+    if (copy.failed.length)
+      throw refused(
+        "One of this package's designs cannot be read, so the package was not copied.",
+      );
+    return startPackage({
+      actor,
+      requestId,
+      name,
+      label,
+      text: copy.text,
+      members: copy.members,
+    });
   }
   /**
    * The private copy every copy and draft is. DG-547: `packaged` of a theme package draft or of a

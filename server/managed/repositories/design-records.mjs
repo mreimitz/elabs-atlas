@@ -88,13 +88,14 @@ export function designRecordRepositories(tx) {
        * DG-326: the live documents of stored `kind` an impact report or a fan-out resolves,
        * newest first, at most `limit` (one more tells the caller the bound was reached), with
        * the revision that resolves: the current publication's, else the head. Whoever calls
-       * this decides what of them a person may see.
+       * this decides what of them a person may see. `slot` is the fixed folder the document lies
+       * directly in, or null.
        */
       async followerCandidates({ kind, limit }) {
         if (typeof kind !== "string") throw new StoreError("invalid-input");
         return (
           await tx.query(
-            "SELECT d.id,d.kind,d.title,d.owner_id,d.head_revision_id,d.publication_id,p.revision_id AS publication_revision_id FROM documents d LEFT JOIN publications p ON p.id=d.publication_id WHERE d.kind=$1 AND d.deleted_at IS NULL ORDER BY d.created_at DESC,d.id DESC LIMIT $2",
+            "SELECT d.id,d.kind,d.title,d.owner_id,d.head_revision_id,d.publication_id,p.revision_id AS publication_revision_id,f.slot FROM documents d LEFT JOIN publications p ON p.id=d.publication_id LEFT JOIN folders f ON f.id=d.folder_id WHERE d.kind=$1 AND d.deleted_at IS NULL ORDER BY d.created_at DESC,d.id DESC LIMIT $2",
             [kind, bound(limit) + 1],
           )
         ).rows.map((row) => ({
@@ -105,6 +106,7 @@ export function designRecordRepositories(tx) {
           headRevisionId: row.head_revision_id,
           publicationId: row.publication_id,
           revisionId: row.publication_revision_id ?? row.head_revision_id,
+          slot: row.slot ?? null,
         }));
       },
       /** DG-326: title and owner of documents `documentIds`: a Map from id to `{ title, ownerId }`. */
@@ -381,22 +383,27 @@ export function designRecordRepositories(tx) {
         return rows.map((row) => row.text);
       },
       /**
-       * Conservative candidates only; the caller parses each manifest to compare identities.
+       * The texts of the live designs of `kind` (heads and current publications) that may hold the
+       * name `name`. Conservative candidates only; the caller parses each manifest to compare identities.
        * A valid ASCII design id occurs literally unless YAML escapes encode it. Include any
        * backslash-bearing source as well, so quoted keys, flow mappings and escaped scalars
        * cannot bypass uniqueness. Keep the bounded lookup fail-closed on excess candidates.
        */
-      async documentDesignNameTexts(name, { limit = 200 } = {}) {
-        if (typeof name !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(name))
+      async designNameTexts(kind, name, { limit = 200 } = {}) {
+        if (
+          !["document-design", "story-template"].includes(kind) ||
+          typeof name !== "string" ||
+          !/^[a-z][a-z0-9-]{0,63}$/.test(name)
+        )
           throw new StoreError("invalid-input");
         const rows = (
           await tx.query(
             `SELECT text FROM (
-               SELECT convert_from(r.source_bytes,'UTF8') AS text FROM documents d JOIN revisions r ON r.id=d.head_revision_id WHERE d.kind='document-design' AND d.deleted_at IS NULL
+               SELECT convert_from(r.source_bytes,'UTF8') AS text FROM documents d JOIN revisions r ON r.id=d.head_revision_id WHERE d.kind=$3 AND d.deleted_at IS NULL
                UNION
-               SELECT convert_from(r.source_bytes,'UTF8') FROM documents d JOIN publications p ON p.id=d.publication_id JOIN revisions r ON r.id=p.revision_id WHERE d.kind='document-design' AND d.deleted_at IS NULL
+               SELECT convert_from(r.source_bytes,'UTF8') FROM documents d JOIN publications p ON p.id=d.publication_id JOIN revisions r ON r.id=p.revision_id WHERE d.kind=$3 AND d.deleted_at IS NULL
              ) t WHERE strpos(text, $1) > 0 OR strpos(text, chr(92)) > 0 LIMIT $2`,
-            [name, bound(limit) + 1],
+            [name, bound(limit) + 1, kind],
           )
         ).rows;
         if (rows.length > limit) throw new StoreError("capacity-exceeded");
@@ -681,19 +688,21 @@ export function designRecordRepositories(tx) {
       },
       /**
        * DG-547: the member drafts of package draft `packageDraftId`, by member document id:
-       * `[{ memberDocumentId, memberDraftId, headRevisionId, basePublicationId, live }]`
+       * `[{ memberDocumentId, memberDraftId, kind, headRevisionId, basePublicationId, live }]`
        * (`basePublicationId` the member publication its head is based on; `live` false: the draft
-       * is in the Trash). At most one row per package member.
+       * is in the Trash). At most one row per package member. DG-548: a design that does not exist
+       * yet is its own member document (both ids the draft's), with a null `basePublicationId`.
        */
       async packageDraftMembers(packageDraftId) {
         return (
           await tx.query(
-            "SELECT m.member_document_id,m.member_draft_document_id,d.head_revision_id,(d.deleted_at IS NULL) AS live,r.review_base_publication_id FROM design_package_draft_members m JOIN documents d ON d.id=m.member_draft_document_id LEFT JOIN revisions r ON r.id=d.head_revision_id WHERE m.package_draft_document_id=$1 ORDER BY m.member_document_id LIMIT $2",
+            "SELECT m.member_document_id,m.member_draft_document_id,d.kind,d.head_revision_id,(d.deleted_at IS NULL) AS live,r.review_base_publication_id FROM design_package_draft_members m JOIN documents d ON d.id=m.member_draft_document_id LEFT JOIN revisions r ON r.id=d.head_revision_id WHERE m.package_draft_document_id=$1 ORDER BY m.member_document_id LIMIT $2",
             [uuid(packageDraftId), MAX_DESIGN_BATCH],
           )
         ).rows.map((row) => ({
           memberDocumentId: row.member_document_id,
           memberDraftId: row.member_draft_document_id,
+          kind: row.kind,
           headRevisionId: row.head_revision_id,
           basePublicationId: row.review_base_publication_id,
           live: row.live === true,
@@ -720,7 +729,8 @@ export function designRecordRepositories(tx) {
       /**
        * DG-547: the member snapshot of package proposal `proposalId`, in its submit's transaction
        * (`rows`: `[{ memberDocumentId, submittedDocumentId, submittedRevisionId,
-       * expectedPublicationId }]`), in one statement.
+       * expectedPublicationId }]`), in one statement. DG-548: a design the package publishes for the
+       * first time has no expected publication, and its draft's id in both document columns.
        */
       async insertProposalMembers({ proposalId, rows }) {
         if (!Array.isArray(rows) || rows.length > MAX_DESIGN_BATCH)
@@ -742,15 +752,19 @@ export function designRecordRepositories(tx) {
           ],
         );
       },
-      /** DG-547: the member snapshot of package proposal `proposalId`, by member document id. */
+      /**
+       * DG-547: the member snapshot of package proposal `proposalId`, by member document id, each
+       * with the `kind` of its submitted document.
+       */
       async proposalMembers(proposalId) {
         return (
           await tx.query(
-            "SELECT member_document_id,submitted_document_id,submitted_revision_id,expected_publication_id FROM design_package_proposal_members WHERE proposal_id=$1 ORDER BY member_document_id LIMIT $2",
+            "SELECT m.member_document_id,m.submitted_document_id,m.submitted_revision_id,m.expected_publication_id,d.kind FROM design_package_proposal_members m JOIN documents d ON d.id=m.submitted_document_id WHERE m.proposal_id=$1 ORDER BY m.member_document_id LIMIT $2",
             [uuid(proposalId), MAX_DESIGN_BATCH],
           )
         ).rows.map((row) => ({
           memberDocumentId: row.member_document_id,
+          kind: row.kind,
           submittedDocumentId: row.submitted_document_id,
           submittedRevisionId: row.submitted_revision_id,
           expectedPublicationId: row.expected_publication_id,

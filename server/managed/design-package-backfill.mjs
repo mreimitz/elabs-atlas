@@ -4,7 +4,7 @@ import {
   BASE_ALIASES,
   contentLinks,
 } from "../../src/spec/theme-resolution.mjs";
-import { createContentServices } from "./content-services.mjs";
+import { createContentServices, inDesignArea } from "./content-services.mjs";
 import {
   loadDesignEntries,
   MAX_RESOLUTION_BATCH,
@@ -296,12 +296,15 @@ export async function backfillFacts(tx, tenantId) {
   });
   if (rows.length > MAX_BACKFILL_CONTENT)
     throw new StoreError("capacity-exceeded");
-  const docs = await tx.designRecords.followerCandidates({
+  // DG-548: a package draft in somebody's Personal area is theirs, whatever it is named; the
+  // backfill neither publishes it nor counts its name as taken.
+  const found = await tx.designRecords.followerCandidates({
     kind: "design-package",
     limit: MAX_BACKFILL_CONTENT,
   });
-  if (docs.length > MAX_BACKFILL_CONTENT)
+  if (found.length > MAX_BACKFILL_CONTENT)
     throw new StoreError("capacity-exceeded");
+  const docs = found.filter(inDesignArea);
   const heads = await tx.designRecords.revisionTexts(
     docs.map((d) => d.headRevisionId),
   );

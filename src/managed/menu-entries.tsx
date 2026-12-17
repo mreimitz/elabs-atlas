@@ -92,6 +92,7 @@ import { FOLDER_PUBLISH_LABELS } from "./folder-publications";
 import { PROJECT_CREATE_LABELS } from "./project/project-create";
 import { PRODUCT_CREATE_LABELS } from "./product/product-create";
 import { PUBLISH_COPY, TRASH_COPY } from "../shell/copy";
+import { NEW_DESIGN_WORDS } from "./publish-to-public";
 import { USED_IN_LABELS } from "./used-in";
 import { WATCH_LABELS, watchOffers } from "./document-watch";
 import { HOME_FEATURED_LABELS, homeFeaturedOffers } from "./home-featured-menu";
@@ -1040,6 +1041,10 @@ function documentOffer(
       };
     case "publish":
       return {
+        // DG-548: a new design goes to its Design section, never to Public.
+        ...(NEW_DESIGN_WORDS[listing.kind]
+          ? { label: PUBLISH_COPY.propose }
+          : {}),
         run: onDraft((document) => request({ kind: "publish", document })),
       };
     case "history":

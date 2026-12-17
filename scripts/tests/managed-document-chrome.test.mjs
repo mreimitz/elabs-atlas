@@ -754,6 +754,15 @@ test("DG-327: a new theme's draft offers one Suggest changes…, into Themes, an
     entries({ kind: "theme", lineage }).map(([id]) => id),
     ["submit", "publish"],
   );
+  // DG-548: a new story design and a new document design go to Design the same way; a new theme
+  // package is submitted from its own page.
+  for (const kind of ["story-template", "document-design"])
+    assert.deepEqual(
+      entries({ kind, lineage: null }),
+      [["submit", "Suggest changes…"]],
+      kind,
+    );
+  assert.deepEqual(entries({ kind: "design-package", lineage: null }), []);
   // Another kind in Personal keeps Suggest changes and Publish to Public.
   assert.deepEqual(
     entries({ kind: "diagram", lineage: null }).map(([id]) => id),
@@ -761,42 +770,52 @@ test("DG-327: a new theme's draft offers one Suggest changes…, into Themes, an
   );
 });
 
-test("DG-327 (critic round 2): a new theme's draft says Draft, and why it is not in Themes yet", () => {
-  // Only an unlinked theme in Personal is a new theme's draft.
-  assert.equal(
-    ui.isNewThemeDraft({ kind: "theme", lineage: null }, true),
-    true,
-  );
-  assert.equal(ui.isNewThemeDraft({ kind: "theme" }, true), true);
-  assert.equal(
-    ui.isNewThemeDraft(
-      {
-        kind: "theme",
-        lineage: {
-          sourceDocumentId: "a",
-          sourcePublicationId: "b",
-          sourceRevisionId: "c",
+test("DG-327, DG-548: a new design's draft says Draft, and which Design section it is not in yet", () => {
+  // Only an unlinked design in Personal that was not published yet is a new design's draft.
+  for (const kind of [
+    "theme",
+    "story-template",
+    "document-design",
+    "design-package",
+  ]) {
+    assert.equal(ui.isNewDesignDraft({ kind, lineage: null }, true), true);
+    assert.equal(ui.isNewDesignDraft({ kind }, true), true);
+    assert.equal(ui.isNewDesignDraft({ kind, lineage: null }, false), false);
+    assert.equal(
+      ui.isNewDesignDraft({ kind, lineage: null, publishedAs: "a" }, true),
+      false,
+    );
+    assert.equal(
+      ui.isNewDesignDraft(
+        {
+          kind,
+          lineage: {
+            sourceDocumentId: "a",
+            sourcePublicationId: "b",
+            sourceRevisionId: "c",
+          },
         },
-      },
-      true,
-    ),
-    false,
-  );
+        true,
+      ),
+      false,
+    );
+  }
   assert.equal(
-    ui.isNewThemeDraft({ kind: "theme", lineage: null }, false),
+    ui.isNewDesignDraft({ kind: "diagram", lineage: null }, true),
     false,
   );
-  assert.equal(
-    ui.isNewThemeDraft({ kind: "diagram", lineage: null }, true),
-    false,
-  );
-  const badge = renderToStaticMarkup(h(ui.NewThemeDraftBadge));
-  assert.match(badge, /data-slot="new-theme-draft-badge"/);
-  assert.match(
-    badge,
-    /title="Not in Design › Themes until a design owner approves it\."/,
-  );
-  // The words: "Draft" in sight, the reason for a screen reader; never "private".
-  assert.match(badge, />Draft<span class="sr-only">: Not in Design › Themes/);
-  assert.doesNotMatch(badge, /[Pp]rivate/);
+  for (const [kind, section] of [
+    ["theme", "Themes"],
+    ["story-template", "Story designs"],
+    ["document-design", "Document designs"],
+    ["design-package", "Themes"],
+  ]) {
+    const badge = renderToStaticMarkup(h(ui.NewDesignDraftBadge, { kind }));
+    assert.match(badge, /data-slot="new-design-draft-badge"/);
+    const hint = `Not in Design › ${section} until a design owner approves it.`;
+    assert.ok(badge.includes(`title="${hint}"`), badge);
+    // The words: "Draft" in sight, the reason for a screen reader; never "private".
+    assert.ok(badge.includes(`>Draft<span class="sr-only">: ${hint}`), badge);
+    assert.doesNotMatch(badge, /private/i);
+  }
 });

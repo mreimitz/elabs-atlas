@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.82.0",
+    "version": "1.83.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -34135,7 +34135,7 @@
         "additionalProperties": false
       },
       "CreateDesignDraft": {
-        "description": "Start a private draft from a source publication, a theme package, a new theme, or an independent document design. Exactly one mode is required. DG-547: the source publication of a design in a theme package answers the caller's draft of that design inside their package draft (packageDraftId), opening whichever of the two does not exist yet.",
+        "description": "Start a private draft from a source publication, a theme package, a new theme, or an independent document design. Exactly one mode is required. DG-548: newStoryDesign and newPackage start a story design or a whole theme package that does not exist yet, and asNew beside sourcePublicationId or packageId copies that published version as a separate design under a new name; without asNew both answer a draft of the next version. DG-547: the source publication of a design in a theme package answers the caller's draft of that design inside their package draft (packageDraftId), opening whichever of the two does not exist yet.",
         "oneOf": [
           {
             "type": "object",
@@ -34190,6 +34190,60 @@
             },
             "required": ["packageId"],
             "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "newStoryDesign": {
+                "$ref": "#/components/schemas/NewNamedDesignDraft"
+              }
+            },
+            "required": ["newStoryDesign"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "newPackage": {
+                "$ref": "#/components/schemas/NewNamedDesignDraft"
+              }
+            },
+            "required": ["newPackage"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "sourcePublicationId": {
+                "type": "string",
+                "minLength": 1,
+                "format": "uuid",
+                "maxLength": 4096,
+                "description": "The publication of the theme package or single design to copy."
+              },
+              "asNew": {
+                "$ref": "#/components/schemas/NewNamedDesignDraft"
+              }
+            },
+            "required": ["sourcePublicationId", "asNew"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "packageId": {
+                "type": "string",
+                "minLength": 1,
+                "format": "uuid",
+                "maxLength": 4096,
+                "description": "The document id of the theme package whose current version is copied."
+              },
+              "asNew": {
+                "$ref": "#/components/schemas/NewNamedDesignDraft"
+              }
+            },
+            "required": ["packageId", "asNew"],
+            "additionalProperties": false
           }
         ]
       },
@@ -34218,6 +34272,26 @@
         "required": ["name", "label"],
         "additionalProperties": false
       },
+      "NewNamedDesignDraft": {
+        "type": "object",
+        "description": "DG-548: the name and label of a new story design or theme package, or of the separate copy of a published one. No live design of the same kind may already use the name, nor may the active organization pack reserve it. A new package names its theme, story design and document design the same; a copied package renames every design it contains.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80,
+            "pattern": "^[^\\u0000-\\u001F\\u007F\\uD800-\\uDFFF]*\\S[^\\u0000-\\u001F\\u007F\\uD800-\\uDFFF]*$"
+          }
+        },
+        "required": ["name", "label"],
+        "additionalProperties": false
+      },
       "NewThemeDraft": {
         "type": "object",
         "description": "DG-327: a new theme's id (its `theme:` name, which no published or drafted theme may already use, nor base or a name the active organization pack reserves) and its label, which also titles the draft.",
@@ -34240,7 +34314,7 @@
       },
       "DesignDraft": {
         "type": "object",
-        "description": "DG-326: the private draft. basePublicationId: the design's current publication, which a proposal of this draft is measured against, whichever version it started from. sourceVersion: the version it started from. currentVersion: the design's current version; a proposal has to go past it. DG-327: a new theme's draft has no lineage, no base and neither version: it is proposed into Design › Themes as a new document. DG-547: kind design-package is a theme package's draft. packageDraftId: of a draft of a design in a theme package, the package draft it is proposed with; it cannot be proposed on its own.",
+        "description": "DG-326: the private draft. basePublicationId: the design's current publication, which a proposal of this draft is measured against, whichever version it started from. sourceVersion: the version it started from. currentVersion: the design's current version; a proposal has to go past it. DG-327: a new theme's draft has no lineage, no base and neither version: it is proposed into Design › Themes as a new document. DG-547: kind design-package is a theme package's draft. packageDraftId: of a draft of a design in a theme package, the package draft it is proposed with; it cannot be proposed on its own. DG-548: a new or copied story design, document design, theme or package has no lineage, no base and neither version, like a new theme; a new package's draft is its own package (packageDraftId null) and its designs are its members.",
         "properties": {
           "id": { "type": "string", "format": "uuid", "maxLength": 36 },
           "documentId": { "type": "string", "format": "uuid", "maxLength": 36 },
@@ -34576,9 +34650,14 @@
       },
       "DesignPackageBump": {
         "type": "object",
-        "description": "DG-547: what submitting a theme package draft would publish, from the same plan the submit uses. packageDraftRevisionId: the package draft's saved text it was read from. required: the release the change needs; suggestedVersion: the smallest package version that passes. ok: the saved draft can be submitted as it is; otherwise problems says why. members: only the designs that differ from the current version.",
+        "description": "DG-547: what submitting a theme package draft would publish, from the same plan the submit uses. packageDraftRevisionId: the package draft's saved text it was read from. required: the release the change needs; suggestedVersion: the smallest package version that passes. ok: the saved draft can be submitted as it is; otherwise problems says why. members: only the designs that differ from the current version. DG-548: of a package that was never published, packageId, expectedPublicationId and currentVersion are null and every design is a member; name is null while the saved text names none.",
         "properties": {
-          "packageId": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "packageId": {
+            "anyOf": [
+              { "type": "string", "format": "uuid", "maxLength": 36 },
+              { "type": "null" }
+            ]
+          },
           "packageDraftId": {
             "type": "string",
             "format": "uuid",
@@ -34590,22 +34669,33 @@
             "maxLength": 36
           },
           "expectedPublicationId": {
-            "type": "string",
-            "format": "uuid",
-            "maxLength": 36
+            "anyOf": [
+              { "type": "string", "format": "uuid", "maxLength": 36 },
+              { "type": "null" }
+            ]
           },
           "ok": { "type": "boolean" },
           "name": {
-            "type": "string",
-            "minLength": 1,
-            "maxLength": 64,
-            "pattern": "^[a-z][a-z0-9-]*$"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              { "type": "null" }
+            ]
           },
           "currentVersion": {
-            "type": "string",
-            "minLength": 5,
-            "maxLength": 64,
-            "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 64,
+                "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+              },
+              { "type": "null" }
+            ]
           },
           "proposedVersion": {
             "anyOf": [
@@ -38894,7 +38984,7 @@
       },
       "PackageProposalMember": {
         "type": "object",
-        "description": "DG-547: one design a theme package proposal changes, adds or removes. submittedRevisionId is the exact revision an approval publishes (for an added or removed design its published one), expectedPublicationId the publication it was made from.",
+        "description": "DG-547: one design a theme package proposal changes, adds or removes. submittedRevisionId is the exact revision an approval publishes (for an added or removed design its published one), expectedPublicationId the publication it was made from. DG-548: for a design published for the first time with the package, expectedPublicationId is null, change is added and submittedRevisionId is its draft's.",
         "properties": {
           "documentId": {
             "type": "string",
@@ -38949,9 +39039,10 @@
             "maxLength": 36
           },
           "expectedPublicationId": {
-            "type": "string",
-            "format": "uuid",
-            "maxLength": 36
+            "anyOf": [
+              { "type": "string", "format": "uuid", "maxLength": 36 },
+              { "type": "null" }
+            ]
           }
         },
         "required": [
@@ -53084,7 +53175,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.61.0"
+      "version": "4.62.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -54128,7 +54219,7 @@
           "publication.read",
           "document.write"
         ],
-        "authorization": "DG-335 facade over the Design area (DG-320, DG-323), design drafts (DG-326, DG-327), the design impact report and a theme's artwork pieces (DG-328), with the same permissions as the Design routes. Each verb calls the same service as its route, as the key's person, and maps failures with that route's mapper; the facade authorizes nothing itself. area (getDesignArea) is for everyone signed in (the first page lets an administrator provision a missing area; anyone else gets not-found until then), pages with the route's sealed cursors (purpose design-area.children) and maps through domainError; DG-547 (4.58.0): its packages lists only the theme packages whose publication the person may read (publication.read), each with its members. draft (createDesignDraft) is allowed to an administrator or a design owner of the design's section (of Design > Themes for newTheme, Design > Document designs for newDocumentDesign; DG-547: with packageId, of the section of the package or of any of its members); anyone else, and an unreadable publication, is not-found and nothing is written; copyError. DG-547: a design in a theme package is drafted inside the person's one draft of that package (packageDraftId), opened with it; an open package or member draft is answered again as it is. impact (getDesignImpact) needs proposal.read on a proposal to a design or theme package; a package's report lists its changed members and names only content the person may read; templateError. artwork-list reads the theme (document.read; another kind is not-found), then the text of its current publication (getPublishedDocument) or, for the person's own private draft, its head (getRevision); domainError. read (DG-546, 4.43.0; getDocument, then getPublishedDocument for a published design or getRevision for the person's own draft; document.read; a kind other than theme, story-template, document-design or design-package is not-found) answers a design's whole text and head revision; domainError. write (DG-546, 4.43.0) saves a whole theme, story design, document design or (DG-547) theme package text: the ordinary save run as a dry run (saveRevision with dryRun) plus the kind's own checks first (errors: validation-failed with the diagnostics, nothing written); then, for a draft the person owns (private, or never published: a new theme or document design, shared in the author's Personal root until proposed), saveRevision under the document ETag (revision kind mcp; the save's policy decides: document.write, a design owner of the section or an administrator); for a published design createDesignDraft first (copy.create, as draft) and the save into that draft; another person's unpublished document is invalid-request; expectedRevision other than the head is conflict; dryRun answers the check and writes nothing; DG-547: for a draft inside the person's own package draft the answer adds packageBump, the plan the submit uses (document.write on the draft and its package draft), and an open package or member draft that holds other changes is never written over (invalid-request naming it); copyError. artwork-add, artwork-replace and artwork-retire change only a draft of a theme the person owns (private, or since DG-546 a new theme never published; any other readable document is invalid-request naming verb draft; an unreadable one not-found), at expectedRevision (conflict otherwise); add and replace store the picture first through the theme artwork upload (uploadThemeArtwork: document.write on the theme and the route's checks: base64 SVG or PNG of at most 512 KiB decoded, an unsafe SVG or malformed PNG 422 validation-failed, a new picture audited as theme-artwork.upload) and map through uploadError; each then saves one splice of the draft's text with the ordinary save (saveRevision under the document ETag, revision kind mcp; writeError). Picture bytes (getThemeArtwork) are not readable (raw-bytes). Approval and the tenant default are no verb (owner decision 2026-12-05). Retry: optional idempotencyKey on the write verbs draft, write (not with dryRun), artwork-add, artwork-replace and artwork-retire (DG-343, 4.10.0, the generic MCP key; a read verb, and area, an idempotent page that at most creates what is missing, refuse it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
+        "authorization": "DG-335 facade over the Design area (DG-320, DG-323), design drafts (DG-326, DG-327), the design impact report and a theme's artwork pieces (DG-328), with the same permissions as the Design routes. Each verb calls the same service as its route, as the key's person, and maps failures with that route's mapper; the facade authorizes nothing itself. area (getDesignArea) is for everyone signed in (the first page lets an administrator provision a missing area; anyone else gets not-found until then), pages with the route's sealed cursors (purpose design-area.children) and maps through domainError; DG-547 (4.58.0): its packages lists only the theme packages whose publication the person may read (publication.read), each with its members. draft (createDesignDraft) is allowed to an administrator or a design owner of the design's section (of Design > Themes for newTheme, Design > Document designs for newDocumentDesign; DG-547: with packageId, of the section of the package or of any of its members; DG-548, 4.62.0: of Design > Story designs for newStoryDesign, and for newPackage or asNew of the section of every design the draft holds); anyone else, and an unreadable publication, is not-found and nothing is written; copyError. DG-547: a design in a theme package is drafted inside the person's one draft of that package (packageDraftId), opened with it; an open package or member draft is answered again as it is. impact (getDesignImpact) needs proposal.read on a proposal to a design or theme package; a package's report lists its changed members and names only content the person may read; templateError. artwork-list reads the theme (document.read; another kind is not-found), then the text of its current publication (getPublishedDocument) or, for the person's own private draft, its head (getRevision); domainError. read (DG-546, 4.43.0; getDocument, then getPublishedDocument for a published design or getRevision for the person's own draft; document.read; a kind other than theme, story-template, document-design or design-package is not-found) answers a design's whole text and head revision; domainError. write (DG-546, 4.43.0) saves a whole theme, story design, document design or (DG-547) theme package text: the ordinary save run as a dry run (saveRevision with dryRun) plus the kind's own checks first (errors: validation-failed with the diagnostics, nothing written); then, for a draft the person owns (private, or never published: a new theme or document design, shared in the author's Personal root until proposed), saveRevision under the document ETag (revision kind mcp; the save's policy decides: document.write, a design owner of the section or an administrator); for a published design createDesignDraft first (copy.create, as draft) and the save into that draft; another person's unpublished document is invalid-request; expectedRevision other than the head is conflict; dryRun answers the check and writes nothing; DG-547: for a draft inside the person's own package draft the answer adds packageBump, the plan the submit uses (document.write on the draft and its package draft), and an open package or member draft that holds other changes is never written over (invalid-request naming it); copyError. artwork-add, artwork-replace and artwork-retire change only a draft of a theme the person owns (private, or since DG-546 a new theme never published; any other readable document is invalid-request naming verb draft; an unreadable one not-found), at expectedRevision (conflict otherwise); add and replace store the picture first through the theme artwork upload (uploadThemeArtwork: document.write on the theme and the route's checks: base64 SVG or PNG of at most 512 KiB decoded, an unsafe SVG or malformed PNG 422 validation-failed, a new picture audited as theme-artwork.upload) and map through uploadError; each then saves one splice of the draft's text with the ordinary save (saveRevision under the document ETag, revision kind mcp; writeError). Picture bytes (getThemeArtwork) are not readable (raw-bytes). Approval and the tenant default are no verb (owner decision 2026-12-05). Retry: optional idempotencyKey on the write verbs draft, write (not with dryRun), artwork-add, artwork-replace and artwork-retire (DG-343, 4.10.0, the generic MCP key; a read verb, and area, an idempotent page that at most creates what is missing, refuse it); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
       },
       {
         "name": "comment",

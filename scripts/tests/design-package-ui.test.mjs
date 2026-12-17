@@ -185,6 +185,46 @@ test("a design the text adds or leaves out is marked, and has no Edit there", ()
   assert.equal(row("deck").edit, null);
 });
 
+test("DG-548: a new package marks no row and opens each design's own draft", () => {
+  const member = (kind, name, n) => ({
+    kind,
+    name,
+    draftId: uuid(n),
+    change: "added",
+    currentVersion: null,
+    proposedVersion: "1.0.0",
+    reasons: [],
+  });
+  const bump = {
+    members: [
+      member("theme", "north", 41),
+      member("story-template", "deck", 42),
+      member("document-design", "report", 43),
+    ],
+  };
+  const draft = page.readPackageDraft(TEXT.replace("1.2.0", "1.0.0"));
+  assert.deepEqual(
+    page
+      .packageDraftRows(draft, undefined, bump)
+      .map((row) => [row.name, row.change, row.nextVersion, row.edit]),
+    [
+      ["north", null, "1.0.0", { draftId: uuid(41) }],
+      ["deck", null, "1.0.0", { draftId: uuid(42) }],
+      ["report", null, "1.0.0", { draftId: uuid(43) }],
+    ],
+  );
+  // A new design in a draft of a published package is marked, and opens its draft too.
+  const added = page
+    .packageDraftRows(
+      page.readPackageDraft(TEXT.replace("deck: 1.2.0", "pitch: 1.0.0")),
+      PACK,
+      { members: [member("story-template", "pitch", 44)] },
+    )
+    .find((row) => row.name === "pitch");
+  assert.equal(added.change, "added");
+  assert.deepEqual(added.edit, { draftId: uuid(44) });
+});
+
 test("a text that is no package shows the published designs instead of failing", () => {
   for (const text of ["package: [", "just words", "- a\n- b\n", ""])
     assert.equal(page.readPackageDraft(text), null, JSON.stringify(text));
@@ -237,17 +277,19 @@ test("a theme package has no diagram control, and nobody approves their own by s
   assert.equal(own("design-package"), false);
 });
 
-test("only a design's copy can be a packaged design's draft", () => {
+test("a design's copy or a new design can be a packaged design's draft, a published one cannot", () => {
+  const maybe = (kind, lineage, publicationId = null) =>
+    draftPackage.maybePackagedDraft({ kind, lineage, publicationId });
   const lineage = { sourceDocumentId: uuid(4) };
   for (const kind of ["theme", "story-template", "document-design"]) {
-    assert.equal(draftPackage.maybePackagedDraft({ kind, lineage }), true);
-    assert.equal(
-      draftPackage.maybePackagedDraft({ kind, lineage: null }),
-      false,
-    );
+    assert.equal(maybe(kind, lineage), true);
+    assert.equal(maybe(kind, null), true);
+    assert.equal(maybe(kind, null, uuid(5)), false);
   }
-  for (const kind of ["design-package", "doc", "story"])
-    assert.equal(draftPackage.maybePackagedDraft({ kind, lineage }), false);
+  for (const kind of ["design-package", "doc", "story"]) {
+    assert.equal(maybe(kind, lineage), false);
+    assert.equal(maybe(kind, null), false);
+  }
 });
 
 test("a packaged design's File menu opens the package draft; a package's has no submit", () => {
@@ -256,6 +298,7 @@ test("a packaged design's File menu opens the package draft; a package's has no 
     edit: true,
     rename: true,
     submit: true,
+    publish: true,
     readOnlyReason: null,
   };
   const entries = (kind, { packaged = null, suggest = false, yaml } = {}) =>
@@ -276,10 +319,15 @@ test("a packaged design's File menu opens the package draft; a package's has no 
   const submit = (kind, packaged = null, suggest = false) =>
     entries(kind, { packaged, suggest }).find(({ id }) => id === "submit");
   const packaged = { packageId: uuid(1), packageDraftId: uuid(9) };
-  for (const kind of ["story-template", "document-design"]) {
+  for (const kind of ["theme", "story-template", "document-design"]) {
     assert.equal(submit(kind, packaged).label, "Open package draft", kind);
-    assert.notEqual(submit(kind)?.label, "Open package draft", kind);
-    assert.ok(submit(kind), kind);
+    assert.equal(submit(kind).label, "Suggest changes…", kind);
+    // DG-548: a new package has no published one yet; its designs open its draft all the same.
+    assert.equal(
+      submit(kind, { packageId: null, packageDraftId: uuid(9) }).label,
+      "Open package draft",
+      kind,
+    );
   }
   assert.equal(submit("design-package"), undefined);
   assert.equal(submit("design-package", null, true), undefined);
@@ -299,35 +347,51 @@ test("a package proposal lists each design with its change and its versions", ()
     change,
     currentVersion,
     proposedVersion,
-    submittedRevisionId: null,
-    expectedPublicationId: null,
+    submittedRevisionId: uuid(20 + n),
+    expectedPublicationId: uuid(40 + n),
   });
-  const markup = renderToStaticMarkup(
-    createElement(entry.PackageMembers, {
-      members: [
-        row(4, "theme", "north", "changed", "1.0.0", "1.1.0"),
-        row(5, "story-template", "pitch", "added", null, "2.0.0"),
-        row(3, "story-template", "deck", "removed", "1.2.0", null),
-      ],
-    }),
-  );
-  const view = new JSDOM(markup).window.document;
-  assert.deepEqual(
+  const members = [
+    row(4, "theme", "north", "changed", "1.0.0", "1.1.0"),
+    row(5, "story-template", "pitch", "added", null, "2.0.0"),
+    row(3, "story-template", "deck", "removed", "1.2.0", null),
+    {
+      ...row(6, "document-design", "memo", "added", null, "1.0.0"),
+      expectedPublicationId: null,
+    },
+  ];
+  const viewFor = (isAuthor) =>
+    new JSDOM(
+      renderToStaticMarkup(
+        createElement(entry.PackageMembers, { members, isAuthor }),
+      ),
+    ).window.document;
+  const rows = (view) =>
     [...view.querySelectorAll("[data-package-member]")].map((item) => [
       item.dataset.packageMember,
       item.dataset.packageChange,
-      item.querySelector("a").getAttribute("aria-label"),
-    ]),
-    [
-      ["theme:north", "changed", "Open North"],
-      ["story-template:pitch", "added", "Open Pitch"],
-      ["story-template:deck", "removed", "Open Deck"],
-    ],
-  );
-  assert.match(view.body.textContent, /Designs in this proposal · 3/);
+      item.querySelector("a")?.getAttribute("aria-label") ?? null,
+    ]);
+  const view = viewFor(true);
+  const published = [
+    ["theme:north", "changed", "Open North"],
+    ["story-template:pitch", "added", "Open Pitch"],
+    ["story-template:deck", "removed", "Open Deck"],
+  ];
+  assert.deepEqual(rows(view), [
+    ...published,
+    ["document-design:memo", "added", "Open Memo"],
+  ]);
+  // DG-548: a design that was never published is its author's private draft: no one else opens it.
+  assert.deepEqual(rows(viewFor(false)), [
+    ...published,
+    ["document-design:memo", "added", null],
+  ]);
+  assert.match(view.body.textContent, /Designs in this proposal · 4/);
   assert.match(view.body.textContent, /Theme · 1\.0 to 1\.1/);
   assert.equal(
-    renderToStaticMarkup(createElement(entry.PackageMembers, { members: [] })),
+    renderToStaticMarkup(
+      createElement(entry.PackageMembers, { members: [], isAuthor: true }),
+    ),
     "",
   );
 });

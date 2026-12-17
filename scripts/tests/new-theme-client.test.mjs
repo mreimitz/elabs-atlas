@@ -21,8 +21,20 @@ after(() => server.close());
 const { themeIdFromName, THEME_ID_MAX } = await server.ssrLoadModule(
   "/src/design/new-theme-id.ts",
 );
-const { newThemeError, newThemeRefusal, NEW_THEME_LABELS } =
-  await server.ssrLoadModule("/src/design/new-theme-dialog.tsx");
+const { NEW_THEME_LABELS } = await server.ssrLoadModule(
+  "/src/design/new-theme-dialog.tsx",
+);
+const { designNameRefusal } = await server.ssrLoadModule(
+  "/src/design/design-start-fields.tsx",
+);
+const newThemeRefusal = (caught, id) =>
+  designNameRefusal(caught, id, {
+    noun: "theme",
+    refused: NEW_THEME_LABELS.refused,
+  });
+const newThemeError = (caught, id) => newThemeRefusal(caught, id).text;
+const takenText = (id) =>
+  `Another theme already uses the id ${id}. Choose another name.`;
 const { createManagedClient, ManagedApiError, managedErrorMessage } =
   await server.ssrLoadModule("/src/managed/client.ts");
 
@@ -134,6 +146,62 @@ test("DG-547: createDesignDraft opens a theme package's draft by the package's i
   });
 });
 
+test("DG-548: an empty start and a separate copy send their own fields alone", async () => {
+  const named = { name: "acme", label: "Acme" };
+  const source = uuid(320);
+  const draft = (kind) => ({
+    id: uuid(321),
+    documentId: uuid(321),
+    authorId: uuid(302),
+    lineage: null,
+    kind,
+    basePublicationId: null,
+    sourceVersion: null,
+    currentVersion: null,
+    packageDraftId: null,
+  });
+  for (const [kind, input] of [
+    ["story-template", { newStoryDesign: named }],
+    ["design-package", { newPackage: named }],
+    ["document-design", { newDocumentDesign: { ...named, family: "basic" } }],
+    ["story-template", { sourcePublicationId: source, asNew: named }],
+    ["design-package", { packageId: source, asNew: named }],
+  ]) {
+    const { fetcher, calls } = scriptedFetch({
+      "GET /api/auth/csrf": () => respond(200, { token: CSRF }),
+      [DRAFTS]: () => respond(201, draft(kind)),
+    });
+    assert.deepEqual(
+      await createManagedClient(fetcher).createDesignDraft(input),
+      draft(kind),
+    );
+    assert.deepEqual(
+      JSON.parse(calls.find((call) => call.key === DRAFTS).body),
+      input,
+    );
+  }
+});
+
+test("DG-548: a taken name is named as the id for every kind, a refusal by the server's own words", () => {
+  for (const noun of ["story design", "document design", "theme package"])
+    assert.deepEqual(
+      designNameRefusal(
+        new ManagedApiError(
+          409,
+          "conflict",
+          `Another ${noun} already uses the name acme. Choose another name.`,
+          "req-1",
+        ),
+        "acme",
+        { noun, refused: "refused" },
+      ),
+      {
+        text: `Another ${noun} already uses the id acme. Choose another name.`,
+        takenId: "acme",
+      },
+    );
+});
+
 test("DG-547: getDesignDraftPackage reads the package of a draft and refuses an unknown field", async () => {
   const draftId = uuid(311);
   const bump = {
@@ -180,6 +248,27 @@ test("DG-547: getDesignDraftPackage reads the package of a draft and refuses an 
   assert.deepEqual(await read(full), full);
   const none = { documentId: draftId, packageId: null, bump: null };
   assert.deepEqual(await read(none), none);
+  // DG-548: a new package has no published one, no version yet, and adds each of its designs.
+  const started = {
+    documentId: draftId,
+    packageId: null,
+    bump: {
+      ...bump,
+      packageId: null,
+      expectedPublicationId: null,
+      currentVersion: null,
+      name: null,
+      members: [
+        {
+          ...bump.members[0],
+          change: "added",
+          currentVersion: null,
+          proposedVersion: "1.0.0",
+        },
+      ],
+    },
+  };
+  assert.deepEqual(await read(started), started);
   await assert.rejects(read({ ...full, bump: { ...bump, extra: 1 } }));
   await assert.rejects(
     read({ ...full, bump: { ...bump, suggestedVersion: "next" } }),
@@ -227,7 +316,7 @@ test("the New theme dialog names each refusal plainly", async () => {
     "Another theme already uses the id acme. Choose another name.",
   );
   assert.deepEqual(newThemeRefusal(refusal, "acme"), {
-    text: NEW_THEME_LABELS.taken("acme"),
+    text: takenText("acme"),
     takenId: "acme",
   });
   // An id only a shipped theme may have keeps the server's sentence: it says why.
@@ -243,7 +332,7 @@ test("the New theme dialog names each refusal plainly", async () => {
   // A 409 without the server's sentence (no request id: a proxy answered) still names the id.
   assert.equal(
     newThemeError(new ManagedApiError(409, "conflict", ""), "acme"),
-    NEW_THEME_LABELS.taken("acme"),
+    takenText("acme"),
   );
   for (const status of [403, 404])
     assert.equal(

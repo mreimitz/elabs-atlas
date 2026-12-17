@@ -756,6 +756,35 @@ test("DG-327: a new theme's DesignDraft has no lineage, base or version", () => 
   });
 });
 
+test("DG-548: an empty start of each kind and a separate copy are one bounded request", () => {
+  const named = { name: "acme", label: "Acme" };
+  const source = randomUUID();
+  for (const body of [
+    { newStoryDesign: named },
+    { newPackage: named },
+    { sourcePublicationId: source, asNew: named },
+    { packageId: source, asNew: named },
+  ])
+    validateManagedModel("CreateDesignDraft", body);
+  for (const body of [
+    { asNew: named },
+    { newStoryDesign: named, asNew: named },
+    { newPackage: named, packageId: source },
+    { newStoryDesign: named, newPackage: named },
+    { newStoryDesign: { ...named, theme: "base" } },
+    { newPackage: { name: "Acme", label: "Acme" } },
+    { newPackage: { name: "acme" } },
+    { sourcePublicationId: source, asNew: { label: "Acme" } },
+    { sourcePublicationId: source, asNew: named, title: "Acme" },
+    { sourcePublicationId: source, packageId: source, asNew: named },
+  ])
+    assert.throws(
+      () => validateManagedModel("CreateDesignDraft", body),
+      undefined,
+      JSON.stringify(body),
+    );
+});
+
 test("independent document designs accept one bounded creation request", () => {
   const newDocumentDesign = {
     name: "campaign-basic-a4-2027",

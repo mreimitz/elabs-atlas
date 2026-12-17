@@ -46,6 +46,7 @@ import { pickYamlFile } from "./import-yaml";
 import { prepareProperties } from "./prepare-properties";
 import { openAction } from "./action-host";
 import { moveChartToLibrary } from "./charts/owned-charts";
+import { isNewDesignDraft, NEW_DESIGN_WORDS } from "./publish-to-public";
 import {
   openPackageDraft,
   useKnownPackagedDraft,
@@ -185,7 +186,12 @@ export function managedFileMenuEntries(
       Partial<
         Pick<
           ShownManagedDocument["document"],
-          "kind" | "id" | "title" | "lineage" | "parentDocumentId"
+          | "kind"
+          | "id"
+          | "title"
+          | "lineage"
+          | "publishedAs"
+          | "parentDocumentId"
         >
       >;
   },
@@ -273,23 +279,28 @@ export function managedFileMenuEntries(
     };
   if (permissions.history)
     offers.history = { run: () => showDetails(full.document, "versions") };
-  // DG-327: a new theme's draft (a theme in the person's own Personal area, not a copy) goes to
-  // Design › Themes for review and is never published in place (the server refuses that): its one
-  // proposal entry is Suggest changes…, which proposes it into Themes.
-  const newTheme = isNewThemeDraft(shown.document, place.inPersonal);
+  // DG-327, DG-548: a new design's draft (in the person's own Personal area, not a copy) goes to
+  // its Design section for review and is never published in place (the server refuses that): its
+  // one proposal entry is Suggest changes…, which proposes it into that section.
+  const newDesign = isNewDesignDraft(shown.document, place.inPersonal);
+  // Once approved, a theme or a document design changes from a new draft of the published one.
+  const approvedDesign =
+    (kind === "theme" || kind === "document-design") &&
+    place.inPersonal &&
+    Boolean(shown.document.publishedAs);
   // Suggest changes (Publish… for an approver), Publish to Public and Copy to Personal go through
   // the one action host (DG-153), naming the document they act on.
   // DG-547: a packaged design's draft goes for review with its theme package: the entry opens
   // that draft. A package is submitted from its own page (Submit package), so it has none here.
   const isPackage = kind === "design-package";
-  if (packaged && permissions.submit)
+  if (packaged && (permissions.submit || permissions.publish))
     offers.submit = {
       label: MANAGED_FILE_LABELS.openPackage,
       dialog: false,
       run: () => void openPackageDraft(packaged),
     };
-  else if (newTheme) {
-    if (permissions.publish)
+  else if (newDesign || approvedDesign) {
+    if (permissions.publish && !isPackage)
       offers.submit = {
         label: PUBLISH_COPY.propose,
         run: () =>
@@ -318,7 +329,7 @@ export function managedFileMenuEntries(
       run: () =>
         openAction({ kind: "copy", document: full.document, suggest: true }),
     };
-  if (permissions.publish && !newTheme)
+  if (permissions.publish && !newDesign)
     offers.publish = {
       run: () =>
         openAction({
@@ -569,33 +580,22 @@ export function ManagedInvalidNote({ path }: { path: string }) {
 }
 
 /**
- * DG-327: a new theme's draft: a theme in the person's own Personal area that is not a copy of a
- * published one (no lineage). The File menu proposes it into Design › Themes; the bar marks it.
+ * DG-327 (critic round 2): the mark of a new design's draft, the Private draft badge's look. It
+ * says the design is not in its Design section yet, never who may open it (its owner may share
+ * it).
  */
-export function isNewThemeDraft(
-  document: Partial<Pick<ManagedDocument, "kind">> & { lineage?: unknown },
-  inPersonal: boolean,
-): boolean {
+export function NewDesignDraftBadge({
+  kind,
+}: {
+  kind: ManagedDocument["kind"];
+}) {
+  const words = NEW_DESIGN_WORDS[kind];
+  if (!words) return null;
+  const hint = MANAGED_FILE_LABELS.newDesignDraftHint(words.section);
   return (
-    document.kind === "theme" &&
-    inPersonal &&
-    (document.lineage ?? null) === null
-  );
-}
-
-/**
- * DG-327 (critic round 2): the mark of a new theme's draft, the Private draft badge's look. It
- * says the theme is not in Design › Themes yet, never who may open it (its owner may share it).
- */
-export function NewThemeDraftBadge() {
-  return (
-    <Badge
-      title={MANAGED_FILE_LABELS.newThemeDraftHint}
-      variant="secondary"
-      data-slot="new-theme-draft-badge"
-    >
-      {MANAGED_FILE_LABELS.newThemeDraft}
-      <span className="sr-only">: {MANAGED_FILE_LABELS.newThemeDraftHint}</span>
+    <Badge title={hint} variant="secondary" data-slot="new-design-draft-badge">
+      {MANAGED_FILE_LABELS.newDesignDraft}
+      <span className="sr-only">: {hint}</span>
     </Badge>
   );
 }
@@ -663,8 +663,8 @@ export function ManagedDocumentBadges({ path }: { path: string }) {
         >
           {MANAGED_FILE_LABELS.private}
         </Badge>
-      ) : isNewThemeDraft(document, inPersonal) ? (
-        <NewThemeDraftBadge />
+      ) : isNewDesignDraft(document, inPersonal) ? (
+        <NewDesignDraftBadge kind={document.kind} />
       ) : null}
       {head.valid ? null : (
         <Badge variant="warning">{MANAGED_FILE_LABELS.invalid}</Badge>

@@ -1333,12 +1333,17 @@ export interface ManagedClient {
    * version yet. Anyone who may not draft it is a 404; a theme name already used is a 409.
    * DG-547: `packageId` answers the caller's draft of a theme package, the open one if there is
    * one; a version of a packaged design opens its draft inside it (`packageDraftId`).
+   * DG-548: `newStoryDesign` and `newPackage` start empty; `asNew` makes the draft a separate
+   * design under its own name instead of the next version of its source.
    */
   createDesignDraft(
     input:
       | { sourcePublicationId: string; title?: string }
-      | { packageId: string }
+      | { sourcePublicationId: string; asNew: { name: string; label: string } }
+      | { packageId: string; asNew?: { name: string; label: string } }
       | { newTheme: { name: string; label: string } }
+      | { newStoryDesign: { name: string; label: string } }
+      | { newPackage: { name: string; label: string } }
       | {
           newDocumentDesign: {
             name: string;
@@ -2111,6 +2116,39 @@ function invalid(): ManagedApiError {
   );
 }
 
+/** Exactly one way to start, and only its own fields: the server refuses any other mix. */
+function designDraftBody(
+  input: Parameters<ManagedClient["createDesignDraft"]>[0],
+): Record<string, unknown> {
+  const named = ({ name, label }: { name: string; label: string }) => ({
+    name,
+    label,
+  });
+  if ("newTheme" in input) return { newTheme: named(input.newTheme) };
+  if ("newStoryDesign" in input)
+    return { newStoryDesign: named(input.newStoryDesign) };
+  if ("newPackage" in input) return { newPackage: named(input.newPackage) };
+  if ("newDocumentDesign" in input) {
+    const { family } = input.newDocumentDesign;
+    return {
+      newDocumentDesign: {
+        ...named(input.newDocumentDesign),
+        ...(family ? { family } : {}),
+      },
+    };
+  }
+  const asNew =
+    "asNew" in input && input.asNew ? { asNew: named(input.asNew) } : {};
+  if ("packageId" in input) return { packageId: id(input.packageId), ...asNew };
+  return {
+    sourcePublicationId: id(input.sourcePublicationId),
+    ...("title" in input && input.title !== undefined
+      ? { title: input.title }
+      : {}),
+    ...asNew,
+  };
+}
+
 export function createManagedClient(
   fetcher: typeof fetch = (...args) => globalThis.fetch(...args),
   upload: UploadTransport = defaultUploadTransport(fetcher),
@@ -2821,32 +2859,7 @@ export function createManagedClient(
     createDesignDraft: async (input) =>
       json(
         await command("POST", `${V1}/design-drafts`, {
-          body:
-            "newDocumentDesign" in input
-              ? {
-                  newDocumentDesign: {
-                    name: input.newDocumentDesign.name,
-                    label: input.newDocumentDesign.label,
-                    ...(input.newDocumentDesign.family
-                      ? { family: input.newDocumentDesign.family }
-                      : {}),
-                  },
-                }
-              : "newTheme" in input
-                ? {
-                    newTheme: {
-                      name: input.newTheme.name,
-                      label: input.newTheme.label,
-                    },
-                  }
-                : "packageId" in input
-                  ? { packageId: id(input.packageId) }
-                  : {
-                      sourcePublicationId: id(input.sourcePublicationId),
-                      ...(input.title === undefined
-                        ? {}
-                        : { title: input.title }),
-                    },
+          body: designDraftBody(input),
         }),
         parseDesignDraft,
       ),

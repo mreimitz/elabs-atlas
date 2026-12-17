@@ -759,7 +759,7 @@ export const PACKAGE_MEMBER_LABELS = {
 function ProposeAction(props: { request: ProposeRequest; open: boolean }) {
   const { request, open } = props;
   const { document } = request;
-  const asks = request.kind === "submit" && maybePackagedDraft(document);
+  const asks = maybePackagedDraft(document);
   const [packaged, setPackaged] = useState<PackagedDraft | null | undefined>(
     asks ? undefined : null,
   );

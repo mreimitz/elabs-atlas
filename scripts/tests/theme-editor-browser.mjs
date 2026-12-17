@@ -735,7 +735,7 @@ async function newThemeChecks(page, browser, context, origin) {
       ),
     ),
   );
-  const marker = page.locator('[data-slot="new-theme-draft-badge"]');
+  const marker = page.locator('[data-slot="new-design-draft-badge"]');
   check(
     "New theme: its page says Draft and why it is not in Themes yet",
     (await marker.count()) === 1 &&
@@ -1074,7 +1074,7 @@ async function newThemeChecks(page, browser, context, origin) {
     await openDraft(page, origin, newId);
     check(
       `New theme phone ${tone}: the page still says Draft`,
-      await page.locator('[data-slot="new-theme-draft-badge"]').isVisible(),
+      await page.locator('[data-slot="new-design-draft-badge"]').isVisible(),
     );
     await settled(page);
     await page.screenshot({

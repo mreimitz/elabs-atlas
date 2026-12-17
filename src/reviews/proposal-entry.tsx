@@ -341,11 +341,17 @@ function DocumentRow({
   );
 }
 
-/** DG-547: the designs a theme package proposal changes, one row each. */
+/**
+ * DG-547: the designs a theme package proposal changes, one row each. A design that was never
+ * published (DG-548) is still its author's private draft, so only its author may open it.
+ */
 export function PackageMembers({
   members,
+  isAuthor,
 }: {
   members: readonly PackageProposalMember[];
+  /** Whether the person looking is the proposal's author. */
+  isAuthor: boolean;
 }) {
   if (!members.length) return null;
   return (
@@ -382,14 +388,16 @@ export function PackageMembers({
               <Badge variant="secondary" className="shrink-0">
                 {MEMBER_WORDS.change[member.change]}
               </Badge>
-              <Button asChild size="sm" variant="ghost" className="shrink-0">
-                <a
-                  href={toHash(followerRoute(member.kind, member.documentId))}
-                  aria-label={REVIEWS_MODAL_LABELS.openDocument(title)}
-                >
-                  {REVIEWS_MODAL_LABELS.open}
-                </a>
-              </Button>
+              {isAuthor || member.expectedPublicationId !== null ? (
+                <Button asChild size="sm" variant="ghost" className="shrink-0">
+                  <a
+                    href={toHash(followerRoute(member.kind, member.documentId))}
+                    aria-label={REVIEWS_MODAL_LABELS.openDocument(title)}
+                  >
+                    {REVIEWS_MODAL_LABELS.open}
+                  </a>
+                </Button>
+              ) : null}
             </li>
           );
         })}
@@ -822,7 +830,7 @@ function ProposalEntry({
           </TabsList>
           <TabsContent value="changes" className="flex min-w-0 flex-col gap-4">
             {tiles}
-            <PackageMembers members={members} />
+            <PackageMembers members={members} isAuthor={isAuthor} />
             {documents}
           </TabsContent>
           <TabsContent value="impact" className="min-w-0">
@@ -837,7 +845,7 @@ function ProposalEntry({
         </Tabs>
       ) : (
         <>
-          <PackageMembers members={members} />
+          <PackageMembers members={members} isAuthor={isAuthor} />
           {documents}
         </>
       )}

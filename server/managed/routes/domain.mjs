@@ -618,16 +618,18 @@ export function writeError(error) {
         "conflict",
         "Another Public catalog entry already provides this catalog file. Propose your change to that entry instead.",
       );
+    case "design-name-taken":
     case "document-design-name-taken":
     case "theme-name-taken":
-      // DG-327: a new theme's name that a theme already uses (or a reserved one). Only someone
-      // who may start a theme in Design › Themes gets this far; the name is their own.
+      // DG-327, DG-548: a new design's name that one of its kind already uses (or a reserved
+      // one). Only someone who may start a design in that section gets this far; the name is
+      // their own.
       return new TransportError(
         409,
         "conflict",
         typeof error.sentence === "string"
           ? error.sentence
-          : "Another theme already uses this name. Choose another name.",
+          : "Another design already uses this name. Choose another name.",
       );
     case "private-source":
       // DG-145: a promote from a private copy or private draft, which the

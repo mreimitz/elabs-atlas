@@ -58,9 +58,10 @@ export const MANAGED_FILE_LABELS = {
   unsavedFirst: "Wait until your changes are saved.",
   shared: "Folder access",
   private: "Private draft",
-  /** DG-327: a new theme's draft, until its approval publishes it in Design › Themes. */
-  newThemeDraft: "Draft",
-  newThemeDraftHint: "Not in Design › Themes until a design owner approves it.",
+  /** DG-327, DG-548: a new design's draft, until its approval publishes it in Design. */
+  newDesignDraft: "Draft",
+  newDesignDraftHint: (section: string) =>
+    `Not in Design › ${section} until a design owner approves it.`,
   invalid: "Has problems",
   saved: "Saved",
   pending: "Unsaved changes",

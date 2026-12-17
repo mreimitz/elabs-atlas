@@ -234,6 +234,42 @@ test("New theme (DG-327): an empty Themes page offers it, where no draft can sta
   assert.doesNotMatch(markup, /data-create-draft/);
 });
 
+test("DG-548: Story designs and Document designs start a new one too, published designs or not", () => {
+  const handlers = {
+    createTheme: () => {},
+    createStoryDesign: () => {},
+    createDocumentDesign: () => {},
+  };
+  for (const [List, mark, label] of [
+    [overview.StoryDesignsList, "story-design", "New story design"],
+    [overview.DocumentDesignsList, "document-design", "New document design"],
+  ]) {
+    const published = hosted({ createDraft: () => {}, ...handlers });
+    const owner = render(createElement(List), published, { canEdit: true });
+    assert.match(owner, new RegExp(`data-create-${mark}=""`));
+    assert.match(owner, new RegExp(`>${label}<`));
+    assert.match(owner, /data-create-draft=/, "New draft stays");
+    const empty = render(
+      createElement(List),
+      hosted({
+        storyDesigns: [],
+        documentDesigns: [],
+        createDraft: () => {},
+        draftable: () => false,
+        ...handlers,
+      }),
+      { canEdit: true, state: "empty" },
+    );
+    assert.match(empty, new RegExp(`data-create-${mark}=""`));
+    assert.doesNotMatch(empty, /data-create-draft/);
+    for (const view of [{ canEdit: false }, { canEdit: true, phone: true }])
+      assert.doesNotMatch(
+        render(createElement(List), published, view),
+        new RegExp(`data-create-${mark}`),
+      );
+  }
+});
+
 test("the empty sections and the overview offer no create control without a handler", () => {
   const empty = hosted({
     themeSummaries: [],

@@ -29,7 +29,8 @@ import {
  * version the package needs. It saves nothing. `draftPackage`
  * (`GET /api/v1/design-drafts/{documentId}/package`) answers it for the saved draft, under the
  * same checks, with the package a draft's design belongs to even when the draft is in no package
- * draft.
+ * draft. DG-548: a package that is not published yet answers no `packageId` and no expected
+ * publication.
  */
 export function createDesignImpactServices({ c }) {
   async function authorized(tx, actor, state, action, resource, operation) {
@@ -97,11 +98,14 @@ export function createDesignImpactServices({ c }) {
     const own = isPackage
       ? draft
       : await writableDraft(tx, actor, state, packageDraftId);
-    const packageDocumentId = own.lineage?.sourceDocumentId ?? null;
-    if (packageDocumentId === null || own.deletedAt) return null;
+    if (own.deletedAt) return null;
+    // DG-548: a draft without a source is a new package, until its first version is published.
+    const sourceId = own.lineage?.sourceDocumentId ?? null;
+    if (sourceId === null && (own.publishedAs ?? null) !== null) return null;
     const saved = await tx.designRecords.revisionTexts([own.headRevisionId]);
     const plan = await packagePlan(tx, {
-      packageDocumentId,
+      packageDocumentId: sourceId ?? own.id,
+      newPackage: sourceId === null,
       text:
         (isPackage ? text : undefined) ?? saved.get(own.headRevisionId) ?? "",
       drafts: await memberDraftTexts(
@@ -116,10 +120,10 @@ export function createDesignImpactServices({ c }) {
     });
     // What proposing the package names, then what it would publish.
     return {
-      packageId: packageDocumentId,
+      packageId: sourceId,
       packageDraftId,
       packageDraftRevisionId: own.headRevisionId,
-      expectedPublicationId: plan.current.publicationId,
+      expectedPublicationId: plan.current?.publicationId ?? null,
       ...packageBump(plan),
     };
   }

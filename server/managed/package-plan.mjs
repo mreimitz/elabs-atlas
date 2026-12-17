@@ -9,9 +9,15 @@
  * gets the smallest that may; every other member is at its current publication. A member draft
  * that differs from its publication in nothing but the version is unchanged.
  *
+ * DG-548: a package may hold designs that do not exist yet, and may itself be new. A draft of
+ * such a design is its own member document and has no publication it is based on (`isNewDesign`);
+ * the version it declares is its first. A new package has no current version (`current` null):
+ * any release may be its first one, and its name must be free.
+ *
  * Read only: every read goes through `tx`.
  *
  * Exports
+ * - `isNewDesign(draft)` whether a member draft is of a design that does not exist yet.
  * - `memberDraftTexts(tx, packageDraftId, replace)` the live member drafts with their texts.
  * - `proposalSnapshot(tx, proposalId)` the member snapshot of a package proposal.
  * - `withPackageMembers(tx, dto)` a package proposal's single read with its `packageMembers`.
@@ -32,6 +38,7 @@ import {
   subjectData,
 } from "./design-resolution.mjs";
 import { designDraftText } from "./design-draft-text.mjs";
+import { FIRST_VERSION } from "./design-start.mjs";
 import {
   packageMembers,
   parsePackage,
@@ -56,8 +63,21 @@ const RANK = Object.freeze({ patch: 1, minor: 2, major: 3 });
 /** The most sentences one refusal carries. */
 const MAX_REASONS = 20;
 
+/** DG-548: whether member `draft` is of a design that is not published under any document yet. */
+export const isNewDesign = (draft) =>
+  draft.basePublicationId === null && draft.memberDocumentId === draft.draftId;
+
+/** The publications of the rows or drafts that name one, by id. */
+async function publicationsById(tx, ids) {
+  return new Map(
+    (await tx.designRecords.publications(ids.filter((id) => id !== null))).map(
+      (pub) => [pub.publicationId, pub],
+    ),
+  );
+}
+
 /**
- * The live member drafts of package draft `packageDraftId`, `[{ memberDocumentId, draftId,
+ * The live member drafts of package draft `packageDraftId`, `[{ memberDocumentId, draftId, kind,
  * revisionId, basePublicationId, text }]`. `replace` maps a draft's document id to the text a dry
  * run would save.
  */
@@ -75,6 +95,7 @@ export async function memberDraftTexts(
   return rows.map((row) => ({
     memberDocumentId: row.memberDocumentId,
     draftId: row.memberDraftId,
+    kind: row.kind,
     revisionId: row.headRevisionId,
     basePublicationId: row.basePublicationId,
     text: replace.get(row.memberDraftId) ?? texts.get(row.headRevisionId) ?? "",
@@ -84,19 +105,18 @@ export async function memberDraftTexts(
 /**
  * The member snapshot of package proposal `proposalId`: `{ rows, isChanged, drafts }`. A row whose
  * submitted revision is its expected publication's own is a member the proposal adds or removes;
- * every other row is `isChanged`, and `drafts` holds those as `packagePlan` takes them.
+ * every other row is `isChanged`, and `drafts` holds those as `packagePlan` takes them. DG-548: a
+ * design the proposal publishes for the first time is one of those.
  */
 export async function proposalSnapshot(tx, proposalId) {
   const rows = await tx.designRecords.proposalMembers(proposalId);
-  const published = new Map(
-    (
-      await tx.designRecords.publications(
-        rows.map((row) => row.expectedPublicationId),
-      )
-    ).map((pub) => [pub.publicationId, pub.revisionId]),
+  const published = await publicationsById(
+    tx,
+    rows.map((row) => row.expectedPublicationId),
   );
   const isChanged = (row) =>
-    published.get(row.expectedPublicationId) !== row.submittedRevisionId;
+    published.get(row.expectedPublicationId)?.revisionId !==
+    row.submittedRevisionId;
   const changed = rows.filter(isChanged);
   const texts = await tx.designRecords.revisionTexts(
     changed.map((row) => row.submittedRevisionId),
@@ -107,6 +127,7 @@ export async function proposalSnapshot(tx, proposalId) {
     drafts: changed.map((row) => ({
       memberDocumentId: row.memberDocumentId,
       draftId: row.submittedDocumentId,
+      kind: row.kind,
       revisionId: row.submittedRevisionId,
       basePublicationId: row.expectedPublicationId,
       text: texts.get(row.submittedRevisionId) ?? "",
@@ -119,8 +140,7 @@ export async function proposalSnapshot(tx, proposalId) {
  * designs it changes, adds or removes, the theme first.
  */
 export async function withPackageMembers(tx, dto) {
-  if (dto.kind !== "design-package" || dto.targetDocumentId === null)
-    return dto;
+  if (dto.kind !== "design-package") return dto;
   const texts = await tx.designRecords.revisionTexts([dto.submittedRevisionId]);
   dto.packageMembers = await proposedMembers(tx, {
     proposalId: dto.id,
@@ -134,17 +154,16 @@ export async function withPackageMembers(tx, dto) {
  */
 async function proposedMembers(tx, { proposalId, text }) {
   const { rows, isChanged } = await proposalSnapshot(tx, proposalId);
-  const before = new Map(
-    (
-      await tx.designRecords.publications(
-        rows.map((row) => row.expectedPublicationId),
-      )
-    ).map((pub) => [pub.publicationId, pub]),
+  const before = await publicationsById(
+    tx,
+    rows.map((row) => row.expectedPublicationId),
   );
   const texts = await tx.designRecords.revisionTexts([
     ...new Set(
       rows.flatMap((row) => [
-        before.get(row.expectedPublicationId).revisionId,
+        ...(row.expectedPublicationId === null
+          ? []
+          : [before.get(row.expectedPublicationId).revisionId]),
         row.submittedRevisionId,
       ]),
     ),
@@ -158,16 +177,23 @@ async function proposedMembers(tx, { proposalId, text }) {
   );
   return rows
     .map((row) => {
-      const { kind, revisionId } = before.get(row.expectedPublicationId);
-      const current = subjectData(kind, texts.get(revisionId) ?? "");
+      const { kind } = row;
+      const first = row.expectedPublicationId === null;
       const next = subjectData(kind, texts.get(row.submittedRevisionId) ?? "");
-      const name = current?.[NAME_KEY[kind]] ?? null;
+      const current = first
+        ? null
+        : subjectData(
+            kind,
+            texts.get(before.get(row.expectedPublicationId).revisionId) ?? "",
+          );
+      const name = (current ?? next)?.[NAME_KEY[kind]] ?? null;
       const at = order.get(keyOf(kind, name)) ?? Infinity;
-      const change = isChanged(row)
-        ? "changed"
-        : at === Infinity
-          ? "removed"
-          : "added";
+      const change =
+        !first && isChanged(row)
+          ? "changed"
+          : at === Infinity
+            ? "removed"
+            : "added";
       return {
         at,
         member: {
@@ -253,12 +279,9 @@ async function editedOutside(tx, drafts, entries) {
   const named = new Set(entries.map((e) => e.documentId));
   const outside = drafts.filter((d) => !named.has(d.memberDocumentId));
   if (!outside.length) return [];
-  const starts = new Map(
-    (
-      await tx.designRecords.publications(
-        outside.map((d) => d.basePublicationId),
-      )
-    ).map((pub) => [pub.publicationId, pub]),
+  const starts = await publicationsById(
+    tx,
+    outside.map((d) => d.basePublicationId),
   );
   const texts = await tx.designRecords.revisionTexts(
     [...starts.values()].map((pub) => pub.revisionId),
@@ -275,24 +298,74 @@ async function editedOutside(tx, drafts, entries) {
 }
 
 /**
+ * DG-548: the new designs among `drafts` as entries like a published design's, by kind and name,
+ * and why one of them cannot be proposed: `{ fresh, problems }`. `taken` holds the published
+ * designs by kind and name.
+ */
+function newDesigns(drafts, { named, taken }) {
+  const fresh = new Map();
+  const problems = [];
+  for (const draft of drafts) {
+    const word = MEMBER_WORDS[draft.kind];
+    const manifest = subjectData(draft.kind, draft.text);
+    if (!manifest) {
+      problems.push(
+        `The draft of a new ${word} is not valid. Fix its diagnostics and save it.`,
+      );
+      continue;
+    }
+    const name = manifest[NAME_KEY[draft.kind]];
+    const key = keyOf(draft.kind, name);
+    if (taken.has(key))
+      problems.push(
+        `A ${word} named ${name} already exists. Give the new one another name, in its draft and in the package.`,
+      );
+    else if (fresh.has(key))
+      problems.push(
+        `Two new drafts are both the ${word} ${name}. Rename one, or delete it.`,
+      );
+    else if (!named.has(key))
+      problems.push(
+        `The new ${word} ${name} is not in the theme package. Add it to the package, or delete that draft.`,
+      );
+    else
+      fresh.set(key, {
+        kind: draft.kind,
+        name,
+        version: manifest.version,
+        documentId: draft.draftId,
+        publicationId: null,
+        revisionId: draft.revisionId,
+        manifest,
+        draft,
+      });
+  }
+  return { fresh, problems };
+}
+
+/**
  * The plan of proposing package draft `text` of package document `packageDocumentId` with the
- * member `drafts` (`memberDraftTexts`), over the designs `readable` admits:
+ * member `drafts` (`memberDraftTexts`), over the designs `readable` admits. DG-548: `newPackage`
+ * says that the package is not published yet; `packageDocumentId` is then its draft's id.
  *
  * `{ manifest, text, current, members, check, suggested, stale, problems }`
  * - `manifest`, `text` the package as it would be published, member lines set; `manifest` null
  *   when the draft is not a valid package.
- * - `current` the package's current entry (design-packages.mjs `packageEntries`).
+ * - `current` the package's current entry (design-packages.mjs `packageEntries`), null for a new
+ *   package.
  * - `members` what differs from the current version, the theme first: `{ change, kind, name,
  *   memberDocumentId, publicationId, revisionId, previousVersion, version, reasons }`, `change`
  *   `changed` (also with `draftId`, `draftRevisionId`, `text`, `stepped`, `manifest`), `added` or
- *   `removed` (as published now). `publicationId` is the member's current publication.
+ *   `removed` (as published now). `publicationId` is the member's current publication. DG-548: a
+ *   design published for the first time is `added` and has its draft's fields as a changed one
+ *   does, with `publicationId` null.
  * - `check` `checkPackagePublication`'s result, `suggested` the version it asks for at least.
  * - `stale` the members whose draft is based on an overtaken publication.
  * - `problems` plain sentences; none means it can be proposed.
  */
 export async function packagePlan(
   tx,
-  { packageDocumentId, text, drafts, readable, tenantId },
+  { packageDocumentId, newPackage = false, text, drafts, readable, tenantId },
 ) {
   const problems = [];
   const done = (extra) => ({
@@ -311,7 +384,7 @@ export async function packagePlan(
     designs.packages.find(
       (p) => p.documentId === packageDocumentId && p.current,
     ) ?? null;
-  if (!current) throw new StoreError("not-found");
+  if (!current && !newPackage) throw new StoreError("not-found");
   const parsed = parsePackage(text);
   if (!parsed.manifest) {
     problems.push(
@@ -325,11 +398,28 @@ export async function packagePlan(
   for (const entry of designs.current.values())
     published.set(keyOf(entry.kind, entry.name), entry);
   const before = new Map(
-    current.members.map((m) => [keyOf(m.kind, m.name), m]),
+    (current?.members ?? []).map((m) => [keyOf(m.kind, m.name), m]),
   );
   const held = new Set(named.map((m) => keyOf(m.kind, m.name)));
 
-  // Which published design each named member is, and that it belongs to no other package.
+  const unpublished = newDesigns(drafts.filter(isNewDesign), {
+    named: held,
+    taken: published,
+  });
+  problems.push(...unpublished.problems);
+  if (
+    !current &&
+    designs.packages.some(
+      (p) => p.current && p.name === parsed.manifest.package,
+    )
+  )
+    problems.push(
+      `A theme package named ${parsed.manifest.package} already exists. Give the new one another name.`,
+    );
+  if (problems.length)
+    return done({ current, manifest: parsed.manifest, text });
+
+  // Which design each named member is, and that it belongs to no other package.
   const memberships = await tx.designRecords.packageMemberships(
     named
       .map((m) => published.get(keyOf(m.kind, m.name))?.documentId)
@@ -337,7 +427,8 @@ export async function packagePlan(
   );
   const entries = [];
   for (const member of named) {
-    const entry = published.get(keyOf(member.kind, member.name));
+    const key = keyOf(member.kind, member.name);
+    const entry = published.get(key) ?? unpublished.fresh.get(key);
     const other = entry && memberships.get(entry.documentId);
     const what = `The ${MEMBER_WORDS[member.kind]} ${member.name}`;
     if (!entry)
@@ -350,7 +441,7 @@ export async function packagePlan(
       );
     else entries.push(entry);
   }
-  if (parsed.manifest.package !== current.name)
+  if (current && parsed.manifest.package !== current.name)
     problems.push("A theme package keeps its name.");
   if (problems.length)
     return done({ current, manifest: parsed.manifest, text });
@@ -358,9 +449,17 @@ export async function packagePlan(
   // The member drafts that change something, theme first: the designs draw on its new version.
   const byMember = new Map(drafts.map((d) => [d.memberDocumentId, d]));
   const publishedTexts = await tx.designRecords.revisionTexts(
-    entries.filter((e) => byMember.has(e.documentId)).map((e) => e.revisionId),
+    entries
+      .filter((e) => !e.draft && byMember.has(e.documentId))
+      .map((e) => e.revisionId),
   );
-  problems.push(...(await editedOutside(tx, drafts, entries)));
+  problems.push(
+    ...(await editedOutside(
+      tx,
+      drafts.filter((d) => !isNewDesign(d)),
+      entries,
+    )),
+  );
   const stale = [];
   const versions = new Map(
     entries.map((e) => [keyOf(e.kind, e.name), e.version]),
@@ -375,6 +474,10 @@ export async function packagePlan(
     manifest: parsed.manifest,
   });
   for (const entry of entries) {
+    if (entry.draft) {
+      await addNew(entry);
+      continue;
+    }
     const draft = byMember.get(entry.documentId);
     if (!draft) continue;
     const start = designDraftText(publishedTexts.get(entry.revisionId) ?? "");
@@ -477,23 +580,27 @@ export async function packagePlan(
   }
 
   const checked = (inherited) =>
-    checkPackagePublication(current.manifest, manifest, {
+    checkPackagePublication(current?.manifest ?? null, manifest, {
       manifest: (kind, name, version) =>
         manifests.get(`${keyOf(kind, name)}\u0000${version}`) ?? null,
       inherited,
     });
   let check = checked([]);
-  if (check.required !== "major") {
+  if (current && check.required !== "major") {
     const inherited = await themeMajorsOfDesigns();
     if (inherited.length) check = checked(inherited);
   }
-  const suggested = stepVersion(
-    current.version,
-    check.reasons.reduce(
-      (top, reason) => (RANK[reason.bump] > RANK[top] ? reason.bump : top),
-      "patch",
-    ),
-  );
+  const suggested = current
+    ? stepVersion(
+        current.version,
+        check.reasons.reduce(
+          (top, reason) => (RANK[reason.bump] > RANK[top] ? reason.bump : top),
+          "patch",
+        ),
+      )
+    : check.ok
+      ? manifest.version
+      : FIRST_VERSION;
   problems.push(...packageSentences(check, { current, manifest, suggested }));
   return done({
     current,
@@ -504,6 +611,34 @@ export async function packagePlan(
     suggested,
     stale,
   });
+
+  /** DG-548: new design `entry` as its draft declares it, its first version. */
+  async function addNew({ draft, ...entry }) {
+    const pair = await effectivePair(tx, {
+      kind: entry.kind,
+      documentId: entry.documentId,
+      manifest: entry.manifest,
+      readable,
+      tenantId,
+      proposed,
+      packageVersion: packageVersion(),
+      designs,
+    });
+    remember(entry.kind, entry.name, entry.version, pair.next);
+    proposed.push({
+      kind: entry.kind,
+      documentId: entry.documentId,
+      manifest: entry.manifest,
+    });
+    changed.set(entry.documentId, {
+      ...asPublished("added", entry, { previousVersion: null }),
+      draftId: draft.draftId,
+      draftRevisionId: draft.revisionId,
+      text: draft.text,
+      stepped: false,
+      manifest: entry.manifest,
+    });
+  }
 
   /**
    * Lead decision 2026-12-07: a theme major reaches content only through a package major. The
@@ -581,8 +716,8 @@ function packageSentences(check, { current, manifest, suggested }) {
 export function packageBump(plan) {
   return {
     ok: plan.problems.length === 0 && plan.stale.length === 0,
-    name: plan.current.name,
-    currentVersion: plan.current.version,
+    name: plan.current?.name ?? plan.manifest?.package ?? null,
+    currentVersion: plan.current?.version ?? null,
     proposedVersion: plan.manifest?.version ?? null,
     required: plan.check?.required ?? null,
     suggestedVersion: plan.suggested,

@@ -44,7 +44,6 @@
 * [Upgrade a hosted server across many releases](DG-531-multi-release-upgrade/) - Browse upgrade a hosted server across many releases.
 * [Whiteboard editor study and foundation decision](DG-532-whiteboard-editor-study/) - Browse whiteboard editor study and foundation decision.
 * [Whiteboard images, clipboard and quick actions](DG-536-whiteboard-media-clipboard-quick-actions/) - Browse whiteboard images, clipboard and quick actions.
-* [Whiteboard layout containers](DG-538-whiteboard-layouts/) - Browse whiteboard layout containers.
 * [Whiteboard walkthrough and Story scene](DG-539-whiteboard-walkthrough-story/) - Browse whiteboard walkthrough and story scene.
 * [Whiteboard scoped references in Documents](DG-540-whiteboard-document-embeds/) - Browse whiteboard scoped references in documents.
 * [Whiteboard review and recovery](DG-541-whiteboard-review-recovery/) - Browse whiteboard review and recovery.

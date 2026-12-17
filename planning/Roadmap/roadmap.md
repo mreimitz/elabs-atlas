@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-17T15:55:10Z"
+timestamp: "2026-12-17T16:52:41Z"
 status: "active"
 ---
 
@@ -78,7 +78,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `planned`
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
 * [DG-536-whiteboard-media-clipboard-quick-actions](DG-536-whiteboard-media-clipboard-quick-actions/item.md) — Whiteboard images, clipboard and quick actions · `active`
-* [DG-538-whiteboard-layouts](DG-538-whiteboard-layouts/item.md) — Whiteboard layout containers · `planned`
 * [DG-539-whiteboard-walkthrough-story](DG-539-whiteboard-walkthrough-story/item.md) — Whiteboard walkthrough and Story scene · `planned`
 * [DG-540-whiteboard-document-embeds](DG-540-whiteboard-document-embeds/item.md) — Whiteboard scoped references in Documents · `planned`
 * [DG-541-whiteboard-review-recovery](DG-541-whiteboard-review-recovery/item.md) — Whiteboard review and recovery · `planned`
@@ -548,6 +547,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-534-whiteboard-canvas-editing](completed/DG-534-whiteboard-canvas-editing/item.md) — Whiteboard canvas editing: objects, selection, undo and saves · `done`
 * [DG-535-whiteboard-ink](completed/DG-535-whiteboard-ink/item.md) — Whiteboard ink and Smart assist · `done`
 * [DG-537-whiteboard-asset-placement](completed/DG-537-whiteboard-asset-placement/item.md) — Whiteboard governed asset placement · `done`
+* [DG-538-whiteboard-layouts](completed/DG-538-whiteboard-layouts/item.md) — Whiteboard layout containers · `done`
 * [DG-545-whiteboard-precision-line-styles](completed/DG-545-whiteboard-precision-line-styles/item.md) — Whiteboard precision, line styles and arrange commands · `done`
 * [DG-546-design-mcp-every-draft](completed/DG-546-design-mcp-every-draft/item.md) — Design MCP works on every draft · `done`
 * [DG-547-theme-package](completed/DG-547-theme-package/item.md) — Theme package: one version for a theme and its templates · `done`

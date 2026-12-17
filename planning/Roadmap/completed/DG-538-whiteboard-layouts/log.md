@@ -47,6 +47,7 @@
   3. Editor: Layout menu and G, selecting layouts and cells, track handles, dropping into a cell, the empty cell's plus, Properties, Remove layout. Pass: walk step `whiteboardLayoutWalk` covers L2 to L6 and L10; `documentGalleriesWalk` and `assetCoverWalk` stay green.
   4. MCP: `layout`, `cell`, `place` with `cell`, `update` and `remove` on a layout, scope read with tracks. Pass: the database suites `managed-whiteboard` and `managed-mcp` show the same cell geometry as the browser, writes by a Reader are refused, and the facade stays under its byte ceiling.
   5. L11 timing and the craft review in Light and Dark against the mock, by a reviewer who did not build it.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-10. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-12-07
 

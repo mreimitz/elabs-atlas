@@ -442,6 +442,7 @@
 * [Whiteboard canvas editing: objects, selection, undo and saves](DG-534-whiteboard-canvas-editing/) - Browse whiteboard canvas editing: objects, selection, undo and saves.
 * [Whiteboard ink and Smart assist](DG-535-whiteboard-ink/) - Browse whiteboard ink and smart assist.
 * [Whiteboard governed asset placement](DG-537-whiteboard-asset-placement/) - Browse whiteboard governed asset placement.
+* [Whiteboard layout containers](DG-538-whiteboard-layouts/) - Browse whiteboard layout containers.
 * [Whiteboard precision, line styles and arrange commands](DG-545-whiteboard-precision-line-styles/) - Browse whiteboard precision, line styles and arrange commands.
 * [Design MCP works on every draft](DG-546-design-mcp-every-draft/) - Browse design mcp works on every draft.
 * [Theme package: one version for a theme and its templates](DG-547-theme-package/) - Browse theme package: one version for a theme and its templates.

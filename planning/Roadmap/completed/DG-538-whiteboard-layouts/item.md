@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard layout containers"
 description: "Authors add Grid, Bento, Card and Card grid layouts, place text, notes, images and asset tiles in their cells, and move or resize a layout as a unit; one cell-geometry model serves the editor, connectors, rendering and Story focus."
 tags: ["roadmap", "DG-538"]
-timestamp: "2026-12-17T16:15:00Z"
-status: "active"
+timestamp: "2026-12-17T16:52:40Z"
+status: "done"
 depends_on: ["DG-534"]
 mcp: "in-item"
 ---

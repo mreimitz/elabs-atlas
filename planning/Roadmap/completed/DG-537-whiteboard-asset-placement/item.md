@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard governed asset placement"
 description: "Authors place Atlas assets on a board from the shared asset picker, an Explorer drag or a pasted Atlas link; each placement shows readable content (diagram, illustration, document excerpt, image, Story cover, or a typed card) with an Open asset action, resolves live or approved revisions, and shows a placeholder to a reader without source access."
 tags: ["roadmap", "DG-537"]
-timestamp: "2026-12-07T22:43:28Z"
+timestamp: "2026-12-17T16:52:41Z"
 status: "done"
 depends_on: ["DG-534"]
 mcp: "in-item"
@@ -111,7 +111,7 @@ Proof needed: walk step `whiteboardPlacementWalk`, DB suite `managed-whiteboard-
 
 ## MCP slice
 
-- **Operation added to `whiteboard write`:** `place` (`assetId`, optional `part`, and either `box` or `at`; placing into a layout cell belongs to [DG-538](/Roadmap/DG-538-whiteboard-layouts/item.md)), `update` on a placement, `remove`. In rc.5 `place` always makes a live placement. From MCP 4.48.0 `place` takes an optional `resolution` (`live`, the default, or `approved`), and `update` changes it with `set: {resolution}`; calls that leave it out mean what they meant.
+- **Operation added to `whiteboard write`:** `place` (`assetId`, optional `part`, and either `box` or `at`; placing into a layout cell belongs to [DG-538](/Roadmap/completed/DG-538-whiteboard-layouts/item.md)), `update` on a placement, `remove`. In rc.5 `place` always makes a live placement. From MCP 4.48.0 `place` takes an optional `resolution` (`live`, the default, or `approved`), and `update` changes it with `set: {resolution}`; calls that leave it out mean what they meant.
 - **`read`** answers each placement with `asset` (the field of the board's file; only `place` calls it `assetId`), `part`, `resolution`, `resolvedRevisionId`, `access`; for `restricted` only `id`, `box` and `access`.
 - **A caller who cannot read the source cannot place it:** same not-found as for a missing asset, so placement is not an existence oracle. `approved` for a readable source without an approved version is refused with "this item has no approved version yet."
 - **Docs rows:** operation, the access states and the negative cases in `docs/managed-mcp.md`, regenerated.

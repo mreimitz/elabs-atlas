@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Whiteboards"
 description: "Hosted whiteboards: the whiteboard source format, the whiteboard asset kind with its scopes, search, create and board view, its MCP tools, and the later drawing, collaboration and placement work of the Whiteboards track."
 tags: ["documentation", "DC-10"]
-timestamp: "2026-12-08T03:03:15Z"
+timestamp: "2026-12-17T16:52:40Z"
 status: "current"
 ---
 
@@ -96,6 +96,23 @@ Completed 2026-12-07. Roadmap item: [DG-537](/Roadmap/completed/DG-537-whiteboar
 **Where the code lives:**
 
 - `src/whiteboard/`
+- `server/managed/whiteboard-operations.mjs`
+
+### DG-538 — Whiteboard layout containers
+
+Completed 2026-12-17. Roadmap item: [DG-538](/Roadmap/completed/DG-538-whiteboard-layouts/item.md).
+
+**Shipped:** Authors arrange a whiteboard with layouts (b15af3ebd7, ee412a4b74): Grid, Bento, Card and Card grid from the Layout menu or G, with tracks and gaps that can be dragged or typed. Notes, text, shapes, images and Atlas assets are dropped into cells, and a layout moves, resizes and is removed with or without its content. Connectors can end at a cell. MCP creates and changes layouts, places content and Atlas assets into a cell and reads the same cell boxes (MCP 4.60.0). Proof: 1,880 unit tests on the landing base and all 1,068 whiteboard tests again after the stall fix; database suites managed-whiteboard 17 of 17, managed-mcp 36 of 36 and managed-restore-kinds 1 of 1; walk step whiteboardLayoutWalk green; a layout resize with 17 live previews at a frame interval p95 of 16.7 ms (limit 20).
+
+**Planned vs delivered:** The Layout button takes the place of the Frame button; Frame is the first entry of its menu. Properties has no Apply button, because every field there applies at once.; Cards on the board use the workspace cards' color, radius and shadow tokens, not the CoverCard component, which has no form for a fixed box.; documentGalleriesWalk and assetCoverWalk had not run on the landing base when this item was retired; the gallery and cover files are unchanged, and both steps run in the lead's full walk. The database suites ran before the stall fix, which touches only the source check.
+
+**Known gaps:** Not tested: WebKit, Firefox, real touch and pen, and a screen reader. The resize timing was taken on a machine in use and is no baseline.; One object per cell. An older layout stored with cell boxes opens, moves and resizes, but its tracks cannot be changed.; An Atlas version from before this item refuses a board whose layout has tracks or whose connector ends at a cell; this limits a rollback.
+
+**Where the code lives:**
+
+- `src/whiteboard/`
+- `src/spec/whiteboard-layout.mjs`
+- `src/spec/whiteboard-layout-edit.mjs`
 - `server/managed/whiteboard-operations.mjs`
 
 ### DG-545 — Whiteboard precision, line styles and arrange commands

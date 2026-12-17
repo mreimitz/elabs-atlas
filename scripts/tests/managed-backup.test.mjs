@@ -10,6 +10,7 @@ import {
   readFile,
   rm,
   stat,
+  symlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -41,6 +42,7 @@ import {
   describeBackupError,
   loadBackupEnvironment,
   parseBackupArgs,
+  previousBackup,
   runBackupCli,
 } from "../backup-managed.mjs";
 
@@ -150,6 +152,8 @@ test("backup limits have safe defaults and accept only bounded integers", () => 
   assert.deepEqual(resolveBackupLimits(), BACKUP_DEFAULT_LIMITS);
   assert.equal(BACKUP_DEFAULT_LIMITS.maxDocuments, 20000);
   assert.equal(BACKUP_DEFAULT_LIMITS.maxTotalBytes, 1000000000);
+  assert.equal(BACKUP_DEFAULT_LIMITS.maxHistoryFiles, 50000);
+  assert.equal(BACKUP_DEFAULT_LIMITS.maxHistoryBytes, 2000000000);
   assert.equal(
     resolveBackupLimits({ maxDocuments: 5, maxTotalBytes: undefined })
       .maxDocuments,
@@ -162,6 +166,9 @@ test("backup limits have safe defaults and accept only bounded integers", () => 
     { maxDocuments: "10" },
     { maxDocuments: BACKUP_HARD_LIMITS.maxDocuments + 1 },
     { maxTotalBytes: BACKUP_HARD_LIMITS.maxTotalBytes + 1 },
+    { maxHistoryFiles: 0 },
+    { maxHistoryFiles: BACKUP_HARD_LIMITS.maxHistoryFiles + 1 },
+    { maxHistoryBytes: BACKUP_HARD_LIMITS.maxHistoryBytes + 1 },
     { somethingElse: 1 },
   ])
     assert.throws(() => resolveBackupLimits(bad), code("invalid-input"));
@@ -406,6 +413,94 @@ test("byte pages are bounded by count and bytes and hold at least one item", () 
   );
 });
 
+// The statements of the review history and the content details (DG-572): the
+// list of `w.history` or `w.details` each one answers from, and its key. A
+// paged statement takes its cursor and page size last; the others take IDs.
+const SECTION_STATEMENTS = [
+  ["FROM publications p JOIN documents d", "publications", ["id"]],
+  ["FROM publication_dependencies n", "dependencies", "publication_id"],
+  ["FROM story_publication_templates u", "templates", "publication_id"],
+  ["FROM content_theme_publications u", "themes", "publication_id"],
+  ["FROM document_publication_designs u", "designs", "publication_id"],
+  ["FROM content_package_publications u", "packages", "publication_id"],
+  ["FROM design_package_members g", "members", "publication_id"],
+  ["FROM proposals h LEFT JOIN documents pd", "proposals", ["id"]],
+  ["FROM template_review_stories v", "stories", "proposal_id"],
+  ["FROM design_package_proposal_members g", "proposed", "proposal_id"],
+  ["FROM folder_publications p LEFT JOIN folders s", "requests", ["id"]],
+  ["FROM folder_publication_folders f", "folders", "folder_publication_id"],
+  ["FROM folder_publication_items i", "items", "folder_publication_id"],
+  ["FROM revisions r JOIN documents k", "revisions", "id"],
+  ["FROM revision_assets ra JOIN asset_objects a", "images", "revision_id"],
+  ["FROM revision_block_pins n JOIN document_blocks b", "pins", "revision_id"],
+  ["FROM copy_origins o JOIN documents d", "origins", ["document_id"]],
+  [
+    "FROM documents d WHERE d.deleted_at IS NULL AND d.published_as",
+    "publishedAs",
+    ["id"],
+  ],
+  ["FROM document_folders f", "mediaFolders", ["id"]],
+  ["FROM document_media_items i", "mediaItems", ["id"]],
+  ["FROM document_import_sources i", "imports", ["document_id"]],
+  ["FROM design_package_memberships g", "memberships", ["member_document_id"]],
+  [
+    "FROM design_package_draft_members g",
+    "draftMembers",
+    ["package_draft_document_id", "member_document_id"],
+  ],
+  ["FROM design_defaults c", "defaults", ["id"], true],
+  ["FROM hosted_catalog_images m", "catalogImages", ["name"], true],
+  ["FROM hosted_catalog_history x", "catalogHistory", ["id"], true],
+];
+function sectionRows(w, sql, values) {
+  const found = SECTION_STATEMENTS.find(
+    ([marker, , key]) =>
+      sql.includes(marker) &&
+      (Array.isArray(key) || sql.includes("=ANY($1::uuid[])")),
+  );
+  if (!found) return null;
+  const [, list, key, ofTenant] = found;
+  const rows = w.history?.[list] ?? w.details?.[list] ?? [];
+  if (!Array.isArray(key))
+    return structuredClone(rows.filter((r) => values[0].includes(r[key])));
+  if (ofTenant) assert.equal(values[0], tenant);
+  const cursor = ofTenant ? values.slice(1) : values;
+  const order = (a, b) => {
+    for (const column of key)
+      if (a[column] !== b[column]) return a[column] < b[column] ? -1 : 1;
+    return 0;
+  };
+  const after =
+    cursor[0] === null
+      ? null
+      : Object.fromEntries(key.map((column, n) => [column, cursor[n]]));
+  return structuredClone(
+    rows
+      .filter((r) => after === null || order(r, after) > 0)
+      .sort(order)
+      .slice(0, cursor[key.length]),
+  );
+}
+// The statements that fetch the bytes of the two sections, by their table.
+function sectionBodies(w, sql, values) {
+  const source = [
+    ["source_bytes AS body FROM revisions", "revision"],
+    ["definition_yaml AS body FROM document_block_revisions", "block"],
+    ["b.bytes AS body FROM asset_bytes b", "asset"],
+    ["image_bytes AS body FROM hosted_catalog_images", "catalog-image"],
+    ["old_text AS body FROM hosted_catalog_history", "catalog-text-before"],
+    ["new_text AS body FROM hosted_catalog_history", "catalog-text-after"],
+  ].find(([marker]) => sql.includes(marker))?.[1];
+  if (!source) return null;
+  if (source.startsWith("catalog-")) assert.equal(values[1], tenant);
+  return {
+    source,
+    rows: values[0]
+      .filter((key) => w.bodies?.[source]?.has(key))
+      .map((key) => ({ key, body: w.bodies[source].get(key) })),
+  };
+}
+
 // A fake backup store answering the service's statements from a world.
 function fakeStore(
   w,
@@ -422,6 +517,18 @@ function fakeStore(
           .sort((a, b) => (a[key] < b[key] ? -1 : 1))
           .slice(0, limit);
       const arr = w.arrangements ?? {};
+      const bodies = sectionBodies(w, sql, values);
+      if (bodies) {
+        calls.push(["bodies", bodies.source, bodies.rows.map((r) => r.key)]);
+        return {
+          rows: bodies.rows.map(({ key, body }) => ({
+            key,
+            body: tamper?.(key, Buffer.from(body)) ?? body,
+          })),
+        };
+      }
+      const section = sectionRows(w, sql, values);
+      if (section) return { rows: section };
       // Tags (DG-319): only rows of live documents and of folders outside
       // the Trash (the statements' joins), by (item, key), one page.
       for (const [table, column, liveIds] of [
@@ -1047,7 +1154,12 @@ test("backup CLI arguments and environment are explicit and validated", () => {
   assert.equal(config.tenantId, tenant);
   assert.deepEqual(
     { ...config.limits },
-    { maxDocuments: undefined, maxTotalBytes: undefined },
+    {
+      maxDocuments: undefined,
+      maxTotalBytes: undefined,
+      maxHistoryFiles: undefined,
+      maxHistoryBytes: undefined,
+    },
   );
   assert.deepEqual(
     {
@@ -1055,9 +1167,16 @@ test("backup CLI arguments and environment are explicit and validated", () => {
         ...goodEnv,
         ATLAS_BACKUP_MAX_DOCUMENTS: "50",
         ATLAS_BACKUP_MAX_BYTES: "1000",
+        ATLAS_BACKUP_MAX_HISTORY_FILES: "60",
+        ATLAS_BACKUP_MAX_HISTORY_BYTES: "2000",
       }).limits,
     },
-    { maxDocuments: 50, maxTotalBytes: 1000 },
+    {
+      maxDocuments: 50,
+      maxTotalBytes: 1000,
+      maxHistoryFiles: 60,
+      maxHistoryBytes: 2000,
+    },
   );
   const refused = (env, c) => {
     let error;
@@ -1127,6 +1246,19 @@ test("backup CLI arguments and environment are explicit and validated", () => {
     {
       ...goodEnv,
       ATLAS_BACKUP_MAX_BYTES: String(BACKUP_HARD_LIMITS.maxTotalBytes + 1),
+    },
+    "backup-config-invalid",
+  );
+  refused(
+    { ...goodEnv, ATLAS_BACKUP_MAX_HISTORY_FILES: "0" },
+    "backup-config-invalid",
+  );
+  refused(
+    {
+      ...goodEnv,
+      ATLAS_BACKUP_MAX_HISTORY_BYTES: String(
+        BACKUP_HARD_LIMITS.maxHistoryBytes + 1,
+      ),
     },
     "backup-config-invalid",
   );
@@ -2733,7 +2865,7 @@ test("current publications, open proposals and open folder publication requests 
       publications: "current",
       proposals: "open",
       folderPublications: "open",
-      history: "backup-repository-git-history",
+      history: "review-history-section",
       permissions: "not-exported",
       restore: "not-supported",
     },
@@ -2772,8 +2904,8 @@ test("current publications, open proposals and open folder publication requests 
       },
     ],
   });
-  assert.equal(manifest.scope.publications, "current");
-  assert.equal(manifest.scope.proposals, "open");
+  assert.equal(manifest.scope.publications, "every-publication");
+  assert.equal(manifest.scope.proposals, "every-state");
   const manifestText = a.files.get(BACKUP_MANIFEST_NAME).toString("utf8");
   for (const text of [
     "Published 202",
@@ -3381,4 +3513,781 @@ test("a chart that belongs to a document names it in the manifest (DG-574)", () 
     [{ ...own, kind: "doc" }, note],
   ])
     assert.throws(() => plan(documents), code("backup-inconsistent"));
+});
+
+// The review history and content details of DG-572: one document published
+// twice with a rejected and an open proposal, a proposal of a new document
+// that was withdrawn, a folder request that was rejected, and the details of
+// the same document. `bodies` holds the bytes of every text and file.
+function withHistory(w) {
+  const [ada, bob] = [w.ada, w.bob];
+  const head = (n) => w.documents.find((d) => d.id === id(n));
+  const at = (n) =>
+    new Date(`2026-11-${String(n).padStart(2, "0")}T10:00:00.000Z`);
+  const bodies = {
+    revision: new Map(),
+    block: new Map(),
+    asset: new Map(),
+    "catalog-image": new Map(),
+    "catalog-text-before": new Map(),
+    "catalog-text-after": new Map(),
+  };
+  const revisions = [];
+  const revision = (rid, documentId, text, extra) => {
+    const bytes = Buffer.from(text, "utf8");
+    bodies.revision.set(rid, bytes);
+    revisions.push({
+      id: rid,
+      document_id: documentId,
+      actor_id: bob,
+      content_hash: sha(bytes),
+      byte_length: String(bytes.byteLength),
+      kind: "diagram",
+      ...extra,
+    });
+  };
+  revision(id(801), id(201), "diagram: first published\n");
+  revision(id(101), id(201), w.bytes.get(id(101)).toString("utf8"));
+  revision(id(811), id(205), "diagram: first proposed\n");
+  revision(id(812), id(205), "diagram: second proposed\n");
+  revision(id(813), id(205), "diagram: rejected\n");
+  revision(id(814), id(205), "diagram: still open\n");
+  revision(id(106), id(206), w.bytes.get(id(106)).toString("utf8"), {
+    kind: "component",
+  });
+  revision(id(103), id(203), w.bytes.get(id(103)).toString("utf8"));
+  const asset = (n, key, type, text) => {
+    const bytes = Buffer.from(text, "utf8");
+    bodies.asset.set(key, bytes);
+    return {
+      asset_id: id(n),
+      object_key: key,
+      content_type: type,
+      content_hash: sha(bytes),
+      byte_length: String(bytes.byteLength),
+    };
+  };
+  const blockText = Buffer.from("block: earlier\n", "utf8");
+  bodies.block.set(id(831), blockText);
+  const proposal = (n, extra) => ({
+    id: id(n),
+    target_document_id: id(201),
+    target_folder_id: null,
+    created_document_id: null,
+    created_revision_id: null,
+    publication_document_id: id(201),
+    publication_revision_document_id: null,
+    publication_revision_id: null,
+    submitted_document_id: id(205),
+    submitted_revision_id: null,
+    expected_publication_id: null,
+    resealed_revision_id: null,
+    approved_revision_id: null,
+    author_id: bob,
+    status: "submitted",
+    version: 1,
+    created_at: at(1),
+    decision_actor_id: null,
+    decision_at: null,
+    decision_comment: null,
+    comment: null,
+    tenant_id: tenant,
+    display_status: "recorded",
+    submitted_title: `Proposal ${n}`,
+    submitted_kind: "diagram",
+    submission_summary: `Summary ${n}`,
+    proposal_version: null,
+    approver_id: null,
+    source_document_id: null,
+    source_publication_id: null,
+    source_revision_id: null,
+    ...extra,
+  });
+  const approved = (n, submitted, revisionId, extra) =>
+    proposal(n, {
+      status: "approved",
+      version: 2,
+      submitted_revision_id: submitted,
+      approved_revision_id: revisionId,
+      publication_revision_document_id: id(201),
+      publication_revision_id: revisionId,
+      decision_actor_id: ada,
+      decision_at: at(2),
+      decision_comment: `Approved ${n}`,
+      proposal_version: "2",
+      approver_id: ada,
+      ...extra,
+    });
+  const publication = (n, number, revisionId, proposalId) => ({
+    id: id(n),
+    document_id: id(201),
+    number: String(number),
+    revision_document_id: id(201),
+    revision_id: revisionId,
+    proposal_id: proposalId,
+    author_id: bob,
+    approver_id: ada,
+    renderer_version: "renderer-1",
+    created_at: at(number + 1),
+    tenant_id: tenant,
+    display_status: "recorded",
+    title: `Version ${number}`,
+    display_kind: "diagram",
+    source_reviewed_proposal_id: null,
+  });
+  const used = (publicationId, n, name) => ({
+    publication_id: id(publicationId),
+    document_id: id(201),
+    used_document_id: id(n),
+    used_publication_id: id(n + 1),
+    used_name: name,
+    used_version: "1.2.0",
+    pinned: true,
+    created_at: at(2),
+  });
+  w.bodies = bodies;
+  w.history = {
+    publications: [
+      publication(821, 1, id(801), id(841)),
+      publication(822, 2, id(101), id(842)),
+    ],
+    dependencies: [
+      {
+        publication_id: id(821),
+        reference: "parts/ingest",
+        kind: "diagram",
+        document_id: id(203),
+        revision_id: id(103),
+        content_hash: head(203).contentHash,
+        hash_meaning: "yaml-bytes",
+        source_publication_id: null,
+        source_target_document_id: null,
+      },
+    ],
+    templates: [used(821, 870, "Quarterly story")],
+    themes: [used(821, 880, "Corporate")],
+    designs: [used(822, 890, "Report")],
+    packages: [used(822, 894, "House style")],
+    members: [],
+    proposals: [
+      approved(841, id(811), id(801)),
+      approved(842, id(812), id(101), {
+        expected_publication_id: id(821),
+        source_document_id: id(201),
+        source_publication_id: id(821),
+        source_revision_id: id(801),
+      }),
+      proposal(843, {
+        status: "rejected",
+        version: 2,
+        submitted_revision_id: id(813),
+        decision_actor_id: ada,
+        decision_at: at(5),
+        decision_comment: "Not now",
+      }),
+      proposal(844, {
+        submitted_revision_id: id(814),
+        expected_publication_id: id(822),
+      }),
+      proposal(845, {
+        status: "withdrawn",
+        version: 2,
+        target_document_id: null,
+        target_folder_id: id(10),
+        publication_document_id: null,
+        submitted_document_id: id(206),
+        submitted_revision_id: id(106),
+        submitted_kind: "component",
+      }),
+    ],
+    stories: [
+      {
+        proposal_id: id(843),
+        position: 0,
+        document_id: id(203),
+        created_at: at(4),
+      },
+    ],
+    proposed: [],
+    requests: [
+      {
+        id: id(850),
+        tenant_id: tenant,
+        mode: "request",
+        status: "rejected",
+        requester_id: bob,
+        source_folder_id: id(11),
+        destination_folder_id: id(12),
+        public_folder_id: id(851),
+        summary: "Publish the lake",
+        created_at: at(6),
+        decision_actor_id: ada,
+        decision_at: at(7),
+        decision_comment: "Split it first",
+        published_count: 0,
+        stopped_actor_id: null,
+        stopped_at: null,
+      },
+    ],
+    folders: [
+      {
+        folder_publication_id: id(850),
+        source_folder_id: id(11),
+        public_folder_id: id(851),
+        public_parent_id: id(12),
+        action: "create",
+        name: "Data/Lake",
+        depth: 0,
+      },
+    ],
+    items: [
+      {
+        folder_publication_id: id(850),
+        position: 0,
+        source_document_id: id(203),
+        source_revision_id: id(103),
+        source_folder_id: id(11),
+        public_document_id: id(852),
+        action: "create",
+        kind: "diagram",
+        title: "Ingest",
+        content_hash: head(203).contentHash,
+      },
+    ],
+    revisions,
+    images: [
+      {
+        revision_id: id(801),
+        ...asset(860, "assets/earlier", "image/png", "earlier picture"),
+      },
+    ],
+    pins: [
+      {
+        revision_id: id(801),
+        block_id: id(830),
+        block_revision_id: id(831),
+        kind: "diagram",
+        title: "Flow",
+        number: "3",
+        content_hash: sha(blockText),
+        byte_length: String(blockText.byteLength),
+      },
+    ],
+  };
+  const texts = {
+    old: Buffer.from("parts: old\n", "utf8"),
+    new: Buffer.from("parts: new\n", "utf8"),
+    logo: Buffer.from("<svg/>", "utf8"),
+  };
+  bodies["catalog-image"].set("logo", texts.logo);
+  // Catalog texts are text columns: the driver gives strings.
+  bodies["catalog-text-before"].set(id(877), "parts: old\n");
+  bodies["catalog-text-after"].set(id(877), "parts: new\n");
+  const bare = (bytes) => sha(bytes).slice("sha256:".length);
+  w.details = {
+    origins: [
+      {
+        document_id: id(201),
+        source_document_id: id(202),
+        source_publication_id: id(861),
+        source_revision_id: id(862),
+      },
+    ],
+    publishedAs: [{ id: id(205), published_as: id(201) }],
+    mediaFolders: [
+      {
+        id: id(863),
+        document_id: id(201),
+        root: "images",
+        parent_id: null,
+        name: "Photos",
+      },
+    ],
+    mediaItems: [
+      {
+        id: id(864),
+        document_id: id(201),
+        root: "images",
+        folder_id: id(863),
+        kind: "image",
+        name: "site.webp",
+        ...asset(865, "assets/site", "image/webp", "site picture"),
+      },
+    ],
+    imports: [
+      {
+        document_id: id(202),
+        file_name: "handbook.pdf",
+        media_type: "application/pdf",
+        ...asset(866, "assets/handbook", "application/pdf", "%PDF handbook"),
+      },
+    ],
+    memberships: [
+      {
+        member_document_id: id(203),
+        tenant_id: tenant,
+        package_document_id: id(204),
+        kind: "theme",
+        name: "Corporate",
+        joined_at: at(8),
+      },
+    ],
+    draftMembers: [
+      {
+        package_draft_document_id: id(204),
+        member_document_id: id(203),
+        member_draft_document_id: id(208),
+        created_at: at(9),
+      },
+    ],
+    defaults: [1, 0].map((n) => ({
+      id: id(870 + n),
+      kind: "theme",
+      document_id: n ? null : id(203),
+      actor_id: ada,
+      created_at: at(10 + n),
+    })),
+    catalogImages: [
+      {
+        name: "logo",
+        media_type: "image/svg+xml",
+        revision: bare(texts.logo),
+        byte_length: String(texts.logo.byteLength),
+      },
+    ],
+    catalogHistory: [
+      {
+        id: id(877),
+        version: "4",
+        action: "update",
+        role: "parts",
+        vendor: "acme",
+        old_revision: bare(texts.old),
+        new_revision: bare(texts.new),
+        old_length: String(texts.old.byteLength),
+        new_length: String(texts.new.byteLength),
+        actor_id: bob,
+        created_at: at(12),
+      },
+    ],
+  };
+  return w;
+}
+const SECTION_PATH = /^(review-history|content-details)\//;
+async function exportHistory(w, { store = {}, reuse, limits } = {}) {
+  const files = new Map(),
+    fake = fakeStore(w, store);
+  const exported = await createBackupExportServices({
+    store: fake,
+    tenantId: tenant,
+    idFactory: () => id(500),
+    ...(limits ? { limits } : {}),
+  }).exportBackup({ writer: capture(files), ...(reuse ? { reuse } : {}) });
+  const verified = files.get("<verify>");
+  files.delete("<verify>");
+  return { files, exported, verified, calls: fake.calls };
+}
+
+test("every publication, proposal and folder request exports with its people, decisions, exact versions and texts", async () => {
+  const a = await exportHistory(withHistory(world()));
+  const shuffled = withHistory(world());
+  for (const part of [shuffled.history, shuffled.details])
+    for (const [name, list] of Object.entries(part))
+      // Rows the statements order themselves stay in that order.
+      if (
+        !["dependencies", "images", "pins", "folders", "items"].includes(name)
+      )
+        list.reverse();
+  const b = await exportHistory(shuffled);
+  assert.deepEqual([...a.files.keys()], [...b.files.keys()]);
+  for (const [path, bytes] of a.files)
+    assert.ok(bytes.equals(b.files.get(path)), `${path} differs`);
+
+  const json = (path) => JSON.parse(a.files.get(path));
+  const record = json(`review-history/documents/${id(201)}.json`);
+  assert.equal(record.format, "atlas-backup-review-history");
+  assert.deepEqual(
+    record.publications.map((p) => [
+      p.number,
+      p.publicationId,
+      p.proposalId,
+      p.revisionId,
+      p.approverId,
+      p.createdAt,
+      p.title,
+    ]),
+    [
+      [
+        1,
+        id(821),
+        id(841),
+        id(801),
+        id(1),
+        "2026-11-02T10:00:00.000Z",
+        "Version 1",
+      ],
+      [
+        2,
+        id(822),
+        id(842),
+        id(101),
+        id(1),
+        "2026-11-03T10:00:00.000Z",
+        "Version 2",
+      ],
+    ],
+  );
+  // Each publication names the exact template, theme, design and package
+  // version it was approved with.
+  const version = (n, name) => ({
+    documentId: id(n),
+    publicationId: id(n + 1),
+    name,
+    version: "1.2.0",
+    pinned: true,
+    createdAt: "2026-11-02T10:00:00.000Z",
+  });
+  const [first, second] = record.publications;
+  assert.deepEqual(first.storyTemplate, version(870, "Quarterly story"));
+  assert.deepEqual(first.theme, version(880, "Corporate"));
+  assert.equal(first.documentDesign, null);
+  assert.deepEqual(second.documentDesign, version(890, "Report"));
+  assert.deepEqual(second.designPackage, version(894, "House style"));
+  assert.equal(first.dependencies[0].reference, "parts/ingest");
+  assert.deepEqual(
+    record.proposals.map((p) => [p.proposalId, p.status, p.version]),
+    [
+      [id(841), "approved", 2],
+      [id(842), "approved", 2],
+      [id(843), "rejected", 2],
+      [id(844), "submitted", 1],
+    ],
+  );
+  assert.deepEqual(record.proposals[0].decision, {
+    actorId: id(1),
+    decidedAt: "2026-11-02T10:00:00.000Z",
+    comment: "Approved 841",
+  });
+  assert.deepEqual(record.proposals[0].approvalReceipt, {
+    proposalVersion: 2,
+    approverId: id(1),
+  });
+  assert.deepEqual(record.proposals[1].submittedCopyOf, {
+    documentId: id(201),
+    publicationId: id(821),
+    revisionId: id(801),
+  });
+  assert.equal(record.proposals[2].decision.comment, "Not now");
+  assert.deepEqual(record.proposals[2].reviewedStories, [
+    {
+      position: 0,
+      documentId: id(203),
+      createdAt: "2026-11-04T10:00:00.000Z",
+    },
+  ]);
+  assert.equal(record.proposals[3].decision, null);
+  assert.equal(record.proposals[3].approvalReceipt, null);
+  // Every text a record names is there by its hash, with the pictures and
+  // block texts of an earlier version.
+  const world1 = withHistory(world());
+  for (const revision of record.revisions)
+    assert.ok(
+      a.files
+        .get(`review-history/revisions/${revision.contentHash.slice(7)}.yaml`)
+        .equals(world1.bodies.revision.get(revision.revisionId)),
+      revision.revisionId,
+    );
+  assert.deepEqual(
+    record.revisions.map((r) => r.revisionId),
+    [id(101), id(801), id(811), id(812), id(813), id(814)],
+  );
+  const earlier = record.revisions[1];
+  assert.equal(
+    a.files
+      .get(
+        `review-history/images/${earlier.images[0].contentHash.slice(7)}.png`,
+      )
+      .toString("utf8"),
+    "earlier picture",
+  );
+  assert.equal(
+    a.files
+      .get(
+        `review-history/blocks/${earlier.blocks[0].contentHash.slice(7)}.yaml`,
+      )
+      .toString("utf8"),
+    "block: earlier\n",
+  );
+  // The storage key of a picture is nowhere.
+  for (const [path, bytes] of a.files)
+    assert.equal(bytes.includes("assets/"), false, path);
+  const folder = json(`review-history/folders/${id(10)}.json`);
+  assert.deepEqual(
+    folder.proposals.map((p) => [p.proposalId, p.status, p.kind]),
+    [[id(845), "withdrawn", "component"]],
+  );
+  const request = json(`review-history/folder-requests/${id(850)}.json`);
+  assert.equal(request.status, "rejected");
+  assert.equal(request.decision.comment, "Split it first");
+  assert.equal(request.items[0].sourceRevisionId, id(103));
+  assert.deepEqual(json("review-history/people.json").people, {
+    [id(1)]: "Ada Lovelace",
+    [id(2)]: "Bob",
+  });
+
+  // What belongs to a document beside its text.
+  const details = json(`content-details/documents/${id(201)}.json`);
+  assert.deepEqual(details.copiedFrom, {
+    documentId: id(202),
+    publicationId: id(861),
+    revisionId: id(862),
+  });
+  assert.equal(details.mediaItems[0].name, "site.webp");
+  assert.equal(
+    a.files
+      .get(
+        `content-details/files/${details.mediaItems[0].contentHash.slice(7)}.webp`,
+      )
+      .toString("utf8"),
+    "site picture",
+  );
+  assert.equal(
+    json(`content-details/documents/${id(205)}.json`).publishedAs,
+    id(201),
+  );
+  assert.equal(
+    json(`content-details/documents/${id(202)}.json`).importedFrom.fileName,
+    "handbook.pdf",
+  );
+  assert.equal(
+    json(`content-details/documents/${id(203)}.json`).memberOfPackage
+      .packageDocumentId,
+    id(204),
+  );
+  assert.equal(
+    json(`content-details/documents/${id(204)}.json`).packageDraftMembers[0]
+      .draftDocumentId,
+    id(208),
+  );
+  // In the order the choices were made: the last one is the current default.
+  assert.deepEqual(
+    json("content-details/design-defaults.json").choices.map(
+      (c) => c.documentId,
+    ),
+    [id(203), null],
+  );
+  const change = json("content-details/catalog/history.json").changes[0];
+  const catalogText = (text) =>
+    a.files
+      .get(`content-details/catalog/texts/${text.contentHash.slice(7)}.yaml`)
+      .toString("utf8");
+  assert.equal(catalogText(change.oldText), "parts: old\n");
+  assert.equal(catalogText(change.newText), "parts: new\n");
+  assert.equal(json("content-details/catalog/images.json").images.length, 1);
+
+  // The manifest lists every file by hash, and holds no title, summary,
+  // comment, file name or text.
+  const manifest = JSON.parse(a.files.get(BACKUP_MANIFEST_NAME));
+  assert.deepEqual(manifest.scope, BACKUP_SCOPE);
+  assert.equal(manifest.formatVersion, 1);
+  assert.equal(manifest.reviewHistory.publicationCount, 2);
+  assert.equal(manifest.reviewHistory.proposalCount, 5);
+  assert.equal(manifest.reviewHistory.folderRequestCount, 1);
+  assert.equal(manifest.contentDetails.documentCount, 5);
+  assert.equal(manifest.contentDetails.catalogChangeCount, 1);
+  const manifestText = a.files.get(BACKUP_MANIFEST_NAME).toString("utf8");
+  for (const text of [
+    "Version 1",
+    "Summary 841",
+    "Approved 841",
+    "handbook.pdf",
+    "Quarterly story",
+  ])
+    assert.equal(manifestText.includes(text), false, text);
+  const listed = [manifest.reviewHistory, manifest.contentDetails].flatMap(
+    (s) => [...s.files, s.people, ...s.storedFiles],
+  );
+  assert.deepEqual(
+    listed.map((f) => f.path).sort(),
+    [...a.files.keys()].filter((p) => SECTION_PATH.test(p)).sort(),
+  );
+  for (const f of listed) {
+    assert.equal(f.contentHash, sha(a.files.get(f.path)), f.path);
+    assert.equal(f.byteLength, a.files.get(f.path).byteLength, f.path);
+  }
+  assert.deepEqual(
+    backupManifestFiles(manifest)
+      .map((f) => f.path)
+      .sort(),
+    a.verified.documents.map((d) => d.path).sort(),
+  );
+  assert.equal(
+    manifest.totalBytes,
+    [...a.files]
+      .filter(([p]) => p !== BACKUP_MANIFEST_NAME)
+      .reduce((n, [, bytes]) => n + bytes.byteLength, 0),
+  );
+  assert.equal(a.exported.historyFileCount, listed.length);
+  assert.equal(a.exported.reusedFileCount, 0);
+});
+
+test("an organization that never proposed or added anything keeps the manifest without the two sections", async () => {
+  const { files, exported } = await exportHistory(world());
+  const manifest = JSON.parse(files.get(BACKUP_MANIFEST_NAME));
+  assert.equal(Object.hasOwn(manifest, "reviewHistory"), false);
+  assert.equal(Object.hasOwn(manifest, "contentDetails"), false);
+  assert.equal(Object.hasOwn(exported, "historyFileCount"), false);
+  assert.equal(
+    [...files.keys()].some((p) => SECTION_PATH.test(p)),
+    false,
+  );
+});
+
+test("unchanged history is taken from the previous backup, and only new texts are read from the database", async () => {
+  const first = await exportHistory(withHistory(world()));
+  const stored = (manifest) =>
+    [manifest.reviewHistory, manifest.contentDetails].flatMap((s) =>
+      s.storedFiles.map((f) => f.path),
+    );
+  const paths = stored(JSON.parse(first.files.get(BACKUP_MANIFEST_NAME)));
+  const bodies = (calls) => calls.filter(([name]) => name === "bodies");
+  assert.ok(bodies(first.calls).length > 0);
+  const fromPrevious = async ({ path }) => first.files.get(path) ?? null;
+
+  // The same world: the same files, and no history text is read again.
+  const again = await exportHistory(withHistory(world()), {
+    reuse: fromPrevious,
+  });
+  assert.deepEqual(bodies(again.calls), []);
+  assert.equal(again.exported.reusedFileCount, paths.length);
+  assert.deepEqual([...again.files.keys()], [...first.files.keys()]);
+  for (const [path, bytes] of first.files)
+    assert.ok(bytes.equals(again.files.get(path)), path);
+
+  // One more proposal: its text alone is read.
+  const changed = withHistory(world());
+  const text = Buffer.from("diagram: one more\n", "utf8");
+  changed.bodies.revision.set(id(815), text);
+  changed.history.revisions.push({
+    ...changed.history.revisions.find((r) => r.id === id(814)),
+    id: id(815),
+    content_hash: sha(text),
+    byte_length: String(text.byteLength),
+  });
+  changed.history.proposals.push({
+    ...changed.history.proposals.find((p) => p.id === id(844)),
+    id: id(846),
+    submitted_revision_id: id(815),
+  });
+  const next = await exportHistory(changed, { reuse: fromPrevious });
+  assert.deepEqual(bodies(next.calls), [["bodies", "revision", [id(815)]]]);
+  assert.equal(next.exported.reusedFileCount, paths.length);
+
+  // A previous file that was changed, with its length kept or not, is never
+  // taken: the database gives the bytes.
+  const rejectedPath = `review-history/revisions/${sha(Buffer.from("diagram: rejected\n")).slice(7)}.yaml`;
+  for (const damage of [
+    (bytes) =>
+      Buffer.from(bytes.toString("latin1").replace("d", "D"), "latin1"),
+    (bytes) => Buffer.concat([bytes, Buffer.from("x")]),
+    () => "diagram: rejected\n",
+  ]) {
+    const repaired = await exportHistory(withHistory(world()), {
+      reuse: async ({ path }) =>
+        path === rejectedPath
+          ? damage(first.files.get(path))
+          : first.files.get(path),
+    });
+    assert.deepEqual(bodies(repaired.calls), [
+      ["bodies", "revision", [id(813)]],
+    ]);
+    assert.ok(
+      repaired.files.get(rejectedPath).equals(first.files.get(rejectedPath)),
+    );
+  }
+});
+
+test("history rows that do not fit the snapshot, changed bytes and the history limits fail the export instead of a partial backup", async () => {
+  const fails = async (change, expected, options = {}) => {
+    const w = withHistory(world());
+    change(w);
+    const files = new Map();
+    await assert.rejects(
+      createBackupExportServices({
+        store: fakeStore(w, options.store),
+        tenantId: tenant,
+        idFactory: () => id(500),
+        ...(options.limits ? { limits: options.limits } : {}),
+      }).exportBackup({ writer: capture(files) }),
+      code(expected),
+    );
+    assert.equal(files.has(BACKUP_MANIFEST_NAME), false);
+  };
+  // A text that no longer matches its hash, or is missing.
+  await fails(() => {}, "backup-integrity-failed", {
+    store: {
+      tamper: (key, bytes) =>
+        key === id(801) ? Buffer.concat([bytes, Buffer.from("x")]) : null,
+    },
+  });
+  await fails((w) => {
+    w.bodies.revision.delete(id(813));
+  }, "backup-inconsistent");
+  for (const change of [
+    // A publication without its proposal, or of a document not exported.
+    (w) => w.history.proposals.splice(0, 1),
+    (w) => (w.history.publications[0].document_id = id(299)),
+    // A proposal in an unknown state, of a folder in the Trash, of another
+    // organization, or by a person of another organization.
+    (w) => (w.history.proposals[2].status = "archived"),
+    (w) => (w.history.proposals[4].target_folder_id = id(99)),
+    (w) => (w.history.proposals[2].tenant_id = id(99)),
+    (w) => (w.history.proposals[2].author_id = id(4)),
+    // A version record or a text that belongs to another document.
+    (w) => (w.history.themes[0].document_id = id(202)),
+    (w) => (w.history.revisions[0].document_id = id(202)),
+    (w) => w.history.revisions.pop(),
+    // A folder request without a live folder.
+    (w) => (w.history.requests[0].source_folder_id = id(99)),
+    // Details of a document not exported, and a file of an unknown type.
+    (w) => (w.details.mediaFolders[0].document_id = id(299)),
+    (w) => (w.details.mediaItems[0].content_type = "text/html"),
+    (w) => (w.details.memberships[0].tenant_id = id(99)),
+    (w) => (w.details.defaults[0].actor_id = id(4)),
+  ])
+    await fails(change, "backup-inconsistent");
+  // The two sections have limits of their own.
+  await fails(() => {}, "backup-history-capacity-exceeded", {
+    limits: { maxHistoryFiles: 10 },
+  });
+  await fails(() => {}, "backup-history-capacity-exceeded", {
+    limits: { maxHistoryBytes: 1000 },
+  });
+  // They do not count towards the document limit.
+  const exported = await exportHistory(withHistory(world()), {
+    limits: { maxDocuments: 11 },
+  });
+  assert.equal(exported.exported.documentCount, 11);
+});
+
+test("the nightly run's previous backup gives only regular files of the right length", async () => {
+  const root = await mkdtemp(join(tmpdir(), "atlas-previous-backup-"));
+  try {
+    await mkdir(join(root, "review-history", "revisions"), { recursive: true });
+    await writeFile(join(root, "review-history/revisions/a.yaml"), "abc");
+    await symlink(
+      join(root, "review-history/revisions/a.yaml"),
+      join(root, "review-history/revisions/b.yaml"),
+    );
+    const read = previousBackup(root);
+    const at = (path, byteLength) =>
+      read({ path: `review-history/${path}`, byteLength });
+    assert.deepEqual(await at("revisions/a.yaml", 3), Buffer.from("abc"));
+    assert.equal(await at("revisions/a.yaml", 4), null);
+    assert.equal(await at("revisions/b.yaml", 3), null);
+    assert.equal(await at("revisions/missing.yaml", 3), null);
+    assert.equal(await at("revisions", 3), null);
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
 });

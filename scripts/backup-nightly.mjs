@@ -474,17 +474,11 @@ async function verifyCommit(git, repo, { manifestDigest, keepReadme }) {
 }
 
 /**
- * Replaces the backup repository's branch content with the export in
- * `exportDir` and pushes when something changed. Returns the outcome.
+ * Clones the backup repository's branch into `<work>/repo`, or starts it from
+ * an empty history when the branch does not exist yet. Returns the clone's
+ * path: its files are the previous backup.
  */
-export async function syncBackupRepository({
-  git,
-  work,
-  exportDir,
-  remote,
-  branch,
-  report,
-}) {
+export async function prepareBackupRepository({ git, work, remote, branch }) {
   const repo = join(work, "repo"),
     template = join(work, "template");
   await mkdir(template, { mode: 0o700 });
@@ -540,6 +534,22 @@ export async function syncBackupRepository({
       "git-remote-unavailable",
       "Could not reach the backup repository.",
     );
+  return repo;
+}
+
+/**
+ * Replaces the branch content in the clone `repo` with the export in
+ * `exportDir` and pushes when something changed. Returns the outcome.
+ */
+export async function syncBackupRepository({
+  git,
+  work,
+  repo,
+  exportDir,
+  remote,
+  branch,
+  report,
+}) {
   // Replace the working tree: keep only .git and a README.md the owner added.
   let keepReadme = false;
   for (const name of await readdir(repo)) {
@@ -829,12 +839,26 @@ export async function runNightlyBackup({ env, argv = [], deps = {} }) {
       transport: config.remote.transport,
       groups: run.groups,
     });
+    const repo = await prepareBackupRepository({
+      git,
+      work,
+      remote: config.remote,
+      branch: config.branch,
+    });
     const exportDir = join(work, "export");
-    // Written and verified, but not recorded yet.
-    const exported = await backup.exportTo(exportDir);
+    // Written and verified, but not recorded yet. Unchanged history comes
+    // from the previous backup in the clone, not from the database. This
+    // directory is deleted below and only the push has to last, so its files
+    // are not synced to the disk one by one: with 15,000 files that took
+    // most of the night's time.
+    const exported = await backup.exportTo(exportDir, {
+      previous: repo,
+      durable: false,
+    });
     const outcome = await syncBackupRepository({
       git,
       work,
+      repo,
       exportDir,
       remote: config.remote,
       branch: config.branch,
@@ -851,6 +875,14 @@ export async function runNightlyBackup({ env, argv = [], deps = {} }) {
       runId: recorded.runId,
       documentCount: recorded.documentCount,
       totalBytes: recorded.totalBytes,
+      // How much of the review history and content details came from the
+      // previous backup instead of the database.
+      ...(exported.historyFileCount === undefined
+        ? {}
+        : {
+            historyFileCount: exported.historyFileCount,
+            reusedFileCount: exported.reusedFileCount,
+          }),
       manifestDigest: recorded.manifestDigest,
       commit: outcome.commit,
       gitCommit: recorded.gitCommit,

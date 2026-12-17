@@ -67,7 +67,10 @@ test("the boundary list names files that exist", () => {
 // module imports it, and it imports no HTTP, route, MCP, identity, directory or
 // policy module and no filesystem API (an injected writer stores the files).
 const BACKUP_ONLY = [
+  "server/managed/backup-content-details.mjs",
   "server/managed/backup-export-services.mjs",
+  "server/managed/backup-review-history.mjs",
+  "server/managed/backup-rows.mjs",
   "server/managed/backup-store.mjs",
 ];
 const resolved = (file, specifier) =>
@@ -214,7 +217,10 @@ test("the backup-only modules load no HTTP, identity, policy, route or repositor
   assert.deepEqual(files, [
     // DG-136: the pure asset-kind registry (no imports) names kinds and paths.
     "server/managed/asset-kinds.mjs",
+    "server/managed/backup-content-details.mjs",
     "server/managed/backup-export-services.mjs",
+    "server/managed/backup-review-history.mjs",
+    "server/managed/backup-rows.mjs",
     "server/managed/backup-store.mjs",
     "server/managed/export-paths.mjs",
     // DG-574: which kinds may own charts (pure, no imports).

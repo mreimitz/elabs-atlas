@@ -108,8 +108,12 @@ async function realDirectory(path) {
     throw new CliError("path-invalid", "An export directory was replaced.");
 }
 
-/** Creates one file exclusively with mode 0600, never through a symlink, and syncs it. */
-export async function writeExclusive(path, bytes) {
+/**
+ * Creates one file exclusively with mode 0600, never through a symlink, and
+ * syncs it to the disk. `durable: false` leaves the sync out, for files in a
+ * temporary directory that no one needs after a crash.
+ */
+export async function writeExclusive(path, bytes, { durable = true } = {}) {
   const handle = await open(path, EXCLUSIVE, 0o600).catch((error) => {
     throw new CliError(
       error?.code === "EEXIST" ? "file-exists" : "write-failed",
@@ -118,7 +122,7 @@ export async function writeExclusive(path, bytes) {
   });
   try {
     await handle.writeFile(bytes);
-    await handle.sync();
+    if (durable) await handle.sync();
   } finally {
     await handle.close();
   }
@@ -172,12 +176,13 @@ export async function createOutputRoot(target) {
  * every intermediate directory itself (0700) and refuses any that resolves
  * elsewhere, checks the bytes against contentHash, creates the file
  * exclusively and re-reads it to compare the hash again. `reserved` names
- * top-level entries no document path may start with (the manifest).
+ * top-level entries no document path may start with (the manifest); `durable`
+ * is writeExclusive's.
  */
 export async function writeTreeFile(
   root,
   { path, bytes, contentHash },
-  { reserved = [] } = {},
+  { reserved = [], durable = true } = {},
 ) {
   const segments = safeRelativePath(path);
   if (reserved.includes(segments[0]))
@@ -199,7 +204,7 @@ export async function writeTreeFile(
   if (hashOf(bytes) !== contentHash)
     throw new CliError("hash-mismatch", "Exported bytes changed.");
   const destination = join(root, ...segments);
-  await writeExclusive(destination, bytes);
+  await writeExclusive(destination, bytes, { durable });
   if ((await hashFile(destination)).contentHash !== contentHash)
     throw new CliError(
       "hash-mismatch",

@@ -52,8 +52,7 @@ export const RESTORABLE_KINDS = Object.freeze(
 
 const WHEN = "when the row was written; the restore writes its own time",
   WHO = "who wrote the row; the restore's audit rows name the operator",
-  LOCKING = "a counter or transaction mark the running server sets itself",
-  REVIEW = "part of the review history the backup does not carry yet (DG-572)";
+  LOCKING = "a counter or transaction mark the running server sets itself";
 
 /**
  * The tables of schema `public`. `backup`:
@@ -120,7 +119,6 @@ export const TABLE_COVERAGE = Object.freeze({
       "Trash state; the backup holds live documents only": [
         "deleted_with_folder_id",
       ],
-      [REVIEW]: ["published_as"],
     },
   },
   revisions: {
@@ -206,16 +204,30 @@ export const TABLE_COVERAGE = Object.freeze({
     omits: { [WHEN]: ["created_at"] },
   },
   document_folders: {
-    backup: "open",
+    backup: "carried",
+    restore: "open",
     reason: "the folders of a document's Media (DG-572)",
+    omits: {
+      [LOCKING]: ["version"],
+      [WHO]: ["created_by"],
+      [WHEN]: ["created_at"],
+    },
   },
   document_media_items: {
-    backup: "open",
+    backup: "carried",
+    restore: "open",
     reason: "the pictures in a document's Media, used or not (DG-572)",
+    omits: {
+      [LOCKING]: ["version"],
+      [WHO]: ["created_by"],
+      [WHEN]: ["created_at"],
+    },
   },
   document_import_sources: {
-    backup: "open",
+    backup: "carried",
+    restore: "open",
     reason: "the file a document was imported from (DG-572)",
+    omits: { [WHO]: ["created_by"], [WHEN]: ["created_at"] },
   },
 
   // Comments.
@@ -245,7 +257,7 @@ export const TABLE_COVERAGE = Object.freeze({
     backup: "carried",
     restore: "open",
     reason:
-      "the current publication only; earlier ones are not carried yet (DG-572)",
+      "every publication of a live document, with the exact text it showed (DG-572)",
     omits: {
       "the rendered copy; it is rendered again from the published text": [
         "artifact_asset_id",
@@ -262,24 +274,14 @@ export const TABLE_COVERAGE = Object.freeze({
     backup: "carried",
     restore: "open",
     reason: "the title a publication was recorded with (DG-572)",
-    omits: { [REVIEW]: ["source_reviewed_proposal_id"] },
   },
   proposals: {
     backup: "carried",
     restore: "open",
-    reason: "open proposals only; closed ones are not carried yet (DG-572)",
+    reason:
+      "every proposal of a live document or folder, with the text it proposed and its decision (DG-572)",
     omits: {
-      [LOCKING]: ["version", "creation_xid"],
-      [REVIEW]: [
-        "decision_actor_id",
-        "comment",
-        "created_document_id",
-        "created_revision_id",
-        "publication_document_id",
-        "publication_revision_document_id",
-        "publication_revision_id",
-        "approved_revision_id",
-      ],
+      [LOCKING]: ["creation_xid"],
     },
   },
   proposal_display_metadata: {
@@ -290,17 +292,9 @@ export const TABLE_COVERAGE = Object.freeze({
   folder_publications: {
     backup: "carried",
     restore: "open",
-    reason: "open requests only; decided ones are not carried yet (DG-572)",
+    reason: "every request of a live folder and its decision (DG-572)",
     omits: {
       [LOCKING]: ["version", "creation_xid"],
-      [REVIEW]: [
-        "decision_actor_id",
-        "decision_at",
-        "decision_comment",
-        "published_count",
-        "stopped_actor_id",
-        "stopped_at",
-      ],
       "a reader list; sharing is not part of the content backup": [
         "reader_ids",
       ],
@@ -324,23 +318,28 @@ export const TABLE_COVERAGE = Object.freeze({
     reason: "the documents of a folder request (DG-572)",
   },
   story_publication_templates: {
-    backup: "open",
+    backup: "carried",
+    restore: "open",
     reason: "the template version a published story used (DG-572)",
   },
   content_theme_publications: {
-    backup: "open",
+    backup: "carried",
+    restore: "open",
     reason: "the theme version published content used (DG-572)",
   },
   document_publication_designs: {
-    backup: "open",
+    backup: "carried",
+    restore: "open",
     reason: "the design version a published document used (DG-572)",
   },
   template_review_stories: {
-    backup: "open",
+    backup: "carried",
+    restore: "open",
     reason: "the stories a template review showed (DG-572)",
   },
   review_approval_receipts: {
-    backup: "open",
+    backup: "carried",
+    restore: "open",
     reason: "the record of an approval's decision (DG-572)",
   },
 
@@ -353,36 +352,46 @@ export const TABLE_COVERAGE = Object.freeze({
     omits: { [WHEN]: ["updated_at"], [WHO]: ["updated_by"] },
   },
   hosted_catalog_images: {
-    backup: "open",
+    backup: "carried",
+    restore: "open",
     reason: "the icons an administrator added to the catalog (DG-572)",
+    omits: { [WHO]: ["created_by"], [WHEN]: ["created_at"] },
   },
   hosted_catalog_history: {
-    backup: "open",
+    backup: "carried",
+    restore: "open",
     reason: "earlier states of the catalog files (DG-572)",
   },
   design_defaults: {
-    backup: "open",
+    backup: "carried",
+    restore: "open",
     reason:
       "which theme, template and document design a new asset starts with (DG-572)",
+    omits: { [WHO]: ["request_id"] },
   },
   design_package_memberships: {
-    backup: "open",
+    backup: "carried",
+    restore: "open",
     reason: "which theme package a design belongs to (DG-572)",
   },
   design_package_members: {
-    backup: "open",
+    backup: "carried",
+    restore: "open",
     reason: "the design versions each package version froze (DG-572)",
   },
   design_package_draft_members: {
-    backup: "open",
+    backup: "carried",
+    restore: "open",
     reason: "the design drafts opened inside a package draft (DG-572)",
   },
   design_package_proposal_members: {
-    backup: "open",
+    backup: "carried",
+    restore: "open",
     reason: "the design versions a package proposal submitted (DG-572)",
   },
   content_package_publications: {
-    backup: "open",
+    backup: "carried",
+    restore: "open",
     reason: "the package version published content used (DG-572)",
   },
   theme_artwork: {
@@ -459,9 +468,10 @@ export const TABLE_COVERAGE = Object.freeze({
 
   // History details of a revision or copy.
   copy_origins: {
-    backup: "excluded",
+    backup: "carried",
+    restore: "open",
     reason:
-      "a note of what a document was copied from; the copy stands on its own",
+      "which publication a document was copied from; it links the releases of a design (DG-572)",
   },
   revision_override_bases: {
     backup: "derived",

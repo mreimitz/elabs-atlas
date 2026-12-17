@@ -430,3 +430,64 @@ test("existing manifest comments files are recognized and unlisted comment files
     });
   }
 });
+
+test("a backup with every section is recognized on the next run, and a malformed one is refused", async (t) => {
+  const h = await harness(t);
+  const files = (name) => ({ files: [{ path: `${name}/a.json` }] });
+  const split = (name) => ({
+    files: [{ path: `${name}/documents/a.json` }],
+    people: { path: `${name}/people.json` },
+    storedFiles: [{ path: `${name}/files/b.png` }],
+  });
+  const manifest = {
+    format: "atlas-backup",
+    formatVersion: 1,
+    tenantId: tenant,
+    // A written document is Markdown, not YAML.
+    items: [{ path: "team/documents/guide.md" }],
+    documentImages: files("document-images"),
+    sharedArrangements: files("shared-arrangements"),
+    tags: files("tags"),
+    blocks: files("blocks"),
+    reviews: {
+      ...files("publications"),
+      revisionFiles: [{ path: "publications/a.yaml" }],
+    },
+    themeArtwork: files("theme-artwork"),
+    reviewHistory: split("review-history"),
+    contentDetails: split("content-details"),
+  };
+  const paths = [
+    "team/documents/guide.md",
+    "document-images/a.json",
+    "shared-arrangements/a.json",
+    "tags/a.json",
+    "blocks/a.json",
+    "publications/a.json",
+    "publications/a.yaml",
+    "theme-artwork/a.json",
+    "review-history/documents/a.json",
+    "review-history/people.json",
+    "review-history/files/b.png",
+    "content-details/documents/a.json",
+    "content-details/people.json",
+    "content-details/files/b.png",
+  ];
+  const seed = (m) => ({
+    "atlas-backup-manifest.json": JSON.stringify(m),
+    ...Object.fromEntries(paths.map((p) => [p, "x"])),
+  });
+  h.remote.seed(seed(manifest));
+  assert.equal((await checkBackupRepository(h.options)).empty, false);
+  for (const broken of [
+    { ...manifest, tags: undefined },
+    { ...manifest, tags: { files: [{ path: "blocks/a.json" }] } },
+    { ...manifest, reviewHistory: { files: 1 } },
+    { ...manifest, contentDetails: { files: [null] } },
+  ]) {
+    h.remote.seed(seed(broken));
+    await assert.rejects(checkBackupRepository(h.options), {
+      code: "backup-repository-not-dedicated",
+    });
+  }
+});

@@ -33,7 +33,7 @@ import {
 import { createImportServices } from "../../server/managed/import-services.mjs";
 import { createContentCompatibility } from "../../server/managed/content-compatibility.mjs";
 import { createCatalogCompatibility } from "../../server/managed/catalog-compatibility.mjs";
-import { runBackupCli } from "../backup-managed.mjs";
+import { openBackup, runBackupCli } from "../backup-managed.mjs";
 import { runNightlyBackup } from "../backup-nightly.mjs";
 
 const url = process.env.ATLAS_DB_TEST_URL,
@@ -92,7 +92,7 @@ test("nightly backup of every live document as the atlas_backup role against act
       .split(";")
       .map((s) => s.trim().replace(/\s+/g, " "))
       .filter(Boolean);
-    assert.equal(statements.length, 39);
+    assert.equal(statements.length, 60);
     for (const s of statements)
       assert.match(s, /^(?:GRANT|REVOKE) .* (?:TO|FROM) atlas_backup$/, s);
     assert.equal(
@@ -752,6 +752,133 @@ test("nightly backup of every live document as the atlas_backup role against act
       }),
     );
 
+    // --- Content details (DG-572): a media picture in a folder and the file
+    // the lake was imported from, the same kind of picture on the deleted
+    // document, a default design chosen twice, and the catalog's own image
+    // and history, with another tenant's that are not exported. ---
+    const detail = {
+      folder: randomUUID(),
+      item: randomUUID(),
+      picture: randomUUID(),
+      goneItem: randomUUID(),
+      gonePicture: randomUUID(),
+      source: randomUUID(),
+      choices: [randomUUID(), randomUUID()],
+      otherChoice: randomUUID(),
+      seeded: randomUUID(),
+      written: randomUUID(),
+      otherChange: randomUUID(),
+    };
+    const detailBytes = {
+      picture: Buffer.concat([
+        Buffer.from("89504e470d0a1a0a", "hex"),
+        randomBytes(80),
+      ]),
+      gonePicture: Buffer.concat([
+        Buffer.from("89504e470d0a1a0a", "hex"),
+        randomBytes(80),
+      ]),
+      source: Buffer.concat([Buffer.from("%PDF-1.7\n"), randomBytes(96)]),
+      catalogImage: Buffer.from(
+        `<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h${randomBytes(3).readUInt16BE()}"/></svg>`,
+      ),
+      seeded: Buffer.from("vendor: acme\nparts: []\n"),
+      written: Buffer.from("vendor: acme\nparts: [pump]\n"),
+      otherTenant: Buffer.from("vendor: other-tenant\n"),
+    };
+    for (const [id, bytes, contentType] of [
+      [detail.picture, detailBytes.picture, "image/png"],
+      [detail.gonePicture, detailBytes.gonePicture, "image/png"],
+      [detail.source, detailBytes.source, "application/pdf"],
+    ]) {
+      await client.query(
+        "INSERT INTO asset_objects(id,object_key,content_hash,byte_length,content_type,status) VALUES($1,$2,$3,$4,$5,'validated')",
+        [id, `details/${id}`, sha(bytes), bytes.byteLength, contentType],
+      );
+      await client.query(
+        "INSERT INTO asset_bytes(object_key,bytes) VALUES($1,$2)",
+        [`details/${id}`, bytes],
+      );
+    }
+    await client.query(
+      "INSERT INTO document_folders(id,document_id,root,name,created_by) VALUES($1,$2,'media','Photos',$3)",
+      [detail.folder, docs.lake.id, alice.id],
+    );
+    await client.query(
+      "INSERT INTO document_media_items(id,document_id,folder_id,asset_id,kind,name,created_by) VALUES($1,$2,$3,$4,'picture','Pump room',$7),($5,$6,NULL,$8,'picture','Gone picture',$7)",
+      [
+        detail.item,
+        docs.lake.id,
+        detail.folder,
+        detail.picture,
+        detail.goneItem,
+        docs.gone.id,
+        alice.id,
+        detail.gonePicture,
+      ],
+    );
+    await client.query(
+      "INSERT INTO document_import_sources(document_id,asset_id,file_name,media_type,created_by) VALUES($1,$2,'Lake report.pdf','application/pdf',$3)",
+      [docs.lake.id, detail.source, alice.id],
+    );
+    await client.query(
+      "INSERT INTO design_defaults(id,tenant_id,kind,document_id,actor_id,request_id,created_at) VALUES($1,$4,'theme',$6,$7,'r1','2026-12-01T08:00:00Z'),($2,$4,'theme',$8,$7,'r2','2026-12-02T08:00:00Z'),($3,$5,'theme',$6,$7,'r3','2026-12-03T08:00:00Z')",
+      [
+        ...detail.choices,
+        detail.otherChoice,
+        tenantId,
+        randomUUID(),
+        docs.lake.id,
+        alice.id,
+        docs.twinRoot.id,
+      ],
+    );
+    const bare = (bytes) => sha(bytes).slice("sha256:".length);
+    await client.query(
+      "INSERT INTO hosted_catalog_images(tenant_id,name,media_type,image_bytes,revision,created_by) VALUES($1,'acme-logo','image/svg+xml',$2,$3,$4)",
+      [
+        tenantId,
+        detailBytes.catalogImage,
+        bare(detailBytes.catalogImage),
+        alice.id,
+      ],
+    );
+    for (const [id, tenant, version, action, oldBytes, newBytes, actor] of [
+      [detail.seeded, tenantId, 1, "seed", null, detailBytes.seeded, null],
+      [
+        detail.written,
+        tenantId,
+        2,
+        "write",
+        detailBytes.seeded,
+        detailBytes.written,
+        alice.id,
+      ],
+      [
+        detail.otherChange,
+        randomUUID(),
+        1,
+        "seed",
+        null,
+        detailBytes.otherTenant,
+        null,
+      ],
+    ])
+      await client.query(
+        "INSERT INTO hosted_catalog_history(id,tenant_id,version,action,role,vendor,old_revision,new_revision,old_text,new_text,actor_id) VALUES($1,$2,$3,$4,'parts','acme',$5,$6,$7,$8,$9)",
+        [
+          id,
+          tenant,
+          version,
+          action,
+          oldBytes && bare(oldBytes),
+          bare(newBytes),
+          oldBytes && oldBytes.toString("utf8"),
+          newBytes.toString("utf8"),
+          actor,
+        ],
+      );
+
     const live = async () =>
       (
         await client.query(
@@ -834,6 +961,57 @@ test("nightly backup of every live document as the atlas_backup role against act
       "comment_threads.resolved_revision_id",
       "comment_threads.revision_id",
       "comment_threads.status",
+      "content_package_publications.created_at",
+      "content_package_publications.document_id",
+      "content_package_publications.name",
+      "content_package_publications.package_document_id",
+      "content_package_publications.package_publication_id",
+      "content_package_publications.pinned",
+      "content_package_publications.publication_id",
+      "content_package_publications.version",
+      "content_theme_publications.created_at",
+      "content_theme_publications.document_id",
+      "content_theme_publications.pinned",
+      "content_theme_publications.publication_id",
+      "content_theme_publications.theme_document_id",
+      "content_theme_publications.theme_name",
+      "content_theme_publications.theme_publication_id",
+      "content_theme_publications.theme_version",
+      "copy_origins.document_id",
+      "copy_origins.source_document_id",
+      "copy_origins.source_publication_id",
+      "copy_origins.source_revision_id",
+      "design_defaults.actor_id",
+      "design_defaults.created_at",
+      "design_defaults.document_id",
+      "design_defaults.id",
+      "design_defaults.kind",
+      "design_defaults.tenant_id",
+      "design_package_draft_members.created_at",
+      "design_package_draft_members.member_document_id",
+      "design_package_draft_members.member_draft_document_id",
+      "design_package_draft_members.package_draft_document_id",
+      "design_package_members.changed",
+      "design_package_members.created_at",
+      "design_package_members.kind",
+      "design_package_members.member_document_id",
+      "design_package_members.member_publication_id",
+      "design_package_members.name",
+      "design_package_members.package_document_id",
+      "design_package_members.publication_id",
+      "design_package_members.version",
+      "design_package_memberships.joined_at",
+      "design_package_memberships.kind",
+      "design_package_memberships.member_document_id",
+      "design_package_memberships.name",
+      "design_package_memberships.package_document_id",
+      "design_package_memberships.tenant_id",
+      "design_package_proposal_members.created_at",
+      "design_package_proposal_members.expected_publication_id",
+      "design_package_proposal_members.member_document_id",
+      "design_package_proposal_members.proposal_id",
+      "design_package_proposal_members.submitted_document_id",
+      "design_package_proposal_members.submitted_revision_id",
       "document_block_revisions.block_id",
       "document_block_revisions.content_hash",
       "document_block_revisions.definition_yaml",
@@ -846,6 +1024,30 @@ test("nightly backup of every live document as the atlas_backup role against act
       "document_blocks.id",
       "document_blocks.kind",
       "document_blocks.title",
+      "document_folders.document_id",
+      "document_folders.id",
+      "document_folders.name",
+      "document_folders.parent_id",
+      "document_folders.root",
+      "document_import_sources.asset_id",
+      "document_import_sources.document_id",
+      "document_import_sources.file_name",
+      "document_import_sources.media_type",
+      "document_media_items.asset_id",
+      "document_media_items.document_id",
+      "document_media_items.folder_id",
+      "document_media_items.id",
+      "document_media_items.kind",
+      "document_media_items.name",
+      "document_media_items.root",
+      "document_publication_designs.created_at",
+      "document_publication_designs.design_document_id",
+      "document_publication_designs.design_name",
+      "document_publication_designs.design_publication_id",
+      "document_publication_designs.design_version",
+      "document_publication_designs.document_id",
+      "document_publication_designs.pinned",
+      "document_publication_designs.publication_id",
       "document_tags.document_id",
       "document_tags.label",
       "document_tags.position",
@@ -858,6 +1060,7 @@ test("nightly backup of every live document as the atlas_backup role against act
       "documents.owner_id",
       "documents.parent_document_id",
       "documents.publication_id",
+      "documents.published_as",
       "documents.title",
       "documents.visibility",
       "folder_publication_folders.action",
@@ -878,13 +1081,19 @@ test("nightly backup of every live document as the atlas_backup role against act
       "folder_publication_items.source_revision_id",
       "folder_publication_items.title",
       "folder_publications.created_at",
+      "folder_publications.decision_actor_id",
+      "folder_publications.decision_at",
+      "folder_publications.decision_comment",
       "folder_publications.destination_folder_id",
       "folder_publications.id",
       "folder_publications.mode",
       "folder_publications.public_folder_id",
+      "folder_publications.published_count",
       "folder_publications.requester_id",
       "folder_publications.source_folder_id",
       "folder_publications.status",
+      "folder_publications.stopped_actor_id",
+      "folder_publications.stopped_at",
       "folder_publications.summary",
       "folder_publications.tenant_id",
       "folder_tags.folder_id",
@@ -896,6 +1105,23 @@ test("nightly backup of every live document as the atlas_backup role against act
       "folders.name",
       "folders.parent_id",
       "folders.personal_owner_id",
+      "hosted_catalog_history.action",
+      "hosted_catalog_history.actor_id",
+      "hosted_catalog_history.created_at",
+      "hosted_catalog_history.id",
+      "hosted_catalog_history.new_revision",
+      "hosted_catalog_history.new_text",
+      "hosted_catalog_history.old_revision",
+      "hosted_catalog_history.old_text",
+      "hosted_catalog_history.role",
+      "hosted_catalog_history.tenant_id",
+      "hosted_catalog_history.vendor",
+      "hosted_catalog_history.version",
+      "hosted_catalog_images.image_bytes",
+      "hosted_catalog_images.media_type",
+      "hosted_catalog_images.name",
+      "hosted_catalog_images.revision",
+      "hosted_catalog_images.tenant_id",
       "hosted_catalog_sources.revision",
       "hosted_catalog_sources.role",
       "hosted_catalog_sources.source_text",
@@ -915,18 +1141,27 @@ test("nightly backup of every live document as the atlas_backup role against act
       "proposal_display_metadata.submitted_kind",
       "proposal_display_metadata.submitted_title",
       "proposal_display_metadata.tenant_id",
+      "proposals.approved_revision_id",
       "proposals.author_id",
+      "proposals.comment",
       "proposals.created_at",
+      "proposals.created_document_id",
+      "proposals.created_revision_id",
+      "proposals.decision_actor_id",
       "proposals.decision_at",
       "proposals.decision_comment",
       "proposals.expected_publication_id",
       "proposals.id",
+      "proposals.publication_document_id",
+      "proposals.publication_revision_document_id",
+      "proposals.publication_revision_id",
       "proposals.resealed_revision_id",
       "proposals.status",
       "proposals.submitted_document_id",
       "proposals.submitted_revision_id",
       "proposals.target_document_id",
       "proposals.target_folder_id",
+      "proposals.version",
       "publication_dependencies.content_hash",
       "publication_dependencies.document_id",
       "publication_dependencies.hash_meaning",
@@ -938,6 +1173,7 @@ test("nightly backup of every live document as the atlas_backup role against act
       "publication_dependencies.source_target_document_id",
       "publication_display_metadata.kind",
       "publication_display_metadata.publication_id",
+      "publication_display_metadata.source_reviewed_proposal_id",
       "publication_display_metadata.status",
       "publication_display_metadata.tenant_id",
       "publication_display_metadata.title",
@@ -951,6 +1187,9 @@ test("nightly backup of every live document as the atlas_backup role against act
       "publications.renderer_version",
       "publications.revision_document_id",
       "publications.revision_id",
+      "review_approval_receipts.approver_id",
+      "review_approval_receipts.proposal_id",
+      "review_approval_receipts.proposal_version",
       "revision_assets.asset_id",
       "revision_assets.revision_id",
       "revision_block_pins.block_id",
@@ -979,10 +1218,22 @@ test("nightly backup of every live document as the atlas_backup role against act
       "shared_placements.item_kind",
       "shared_placements.placed_at",
       "shared_placements.subject_id",
+      "story_publication_templates.created_at",
+      "story_publication_templates.document_id",
+      "story_publication_templates.pinned",
+      "story_publication_templates.publication_id",
+      "story_publication_templates.template_document_id",
+      "story_publication_templates.template_name",
+      "story_publication_templates.template_publication_id",
+      "story_publication_templates.template_version",
       "subjects.display_name",
       "subjects.id",
       "subjects.marker_color",
       "subjects.tenant_id",
+      "template_review_stories.created_at",
+      "template_review_stories.document_id",
+      "template_review_stories.position",
+      "template_review_stories.proposal_id",
       "theme_artwork.content_hash",
       "theme_artwork.image_bytes",
       "theme_artwork.media_type",
@@ -1047,9 +1298,15 @@ test("nightly backup of every live document as the atlas_backup role against act
       "SELECT * FROM folder_tags LIMIT 1",
       "SELECT * FROM tag_adoption_state",
       // DG-80: publications and proposals are read-only for the backup, and
-      // only these columns: no reader list, no decision actor, no writes.
+      // only these columns: no reader list, no transaction mark, no writes.
       "SELECT reader_ids FROM folder_publications LIMIT 1",
-      "SELECT decision_actor_id FROM proposals LIMIT 1",
+      "SELECT creation_xid FROM revisions LIMIT 1",
+      // DG-572: the review history and the content details are read-only too.
+      "UPDATE design_defaults SET kind=kind",
+      "DELETE FROM hosted_catalog_history",
+      "DELETE FROM review_approval_receipts",
+      "UPDATE copy_origins SET document_id=document_id",
+      "SELECT * FROM hosted_catalog_images LIMIT 1",
       "SELECT * FROM publications LIMIT 1",
       "UPDATE proposals SET status='withdrawn'",
       "DELETE FROM publication_dependencies",
@@ -1439,7 +1696,7 @@ test("nightly backup of every live document as the atlas_backup role against act
     // not the saved head), the shared note's pointing at its exported text,
     // Carol's open proposal, Bob's open folder request without its reader
     // list; the approved proposals behind the publications are closed and
-    // left out. The manifest lists each file by hash and holds no text.
+    // only in the review history below. The manifest lists each file by hash and holds no text.
     const lakePublished = Buffer.from(yaml("Ingest"), "utf8");
     const itemPath = (d) =>
       manifest.items.find((i) => i.documentId === d.id).path;
@@ -1448,7 +1705,7 @@ test("nightly backup of every live document as the atlas_backup role against act
       publications: "current",
       proposals: "open",
       folderPublications: "open",
-      history: "backup-repository-git-history",
+      history: "review-history-section",
       permissions: "not-exported",
       restore: "not-supported",
     });
@@ -1569,6 +1826,185 @@ test("nightly backup of every live document as the atlas_backup role against act
     for (const text of ["Ship it", "Renames the twin", "Publish the lake"])
       assert.equal(manifestFile.includes(text), false, text);
     assert.equal(report.reviewFileCount, 5);
+    // The review history (DG-572): both approved proposals with the decision
+    // and the receipt the database wrote, Carol's open one and Bob's request,
+    // each naming its exact texts by hash; nothing of the deleted document.
+    const history = manifest.reviewHistory;
+    assert.deepEqual(
+      [
+        history.publicationCount,
+        history.proposalCount,
+        history.folderRequestCount,
+      ],
+      [2, 3, 1],
+    );
+    assert.deepEqual(
+      history.files.map((f) => f.path).sort(),
+      [
+        `review-history/documents/${docs.aliceShared.id}.json`,
+        `review-history/documents/${docs.lake.id}.json`,
+        `review-history/documents/${docs.twinRoot.id}.json`,
+        `review-history/folder-requests/${review.request}.json`,
+      ].sort(),
+    );
+    const historyFile = async (path) =>
+      JSON.parse(await commentFile(`review-history/${path}.json`));
+    const lakeHistory = await historyFile(`documents/${docs.lake.id}`);
+    assert.deepEqual(
+      lakeHistory.publications.map((p) => [
+        p.publicationId,
+        p.number,
+        p.proposalId,
+        p.revisionId,
+        p.authorId,
+        p.approverId,
+        p.title,
+      ]),
+      [
+        [
+          review.lake.publication.id,
+          1,
+          review.lake.proposal.id,
+          docs.lake.headRevisionId,
+          alice.id,
+          bob.id,
+          "Ingest",
+        ],
+      ],
+    );
+    assert.deepEqual(
+      lakeHistory.proposals.map((p) => [
+        p.proposalId,
+        p.status,
+        p.version,
+        p.decision,
+        p.approvalReceipt,
+      ]),
+      [
+        [
+          review.lake.proposal.id,
+          "approved",
+          2,
+          {
+            actorId: bob.id,
+            decidedAt: "2026-11-24T07:00:00.000Z",
+            comment: "Ship it",
+          },
+          { proposalVersion: 2, approverId: bob.id },
+        ],
+      ],
+    );
+    assert.deepEqual(
+      lakeHistory.revisions.map((r) => [r.revisionId, r.contentHash]),
+      [[docs.lake.headRevisionId, sha(lakePublished)]],
+      "the published version, not the saved head",
+    );
+    const twinHistory = await historyFile(`documents/${docs.twinRoot.id}`);
+    assert.deepEqual(twinHistory.publications, []);
+    assert.deepEqual(
+      twinHistory.proposals.map((p) => [p.proposalId, p.status, p.decision]),
+      [[review.twin.id, "submitted", null]],
+    );
+    const requestHistory = await historyFile(
+      `folder-requests/${review.request}`,
+    );
+    assert.deepEqual(
+      [requestHistory.status, requestHistory.requesterId],
+      ["submitted", bob.id],
+    );
+    assert.equal(JSON.stringify(requestHistory).includes("reader"), false);
+    const historyPeople = await historyFile("people");
+    assert.deepEqual(historyPeople.people, {
+      [alice.id]: "Alice Example",
+      [bob.id]: "Bob",
+      [carol.id]: "Carol",
+    });
+    assert.ok(
+      (
+        await commentFile(
+          `review-history/revisions/${sha(lakePublished).slice(7)}.yaml`,
+        )
+      ).equals(lakePublished),
+    );
+    // The content details (DG-572).
+    const details = manifest.contentDetails;
+    assert.deepEqual(details.files.map((f) => f.path).sort(), [
+      "content-details/catalog/history.json",
+      "content-details/catalog/images.json",
+      "content-details/design-defaults.json",
+      `content-details/documents/${docs.lake.id}.json`,
+    ]);
+    const detailFile = async (path) =>
+      JSON.parse(await commentFile(`content-details/${path}.json`));
+    const lakeDetails = await detailFile(`documents/${docs.lake.id}`);
+    assert.deepEqual(
+      lakeDetails.mediaItems.map((i) => [i.itemId, i.folderId, i.name]),
+      [[detail.item, detail.folder, "Pump room"]],
+    );
+    assert.deepEqual(
+      lakeDetails.mediaFolders.map((f) => [f.folderId, f.name]),
+      [[detail.folder, "Photos"]],
+    );
+    assert.equal(lakeDetails.importedFrom.fileName, "Lake report.pdf");
+    assert.deepEqual(
+      (await detailFile("design-defaults")).choices.map((c) => [
+        c.id,
+        c.documentId,
+      ]),
+      [
+        [detail.choices[0], docs.lake.id],
+        [detail.choices[1], docs.twinRoot.id],
+      ],
+    );
+    assert.deepEqual(
+      (await detailFile("catalog/history")).changes.map((c) => c.id),
+      [detail.seeded, detail.written],
+    );
+    assert.deepEqual(
+      (await detailFile("catalog/images")).images.map((i) => i.name),
+      ["acme-logo"],
+    );
+    const detailHash = (name) => sha(detailBytes[name]).slice(7);
+    assert.deepEqual(
+      details.storedFiles.map((f) => f.path).sort(),
+      [
+        `content-details/catalog/images/${detailHash("catalogImage")}.svg`,
+        `content-details/catalog/texts/${detailHash("seeded")}.yaml`,
+        `content-details/catalog/texts/${detailHash("written")}.yaml`,
+        `content-details/files/${detailHash("picture")}.png`,
+        `content-details/files/${detailHash("source")}.pdf`,
+      ].sort(),
+    );
+    const historyPaths = [history, details].flatMap((section) => [
+      ...section.files,
+      section.people,
+      ...section.storedFiles,
+    ]);
+    for (const f of historyPaths) {
+      const bytes = await commentFile(f.path);
+      assert.equal(sha(bytes), f.contentHash, f.path);
+      assert.equal(bytes.byteLength, f.byteLength, f.path);
+    }
+    assert.equal(report.historyFileCount, historyPaths.length);
+    // A second run takes the unchanged texts and pictures from the first and
+    // gives the same files; nothing is written into the first.
+    {
+      const backup = await openBackup({ env: backupEnv, cwd: out });
+      const again = await backup
+        .exportTo("backup-again", { previous: root })
+        .finally(() => backup.close());
+      assert.equal(
+        again.reusedFileCount,
+        history.storedFiles.length + details.storedFiles.length,
+      );
+      for (const f of historyPaths)
+        assert.ok(
+          (
+            await readFile(join(out, "backup-again", ...f.path.split("/")))
+          ).equals(await commentFile(f.path)),
+          f.path,
+        );
+    }
     // Without the arrangement the manifest is exactly the one from before
     // anyone arranged anything: only the section and its bytes differ.
     {
@@ -2092,8 +2528,23 @@ test("nightly backup of every live document as the atlas_backup role against act
       // image the lake's head links, the tags file (DG-319), the tenant's
       // one theme artwork picture (DG-328), the lake's blocks file (DG-80)
       // and the five publication, proposal and folder request files with
-      // the lake's published bytes (DG-80).
-      assert.equal(ls().length, pushedSecret + 1 + 3 + 2 + 1 + 1 + 1 + 1 + 5);
+      // the lake's published bytes (DG-80). The review history and the
+      // content details (DG-572) are counted on their own.
+      const historyRoots = ["review-history/", "content-details/"];
+      const inHistory = (p) =>
+        historyRoots.some((start) => p.startsWith(start));
+      const historyFiles = ls().filter(inHistory);
+      assert.equal(
+        ls().length - historyFiles.length,
+        pushedSecret + 1 + 3 + 2 + 1 + 1 + 1 + 1 + 5,
+      );
+      for (const start of historyRoots)
+        assert.ok(
+          historyFiles.some((p) => p.startsWith(start)),
+          start,
+        );
+      assert.equal(first.historyFileCount, historyFiles.length);
+      assert.equal(first.reusedFileCount, 0, "the repository was empty");
       assert.deepEqual(
         ls().filter((p) => p.startsWith("blocks/")),
         [`blocks/${docs.lake.id}.json`],
@@ -2148,6 +2599,13 @@ test("nightly backup of every live document as the atlas_backup role against act
         await lastRow().then((r) => [r.id, r.destination, r.git_commit]),
         [unchanged.runId, "git", remoteHead()],
       );
+      // Nothing changed, so no text or picture of the history was read again.
+      const isRecord = (p) => p.endsWith(".json");
+      assert.equal(
+        unchanged.reusedFileCount,
+        historyFiles.filter((p) => !isRecord(p)).length,
+      );
+      assert.ok(unchanged.reusedFileCount > 0);
       await softDelete(docs.bobNotes, bob);
       const third = await nightly();
       assert.equal(third.backup, "pushed");

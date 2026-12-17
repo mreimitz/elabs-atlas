@@ -7,6 +7,7 @@ import {
   BACKUP_FORMAT,
   BACKUP_FORMAT_VERSION,
   BACKUP_MANIFEST_NAME,
+  backupManifestFiles,
 } from "../../../server/managed/backup-export-services.mjs";
 
 // This worker uses the Git database HTTPS API, not a credential-bearing git
@@ -214,47 +215,17 @@ async function inspect(config, api) {
     BACKUP_MANIFEST_NAME,
     ...(files.has(MARKER) ? [MARKER] : []),
   ]);
-  if (
-    manifest.catalogSources !== undefined &&
-    !Array.isArray(manifest.catalogSources)
-  )
+  // The repository holds exactly what its manifest lists, of every section.
+  let listed;
+  try {
+    listed = backupManifestFiles(manifest);
+  } catch {
     fail("backup-repository-not-dedicated");
-  for (const item of [...manifest.items, ...(manifest.catalogSources ?? [])]) {
-    if (
-      typeof item.path !== "string" ||
-      !/\.ya?ml$/.test(item.path) ||
-      expected.has(item.path) ||
-      !files.has(item.path)
-    )
-      fail("backup-repository-not-dedicated");
-    expected.add(item.path);
   }
-  // Comment files of a backup with comments (DG-203): per-document JSON, the
-  // pictures and the people file, all below comments/ and listed exactly.
-  const comments = manifest.comments;
-  if (
-    comments !== undefined &&
-    (typeof comments !== "object" ||
-      comments === null ||
-      !Array.isArray(comments.files) ||
-      !Array.isArray(comments.pictures) ||
-      typeof comments.people !== "object" ||
-      comments.people === null)
-  )
-    fail("backup-repository-not-dedicated");
-  for (const item of comments
-    ? [...comments.files, ...comments.pictures, comments.people]
-    : []) {
-    if (
-      typeof item?.path !== "string" ||
-      !/^comments\/(?:pictures\/)?[a-z0-9-]+\.(?:json|png|jpg|webp|svg)$/.test(
-        item.path,
-      ) ||
-      expected.has(item.path) ||
-      !files.has(item.path)
-    )
+  for (const { path } of listed) {
+    if (typeof path !== "string" || expected.has(path) || !files.has(path))
       fail("backup-repository-not-dedicated");
-    expected.add(item.path);
+    expected.add(path);
   }
   if (expected.size !== files.size) fail("backup-repository-not-dedicated");
   return { head, files };
@@ -296,6 +267,8 @@ export async function runGitHubBackup(options) {
     const out = join(scratch, "export");
     const exported = await backup.exportTo(out);
     const paths = await listTree(out);
+    // GitHub cuts off a recursive tree of about this size, and the check after
+    // the push needs the whole list. A larger installation uses the Git job.
     if (paths.length > 20001) fail("backup-capacity-exceeded");
     // Export is complete before any remote mutation. An empty repository needs
     // an initial Contents commit: GitHub refuses Git refs for empty repos.

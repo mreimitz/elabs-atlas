@@ -552,7 +552,10 @@ test(
                 args,
                 gitEnv,
               });
-              return { code: 128, stdout: Buffer.alloc(0) };
+              // Unreachable, or a repository without the branch yet.
+              const status =
+                failAt === "git" ? 128 : args[0] === "ls-remote" ? 2 : 0;
+              return { code: status, stdout: Buffer.alloc(0) };
             },
         };
         const error = await runNightlyBackup({ env, deps }).then(
@@ -565,23 +568,27 @@ test(
         );
         if (failAt === "git") {
           assert.equal(seen.length, 1);
-          assert.equal(seen[0].mode, 0o600);
-          assert.equal(seen[0].text, KEY);
-          assert.equal(seen[0].dirMode, 0o700);
+        }
+        // The clone comes first: it holds the previous backup.
+        assert.equal(seen[0].args[0], "ls-remote");
+        for (const call of seen) {
+          assert.equal(call.mode, 0o600);
+          assert.equal(call.text, KEY);
+          assert.equal(call.dirMode, 0o700);
           // The key never travels as text: not in arguments or the git environment.
           assert.equal(
-            JSON.stringify(seen[0].args).includes("secret-key-material"),
+            JSON.stringify(call.args).includes("secret-key-material"),
             false,
           );
           assert.equal(
-            JSON.stringify(seen[0].gitEnv).includes("BEGIN OPENSSH"),
+            JSON.stringify(call.gitEnv).includes("BEGIN OPENSSH"),
             false,
           );
           assert.equal(
-            JSON.stringify(seen[0].gitEnv).includes("db-secret"),
+            JSON.stringify(call.gitEnv).includes("db-secret"),
             false,
           );
-          await assert.rejects(lstat(seen[0].keyPath), code("ENOENT"));
+          await assert.rejects(lstat(call.keyPath), code("ENOENT"));
         }
         // Removed in every case, with the whole private directory.
         assert.deepEqual(await readdir(work), []);
@@ -591,6 +598,8 @@ test(
       const result = spawnSync(process.execPath, [script], {
         env: {
           ...env,
+          // Nothing listens there: the run ends before it reaches any host.
+          ATLAS_BACKUP_GIT_URL: "ssh://git@127.0.0.1:9/quark/atlas-backup.git",
           ATLAS_BACKUP_DATABASE_URL:
             "postgresql://atlas_backup:db-secret@127.0.0.1:9/atlas",
           TMPDIR: work,
@@ -602,6 +611,7 @@ test(
       assert.equal(result.stdout, "");
       const printed = JSON.parse(result.stderr);
       assert.equal(printed.backup, "failed");
+      assert.equal(printed.code, "git-remote-unavailable");
       for (const secret of [
         "BEGIN OPENSSH",
         "c2VjcmV0LWtleS1tYXRlcmlhbA",

@@ -25,7 +25,8 @@ GRANT SELECT (id, parent_id, name, personal_owner_id, deleted_at) ON public.fold
 -- Live documents and their current head revision, and the document a chart
 -- belongs to (DG-574).
 GRANT SELECT (id, folder_id, owner_id, title, kind, visibility, head_revision_id, deleted_at, parent_document_id) ON public.documents TO atlas_backup;
--- Exact bytes and hash of the head; root author (first revision's actor).
+-- Exact bytes and hash of the head and of every published or proposed
+-- revision; root author (first revision's actor).
 GRANT SELECT (id, document_id, parent_revision_id, actor_id, source_bytes, content_hash) ON public.revisions TO atlas_backup;
 -- Owner, author, Personal-area and comment people names, tenant check, and
 -- each person's comment marker colour (DG-203).
@@ -96,7 +97,8 @@ GRANT SELECT (thread_id, subject_id, last_read_at, muted) ON public.comment_part
 GRANT SELECT (asset_id, document_id, uploaded_by, created_at) ON public.comment_pictures TO atlas_backup;
 GRANT SELECT (id, object_key, content_type, content_hash, byte_length) ON public.asset_objects TO atlas_backup;
 GRANT SELECT (object_key, bytes) ON public.asset_bytes TO atlas_backup;
--- Images the head revision of every live document links (DG-151 milestone 1,
+-- Images the head revision of every live document, and since DG-572 every
+-- published or proposed revision, links (DG-151 milestone 1,
 -- owner decision 2026-11-02, migration 069): which revision links which
 -- image; the image rows and bytes come through the two grants above.
 GRANT SELECT (revision_id, asset_id) ON public.revision_assets TO atlas_backup;
@@ -166,16 +168,19 @@ GRANT SELECT (folder_id, label, position, tag_key) ON public.folder_tags TO atla
 GRANT SELECT (id, document_id, kind, title, head_revision_id, deleted_at) ON public.document_blocks TO atlas_backup;
 GRANT SELECT (id, document_id, block_id, number, definition_yaml, content_hash) ON public.document_block_revisions TO atlas_backup;
 GRANT SELECT (revision_id, document_id, block_id, block_revision_id) ON public.revision_block_pins TO atlas_backup;
--- Publications and proposals (DG-80, owner decision 2026-11-24): the current
--- publication of every live document (which revision, its number, who
--- proposed and approved it, the approval comment, its recorded title and
--- kind, and every dependency it pinned), every open proposal on a live
--- document or folder (the proposed revision, its recorded title, kind and
--- summary), and every open folder publication request of a live folder,
--- read inside the snapshot. Earlier publications and closed proposals stay
--- out: their history is the backup repository's own history. Nothing here
--- reads a reader list (folder_publications.reader_ids), a grant or an owner
--- change; documents.publication_id names the current publication.
+-- Publications and proposals (DG-80, owner decision 2026-11-24; complete since
+-- DG-572): every publication of every live document (which revision, its
+-- number, who proposed and approved it, the approval comment, its recorded
+-- title and kind, every dependency it pinned, and the exact template, theme,
+-- design and package version it used), every proposal on a live document or
+-- folder whatever its state (the proposed revision, its recorded title, kind
+-- and summary, and the decision with who made it), and every folder
+-- publication request of a live folder, read inside the snapshot. The exact
+-- texts they name are revisions, pictures and block revisions, read through
+-- the grants above. Nothing here reads a reader list
+-- (folder_publications.reader_ids), a grant or an owner change;
+-- documents.publication_id names the current publication, and
+-- documents.published_as the document an approval created.
 GRANT SELECT (publication_id) ON public.documents TO atlas_backup;
 GRANT SELECT (id, document_id, number, revision_document_id, revision_id, proposal_id, author_id, approver_id, renderer_version, created_at) ON public.publications TO atlas_backup;
 GRANT SELECT (publication_id, reference, kind, document_id, revision_id, content_hash, hash_meaning, source_publication_id, source_target_document_id) ON public.publication_dependencies TO atlas_backup;
@@ -185,3 +190,33 @@ GRANT SELECT (proposal_id, tenant_id, status, submitted_title, submitted_kind, s
 GRANT SELECT (id, tenant_id, mode, status, requester_id, source_folder_id, destination_folder_id, public_folder_id, summary, created_at) ON public.folder_publications TO atlas_backup;
 GRANT SELECT (folder_publication_id, source_folder_id, public_folder_id, public_parent_id, action, name, depth) ON public.folder_publication_folders TO atlas_backup;
 GRANT SELECT (folder_publication_id, position, source_document_id, source_revision_id, source_folder_id, public_document_id, action, kind, title, content_hash) ON public.folder_publication_items TO atlas_backup;
+GRANT SELECT (published_as) ON public.documents TO atlas_backup;
+GRANT SELECT (source_reviewed_proposal_id) ON public.publication_display_metadata TO atlas_backup;
+GRANT SELECT (version, created_document_id, created_revision_id, publication_document_id, publication_revision_document_id, publication_revision_id, approved_revision_id, decision_actor_id, comment) ON public.proposals TO atlas_backup;
+GRANT SELECT (proposal_id, proposal_version, approver_id) ON public.review_approval_receipts TO atlas_backup;
+GRANT SELECT (decision_actor_id, decision_at, decision_comment, published_count, stopped_actor_id, stopped_at) ON public.folder_publications TO atlas_backup;
+GRANT SELECT (publication_id, document_id, template_document_id, template_publication_id, template_name, template_version, pinned, created_at) ON public.story_publication_templates TO atlas_backup;
+GRANT SELECT (publication_id, document_id, theme_document_id, theme_publication_id, theme_name, theme_version, pinned, created_at) ON public.content_theme_publications TO atlas_backup;
+GRANT SELECT (publication_id, document_id, design_document_id, design_publication_id, design_name, design_version, pinned, created_at) ON public.document_publication_designs TO atlas_backup;
+GRANT SELECT (publication_id, document_id, package_document_id, package_publication_id, name, version, pinned, created_at) ON public.content_package_publications TO atlas_backup;
+GRANT SELECT (proposal_id, position, document_id, created_at) ON public.template_review_stories TO atlas_backup;
+-- Theme packages (DG-547, schema 138): what each version froze, what a
+-- proposal submitted, which design belongs to which package, and the drafts
+-- opened inside a package draft.
+GRANT SELECT (publication_id, package_document_id, member_document_id, member_publication_id, kind, name, version, changed, created_at) ON public.design_package_members TO atlas_backup;
+GRANT SELECT (proposal_id, member_document_id, submitted_document_id, submitted_revision_id, expected_publication_id, created_at) ON public.design_package_proposal_members TO atlas_backup;
+GRANT SELECT (member_document_id, tenant_id, package_document_id, kind, name, joined_at) ON public.design_package_memberships TO atlas_backup;
+GRANT SELECT (package_draft_document_id, member_document_id, member_draft_document_id, created_at) ON public.design_package_draft_members TO atlas_backup;
+-- What belongs to a live document beside its text (DG-572): the document it
+-- was copied from, the folders and pictures of its Media, and the file it was
+-- imported from. The bytes come through the asset grants above.
+GRANT SELECT (document_id, source_document_id, source_publication_id, source_revision_id) ON public.copy_origins TO atlas_backup;
+GRANT SELECT (id, document_id, root, parent_id, name) ON public.document_folders TO atlas_backup;
+GRANT SELECT (id, document_id, root, folder_id, kind, name, asset_id) ON public.document_media_items TO atlas_backup;
+GRANT SELECT (document_id, file_name, media_type, asset_id) ON public.document_import_sources TO atlas_backup;
+-- What belongs to the organization (DG-572): every choice of a default
+-- design, the catalog's own images, and every earlier state of the catalog
+-- sources with who changed it.
+GRANT SELECT (id, tenant_id, kind, document_id, actor_id, created_at) ON public.design_defaults TO atlas_backup;
+GRANT SELECT (tenant_id, name, media_type, revision, image_bytes) ON public.hosted_catalog_images TO atlas_backup;
+GRANT SELECT (id, tenant_id, version, action, role, vendor, old_revision, new_revision, old_text, new_text, actor_id, created_at) ON public.hosted_catalog_history TO atlas_backup;

@@ -230,7 +230,10 @@ test("development-only modules exist, are never staged and no runtime module rea
 
 test("backup-only modules exist, are never staged and no runtime module reaches them", async () => {
   assert.deepEqual(BACKUP_ONLY_MODULES, [
+    "server/managed/backup-content-details.mjs",
     "server/managed/backup-export-services.mjs",
+    "server/managed/backup-review-history.mjs",
+    "server/managed/backup-rows.mjs",
     "server/managed/backup-store.mjs",
   ]);
   // The smoke of the runtime image refuses every file of this name, so a

@@ -131,6 +131,16 @@ export function loadBackupEnvironment(env) {
         "ATLAS_BACKUP_MAX_BYTES",
         BACKUP_HARD_LIMITS.maxTotalBytes,
       ),
+      maxHistoryFiles: limitFrom(
+        env,
+        "ATLAS_BACKUP_MAX_HISTORY_FILES",
+        BACKUP_HARD_LIMITS.maxHistoryFiles,
+      ),
+      maxHistoryBytes: limitFrom(
+        env,
+        "ATLAS_BACKUP_MAX_HISTORY_BYTES",
+        BACKUP_HARD_LIMITS.maxHistoryBytes,
+      ),
     }),
   });
 }
@@ -160,9 +170,14 @@ export async function listTree(root, skip = new Set()) {
  * The file writer the backup service drives. It creates --out on first use
  * (after re-checking it), writes documents and the manifest exclusively, and
  * verify() re-reads the whole tree: exactly the planned files plus the
- * manifest, each with its recorded hash and length.
+ * manifest, each with its recorded hash and length. `durable: false` does not
+ * sync each file to the disk (the nightly job's temporary directory).
  */
-export function createBackupWriter(out, cwd = process.cwd()) {
+export function createBackupWriter(
+  out,
+  cwd = process.cwd(),
+  { durable = true } = {},
+) {
   let root = null;
   const ensureRoot = async () =>
     (root ??= await createOutputRoot(await checkOutputDirectory(out, cwd)));
@@ -173,13 +188,14 @@ export function createBackupWriter(out, cwd = process.cwd()) {
     async writeDocument(file) {
       await writeTreeFile(await ensureRoot(), file, {
         reserved: [BACKUP_MANIFEST_NAME],
+        durable,
       });
     },
     async writeManifest({ name, bytes, digest }) {
       if (name !== BACKUP_MANIFEST_NAME || hashOf(bytes) !== digest)
         throw new CliError("hash-mismatch", "The manifest changed.");
       const path = join(await ensureRoot(), name);
-      await writeExclusive(path, bytes);
+      await writeExclusive(path, bytes, { durable });
       if ((await hashFile(path)).contentHash !== digest)
         throw new CliError(
           "hash-mismatch",
@@ -219,11 +235,32 @@ export function createBackupWriter(out, cwd = process.cwd()) {
 }
 
 /**
- * Opens the backup with the environment's database settings. `exportTo(out)`
- * writes and verifies one complete backup into the new directory `out` and
- * records nothing; `record({exported, destination, gitCommit})` then records
- * the run row, and the caller calls it only once the destination holds the
- * backup. Used by this CLI (destination 'directory') and by
+ * Gives the export the files an earlier backup in `root` already holds, so
+ * unchanged history is not read from the database again. A file that is
+ * missing, not a regular file or of another length is null; the export checks
+ * the hash of every file it takes.
+ */
+export function previousBackup(root) {
+  return async ({ path, byteLength }) => {
+    const file = join(root, ...path.split("/"));
+    try {
+      const info = await lstat(file);
+      if (!info.isFile() || info.size !== byteLength) return null;
+      return await readFile(file);
+    } catch {
+      return null;
+    }
+  };
+}
+
+/**
+ * Opens the backup with the environment's database settings.
+ * `exportTo(out, {previous, durable})` writes and verifies one complete backup into
+ * the new directory `out`, taking unchanged history from the directory of the
+ * previous backup when one is given, and records nothing (`durable` is
+ * createBackupWriter's);
+ * `record({exported, destination, gitCommit})` then records the run row, and
+ * the caller calls it only once the destination holds the backup. Used by this CLI (destination 'directory') and by
  * scripts/backup-nightly.mjs (destination 'git'). Call close() afterwards.
  */
 export async function openBackup({ env, cwd = process.cwd(), deps = {} }) {
@@ -258,8 +295,11 @@ export async function openBackup({ env, cwd = process.cwd(), deps = {} }) {
     throw error;
   }
   return Object.freeze({
-    exportTo: (out) =>
-      backups.exportBackup({ writer: createBackupWriter(out, cwd) }),
+    exportTo: (out, { previous = null, durable = true } = {}) =>
+      backups.exportBackup({
+        writer: createBackupWriter(out, cwd, { durable }),
+        ...(previous === null ? {} : { reuse: previousBackup(previous) }),
+      }),
     record: ({ exported, destination, gitCommit = null }) =>
       backups.recordRun({ exported, destination, gitCommit }),
     close: () => store.close(),
@@ -289,6 +329,8 @@ export async function runBackupCli({
 const MESSAGES = Object.freeze({
   "backup-capacity-exceeded":
     "The backup exceeds its document, byte or folder limit. Nothing was recorded; raise ATLAS_BACKUP_MAX_DOCUMENTS or ATLAS_BACKUP_MAX_BYTES deliberately.",
+  "backup-history-capacity-exceeded":
+    "The review history and content details exceed their file or byte limit. Nothing was recorded; raise ATLAS_BACKUP_MAX_HISTORY_FILES or ATLAS_BACKUP_MAX_HISTORY_BYTES deliberately.",
   "backup-schema-unsupported":
     "The database schema is not the version this backup supports.",
   "backup-grant-missing":

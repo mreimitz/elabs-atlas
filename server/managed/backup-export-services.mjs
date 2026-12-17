@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
 import { SUPPORTED_SCHEMA_VERSION } from "./schema-version.mjs";
 import {
@@ -8,6 +8,36 @@ import {
 } from "./export-paths.mjs";
 import { assetKind } from "./asset-kinds.mjs";
 import { OWNED_KIND, mayOwnCharts } from "./owned-charts.mjs";
+import {
+  BACKUP_PAGE,
+  CONTENT_HASH,
+  PICTURE_EXTENSIONS,
+  UUID,
+  asCount,
+  asId,
+  asIdOrNull,
+  byKey,
+  bytePages,
+  capacity,
+  inconsistent,
+  iso,
+  jsonBytes,
+  sha256,
+  textOrNull,
+  writeStoredFiles,
+} from "./backup-rows.mjs";
+import {
+  planReviewHistory,
+  readReviewHistory,
+  reviewHistoryManifest,
+} from "./backup-review-history.mjs";
+import {
+  contentDetailsManifest,
+  planContentDetails,
+  readContentDetails,
+} from "./backup-content-details.mjs";
+
+export { BACKUP_PAGE, bytePages };
 
 /**
  * Nightly backup export of every live managed document (owner decisions
@@ -26,11 +56,12 @@ import { OWNED_KIND, mayOwnCharts } from "./owned-charts.mjs";
  * not count against maxFolders. Current hosted
  * catalog vendor, parts and hierarchy YAML is also exported under catalog/.
  * Its mutable source text is copied inside the metadata snapshot (at most
- * BACKUP_MAX_CATALOG_BYTES); catalog history is excluded. The images that
+ * BACKUP_MAX_CATALOG_BYTES). The images that
  * each exported head revision links go under document-images/ (DG-151, owner
  * decision 2026-11-02): which head links which image is read inside the
  * snapshot, the immutable bytes afterwards and checked against the snapshot's
- * hash; an upload no head revision links is not exported. The comments of
+ * hash; an upload no head, published or proposed version links and no media
+ * folder holds is not exported. The comments of
  * every exported document (threads, entries with deleted ones as stored
  * tombstones, participants, the pictures entries use)
  * and every marker colour go under comments/ (DG-203): the mutable rows are
@@ -44,6 +75,14 @@ import { OWNED_KIND, mayOwnCharts } from "./owned-charts.mjs";
  * project folder) go into one file under tags/, read inside the snapshot (at
  * most BACKUP_MAX_TAG_BYTES); the tags of deleted documents and of folders in
  * the Trash are left out with them.
+ *
+ * The whole review history goes under review-history/, and what belongs to a
+ * document or the organization beside the texts (media, imported files, copy
+ * origins, theme packages, default designs, catalog images and catalog
+ * history) under content-details/ (DG-572; backup-review-history.mjs and
+ * backup-content-details.mjs). Their files are named by the hash of their
+ * bytes, so a run takes unchanged ones from the previous backup (`reuse`)
+ * instead of reading them from the database again.
  *
  * Consistency: one REPEATABLE READ READ ONLY snapshot reads all metadata
  * (folders, live documents with their head revision ID, content hash and
@@ -78,6 +117,11 @@ export const BACKUP_DEFAULT_LIMITS = Object.freeze({
   maxTotalBytes: 1000000000,
   maxFolders: 50000,
   maxFolderDepth: 256,
+  // The review history and the content details together, beside the two
+  // limits above: they only grow, and a full history must not stop the
+  // backup of today's documents from fitting.
+  maxHistoryFiles: 50000,
+  maxHistoryBytes: 2000000000,
 });
 /** Upper bounds an operator may configure; beyond them the run design changes. */
 export const BACKUP_HARD_LIMITS = Object.freeze({
@@ -85,33 +129,26 @@ export const BACKUP_HARD_LIMITS = Object.freeze({
   maxTotalBytes: 20000000000,
   maxFolders: 200000,
   maxFolderDepth: 256,
-});
-export const BACKUP_PAGE = Object.freeze({
-  metadataRows: 1000,
-  documents: 100,
-  bytes: 16 * 1024 * 1024,
+  // Keeps the manifest below the size a restore reads.
+  maxHistoryFiles: 200000,
+  maxHistoryBytes: 20000000000,
 });
 export const BACKUP_SCOPE = Object.freeze({
   documents: "every-live-document",
   revisions: "current",
   privateDrafts: "included",
   deleted: "not-exported",
-  history: "not-exported",
+  history: "published-or-proposed",
   permissions: "not-exported",
-  proposals: "open",
-  publications: "current",
-  lineage: "not-exported",
+  proposals: "every-state",
+  publications: "every-publication",
+  lineage: "copy-origins",
   assets: "head-revision-images",
-  hostedCatalog: "current-yaml",
+  hostedCatalog: "current-yaml-and-history",
 });
 // Mutable catalog sources are retained in the snapshot, with a bounded memory budget.
 export const BACKUP_MAX_CATALOG_BYTES = 64 * 1024 * 1024;
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const VISIBILITY = new Set(["shared", "private"]);
-const sha256 = (bytes) =>
-  `sha256:${createHash("sha256").update(bytes).digest("hex")}`;
-const inconsistent = () => new StoreError("backup-inconsistent");
-const capacity = () => new StoreError("backup-capacity-exceeded");
 const nfc = (v) =>
   typeof v === "string" && v.isWellFormed() ? v.normalize("NFC") : "";
 
@@ -332,6 +369,8 @@ export function buildBackupManifest({
   blocks = null,
   reviews = null,
   themeArtwork = null,
+  reviewHistory = null,
+  contentDetails = null,
 }) {
   const imageFiles = documentImages?.files ?? [];
   const artworkFiles = themeArtwork?.files ?? [];
@@ -363,6 +402,8 @@ export function buildBackupManifest({
       ...blockFiles,
       ...reviewFiles,
       ...artworkFiles,
+      ...sectionFiles(reviewHistory),
+      ...sectionFiles(contentDetails),
     ].reduce((n, i) => n + i.byteLength, 0),
     ...(catalogSources.length
       ? {
@@ -389,14 +430,22 @@ export function buildBackupManifest({
     ...(reviews ? { reviews } : {}),
     // Present only when the tenant holds a theme picture (DG-328).
     ...(themeArtwork ? { themeArtwork } : {}),
+    // Present only when something was ever proposed or requested (DG-572).
+    ...(reviewHistory ? { reviewHistory } : {}),
+    // Present only when there are such details (DG-572).
+    ...(contentDetails ? { contentDetails } : {}),
   };
 }
+// The files of a manifest section that splits them into records, people and
+// stored files.
+const sectionFiles = (section) =>
+  section ? [...section.files, section.people, ...section.storedFiles] : [];
 /**
  * Every file a parsed manifest lists besides itself, as `{path, contentHash}`:
  * the documents, the hosted catalog sources, the document images, the comment
  * files, the Shared with me arrangement files, the tag file, the block
- * files, the publication and proposal files with their bytes and the theme
- * pictures. Readers
+ * files, the publication and proposal files with their bytes, the theme
+ * pictures, the review history and the content details. Readers
  * that check a stored backup against its manifest use this one list.
  */
 export function backupManifestFiles(manifest) {
@@ -414,42 +463,12 @@ export function backupManifestFiles(manifest) {
     ...(manifest?.reviews?.files ?? []),
     ...(manifest?.reviews?.revisionFiles ?? []),
     ...(manifest?.themeArtwork?.files ?? []),
+    ...sectionFiles(manifest?.reviewHistory),
+    ...sectionFiles(manifest?.contentDetails),
   ].map((f) => ({ path: f.path, contentHash: f.contentHash }));
 }
 export const manifestBytes = (manifest) =>
   Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`, "utf8");
-
-/** Pages of planned items for the byte phase: bounded by count and bytes, at least one item each. */
-export function bytePages(items, page = BACKUP_PAGE) {
-  const pages = [];
-  let current = [],
-    bytes = 0;
-  for (const item of items) {
-    if (
-      current.length &&
-      (current.length >= page.documents || bytes + item.byteLength > page.bytes)
-    ) {
-      pages.push(current);
-      current = [];
-      bytes = 0;
-    }
-    current.push(item);
-    bytes += item.byteLength;
-  }
-  if (current.length) pages.push(current);
-  return pages;
-}
-
-const asId = (v) => {
-  const s = String(v ?? "").toLowerCase();
-  if (!UUID.test(s)) throw inconsistent();
-  return s;
-};
-const asCount = (v) => {
-  const n = Number(v);
-  if (!Number.isSafeInteger(n) || n < 0) throw inconsistent();
-  return n;
-};
 
 // Document images (DG-151, owner decision 2026-11-02): every image the head
 // revision of an exported document links, one file per document and image,
@@ -678,23 +697,6 @@ export const BACKUP_COMMENTS_SCOPE = Object.freeze({
 });
 // Mutable comment rows are retained in the snapshot, with a bounded memory budget.
 export const BACKUP_MAX_COMMENT_BYTES = 64 * 1024 * 1024;
-const PICTURE_EXTENSIONS = Object.freeze({
-  "image/png": "png",
-  "image/jpeg": "jpg",
-  "image/webp": "webp",
-  "image/svg+xml": "svg",
-});
-const jsonBytes = (value) =>
-  Buffer.from(`${JSON.stringify(value, null, 2)}\n`, "utf8");
-const iso = (v) => {
-  if (v === null || v === undefined) return null;
-  const d = new Date(v);
-  if (Number.isNaN(d.getTime())) throw inconsistent();
-  return d.toISOString();
-};
-const asIdOrNull = (v) => (v === null || v === undefined ? null : asId(v));
-const byKey = (key) => (a, b) =>
-  a[key] < b[key] ? -1 : a[key] > b[key] ? 1 : 0;
 const byTimeThenId = (a, b) =>
   a.createdAt !== b.createdAt
     ? a.createdAt < b.createdAt
@@ -1482,16 +1484,17 @@ export function blocksManifest(plan) {
 // publication request of a live folder, the record with its folders and
 // documents (IDs, names, hashes). Bytes the backup already holds as an
 // exported document (same content hash) are not written twice; the record
-// names that file. Older publications and decided proposals are not read:
-// their history is the backup repository's git history, from the first
-// backup that includes them. Grants, owners and reader lists stay out (the
-// database restore carries permissions). Restore is out of scope here.
+// names that file. This part is the readable view of what is current and
+// open; every publication, proposal and folder request of any state, with its
+// bytes, is in the review-history/ part (backup-review-history.mjs). Grants,
+// owners and reader lists stay out (the database restore carries
+// permissions). Restore is out of scope here.
 export const BACKUP_REVIEWS_SCOPE = Object.freeze({
   documents: "live",
   publications: "current",
   proposals: "open",
   folderPublications: "open",
-  history: "backup-repository-git-history",
+  history: "review-history-section",
   permissions: "not-exported",
   restore: "not-supported",
 });
@@ -1501,12 +1504,6 @@ export const BACKUP_FOLDER_PUBLICATIONS_ROOT = "folder-publications";
 // Titles, summaries and comments are retained in the snapshot, with a
 // bounded memory budget.
 export const BACKUP_MAX_REVIEW_BYTES = 64 * 1024 * 1024;
-const CONTENT_HASH = /^sha256:[a-f0-9]{64}$/;
-const textOrNull = (v) => {
-  if (v === null || v === undefined) return null;
-  if (typeof v !== "string" || !v.isWellFormed()) throw inconsistent();
-  return v;
-};
 
 /**
  * Reads, inside the metadata snapshot, the current publications of the
@@ -2007,7 +2004,18 @@ async function readSnapshot(tx, { limits, tenantId }) {
     liveFolderIds: new Set(folders.keys()),
     tenantId,
   });
-  const wanted = new Set([...comments.personIds, ...reviews.personIds]);
+  const reviewHistory = await readReviewHistory(tx, {
+    documents,
+    liveFolderIds: new Set(folders.keys()),
+    tenantId,
+  });
+  const contentDetails = await readContentDetails(tx, { documents, tenantId });
+  const wanted = new Set([
+    ...comments.personIds,
+    ...reviews.personIds,
+    ...reviewHistory.personIds,
+    ...contentDetails.personIds,
+  ]);
   for (const a of sharedArrangements) wanted.add(a.subjectId);
   for (const d of documents) wanted.add(d.ownerId).add(d.authorId);
   for (const f of folders.values())
@@ -2116,6 +2124,8 @@ async function readSnapshot(tx, { limits, tenantId }) {
     tags,
     blocks,
     reviews,
+    reviewHistory,
+    contentDetails,
     startedAt: new Date(startedAt).toISOString(),
     sourceSchemaVersion: schema.version,
     folders,
@@ -2165,11 +2175,16 @@ export function createBackupExportServices({
      * `writeDocument({path,bytes,contentHash})` per document in path order,
      * `writeManifest({name,bytes,digest})` last, then
      * `verify({documents:[{path,contentHash,byteLength}],manifest:{name,digest,byteLength}})`.
+     * `reuse({path,contentHash,byteLength})` may give the bytes the previous
+     * backup holds for an unchanged file of the history or details, or null;
+     * they are checked like bytes from the database.
      * Writes nothing to the database. Returns the frozen export summary
      * (run ID, counts, digest; no titles, paths or YAML) for recordRun().
      */
-    async exportBackup({ writer } = {}) {
+    async exportBackup({ writer, reuse } = {}) {
       requireWriter(writer);
+      if (reuse !== undefined && typeof reuse !== "function")
+        throw new StoreError("invalid-input");
       const runId = idFactory();
       if (!UUID.test(runId)) throw new StoreError("invalid-input");
       const snapshot = await store.snapshot((tx) =>
@@ -2216,6 +2231,30 @@ export function createBackupExportServices({
         pictures: snapshot.themeArtwork,
       });
       const artworkFiles = artworkPlan?.files ?? [];
+      const historyPlan = planReviewHistory({
+        tenantId,
+        history: snapshot.reviewHistory,
+        subjects: snapshot.subjects,
+      });
+      const detailsPlan = planContentDetails({
+        tenantId,
+        details: snapshot.contentDetails,
+        subjects: snapshot.subjects,
+      });
+      const recordFiles = [historyPlan, detailsPlan].flatMap((p) =>
+          p ? [...p.files, p.people] : [],
+        ),
+        storedFiles = [historyPlan, detailsPlan].flatMap(
+          (p) => p?.stored ?? [],
+        ),
+        historyFiles = [...recordFiles, ...storedFiles];
+      // The history and the details have limits of their own.
+      if (
+        historyFiles.length > limits.maxHistoryFiles ||
+        historyFiles.reduce((n, i) => n + i.byteLength, 0) >
+          limits.maxHistoryBytes
+      )
+        throw new StoreError("backup-history-capacity-exceeded");
       // Image, comment, arrangement, tag, block, publication, proposal and
       // theme picture files count towards the same limits, checked before
       // any write.
@@ -2408,6 +2447,23 @@ export function createBackupExportServices({
           totalBytes += file.byteLength;
         }
       }
+      for (const file of recordFiles) {
+        await writer.writeDocument({
+          path: file.path,
+          bytes: file.bytes,
+          contentHash: file.contentHash,
+        });
+        totalBytes += file.byteLength;
+      }
+      const { reusedCount } = await writeStoredFiles({
+        files: storedFiles,
+        store,
+        tenantId,
+        writer,
+        page,
+        reuse,
+      });
+      totalBytes += storedFiles.reduce((n, f) => n + f.byteLength, 0);
       const manifest = buildBackupManifest({
         tenantId,
         sourceSchemaVersion: snapshot.sourceSchemaVersion,
@@ -2423,6 +2479,10 @@ export function createBackupExportServices({
         blocks: blockPlan ? blocksManifest(blockPlan) : null,
         reviews: reviewPlan ? reviewsManifest(reviewPlan) : null,
         themeArtwork: artworkPlan ? themeArtworkManifest(artworkPlan) : null,
+        reviewHistory: historyPlan ? reviewHistoryManifest(historyPlan) : null,
+        contentDetails: detailsPlan
+          ? contentDetailsManifest(detailsPlan)
+          : null,
       });
       const bytes = manifestBytes(manifest),
         digest = sha256(bytes);
@@ -2438,6 +2498,7 @@ export function createBackupExportServices({
           ...blockFiles,
           ...reviewFiles,
           ...artworkFiles,
+          ...historyFiles,
         ].map((i) => ({
           path: i.path,
           contentHash: i.contentHash,
@@ -2471,6 +2532,12 @@ export function createBackupExportServices({
         ...(blockPlan ? { blockFileCount: blockFiles.length } : {}),
         ...(reviewPlan ? { reviewFileCount: reviewFiles.length } : {}),
         ...(artworkPlan ? { themeArtworkCount: artworkFiles.length } : {}),
+        ...(historyFiles.length
+          ? {
+              historyFileCount: historyFiles.length,
+              reusedFileCount: reusedCount,
+            }
+          : {}),
         totalBytes,
         privateDraftCount: manifest.privateDraftCount,
         teamDocumentCount:

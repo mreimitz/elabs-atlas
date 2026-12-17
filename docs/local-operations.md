@@ -41,12 +41,14 @@ Blank token inputs keep the existing credential. Enter a replacement to rotate i
 The API also accepts an empty token to remove it. Tokens are never returned to the
 browser or stored in browser storage. The form's token field clears after saving.
 
-A backup exports exact current YAML bytes and a manifest, then makes a commit only
-when content changed. Deleted documents leave the new commit but remain in Git
+A backup exports exact current YAML bytes, the review history and a manifest, then
+makes a commit only when content changed. It stops with `backup-capacity-exceeded`
+above 20,000 files: GitHub no longer lists a larger tree completely, so Atlas could
+not verify it. Deleted documents leave the new commit but remain in Git
 history. Existing unrelated repositories, public repositories and another tenant's
 backup are refused. Backup records are written only after the remote branch head is
 verified. This readable document backup complements database recovery; it is not a
-full database, permissions, history, secrets or account restore.
+full database, permissions, secrets or account restore.
 
 ## API contract
 
@@ -166,7 +168,7 @@ left alone and gets a fresh fixed child.
    The last query answers one row for a stack seeded on DG-109 or later, and
    nothing for an older stack (the start then records it, above).
 
-2. **Back up.** The nightly Git backup holds current YAML only, so take a
+2. **Back up.** The nightly Git backup is not a full database, so take a
    database dump:
 
    ```sh

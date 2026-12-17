@@ -34,24 +34,7 @@ const OWN_TABLES = ["backup_runs", "schema_migrations"];
 // What is still missing (DG-572). These lists only ever get shorter: new
 // content is carried and restored, or excluded with a reason, when it ships.
 const OPEN_KINDS = ["design-package"];
-const OPEN_TABLES = [
-  "content_package_publications",
-  "content_theme_publications",
-  "design_defaults",
-  "design_package_draft_members",
-  "design_package_members",
-  "design_package_memberships",
-  "design_package_proposal_members",
-  "document_folders",
-  "document_import_sources",
-  "document_media_items",
-  "document_publication_designs",
-  "hosted_catalog_history",
-  "hosted_catalog_images",
-  "review_approval_receipts",
-  "story_publication_templates",
-  "template_review_stories",
-];
+const OPEN_TABLES = [];
 
 const named = (entries, test) =>
   Object.entries(entries)

@@ -751,7 +751,10 @@ export const DEVELOPMENT_ONLY_MODULES = Object.freeze([
  * when a runtime module imports one of them.
  */
 export const BACKUP_ONLY_MODULES = Object.freeze([
+  "server/managed/backup-content-details.mjs",
   "server/managed/backup-export-services.mjs",
+  "server/managed/backup-review-history.mjs",
+  "server/managed/backup-rows.mjs",
   "server/managed/backup-store.mjs",
 ]);
 const EXCLUDED_MODULES = new Set([

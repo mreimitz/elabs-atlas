@@ -17742,6 +17742,8 @@ let fakeGitHub = null;
 /** DG-388: the loopback convert service the started hosted mode imports files through (none with --origin). */
 let fakeConvert = null;
 const WALK_CONVERT_TOKEN = `walk-convert-${"w".repeat(40)}`;
+/** DG-597: the audit export's settle time on the walk's own server (deployments: five minutes). */
+const WALK_AUDIT_SETTLE_MS = 3000;
 /** The signal that interrupted the run, if one did. */
 let interrupted = null;
 const pages = [];
@@ -59941,11 +59943,11 @@ async function adminTabStatesWalk(origin, { admin, adminName }) {
  * object with id, createdAt and action; nothing CSV), and the record holds `admin.audit.read`
  * rows for the reads.
  *
- * The server leaves the last five minutes out of every read (`to` is clamped to now − 5 min), so
- * the step first waits, through the API, until some `admin.` row is old enough. A full walk has
- * such rows from its earlier administrator steps and goes on at once; a `--only auditExportWalk`
- * run on a fresh database waits for its own first read (itself an `admin.audit.read` row) to
- * settle, about five minutes.
+ * The server leaves the newest rows out of every read (`to` is clamped to now minus the settle
+ * time: five minutes on a deployment, a few seconds on the walk's own server, which it starts
+ * with --audit-settle-ms, DG-597), so the step first waits, through the API, until some `admin.`
+ * row is old enough. It polls at a fifth of the settle time it reads back from the API (`to`),
+ * so against an --origin server with the full five minutes it waits as long as before.
  */
 async function auditExportWalk(origin, { admin, adminName }) {
   const who = `${adminName}: Administration › Audit (DG-499)`;
@@ -59960,12 +59962,15 @@ async function auditExportWalk(origin, { admin, adminName }) {
   const waitForRow = async (action) => {
     const deadline = Date.now() + 390000;
     let answer = await readAudit(action);
+    // The settle time the server applies: now minus the `to` it answered with.
+    const settleMs = Math.max(0, Date.now() - Date.parse(answer.body?.to));
+    const pollMs = Math.min(20000, Math.max(500, (settleMs || 100000) / 5));
     while (
       answer.status === 200 &&
       (answer.body?.items?.length ?? 0) === 0 &&
       Date.now() < deadline
     ) {
-      await admin.waitForTimeout(20000);
+      await admin.waitForTimeout(pollMs);
       answer = await readAudit(action);
     }
     return answer;
@@ -59973,7 +59978,7 @@ async function auditExportWalk(origin, { admin, adminName }) {
 
   const settled = await waitForRow("admin.");
   check(
-    `${who}: the API lists an "admin." row older than five minutes (200)`,
+    `${who}: the API lists an "admin." row older than the settle time (200)`,
     settled.status === 200 && settled.body.items.length === 1,
     `${settled.status} ${settled.body?.code ?? ""} ${settled.body?.items?.length ?? ""} to ${settled.body?.to ?? ""}`,
   );
@@ -114099,14 +114104,23 @@ try {
     fakeGitHub = await startFakeGitHub();
     // DG-388: files are converted by a fake convert service on 127.0.0.1, never a real one.
     fakeConvert = await startFakeConvertService({ token: WALK_CONVERT_TOKEN });
-    harness = startDevManagedHarness(options.render ? ["--render"] : [], {
-      logFile: join(out, "server.log"),
-      env: {
-        ATLAS_FEEDBACK_GITHUB_API_URL: fakeGitHub.origin,
-        ATLAS_CONVERT_SERVICE_URL: fakeConvert.url,
-        ATLAS_CONVERT_SERVICE_TOKEN: WALK_CONVERT_TOKEN,
+    // DG-597: the audit export's settle time is a few seconds on this throwaway server, so
+    // auditExportWalk does not wait five minutes for its own reads.
+    harness = startDevManagedHarness(
+      [
+        ...(options.render ? ["--render"] : []),
+        "--audit-settle-ms",
+        String(WALK_AUDIT_SETTLE_MS),
+      ],
+      {
+        logFile: join(out, "server.log"),
+        env: {
+          ATLAS_FEEDBACK_GITHUB_API_URL: fakeGitHub.origin,
+          ATLAS_CONVERT_SERVICE_URL: fakeConvert.url,
+          ATLAS_CONVERT_SERVICE_TOKEN: WALK_CONVERT_TOKEN,
+        },
       },
-    });
+    );
     ready = await waitForHarnessEvent(
       harness,
       (event) => event.event === "dev-managed-ready",

@@ -2264,6 +2264,11 @@ function composeWith({
             identityConfig.emailPassword !== false || !!identityConfig.sso,
           // DG-309: one limit shared with the fix notice email.
           invitationEmailLimit,
+          // DG-597: only the development harness's seam shortens the audit
+          // export's settle time; start.mjs passes no seams.
+          ...(seams.auditExportSettleMs === undefined
+            ? {}
+            : { auditExportSettleMs: seams.auditExportSettleMs }),
         }),
         folderServices,
         pagination: cursors.pagination,

@@ -113,6 +113,7 @@ export const PROXY_PATTERN =
 const USAGE = `Usage: pnpm dev:managed [--port <n>] [--db-port <n>] [--no-seed] [--no-render] [--no-convert] [--verbose]
        pnpm dev:managed --ephemeral --identity better-auth [--sso oidc|saml] [--owner-only-password] [--port <n>] [--json]
        pnpm dev:managed --ephemeral --setup-walk [--sso oidc|saml] [--port <n>] [--json]
+       pnpm dev:managed --ephemeral --audit-settle-ms <n> [--port <n>] [--json]
        node scripts/dev-managed.mjs --external-database [--port <n>] [--no-seed] [--no-render]
        pnpm dev:managed:reset --yes
 
@@ -144,6 +145,10 @@ const USAGE = `Usage: pnpm dev:managed [--port <n>] [--db-port <n>] [--no-seed] 
   --setup-walk    The setup wizard on an empty database, its test sign-in answered by a
                   stand-in Microsoft Entra (scripts/dev-entra-fake.mjs); only with
                   --ephemeral. Creates no example content; the setup token is logged
+  --audit-settle-ms <n>
+                  How long a new audit row waits before the audit export shows it,
+                  in ms (deployments: five minutes); only with --ephemeral. The
+                  browser walk passes a few seconds so it does not wait (DG-597)
   --external-database
                   Use the PostgreSQL in the environment variable ATLAS_DATABASE_URL
                   (postgresql://...); runs no Docker command, keeps nothing in ~/
@@ -248,6 +253,15 @@ export function parseDevArgs(argv) {
         plain();
         options.setupWalk = true;
         break;
+      case "--audit-settle-ms": {
+        const ms = value();
+        if (!/^\d{1,7}$/.test(ms))
+          throw new DevUsageError(
+            `${flag} needs a whole number of milliseconds (at most 7 digits).`,
+          );
+        options.auditSettleMs = Number(ms);
+        break;
+      }
       case "--owner-only-password":
         plain();
         options.ownerOnlyPassword = true;
@@ -305,6 +319,11 @@ export function parseDevArgs(argv) {
   if (options.ownerOnlyPassword && options.identity !== "better-auth")
     throw new DevUsageError(
       "--owner-only-password works only with --identity better-auth.",
+    );
+  // DG-597: a shorter audit settle time is for throwaway test databases only.
+  if (options.auditSettleMs !== undefined && !options.ephemeral)
+    throw new DevUsageError(
+      "--audit-settle-ms works only with --ephemeral: it is for the browser walk's throwaway database.",
     );
   // The setup walk makes its first administrator through a stand-in provider; the shared
   // development database must never keep one.
@@ -2423,6 +2442,11 @@ export async function startDevManaged(
         // DG-399 D6: with --sso also the stand-in single sign-on provider on 127.0.0.1, and a
         // setup service whose validation takes its plain-http address.
         ...(setupSeams ?? {}),
+        // DG-597: --audit-settle-ms (only with --ephemeral) shortens the audit export's
+        // five-minute settle time for the browser walk.
+        ...(options.auditSettleMs === undefined
+          ? {}
+          : { auditExportSettleMs: options.auditSettleMs }),
         // The staged starter content above: without it the action created three empty
         // folders and completed for good.
         createStarterContentServices: (config) =>

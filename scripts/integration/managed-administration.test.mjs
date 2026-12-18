@@ -253,7 +253,11 @@ test("administration on PostgreSQL: roles, suspension, sign-out, orphaned folder
       subjectIds.map((id) => keys.get(id) ?? 0),
   });
   const settings = { store, tenantId, clock };
-  const build = (groupEvidence, revocations = credentialRevocations) => {
+  const build = (
+    groupEvidence,
+    revocations = credentialRevocations,
+    extra = {},
+  ) => {
     const folders = createFolderServices({
       ...settings,
       directory,
@@ -263,6 +267,7 @@ test("administration on PostgreSQL: roles, suspension, sign-out, orphaned folder
       ...settings,
       administratorEvidence: groupEvidence,
       credentialRevocations: revocations,
+      ...extra,
     });
     return {
       folders,
@@ -2036,6 +2041,30 @@ test("administration on PostgreSQL: roles, suspension, sign-out, orphaned folder
           [recent],
         );
       }
+
+      // DG-597: the development harness may pass a shorter settle time (the
+      // browser walk uses seconds); `to` then ends that much before now and
+      // the newer row is included. A settle time that is not a whole,
+      // non-negative number of ms is refused when the services are built.
+      const quick = build(groupSeam, credentialRevocations, {
+        auditExportSettleMs: 30000,
+      });
+      const quickPort = await serve(t, { identity, admin: quick.adapter });
+      const quickPage = await get(
+        gail,
+        `${audits}?from=${new Date(now - 10 * 60000).toISOString()}&action=settle.`,
+        quickPort,
+      );
+      assert.equal(quickPage.status, 200, quickPage.body);
+      assert.equal(quickPage.json.to, new Date(now - 30000).toISOString());
+      assert.equal(quickPage.json.items.length, 2);
+      assert.equal(quickPage.json.items[0].id, recent);
+      for (const auditExportSettleMs of [-1, 1.5, "30000", null])
+        assert.throws(
+          () =>
+            build(groupSeam, credentialRevocations, { auditExportSettleMs }),
+          TypeError,
+        );
 
       // Anyone else gets the unknown-person 404 and nothing is written.
       const untouched = await snapshot();

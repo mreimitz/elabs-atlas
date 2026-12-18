@@ -324,6 +324,45 @@ test("DG-401: --setup-walk only with --ephemeral, without example content or ano
     assert.throws(() => parseDevArgs(argv), DevUsageError, argv.join(" "));
 });
 
+test("DG-597: --audit-settle-ms only with --ephemeral, a whole number of milliseconds", () => {
+  const options = parseDevArgs([
+    "--ephemeral",
+    "--audit-settle-ms",
+    "3000",
+    "--json",
+  ]);
+  assert.equal(options.auditSettleMs, 3000);
+  assert.equal(
+    parseDevArgs(["--ephemeral", "--audit-settle-ms=0"]).auditSettleMs,
+    0,
+  );
+  // Without the flag the deployment's five minutes stay.
+  assert.equal(parseDevArgs([]).auditSettleMs, undefined);
+  assert.equal(parseDevArgs(["--ephemeral"]).auditSettleMs, undefined);
+  // The shared development database keeps the deployment's settle time.
+  for (const argv of [
+    ["--audit-settle-ms", "3000"],
+    ["--audit-settle-ms", "3000", "--external-database"],
+  ])
+    assert.throws(
+      () => parseDevArgs(argv),
+      (error) =>
+        error instanceof DevUsageError &&
+        error.message.startsWith(
+          "--audit-settle-ms works only with --ephemeral",
+        ),
+      argv.join(" "),
+    );
+  for (const argv of [
+    ["--ephemeral", "--audit-settle-ms"],
+    ["--ephemeral", "--audit-settle-ms", "-1"],
+    ["--ephemeral", "--audit-settle-ms", "1.5"],
+    ["--ephemeral", "--audit-settle-ms", "12345678"],
+    ["--ephemeral", "--audit-settle-ms", "soon"],
+  ])
+    assert.throws(() => parseDevArgs(argv), DevUsageError, argv.join(" "));
+});
+
 test("DG-390: --external-database is a plain flag that excludes --reset, --ephemeral and --db-port", () => {
   assert.equal(parseDevArgs(["--external-database"]).externalDatabase, true);
   const full = parseDevArgs([

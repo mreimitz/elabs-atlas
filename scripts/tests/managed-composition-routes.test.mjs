@@ -142,6 +142,23 @@ function recordingSeams(overrides = {}) {
   };
 }
 
+test("DG-597: only the auditExportSettleMs seam shortens the audit export's settle time", () => {
+  const settleOf = (extra) => {
+    const { calls, seams } = recordingSeams(extra);
+    composeManagedServices({
+      services: { identity: configInput, cursorKeys },
+      seams,
+    });
+    return calls.find((call) => call.name === "admin").config;
+  };
+  // Without the seam (start.mjs passes none) the services keep their default.
+  assert.equal("auditExportSettleMs" in settleOf({}), false);
+  assert.equal(
+    settleOf({ auditExportSettleMs: 3000 }).auditExportSettleMs,
+    3000,
+  );
+});
+
 test("composition builds history and deletion adapters over the shared service instances", async () => {
   const { built, calls, seams } = recordingSeams();
   const composed = composeManagedServices({

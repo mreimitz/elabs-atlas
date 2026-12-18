@@ -969,8 +969,15 @@ export function createAdminServices(config) {
     // as `identity_provider` of a person an invitation creates. Absent: the
     // repository default (`entra`).
     identityProvider,
+    // DG-597: how long a written audit row waits before an export shows it.
+    // Only the development harness passes another value (its composition
+    // seam), so the browser walk need not wait five minutes; a deployment
+    // always keeps AUDIT_EXPORT_SETTLE_MS (start.mjs passes no seams).
+    auditExportSettleMs = AUDIT_EXPORT_SETTLE_MS,
     ...serviceConfig
   } = config;
+  if (!Number.isSafeInteger(auditExportSettleMs) || auditExportSettleMs < 0)
+    throw new TypeError("auditExportSettleMs must be a whole number of ms.");
   const mailer = mailOf({ mail: configuredMail }, directory);
   const c = createServiceContext({ ...serviceConfig, administratorEvidence }),
     { store, settings } = c,
@@ -1414,7 +1421,8 @@ export function createAdminServices(config) {
      * DG-499: one page of the audit record, oldest first, rows written in
      * [from, to) whose action starts with `actionPrefix` and whose actor is
      * `actorId` (each optional). `to` defaults to now and is clamped to
-     * AUDIT_EXPORT_SETTLE_MS before now; the first page fixes it, and the
+     * the settle time (AUDIT_EXPORT_SETTLE_MS unless the development
+     * harness passed another) before now; the first page fixes it, and the
      * position carries it to every later page. Decided as
      * `admin.audit.read`; anyone else `not-found`. Every page appends one
      * `admin.audit.read` row (filters and the number of rows returned) in
@@ -1449,7 +1457,7 @@ export function createAdminServices(config) {
           new Date(
             Math.min(
               filters.to ?? Infinity,
-              new Date(state.now).getTime() - AUDIT_EXPORT_SETTLE_MS,
+              new Date(state.now).getTime() - auditExportSettleMs,
             ),
           ).toISOString();
         const rows =

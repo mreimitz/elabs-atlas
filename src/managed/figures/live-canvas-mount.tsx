@@ -23,6 +23,9 @@
  *   once laid out, and hidden in print (`slideEmbedCss`).
  * - A part that does not compile or lay out keeps the picture with its own pan and zoom
  *   (`attachLiveEmbed`).
+ * - DG-324 (owner decision H12): the canvas draws under the story's theme (`live.contentTheme`),
+ *   in the scheme it is drawn in, as the drawn picture underneath does (`offscreen-figure.tsx`).
+ *   Its own React root reads no context of the slide's, so the scope is set here.
  */
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@elabs-ai/components-tokens";
@@ -31,6 +34,7 @@ import { LiveCanvas } from "../../panes/live-view";
 import { VisualLiveCanvas } from "../../visual/visual-live-canvas";
 import { appThemes, themeName } from "../../themes/app-theme";
 import { ContentArtworkContext } from "../../catalog/content-artwork";
+import { ContentThemeScope } from "../../themes/content-theme-context";
 import type { LiveEmbedSource } from "../../story-player/slide/slide-embed-figures";
 import type { LiveEmbedMount } from "../../story-player/slide/slide-live-embed";
 import {
@@ -145,29 +149,31 @@ export function mountLiveCanvas(
       storageKey={null}
       attributeTarget={box}
     >
-      <div className="relative h-full w-full bg-canvas text-foreground">
-        <ContentArtworkContext.Provider value={live.artwork}>
-          <ReactFlowProvider>
-            {inputs.visual ? (
-              <VisualLiveCanvas
-                ast={inputs.visual.ast}
-                sources={inputs.visual.sources}
-                headingLevel={2}
-                show="elements"
-                interactive
-              />
-            ) : (
-              <LiveCanvas
-                compiled={inputs.compiled}
-                headingLevel={2}
-                picture
-                show="elements"
-                interactive
-              />
-            )}
-          </ReactFlowProvider>
-        </ContentArtworkContext.Provider>
-      </div>
+      <ContentThemeScope theme={live.contentTheme} scheme={theme}>
+        <div className="relative h-full w-full bg-canvas text-foreground">
+          <ContentArtworkContext.Provider value={live.artwork}>
+            <ReactFlowProvider>
+              {inputs.visual ? (
+                <VisualLiveCanvas
+                  ast={inputs.visual.ast}
+                  sources={inputs.visual.sources}
+                  headingLevel={2}
+                  show="elements"
+                  interactive
+                />
+              ) : (
+                <LiveCanvas
+                  compiled={inputs.compiled}
+                  headingLevel={2}
+                  picture
+                  show="elements"
+                  interactive
+                />
+              )}
+            </ReactFlowProvider>
+          </ContentArtworkContext.Provider>
+        </div>
+      </ContentThemeScope>
     </ThemeProvider>,
   );
   return () => {

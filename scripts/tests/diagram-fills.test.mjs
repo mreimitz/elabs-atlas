@@ -27,6 +27,11 @@ const { TileNode } = await load("nodes/marketecture/tile-node.tsx");
 const { RegionNode } = await load("nodes/marketecture/region-node.tsx");
 const { ZoneNode } = await load("nodes/zone-node.tsx");
 const { ServiceNode } = await load("nodes/service-node.tsx");
+const { ContentThemeScope } = await load("themes/content-theme-context.tsx");
+const { createDesignIndex, resolveTheme } = await load(
+  "spec/theme-resolution.mjs",
+);
+const { CORPORATE_THEME } = await load("themes/corporate/corporate-theme.mjs");
 const { ReactFlow, ReactFlowProvider } = await import("@xyflow/react");
 
 const mk = (body) => `diagram: "2"\nkind: marketecture\n${body}`;
@@ -321,6 +326,63 @@ test("marketecture drawing: a filled tile paints the role and its ink; an outlin
   assert.match(top, /--mk-region-title:var\(--atlas-brand-brand-ink-/);
   const side = renderNode(byId(graph, "side"), RegionNode);
   assert.match(side, /data-outline="dashed"/);
+});
+
+test("DG-324: a filled box under a story's theme takes the ink that reads on that theme's fill", () => {
+  // A theme moving the hero from the default's pale fill to a dark navy, resolved as the server
+  // resolves a chain (corporate's layer under it).
+  const NAVY = {
+    theme: "navy-hero",
+    version: "1.0.0",
+    extends: "corporate",
+    label: "Navy hero",
+    diagram: { hero: { light: "#0B1F4D", dark: "#0B1F4D" } },
+  };
+  const index = createDesignIndex({
+    themes: [
+      {
+        publicationId: "pub-corporate",
+        createdAt: "2026-11-08T00:00:00Z",
+        manifest: CORPORATE_THEME,
+      },
+      {
+        publicationId: "pub-navy",
+        createdAt: "2026-11-08T00:00:01Z",
+        manifest: NAVY,
+      },
+    ],
+  });
+  const theme = resolveTheme(
+    { kind: "diagram", data: { theme: "navy-hero" } },
+    index,
+  ).effective;
+  const { graph } = compileText(MK);
+  const node = byId(graph, "hero");
+  const inkOf = (markup) =>
+    /--mk-tile-text:var\(--atlas-brand-brand-(ink-inverse|ink-strong)\)/.exec(
+      markup,
+    )?.[1];
+  const plain = renderNode(node, TileNode);
+  const scoped = renderToStaticMarkup(
+    createElement(
+      ContentThemeScope,
+      { theme, scheme: "light" },
+      createElement(
+        ReactFlowProvider,
+        null,
+        createElement(TileNode, {
+          id: node.id,
+          data: node.data,
+          selected: false,
+          type: node.type,
+        }),
+      ),
+    ),
+  );
+  // The default's hero is pale: the strong (dark) ink. The theme's navy hero: the inverse ink.
+  assert.equal(inkOf(plain), "ink-strong");
+  assert.match(scoped, /data-atlas-theme="navy-hero"/);
+  assert.equal(inkOf(scoped), "ink-inverse");
 });
 
 test("marketecture drawing: a box without the keys draws exactly as before", () => {

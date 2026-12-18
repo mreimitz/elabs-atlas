@@ -20,6 +20,11 @@ import {
   CONTENT_THEME,
   effectiveThemeOf,
 } from "../../src/themes/content-root.mjs";
+import {
+  createDesignIndex,
+  resolveTheme,
+} from "../../src/spec/theme-resolution.mjs";
+import { CORPORATE_THEME } from "../../src/themes/corporate/corporate-theme.mjs";
 import { canvasSceneManifest } from "../../tests/fixtures/story-player/canvas-scenes.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
@@ -284,6 +289,74 @@ test("a slide's live diagram draws the story design's picture", async () => {
   assert.ok(unmount);
   await until(() => asked.length > from, "the live canvas asks for a picture");
   assert.equal(hashSince(from), "b");
+  unmount();
+  figure.remove();
+  figures.release();
+});
+
+test("DG-324: a slide's live diagram draws under the story's theme", async () => {
+  // A theme departing from the default (its hero navy), resolved as the server resolves a chain.
+  const NAVY = {
+    theme: "navy-hero",
+    version: "1.0.0",
+    extends: "corporate",
+    label: "Navy hero",
+    diagram: { hero: { light: "#0B1F4D", dark: "#0B1F4D" } },
+  };
+  const theme = resolveTheme(
+    { kind: "diagram", data: { theme: "navy-hero" } },
+    createDesignIndex({
+      themes: [
+        {
+          publicationId: "pub-corporate",
+          createdAt: "2026-11-08T00:00:00Z",
+          manifest: CORPORATE_THEME,
+        },
+        {
+          publicationId: "pub-navy",
+          createdAt: "2026-11-08T00:00:01Z",
+          manifest: NAVY,
+        },
+      ],
+    }),
+  ).effective;
+  const { renderer } = rendererOf();
+  const figures = await M.drawSlideEmbeds([slide("live")], {
+    renderer,
+    part: () => PART,
+    source: async () => SOURCE,
+    contentTheme: theme,
+  });
+  const viewport = document.createElement("div");
+  const figure = document.createElement("figure");
+  figure.setAttribute("data-embed-live", "");
+  figure.setAttribute("data-ref", "ws/d");
+  figure.setAttribute("data-lens", "technical");
+  figure.append(viewport);
+  document.body.append(figure);
+  const live = figures.liveSource(viewport);
+  assert.ok(live, "the live embed has a source");
+  assert.equal(
+    live.contentTheme,
+    theme,
+    "the source carries the story's theme",
+  );
+  const unmount = M.mountLiveCanvas(viewport, live, "dark");
+  assert.ok(unmount);
+  const scope = await until(
+    () =>
+      figure.querySelector(
+        '[data-slot="slide-live-canvas"] [data-slot="content-theme"]',
+      ),
+    "the live canvas draws under the story's theme",
+  );
+  assert.equal(scope.getAttribute("data-atlas-theme"), "navy-hero");
+  assert.equal(
+    scope.style.getPropertyValue("--atlas-brand-diagram-hero").toLowerCase(),
+    "#0b1f4d",
+  );
+  // The canvas sits inside the scope, so it reads the theme's values and its context.
+  assert.ok(scope.querySelector(".bg-canvas"), "the canvas is in the scope");
   unmount();
   figure.remove();
   figures.release();

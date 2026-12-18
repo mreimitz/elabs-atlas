@@ -99,6 +99,8 @@ export interface LiveEmbedSource {
   lens: FigureLens;
   /** DG-569: the story design's artwork; the canvas draws its `design/<slug>` pictures from it. */
   artwork?: FigureArtwork;
+  /** DG-324 (owner decision H12): the story's theme; the canvas draws under it, as the picture does. */
+  contentTheme?: ContentThemeInput | null;
 }
 
 export interface SlideEmbedFigureOptions {
@@ -304,6 +306,9 @@ export async function drawSlideEmbeds(
           source: await options.source(part, signal),
           lens,
           artwork: themeArtwork(options.contentTheme),
+          ...(options.contentTheme
+            ? { contentTheme: options.contentTheme }
+            : {}),
         });
     } catch (error) {
       if (signal?.aborted) {

@@ -24,7 +24,7 @@ H9 and H10: diagrams and illustrations are derived from the theme now, not later
 ## Milestones
 
 - [x] Marketecture profile and illustration tokens read theme roles; no colour literals left
-- [ ] Host-theme rule for embedded diagrams and illustrations; theme front matter for standalone
+- [x] Host-theme rule for embedded diagrams and illustrations; theme front matter for standalone
 - [x] Published viewer and PDF embed the resolved values
 - [ ] Parity screenshots light and dark pixel-identical
 

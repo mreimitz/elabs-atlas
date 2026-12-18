@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-18T16:39:27Z"
+timestamp: "2026-12-18T16:50:51Z"
 status: "active"
 ---
 
@@ -107,6 +107,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-596-formula-language](DG-596-formula-language/item.md) — One formula language for all Atlas assets · `planned`
 * [DG-597-test-time-parallel-db-fair-queue](DG-597-test-time-parallel-db-fair-queue/item.md) — Test time: parallel DB suites, a fair gate queue and walk timing · `planned`
 * [DG-598-a-dragged-closing-zone](DG-598-a-dragged-closing-zone/item.md) — A dragged closing zone stays inside the closing band · `planned`
+* [DG-599-visual-lens-follows-theme](DG-599-visual-lens-follows-theme/item.md) — The visual lens follows a content theme's diagram roles · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 

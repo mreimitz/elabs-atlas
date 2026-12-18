@@ -34,7 +34,10 @@ import type {
   ReferenceListProps,
 } from "../document-editor/reference-info";
 import { EditorReferencesContext } from "../document-editor/references-context";
-import { replacePictureSource } from "../document-editor/node-tools";
+import {
+  replacePictureSource,
+  replaceWhiteboardScope,
+} from "../document-editor/node-tools";
 import type { DocumentReferences } from "./document-embeds";
 import {
   catalogEntryName,
@@ -67,6 +70,11 @@ import {
 } from "./charts/chart-insert-dialog"; // DG-555
 import { mayOwnCharts } from "./charts/owned-charts"; // DG-574
 import { PlacedChartMenuItem } from "./charts/placed-chart-menu-item";
+import {
+  PlacedWhiteboardMenuItems,
+  type WhiteboardEdit,
+} from "./figures/placed-whiteboard-menu-item"; // DG-540
+import { writeBoardScope } from "../spec/whiteboard-embed-scope.mjs";
 import type { DocumentKind } from "./guards";
 import { blockRefOf } from "./document-blocks";
 import { useMentionResults } from "./reference-picker/use-mentions";
@@ -275,6 +283,8 @@ export function useVisualInserts(
   const [chartInsert, setChartInsert] = useState<AtlasEditorHandle | null>(
     null,
   );
+  // DG-540: Edit reference… on a placed board, opened for that placement.
+  const [boardEdit, setBoardEdit] = useState<WhiteboardEdit | null>(null);
   const ownsCharts = mayOwnCharts(kind);
   const live = useRef({ documentId, readOnly });
   live.current = { documentId, readOnly };
@@ -304,8 +314,16 @@ export function useVisualInserts(
       },
       useReferenceInfo,
       // DG-574: a placed chart's Make a local copy, or Move to library for a chart of its own.
+      // DG-540: a placed board's Open whiteboard and Edit reference….
       BlockMenuItem: function BlockMenuItem(props: BlockMenuItemProps) {
         const parentId = live.current.documentId;
+        if (props.name === "whiteboard")
+          return (
+            <PlacedWhiteboardMenuItems
+              {...props}
+              onEdit={(edit) => afterMenusClose(() => setBoardEdit(edit))}
+            />
+          );
         return props.name === "chart-asset" && parentId ? (
           <PlacedChartMenuItem {...props} parentId={parentId} />
         ) : null;
@@ -406,6 +424,35 @@ export function useVisualInserts(
             }
           : {})}
       />
+      {boardEdit ? (
+        <ReferencePickerDialog
+          open
+          selfId={documentId}
+          onClose={() => setBoardEdit(null)}
+          edit={{
+            pick: {
+              source: "ws",
+              documentId: boardEdit.documentId,
+              title: "",
+              kind: "whiteboard",
+            },
+            form: boardEdit.scope
+              ? { form: "whiteboard", scope: boardEdit.scope }
+              : { form: "whiteboard" },
+            onSave: (form) => {
+              if (form.form !== "whiteboard") return;
+              const view = boardEdit.handle.view();
+              const tr = replaceWhiteboardScope(
+                view.state,
+                boardEdit.pos,
+                boardEdit.reference,
+                writeBoardScope(form.scope),
+              );
+              if (tr) view.dispatch(tr);
+            },
+          }}
+        />
+      ) : null}
       {documentId ? (
         <BlockInsertDialog
           documentId={documentId}

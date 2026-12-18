@@ -32,6 +32,8 @@ export const BLOCK_NAME_LABELS = {
   part: "Part",
   internal: "Internal",
   guidance: "Guidance",
+  // DG-540: a board placed with `::whiteboard`.
+  whiteboard: "Whiteboard",
   block: "Block",
 } as const;
 
@@ -51,6 +53,7 @@ const DIRECTIVE_NAMES: Record<string, string> = {
   part: L.part,
   internal: L.internal,
   guidance: L.guidance,
+  whiteboard: L.whiteboard,
 };
 
 /** The directive name of an Atlas block node, or null for any other node. */

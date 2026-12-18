@@ -797,6 +797,56 @@ test("DG-574: a local copy takes the placement nearest to where it was asked for
   await handle.destroy();
 });
 
+test("DG-540: Edit reference sets the scope of the board nearest to where it was asked for", async () => {
+  const handle = await open(
+    `::whiteboard{ref="ws/a" scope="step:s1"}\n\nText.\n\n::whiteboard{ref="ws/a" scope="step:s1" caption="Second"}\n`,
+  );
+  const view = handle.view();
+  const at = () => {
+    const found = [];
+    view.state.doc.descendants((node, pos) => {
+      if (node.attrs?.name === "whiteboard") found.push(pos);
+    });
+    return found;
+  };
+  assert.equal(at().length, 2);
+  view.dispatch(
+    nodeTools.replaceWhiteboardScope(
+      view.state,
+      at()[1] - 2,
+      "ws/a",
+      "steps:s1,s2",
+    ),
+  );
+  assert.equal(
+    handle.markdown(),
+    `::whiteboard{ref="ws/a" scope="step:s1"}\n\nText.\n\n::whiteboard{ref="ws/a" scope="steps:s1,s2" caption="Second"}\n`,
+    "the second board only, its caption kept",
+  );
+  // The whole board is written without a scope.
+  view.dispatch(
+    nodeTools.replaceWhiteboardScope(view.state, at()[0], "ws/a", null),
+  );
+  assert.equal(
+    handle.markdown(),
+    `::whiteboard{ref="ws/a"}\n\nText.\n\n::whiteboard{ref="ws/a" scope="steps:s1,s2" caption="Second"}\n`,
+  );
+  assert.equal(
+    nodeTools.replaceWhiteboardScope(view.state, at()[0], "ws/gone", null),
+    null,
+    "no such board any more: nothing written",
+  );
+  // A whole board takes its new scope right after the reference.
+  view.dispatch(
+    nodeTools.replaceWhiteboardScope(view.state, at()[0], "ws/a", "area:Intro"),
+  );
+  assert.match(
+    handle.markdown(),
+    /^::whiteboard\{ref="ws\/a" scope="area:Intro"\}\n/,
+  );
+  await handle.destroy();
+});
+
 // ── Link popover ─────────────────────────────────────────────────────────────────────────
 
 test("the link tool always opens the popover; it sets, changes and removes the whole link", async () => {

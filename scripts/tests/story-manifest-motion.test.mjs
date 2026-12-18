@@ -534,7 +534,8 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // 1.88.0 (DG-539) a story's whiteboard scene pins its board.
   // 1.89.0 (DG-552) a design draft's preview and its chosen samples (getDesignDraftPreview).
   // 1.90.0 (DG-552 V4) a personal API key opens a draft's preview pictures (owner 2026-12-18).
-  assert.equal(contract.info.version, "1.90.0");
+  // 1.91.0 (DG-540) a document shows a whiteboard by ::whiteboard.
+  assert.equal(contract.info.version, "1.91.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

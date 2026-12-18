@@ -106,13 +106,13 @@ const assertWraps = (group) => {
   );
 };
 
-test("the insert picker's nine-kind switch wraps inside the list column", async () => {
+test("the insert picker's ten-kind switch wraps inside the list column", async () => {
   await render({});
   const group = kindSwitch("icons");
   assert.equal(
     group.querySelectorAll("[data-filter]").length,
-    9,
-    "All, Diagrams, Documents, Stories, Projects, Products, Charts, Catalog and Icons",
+    10,
+    "All, Diagrams, Documents, Stories, Projects, Products, Charts, Whiteboards (DG-540), Catalog and Icons",
   );
   assertWraps(group);
   const column = group.closest('[data-slot="reference-step-choose"]');
@@ -121,6 +121,19 @@ test("the insert picker's nine-kind switch wraps inside the list column", async 
     column.className,
     /md:w-2\/5/,
     "the list column is two-fifths wide beside the preview",
+  );
+});
+
+// DG-540: a slide places no whiteboard, so a presentation's picker has no Whiteboards view.
+test("a slide's picker shows no Whiteboards view", async () => {
+  await render({ slide: true });
+  const group = kindSwitch("icons");
+  assert.equal(group.querySelectorAll('[data-filter="whiteboard"]').length, 0);
+  assert.equal(group.querySelectorAll("[data-filter]").length, 9);
+  await render({});
+  assert.equal(
+    kindSwitch("icons").querySelectorAll('[data-filter="whiteboard"]').length,
+    1,
   );
 });
 

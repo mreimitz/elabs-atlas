@@ -1,5 +1,7 @@
 /** Types of document-references.mjs: the Markdown body grammar of a document (DG-137). */
 
+import type { BoardScope } from "../../src/spec/whiteboard-embed-scope.mjs";
+
 export type Range = [start: number, end: number];
 
 export interface DocumentBudgets {
@@ -21,7 +23,8 @@ export const DOCUMENT_BUDGETS: DocumentBudgets;
  * labels every name of this type), which the DG-261 client half adds.
  * DG-258: it also holds `product` (a product's card, icon or name, RS-22
  * contract §10), likewise outside the type, and (DG-554) `chart-asset` (a
- * saved chart drawn in place).
+ * saved chart drawn in place) and (DG-540) `whiteboard` (a board or one part
+ * of it, `scope`, drawn as a figure).
  */
 export type EmbedDirectiveName =
   "diagram" | "story" | "element" | "catalog" | "include";
@@ -100,6 +103,8 @@ export interface DirectiveFragment {
   part?: string;
   /** DG-224: `::scene{scene=…}`, a scene id of the story. */
   scene?: string;
+  /** DG-540: `::whiteboard{scope=…}`, the part of the board it shows (absent: the whole board). */
+  scope?: BoardScope;
 }
 
 export interface Directive {

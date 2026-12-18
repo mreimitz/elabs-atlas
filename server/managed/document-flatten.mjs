@@ -881,6 +881,17 @@ export async function planFlatten(
           status: entry.status,
           target: { ...entry.target },
           key: partKey(entry.target),
+          // DG-540: whether a scoped board embed's part is still on the board.
+          ...(directive.name === "whiteboard" &&
+          isRecord(entry.scope) &&
+          typeof entry.scope.value === "string"
+            ? {
+                scope: {
+                  value: entry.scope.value,
+                  found: entry.scope.found === true,
+                },
+              }
+            : {}),
           // DG-296: a story part's scenes as the resolver listed them for this person.
           ...(STORY_PARTS.includes(directive.name) &&
           Array.isArray(entry.scenes)
@@ -908,11 +919,21 @@ export async function planFlatten(
   return { text: out, slots, truncated, sources };
 }
 
-/** The parts a plan needs, each once, in document order: `{ key, target }`. */
+/**
+ * DG-540: a `::whiteboard` slot is a figure whose board text is never read:
+ * no board word enters a flattened text, an export or a search row.
+ */
+const boardSlot = (slot) =>
+  slot.state === "part" && slot.directive.name === "whiteboard";
+
+/**
+ * The parts a plan needs, each once, in document order: `{ key, target }`.
+ * A `::whiteboard` needs none (`boardSlot`).
+ */
 export function partsToRead(plan) {
   const out = new Map();
   for (const slot of plan.slots)
-    if (slot.state === "part" && !out.has(slot.key))
+    if (slot.state === "part" && !boardSlot(slot) && !out.has(slot.key))
       out.set(slot.key, { key: slot.key, target: { ...slot.target } });
   return [...out.values()];
 }
@@ -1194,6 +1215,48 @@ export function chartBlock(slot, digest) {
   );
 }
 
+/** DG-540: a board embed's scope in words, from the grammar's fragment. */
+function boardScopeWords(scope) {
+  if (!isRecord(scope)) return "";
+  if (scope.type === "frame") return `frame ${inlineText(scope.id)}`;
+  if (scope.type === "area") return `area ${inlineText(scope.name)}`;
+  if (scope.type === "rect" && isRecord(scope.rect)) {
+    const { x, y, w, h } = scope.rect;
+    return `the region at ${x}, ${y}, ${w} by ${h}`;
+  }
+  if (scope.type === "steps" && Array.isArray(scope.ids))
+    return `${scope.ids.length === 1 ? "step" : "steps"} ${scope.ids
+      .slice(0, FLATTEN_LIMITS.steps)
+      .map((id) => inlineText(id))
+      .join(", ")}`;
+  return "";
+}
+
+/** DG-540: the note of a scoped board embed whose part is no longer on the board. */
+export const FLATTEN_BOARD_SCOPE_GONE =
+  "> [This part of the whiteboard is no longer on it.]";
+
+/**
+ * DG-540: a whiteboard figure (`::whiteboard`) as the Markdown export writes
+ * it: a heading with the board's title, `Whiteboard figure` with its scope
+ * in words and the status line, a note when the scoped part is gone, and
+ * the embed's caption. No text of the board itself: it is never read here.
+ */
+export function whiteboardBlock(slot) {
+  const where = boardScopeWords(slot.directive.fragment?.scope);
+  return paragraphs(
+    heading(slot.under, inlineText(slot.target?.title) || "Whiteboard"),
+    [
+      where ? `Whiteboard figure: ${where}.` : "Whiteboard figure.",
+      statusLine(slot),
+    ]
+      .filter(Boolean)
+      .join(" "),
+    slot.scope?.found === false ? FLATTEN_BOARD_SCOPE_GONE : "",
+    quotedText(slot.directive.attributes.caption),
+  );
+}
+
 /** DG-296: what a scene of a story part is called (story-part.tsx's labels). */
 const SCENE_TYPES = Object.freeze({
   slide: "Slide",
@@ -1299,6 +1362,7 @@ function renderSlot(slot, parts, catalog, over) {
       ? catalogBlock(slot, catalog(slot.name))
       : FLATTEN_NOTES.unavailable;
   }
+  if (boardSlot(slot)) return whiteboardBlock(slot);
   if (over.has(slot.key)) return FLATTEN_NOTES["over-budget"];
   if (!parts.has(slot.key)) return FLATTEN_NOTES.unavailable;
   const content = parts.get(slot.key);
@@ -1347,6 +1411,8 @@ function writtenOut(slot, parts, catalog, over) {
       typeof catalog === "function" &&
       Boolean(catalog(slot.name))
     );
+  // DG-540: a board figure is written out without a read.
+  if (boardSlot(slot)) return true;
   return (
     slot.state === "part" &&
     [
@@ -1440,6 +1506,7 @@ export async function readPlan(
     return false;
   };
   for (const slot of plan.slots) {
+    if (boardSlot(slot)) continue;
     if (slot.state === "part") {
       if (seen.has(slot.key)) continue;
       seen.add(slot.key);

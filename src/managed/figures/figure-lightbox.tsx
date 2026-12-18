@@ -33,6 +33,7 @@ import {
   IllustrationOrImage,
   type IllustrationSlots,
 } from "../../illustration/inline";
+import type { BoardScope } from "../../spec/whiteboard-embed-scope.mjs";
 import { useFigureDisplay } from "./figure-display";
 import {
   gallerySequence,
@@ -67,7 +68,16 @@ export interface FigureSlide {
   href?: string | null;
   picture:
     | { kind: "figure"; request: FigureRequest; alt: string }
-    | { kind: "image"; src: string; alt: string; slots?: IllustrationSlots };
+    | { kind: "image"; src: string; alt: string; slots?: IllustrationSlots }
+    /** DG-540: a placed board, drawn from its pinned text (`whiteboard-sheet-slot.tsx`). */
+    | {
+        kind: "board";
+        text: string;
+        scope: BoardScope | null;
+        boardId: string;
+        publicationId: string | null;
+        alt: string;
+      };
 }
 
 export interface Entry {

@@ -16,6 +16,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  FLATTEN_BOARD_SCOPE_GONE,
   FLATTEN_BUDGET_BYTES,
   FLATTEN_LIMITS,
   FLATTEN_NOTES,
@@ -2503,6 +2504,81 @@ test("DG-554: readPlan digests a chart file as a chart whatever digest the calle
     digest: () => assert.fail("a chart is not a diagram"),
   });
   assert.deepEqual(parts.get(partKey(chartTarget())), digestChart(CHART_YAML));
+});
+
+// DG-540 D6: a placed whiteboard (::whiteboard) is a figure. The flattened text names it, its
+// scope in words and whether that part is gone; the board's own text is never read.
+const BOARD = ID(13);
+const boardTarget = () => ({
+  ...target(BOARD),
+  kind: "whiteboard",
+  title: "Release board",
+});
+const boardEntry = (directive, status = "published", extra = {}) =>
+  entry(directive, "whiteboard", BOARD, status, {
+    ...(["published", "draft", "withdrawn"].includes(status)
+      ? { target: boardTarget() }
+      : {}),
+    ...extra,
+  });
+test("DG-540: a ::whiteboard is its title, scope and caption; its board text is never read", async () => {
+  const text = [
+    "# Doc",
+    "",
+    `::whiteboard{ref="ws/${BOARD}" scope="steps:s1,s2" caption="The plan"}`,
+    "",
+    `::whiteboard{ref="ws/${BOARD}" scope="area:Later"}`,
+    "",
+    `::whiteboard{ref="ws/${BOARD}"}`,
+    "",
+    `::whiteboard{ref="ws/${BOARD}" scope="frame:f9"}`,
+    "",
+  ].join("\n");
+  const references = tableOf([
+    boardEntry(0, "published", {
+      scope: { value: "steps:s1,s2", found: true },
+    }),
+    boardEntry(1, "draft", { scope: { value: "area:Later", found: true } }),
+    boardEntry(2),
+    boardEntry(3, "restricted"),
+  ]);
+  const plan = await planFlatten(text, references);
+  assert.deepEqual(partsToRead(plan), []);
+  const { parts } = await readPlan(plan, {
+    read: async () => assert.fail("a board's text is never read"),
+  });
+  assert.equal(parts.size, 0);
+  const { markdown } = await flattenDocument({ text, references, parts });
+  assert.equal(
+    markdown,
+    [
+      "# Doc",
+      "## Release board",
+      "Whiteboard figure: steps s1, s2.",
+      "> The plan",
+      "## Release board",
+      "Whiteboard figure: area Later. Draft: not published yet; shown as its latest version you may edit.",
+      "## Release board",
+      "Whiteboard figure.",
+      // A board the person may not read: the one neutral note, no title, no scope.
+      `${FLATTEN_NOTES.unavailable}\n`,
+    ].join("\n\n"),
+  );
+  assert.doesNotMatch(markdown, /f9/);
+  // A scoped part the resolved revision no longer has.
+  const gone = await flattenDocument({
+    text: `::whiteboard{ref="ws/${BOARD}" scope="frame:f1"}\n`,
+    references: tableOf([
+      boardEntry(0, "published", {
+        scope: { value: "frame:f1", found: false },
+      }),
+    ]),
+    parts: new Map(),
+  });
+  assert.equal(
+    gone.markdown,
+    `## Release board\n\nWhiteboard figure: frame f1.\n\n${FLATTEN_BOARD_SCOPE_GONE}\n`,
+  );
 });
 
 // DG-296: a `::scene` or `::section` part written out as the scenes the resolver listed for the

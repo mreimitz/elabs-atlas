@@ -36,6 +36,7 @@ import {
   parseDocumentBody,
   type EmbedDirectiveName as ServerEmbedName,
 } from "../../server/managed/document-references.mjs";
+import type { BoardScope } from "../spec/whiteboard-embed-scope.mjs";
 import type { FigureLook } from "./figures/figure-renderer";
 import {
   ManagedResponseError,
@@ -58,7 +59,9 @@ export type EmbedDirectiveName =
   | "section"
   | "slide"
   // DG-554: a saved chart drawn in place (`::chart-asset`).
-  | "chart-asset";
+  | "chart-asset"
+  // DG-540: a board, or the part of it its `scope` names (`::whiteboard`).
+  | "whiteboard";
 
 export type EmbedStatus =
   | "published"
@@ -84,7 +87,9 @@ export interface ResolvedEmbedTarget {
     | "product"
     | "story"
     // DG-554: a ::chart-asset's chart.
-    | "chart";
+    | "chart"
+    // DG-540: a ::whiteboard's board.
+    | "whiteboard";
   title: string;
   revisionId: string;
   publicationId: string | null;
@@ -122,6 +127,11 @@ export interface ResolvedEmbed {
    */
   scenes?: StoryPartScene[];
   moreScenes?: number;
+  /**
+   * DG-540: on a readable `::whiteboard` entry whose directive names a scope, the scope as
+   * written and whether the revision it resolves to still has that part.
+   */
+  scope?: { value: string; found: boolean };
 }
 
 /** DG-224: the scene types of a story (server/managed/story-resolution.mjs). */
@@ -291,6 +301,8 @@ export interface EmbedAttributes {
   section?: string;
   /** DG-224: `::scene{scene=…}`, a scene id of the story. */
   scene?: string;
+  /** DG-540: `::whiteboard{scope=…}`, the part of the board shown; absent: the whole board. */
+  boardScope?: BoardScope;
   /**
    * DG-185: `::include{heading=false}`, a whole document placed without its title heading;
    * DG-562: `::chart-asset{heading=false}`, a chart placed without its headline and subheader.
@@ -490,6 +502,7 @@ export interface WrittenDirective {
     part?: string;
     section?: string;
     scene?: string;
+    scope?: BoardScope;
   };
   container?: boolean;
 }
@@ -548,6 +561,7 @@ export function figureAttributes(directive: WrittenDirective): EmbedAttributes {
   if (directive.fragment?.part) out.part = directive.fragment.part;
   if (directive.fragment?.section) out.section = directive.fragment.section;
   if (directive.fragment?.scene) out.scene = directive.fragment.scene;
+  if (directive.fragment?.scope) out.boardScope = directive.fragment.scope;
   return out;
 }
 
@@ -758,6 +772,8 @@ const KINDS: readonly string[] = [
   "product",
   "story",
   "chart",
+  // DG-540: a `::whiteboard` resolves to its board.
+  "whiteboard",
 ];
 const IMAGE_STATUSES: readonly string[] = [
   "published",
@@ -1024,6 +1040,7 @@ function parseEmbed(value: unknown, depth = 0): ResolvedEmbed {
       "scenes",
       "moreScenes",
       "n",
+      "scope",
     ],
     ["directive", "name", "reference", "status"],
   );
@@ -1063,6 +1080,13 @@ function parseEmbed(value: unknown, depth = 0): ResolvedEmbed {
       (e.moreScenes as number) < 1)
   )
     fail();
+  // DG-540: a scope only on a readable whiteboard entry (schema `ResolvedEmbed.scope`).
+  const scope =
+    e.scope === undefined
+      ? undefined
+      : e.name === "whiteboard" && TARGET_STATES.has(e.status as string)
+        ? parseBoardScope(e.scope)
+        : fail();
   return {
     directive: directive as number,
     name: choice(e.name, NAMES) as EmbedDirectiveName,
@@ -1086,7 +1110,15 @@ function parseEmbed(value: unknown, depth = 0): ResolvedEmbed {
     ...(e.moreScenes === undefined
       ? {}
       : { moreScenes: e.moreScenes as number }),
+    ...(scope === undefined ? {} : { scope }),
   };
+}
+
+function parseBoardScope(value: unknown): { value: string; found: boolean } {
+  const o = record(value, ["value", "found"], ["value", "found"]);
+  if (!text(o.value, 8192)) fail();
+  if (typeof o.found !== "boolean") fail();
+  return { value: o.value, found: o.found };
 }
 
 /** Strict guard for `DocumentReferences` (schema/managed-api.v1.json); throws on any deviation. */

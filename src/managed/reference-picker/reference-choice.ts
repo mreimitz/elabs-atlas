@@ -51,6 +51,8 @@ export function referenceChoice(
     title: item.title,
     kind: item.kind,
   };
+  // DG-540: a slide places no whiteboard.
+  if (item.kind === "whiteboard" && context.slide) return null;
   const part = item.part;
   const whole = { pick, form: defaultForm(pick, context) };
   if (!part) return whole;
@@ -86,7 +88,12 @@ export function choiceLine(choice: ReferenceChoice): string {
  * first: how a diagram appears on a slide, or which scene of a whole story a slide shows.
  */
 export function choiceNeedsStep(choice: ReferenceChoice): boolean {
-  return choice.form.form === "slide" || !formReady(choice.form);
+  // DG-540: a whiteboard always shows its scope page ("Show in document") first.
+  return (
+    choice.form.form === "slide" ||
+    choice.form.form === "whiteboard" ||
+    !formReady(choice.form)
+  );
 }
 
 /**

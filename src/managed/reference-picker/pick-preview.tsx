@@ -11,7 +11,8 @@
  * (`SlideAppearanceField`), and the preview draws it in the chosen lens. DG-224 (S23): a story is
  * embedded as a section of it (its default route without a choice) or as one scene, both chosen
  * from the story's own source (`storyOutline`); the preview draws the part as a document does
- * (`StoryPart`).
+ * (`StoryPart`). DG-540: a whiteboard gets a page of its own (`whiteboard-scope.tsx`, loaded
+ * when a board is chosen): "Show in document" and the scope's controls, then the preview.
  */
 import {
   Button,
@@ -29,6 +30,8 @@ import {
 } from "@elabs-ai/components-ui";
 import { Maximize2 } from "lucide-react";
 import {
+  Suspense,
+  lazy,
   useEffect,
   useId,
   useMemo,
@@ -57,6 +60,12 @@ import { formsFor, type EmbedForm, type PartPick } from "./model";
 import { SlideAppearanceField } from "./slide-appearance";
 import { previewScenes, storyOutline } from "./story-forms";
 
+/** DG-540: the whiteboard page and a board's picture, loaded only when a board is chosen. */
+const WhiteboardScope = lazy(() => import("./whiteboard-scope"));
+const WhiteboardFigureSheet = lazy(
+  () => import("../figures/whiteboard-figure-sheet"),
+);
+
 export const PREVIEW_LABELS = {
   loading: "Loading the part…",
   unavailable: "This part cannot be shown.",
@@ -70,6 +79,8 @@ export const PREVIEW_LABELS = {
   product: "Product",
   /** DG-554: a saved chart, placed whole. */
   "chart-asset": "Chart",
+  /** DG-540: a whiteboard, whole or one part of it (its own page). */
+  whiteboard: "Whiteboard",
   show: "Show",
   card: "Card",
   icon: "Icon",
@@ -97,6 +108,9 @@ export const PREVIEW_LABELS = {
   scene: "Scene",
   chooseScene: "Choose a scene",
   defaultRoute: "The story's default route",
+  /** DG-540: a board's preview that did not load (Insert stays possible). */
+  previewFailed: "This preview could not be loaded.",
+  tryAgain: "Try again",
 } as const;
 
 /** DG-285 (RS-24): a drawn figure fitted whole into the preview, or at its own size. */
@@ -149,22 +163,32 @@ export interface Loaded {
   folderId: string | null;
   /** DG-574: the document, story or whiteboard a chart belongs to. */
   parentDocumentId: string | null;
-  /** The document's text (a document or story pick only). */
+  /** The document's text (a document, story or whiteboard pick only). */
   text?: string;
+}
+
+/** The kinds whose text the preview reads: a document's first lines, a story's parts, a board. */
+function readsText(kind: DocumentKind): boolean {
+  return kind === "doc" || kind === "story" || kind === "whiteboard";
 }
 
 export function useLoadedPart(pick: PartPick | null): {
   status: "idle" | "loading" | "ready" | "failed";
   loaded?: Loaded;
+  /** Reads the part again (DG-540: a board preview's "Try again"). */
+  retry: () => void;
 } {
+  const [attempt, setAttempt] = useState(0);
   const [answer, setAnswer] = useState<{
     key: string;
     status: "loading" | "ready" | "failed";
     loaded?: Loaded;
   }>();
-  const key = pick && pick.source === "ws" ? pick.documentId : null;
+  const key =
+    pick && pick.source === "ws" ? `${pick.documentId}#${attempt}` : null;
+  const documentId = pick && pick.source === "ws" ? pick.documentId : null;
   useEffect(() => {
-    if (!key || !pick || pick.source !== "ws") return;
+    if (!key || !documentId) return;
     const controller = new AbortController();
     setAnswer({ key, status: "loading" });
     const client = managedClient();
@@ -172,7 +196,7 @@ export function useLoadedPart(pick: PartPick | null): {
       try {
         const read = await readDocumentOrPublished(
           client,
-          key,
+          documentId,
           controller.signal,
         );
         let loaded: Loaded;
@@ -190,7 +214,7 @@ export function useLoadedPart(pick: PartPick | null): {
             folderId: document.folderId,
             parentDocumentId: document.parentDocumentId ?? null,
           };
-          if (document.kind === "doc" || document.kind === "story")
+          if (readsText(document.kind))
             loaded.text = (
               await client.getRevision(
                 document.id,
@@ -213,10 +237,7 @@ export function useLoadedPart(pick: PartPick | null): {
             // Whoever may edit the parent gets the author read above.
             parentDocumentId: null,
           };
-          if (
-            published.document.kind === "doc" ||
-            published.document.kind === "story"
-          )
+          if (readsText(published.document.kind))
             loaded.text = published.snapshot.root.yaml;
         }
         if (!controller.signal.aborted)
@@ -226,10 +247,11 @@ export function useLoadedPart(pick: PartPick | null): {
       }
     })();
     return () => controller.abort();
-  }, [key, pick]);
-  if (!key) return { status: "idle" };
-  if (!answer || answer.key !== key) return { status: "loading" };
-  return { status: answer.status, loaded: answer.loaded };
+  }, [key, documentId]);
+  const retry = () => setAttempt((count) => count + 1);
+  if (!key) return { status: "idle", retry };
+  if (!answer || answer.key !== key) return { status: "loading", retry };
+  return { status: answer.status, loaded: answer.loaded, retry };
 }
 
 /** DG-261: the entry a project embed draws from, as the document will. */
@@ -398,7 +420,8 @@ export function PickPreview({
     loaded.loaded.kind !== "doc" &&
     loaded.loaded.kind !== "project" &&
     loaded.loaded.kind !== "product" &&
-    loaded.loaded.kind !== "story"
+    loaded.loaded.kind !== "story" &&
+    loaded.loaded.kind !== "whiteboard"
       ? entryFor(loaded.loaded, pick, form)
       : null;
   const request = figureEntry ? figureRequest(figureEntry) : null;
@@ -407,6 +430,30 @@ export function PickPreview({
     fit.height === null
       ? undefined
       : ({ "--pick-preview-fit": `${fit.height}px` } as CSSProperties);
+  const board =
+    pick.source === "ws" &&
+    loaded.status === "ready" &&
+    loaded.loaded?.kind === "whiteboard"
+      ? loaded.loaded
+      : null;
+  // DG-540: a board to place gets its own page: "Show in document", its controls, the preview.
+  if (board && !formless && form.form === "whiteboard")
+    return (
+      <Suspense fallback={<StatePanel kind="loading" title={t.loading} />}>
+        <WhiteboardScope
+          text={board.text ?? ""}
+          title={pick.title || board.title}
+          boardId={board.part.documentId}
+          publicationId={board.part.publicationId}
+          scope={form.scope}
+          onScope={(scope) =>
+            onForm(
+              scope ? { form: "whiteboard", scope } : { form: "whiteboard" },
+            )
+          }
+        />
+      </Suspense>
+    );
   return (
     <div
       className="flex min-h-0 flex-1 flex-col gap-4"
@@ -473,6 +520,24 @@ export function PickPreview({
           />
         ) : loaded.status === "loading" || loaded.status === "idle" ? (
           <StatePanel kind="loading" title={t.loading} />
+        ) : (loaded.status === "failed" || !loaded.loaded) &&
+          pick.kind === "whiteboard" ? (
+          // DG-540: a board's preview failed; Insert places the whole board all the same.
+          <div
+            className="flex flex-col items-start gap-2"
+            data-slot="whiteboard-preview-failed"
+          >
+            <p className="m-0 text-muted-foreground">{t.previewFailed}</p>
+            {/* A labelled control that is not the accent: the gray plate. */}
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              onClick={loaded.retry}
+            >
+              {t.tryAgain}
+            </Button>
+          </div>
         ) : loaded.status === "failed" || !loaded.loaded ? (
           <StatePanel kind="empty" title={t.unavailable} />
         ) : loaded.loaded.kind === "doc" ? (
@@ -493,6 +558,18 @@ export function PickPreview({
           form.form === "scene" || form.form === "section" ? (
             <StoryPart entry={storyEntryFor(loaded.loaded, form)} />
           ) : null
+        ) : loaded.loaded.kind === "whiteboard" ? (
+          <Suspense fallback={<StatePanel kind="loading" title={t.loading} />}>
+            <WhiteboardFigureSheet
+              text={loaded.loaded.text ?? ""}
+              scope={null}
+              boardId={loaded.loaded.part.documentId}
+              publicationId={loaded.loaded.part.publicationId}
+              label={pick.title}
+              invalid={<StatePanel kind="empty" title={t.unavailable} />}
+              removed={null}
+            />
+          </Suspense>
         ) : loaded.loaded.kind === "chart" ? (
           <ChartPreview entry={chartEntryFor(loaded.loaded, pick)} />
         ) : loaded.loaded.kind === "product" ? (
@@ -507,7 +584,9 @@ export function PickPreview({
           <DiagramFigure entry={entryFor(loaded.loaded, pick, form)} />
         )}
       </div>
-      {!formless && (forms.length > 1 || forms[0] !== "catalog") ? (
+      {!formless &&
+      form.form !== "whiteboard" &&
+      (forms.length > 1 || forms[0] !== "catalog") ? (
         <div className="flex flex-col gap-3" data-slot="reference-form">
           {forms.length > 1 ? (
             <div className="flex flex-col gap-1">

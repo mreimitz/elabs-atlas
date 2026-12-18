@@ -20,6 +20,7 @@ import { registerIconPacks } from "./icons/register-packs";
 import { AtlasAwareLink } from "./links";
 import { provideLinkLayer } from "./interaction/surface-link";
 import { provideFrameView } from "./nodes/frame-slot";
+import { provideWhiteboardSheet } from "./managed/figures/whiteboard-sheet-slot"; // DG-540
 // DG-16: the text history, the unload guard and share links.
 import { guardUnload } from "./io/files";
 import { managedEditsUnsaved } from "./managed/editing/use-managed-editing";
@@ -38,6 +39,10 @@ installSchemeMarker();
 provideLinkLayer(AtlasAwareLink);
 // DG-116: frames drawing another kind's diagram (the hosts may not import their renderer).
 provideFrameView(() => import("./nodes/frame-view"));
+// DG-540: a board placed in a document (its tiles draw figures, so the figure may not import it).
+provideWhiteboardSheet(
+  () => import("./managed/figures/whiteboard-figure-sheet"),
+);
 
 // DG-579: the gate asks once whether this is the account's first workspace visit.
 const claimGuideVisit = (signal: AbortSignal) =>

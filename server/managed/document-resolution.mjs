@@ -38,6 +38,8 @@ import { inspectProductDescriptor } from "./product-descriptor.mjs";
 import { wsDocumentId } from "./profile-checks.mjs";
 import { validateManagedModel } from "./projections.mjs";
 import { createContentCompatibility } from "./content-compatibility.mjs";
+import { boardScopeFound } from "./whiteboard-scope.mjs";
+import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
 import {
   overrideContainers,
   overrideEngineOf,
@@ -347,6 +349,17 @@ export async function resolveEmbeds({
     if (sourceRevisionId != null) parses.set(sourceRevisionId, fresh);
     return fresh;
   };
+  // DG-540: one board load per revision text within this call, however many
+  // scoped `::whiteboard` figures show it.
+  const boards = new Map();
+  const boardOf = (hit) => {
+    const key = hit.target.revisionId;
+    const known = key == null ? null : boards.get(key);
+    if (known && known.source === hit.text) return known.loaded;
+    const loaded = { board: loadWhiteboard(hit.text).board };
+    if (key != null) boards.set(key, { source: hit.text, loaded });
+    return loaded;
+  };
   const root = {};
   const embeds = await walk(text, pins, path, 0, revisionId, null, root);
   for (const job of imageJobs) job.holder.images = await images(job);
@@ -588,6 +601,20 @@ export async function resolveEmbeds({
         ...(via ? { via } : {}),
         ...(parts ?? {}),
       };
+      // DG-540: a readable scoped `::whiteboard` says whether the revision it
+      // resolves to still has the part its scope names (a frame, a named
+      // area, every step; a rectangle always): `found` false is the figure's
+      // removed state. Only a readable entry carries it, so a restricted one
+      // names no scope.
+      if (directive.name === "whiteboard" && directive.fragment?.scope)
+        resolved.scope = {
+          value: directive.attributes.scope,
+          found: boardScopeFound(
+            hit.text,
+            directive.fragment.scope,
+            boardOf(hit),
+          ),
+        };
       if (containers.has(index))
         resolved.override = await override({
           revisionId: sourceRevisionId,

@@ -3,6 +3,7 @@ import { requireUuid } from "../facts.mjs";
 import { assetKind } from "../asset-kinds.mjs";
 import { whiteboardIdSets } from "../whiteboard-ids.mjs";
 import { placementIndex } from "../whiteboard-placement-index.mjs";
+import { documentBoardScopes } from "../document-board-scopes.mjs";
 import { exactBytes, hashBytes, insertDocumentRow } from "./common.mjs";
 
 /**
@@ -226,9 +227,12 @@ export function restoreHistoryRepositories(tx) {
           ).everSeen;
           placements = JSON.stringify(placementIndex(text));
         }
+        // DG-540: a document's board scopes, worked out again from its text.
+        const scopes =
+          r.kind === "doc" ? documentBoardScopes(source.toString("utf8")) : [];
         await tx.query(
-          `INSERT INTO revisions(id,document_id,parent_revision_id,actor_id,source_bytes,content_hash,schema_version,renderer_version,summary,valid,diagnostics,review_target_id,review_base_publication_id,revision_kind,created_at,whiteboard_ids,whiteboard_placements)
-           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16::text[],$17::jsonb)`,
+          `INSERT INTO revisions(id,document_id,parent_revision_id,actor_id,source_bytes,content_hash,schema_version,renderer_version,summary,valid,diagnostics,review_target_id,review_base_publication_id,revision_kind,created_at,whiteboard_ids,whiteboard_placements,board_scopes)
+           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16::text[],$17::jsonb,$18::jsonb)`,
           [
             r.revisionId,
             r.documentId,
@@ -247,6 +251,7 @@ export function restoreHistoryRepositories(tx) {
             at(r.createdAt),
             boardIds,
             placements,
+            scopes.length ? JSON.stringify(scopes) : null,
           ],
         );
       },

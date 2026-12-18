@@ -1436,9 +1436,24 @@ test("find parts with documentId naming an Image asset returns no parts", async 
 
 // DG-533 K11 (unit): find kind "whiteboard" lists the boards a person may
 // read with their reference and, with the web origin, the link where the
-// board opens; a board has no directive and every other kind leaves it out.
+// board opens; every other kind leaves it out. DG-540: with its ::whiteboard
+// line, and verb parts lists its frames, named areas and steps.
 // What a person may not read is the search route's (DB suite managed-mcp).
 const BOARD = ID(12);
+const BOARD_YAML = [
+  "whiteboard: 1",
+  "title: Release board",
+  "objects:",
+  "  - { id: n1, type: sticky, box: { x: 10, y: 10, w: 100, h: 80 }, text: Ship }",
+  "  - { id: f1, type: frame, title: Now, box: { x: 0, y: 0, w: 300, h: 200 }, members: [n1] }",
+  "areas:",
+  "  - { id: a1, name: Later, rect: { x: 400, y: 0, w: 300, h: 200 } }",
+  "  - { id: a2, name: 'Say \"hi\"', rect: { x: 800, y: 0, w: 300, h: 200 } }",
+  "steps:",
+  "  - { id: s1, title: Start, view: { frame: f1 } }",
+  "  - { id: s2, view: { area: a1 } }",
+  "",
+].join("\n");
 function boardWorld() {
   return world({
     documents: {
@@ -1449,15 +1464,12 @@ function boardWorld() {
     revisions: {
       [NOTE]: revisionOf(NOTE, MARKDOWN),
       [DIAGRAM]: revisionOf(DIAGRAM, DIAGRAM_YAML),
-      [BOARD]: revisionOf(
-        BOARD,
-        "title: Release board\nwhiteboard: 1\nobjects: []\n",
-      ),
+      [BOARD]: revisionOf(BOARD, BOARD_YAML),
     },
   });
 }
 
-test("DG-533: find kind whiteboard lists boards with a link and no directive; other kinds leave them out", async () => {
+test("DG-533, DG-540: find kind whiteboard lists boards with a link and their line; other kinds leave them out", async () => {
   const origin = "https://atlas.example.test";
   const call = caller(boardWorld(), { appOrigin: origin });
   const expected = {
@@ -1467,6 +1479,7 @@ test("DG-533: find kind whiteboard lists boards with a link and no directive; ot
     folderId: FOLDER,
     title: "Release board",
     reference: `ws/${BOARD}`,
+    directive: `::whiteboard{ref="ws/${BOARD}"}`,
     viewUrl: `${origin}/#m/doc/${BOARD}`,
   };
   const listed = await call("find", { verb: "search", kind: "whiteboard" });
@@ -1480,17 +1493,17 @@ test("DG-533: find kind whiteboard lists boards with a link and no directive; ot
   assert.equal(searched.ok, true, JSON.stringify(searched.value));
   assert.deepEqual(
     searched.value.items.map((item) => [item.id, item.viewUrl, item.directive]),
-    [[BOARD, expected.viewUrl, undefined]],
+    [[BOARD, expected.viewUrl, expected.directive]],
   );
-  // A search without a kind finds the board too, with its link and no
-  // directive, by its text or as one of the person's documents.
+  // A search without a kind finds the board too, with its link and its
+  // line, by its text or as one of the person's documents.
   for (const args of [{ query: "release" }, {}]) {
     const any = await call("find", { verb: "search", ...args, limit: 50 });
     assert.equal(any.ok, true, JSON.stringify(any.value));
     const found = any.value.items.find((item) => item.id === BOARD);
     assert.deepEqual(
       [found?.viewUrl, found?.directive],
-      [expected.viewUrl, undefined],
+      [expected.viewUrl, expected.directive],
       JSON.stringify(args),
     );
   }
@@ -1510,4 +1523,37 @@ test("DG-533: find kind whiteboard lists boards with a link and no directive; ot
       want,
     );
   }
+});
+
+test("DG-540: find verb parts lists a board, its frames, named areas and steps with their lines", async () => {
+  const call = caller(boardWorld());
+  const line = (scope) =>
+    scope === undefined
+      ? `::whiteboard{ref="ws/${BOARD}"}`
+      : `::whiteboard{ref="ws/${BOARD}" scope="${scope}"}`;
+  for (const kind of ["any", "whiteboard"]) {
+    const parts = await call("find", {
+      verb: "parts",
+      documentId: BOARD,
+      kind,
+    });
+    assert.equal(parts.ok, true, JSON.stringify(parts.value));
+    assert.deepEqual(parts.value.parts, [
+      { type: "whiteboard", title: "Release board", directive: line() },
+      { type: "frame", id: "f1", title: "Now", directive: line("frame:f1") },
+      { type: "area", title: "Later", directive: line("area:Later") },
+      // A name the grammar cannot quote is listed without a line.
+      { type: "area", title: 'Say "hi"' },
+      { type: "step", id: "s1", title: "Start", directive: line("steps:s1") },
+      { type: "step", id: "s2", directive: line("steps:s2") },
+    ]);
+    assert.equal(parts.value.notes, undefined);
+  }
+  const other = await call("find", {
+    verb: "parts",
+    documentId: BOARD,
+    kind: "diagram",
+  });
+  assert.deepEqual(other.value.parts, []);
+  assert.match(other.value.notes[0], /kind "whiteboard" lists it/);
 });

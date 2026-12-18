@@ -1,6 +1,7 @@
 /** DG-144 steps 4 and 5: a Markdown document flattened into one Markdown text, includes expanded (pure). */
 
 import type { IncludeReadTarget } from "./document-includes.mjs";
+import type { BoardScope } from "../../src/spec/whiteboard-embed-scope.mjs";
 
 export const FLATTEN_BUDGET_BYTES: number;
 export const FLATTEN_READ_BUDGET_BYTES: number;
@@ -19,6 +20,8 @@ export const FLATTEN_NOTES: Readonly<{
 export const FLATTEN_SCENE_PLACEHOLDER: string;
 /** DG-296: the note of a story part's scene the person may not read, by its placeholder status. */
 export function flattenSceneNote(status: string): string;
+/** DG-540: the note of a scoped board embed whose part is no longer on the board. */
+export const FLATTEN_BOARD_SCOPE_GONE: string;
 export const FLATTEN_LIMITS: Readonly<{
   elements: number;
   flows: number;
@@ -51,6 +54,8 @@ export interface FlattenTableEntry {
   scenes?: FlattenScene[];
   /** DG-224: how many more scenes a `::section` part has past the listed ones. */
   moreScenes?: number;
+  /** DG-540: a scoped `::whiteboard`'s scope as written and whether its revision still has it. */
+  scope?: { value: string; found: boolean };
 }
 
 /**
@@ -103,7 +108,14 @@ export interface FlattenSlot {
     name: string;
     /** As written; an include's note keeps only `internal: "true"` (DG-141). */
     attributes: Record<string, string>;
-    fragment: { step?: string; node?: string; section?: string; part?: string };
+    fragment: {
+      step?: string;
+      node?: string;
+      section?: string;
+      part?: string;
+      /** DG-540: a `::whiteboard`'s scope (`readBoardScopeAttribute`). */
+      scope?: BoardScope;
+    };
   };
   /** A container's body as written (the override text). */
   body?: string;
@@ -122,6 +134,8 @@ export interface FlattenSlot {
   /** DG-296: a story part's scenes (`FlattenTableEntry.scenes`). */
   scenes?: FlattenScene[];
   moreScenes?: number;
+  /** DG-540: a scoped `::whiteboard`'s `FlattenTableEntry.scope`. */
+  scope?: { value: string; found: boolean };
 }
 
 export interface FlattenPlan {
@@ -240,6 +254,8 @@ export function planFlatten(
     documentId?: string | null;
   },
 ): Promise<FlattenPlan>;
+/** DG-540: a whiteboard figure as the Markdown export writes it; never any board text. */
+export function whiteboardBlock(slot: FlattenSlot): string;
 export function partsToRead(
   plan: FlattenPlan,
 ): { key: string; target: FlattenTarget }[];

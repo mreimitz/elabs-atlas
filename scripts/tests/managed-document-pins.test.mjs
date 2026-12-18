@@ -433,6 +433,45 @@ test("DG-554: ::chart-asset takes a chart only; no other directive takes a chart
     assert.equal(directiveAccepts(directive(line), "chart"), false, line);
 });
 
+// DG-540: a document shows a whiteboard by ::whiteboard, whole or scoped.
+test("DG-540: ::whiteboard takes a whiteboard only; no other directive takes a whiteboard", () => {
+  for (const line of [
+    `::whiteboard{ref="ws/${ID}"}`,
+    `::whiteboard{ref="ws/${ID}" scope="frame:f1"}`,
+    `::whiteboard{ref="ws/${ID}" scope="steps:s1,s2" caption="Plan"}`,
+  ]) {
+    const d = directive(line);
+    assert.equal(directiveAccepts(d, "whiteboard"), true, line);
+    for (const kind of [
+      "diagram",
+      "component",
+      "doc",
+      "image",
+      "catalog-entry",
+      "story",
+      "project",
+      "product",
+      "chart",
+    ])
+      assert.equal(directiveAccepts(d, kind), false, `${line} ${kind}`);
+    assert.equal(
+      wrongKindMessage(d),
+      "::whiteboard takes a whiteboard, not this kind of item.",
+    );
+    assert.equal(findKindOf(d), "whiteboard", line);
+  }
+  for (const line of [
+    `::diagram{ref=ws/${ID}}`,
+    `::story{ref=ws/${ID}}`,
+    `::element{ref=ws/${ID} node=a}`,
+    `::include{ref=ws/${ID}}`,
+    `::project{ref=ws/${ID}}`,
+    `::product{ref=ws/${ID}}`,
+    `::chart-asset{ref=ws/${ID}}`,
+  ])
+    assert.equal(directiveAccepts(directive(line), "whiteboard"), false, line);
+});
+
 // DG-331: reference refusals name the use, the reference and the finder ----
 
 test("DG-331: the find kind of each use", () => {

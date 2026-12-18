@@ -34,6 +34,8 @@ export const DOCUMENT_GUIDE_EXAMPLES = Object.freeze([
   "::product{ref=ws/6c3f2e1d-4b5a-4c60-9d72-8e3f4a5b6c70 show=card}",
   // DG-554: a saved chart drawn in place.
   '::chart-asset{ref=ws/8d4a3f2e-5c6b-4d70-8e83-9f4a5b6c7d80 caption="Delivery by region"}',
+  // DG-540: one step of a whiteboard's walkthrough drawn in place.
+  '::whiteboard{ref="ws/9e5b4a3f-6d7c-4e80-9f94-a05b6c7d8e90" scope="steps:st-intro,st-flow"}',
 ]);
 
 const MARKDOWN_EXAMPLE = [
@@ -310,6 +312,9 @@ export const DOCUMENT_GUIDE = Object.freeze({
       // DG-554: find kind "chart" returns it.
       "chart-asset":
         '::chart-asset{ref=ws/<chart id> title="..." caption="..." width=<n>px|<n>% align=left|center|right|full heading=false}: a saved chart (kind chart), drawn as its chart page draws it (heading=false leaves out its headline and subheader in this place only) and pinned to the revision saved with the document; a newer chart revision shows only after the document is saved again. find (verb search) with kind "chart" lists the charts you may read, each with this line. Not :::chart{type=...}, which is a small chart of inline CSV written in the document itself.',
+      // DG-540: find kind "whiteboard" returns it.
+      whiteboard:
+        '::whiteboard{ref="ws/<whiteboard id>" scope="..." caption="..."}: a whiteboard (kind whiteboard) drawn as a figure, pinned to the revision saved with the document like a chart. Without scope it shows the whole board; scope="frame:<frame id>" one frame, scope="area:<area name>" a named area, scope="rect:<x>,<y>,<w>,<h>" a board rectangle, scope="steps:<step id>,<step id>" the walkthrough steps in that order. find (verb search) with kind "whiteboard" lists the boards you may read; verb parts with its documentId lists the board, its frames, named areas and steps, each with its line. document_read lists each board placement under boards: its scope with found (false when the board no longer has that frame, area or step), view, resolvedRevisionId and access. A board you may not read is restricted and names nothing. No board text enters the document\'s text or search.',
       include:
         "::include{ref=ws/<document id> section=<section id>}: a section of another document (or part=documentation of a diagram). Without section or part it includes the whole document as a chapter on a new page (newpage=false keeps it in the flow; newpage=true puts a section on a new page), under a title heading: the document's title, title=\"...\" to rename it, heading=false to leave it out; its closing full-page band is left out, and its cover and contents page never come along (only the host's design draws those). In the Web view a whole include directly under a heading draws no title of its own (web.includeHeadings).",
     }),

@@ -128,6 +128,8 @@ export const TABLE_COVERAGE = Object.freeze({
       "worked out again from the text when it is restored": [
         "whiteboard_ids",
         "whiteboard_placements",
+        // DG-540: a document's board scopes (migration 146).
+        "board_scopes",
       ],
       [LOCKING]: ["creation_xid"],
     },

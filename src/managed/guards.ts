@@ -3477,8 +3477,16 @@ export interface StalePinRevision {
 export interface StalePin {
   reference: string;
   documentId: string;
-  /** DG-554 (1.70.0): `chart`, a ::chart-asset's chart. */
-  kind: "diagram" | "doc" | "image" | "project" | "story" | "product" | "chart";
+  /** DG-554 (1.70.0): `chart`, a ::chart-asset's chart. DG-539 (1.88.0): `whiteboard`. */
+  kind:
+    | "diagram"
+    | "doc"
+    | "image"
+    | "project"
+    | "story"
+    | "product"
+    | "chart"
+    | "whiteboard";
   pinned: StalePinRevision;
   head: StalePinRevision & { status: "published" | "draft" };
 }
@@ -3490,6 +3498,8 @@ const STALE_PIN_KINDS = [
   "story",
   "product",
   "chart",
+  // DG-539 (1.88.0): a story's whiteboard scene; DG-540: a document's ::whiteboard.
+  "whiteboard",
 ] as const;
 
 function parseStalePinRevision(
@@ -4410,7 +4420,8 @@ export interface ExportRecordPart {
     | "image"
     | "project"
     | "product"
-    | "chart-asset";
+    | "chart-asset"
+    | "whiteboard";
   status:
     | "published"
     | "draft"
@@ -4451,6 +4462,8 @@ const EXPORT_PART_NAMES = [
   "product",
   // DG-554 (1.70.0): a ::chart-asset part.
   "chart-asset",
+  // DG-540: a ::whiteboard part.
+  "whiteboard",
 ] as const;
 const EXPORT_PART_STATUSES = [
   "published",

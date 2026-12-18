@@ -23,6 +23,7 @@ import {
   whiteboardIdSets,
 } from "../whiteboard-ids.mjs";
 import { placementIndex } from "../whiteboard-placement-index.mjs";
+import { documentBoardScopes } from "../document-board-scopes.mjs";
 import { DESIGN_RECORD_KINDS } from "./design-records.mjs";
 
 import { requireUuid } from "../facts.mjs";
@@ -100,6 +101,8 @@ export function contentRepositories(tx) {
     delete value.whiteboardIds;
     // DG-537: and so do its placements (the reference index reads them).
     delete value.whiteboardPlacements;
+    // DG-540: and a document's board scopes (the reference index reads them).
+    delete value.boardScopes;
     value.catalogSource = await tx.catalogs.descriptor(value.documentId);
     value.manifest = await tx.catalogs.manifest(id);
     value.manifestVersion = value.manifest.version;
@@ -290,9 +293,16 @@ export function contentRepositories(tx) {
     const placements = board
       ? JSON.stringify(placementIndex(bytes.toString("utf8")))
       : null;
+    // DG-540: a Markdown document's scoped `::whiteboard` figures, from which
+    // the reference index derives part edges for the boards the revision pins
+    // (migration 146). Written only when there is one, so a database before
+    // 146 never sees the column for a document that shows no board part.
+    const boardScopes =
+      doc.kind === "doc" ? documentBoardScopes(bytes.toString("utf8")) : [];
+    const scoped = kindColumn && boardScopes.length > 0;
     await tx.query(
       kindColumn
-        ? `INSERT INTO revisions(id,document_id,parent_revision_id,restored_from_revision_id,actor_id,source_bytes,content_hash,schema_version,renderer_version,summary,valid,diagnostics,review_target_id,review_base_publication_id,revision_kind${whiteboardIds ? ",whiteboard_ids,whiteboard_placements" : ""}) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15${whiteboardIds ? ",$16::text[],$17::jsonb" : ""})`
+        ? `INSERT INTO revisions(id,document_id,parent_revision_id,restored_from_revision_id,actor_id,source_bytes,content_hash,schema_version,renderer_version,summary,valid,diagnostics,review_target_id,review_base_publication_id,revision_kind${whiteboardIds ? ",whiteboard_ids,whiteboard_placements" : ""}${scoped ? ",board_scopes" : ""}) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14,$15${whiteboardIds ? ",$16::text[],$17::jsonb" : ""}${scoped ? `,$${whiteboardIds ? 18 : 16}::jsonb` : ""})`
         : "INSERT INTO revisions(id,document_id,parent_revision_id,restored_from_revision_id,actor_id,source_bytes,content_hash,schema_version,renderer_version,summary,valid,diagnostics,review_target_id,review_base_publication_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13,$14)",
       [
         id,
@@ -311,6 +321,7 @@ export function contentRepositories(tx) {
         base,
         ...(kindColumn ? [revisionKind] : []),
         ...(kindColumn && whiteboardIds ? [whiteboardIds, placements] : []),
+        ...(scoped ? [JSON.stringify(boardScopes)] : []),
       ],
     );
     // DG-574: a new document's own charts are created and published once its

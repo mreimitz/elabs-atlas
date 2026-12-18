@@ -1169,10 +1169,12 @@ test("prefetched rows are dropped when the scan ends", async (t) => {
 // whiteboard paths of repositories/content.mjs (`whiteboardChain`,
 // `revisions.whiteboardIds`), and its `revision` read strips it;
 // `whiteboard_placements` (DG-537, migration 135) only by the reference
-// index's placement_edges_of(), and the same read strips it.
+// index's placement_edges_of(), and the same read strips it; `board_scopes`
+// (DG-540, migration 146) only by its board_scope_edges_of(), stripped there too.
 const STORE_INTERNAL_REVISION_COLUMNS = [
   "whiteboard_ids",
   "whiteboard_placements",
+  "board_scopes",
 ];
 // The batched and one-by-one reads select these columns instead of `*`:
 // they must stay every column of the live schema, less the store-internal

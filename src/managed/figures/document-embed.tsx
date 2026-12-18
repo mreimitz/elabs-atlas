@@ -19,6 +19,8 @@
  * documentation arrives as its document, whole (`documentBodyModel`).
  *
  * DG-554: `::chart-asset` draws the saved chart at its pinned revision (`chart-figure.tsx`).
+ * DG-540: `::whiteboard` draws the board, or the part its `scope` names, likewise
+ * (`whiteboard-figure.tsx`); a restricted board and one in the trash keep the board's own note.
  *
  * DG-224: `::scene` and `::section` of a story draw the scenes the resolver lists for this reader
  * (`story-part.tsx`); without a list (an older answer) they keep the placeholder.
@@ -64,6 +66,7 @@ import { ProductEmbed } from "./product-embed";
 import { ProjectEmbed } from "./project-embed";
 import { StoryFigure } from "./story-figure";
 import { StoryPart } from "./story-part";
+import { WhiteboardFigure, WhiteboardNote } from "./whiteboard-figure";
 
 /** The figures a Web presentation draws before their references answer. */
 const PENDING_FIGURES: ReadonlySet<string> = new Set([
@@ -125,6 +128,12 @@ function EmbedContent({
   const block = useWebBlock();
   const paper = useFigureDisplay().paper === true;
   const sizeRef = request?.ref;
+  // DG-540: a board the reader may not open, or that is in the trash, shows only its note.
+  if (
+    entry.directive === "whiteboard" &&
+    (entry.state === "restricted" || entry.state === "withdrawn")
+  )
+    return <WhiteboardNote entry={entry} />;
   switch (entry.state) {
     case "published":
     case "draft":
@@ -156,6 +165,8 @@ function EmbedContent({
           return <ProductEmbed entry={entry} />;
         case "chart-asset":
           return <ChartEmbed entry={entry} />;
+        case "whiteboard":
+          return <WhiteboardEmbed entry={entry} />;
         case "scene":
         case "section":
           return entry.scenes ? (
@@ -186,6 +197,13 @@ function ChartEmbed({ entry }: { entry: EmbedEntry }) {
   const target = useRef<HTMLDivElement>(null);
   const state = usePartContent(entry.part ?? null, target);
   return <ChartFigure entry={entry} state={state} target={target} />;
+}
+
+/** DG-540: a placed board, read here as a chart is (`ChartEmbed`). */
+function WhiteboardEmbed({ entry }: { entry: EmbedEntry }) {
+  const target = useRef<HTMLDivElement>(null);
+  const state = usePartContent(entry.part ?? null, target);
+  return <WhiteboardFigure entry={entry} state={state} target={target} />;
 }
 
 function documentationPart(entry: EmbedEntry): boolean {

@@ -133,13 +133,16 @@ test("the MCP find's evidence parts write the same part lines", () => {
   assert.equal(parts("diagram", "flow", "f1"), undefined);
 });
 
-// DG-533: no directive shows a whiteboard, so neither the board nor any of
-// its parts (frames, steps, objects) carries one.
-test("a whiteboard and its parts write no directive", () => {
+// DG-540 (DG-533 wrote none): a whiteboard is shown by ::whiteboard, the
+// picker's bytes for the same choice. A step is shown by its own steps scope;
+// any other part (an element: a frame, an object or a layout, which the index
+// does not tell apart) inserts the whole board.
+test("a whiteboard writes the picker's ::whiteboard line, a step its steps scope", () => {
+  const whole = browser("whiteboard", { form: "whiteboard" });
+  assert.equal(whole, `::whiteboard{ref="ws/${ID}"}`);
   for (const part of [
     undefined,
     { type: "element", id: "frame-1" },
-    { type: "step", id: "st-abc1" },
     { type: "section", id: "intro" },
   ])
     assert.equal(
@@ -149,16 +152,38 @@ test("a whiteboard and its parts write no directive", () => {
         title: TITLE,
         part,
       }),
-      undefined,
+      whole,
       JSON.stringify(part),
     );
+  const step = browser("whiteboard", {
+    form: "whiteboard",
+    scope: { type: "steps", ids: ["st-abc1"] },
+  });
+  assert.equal(step, `::whiteboard{ref="ws/${ID}" scope="steps:st-abc1"}`);
+  assert.equal(
+    referenceItemDirective({
+      id: ID,
+      kind: "whiteboard",
+      title: TITLE,
+      part: { type: "step", id: "st-abc1" },
+    }),
+    step,
+  );
+  // The picker offers the board in a document only.
+  assert.deepEqual(model.formsFor(pick("whiteboard")), ["whiteboard"]);
   assert.deepEqual(
     evidenceParts(
       ID,
-      [{ type: "element", id: "frame-1", label: "Now" }],
+      [
+        { type: "element", id: "frame-1", label: "Now" },
+        { type: "step", id: "st-abc1", label: "Start" },
+      ],
       "whiteboard",
     ),
-    [{ type: "element", id: "frame-1", title: "Now" }],
+    [
+      { type: "element", id: "frame-1", title: "Now" },
+      { type: "step", id: "st-abc1", title: "Start", directive: step },
+    ],
   );
 });
 

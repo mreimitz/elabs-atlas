@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard scoped references in Documents"
 description: "Document authors embed a whole board, one walkthrough step or excerpt, or a named or drawn area, choose and edit the scope in the shared picker and figure settings, and resolve live or approved revisions with pins, in Web, Pages and PDF."
 tags: ["roadmap", "DG-540"]
-timestamp: "2026-12-18T07:30:37Z"
-status: "planned"
+timestamp: "2026-12-18T11:00:00Z"
+status: "active"
 depends_on: ["DG-539", "DG-541"]
 mcp: "in-item"
 ---

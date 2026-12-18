@@ -1,0 +1,18 @@
+/**
+ * DG-540: the shape of a still picture of part of a board (`board-crop-picture.tsx`). Its own
+ * small file, so a document figure knows its shape before the board's code loads.
+ */
+import type { Rect } from "../spec/whiteboard-source.mjs";
+
+/** The narrowest picture: twice as tall as wide. */
+export const MIN_ASPECT = 0.5;
+/** The widest picture: four times as wide as tall. */
+export const MAX_ASPECT = 4;
+/** An empty board's picture, and a figure's before its board is read. */
+export const EMPTY_ASPECT = 16 / 9;
+
+/** The width-to-height ratio a picture of `box` takes. */
+export function pictureAspect(box: Rect | null): number {
+  if (!box || box.w <= 0 || box.h <= 0) return EMPTY_ASPECT;
+  return Math.min(MAX_ASPECT, Math.max(MIN_ASPECT, box.w / box.h));
+}

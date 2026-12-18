@@ -369,6 +369,7 @@ import {
   FIGURE_HEROES,
   FIGURE_STYLES,
 } from "../../src/illustration/figure/display.mjs";
+import { readBoardScopeAttribute } from "../../src/spec/whiteboard-embed-scope.mjs";
 
 export const DOCUMENT_BUDGETS = Object.freeze({
   includeDepth: 3,
@@ -395,6 +396,9 @@ export const EMBED_DIRECTIVES = Object.freeze([
   // revision. Not `::chart`: that name is the `:::chart{type}` block of inline CSV (DG-162),
   // which has no one-line form; one name for two things would read two ways.
   "chart-asset",
+  // DG-540: a whiteboard drawn as a figure, the whole board or the part its `scope` names
+  // (src/spec/whiteboard-embed-scope.mjs), pinned to a revision.
+  "whiteboard",
 ]);
 /** DG-224: the embed directives whose target is a story (a story part). */
 export const STORY_PART_DIRECTIVES = Object.freeze(["scene", "section"]);
@@ -613,6 +617,22 @@ const SPECS = {
     required: ["ref"],
     leafOnly: true,
     enums: { heading: DETAILS_ENUM },
+  },
+  // DG-540: a whiteboard, the whole board or one part of it (`scope`), drawn as a figure with
+  // the reference's own title, description and caption and a figure's width and alignment.
+  whiteboard: {
+    ref: "ws",
+    keys: [
+      "ref",
+      "scope",
+      "internal",
+      ...REFERENCE_TEXT,
+      "caption",
+      "width",
+      "align",
+    ],
+    required: ["ref"],
+    leafOnly: true,
   },
   internal: { keys: [], required: [], containerOnly: true },
   guidance: { keys: [], required: [], containerOnly: true },
@@ -2296,6 +2316,14 @@ export function parseDocumentBody(text, bodyStart = 0) {
           "part is documentation or a relative path such as notes/interviews.",
           at("part"),
         );
+    }
+    // DG-540: the part of a board a `::whiteboard` shows.
+    const boardScope = name === "whiteboard" ? value("scope") : undefined;
+    if (boardScope !== undefined) {
+      const read = readBoardScopeAttribute(boardScope);
+      if ("problem" in read)
+        report("wrong-type", "error", read.problem, at("scope"));
+      else fragment.scope = read;
     }
     if (Object.keys(fragment).length) directive.fragment = fragment;
     const path = value("path");

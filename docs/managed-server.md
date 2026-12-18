@@ -954,7 +954,9 @@ placement's object ID (`''` for a pin) and belongs to the primary key; `target_s
 `target_scope_ref` name the placed part (`scene` for a story's scene, `part` for a part of another
 kind, both null for the whole document). `placement_edges_of(document)` derives the rows from
 `revisions.whiteboard_placements`, which the server writes with each saved board. A board saved
-before 135 gets its rows at its next save. Used in and the search's `usedIn` count leave whiteboards
+before 135 gets its rows at its next save. Migration 146 (DG-540) adds the board parts a Markdown
+document's `::whiteboard{scope=…}` shows (`revisions.board_scopes`, `board_scope_edges_of`), one row
+per frame, area, rectangle or step, so Used in on a frame or a step names the document. Used in and the search's `usedIn` count leave whiteboards
 out until DG-541. Details:
 [managed-storage.md](managed-storage.md#reference-index-schema-27).
 

@@ -285,6 +285,33 @@ export function resolveWhiteboardScope(board, scope) {
   }
 }
 
+/**
+ * DG-540: whether the board text `text` still has the part `scope` (a
+ * `BoardScope` of src/spec/whiteboard-embed-scope.mjs) names: a frame by its
+ * ID, a named area by its name, every step of an excerpt by its ID; a
+ * rectangle always. A text that does not load as a board has none of them.
+ * Pure; the document resolution's `scope.found` (document-resolution.mjs).
+ *
+ * @param {string} text
+ * @param {import("../../src/spec/whiteboard-embed-scope.d.mts").BoardScope} scope
+ * @param {{ board?: object | null }} [loaded] a board already loaded from `text`
+ */
+export function boardScopeFound(text, scope, loaded) {
+  if (scope?.type === "rect") return true;
+  const board =
+    loaded && "board" in loaded ? loaded.board : loadWhiteboard(text).board;
+  if (!board) return false;
+  if (scope?.type === "frame")
+    return resolveWhiteboardScope(board, { type: "frame", id: scope.id }).ok;
+  if (scope?.type === "area")
+    return resolveWhiteboardScope(board, { type: "area", name: scope.name }).ok;
+  if (scope?.type === "steps")
+    return scope.ids.every(
+      (id) => resolveWhiteboardScope(board, { type: "step", id }).ok,
+    );
+  return false;
+}
+
 export function createWhiteboardScopes(config) {
   const c = config.context ?? createServiceContext(config);
   const checks = readChecks(c);

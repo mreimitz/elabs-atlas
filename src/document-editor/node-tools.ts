@@ -333,6 +333,27 @@ export function replacePictureSource(
   return tr.setSelection(NodeSelection.create(tr.doc, at));
 }
 
+/** The placed `name` that still shows `reference` nearest to `at`, or null. */
+function nearestPlaced(
+  state: EditorState,
+  at: number,
+  name: string,
+  reference: string,
+): number | null {
+  let found: number | null = null;
+  state.doc.descendants((node, pos) => {
+    if (
+      node.type.name === LEAF &&
+      node.attrs.name === name &&
+      (node.attrs.attributes as Record<string, string> | null)?.ref ===
+        reference &&
+      (found === null || Math.abs(pos - at) < Math.abs(found - at))
+    )
+      found = pos;
+  });
+  return found;
+}
+
 /**
  * DG-574: the transaction that points a placed chart at another one (`next`), keeping its other
  * attributes. The text may have changed while the new chart was made, so it takes the chart that
@@ -344,17 +365,7 @@ export function replaceChartReference(
   reference: string,
   next: string,
 ): Transaction | null {
-  let found: number | null = null;
-  state.doc.descendants((node, pos) => {
-    if (
-      node.type.name === LEAF &&
-      node.attrs.name === "chart-asset" &&
-      (node.attrs.attributes as Record<string, string> | null)?.ref ===
-        reference &&
-      (found === null || Math.abs(pos - at) < Math.abs(found - at))
-    )
-      found = pos;
-  });
+  const found = nearestPlaced(state, at, "chart-asset", reference);
   if (found === null) return null;
   const { attrs } = state.doc.nodeAt(found)!;
   return state.tr.setNodeMarkup(found, undefined, {
@@ -364,6 +375,39 @@ export function replaceChartReference(
       ref: next,
     },
   });
+}
+
+/**
+ * DG-540: the transaction that sets what a placed board shows (`scope`, as the directive writes
+ * it; null for the whole board, which is written without one), keeping its other attributes.
+ * Like `replaceChartReference` it takes the board that still shows `reference` nearest to `at`,
+ * since the text may have changed while the picker was open. Null when none does.
+ */
+export function replaceWhiteboardScope(
+  state: EditorState,
+  at: number,
+  reference: string,
+  scope: string | null,
+): Transaction | null {
+  const found = nearestPlaced(state, at, "whiteboard", reference);
+  if (found === null) return null;
+  const { attrs } = state.doc.nodeAt(found)!;
+  // The scope keeps its place in the line (a new one follows the reference), so the saved text
+  // changes by that attribute alone.
+  const attributes: Record<string, string> = {};
+  for (const [key, value] of Object.entries(
+    (attrs.attributes ?? {}) as Record<string, string>,
+  )) {
+    if (key !== "scope") attributes[key] = value;
+    else if (scope !== null) attributes.scope = scope;
+    if (
+      key === "ref" &&
+      scope !== null &&
+      !("scope" in (attrs.attributes ?? {}))
+    )
+      attributes.scope = scope;
+  }
+  return state.tr.setNodeMarkup(found, undefined, { ...attrs, attributes });
 }
 
 /** Whether "Replace" can pick another target: a reference the page's picker offers. */

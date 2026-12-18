@@ -46,6 +46,8 @@ export const REFERENCE_MESSAGES = Object.freeze({
     product: "::product takes a product file, not this kind of item.",
     // DG-554: a saved chart (kind `chart`), pinned as `chart` (migration 134).
     chart: "::chart-asset takes a chart, not this kind of item.",
+    // DG-540: a whiteboard (kind `whiteboard`), pinned as `whiteboard` (migration 144).
+    whiteboard: "::whiteboard takes a whiteboard, not this kind of item.",
     // DG-224 (S23): story parts.
     story: "::scene and ::section take a story, not this kind of item.",
     // DG-165: a diagram view block's `ref`.
@@ -96,6 +98,8 @@ export function findKindOf(use) {
     return name;
   // DG-554: `find` lists charts under kind `chart`.
   if (name === "chart-asset") return "chart";
+  // DG-540: `find` lists boards under kind `whiteboard`.
+  if (name === "whiteboard") return "whiteboard";
   if (name === "include") {
     const attributes = use.attributes ?? {};
     if (Object.hasOwn(attributes, "part")) return "any";
@@ -225,7 +229,9 @@ export function referenceDiagnostic(code, severity, message, range) {
  * scene and section (DG-224, S23: story parts) a story (kind `story`), pinned
  * as `story` as a story's shared section is (DG-288); slide (DG-224: a story's
  * `::slide{ref= n=}`, resolved only within a story) a story too; chart-asset
- * (DG-554) a saved chart (kind `chart`), pinned as `chart` (migration 134).
+ * (DG-554) a saved chart (kind `chart`), pinned as `chart` (migration 134);
+ * whiteboard (DG-540) a board (kind `whiteboard`), pinned as `whiteboard`
+ * (migration 144), whatever its `scope=` names.
  */
 export function directiveAccepts(directive, kind) {
   if (["scene", "section", "slide"].includes(directive?.name))
@@ -233,6 +239,7 @@ export function directiveAccepts(directive, kind) {
   if (directive?.name === "project") return kind === "project";
   if (directive?.name === "product") return kind === "product";
   if (directive?.name === "chart-asset") return kind === "chart";
+  if (directive?.name === "whiteboard") return kind === "whiteboard";
   if (["diagram", "story", "element"].includes(directive?.name))
     return DIAGRAM_KINDS.has(kind);
   if (directive?.name === "include")
@@ -270,6 +277,8 @@ export function wrongKindMessage(directive) {
     return REFERENCE_MESSAGES.wrongKind.product;
   if (directive?.name === "chart-asset")
     return REFERENCE_MESSAGES.wrongKind.chart;
+  if (directive?.name === "whiteboard")
+    return REFERENCE_MESSAGES.wrongKind.whiteboard;
   if (directive?.name === "scene" || directive?.name === "section")
     return REFERENCE_MESSAGES.wrongKind.story;
   return directive?.name === "include"

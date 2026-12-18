@@ -64,6 +64,8 @@ export interface InspectedTarget {
     | "story"
     // DG-554: a ::chart-asset's chart.
     | "chart"
+    // DG-540: a ::whiteboard's board.
+    | "whiteboard"
     | "catalog";
   title: string;
 }

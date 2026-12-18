@@ -280,13 +280,21 @@ const WHITEBOARD_DEFAULT_GROWTH_BYTES = 300;
 /** K13: what the default list keeps free, by this file's measure (58,573 on 2026-12-05). */
 const DEFAULT_HEADROOM_BYTES = 2000;
 const WHITEBOARDS_GROUP_BYTES = 32 * 1024;
+/**
+ * DG-540: document_read's sentence on the `boards` of its answer (each
+ * `::whiteboard` of the document) is the board embeds' own cost, bounded by
+ * the DG-540 test below; the DG-533 measure leaves it out.
+ */
+const BOARD_EMBEDS_SENTENCE = / ?boards: per ::whiteboard [^]*?whole board\)\./;
+const BOARD_EMBEDS_GROWTH_BYTES = 200;
+const withoutBoardEmbeds = (text) => text.replace(BOARD_EMBEDS_SENTENCE, "");
 const withoutWhiteboard = (value) => {
   if (Array.isArray(value))
     return value
       .filter((item) => item !== "whiteboard" && item !== "whiteboards")
       .map(withoutWhiteboard);
   if (typeof value === "string")
-    return value
+    return withoutBoardEmbeds(value)
       .replace(/; whiteboard: [^.;]*/g, "")
       .replace(/, whiteboards?\b/g, "");
   if (value && typeof value === "object")
@@ -329,6 +337,22 @@ test("DG-533: the whiteboard kind grows the default list by at most 300 bytes, 2
     ["whiteboard"],
   );
   assert.ok(group <= WHITEBOARDS_GROUP_BYTES, String(group));
+});
+
+test("DG-540: document_read's board embeds sentence grows the default list by at most 200 bytes", (t) => {
+  const core = tools
+    .filter((tool) => groupFor(tool.name) === "core")
+    .map(listedDefinition);
+  const read = core.find((tool) => tool.name === "document_read");
+  assert.match(read.description, BOARD_EMBEDS_SENTENCE);
+  const without = core.map((tool) =>
+    tool === read
+      ? { ...tool, description: withoutBoardEmbeds(tool.description) }
+      : tool,
+  );
+  const growth = bytes({ tools: core }) - bytes({ tools: without });
+  t.diagnostic(`board embeds growth: ${growth} bytes`);
+  assert.ok(growth > 0 && growth <= BOARD_EMBEDS_GROWTH_BYTES, String(growth));
 });
 
 /**

@@ -166,6 +166,7 @@ export const PICKER_LABELS = {
   story: "Stories",
   project: "Projects",
   chart: "Charts",
+  whiteboard: "Whiteboards",
   catalog: "Catalog",
   icons: "Icons",
   loading: "Loading what you have…",
@@ -236,6 +237,24 @@ export interface BlankEntry {
   onChoose: () => void;
 }
 
+/** DG-540: the words of Edit reference… on a placed whiteboard. */
+export const EDIT_REFERENCE_LABELS = {
+  title: "Edit reference",
+  description: "Choose what the document shows of this whiteboard.",
+  save: "Save",
+} as const;
+
+/**
+ * DG-540: Edit reference… on a placed reference (a whiteboard's figure menu): its preview and
+ * embed form, without the list, opened on the form it is placed with. Save hands the new form to
+ * `onSave`; the caller writes it into the placement it was opened for.
+ */
+export interface EditReferenceOptions {
+  pick: PartPick;
+  form: EmbedForm;
+  onSave: (form: EmbedForm) => void;
+}
+
 /** A choose-only picker: what it offers, its title, and where the chosen document goes. */
 export interface ChooseOptions extends ChooseRule {
   title?: string;
@@ -279,6 +298,8 @@ const PICKER_VIEWS: readonly PickerView[] = [
   "product",
   // DG-554: saved charts, placed in a document or on a slide by ::chart-asset.
   "chart",
+  // DG-540: whiteboards, placed in a document by ::whiteboard (not on a slide).
+  "whiteboard",
   "catalog",
   "icons",
 ];
@@ -609,7 +630,12 @@ export function ReferencePickerPanel({
   const [query, setQuery] = useState("");
   // Kept as values, so a caller's new object each render does not load again.
   const identityOn = identity !== undefined;
-  const views = identityOn ? IDENTITY_VIEWS : PICKER_VIEWS;
+  // DG-540: a slide places no whiteboard, so its picker shows no Whiteboards view.
+  const views = identityOn
+    ? IDENTITY_VIEWS
+    : slide
+      ? PICKER_VIEWS.filter((v) => v !== "whiteboard")
+      : PICKER_VIEWS;
   const [view, setView] = useState<PickerView>("any");
   const filter: KindFilter = view === "icons" ? "any" : view;
   const icons = view === "icons";
@@ -1270,6 +1296,7 @@ export function ReferencePickerDialog({
   onNewChart,
   choose,
   chooseReference,
+  edit,
   slide = false,
 }: {
   open: boolean;
@@ -1293,18 +1320,28 @@ export function ReferencePickerDialog({
       onNewChart?: () => void;
       choose?: undefined;
       chooseReference?: undefined;
+      edit?: undefined;
     }
   | {
       onInsert?: undefined;
       onNewChart?: undefined;
       choose: ChooseOptions;
       chooseReference?: undefined;
+      edit?: undefined;
     }
   | {
       onInsert?: undefined;
       onNewChart?: undefined;
       choose?: undefined;
       chooseReference: ChooseReferenceOptions;
+      edit?: undefined;
+    }
+  | {
+      onInsert?: undefined;
+      onNewChart?: undefined;
+      choose?: undefined;
+      chooseReference?: undefined;
+      edit: EditReferenceOptions;
     }
 )) {
   const [choice, setChoice] = useState<DirectiveSpec | null>(null);
@@ -1315,7 +1352,10 @@ export function ReferencePickerDialog({
   const narrow = useIsMobile(REFERENCE_STEPS_BELOW_PX);
   const [step, setStep] = useState<PickerStep>("choose");
   const [pickState, setPickState] = useState({ icons: false, picked: false });
-  const stepped = narrow && !pickState.icons && !choose?.story;
+  const stepped = narrow && !pickState.icons && !choose?.story && !edit;
+  // DG-540: the form Edit reference… holds; null until the person changes it.
+  const [editForm, setEditForm] = useState<EmbedForm | null>(null);
+  const edited = editForm ?? edit?.form ?? null;
   const content = useRef<HTMLDivElement>(null);
   const moved = useRef(false);
   const goTo = (next: PickerStep) => {
@@ -1381,6 +1421,7 @@ export function ReferencePickerDialog({
     setPart(null);
     setSceneOf(null);
     setFound(0);
+    setEditForm(null);
     onClose();
   };
   const insertSpec = (spec: DirectiveSpec) => {
@@ -1396,6 +1437,11 @@ export function ReferencePickerDialog({
   const confirm = () => {
     if (!picked || !choose) return;
     choose.onChoose(picked, scene);
+    close();
+  };
+  const save = () => {
+    if (!edit || !edited || !formReady(edited)) return;
+    edit.onSave(edited);
     close();
   };
   // DG-286: the chosen part goes to the caller as the element's identity.
@@ -1418,7 +1464,13 @@ export function ReferencePickerDialog({
         data-slot="reference-picker"
         data-step={stepped ? step : undefined}
         data-mode={
-          choose ? "choose" : chooseReference ? "choose-reference" : undefined
+          choose
+            ? "choose"
+            : chooseReference
+              ? "choose-reference"
+              : edit
+                ? "edit"
+                : undefined
         }
       >
         <DialogHeader>
@@ -1427,7 +1479,9 @@ export function ReferencePickerDialog({
               ? (choose.title ?? CHOOSE_LABELS.title)
               : chooseReference
                 ? (chooseReference.title ?? CHOOSE_REFERENCE_LABELS.title)
-                : t.title}
+                : edit
+                  ? EDIT_REFERENCE_LABELS.title
+                  : t.title}
           </DialogTitle>
           <DialogDescription>
             {choose
@@ -1437,7 +1491,9 @@ export function ReferencePickerDialog({
                   : CHOOSE_LABELS.description))
               : chooseReference
                 ? CHOOSE_REFERENCE_LABELS.description
-                : t.description}
+                : edit
+                  ? EDIT_REFERENCE_LABELS.description
+                  : t.description}
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="flex min-h-0 flex-1 flex-col">
@@ -1447,6 +1503,17 @@ export function ReferencePickerDialog({
               data-slot="reference-step-configure"
             >
               <ChoosePreview pick={story.pick} scenes={scenes} />
+            </div>
+          ) : edit && edited ? (
+            <div
+              className="flex min-h-0 flex-1 flex-col overflow-y-auto"
+              data-slot="reference-step-configure"
+            >
+              <PickPreview
+                pick={edit.pick}
+                form={edited}
+                onForm={setEditForm}
+              />
             </div>
           ) : (
             <ReferencePickerPanel
@@ -1565,6 +1632,15 @@ export function ReferencePickerDialog({
               data-slot="reference-choose"
             >
               {CHOOSE_LABELS.choose}
+            </Button>
+          ) : edit ? (
+            <Button
+              type="button"
+              onClick={save}
+              disabled={!edited || !formReady(edited)}
+              data-slot="reference-save"
+            >
+              {EDIT_REFERENCE_LABELS.save}
             </Button>
           ) : (
             <Button

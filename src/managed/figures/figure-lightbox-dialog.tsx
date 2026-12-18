@@ -27,6 +27,7 @@ import {
   useMemo,
   useRef,
   useState,
+  Suspense,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
@@ -69,6 +70,7 @@ import {
   type Registry,
 } from "./figure-lightbox";
 import { useFigure } from "./render-figure";
+import { whiteboardLightboxPicture } from "./whiteboard-sheet-slot"; // DG-540
 import {
   FIT,
   ZOOM_STEP,
@@ -741,6 +743,13 @@ function LightboxPicture({
         ? { width: state.figure.width, height: state.figure.height }
         : null
       : own;
+  const Board = picture.kind === "board" ? whiteboardLightboxPicture() : null;
+  const waiting = (
+    <div
+      aria-hidden="true"
+      className="aspect-video max-h-full w-full rounded-md bg-muted/40"
+    />
+  );
   const words = Boolean(slide.title || slide.caption || slide.provenance);
   return (
     <div ref={target} className="size-full min-h-0">
@@ -754,14 +763,34 @@ function LightboxPicture({
           ) : undefined
         }
         below={
-          picture.kind === "figure" && words ? (
+          picture.kind !== "image" && words ? (
             <DiagramBand slide={slide} shown={active} />
           ) : undefined
         }
         onEmptyClick={onEmptyClick}
         onHalfWidth={onHalfWidth}
       >
-        {picture.kind === "image" ? (
+        {picture.kind === "board" ? (
+          Board ? (
+            <Suspense fallback={waiting}>
+              <Board
+                text={picture.text}
+                scope={picture.scope}
+                boardId={picture.boardId}
+                publicationId={picture.publicationId}
+                label={picture.alt}
+                onSize={setOwn}
+                fallback={
+                  <Text as="span" role="note" className="text-caption">
+                    {picture.alt}
+                  </Text>
+                }
+              />
+            </Suspense>
+          ) : (
+            waiting
+          )
+        ) : picture.kind === "image" ? (
           <IllustrationOrImage
             src={picture.src}
             alt={picture.alt}
@@ -789,10 +818,7 @@ function LightboxPicture({
             className="block size-full object-contain"
           />
         ) : state.status === "waiting" || state.status === "loading" ? (
-          <div
-            aria-hidden="true"
-            className="aspect-video max-h-full w-full rounded-md bg-muted/40"
-          />
+          waiting
         ) : (
           <Text as="span" role="note" className="text-caption">
             {picture.alt}

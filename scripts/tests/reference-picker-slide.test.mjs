@@ -97,3 +97,15 @@ test("every inserted appearance compiles on a slide without an error", () => {
     );
   }
 });
+
+// DG-540: a whiteboard goes into a document body only; a slide's search hand-over offers none.
+test("on a slide a found whiteboard is no choice; in a document it opens its scope page", async () => {
+  const choice = await server.ssrLoadModule(
+    `${root}src/managed/reference-picker/reference-choice.ts`,
+  );
+  const board = { id: "wb-1", title: "Platform map", kind: "whiteboard" };
+  assert.equal(choice.referenceChoice(board, { slide: true }), null);
+  const found = choice.referenceChoice(board);
+  assert.deepEqual(found.form, { form: "whiteboard" });
+  assert.equal(choice.choiceNeedsStep(found), true);
+});

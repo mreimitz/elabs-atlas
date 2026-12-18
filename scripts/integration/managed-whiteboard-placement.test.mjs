@@ -1002,7 +1002,7 @@ test("DG-537: documents placed on a whiteboard are shown, hidden, placed and ind
   );
 
   await t.test(
-    "the search of a board's picker finds other whiteboards; no other picker's search does",
+    "the search of a board's picker finds other whiteboards; no other browser picker's search does",
     async () => {
       const word = "Tarnwell";
       const plain = await create("whiteboard", `${word} plain`, boardText());
@@ -1076,7 +1076,8 @@ test("DG-537: documents placed on a whiteboard are shown, hidden, placed and ind
           );
       }
 
-      // MCP: a reference search offers what a directive inserts, so a whiteboard only when asked.
+      // MCP: a reference search offers what a directive inserts: since DG-540 a whiteboard too
+      // (::whiteboard), each a reader may read, the hidden one only to its author.
       const mcp = async (who, args) => {
         const answer = await tool(who, "find", {
           verb: "search",
@@ -1087,17 +1088,22 @@ test("DG-537: documents placed on a whiteboard are shown, hidden, placed and ind
         assert.ok(answer.ok, answer.body);
         return answer.value.items;
       };
-      for (const who of [reader, author])
+      for (const [who, readable] of [
+        [reader, all.filter((id) => id !== hidden)],
+        [author, all],
+      ])
         assert.deepEqual(
-          (await mcp(who, {})).map(({ id }) => id),
-          [diagram],
+          (await mcp(who, {})).map(({ id }) => id).sort(),
+          [...readable].sort(),
         );
       const asked = await mcp(reader, { kind: "whiteboard", target: first });
       assert.deepEqual(
         asked.map(({ id }) => id).sort(),
         [plain, second].sort(),
       );
-      for (const item of asked) assert.equal(item.directive, undefined);
+      // DG-540: each board comes with its ::whiteboard line (DG-537 gave none).
+      for (const item of asked)
+        assert.equal(item.directive, `::whiteboard{ref="ws/${item.id}"}`);
     },
   );
 

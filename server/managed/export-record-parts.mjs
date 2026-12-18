@@ -37,6 +37,8 @@ export const EXPORT_PART_NAMES = Object.freeze([
   "product",
   // DG-554: a ::chart-asset part (migration 134 widened export_parts for it).
   "chart-asset",
+  // DG-540: a ::whiteboard part (migration 146 widened export_parts for it).
+  "whiteboard",
 ]);
 export const EXPORT_PART_STATUSES = Object.freeze([
   "published",
@@ -54,7 +56,7 @@ export const MAX_EXPORT_PARTS = 2000;
 export const MAX_EXPORT_PART_DEPTH = 15;
 
 const RESOLVED = new Set(["published", "draft", "withdrawn"]);
-/** An embed is one of the seven embed directives (DG-261 adds `project`, DG-258 `product`); `image` is never an embed. */
+/** An embed is one of the embed directives (DG-261 adds `project`, DG-258 `product`, DG-554 `chart-asset`, DG-540 `whiteboard`); `image` is never an embed. */
 const EMBED_NAMES = new Set([
   "diagram",
   "story",
@@ -64,6 +66,7 @@ const EMBED_NAMES = new Set([
   "project",
   "product",
   "chart-asset",
+  "whiteboard",
 ]);
 /** A `ws/` image is never a cycle or too deep (DG-145 `ResolvedImage`). */
 const IMAGE_STATUSES = new Set([

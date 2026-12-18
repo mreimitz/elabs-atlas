@@ -309,6 +309,13 @@ const CHART_PICK = {
   title: "On-time delivery",
   kind: "chart",
 };
+// DG-540: a whiteboard.
+const BOARD_PICK = {
+  source: "ws",
+  documentId: uuid(77),
+  title: "Platform map",
+  kind: "whiteboard",
+};
 // DG-224 (S23): a story file.
 const STORY_PICK = {
   source: "ws",
@@ -344,6 +351,24 @@ const FORMS = [
   [PRODUCT_PICK, { form: "product", show: "name" }],
   // DG-554: a saved chart, placed whole.
   [CHART_PICK, { form: "chart-asset" }],
+  // DG-540: a whiteboard, whole or one part of it.
+  [BOARD_PICK, { form: "whiteboard" }],
+  [BOARD_PICK, { form: "whiteboard", scope: { type: "frame", id: "f1" } }],
+  [
+    BOARD_PICK,
+    { form: "whiteboard", scope: { type: "area", name: 'Say "hi"' } },
+  ],
+  [
+    BOARD_PICK,
+    {
+      form: "whiteboard",
+      scope: { type: "rect", rect: { x: -8, y: 0, w: 320.5, h: 200 } },
+    },
+  ],
+  [
+    BOARD_PICK,
+    { form: "whiteboard", scope: { type: "steps", ids: ["s2", "s1"] } },
+  ],
   // DG-224 (S23): a story as its default route's scenes, one section's, or one scene.
   [STORY_PICK, { form: "section" }],
   [STORY_PICK, { form: "section", section: "sec-platform" }],
@@ -387,6 +412,35 @@ test("every embed directive the grammar knows has a picker form", () => {
     name: "chart-asset",
     attributes: { ref: `ws/${CHART_PICK.documentId}` },
   });
+  // DG-540: a whiteboard, the whole board by default; a scope is written as one attribute.
+  assert.deepEqual(model.formsFor(BOARD_PICK), ["whiteboard"]);
+  assert.deepEqual(model.defaultForm(BOARD_PICK), { form: "whiteboard" });
+  assert.deepEqual(model.directiveFor(BOARD_PICK, { form: "whiteboard" }), {
+    name: "whiteboard",
+    attributes: { ref: `ws/${BOARD_PICK.documentId}` },
+  });
+  assert.equal(
+    model.directiveLine(
+      model.directiveFor(BOARD_PICK, {
+        form: "whiteboard",
+        scope: { type: "steps", ids: ["s2", "s1"] },
+      }),
+    ),
+    `::whiteboard{ref="ws/${BOARD_PICK.documentId}" scope="steps:s2,s1"}`,
+  );
+  // An incomplete scope is not ready: no step ticked, a rectangle of zero size.
+  assert.equal(model.formReady({ form: "whiteboard" }), true);
+  assert.equal(
+    model.formReady({ form: "whiteboard", scope: { type: "steps", ids: [] } }),
+    false,
+  );
+  assert.equal(
+    model.formReady({
+      form: "whiteboard",
+      scope: { type: "rect", rect: { x: 0, y: 0, w: 0, h: 10 } },
+    }),
+    false,
+  );
   for (const pick of [
     DIAGRAM_PICK,
     DOC_PICK,
@@ -394,6 +448,7 @@ test("every embed directive the grammar knows has a picker form", () => {
     PROJECT_PICK,
     PRODUCT_PICK,
     CHART_PICK,
+    BOARD_PICK,
   ])
     assert.equal(model.defaultForm(pick).form, model.formsFor(pick)[0]);
 });

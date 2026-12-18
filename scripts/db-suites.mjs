@@ -28,6 +28,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-whiteboard-used-in.test.mjs",
   // DG-539: its own database (template-versions-fixture).
   "scripts/integration/managed-whiteboard-story.test.mjs",
+  // DG-540: its own database (template-versions-fixture).
+  "scripts/integration/managed-whiteboard-embeds.test.mjs",
   "scripts/integration/managed-chart.test.mjs",
   "scripts/integration/managed-mcp-assets.test.mjs",
   "scripts/integration/managed-document-kind.test.mjs",

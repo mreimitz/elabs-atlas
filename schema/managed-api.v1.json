@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.90.0",
+    "version": "1.91.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -47461,9 +47461,10 @@
               "scene",
               "section",
               "slide",
-              "chart-asset"
+              "chart-asset",
+              "whiteboard"
             ],
-            "description": "The directive's name. DG-554 (1.70.0): chart-asset, a ::chart-asset placing a saved chart (target kind chart), pinned to a revision like every ws/ embed.",
+            "description": "The directive's name. DG-554 (1.70.0): chart-asset, a ::chart-asset placing a saved chart (target kind chart), pinned to a revision like every ws/ embed. DG-540 (1.91.0): whiteboard, a ::whiteboard showing a whiteboard whole or one part of it (target kind whiteboard), pinned to a revision like every ws/ embed.",
             "maxLength": 16
           },
           "n": {
@@ -47642,6 +47643,16 @@
             "type": "integer",
             "minimum": 1,
             "description": "DG-224: with scenes, the number of further scenes the part holds past the 60 listed."
+          },
+          "scope": {
+            "type": "object",
+            "description": "DG-540 (1.91.0): present exactly on a readable (published, draft, withdrawn) ::whiteboard entry whose directive names a scope: value, the scope attribute as written (frame:<id>, area:<name>, rect:<x>,<y>,<w>,<h> or steps:<id>,...), and found, whether the revision the entry resolves to still has that part (the frame, the named area, every step; a rectangle always). found false is the figure's removed state. A restricted entry never carries it.",
+            "properties": {
+              "value": { "type": "string", "minLength": 1, "maxLength": 8192 },
+              "found": { "type": "boolean" }
+            },
+            "required": ["value", "found"],
+            "additionalProperties": false
           }
         },
         "required": ["directive", "name", "reference", "status"],
@@ -52215,9 +52226,10 @@
               "image",
               "project",
               "product",
-              "chart-asset"
+              "chart-asset",
+              "whiteboard"
             ],
-            "description": "The part's directive name (image for a ws/ image). DG-554 (1.70.0): chart-asset."
+            "description": "The part's directive name (image for a ws/ image). DG-554 (1.70.0): chart-asset. DG-540 (1.91.0): whiteboard."
           },
           "status": {
             "type": "string",
@@ -54655,7 +54667,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.69.0"
+      "version": "4.70.0"
     },
     "limits": {
       "bodyBytes": 4259840,

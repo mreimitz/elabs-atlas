@@ -38,6 +38,8 @@ import { facade } from "./facades.mjs";
 import { catalogSearch, VENDOR } from "./authoring-tools.mjs";
 import { DIAGRAM_KINDS } from "../../catalog-core.mjs";
 import { PART_TYPES } from "../search-query.mjs";
+import { writeBoardScope } from "../../../src/spec/whiteboard-embed-scope.mjs";
+import { loadWhiteboard } from "../../../src/spec/whiteboard-source.mjs";
 
 /**
  * DG-144: the hosted MCP tools for Markdown documents (kind `doc`). Like
@@ -91,7 +93,7 @@ export const WANTS = Object.freeze([
   // DG-256 (RS-22 contract §7): product files; DG-258: with their
   // ::product card (RS-22 contract §10).
   "product",
-  // DG-533: whiteboards, found with a link; a board has no directive.
+  // DG-533: whiteboards, found with a link; DG-540: and their ::whiteboard line.
   "whiteboard",
   // DG-554: charts, found with their link and their ::chart-asset line.
   "chart",
@@ -151,8 +153,9 @@ export function documentKindsFor(want) {
 
 /** DG-515, DG-533: the kinds a reference search (`partTypes`) covers besides stories. */
 export function referenceKindsFor(want) {
-  // DG-554: a chart is placed by ::chart-asset, so a reference search finds it.
-  return documentKindsFor(want).filter((kind) => kind !== "whiteboard");
+  // DG-554: a chart is placed by ::chart-asset, so a reference search finds
+  // it; DG-540: a whiteboard by ::whiteboard.
+  return documentKindsFor(want);
 }
 
 /** Text safe to return as a title or label: control characters become spaces, bounded (items.ts plainLabel). */
@@ -217,6 +220,8 @@ export function documentDirective(kind, documentId, title) {
   if (kind === PRODUCT_KIND) return wsDirective("product", documentId);
   // DG-554: a chart drawn in place, pinned to its revision.
   if (kind === CHART_KIND) return wsDirective("chart-asset", documentId);
+  // DG-540: a whiteboard drawn whole, pinned to its revision.
+  if (kind === "whiteboard") return wsDirective("whiteboard", documentId);
   if (kind === DOCUMENT_KIND) return wsDirective("include", documentId);
   if (kind === STORY_KIND) return wsDirective("section", documentId);
   if (kind === "diagram" || kind === "component")
@@ -236,8 +241,16 @@ export function documentDirective(kind, documentId, title) {
  * id, or one the grammar refuses).
  */
 export function partOwnDirective(type, documentId, id, kind) {
-  // DG-533: no directive shows a whiteboard or any of its parts.
-  if (kind === "whiteboard") return undefined;
+  // DG-540: a board's step is shown by `scope="steps:<id>"`; any other part
+  // of a board (an element: a frame, an object or a layout, which the index
+  // does not tell apart) inserts the whole board.
+  if (kind === "whiteboard") {
+    if (type !== "step") return null;
+    const scope = writeBoardScope({ type: "steps", ids: [String(id ?? "")] });
+    return scope === null
+      ? undefined
+      : wsDirective("whiteboard", documentId, { scope });
+  }
   // DG-554: a chart is placed whole (::chart-asset); no part has a line of its own.
   if (kind === CHART_KIND) return null;
   const part = typeof id === "string" ? id : "";
@@ -288,13 +301,60 @@ function itemDirective(kind, documentId, want, title) {
   if (kind === DOCUMENT_KIND) return wsDirective("include", documentId);
   // DG-554: a chart is placed whole by ::chart-asset.
   if (kind === CHART_KIND) return wsDirective("chart-asset", documentId);
-  // DG-533: no directive shows a whiteboard; find gives its link instead.
-  if (kind === "whiteboard") return undefined;
+  // DG-540: a whiteboard is shown whole by ::whiteboard (DG-533: and found
+  // with its link).
+  if (kind === "whiteboard") return wsDirective("whiteboard", documentId);
   // DG-546: nor a design (a document names its design by name).
   if (DESIGN_WANTS.includes(kind)) return undefined;
   if (want === "element") return undefined;
   if (want === "story") return wsDirective("story", documentId);
   return wsDirective("diagram", documentId);
+}
+
+const BOARD_READABLE = new Set(["published", "draft", "withdrawn"]);
+
+/**
+ * DG-540: each `::whiteboard` of a document_read's resolved references, in
+ * document order (an included document's after its include, with `within`,
+ * the directive indexes of the includes it sits in): a board the reader may
+ * read `{directive, reference, access: "readable", status, view,
+ * resolvedRevisionId, scope}` (`scope` the resolution's `{value, found}`,
+ * null for the whole board); a restricted one `{directive, access:
+ * "restricted"}` and nothing of the board or its scope; any other status
+ * (cycle, over budget) `{directive, access: "unavailable", status}`.
+ */
+export function boardEmbeds(resolved) {
+  const out = [];
+  const view = typeof resolved?.view === "string" ? resolved.view : null;
+  const walk = (embeds, within) => {
+    for (const entry of Array.isArray(embeds) ? embeds : []) {
+      if (entry?.name === "whiteboard") {
+        const at = {
+          directive: entry.directive,
+          ...(within.length ? { within } : {}),
+        };
+        if (BOARD_READABLE.has(entry.status) && entry.target)
+          out.push({
+            ...at,
+            reference: entry.reference,
+            access: "readable",
+            status: entry.status,
+            view,
+            resolvedRevisionId: entry.target.revisionId,
+            scope: entry.scope
+              ? { value: entry.scope.value, found: entry.scope.found }
+              : null,
+          });
+        else if (entry.status === "restricted")
+          out.push({ ...at, access: "restricted" });
+        else out.push({ ...at, access: "unavailable", status: entry.status });
+      }
+      if (Array.isArray(entry?.embeds))
+        walk(entry.embeds, [...within, entry.directive]);
+    }
+  };
+  walk(resolved?.embeds, []);
+  return out;
 }
 
 /** The search query as the HTTP route accepts it: trimmed, 1-256 code points, at most 16 words. */
@@ -477,6 +537,58 @@ export function evidenceParts(documentId, parts, kind) {
     out.push(part);
   }
   return out;
+}
+
+/**
+ * DG-540: the parts of whiteboard `documentId` (its text `text`) a document
+ * may show, each with its `::whiteboard` line: the whole board, then each
+ * frame (`scope="frame:<id>"`), each named area (`scope="area:<name>"`) and
+ * each walkthrough step (`scope="steps:<id>"`), in the board's order. A
+ * part whose scope the grammar cannot write (an area name with a quote)
+ * comes without a line. `push` returns false once the list is full. A text
+ * that does not load as a board lists the whole board only and returns
+ * false, so the caller can say so.
+ */
+export function boardParts(text, documentId, title, push) {
+  const whole = wsDirective("whiteboard", documentId);
+  if (whole && !push({ type: "whiteboard", title, directive: whole }))
+    return true;
+  let board = null;
+  try {
+    board = loadWhiteboard(text).board;
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+  }
+  if (!board) return false;
+  const line = (scope) => {
+    const value = writeBoardScope(scope);
+    return value === null
+      ? undefined
+      : wsDirective("whiteboard", documentId, { scope: value });
+  };
+  const part = (type, id, label, scope) => {
+    const name = plainLabel(label, "", PART_TITLE_MAX);
+    const directive = line(scope);
+    return push({
+      type,
+      ...(id ? { id } : {}),
+      ...(name ? { title: name } : {}),
+      ...(directive ? { directive } : {}),
+    });
+  };
+  for (const object of board.objects)
+    if (
+      object.type === "frame" &&
+      !part("frame", object.id, object.title, { type: "frame", id: object.id })
+    )
+      return true;
+  for (const area of board.areas)
+    if (!part("area", undefined, area.name, { type: "area", name: area.name }))
+      return true;
+  for (const step of board.steps)
+    if (!part("step", step.id, step.title, { type: "steps", ids: [step.id] }))
+      return true;
+  return true;
 }
 
 /**
@@ -923,6 +1035,7 @@ function readTools({
       publicationId: publication.id,
       markdown: snapshot.root.yaml,
       references: resolved,
+      boards: boardEmbeds(resolved),
       ...addresses(documentId, document.kind),
     };
   }
@@ -1051,6 +1164,17 @@ function readTools({
       } else
         notes.push(
           'A product file has no other parts: kind "product" lists it with its ::product directive.',
+        );
+    } else if (kind === "whiteboard") {
+      // DG-540: a board, its frames, named areas and steps, each by ::whiteboard.
+      if (want === "any" || want === "whiteboard") {
+        if (!boardParts(read.text, documentId, title, push))
+          notes.push(
+            "The board's frames, areas and steps could not be listed: its text does not load as a board.",
+          );
+      } else
+        notes.push(
+          'This is a whiteboard: kind "whiteboard" lists it, its frames, named areas and steps, each with its ::whiteboard line.',
         );
     } else if (assetKind(kind)?.format === "story" && assetKind(kind).fragments)
       storyParts(kind, read.text, want, push, notes);
@@ -1415,7 +1539,7 @@ function readTools({
       ...(folderPath ? { folderPath } : {}),
       reference: `ws/${id}`,
       ...(directive ? { directive } : {}),
-      // DG-533: a board has no directive; its link is where it opens.
+      // DG-533: a board's link is where it opens (DG-540: beside its line).
       ...((kind === "whiteboard" || kind === "chart") &&
       addresses?.(id, kind)?.viewUrl
         ? { viewUrl: addresses(id, kind).viewUrl }
@@ -1460,8 +1584,8 @@ function readTools({
         "target: give partTypes too; target is the document the found part goes into.",
       ]);
     // DG-515: a reference search also finds stories, whose scenes and
-    // sections a reference may insert (the picker's PICKABLE); DG-533: never
-    // a whiteboard, which no directive inserts (DG-554: a chart is found).
+    // sections a reference may insert (the picker's PICKABLE); DG-554: and
+    // charts, DG-540: and whiteboards.
     const kinds =
       args.partTypes !== undefined && want === "any"
         ? [...referenceKindsFor(want), STORY_KIND]
@@ -1601,12 +1725,12 @@ function readTools({
       whenNot: "a diagram; use diagram_read.",
       errors: ["invalid-request", "not-found", "forbidden"],
       result:
-        "`{source, document, etag?, revision, publicationId, markdown, references, publication?, viewUrl?}`; an Image asset `{source, document, etag, publicationId, viewUrl?}`",
+        "`{source, document, etag?, revision, publicationId, markdown, references, boards, publication?, viewUrl?}`; an Image asset `{source, document, etag, publicationId, viewUrl?}`",
       operation:
         "`getDocument`, `getRevision`, `revisionReferences`; a person who may read only the current publication: `getPublishedDocument`, `publicationReferences`",
       example: { documentId: "00000000-0000-4000-8000-000000000016" },
       title: "Read document",
-      description: `Read a Markdown document (kind "doc"). Returns markdown (the exact stored text, front matter included), the document (title, folder, kind, visibility, headRevisionId, publicationId), publicationId (its current publication, or null), revision ({id} of the revision read), source and references: every ws/ embed directive of that revision, resolved, each with its directive index, name, the reference as written and a status (published, draft, withdrawn, restricted, cycle, too-deep, over-budget); only published, draft and withdrawn parts carry a target (documentId, kind, title, revisionId, publicationId), and a restricted part says nothing about the item. view "live" (default) shows each part's current publication (or, for a part you may author, its head); "pinned" shows exactly the revision's own pins. source "head": you may read the document itself; the result also carries its etag, and revisionId reads that historical revision instead. source "publication": you may read only its current publication (as published_read does), which the result reads (with publication; no etag; its references view is "live" or "approved", the pins sealed at approval, for pinned).${
+      description: `Read a Markdown document (kind "doc"). Returns markdown (the exact stored text, front matter included), the document (title, folder, kind, visibility, headRevisionId, publicationId), publicationId (its current publication, or null), revision ({id} of the revision read), source and references: every ws/ embed directive of that revision, resolved, each with its directive index, name, the reference as written and a status (published, draft, withdrawn, restricted, cycle, too-deep, over-budget); only published, draft and withdrawn parts carry a target (documentId, kind, title, revisionId, publicationId), and a restricted part says nothing about the item. boards: per ::whiteboard {directive, access}; access "readable" adds reference, status, view, resolvedRevisionId, scope ({value, found}, null for the whole board). view "live" (default) shows each part's current publication (or, for a part you may author, its head); "pinned" shows exactly the revision's own pins. source "head": you may read the document itself; the result also carries its etag, and revisionId reads that historical revision instead. source "publication": you may read only its current publication (as published_read does), which the result reads (with publication; no etag; its references view is "live" or "approved", the pins sealed at approval, for pinned).${
         addresses("", DOCUMENT_KIND).viewUrl !== undefined
           ? " It also returns viewUrl, the document in the Atlas web app."
           : ""
@@ -1670,6 +1794,7 @@ function readTools({
           publicationId: value.publicationId ?? null,
           markdown,
           references: resolved,
+          boards: boardEmbeds(resolved),
           ...addresses(documentId, value.kind),
         };
       },
@@ -1729,7 +1854,7 @@ const FIND_KIND = {
   type: "string",
   enum: WANTS,
   description:
-    "Directive to write; default any. diagram, story, element: diagrams and components; include, section: Markdown; catalog: catalog only; whiteboard: boards (a link, no directive); chart: charts (::chart-asset); theme, story-template, document-design: designs (no directive).",
+    "Directive to write; default any. diagram, story, element: diagrams and components; include, section: Markdown; catalog: catalog only; whiteboard: boards (::whiteboard, with a link); chart: charts (::chart-asset); theme, story-template, document-design: designs (no directive).",
 };
 const FIND_LIMIT = {
   type: "integer",

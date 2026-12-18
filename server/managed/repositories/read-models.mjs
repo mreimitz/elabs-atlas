@@ -178,9 +178,10 @@ const keyOf = (sql, values) => `${sql}\u0000${JSON.stringify(values)}`;
 // `revisions.whiteboard_ids` (DG-533, migration 130), read only by the
 // whiteboard paths of content.mjs (`whiteboardChain`,
 // `revisions.whiteboardIds`), and `revisions.whiteboard_placements` (DG-537,
-// migration 135), read only by the reference index's `placement_edges_of()`:
-// both are store-internal and stripped from revision values there, so these
-// reads leave them out.
+// migration 135), read only by the reference index's `placement_edges_of()`,
+// and `revisions.board_scopes` (DG-540, migration 146), read only by its
+// `board_scope_edges_of()`: all are store-internal and stripped from revision
+// values there, so these reads leave them out.
 export const DOCUMENT_COLUMNS =
     "id,folder_id,owner_id,title,kind,visibility,head_revision_id,publication_id,version,deleted_at,created_at,creation_xid,published_as,updated_at,deleted_with_folder_id,parent_document_id",
   REVISION_COLUMNS =

@@ -12,6 +12,10 @@ import {
   type CatalogHierarchy,
 } from "../../../server/catalog-hierarchy.mjs";
 import { naturalCompare } from "../../spec/natural-order";
+import {
+  writeBoardScope,
+  type BoardScope,
+} from "../../spec/whiteboard-embed-scope.mjs";
 import type { ManagedClient } from "../client";
 import type { DocumentKind, ManagedDocument, ManagedFolder } from "../guards";
 import { NAV_AREA_LABELS, type NavAreaId } from "../nav-tree";
@@ -377,6 +381,8 @@ export type KindFilter =
   | "product"
   /** DG-554: saved charts (kind `chart`), placed by `::chart-asset`, in a document or on a slide. */
   | "chart"
+  /** DG-540: whiteboards (kind `whiteboard`), placed by `::whiteboard` in a document, never on a slide. */
+  | "whiteboard"
   | "catalog";
 
 /**
@@ -397,6 +403,8 @@ export function wantOf(filter: KindFilter): Want {
       return "project";
     case "chart":
       return "chart";
+    case "whiteboard":
+      return "whiteboard";
     case "catalog":
       return "catalog";
     default:
@@ -421,7 +429,10 @@ export async function listPicks(
   const found = await loadCandidates(reads, wantOf(filter), "", signal, selfId);
   return found
     .filter((candidate) =>
-      filter === "story" || filter === "project" || filter === "chart"
+      filter === "story" ||
+      filter === "project" ||
+      filter === "chart" ||
+      filter === "whiteboard"
         ? candidate.source === "ws" && candidate.kind === filter
         : true,
     )
@@ -459,6 +470,12 @@ export type EmbedForm =
   | { form: "product"; show: "card" | "icon" | "name" }
   /** DG-554: a saved chart, drawn whole at the revision the document's save pins. */
   | { form: "chart-asset" }
+  /**
+   * DG-540: a whiteboard, the whole board (no `scope`) or the part `scope` names. The scope page
+   * holds a scope that is not complete yet (no step ticked, a rectangle of zero size): `formReady`
+   * refuses it.
+   */
+  | { form: "whiteboard"; scope?: BoardScope }
   /** DG-224: a diagram on a slide, as one of the four appearances. */
   | { form: "slide"; mode: SlideAppearance; lens: "technical" | "visual" }
   /** DG-224 (S23): one scene of a story (`scene` empty until one is chosen). */
@@ -514,6 +531,14 @@ export function directiveFor(pick: PartPick, form: EmbedForm): DirectiveSpec {
       };
     case "chart-asset":
       return { name: "chart-asset", attributes: { ref } };
+    case "whiteboard": {
+      // The whole board is written without `scope`, as a technical lens is left out.
+      const scope = writeBoardScope(form.scope);
+      return {
+        name: "whiteboard",
+        attributes: { ref, ...(scope !== null ? { scope } : {}) },
+      };
+    }
     case "scene":
       return { name: "scene", attributes: { ref, scene: form.scene } };
     case "section":
@@ -567,6 +592,9 @@ export function formsFor(
   if (pick.kind === "product") return ["product"];
   // DG-554: a chart is placed whole, in a document and on a slide alike.
   if (pick.kind === "chart") return ["chart-asset"];
+  // DG-540: a whiteboard in a document, whole or one part of it. A slide takes no board: the
+  // picker shows no Whiteboards view there and a found board is no choice (`referenceChoice`).
+  if (pick.kind === "whiteboard") return ["whiteboard"];
   if (pick.kind === "doc") return ["include"];
   // DG-224 (S23): a story is embedded as a section of it (by default its default route, which
   // needs no choice, so the `@` menu inserts it whole) or as one scene. A slide places one scene:
@@ -582,6 +610,9 @@ export function formReady(form: EmbedForm): boolean {
   if (form.form === "element") return form.node.trim() !== "";
   // DG-224 (S23): a scene part names its scene.
   if (form.form === "scene") return form.scene.trim() !== "";
+  // DG-540: the whole board, or a scope that writes (a ticked step, a rectangle above 0 by 0).
+  if (form.form === "whiteboard")
+    return form.scope === undefined || writeBoardScope(form.scope) !== null;
   return true;
 }
 
@@ -608,6 +639,8 @@ export function defaultForm(
       return { form: "product", show: "card" };
     case "chart-asset":
       return { form: "chart-asset" };
+    case "whiteboard":
+      return { form: "whiteboard" };
     default:
       return { form: "catalog" };
   }

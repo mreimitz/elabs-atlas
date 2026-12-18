@@ -31,7 +31,9 @@ export type Want =
   | "presentation"
   | "project"
   /** DG-554: the reference picker's Charts view (saved charts, `::chart-asset`). */
-  | "chart";
+  | "chart"
+  /** DG-540: the reference picker's Whiteboards view (`::whiteboard`). */
+  | "whiteboard";
 
 export type Candidate =
   | { source: "ws"; documentId: string; title: string; kind: DocumentKind }
@@ -74,6 +76,8 @@ export function documentKindsFor(want: Want): readonly DocumentKind[] {
       return ["project"];
     case "chart":
       return ["chart"];
+    case "whiteboard":
+      return ["whiteboard"];
     case "any":
       // DG-261: a project file is embedded as its card (`::project`); DG-258 a product file too
       // (`::product`).
@@ -282,6 +286,7 @@ export function directiveLineOf(candidate: Candidate): string {
   if (candidate.kind === "project") return `::project{ref="${ref}"}`;
   if (candidate.kind === "product") return `::product{ref="${ref}"}`;
   if (candidate.kind === "chart") return `::chart-asset{ref="${ref}"}`;
+  if (candidate.kind === "whiteboard") return `::whiteboard{ref="${ref}"}`;
   return candidate.kind === "doc"
     ? `::include{ref="${ref}"}`
     : `::diagram{ref="${ref}"}`;

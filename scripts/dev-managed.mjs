@@ -89,6 +89,21 @@ export const DEV_DEFAULTS = Object.freeze({
   stateDir: join(homedir(), LOCAL.devStateDir),
   viteCacheDir: resolve(root, "node_modules/.vite-atlas-managed"),
 });
+/**
+ * DG-597: Vite's dependency cache for this server. A sharded browser walk starts one hosted mode
+ * per slice at once, and two dev servers optimizing into one cache folder break each other's
+ * pages, so each slice names its own folder in `ATLAS_VITE_CACHE_DIR`: a folder name beside the
+ * default one in node_modules, starting with `.vite-atlas-managed`.
+ */
+export function viteCacheDir(env = process.env) {
+  const name = env.ATLAS_VITE_CACHE_DIR;
+  if (!name) return DEV_DEFAULTS.viteCacheDir;
+  if (!/^\.vite-atlas-managed[\w.-]*$/.test(name) || name.includes(".."))
+    throw new DevUsageError(
+      `ATLAS_VITE_CACHE_DIR names a folder in node_modules starting with .vite-atlas-managed, not ${name}.`,
+    );
+  return resolve(root, "node_modules", name);
+}
 // Prefix of the per-run temporary directory (API placeholder; with --ephemeral also the
 // secrets). Matched by VITE_FS_DENY like the state directory.
 const RUN_DIR_PREFIX = ".atlas-dev-run-";
@@ -1457,7 +1472,7 @@ async function startVite({ provider, port, apiPort, json }) {
     configFile: false,
     envFile: false,
     // Separate from a plain Vite server's cache: different plugins, and both may run at once.
-    cacheDir: DEV_DEFAULTS.viteCacheDir,
+    cacheDir: viteCacheDir(),
     optimizeDeps: { include: ["@elabs-ai/components-editor/markdown"] },
     plugins: [
       ...(provider ? [developmentSignIn(provider)] : []),

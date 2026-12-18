@@ -360,7 +360,15 @@ import { illustrationDocument } from "../../src/illustration/authoring/index.mjs
  * another failed.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { availableParallelism, constants, loadavg, tmpdir } from "node:os";
 import { mkdtemp } from "node:fs/promises";
@@ -374,6 +382,7 @@ import {
   DEV_OWNER,
   SEED_PUBLISHED_TITLE,
   seedImportFiles,
+  viteCacheDir,
 } from "../dev-managed.mjs";
 import { DEV_SSO_CLIENT } from "../dev-sso-fake.mjs";
 import { rerunArgs, WALK_FAILED_STEPS } from "../gate-plan.mjs";
@@ -415,7 +424,17 @@ import { FAKE_ENTRA, fakeEntraAuthorize } from "../dev-entra-fake.mjs";
 import { ORGANIZATION_META } from "../../server/managed/organization-meta.mjs";
 import { startFakeConvertService } from "./helpers/fake-convert-service.mjs";
 import { filesOf, OKF_FIXTURE, zipOf } from "./helpers/markdown-import-zip.mjs";
-import { selectSteps } from "./helpers/walk-steps.mjs";
+import { createInterface } from "node:readline";
+import {
+  MAX_SHARDS,
+  parseShard,
+  selectSteps,
+  shardLimit,
+  shardsForLoad,
+  shardSteps,
+  WALK_LOAD_CEILING,
+  walkProofRun,
+} from "./helpers/walk-steps.mjs";
 import { runStoryWorkflowWalk } from "./helpers/story-workflow-walk.mjs";
 import {
   runStoryPageReadingWalk,
@@ -662,8 +681,11 @@ const yamlTitle = (file) =>
   file ? parseYaml(readFileSync(file, "utf8"))?.title : undefined;
 const USAGE =
   "Usage: node scripts/tests/managed-e2e-browser.mjs [--evidence <dir>] [--origin <url>]" +
-  " [--only <step>[,<step>...] | --from <step>] [--render]\n" +
-  "  --render  Start the walk's own server with the private render service (story PDF, thumbnails)";
+  " [--only <step>[,<step>...] | --from <step>] [--render] [--shards <n> | --shard <i>/<n>]\n" +
+  "  --render  Start the walk's own server with the private render service (story PDF, thumbnails)\n" +
+  `  --shards  Cut the selected steps into n slices (2 to ${MAX_SHARDS}) and walk them at once, each\n` +
+  "            with its own server, database and browser (default: ATLAS_WALK_SHARDS without --only)\n" +
+  "  --shard   Walk only slice i of n (what --shards starts)";
 
 function parseArgs(argv) {
   const options = {
@@ -672,6 +694,8 @@ function parseArgs(argv) {
     only: [],
     from: null,
     render: false,
+    shard: null,
+    shards: null,
   };
   for (let i = 0; i < argv.length; i++) {
     const [flag, inline] = argv[i].split(/=(.*)/s, 2);
@@ -691,13 +715,29 @@ function parseArgs(argv) {
       );
     else if (flag === "--from") options.from = value();
     else if (flag === "--render") options.render = true;
-    else if (flag === "--help" || flag === "-h") {
+    else if (flag === "--shard") options.shard = parseShard(value());
+    else if (flag === "--shards") {
+      options.shards = Number(value());
+      if (
+        !Number.isInteger(options.shards) ||
+        options.shards < 1 ||
+        options.shards > MAX_SHARDS
+      )
+        throw new Error(`--shards takes 1 to ${MAX_SHARDS}.\n${USAGE}`);
+    } else if (flag === "--help" || flag === "-h") {
       console.log(USAGE);
       process.exit(0);
     } else throw new Error(`Unknown option ${argv[i]}.\n${USAGE}`);
   }
   if (options.render && options.origin)
     throw new Error("--render is for the server this script starts itself.");
+  if (options.shards && options.shard)
+    throw new Error("--shards and --shard cannot be combined.");
+  if ((options.shards > 1 || options.shard?.count > 1) && options.origin)
+    throw new Error(
+      "--shards and --shard are for the servers this script starts itself: slices sharing one " +
+        "server would see each other's data.",
+    );
   if (options.origin) {
     const url = new URL(options.origin);
     if (!["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))
@@ -714,6 +754,33 @@ const options = parseArgs(process.argv.slice(2));
 const harnessStarted = !options.origin;
 /** The steps this run takes; an unknown name stops here, before anything starts. */
 const selection = selectSteps(walkSteps(""), options);
+/**
+ * DG-597: the recorded seconds per walk step (scripts/walk-step-durations.json), which balance
+ * the slices of a sharded run.
+ */
+const STEP_SECONDS = JSON.parse(
+  readFileSync(new URL("../walk-step-durations.json", import.meta.url), "utf8"),
+).seconds;
+/**
+ * DG-597: how many slices this run walks at once: `--shards`, else ATLAS_WALK_SHARDS for a run
+ * that is neither `--only` (a few steps, often a rerun) nor itself a slice nor against --origin.
+ */
+const shardCount = shardLimit(
+  selection.steps,
+  options.shards ??
+    (options.only.length || options.shard || options.origin
+      ? 1
+      : Math.min(
+          MAX_SHARDS,
+          Math.max(1, Math.floor(Number(process.env.ATLAS_WALK_SHARDS)) || 1),
+        )),
+);
+if (options.shard) {
+  const slice = shardSteps(selection.steps, options.shard, STEP_SECONDS);
+  const kept = new Set(slice.steps.map((step) => step.name));
+  selection.steps = slice.steps;
+  selection.added = selection.added.filter((item) => kept.has(item.step));
+}
 const out = resolve(
   root,
   options.evidence ??
@@ -17719,6 +17786,131 @@ async function quietMachine() {
     await new Promise((resolve) => setTimeout(resolve, 15_000));
   }
 }
+// DG-597: a sharded run. The steps of one walk share one server, one database and the people's
+// browsers, and a step may rely on what an earlier step did or did not do yet (the featured list
+// still empty, the handover not yet made). So a slice is a contiguous run of steps in walk order,
+// started like --from, and each slice is a whole walk of its own: its own server, throwaway
+// database, browser, evidence folder and Vite cache (two dev servers optimizing into one cache
+// break each other's pages). Ports, containers and run folders are per process already. This
+// process holds the machine lock for all of them and reports them as one run.
+const SHARD_STAGGER_MS = 10_000;
+async function runShards(count) {
+  const args = process.argv.slice(2);
+  const forwarded = [];
+  for (let i = 0; i < args.length; i++) {
+    const [flag, inline] = args[i].split(/=(.*)/s, 2);
+    if (flag === "--shards" || flag === "--evidence") {
+      if (inline === undefined) i++;
+    } else forwarded.push(args[i]);
+  }
+  const slices = Array.from({ length: count }, (_, at) =>
+    shardSteps(selection.steps, { index: at + 1, count }, STEP_SECONDS),
+  );
+  console.log(
+    `Walking ${selection.steps.length} steps in ${count} slices at once, each with its own server:`,
+  );
+  for (const [at, slice] of slices.entries())
+    console.log(
+      `  shard ${at + 1}/${count}: ${slice.steps.length} steps, about ${Math.round(slice.seconds / 60)} min ` +
+        `(${slice.steps[0].name} to ${slice.steps.at(-1).name})`,
+    );
+  const cache = viteCacheDir({});
+  const results = await Promise.all(
+    slices.map(async (slice, at) => {
+      const index = at + 1;
+      // Each server builds its pages and starts its database; staggered, they do not all at once.
+      await new Promise((done) => setTimeout(done, at * SHARD_STAGGER_MS));
+      if (interrupted) return { index, slice, code: null, evidence: null };
+      const cacheName = `${basename(cache)}-shard-${index}`;
+      const cacheDir = viteCacheDir({ ATLAS_VITE_CACHE_DIR: cacheName });
+      rmSync(cacheDir, { recursive: true, force: true });
+      if (existsSync(cache)) cpSync(cache, cacheDir, { recursive: true });
+      const evidence = join(out, `shard-${index}`);
+      rmSync(join(evidence, "report.json"), { force: true });
+      const child = spawn(
+        process.execPath,
+        [
+          fileURLToPath(import.meta.url),
+          ...forwarded,
+          "--shard",
+          `${index}/${count}`,
+          "--evidence",
+          evidence,
+        ],
+        {
+          cwd: root,
+          stdio: ["ignore", "pipe", "pipe"],
+          env: { ...process.env, ATLAS_VITE_CACHE_DIR: cacheName },
+        },
+      );
+      child.closed = new Promise((done) =>
+        child.on("close", (code, signal) =>
+          done(code ?? 128 + (constants.signals[signal] ?? 0)),
+        ),
+      );
+      shardChildren.push(child);
+      const label = `[shard ${index}/${count}]`;
+      createInterface({ input: child.stdout }).on("line", (line) =>
+        console.log(`${label} ${line}`),
+      );
+      createInterface({ input: child.stderr }).on("line", (line) =>
+        console.error(`${label} ${line}`),
+      );
+      return { index, slice, code: await child.closed, evidence };
+    }),
+  );
+  report.shards = [];
+  const failed = [];
+  for (const { index, slice, code, evidence } of results) {
+    const names = slice.steps.map((step) => step.name);
+    let walked = null;
+    try {
+      walked = JSON.parse(readFileSync(join(evidence, "report.json"), "utf8"));
+    } catch {
+      // The slice stopped before it wrote its report: none of its steps counts as passed.
+    }
+    report.shards.push({
+      shard: `${index}/${count}`,
+      exitCode: code,
+      evidence: evidence && relative(root, evidence),
+      plannedSeconds: Math.round(slice.seconds),
+      steps: names,
+    });
+    report.steps.push(
+      ...(walked?.steps ?? []).map((entry) => ({ ...entry, shard: index })),
+    );
+    if (code !== 0) {
+      const passed = new Set(
+        (walked?.steps ?? [])
+          .filter((entry) => entry.status === "passed")
+          .map((entry) => entry.name),
+      );
+      failed.push(
+        ...(walked?.failedSteps ?? names.filter((name) => !passed.has(name))),
+      );
+    }
+    record(
+      `shard ${index}/${count} (${names.length} steps) passed`,
+      code === 0,
+      code === null
+        ? "not started: interrupted"
+        : `exit ${code}, evidence in ${evidence}`,
+    );
+  }
+  if (failed.length) {
+    const order = selection.steps.map((step) => step.name);
+    failed.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+    report.failedSteps = failed;
+    console.log(
+      `\n${failed.length} of ${order.length} steps failed or did not run: ${failed.join(", ")}\n` +
+        `${WALK_FAILED_STEPS} ${failed.join(",")}\n` +
+        `Run only them: node scripts/tests/managed-e2e-browser.mjs ${rerunArgs(args, failed).join(" ")}`,
+    );
+  }
+  // Only when no slice started is it the machine; one that ran makes it a run with failures.
+  if (results.every((result) => result.code === ENVIRONMENT_EXIT))
+    throw new EnvironmentProblem("no slice of the sharded walk started");
+}
 async function warmUp(origin) {
   const page = await browser.newPage();
   try {
@@ -17747,6 +17939,8 @@ const WALK_AUDIT_SETTLE_MS = 3000;
 /** The signal that interrupted the run, if one did. */
 let interrupted = null;
 const pages = [];
+/** DG-597: the walks a sharded run (`--shards`) started, one per slice. */
+const shardChildren = [];
 
 let finishing = null;
 /**
@@ -17756,6 +17950,7 @@ let finishing = null;
  */
 function finish() {
   finishing ??= (async () => {
+    await Promise.all(shardChildren.map((child) => child.closed));
     await browser?.close().catch(() => {});
     await fakeGitHub?.close().catch(() => {});
     await fakeConvert?.close().catch(() => {});
@@ -17808,6 +18003,9 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
       detail: signal,
     });
     failure ??= new Error(`interrupted by ${signal}`);
+    // Each slice stops its own server and removes its own database; finish() waits for them.
+    for (const child of shardChildren)
+      if (child.exitCode === null) child.kill(signal);
     console.error(
       `${signal}: closing the browser, stopping the hosted mode and removing its throwaway database...`,
     );
@@ -114087,118 +114285,125 @@ async function runSteps(selected, w) {
 }
 
 try {
-  // The whole walk (or --from a step on) is a proof run, for the test supervisor only.
-  const proof = options.only.length
-    ? false
-    : refuseProofRun(
-        options.from
-          ? `The browser walk from ${options.from} on`
-          : "The whole browser walk",
-      );
+  // The whole walk, --from a step on, and a parallel walk (DG-597) are proof runs, for the
+  // test supervisor only.
+  const proof = refuseProofRun(walkProofRun(options));
   // Started on its own (not through `pnpm gate --walk`), it still queues behind other heavy runs.
   await holdHeavyLock("hosted browser walk", { proof });
   await quietMachine();
-  let origin = options.origin;
-  if (!origin) {
-    console.log("Starting pnpm dev:managed with a throwaway database...");
-    // DG-308: feedback is filed to a fake GitHub on 127.0.0.1, never to github.com.
-    fakeGitHub = await startFakeGitHub();
-    // DG-388: files are converted by a fake convert service on 127.0.0.1, never a real one.
-    fakeConvert = await startFakeConvertService({ token: WALK_CONVERT_TOKEN });
-    // DG-597: the audit export's settle time is a few seconds on this throwaway server, so
-    // auditExportWalk does not wait five minutes for its own reads.
-    harness = startDevManagedHarness(
-      [
-        ...(options.render ? ["--render"] : []),
-        "--audit-settle-ms",
-        String(WALK_AUDIT_SETTLE_MS),
-      ],
-      {
-        logFile: join(out, "server.log"),
-        env: {
-          ATLAS_FEEDBACK_GITHUB_API_URL: fakeGitHub.origin,
-          ATLAS_CONVERT_SERVICE_URL: fakeConvert.url,
-          ATLAS_CONVERT_SERVICE_TOKEN: WALK_CONVERT_TOKEN,
-        },
-      },
-    );
-    ready = await waitForHarnessEvent(
-      harness,
-      (event) => event.event === "dev-managed-ready",
-      "readiness",
-    );
-    origin = ready.origin;
-    check(
-      "hosted mode started with fresh example content",
-      ready.seed?.team === "created" &&
-        ready.seed.personalFolder === "created" &&
-        ready.seed.publication === "created",
-      JSON.stringify(ready.seed),
-    );
-  }
-  report.origin = origin;
-  browser = await chromium
-    .launch({
-      // This script's handlers close the browser and then stop the hosted mode. Playwright's
-      // own SIGINT handler would exit as soon as the browser had closed, leaving it running.
-      handleSIGINT: false,
-      handleSIGTERM: false,
-      handleSIGHUP: false,
-    })
-    .catch((error) => {
-      throw new EnvironmentProblem(
-        `the browser did not start (${String(error?.message ?? error).split("\n")[0]})`,
-      );
-    });
-  report.browser = browser.version();
-  await warmUp(origin);
-  const names = new Set(selection.steps.map((step) => step.name));
-  const steps = walkSteps(origin).filter((step) => names.has(step.name));
-  for (const { step, for: wanted } of selection.added)
-    console.log(`${wanted} needs ${step}: running it first.`);
-  report.selected = steps.map((step) => step.name);
-  const failed = await runSteps(steps, walkContext(origin));
-  // Every page is checked: one page's failure does not hide another's (the run still fails).
-  for (const page of pages) {
-    await Promise.all(page.renderAnswers);
-    const problems = [
-      record(
-        `${page.label}: no uncaught page errors`,
-        page.errors.length === 0,
-        page.errors.join(" | "),
-      ),
-      record(
-        `${page.label}: no server error (5xx) on any /api/ request`,
-        page.serverErrors.length === 0,
-        page.serverErrors.join(", "),
-      ),
-      record(
-        `${page.label}: no local workspace, catalog or component API calls`,
-        page.localCalls.length === 0,
-        page.localCalls.join(", "),
-      ),
-    ];
-    // The steps during which the page saw the problem fail with it.
-    if (problems.includes(false))
-      for (const name of page.problemSteps) {
-        const entry = report.steps.find((item) => item.name === name);
-        if (entry?.status === "passed")
-          Object.assign(entry, {
-            status: "failed",
-            error: `${page.label}: a page check at the end failed`,
-          });
-        if (!failed.includes(name)) failed.push(name);
-      }
-  }
-  if (failed.length) {
-    const order = steps.map((step) => step.name);
-    failed.sort((a, b) => order.indexOf(a) - order.indexOf(b));
-    report.failedSteps = failed;
+  // DG-597: no more slices than fit below the load ceiling, measured once the lock is held.
+  const shardsNow = shardCount > 1 ? shardsForLoad(shardCount) : 1;
+  if (shardCount > 1)
     console.log(
-      `\n${failed.length} of ${steps.length} steps failed: ${failed.join(", ")}\n` +
-        `${WALK_FAILED_STEPS} ${failed.join(",")}\n` +
-        `Run only them: node scripts/tests/managed-e2e-browser.mjs ${rerunArgs(process.argv.slice(2), failed).join(" ")}`,
+      `Sharded walk: ${shardsNow} of the ${shardCount} slices asked for, at load ` +
+        `${loadavg()[0].toFixed(1)} (each slice about 3, ceiling ${WALK_LOAD_CEILING}).`,
     );
+  if (shardsNow > 1) await runShards(shardsNow);
+  else {
+    let origin = options.origin;
+    if (!origin) {
+      console.log("Starting pnpm dev:managed with a throwaway database...");
+      // DG-308: feedback is filed to a fake GitHub on 127.0.0.1, never to github.com.
+      fakeGitHub = await startFakeGitHub();
+      // DG-388: files are converted by a fake convert service on 127.0.0.1, never a real one.
+      fakeConvert = await startFakeConvertService({
+        token: WALK_CONVERT_TOKEN,
+      });
+      // DG-597: the audit export's settle time is a few seconds on this throwaway server, so
+      // auditExportWalk does not wait five minutes for its own reads.
+      harness = startDevManagedHarness(
+        [
+          ...(options.render ? ["--render"] : []),
+          "--audit-settle-ms",
+          String(WALK_AUDIT_SETTLE_MS),
+        ],
+        {
+          logFile: join(out, "server.log"),
+          env: {
+            ATLAS_FEEDBACK_GITHUB_API_URL: fakeGitHub.origin,
+            ATLAS_CONVERT_SERVICE_URL: fakeConvert.url,
+            ATLAS_CONVERT_SERVICE_TOKEN: WALK_CONVERT_TOKEN,
+          },
+        },
+      );
+      ready = await waitForHarnessEvent(
+        harness,
+        (event) => event.event === "dev-managed-ready",
+        "readiness",
+      );
+      origin = ready.origin;
+      check(
+        "hosted mode started with fresh example content",
+        ready.seed?.team === "created" &&
+          ready.seed.personalFolder === "created" &&
+          ready.seed.publication === "created",
+        JSON.stringify(ready.seed),
+      );
+    }
+    report.origin = origin;
+    browser = await chromium
+      .launch({
+        // This script's handlers close the browser and then stop the hosted mode. Playwright's
+        // own SIGINT handler would exit as soon as the browser had closed, leaving it running.
+        handleSIGINT: false,
+        handleSIGTERM: false,
+        handleSIGHUP: false,
+      })
+      .catch((error) => {
+        throw new EnvironmentProblem(
+          `the browser did not start (${String(error?.message ?? error).split("\n")[0]})`,
+        );
+      });
+    report.browser = browser.version();
+    await warmUp(origin);
+    const names = new Set(selection.steps.map((step) => step.name));
+    const steps = walkSteps(origin).filter((step) => names.has(step.name));
+    for (const { step, for: wanted } of selection.added)
+      console.log(`${wanted} needs ${step}: running it first.`);
+    report.selected = steps.map((step) => step.name);
+    const failed = await runSteps(steps, walkContext(origin));
+    // Every page is checked: one page's failure does not hide another's (the run still fails).
+    for (const page of pages) {
+      await Promise.all(page.renderAnswers);
+      const problems = [
+        record(
+          `${page.label}: no uncaught page errors`,
+          page.errors.length === 0,
+          page.errors.join(" | "),
+        ),
+        record(
+          `${page.label}: no server error (5xx) on any /api/ request`,
+          page.serverErrors.length === 0,
+          page.serverErrors.join(", "),
+        ),
+        record(
+          `${page.label}: no local workspace, catalog or component API calls`,
+          page.localCalls.length === 0,
+          page.localCalls.join(", "),
+        ),
+      ];
+      // The steps during which the page saw the problem fail with it.
+      if (problems.includes(false))
+        for (const name of page.problemSteps) {
+          const entry = report.steps.find((item) => item.name === name);
+          if (entry?.status === "passed")
+            Object.assign(entry, {
+              status: "failed",
+              error: `${page.label}: a page check at the end failed`,
+            });
+          if (!failed.includes(name)) failed.push(name);
+        }
+    }
+    if (failed.length) {
+      const order = steps.map((step) => step.name);
+      failed.sort((a, b) => order.indexOf(a) - order.indexOf(b));
+      report.failedSteps = failed;
+      console.log(
+        `\n${failed.length} of ${steps.length} steps failed: ${failed.join(", ")}\n` +
+          `${WALK_FAILED_STEPS} ${failed.join(",")}\n` +
+          `Run only them: node scripts/tests/managed-e2e-browser.mjs ${rerunArgs(process.argv.slice(2), failed).join(" ")}`,
+      );
+    }
   }
 } catch (error) {
   failure ??= error;

@@ -84,6 +84,8 @@ describe("guard-secrets", () => {
       "pnpm -C /w/tree test",
       "pnpm -C /w/tree build:managed && pnpm -C /w/tree gate --full; echo done",
       "pnpm gate --walk -- --only a && pnpm gate --walk",
+      "pnpm gate --walk -- --shards 2 --only a,b",
+      "node scripts/tests/managed-e2e-browser.mjs --shards=3 --only a,b",
       "cat > notes.md <<EOF\ntext\nEOF\npnpm gate --full",
     ]) {
       const result = run(hook, bash(command));
@@ -103,6 +105,8 @@ describe("guard-secrets", () => {
       "node scripts/test-managed-db.mjs --list",
       "node scripts/test-managed-db.mjs --seals-only",
       "node scripts/tests/managed-e2e-browser.mjs --only a,b",
+      "node scripts/tests/managed-e2e-browser.mjs --shard 1/2 --only a,b",
+      "pnpm gate --walk -- --shards 1 --only a",
       "node --test scripts/tests/gate.test.mjs",
       "pnpm typecheck",
       "pnpm format:check",

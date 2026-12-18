@@ -1,3 +1,5 @@
+import { loadavg } from "node:os";
+
 /**
  * DG-246: which steps of the hosted browser walk (`managed-e2e-browser.mjs`) a run takes. A
  * step is `{ name, needs?, run }`; `needs` names earlier steps whose data it uses. `--only`
@@ -37,4 +39,122 @@ export function selectSteps(steps, { only = [], from = null } = {}) {
   };
   for (const name of [...chosen]) visit(name);
   return { steps: steps.filter((step) => chosen.has(step.name)), added };
+}
+
+/** DG-597: the most parallel walks one run starts (`--shards`). */
+export const MAX_SHARDS = 8;
+
+/**
+ * DG-597: the one-minute load a sharded walk keeps under. Each slice is a whole walk (a dev
+ * server, a database, a browser), about three of load on this machine, so no more slices start
+ * than fit below it; at least one always runs.
+ */
+export const WALK_LOAD_CEILING =
+  Number(process.env.ATLAS_WALK_LOAD_CEILING) || 12;
+export function shardsForLoad(
+  requested,
+  load = loadavg()[0],
+  ceiling = WALK_LOAD_CEILING,
+) {
+  return Math.max(1, Math.min(requested, Math.floor((ceiling - load) / 3)));
+}
+
+/**
+ * DG-597: the proof run a walk with these options is, named for the refusal, or null for a
+ * focused run. The whole walk and `--from` a step on are proof runs; so is a parallel one
+ * (`--shards` above 1), because each slice starts a server, a database and a browser and needs
+ * the machine to itself, not one shared lock slot. One slice (`--shard i/n`) is one walk.
+ */
+export function walkProofRun({ only = [], from = null, shards = 1 } = {}) {
+  if ((shards ?? 1) > 1) return `A parallel browser walk (--shards ${shards})`;
+  if (only.length) return null;
+  return from ? `The browser walk from ${from} on` : "The whole browser walk";
+}
+
+/** `--shard i/n`: the i-th of n slices (1-based), n from 1 to MAX_SHARDS. */
+export function parseShard(text) {
+  const match = /^(\d+)\/(\d+)$/.exec(String(text).trim());
+  const index = Number(match?.[1]);
+  const count = Number(match?.[2]);
+  if (!match || count < 1 || count > MAX_SHARDS || index < 1 || index > count)
+    throw new Error(
+      `--shard takes i/n with 1 <= i <= n <= ${MAX_SHARDS}, not ${text}.`,
+    );
+  return { index, count };
+}
+
+/**
+ * Where a slice of the selected steps may start: the first step, and every later step that does
+ * not stand after a need and at or before the step needing it.
+ */
+function sliceStarts(steps) {
+  const position = new Map(steps.map((step, at) => [step.name, at]));
+  const cut = steps.map((_, at) => at > 0);
+  for (const [at, step] of steps.entries())
+    for (const need of step.needs ?? []) {
+      const from = position.get(need);
+      if (from === undefined)
+        throw new Error(`${step.name} needs ${need}, which is not selected`);
+      for (let p = from + 1; p <= at; p++) cut[p] = false;
+    }
+  return [...steps.keys()].filter((p) => p === 0 || cut[p]);
+}
+
+/** DG-597: how many slices the selected steps can be cut into, at most `wanted`. */
+export function shardLimit(steps, wanted) {
+  return Math.min(wanted, sliceStarts(steps).length);
+}
+
+/**
+ * DG-597: cuts the selected steps (walk order, needs already added) into `count` contiguous
+ * slices and returns slice `index` (1-based). Each slice keeps the walk's order, so a step still
+ * finds what every earlier step of its slice left behind, and a slice starts like `--from`. No
+ * cut falls between a step and a step it needs, so both run in one slice. The slices are
+ * balanced by recorded seconds (`seconds[name]`; a step without a record counts as the median of
+ * those with one): the cut that makes the longest slice shortest.
+ */
+export function shardSteps(steps, { index, count }, seconds = {}) {
+  const known = steps
+    .map((step) => seconds[step.name])
+    .filter((value) => Number.isFinite(value) && value >= 0)
+    .sort((a, b) => a - b);
+  const median = known.length ? known[Math.floor(known.length / 2)] : 1;
+  const cost = steps.map((step) =>
+    Number.isFinite(seconds[step.name]) && seconds[step.name] >= 0
+      ? seconds[step.name]
+      : median,
+  );
+  const starts = sliceStarts(steps);
+  if (starts.length < count)
+    throw new Error(
+      `${steps.length} selected steps cut into at most ${starts.length} slices, not ${count}.`,
+    );
+  const prefix = [0];
+  for (const value of cost) prefix.push(prefix.at(-1) + value);
+  const sum = (from, to) => prefix[to] - prefix[from];
+  const m = steps.length;
+  // best[s][j]: the shortest longest slice cutting steps 0..j-1 into s slices; from[s][j] its
+  // last slice's start. A slice ends where the next may start, or at m.
+  const ends = [...starts.slice(1), m];
+  const best = Array.from({ length: count + 1 }, () => new Map());
+  const from = Array.from({ length: count + 1 }, () => new Map());
+  best[0].set(0, 0);
+  for (let s = 1; s <= count; s++)
+    for (const end of ends)
+      for (const start of starts) {
+        if (start >= end || !best[s - 1].has(start)) continue;
+        const value = Math.max(best[s - 1].get(start), sum(start, end));
+        if (!best[s].has(end) || value < best[s].get(end)) {
+          best[s].set(end, value);
+          from[s].set(end, start);
+        }
+      }
+  const bounds = [m];
+  for (let s = count; s > 0; s--) bounds.unshift(from[s].get(bounds[0]));
+  const slice = steps.slice(bounds[index - 1], bounds[index]);
+  return {
+    steps: slice,
+    seconds: sum(bounds[index - 1], bounds[index]),
+    longest: best[count].get(m),
+  };
 }

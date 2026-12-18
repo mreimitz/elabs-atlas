@@ -60,6 +60,7 @@ import {
   testConcurrency,
   treeHash,
   walkRerun,
+  walkShardsAsked,
 } from "./gate-plan.mjs";
 import {
   HEAVY_SLOTS,
@@ -397,6 +398,8 @@ function proofRunName(steps) {
       workers: workerCount([], process.env),
     });
   }
+  if (mode === "walk" && walkShardsAsked(passthrough) > 1)
+    return "`pnpm gate --walk -- --shards`, a parallel walk,";
   if (mode === "walk" && !passthrough.some((arg) => /^--only(=|$)/.test(arg)))
     return "`pnpm gate --walk` without --only";
   return null;

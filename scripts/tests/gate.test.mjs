@@ -964,7 +964,13 @@ test("a proof run started without the test supervisor's mark is refused before i
       false,
     );
 
-    for (const args of [["--full"], ["--db", "all"], ["--walk"]]) {
+    for (const args of [
+      ["--full"],
+      ["--db", "all"],
+      ["--walk"],
+      // DG-597: a parallel walk is a proof run even with --only.
+      ["--walk", "--", "--shards", "2", "--only", "beaWalk"],
+    ]) {
       const gate = spawnSync(
         process.execPath,
         [path.join(root, "scripts/gate.mjs"), ...args],

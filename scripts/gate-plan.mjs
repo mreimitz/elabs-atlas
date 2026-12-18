@@ -713,11 +713,26 @@ export function rerunArgs(args, steps) {
   const kept = [];
   for (let i = 0; i < args.length; i++) {
     const [flag, inline] = args[i].split(/=(.*)/s, 2);
-    if (flag === "--only" || flag === "--from") {
+    // DG-597: a rerun takes the failed steps whichever slice (--shard) they ran in.
+    if (flag === "--only" || flag === "--from" || flag === "--shard") {
       if (inline === undefined) i++;
     } else kept.push(args[i]);
   }
   return [...kept, "--only", steps.join(",")];
+}
+
+/**
+ * DG-597: how many slices a walk with these arguments asks for (`--shards n`), 1 without. More
+ * than one is a proof run: each slice starts its own server, database and browser, so it needs
+ * the machine to itself, not one shared lock slot.
+ */
+export function walkShardsAsked(args) {
+  let asked = 1;
+  for (let i = 0; i < args.length; i++) {
+    const [flag, inline] = args[i].split(/=(.*)/s, 2);
+    if (flag === "--shards") asked = Number(inline ?? args[++i]) || 1;
+  }
+  return asked;
 }
 
 /**

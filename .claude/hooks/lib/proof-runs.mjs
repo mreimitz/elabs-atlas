@@ -6,6 +6,8 @@
 // this check also covers worktrees whose scripts predate that refusal.
 
 const PROOF_MARK = /(^|\s)ATLAS_PROOF=1(\s|$)/;
+// DG-597: a walk in more than one slice starts a server, a database and a browser per slice.
+const PARALLEL_WALK = /(^|\s)--shards(=|\s+)0*([2-9]|[1-9]\d+)(\s|$)/;
 
 /** The proof run one shell command segment starts, or null. */
 function proofRunInSegment(segment) {
@@ -20,6 +22,8 @@ function proofRunInSegment(segment) {
   if (runs("gate") || /\bpnpm\s+(-C\s+\S+\s+)?(run\s+)?gate\b/.test(words)) {
     if (/(^|\s)--full\b/.test(words)) return "`pnpm gate --full`";
     if (/(^|\s)--db\s+all\b/.test(words)) return "`pnpm gate --db all`";
+    if (/(^|\s)--walk\b/.test(words) && PARALLEL_WALK.test(words))
+      return "`pnpm gate --walk -- --shards`, a parallel walk,";
     if (/(^|\s)--walk\b/.test(words) && !/(^|\s)--only\b/.test(words))
       return "`pnpm gate --walk` without --only";
   }
@@ -28,6 +32,8 @@ function proofRunInSegment(segment) {
     !/(^|\s)(--suite|--list|--[a-z-]+-only)\b/.test(words)
   )
     return "every DB suite";
+  if (runs("managed-e2e-browser") && PARALLEL_WALK.test(words))
+    return "a parallel browser walk (--shards)";
   if (runs("managed-e2e-browser") && !/(^|\s)(--only|--help|-h)\b/.test(words))
     return "the whole browser walk";
   if (/\bpnpm\s+(-C\s+\S+\s+)?(run\s+)?(check|test)(\s|$)/.test(words))

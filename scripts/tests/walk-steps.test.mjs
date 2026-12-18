@@ -2,8 +2,20 @@
 // rerun command for the steps a walk's log names as failed.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { rerunArgs, walkRerun, WALK_FAILED_STEPS } from "../gate-plan.mjs";
-import { selectSteps } from "./helpers/walk-steps.mjs";
+import {
+  rerunArgs,
+  walkRerun,
+  WALK_FAILED_STEPS,
+  walkShardsAsked,
+} from "../gate-plan.mjs";
+import {
+  parseShard,
+  selectSteps,
+  shardLimit,
+  shardsForLoad,
+  shardSteps,
+  walkProofRun,
+} from "./helpers/walk-steps.mjs";
 
 const steps = [
   { name: "beaWalk" },
@@ -79,6 +91,90 @@ test("the rerun arguments replace --only and --from and keep the rest", () => {
     ["--origin", "http://localhost:6181", "--only", "a,b"],
   );
   assert.deepEqual(rerunArgs(["--only=x"], ["a"]), ["--only", "a"]);
+  // DG-597: a failed step reruns on its own, not in the slice it ran in.
+  assert.deepEqual(
+    rerunArgs(["--shard", "2/3", "--shards=3", "--shard=1/2"], ["a"]),
+    ["--shards=3", "--only", "a"],
+  );
+});
+
+const timed = (list) => list.map(([name, needs]) => ({ name, needs }));
+const slices = (list, count, seconds) =>
+  Array.from({ length: count }, (_, at) =>
+    names(shardSteps(list, { index: at + 1, count }, seconds)),
+  );
+
+test("DG-597: --shard takes i/n with n up to 8", () => {
+  assert.deepEqual(parseShard("2/3"), { index: 2, count: 3 });
+  assert.deepEqual(parseShard("1/1"), { index: 1, count: 1 });
+  for (const text of ["0/2", "3/2", "1/9", "x", "1/", "/2", "1/2/3"])
+    assert.throws(() => parseShard(text), /--shard takes i\/n/, text);
+});
+
+test("DG-597: the slices cover every step once, in walk order, balanced by recorded time", () => {
+  const list = timed([["a"], ["b"], ["c"], ["d"], ["e"]]);
+  const seconds = { a: 10, b: 10, c: 10, d: 10, e: 40 };
+  assert.deepEqual(slices(list, 2, seconds), [["a", "b", "c", "d"], ["e"]]);
+  assert.deepEqual(slices(list, 3, { a: 30, b: 10, c: 10, d: 10, e: 30 }), [
+    ["a"],
+    ["b", "c", "d"],
+    ["e"],
+  ]);
+  assert.equal(shardSteps(list, { index: 1, count: 2 }, seconds).longest, 40);
+  assert.deepEqual(slices(list, 1, seconds), [["a", "b", "c", "d", "e"]]);
+});
+
+test("DG-597: a step and the step it needs run in one slice, even when that is less balanced", () => {
+  const list = timed([["a"], ["keys"], ["parity", ["keys"]], ["d"]]);
+  const seconds = { a: 10, keys: 10, parity: 10, d: 10 };
+  const cut = slices(list, 2, seconds);
+  assert.deepEqual(cut.flat(), ["a", "keys", "parity", "d"]);
+  assert.ok(
+    cut.some((slice) => slice.includes("keys") && slice.includes("parity")),
+    JSON.stringify(cut),
+  );
+  // Only two places to cut are left, so four slices are refused, not made unsafe.
+  assert.equal(shardLimit(list, 4), 3);
+  assert.equal(shardLimit(list, 2), 2);
+  assert.throws(
+    () => shardSteps(list, { index: 1, count: 4 }, seconds),
+    /4 selected steps cut into at most 3 slices, not 4/,
+  );
+});
+
+test("DG-597: a step without a recorded time counts as the median of those with one", () => {
+  const list = timed([["a"], ["b"], ["new"], ["c"]]);
+  // Median of 10, 10, 50 is 10: [a, b] 20 | [new, c] 60 would be worse than [a, b, new] 30 | [c] 50.
+  assert.deepEqual(slices(list, 2, { a: 10, b: 10, c: 50 }), [
+    ["a", "b", "new"],
+    ["c"],
+  ]);
+});
+
+test("DG-597: a parallel walk is a proof run; one slice of it is a focused run", () => {
+  assert.equal(walkShardsAsked(["--shards", "3", "--only", "a"]), 3);
+  assert.equal(walkShardsAsked(["--only", "a", "--shards=2"]), 2);
+  assert.equal(walkShardsAsked(["--shard", "1/2", "--only", "a"]), 1);
+  assert.equal(walkShardsAsked([]), 1);
+  assert.match(
+    walkProofRun({ only: ["a"], shards: 2 }),
+    /parallel browser walk \(--shards 2\)/,
+  );
+  assert.equal(walkProofRun({ only: ["a"], shards: 1 }), null);
+  assert.equal(walkProofRun({ only: ["a"] }), null);
+  assert.equal(walkProofRun({ only: ["a"], shards: undefined }), null);
+  assert.equal(walkProofRun({}), "The whole browser walk");
+  assert.match(walkProofRun({ from: "keysWalk" }), /from keysWalk on/);
+});
+
+test("DG-597: a parallel walk starts no more slices than fit below the load ceiling", () => {
+  // Each slice is about three of load; the ceiling is 12; at least one slice always runs.
+  assert.equal(shardsForLoad(3, 0, 12), 3);
+  assert.equal(shardsForLoad(8, 0, 12), 4);
+  assert.equal(shardsForLoad(3, 4, 12), 2);
+  assert.equal(shardsForLoad(3, 9, 12), 1);
+  assert.equal(shardsForLoad(8, 20, 12), 1);
+  assert.equal(shardsForLoad(1, 0, 12), 1);
 });
 
 test("the gate reads the last failed-steps line of a walk's log", () => {

@@ -363,6 +363,28 @@ test("DG-597: --audit-settle-ms only with --ephemeral, a whole number of millise
     assert.throws(() => parseDevArgs(argv), DevUsageError, argv.join(" "));
 });
 
+test("DG-597: ATLAS_VITE_CACHE_DIR gives a walk slice its own Vite cache beside the default one", () => {
+  assert.equal(devManaged.viteCacheDir({}), DEV_DEFAULTS.viteCacheDir);
+  assert.equal(
+    devManaged.viteCacheDir({
+      ATLAS_VITE_CACHE_DIR: ".vite-atlas-managed-shard-2",
+    }),
+    join(dirname(DEV_DEFAULTS.viteCacheDir), ".vite-atlas-managed-shard-2"),
+  );
+  for (const name of [
+    "../.vite-atlas-managed",
+    ".vite-atlas-managed/../../src",
+    ".vite",
+    "/tmp/.vite-atlas-managed",
+    ".vite-atlas-managed..x",
+  ])
+    assert.throws(
+      () => devManaged.viteCacheDir({ ATLAS_VITE_CACHE_DIR: name }),
+      DevUsageError,
+      name,
+    );
+});
+
 test("DG-390: --external-database is a plain flag that excludes --reset, --ephemeral and --db-port", () => {
   assert.equal(parseDevArgs(["--external-database"]).externalDatabase, true);
   const full = parseDevArgs([

@@ -483,7 +483,8 @@ function boardExportOf(hash: string): BoardExportAddress | null {
       : { publication: versionId }),
     theme: theme === "dark" ? "dark" : "light",
   };
-  if (pdf !== undefined) return { ...head, format: "pdf", pages: pdf.split(",") };
+  if (pdf !== undefined)
+    return { ...head, format: "pdf", pages: pdf.split(",") };
   const box = readRect(rect ?? "");
   const size = [Number(width), Number(height)];
   if (!box || size.some((n) => n > BOARD_EXPORT_LONG_SIDE)) return null;

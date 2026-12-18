@@ -22,7 +22,6 @@ import {
   type ChartSheetSelection,
 } from "./chart-sheet-shared";
 
-
 /** The text colour of a tone; the arrow and the words say the same without it. */
 const TONE_CLASS: Record<TableTone, string> = {
   positive: "text-success-text",

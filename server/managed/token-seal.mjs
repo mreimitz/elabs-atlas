@@ -322,7 +322,11 @@ export function createChartRenderImageSeal(keys) {
  * binding `whiteboard-export/<tenant>/<objectId>`, so no other kind of link ever opens as one.
  */
 export function createWhiteboardExportSeal(keys) {
-  return renderImageSeal(keys, WHITEBOARD_EXPORT_SEAL_INFO, "whiteboard-export");
+  return renderImageSeal(
+    keys,
+    WHITEBOARD_EXPORT_SEAL_INFO,
+    "whiteboard-export",
+  );
 }
 
 const SETTING_KEY = /^[a-z][a-z0-9-]{0,31}(\.[a-z][a-z0-9-]{0,31}){1,3}$/;

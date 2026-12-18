@@ -103,7 +103,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": ["atlas", "atlas-ops", "atlas-render"],
-      "description": "Image digests by name. atlas-builder (DG-390) and atlas-local (DG-528) are optional, so manifests written before they were built stay valid.",
+      "description": "Image digests by name. atlas-builder (DG-390), atlas-local (DG-528) and atlas-convert (DG-578) are optional, so manifests written before they were built stay valid; the release itself refuses to publish without every image of its list.",
       "properties": {
         "atlas": {
           "type": "string",
@@ -122,6 +122,10 @@
           "pattern": "^sha256:[0-9a-f]{64}$"
         },
         "atlas-local": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "atlas-convert": {
           "type": "string",
           "pattern": "^sha256:[0-9a-f]{64}$"
         }

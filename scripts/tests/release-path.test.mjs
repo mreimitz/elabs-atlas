@@ -248,6 +248,7 @@ test("a confirmed stable release runs the six steps in order and writes only aft
           `atlas-ops:${sha}`,
         ],
       ],
+      [node, ["scripts/smoke-convert-image.mjs", `atlas-convert:${sha}`]],
       opsRead,
       opsPull,
       [
@@ -809,7 +810,8 @@ test("on a terminal the owner answers y, types an override, or stops", async () 
     fs: override.fs,
   });
   assert.equal(result.confirmed, "0.4.0");
-  assert.equal(children(override.events).length, 9);
+  // Build, six smokes, upgrade check, push, manifest.
+  assert.equal(children(override.events).length, 10);
 
   const accepted = world({ packageVersion: "0.3.1" });
   const yes = await release({
@@ -951,6 +953,7 @@ test("a dry run plans every step and writes nothing", async () => {
       "scripts/smoke-render-image.mjs",
       "scripts/smoke-builder-image.mjs",
       "scripts/smoke-local-image.mjs",
+      "scripts/smoke-convert-image.mjs",
       "scripts/release/upgrade-check.mjs",
       "scripts/release/push.mjs",
       "scripts/release/manifest.mjs",

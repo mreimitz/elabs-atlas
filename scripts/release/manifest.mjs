@@ -41,6 +41,8 @@ export const IMAGE_ORDER = [
   "atlas-builder",
   // DG-528: the single-person image of the Docker Desktop stack, built on the release's atlas.
   "atlas-local",
+  // DG-578: the convert service (PDF and Office import), published with every release.
+  "atlas-convert",
 ];
 export const CONTRACT_KEYS = ["pack", "api", "mcp", "environment"];
 /** The A6 headings, in order, below the title. */

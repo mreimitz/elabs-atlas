@@ -8,6 +8,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   buildManifest,
+  IMAGE_ORDER,
   migrationsAdded,
   NOTE_HEADINGS,
   releaseNote,
@@ -91,6 +92,49 @@ test("DG-528: atlas-local is accepted but not required, and listed last", () => 
       buildManifest({
         facts: facts(),
         images: { ...images, "atlas-other": digest("6") },
+      }),
+    ),
+    [],
+  );
+});
+
+test("DG-578: atlas-convert is accepted but not required, and listed after atlas-local", () => {
+  const manifest = buildManifest({
+    facts: facts(),
+    images: {
+      "atlas-convert": digest("6"),
+      "atlas-local": digest("5"),
+      ...images,
+      "atlas-builder": digest("4"),
+    },
+  });
+  assert.deepEqual(validateManifest(manifest), []);
+  // Every release builds, smokes and pushes it: release.mjs refuses a push without a digest
+  // for each image of this list.
+  assert.deepEqual(IMAGE_ORDER.slice(-2), ["atlas-local", "atlas-convert"]);
+  assert.deepEqual(Object.keys(manifest.images), [
+    "atlas",
+    "atlas-ops",
+    "atlas-render",
+    "atlas-builder",
+    "atlas-local",
+    "atlas-convert",
+  ]);
+  // A manifest written before atlas-convert existed stays valid.
+  assert.deepEqual(
+    validateManifest(
+      buildManifest({
+        facts: facts(),
+        images: { ...images, "atlas-local": digest("5") },
+      }),
+    ),
+    [],
+  );
+  assert.notDeepEqual(
+    validateManifest(
+      buildManifest({
+        facts: facts(),
+        images: { ...images, "atlas-convert": "sha256:short" },
       }),
     ),
     [],

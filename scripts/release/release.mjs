@@ -35,8 +35,8 @@
  *      override that differs is refused with the bump to commit first. Confirmation comes
  *      before the build because the version is baked into the image labels. Edge has no
  *      proposal; its version `0.0.0-edge.<12 hex>` is confirmed the same way.
- *   3. Build: scripts/release/build-images.mjs (five images, `<image>:sha-<12 hex>`).
- *   4. Smokes: scripts/smoke-{managed,ops,render,builder,local}-image.mjs, each given its image
+ *   3. Build: scripts/release/build-images.mjs (six images, `<image>:sha-<12 hex>`).
+ *   4. Smokes: scripts/smoke-{managed,ops,render,builder,local,convert}-image.mjs, each given its image
  *      tag as its first argument (every smoke reads its tag from argv[2]); the local smoke also
  *      gets the release's atlas-ops tag as its second, for the database jobs of its stack.
  *   5. Upgrade check (scripts/release/upgrade-check.mjs --new-ops --previous --version
@@ -105,7 +105,8 @@ export const CHANGE_KINDS = Object.freeze(["breaking", "added", "changed"]);
 /**
  * Step 4: each smoke script with the images it is given, in argument order (A7 names managed,
  * ops and render). The first is the image it checks; the local smoke (DG-528) also runs the
- * release's atlas-ops for the database jobs of its stack.
+ * release's atlas-ops for the database jobs of its stack. The convert smoke (DG-578) converts
+ * its sample files with the network off.
  */
 export const SMOKES = Object.freeze([
   ["scripts/smoke-managed-image.mjs", "atlas"],
@@ -113,6 +114,7 @@ export const SMOKES = Object.freeze([
   ["scripts/smoke-render-image.mjs", "atlas-render"],
   ["scripts/smoke-builder-image.mjs", "atlas-builder"],
   ["scripts/smoke-local-image.mjs", "atlas-local", "atlas-ops"],
+  ["scripts/smoke-convert-image.mjs", "atlas-convert"],
 ]);
 const DIGEST = /^sha256:[0-9a-f]{64}$/;
 /** The build name pattern of schema/release-manifest.v1.json. */

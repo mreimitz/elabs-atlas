@@ -6,7 +6,9 @@ the convert service itself (/app/services/convert/service.py), everything in it 
 third-party software, redistributed unmodified under its own licence. This file says where
 each licence text is in the image and where to get the source of the copyleft parts.
 Which licences were found, and how, is recorded in
-docs/findings/2026-12-18-convert-image-licences.md in the Atlas repository.
+docs/findings/2026-12-18-convert-image-licences.md (both platforms) and
+docs/findings/2026-12-18-convert-image-licences-amd64.md (what differs on linux/amd64) in
+the Atlas repository.
 
 
 1. Operating system (Debian 12 "bookworm")
@@ -34,6 +36,9 @@ licence texts are in its folder
 
 (in licenses/, or as LICENSE* files), and its declared licence is in METADATA there.
 certifi and tqdm are under MPL-2.0: their source is the matching release on PyPI.
+setuptools (MIT) carries a vendored copy of autocommand under LGPL-3.0, licence text in
+/opt/venv/lib/python3.12/site-packages/setuptools/_vendor/autocommand-<version>.dist-info/;
+its source is the setuptools release on PyPI.
 
 Native libraries bundled inside wheels:
 
@@ -46,9 +51,17 @@ Native libraries bundled inside wheels:
     FFmpeg source it builds), and https://ffmpeg.org/download.html. The libraries are
     separate shared objects and may be replaced.
   - torch and torchvision: licence and third-party notices in their dist-info folders.
+    torch also bundles libgomp and libgfortran from GCC (GPL-3 with the GCC Runtime
+    Library Exception) in /opt/venv/lib/python3.12/site-packages/torch/lib/.
+  - torch, linux/amd64 image only: Intel(R) oneAPI Math Kernel Library (oneMKL), linked
+    into torch/lib/libtorch_cpu.so, under the Intel Simplified Software License, whose
+    terms are reproduced in section 4 below; the torch wheel does not ship them.
   - pypdfium2: PDFium and its build dependencies, licence texts in its dist-info folder.
   - numpy and scipy: OpenBLAS and libgfortran (GPL-3 with the GCC Runtime Library
     Exception), licence texts in their dist-info folders.
+  - opencv-python-headless and scipy, linux/amd64 image only: libquadmath from GCC
+    (LGPL-2.1 or later), in their .libs folders. Source: the GCC release at
+    https://gcc.gnu.org/ (libquadmath/ in the GCC source tree).
 
 
 3. Models (/opt/models)
@@ -64,6 +77,76 @@ Native libraries bundled inside wheels:
   - RapidOcr: PaddleOCR models converted by RapidOCR, Apache-2.0. Attribution and
     checksums: MODEL_LICENSES.md and LICENSE in
     /opt/venv/lib/python3.12/site-packages/rapidocr-<version>.dist-info/licenses/.
+
+
+4. Intel Simplified Software License (oneMKL inside torch, linux/amd64 image only)
+---------------------------------------------------------------------------------
+
+Intel(R) oneAPI Math Kernel Library, redistributed unmodified inside
+torch/lib/libtorch_cpu.so. Its terms, as Intel publishes them with oneMKL:
+
+Intel Simplified Software License (Version October 2022)
+
+Use and Redistribution. You may use and redistribute the software, which is provided in
+binary form only, (the "Software"), without modification, provided the following
+conditions are met:
+
+* Redistributions must reproduce the above copyright notice and these terms of use in the
+  Software and in the documentation and/or other materials provided with the distribution.
+* Neither the name of Intel nor the names of its suppliers may be used to endorse or
+  promote products derived from this Software without specific prior written permission.
+* No reverse engineering, decompilation, or disassembly of the Software is permitted, nor
+  any modification or alteration of the Software or its operation at any time, including
+  during execution.
+
+No other licenses. Except as provided in the preceding section, Intel grants no licenses or
+other rights by implication, estoppel or otherwise to, patent, copyright, trademark, trade
+name, service mark or other intellectual property licenses or rights of Intel.
+
+Third party software. "Third Party Software" means the files (if any) listed in the
+"third-party-software.txt" or other similarly-named text file that may be included with the
+Software. Third Party Software, even if included with the distribution of the Software, may
+be governed by separate license terms, including without limitation, third party license
+terms, open source software notices and terms, and/or other Intel software license terms.
+These separate license terms solely govern Your use of the Third Party Software.
+
+DISCLAIMER. THIS SOFTWARE IS PROVIDED "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE, AND NON-INFRINGEMENT ARE DISCLAIMED. THIS SOFTWARE IS NOT INTENDED FOR
+USE IN SYSTEMS OR APPLICATIONS WHERE FAILURE OF THE SOFTWARE MAY CAUSE PERSONAL INJURY OR
+DEATH AND YOU AGREE THAT YOU ARE FULLY RESPONSIBLE FOR ANY CLAIMS, COSTS, DAMAGES,
+EXPENSES, AND ATTORNEYS' FEES ARISING OUT OF ANY SUCH USE, EVEN IF ANY CLAIM ALLEGES THAT
+INTEL WAS NEGLIGENT REGARDING THE DESIGN OR MANUFACTURE OF THE SOFTWARE.
+
+LIMITATION OF LIABILITY. IN NO EVENT WILL INTEL BE LIABLE FOR ANY DIRECT, INDIRECT,
+INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT
+LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+No support. Intel may make changes to the Software, at any time without notice, and is not
+obligated to support, update or provide training for the Software.
+
+Termination. Your right to use the Software is terminated in the event of your breach of
+this license.
+
+Feedback. Should you provide Intel with comments, modifications, corrections, enhancements
+or other input ("Feedback") related to the Software, Intel will be free to use, disclose,
+reproduce, license or otherwise distribute or exploit the Feedback in its sole discretion
+without any obligations or restrictions of any kind, including without limitation,
+intellectual property rights or licensing obligations.
+
+Compliance with laws. You agree to comply with all relevant laws and regulations governing
+your use, transfer, import or export (or prohibition thereof) of the Software.
+
+Governing law. All disputes will be governed by the laws of the United States of America
+and the State of Delaware without reference to conflict of law principles and subject to
+the exclusive jurisdiction of the state or federal courts sitting in the State of Delaware,
+and each party agrees that it submits to the personal jurisdiction and venue of those
+courts and waives any objections. THE UNITED NATIONS CONVENTION ON CONTRACTS FOR THE
+INTERNATIONAL SALE OF GOODS (1980) IS SPECIFICALLY EXCLUDED AND WILL NOT APPLY TO THE
+SOFTWARE.
 
 
 Questions about this notice: open an issue in the Atlas repository.

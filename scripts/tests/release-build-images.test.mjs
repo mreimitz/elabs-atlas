@@ -168,6 +168,16 @@ function imageArgs(image, tag, f) {
         tag,
         ".",
       ];
+    case "atlas-convert":
+      // DG-578: the convert service, with the same A4 label arguments as the others.
+      return [
+        "--file",
+        "services/convert/Dockerfile",
+        "--tag",
+        tag,
+        ...labelArgs(f),
+        ".",
+      ];
   }
   throw new Error(image);
 }
@@ -177,7 +187,7 @@ const inspects = IMAGE_ORDER.map((image) => [
   ["image", "inspect", `${image}:${sha}`],
 ]);
 
-test("below 1.0.0 the five images are built for one platform with --load, then read back", () => {
+test("below 1.0.0 the six images are built for one platform with --load, then read back", () => {
   const f = facts("stable", "0.4.0");
   const fake = fakeRunner({ packageVersion: "0.4.0", f });
   const result = buildImages({

@@ -74,7 +74,7 @@ test("a placeholder or wrong-shaped value fails", () => {
   assert.match(problems[0], /org\.atlas\.schema.*differs from release facts/);
 });
 
-test("build arguments carry every A4 value and only the web, ops, render and builder images take them", () => {
+test("build arguments carry every A4 value and only the web, ops, render, convert and builder images take them", () => {
   const labels = { facts, created, pack: "neutral" };
   const tags = {
     managed: "m",
@@ -83,7 +83,7 @@ test("build arguments carry every A4 value and only the web, ops, render and bui
     convert: "c",
     builder: "b",
   };
-  for (const kind of ["managed", "ops", "render", "builder"]) {
+  for (const kind of ["managed", "ops", "render", "convert", "builder"]) {
     const args = imageBuildArgs(kind, tags, labels);
     assert.equal(args.at(-1), ".");
     for (const { label, arg } of A4_LABELS)
@@ -94,10 +94,6 @@ test("build arguments carry every A4 value and only the web, ops, render and bui
     assert.equal(args.filter((a) => a === "--build-arg").length, 8);
   }
   assert.equal(labelBuildArgs(facts, labels).length, 16);
-  assert.deepEqual(
-    imageBuildArgs("convert", tags, labels),
-    imageBuildArgs("convert", tags),
-  );
   assert.deepEqual(imageBuildArgs("builder", tags), [
     "build",
     "--target",

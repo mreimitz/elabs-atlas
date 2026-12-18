@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
- * Build the five release images for one version and one commit (contract A1/A4, step 3 of
- * A7, DG-391; atlas-local DG-528).
+ * Build the six release images for one version and one commit (contract A1/A4, step 3 of
+ * A7, DG-391; atlas-local DG-528; atlas-convert DG-578).
  *
  * CLI:
  *   node scripts/release/build-images.mjs --channel edge|rc|stable [--rc N] [--commit <40 hex>]
  *     [--staging-registry <host[:port]/namespace>] [--dry-run]
  *
  * The images are IMAGE_ORDER (scripts/release/manifest.mjs): atlas, atlas-ops, atlas-render,
- * atlas-builder, atlas-local. Each is tagged locally `<image>:sha-<12 hex>`, the local source
+ * atlas-builder, atlas-local, atlas-convert. Each is tagged locally `<image>:sha-<12 hex>`, the local source
  * scripts/release/push.mjs reads by default. The `docker build` arguments come from
  * imageBuildArgs (scripts/local-image.mjs) and the A4 label values from labelBuildArgs
  * (scripts/image-labels.mjs); the version, build name, schema, pack contract and source come
@@ -44,7 +44,7 @@
  *     The builder is removed on every path, a failed build included.
  *
  * After the build every local image is read back (`docker image inspect`): every A4 label is
- * present, valid and equal to the release facts, and all five carry the same version,
+ * present, valid and equal to the release facts, and all six carry the same version,
  * revision, build and created values. Any difference refuses the build.
  *
  * Stdout on success: one JSON line {version, build, created, commit, channel, multiPlatform,
@@ -73,6 +73,7 @@ export const IMAGE_KINDS = Object.freeze({
   "atlas-render": "render",
   "atlas-builder": "builder",
   "atlas-local": "local",
+  "atlas-convert": "convert",
 });
 /** atlas-local is built on this image (its `runtime` build context). */
 const LOCAL_BASE = "atlas";
@@ -263,6 +264,7 @@ export function buildPlan({
       managed: kind === "local" ? targetOf(LOCAL_BASE) : target,
       ops: target,
       render: target,
+      convert: target,
       builder: target,
       local: target,
     };
@@ -348,7 +350,7 @@ function checkStagedIndex(result, ref, plan) {
 
 /**
  * Read the labels of every built local image back and refuse unless all are present, valid,
- * equal to the release facts, and identical across the five images.
+ * equal to the release facts, and identical across the six images.
  */
 export function readBackLabels(runner, plan, facts) {
   const problems = [];
@@ -394,7 +396,7 @@ export function readBackLabels(runner, plan, facts) {
 }
 
 /**
- * Build the five release images. Every command goes through `runner(command, args, options)`.
+ * Build the six release images. Every command goes through `runner(command, args, options)`.
  * @param {{
  *   channel: string, rc?: string, commit?: string, stagingRegistry?: string, dryRun?: boolean,
  *   runner?: Function, now?: Date, suffix?: string, log?: (line: string) => void,

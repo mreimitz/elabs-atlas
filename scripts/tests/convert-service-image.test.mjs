@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { REQUEST_ID_PATTERN } from "../../server/managed/request-id.mjs";
+import { A4_LABELS } from "../image-labels.mjs";
 import { imageBuildArgs } from "../local-image.mjs";
 
 /**
@@ -90,8 +91,23 @@ test("the convert image installs by hash, fetches its models at build time and r
   );
   assert.ok(runtime.some((line) => line.startsWith("HEALTHCHECK ")));
   const keywords = lines.map((line) => line.split(" ")[0]);
-  for (const forbidden of ["ARG", "SECRET", "ADD"])
+  for (const forbidden of ["SECRET", "ADD"])
     assert.ok(!keywords.includes(forbidden), forbidden);
+  // DG-578: the only build arguments are the empty-default A4 label values, declared after
+  // the last RUN, so no value reaches a build step or a layer.
+  const args = lines.filter((line) => line.startsWith("ARG "));
+  assert.deepEqual(
+    args.map((line) => line.slice(4)).sort(),
+    A4_LABELS.map(({ arg }) => `${arg}=`).sort(),
+  );
+  const lastRun = lines.findLastIndex((line) => line.startsWith("RUN "));
+  assert.ok(
+    lines.indexOf(args[0]) > lastRun,
+    "label arguments follow every RUN",
+  );
+  const label = lines.find((line) => line.startsWith("LABEL "));
+  for (const { label: key, arg } of A4_LABELS)
+    assert.ok(label.includes(`${key}="\${${arg}:-`), key);
   assert.ok(!lines.some((line) => line.includes("TOKEN=")));
 });
 
@@ -118,6 +134,16 @@ test("the convert image pins its layout models and ships a notice for every mode
     "CDLA-Permissive-2.0",
     "MODEL_LICENSES.md",
     ...pins.map((pin) => `https://huggingface.co/${pin[1]}`),
+    // The amd64 read (docs/findings/2026-12-18-convert-image-licences-amd64.md): the amd64
+    // torch links oneMKL without shipping its terms, so the notice carries them; GCC's
+    // runtime libraries and setuptools' vendored LGPL package are named with their source.
+    "Intel(R) oneAPI Math Kernel Library",
+    "Intel Simplified Software License (Version October 2022)",
+    "Redistributions must reproduce the above copyright notice and these terms of use",
+    "libquadmath",
+    "https://gcc.gnu.org/",
+    "libgomp",
+    "autocommand under LGPL-3.0",
   ])
     assert.ok(notice.includes(needed), needed);
 });
@@ -140,6 +166,29 @@ test("the convert image has its own build and smoke commands", async () => {
     "x-convert-test",
     ".",
   ]);
+  // DG-578: with release facts the convert build passes every A4 label value, like render.
+  const labelled = imageBuildArgs(
+    "convert",
+    { convert: "x-convert-test" },
+    {
+      facts: {
+        version: "1.2.3",
+        commit: "a".repeat(40),
+        source: "https://example.invalid/atlas",
+        build: "1.260101.000000",
+        packContract: { oldest: 1, current: 2 },
+        schema: 9,
+      },
+      created: "2026-01-01T00:00:00.000Z",
+      pack: "neutral",
+    },
+  );
+  assert.equal(labelled.at(-1), ".");
+  for (const { arg } of A4_LABELS)
+    assert.ok(
+      labelled.some((value) => value.startsWith(`${arg}=`)),
+      `convert passes ${arg}`,
+    );
 });
 
 test("the lock pins every package with hashes, CPU-only torch and no CUDA", async () => {

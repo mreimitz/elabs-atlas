@@ -7,8 +7,8 @@
 // `tags.managed` (build it first with `pnpm image:managed`): the web image is passed in as the
 // `runtime` build context, so the local image inherits its labels and baked release name and
 // takes no label arguments of its own.
-// The web, ops, render and builder builds also pass the contract A4 label values as build
-// arguments. ATLAS_PACK is the host-resolved pack id: it labels the image and, in the web build
+// The web, ops, render, convert and builder builds also pass the contract A4 label values as
+// build arguments. ATLAS_PACK is the host-resolved pack id: it labels the image and, in the web build
 // stage, also selects the bundled pack, so label and bundle agree by construction. The builder
 // carries only the neutral pack and is labelled so (BUILDER_PACK).
 import { spawnSync } from "node:child_process";
@@ -21,15 +21,16 @@ import {
 
 /**
  * The `docker build` arguments of each test image. With `labels` (`{facts, created, pack}`
- * from localBuildLabels), the web, ops, render and builder images also get the contract A4
- * label build arguments (scripts/image-labels.mjs); the convert image carries none, and the
- * local image inherits the web image's (it is built on `tags.managed`). The
+ * from localBuildLabels), the web, ops, render, convert and builder images also get the
+ * contract A4 label build arguments (scripts/image-labels.mjs), the convert image since it is
+ * published with every release (DG-578); the local image inherits the web image's (it is
+ * built on `tags.managed`). The
  * builder is always labelled with BUILDER_PACK, whatever pack the host resolved: it carries
  * only the neutral pack.
  */
 export function imageBuildArgs(kind, tags = localImageTags(), labels = null) {
   const args = plainBuildArgs(kind, tags);
-  if (!args || !labels || kind === "convert" || kind === "local") return args;
+  if (!args || !labels || kind === "local") return args;
   const values =
     kind === "builder" ? { ...labels, pack: BUILDER_PACK } : labels;
   return [...args.slice(0, -1), ...labelBuildArgs(values.facts, values), "."];
@@ -79,7 +80,9 @@ function plainBuildArgs(kind, tags) {
 
 if (import.meta.url === new URL(process.argv[1], "file:").href) {
   const kind = process.argv[2];
-  const labels = ["managed", "ops", "render", "builder"].includes(kind)
+  const labels = ["managed", "ops", "render", "convert", "builder"].includes(
+    kind,
+  )
     ? localBuildLabels()
     : null;
   const args = imageBuildArgs(kind, localImageTags(), labels);

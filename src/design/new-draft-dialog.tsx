@@ -365,8 +365,9 @@ function NewDraftBody({
           <>
             <Label htmlFor={`${id}-version`}>{NEW_DRAFT_LABELS.version}</Label>
             {versions.status === "loading" ? (
+              // The picker's own height (`SelectTrigger`, h-9): the dialog does not jump.
               <Skeleton
-                className="h-8 w-full"
+                className="h-9 w-full"
                 role="status"
                 aria-label={NEW_DRAFT_LABELS.loading}
                 data-slot="new-draft-versions-loading"

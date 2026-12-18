@@ -82,7 +82,8 @@ export function followManagedDocument({
   id: string;
   client: ManagedClient;
   current: () => RefreshedDocument | null;
-  apply: (loaded: RefreshedDocument, since: string) => void;
+  /** Returns `false` when the page could not take it now: it is read again soon. */
+  apply: (loaded: RefreshedDocument, since: string) => boolean | void;
   unavailable: (error: unknown) => void;
   /** The tab's change stream; without one the document is polled every 30 s. */
   feed?: DocumentChangeFeed;
@@ -99,13 +100,16 @@ export function followManagedDocument({
   // Something may have been missed: a check asked for while the tab was hidden, or one failed.
   let missed = false;
 
-  /** The next check after this one, or none. */
-  function plan(failed: boolean): number | null {
-    if (!failed) {
+  /**
+   * The next check after this one, or none. A head the page declined is read again from 2 s,
+   * doubling, whether or not the stream is up: nothing on the server failed.
+   */
+  function plan(failed: boolean, declined = false): number | null {
+    if (!failed && !declined) {
       retry = DOCUMENT_RETRY_MS;
       return refreshDelay(feed.up());
     }
-    if (!feed.up()) return DOCUMENT_STREAM_DOWN_MS;
+    if (!declined && !feed.up()) return DOCUMENT_STREAM_DOWN_MS;
     const wait = retry;
     retry = Math.min(retry * 2, DOCUMENT_REFRESH_MAX_RETRY_MS);
     return wait;
@@ -126,6 +130,7 @@ export function followManagedDocument({
     missed = false;
     running = true;
     let failed = false;
+    let declined = false;
     controller = new AbortController();
     const signal = controller.signal;
     const timeout = setTimeout(() => controller?.abort(), 10_000);
@@ -157,8 +162,7 @@ export function followManagedDocument({
         if (
           !stopped &&
           !signal.aborted &&
-          current()?.head.id === before.head.id
-        )
+          current()?.head.id === before.head.id &&
           apply(
             {
               document,
@@ -169,7 +173,13 @@ export function followManagedDocument({
               snapshotRevisionId: head.id,
             },
             before.head.id,
-          );
+          ) === false
+        ) {
+          // The page could not take it yet (still showing the previous document, or saving):
+          // read again soon. No event will ask again: this head's came already (DG-552).
+          declined = true;
+          missed = true;
+        }
       }
     } catch (error) {
       if (stopped) return;
@@ -184,7 +194,7 @@ export function followManagedDocument({
       clearTimeout(timeout);
       controller = null;
       running = false;
-      const next = again ? 0 : plan(failed);
+      const next = again ? 0 : plan(failed, declined);
       again = false;
       if (!stopped && next !== null)
         timer = setTimeout(() => void refresh(), next);

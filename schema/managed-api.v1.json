@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.86.0",
+    "version": "1.87.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -10516,6 +10516,56 @@
           "503": { "$ref": "#/components/responses/Error503" }
         },
         "description": "DG-326 (RS-27 concept 4.2): what a proposal to a theme, story design or document design does to whatever follows the design, for whoever may read the proposal (proposal.read; a proposal of any other kind, or one the caller may not read, is 404 not-found). Reads only. A submitted text with no manifest is 422 validation-failed; an exhausted read budget is 503."
+      }
+    },
+    "/api/v1/proposals/{proposalId}/design-preview": {
+      "get": {
+        "operationId": "getDesignPreview",
+        "summary": "get design proposal preview",
+        "security": [{ "managedSession": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "proposal.read",
+        "x-work-item": "DG-552",
+        "parameters": [
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "minLength": 1, "format": "uuid" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": { "type": "string", "minLength": 1 },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": { "const": "no-store" },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/DesignPreview" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": { "$ref": "#/components/responses/Error404" },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": { "$ref": "#/components/responses/Error422" },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
+        },
+        "description": "DG-552: what the designs of a proposal look like before the decision, for whoever may read the proposal (proposal.read): the proposal of a theme, story design, document design or theme package, also one that was never published. Any other kind and a proposal the caller may not read are the same 404 not-found; a proposal that is already decided is 409 conflict. Reads only; no published design, resolution or tenant default changes. A submitted text with no manifest is 422 validation-failed; an exhausted read budget is 503."
       }
     },
     "/api/v1/proposals/{proposalId}/template-review": {
@@ -35318,6 +35368,182 @@
         ],
         "additionalProperties": false
       },
+      "DesignPreviewSample": {
+        "type": "object",
+        "description": "DG-552: one stored document the caller may read, to draw the proposed design on. revisionId: the published revision, or the head of one never published. follows: whether it would take the proposed version when it is published.",
+        "properties": {
+          "kind": { "$ref": "#/components/schemas/DesignFollowerKind" },
+          "documentId": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "title": {
+            "type": "string",
+            "maxLength": 512,
+            "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+          },
+          "publicationId": {
+            "anyOf": [
+              { "type": "string", "format": "uuid", "maxLength": 36 },
+              { "type": "null" }
+            ]
+          },
+          "revisionId": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "follows": { "type": "boolean" }
+        },
+        "required": [
+          "kind",
+          "documentId",
+          "title",
+          "publicationId",
+          "revisionId",
+          "follows"
+        ],
+        "additionalProperties": false
+      },
+      "DesignPreviewDesign": {
+        "type": "object",
+        "description": "DG-552: one design of a proposal as it would be once published. change unchanged: a published design the proposal does not hold that follows its theme, so it stays as it is and takes the new look. manifest: its whole text as data. theme: the id of its effective theme in DesignPreview.themes. contract: a story design's compiler contract (as StoryContract.contract), null for every other kind. samples: at most three documents of each kind of content the design is for.",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["theme", "story-template", "document-design"],
+            "maxLength": 32
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "documentId": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "change": {
+            "type": "string",
+            "enum": ["added", "changed", "unchanged"],
+            "maxLength": 16
+          },
+          "version": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 64,
+            "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+          },
+          "previousVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 64,
+                "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+              },
+              { "type": "null" }
+            ]
+          },
+          "manifest": {
+            "type": "object",
+            "propertyNames": { "type": "string", "maxLength": 128 },
+            "maxProperties": 256,
+            "additionalProperties": {}
+          },
+          "theme": { "type": "string", "minLength": 16, "maxLength": 16 },
+          "contract": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoryContract/properties/contract"
+              },
+              { "type": "null" }
+            ]
+          },
+          "samples": {
+            "type": "array",
+            "maxItems": 6,
+            "items": { "$ref": "#/components/schemas/DesignPreviewSample" }
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "documentId",
+          "change",
+          "version",
+          "previousVersion",
+          "manifest",
+          "theme",
+          "contract",
+          "samples"
+        ],
+        "additionalProperties": false
+      },
+      "DesignPreview": {
+        "type": "object",
+        "description": "DG-552: the designs of an open proposal as they would look once published, and the published designs a proposed theme restyles, the theme first. package: the theme package proposed, null for a design's own proposal. themes: the effective themes the designs name, each once; a proposed version has no publication, so its publicationId is null there. omitted: how many designs a very large answer left out of designs; those it only restyles are left out first.",
+        "properties": {
+          "proposalId": { "type": "string", "format": "uuid", "maxLength": 36 },
+          "package": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[a-z][a-z0-9-]*$"
+                  },
+                  "version": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 64,
+                    "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+                  },
+                  "previousVersion": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 5,
+                        "maxLength": 64,
+                        "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+                      },
+                      { "type": "null" }
+                    ]
+                  },
+                  "step": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["major", "minor", "patch"],
+                        "maxLength": 16
+                      },
+                      { "type": "null" }
+                    ]
+                  }
+                },
+                "required": ["name", "version", "previousVersion", "step"],
+                "additionalProperties": false
+              },
+              { "type": "null" }
+            ]
+          },
+          "designs": {
+            "type": "array",
+            "maxItems": 60,
+            "items": { "$ref": "#/components/schemas/DesignPreviewDesign" }
+          },
+          "themes": {
+            "type": "array",
+            "maxItems": 60,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": { "type": "string", "minLength": 16, "maxLength": 16 },
+                "theme": { "$ref": "#/components/schemas/EffectiveTheme" }
+              },
+              "required": ["id", "theme"],
+              "additionalProperties": false
+            }
+          },
+          "omitted": { "type": "integer", "minimum": 0, "maximum": 1000 }
+        },
+        "required": ["proposalId", "package", "designs", "themes", "omitted"],
+        "additionalProperties": false
+      },
       "DesignImpact": {
         "type": "object",
         "description": "DG-326 (RS-27 concept 4.2): the impact report of a proposal to a design. DG-547: of a proposal to a theme package, the top level counts every document once, staysOnOldMajor lists everything the package's major holds back, and members holds each changed member's own report.",
@@ -55421,6 +55647,12 @@
             "getTemplateProposalReview",
             "setTemplateReviewStories"
           ]
+        },
+        {
+          "family": "design-preview",
+          "workItem": "DG-552",
+          "note": "The design tool gets a preview verb, with pictures, in the second part of DG-552.",
+          "operations": ["getDesignPreview"]
         },
         {
           "family": "story-sections",

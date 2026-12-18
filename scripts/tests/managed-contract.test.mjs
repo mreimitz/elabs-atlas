@@ -701,6 +701,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/proposals/{proposalId}",
     "GET /api/v1/proposals/{proposalId}/assets/{assetId}/content",
     "GET /api/v1/proposals/{proposalId}/design-impact",
+    "GET /api/v1/proposals/{proposalId}/design-preview",
     "GET /api/v1/proposals/{proposalId}/merge",
     "GET /api/v1/proposals/{proposalId}/review",
     "GET /api/v1/proposals/{proposalId}/snapshot",
@@ -5606,7 +5607,8 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
   // 1.84.0 (DG-536) a Media picture imported from a link.
   // 1.85.0 (DG-551) a theme package's files over a link, a new design in an open package draft.
   // 1.86.0 (DG-541) a whiteboard's comment anchors, Used in for one part, links to a place.
-  assert.equal(contract.info.version, "1.86.0");
+  // 1.87.0 (DG-552) what a design proposal looks like, for who decides on it (getDesignPreview).
+  assert.equal(contract.info.version, "1.87.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );

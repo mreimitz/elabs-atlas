@@ -16,6 +16,10 @@ import {
   requireManifest,
 } from "../../server/managed/design-impact.mjs";
 import {
+  MAX_PREVIEW_DESIGNS,
+  designPreview,
+} from "../../server/managed/design-preview.mjs";
+import {
   clearDesignResolutionCache,
   designIdentity,
 } from "../../server/managed/design-resolution.mjs";
@@ -804,4 +808,101 @@ test("independent document designs accept one bounded creation request", () => {
     { newDocumentDesign: { ...newDocumentDesign, theme: "custom" } },
   ])
     assert.throws(() => validateManagedModel("CreateDesignDraft", body));
+});
+
+// The fixture pins its theme; these designs follow it.
+const { "theme-version": PINNED_THEME, ...followingPaper } = whitepaper;
+const paperText = (extra = {}) =>
+  YAML.stringify({ ...followingPaper, ...extra });
+
+/** DG-552: what a proposal to `target` looks like, as `GET …/design-preview` answers it. */
+const preview = (w, target, manifest, options = {}) =>
+  designPreview(w.tx, {
+    proposed: [{ kind: target.kind, documentId: target.documentId, manifest }],
+    readable: everyone,
+    mayRead: everyone,
+    tenantId: TENANT,
+    contractOf: async () => null,
+    defaultArtwork: async () => null,
+    ...options,
+  });
+
+test("DG-552: a theme proposed alone shows the published designs that take its look, on their own work", async () => {
+  const { w, t1 } = await themeWorld();
+  const paper = w.publish("document-design", paperText());
+  const named = w.follower("doc", docText("design: whitepaper\n"));
+  const proposed = themeData("1.1.0", { accent: "#0A7A3A" });
+  const body = await preview(w, t1, proposed);
+  assert.deepEqual(
+    body.designs.map((d) => [d.kind, d.change, d.previousVersion, d.version]),
+    [
+      ["theme", "changed", "1.0.0", "1.1.0"],
+      ["story-template", "unchanged", "1.0.0", "1.0.0"],
+      ["document-design", "unchanged", "1.0.0", "1.0.0"],
+    ],
+  );
+  assert.equal(body.omitted, 0);
+  for (const d of body.designs) {
+    const { theme: drawn } = body.themes.find((entry) => entry.id === d.theme);
+    assert.equal(drawn.effective.light.roles["brand.accent"], "#0A7A3A");
+  }
+  const [, story, document] = body.designs;
+  assert.deepEqual(
+    story.samples.map((s) => [s.title, s.follows]),
+    [["Deck", true]],
+  );
+  // What takes the design comes first; the rest are examples.
+  assert.deepEqual(
+    document.samples.map((s) => [s.documentId === named.documentId, s.follows]),
+    [
+      [true, true],
+      [false, false],
+      [false, false],
+    ],
+  );
+  // A design the reader may not read is not named.
+  const less = await preview(w, t1, proposed, {
+    readable: async ({ publicationId }) =>
+      publicationId !== paper.publicationId,
+  });
+  assert.ok(!JSON.stringify(less).includes(paper.documentId));
+  assert.equal(less.designs.length, 2);
+});
+
+test("DG-552: a pinned design, one held on the old major and a proposal without a theme, restyle nothing else", async () => {
+  clearDesignResolutionCache();
+  const w = world();
+  const t1 = w.publish("theme", themeAt("1.0.0"));
+  w.defaults.theme = t1.documentId;
+  // A design that pins its theme never changes with it.
+  w.publish(
+    "document-design",
+    paperText({ design: "pinned", "theme-version": PINNED_THEME }),
+  );
+  const house = w.publish("story-template", await houseAt("1.0.0"), {
+    record: themeRecord(t1, "1.0.0"),
+  });
+  w.publish("document-design", paperText(), {
+    record: themeRecord(t1, "1.0.0"),
+  });
+  const kinds = (body) => body.designs.map((d) => [d.kind, d.change]);
+  assert.deepEqual(kinds(await preview(w, t1, themeData("2.0.0"))), [
+    ["theme", "changed"],
+  ]);
+  assert.equal((await preview(w, t1, themeData("1.1.0"))).designs.length, 3);
+  assert.deepEqual(
+    kinds(await preview(w, house, YAML.parse(await houseAt("1.1.0")))),
+    [["story-template", "changed"]],
+  );
+});
+
+test("DG-552: a preview stops at its limit, counts the rest and keeps what is proposed", async () => {
+  const { w, t1 } = await themeWorld();
+  for (let i = 0; i < MAX_PREVIEW_DESIGNS + 5; i++)
+    w.publish("document-design", paperText({ design: `paper-${i}` }));
+  const body = await preview(w, t1, themeData("1.1.0"));
+  assert.equal(body.designs.length, MAX_PREVIEW_DESIGNS);
+  assert.equal(body.designs[0].change, "changed");
+  // The theme, the story design and five papers more than the limit.
+  assert.equal(body.omitted, 7);
 });

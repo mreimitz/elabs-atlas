@@ -77,8 +77,10 @@ export function ReviewsBody({
   const generation = useReviews((state) => state.generation);
   return (
     <div className="@container/reviews flex min-h-0 min-w-0 flex-1 flex-col">
+      {/* Narrow: the scrolling column bleeds 4 px each side, so the rings and the headings'
+          own -mx-1 stay inside it (wide: each column does the same, `proposal-entry.tsx`). */}
       <div
-        className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto @min-[50rem]/reviews:grid @min-[50rem]/reviews:grid-cols-[16rem_minmax(0,1fr)_minmax(13rem,25%)] @min-[50rem]/reviews:grid-rows-[minmax(0,1fr)] @min-[50rem]/reviews:gap-4 @min-[50rem]/reviews:overflow-hidden"
+        className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto @max-[50rem]/reviews:-mx-1 @max-[50rem]/reviews:px-1 @min-[50rem]/reviews:grid @min-[50rem]/reviews:grid-cols-[16rem_minmax(0,1fr)_minmax(13rem,25%)] @min-[50rem]/reviews:grid-rows-[minmax(0,1fr)] @min-[50rem]/reviews:gap-4 @min-[50rem]/reviews:overflow-hidden"
         onClick={onClick}
       >
         <ReviewsList

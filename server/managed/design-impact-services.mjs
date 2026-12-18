@@ -1,7 +1,10 @@
 import { publicationReader } from "./story-templates.mjs";
 import { requireUuid } from "./facts.mjs";
 import { StoreError, isRefusal } from "./store-errors.mjs";
-import { packageOf } from "./design-packages.mjs";
+import { packageOf, parsePackage } from "./design-packages.mjs";
+import { versionStep } from "./design-versions.mjs";
+import { defaultThemeArtwork } from "./design-change-services.mjs";
+import { designPreview } from "./design-preview.mjs";
 import { DESIGN_RECORD_KINDS } from "./repositories/design-records.mjs";
 import { subjectData } from "./design-resolution.mjs";
 import {
@@ -31,8 +34,13 @@ import {
  * same checks, with the package a draft's design belongs to even when the draft is in no package
  * draft. DG-548: a package that is not published yet answers no `packageId` and no expected
  * publication.
+ *
+ * DG-552: `designPreview` (`GET /api/v1/proposals/{proposalId}/design-preview`) answers what the
+ * proposed designs look like, so an approver sees them before the decision (design-preview.mjs).
+ * A design or package nobody published yet has one too: it names no target document, only the
+ * folder it goes to.
  */
-export function createDesignImpactServices({ c }) {
+export function createDesignImpactServices({ c, compatibility }) {
   async function authorized(tx, actor, state, action, resource, operation) {
     const facts = await c.load(tx, actor, state, action, resource, operation);
     c.decide(facts, actor, state.now, action, resource, operation);
@@ -126,6 +134,17 @@ export function createDesignImpactServices({ c }) {
       expectedPublicationId: plan.current?.publicationId ?? null,
       ...packageBump(plan),
     };
+  }
+  /** The version of package publication `publicationId`, or null for none. */
+  async function packageVersionOf(tx, publicationId) {
+    if (publicationId === null) return null;
+    const [row] = await tx.designRecords.publications([publicationId]);
+    const texts = row
+      ? await tx.designRecords.revisionTexts([row.revisionId])
+      : new Map();
+    return (
+      parsePackage(texts.get(row?.revisionId) ?? "").manifest?.version ?? null
+    );
   }
   return {
     packageBump({ actor, documentId, text }) {
@@ -221,6 +240,68 @@ export function createDesignImpactServices({ c }) {
               resource,
             ),
           },
+        };
+      });
+    },
+    designPreview({ actor, proposalId }) {
+      return read(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        requireUuid(proposalId);
+        const facts = await authorized(tx, actor, state, "proposal.read", {
+          kind: "proposal",
+          id: proposalId,
+        });
+        const p = facts.proposals[proposalId];
+        // A decided proposal has nothing left to preview: what it published is in the Design area.
+        // Whoever may read it is told so; everyone else got `not-found` above.
+        if (p.status !== "submitted") throw new StoreError("conflict");
+        const documentId = p.targetDocumentId ?? p.submittedDocumentId;
+        const document = await tx.presentationTemplates.document(documentId);
+        const isPackage = document?.kind === "design-package";
+        if (!isPackage && !DESIGN_RECORD_KINDS.includes(document?.kind))
+          throw new StoreError("not-found");
+        const row = await tx.presentationTemplates.revisionText(
+          p.submittedRevisionId,
+        );
+        if (!row) throw new StoreError("not-found");
+        const manifest = requireManifest(
+          isPackage
+            ? parsePackage(row.text).manifest
+            : subjectData(document.kind, row.text),
+        );
+        const proposed = isPackage
+          ? (await proposalSnapshot(tx, proposalId)).drafts.map((draft) => ({
+              kind: draft.kind,
+              documentId: draft.memberDocumentId,
+              manifest: requireManifest(subjectData(draft.kind, draft.text)),
+            }))
+          : [{ kind: document.kind, documentId, manifest }];
+        const tenantId = c.settings.tenantId;
+        const preview = await designPreview(tx, {
+          proposed,
+          packageVersion: isPackage ? { documentId, manifest } : null,
+          readable: publicationReader(c, tx, actor, state),
+          mayRead: followerReader((action, subject) =>
+            authorized(tx, actor, state, action, subject),
+          ),
+          tenantId,
+          contractOf: (value) => compatibility().presentationContract(value),
+          defaultArtwork: () => defaultThemeArtwork(tx, tenantId),
+        });
+        const before = isPackage
+          ? await packageVersionOf(tx, document.publicationId)
+          : null;
+        return {
+          proposalId,
+          package: isPackage
+            ? {
+                name: manifest.package,
+                version: manifest.version,
+                previousVersion: before,
+                step: before ? versionStep(before, manifest.version) : null,
+              }
+            : null,
+          ...preview,
         };
       });
     },

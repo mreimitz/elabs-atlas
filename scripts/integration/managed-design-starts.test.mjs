@@ -16,6 +16,7 @@ import { call } from "./template-versions-fixture.mjs";
  * - S3: a copy as next version stays the same package.
  * - S4: a copy under a new name is a package of its own; the original does not change.
  * - S5: who may not change every section a start needs gets nothing.
+ * - DG-552: whoever decides on a new package sees every design in it first, and no one else does.
  * - DG-551: an open package draft takes a further new design, or stays as it was.
  */
 function refused(response, status, code) {
@@ -153,6 +154,45 @@ test("S1, S5: an empty package is private drafts, then one approval publishes al
     refused(await d.approveAs(who, p, erin), 404, "not-found");
   assert.deepEqual(await d.written(), proposed);
 
+  // DG-552: the approver sees what is in the package, not only its name and version.
+  const previewPath = `/api/v1/proposals/${p.id}/design-preview`;
+  const preview = await d.preview(erin, p);
+  assert.equal(preview.proposalId, p.id);
+  assert.deepEqual(preview.package, {
+    name: "autumn",
+    version: "1.0.0",
+    previousVersion: null,
+    step: null,
+  });
+  assert.equal(preview.omitted, 0);
+  assert.deepEqual(
+    preview.designs.map((one) => [
+      one.kind,
+      one.name,
+      one.change,
+      one.version,
+      one.previousVersion,
+    ]),
+    KINDS.map((kind) => [kind, "autumn", "added", "1.0.0", null]),
+  );
+  for (const one of preview.designs) {
+    assert.deepEqual(one.manifest, YAML.parse(drafts[one.kind][0].text));
+    // The new theme is nowhere published, and its designs are drawn in it all the same.
+    const { theme } = preview.themes.find((entry) => entry.id === one.theme);
+    assert.ok(theme.effective.light.tokens);
+    assert.equal(one.contract === null, one.kind !== "story-template");
+  }
+  assert.equal(preview.themes.length >= 1, true);
+  assert.ok(!JSON.stringify(preview).includes("proposed:"), "no stand-in id");
+  assert.deepEqual(
+    await d.preview(paula, p),
+    preview,
+    "its author sees it too",
+  );
+  for (const who of [theo, dora, nick])
+    refused(await w.get(who, previewPath), 404, "not-found");
+  assert.deepEqual(await d.written(), proposed, "a preview writes nothing");
+
   // All or nothing: the last design, then the package itself, cannot be written.
   for (const failing of ["document-design", "design-package"]) {
     await w.db.query(
@@ -191,6 +231,10 @@ test("S1, S5: an empty package is private drafts, then one approval publishes al
   const again = await approve();
   assert.equal(again.json.id, approved.id, again.body);
   assert.deepEqual(await d.written(), after);
+
+  // Decided: the designs are in the Design area now, and there is nothing left to preview.
+  // Whoever may read the proposal is told so (409 `conflict`, as the Preview tab reads it).
+  refused(await w.get(erin, previewPath), 409, "conflict");
 
   const { autumn } = await d.packages();
   assert.equal(autumn.id, approved.documentId);

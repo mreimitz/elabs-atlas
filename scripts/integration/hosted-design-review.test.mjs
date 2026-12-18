@@ -459,6 +459,44 @@ test("a theme minor lists every follower, and its approval moves the live view o
   assert.ok(!raw.includes("Hidden sketch"), "no unreadable title");
   assert.ok(!raw.includes(f.secret.id), "no unreadable id");
 
+  // DG-552: the theme as it would look, and the published designs that take it on their own, each
+  // on work that follows it. The fixture's diagrams are drafts of someone else, so none of them
+  // is offered, and nothing names the Hidden one.
+  const previewed = await w.get(
+    theo,
+    `/api/v1/proposals/${p.id}/design-preview`,
+  );
+  assert.equal(previewed.status, 200, previewed.body);
+  const preview = validateManagedModel("DesignPreview", previewed.json);
+  assert.equal(preview.package, null);
+  assert.deepEqual(
+    preview.designs.map((one) => [
+      one.kind,
+      one.documentId,
+      one.change,
+      one.samples.map((s) => [s.documentId, s.follows]),
+    ]),
+    [
+      ["theme", theme.id, "changed", []],
+      ["story-template", f.template.id, "unchanged", [[f.story.id, true]]],
+      ["document-design", f.whitepaper.id, "unchanged", [[f.note.id, true]]],
+    ],
+  );
+  for (const one of preview.designs) {
+    const drawn = preview.themes.find((entry) => entry.id === one.theme);
+    assert.equal(
+      drawn.theme.effective.light.roles["brand.accent"],
+      "#123456",
+      one.kind,
+    );
+  }
+  assert.ok(!previewed.body.includes(f.secret.id), "no unreadable id");
+  assertError(
+    await w.get(d.nick, `/api/v1/proposals/${p.id}/design-preview`),
+    404,
+    "not-found",
+  );
+
   // Theo approves his own proposal, which the report tells him first.
   assert.deepEqual(body.viewer, {
     author: true,
@@ -471,6 +509,16 @@ test("a theme minor lists every follower, and its approval moves the live view o
   };
   const approved = d.published(await w.approve(theo, p));
   assert.equal(approved.designMigrationReport, undefined, "only a major");
+  // Decided: whoever may read the proposal is told so; to anyone else it is still not there.
+  for (const [who, status, code] of [
+    [theo, 409, "conflict"],
+    [d.nick, 404, "not-found"],
+  ])
+    assertError(
+      await w.get(who, `/api/v1/proposals/${p.id}/design-preview`),
+      status,
+      code,
+    );
 
   for (const key of ["story", "note"]) {
     const publicationId = f[key].publicationId;
@@ -1250,6 +1298,24 @@ test("a new theme's proposal goes into Themes, and its approval publishes a new 
   assert.equal(p.targetFolderId, d.sections["design-themes"].id);
   // A reader of the area reviews nothing.
   assertError(await d.approveAs(rita, p, theo), 404, "not-found");
+  // DG-552: a design nobody published yet has a preview as well.
+  const previewed = await w.get(
+    theo,
+    `/api/v1/proposals/${p.id}/design-preview`,
+  );
+  assert.equal(previewed.status, 200, previewed.body);
+  const { designs, themes } = validateManagedModel(
+    "DesignPreview",
+    previewed.json,
+  );
+  assert.deepEqual(
+    designs.map((one) => [one.name, one.change, one.previousVersion]),
+    [["acme", "added", null]],
+  );
+  assert.equal(
+    themes[0].theme.effective.light.roles["brand.accent"],
+    "#123456",
+  );
 
   const approved = d.published(await w.approve(theo, p));
   assert.equal(approved.number, 1);

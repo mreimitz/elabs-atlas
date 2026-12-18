@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Preview real content against a draft design"
 description: "Before publishing, a design owner and their AI session render chosen real stories, documents, diagrams and illustrations against a draft package in light and dark, as page images or PDF, and see the version the change needs."
 tags: ["roadmap", "DG-552"]
-timestamp: "2026-12-17T15:10:27Z"
-status: "planned"
+timestamp: "2026-12-17T20:45:00Z"
+status: "active"
 depends_on: ["DG-547"]
 mcp: "in-item"
 ---

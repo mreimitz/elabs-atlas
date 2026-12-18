@@ -148,6 +148,8 @@ const C = "00000000-0000-4000-8000-00000000000c";
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 /** Longer than the view's relayout debounce (600 ms) and the stand-in's layout. */
 const SETTLE_MS = 900;
+/** How long a layout under way may take past that before the test reads what it shows. */
+const SETTLE_LIMIT_MS = 10_000;
 
 /** The inputs a page builds afresh on every mount: equal, never the same objects. */
 const inputOf = (id, text) => ({
@@ -190,10 +192,22 @@ async function mount(path, input) {
       Array.from(
         host.querySelectorAll('[data-slot="paged-view-sheets"] .pagedjs_page'),
       ),
+    // The debounce's time, then until a layout under way has ended: a machine that stalls
+    // fires the debounce late, and a fixed wait ended with the layout still running (the
+    // kept pages missing, "Laying the pages out…" on the next mount).
     async settle() {
       await act(async () => {
         await wait(SETTLE_MS);
       });
+      const deadline = Date.now() + SETTLE_LIMIT_MS;
+      while (
+        view()?.getAttribute("data-status") === "laying" &&
+        Date.now() < deadline
+      ) {
+        await act(async () => {
+          await wait(20);
+        });
+      }
     },
     async unmount() {
       await act(async () => reactRoot.unmount());

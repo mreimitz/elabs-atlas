@@ -797,13 +797,11 @@ test("print path: the paged view and the PDF place art by the published design t
     `${root}/src/managed/document-export/load-print-design.ts`,
     "utf8",
   );
+  assert.match(loader, /resolvedDocumentDesign\(\s*name,\s*design\?\.manifest/);
   assert.match(
     loader,
-    /resolvedDocumentDesign\(\s*name,\s*published\?\.manifest/,
+    /zonePlacements\(design\.manifest\.zones, theme\?\.logos\)/,
   );
-  assert.match(
-    loader,
-    /zonePlacements\(published\.manifest\.zones, theme\?\.logos\)/,
-  );
+  assert.match(loader, /return printDesignOf\(name, published, theme\);/);
   assert.match(loader, /loadDocumentDesign\(client, name, frontMatter\)/);
 });

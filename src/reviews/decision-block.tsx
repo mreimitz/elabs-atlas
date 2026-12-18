@@ -371,8 +371,9 @@ function DecisionForm<D extends string>({
           {DESIGN_IMPACT_LABELS.openReport}
         </Button>
       ) : null}
+      {/* "Approve and publish version 1.1.0…" is wider than the column at 1280 px: it wraps. */}
       <Button
-        className="self-start"
+        className="h-auto min-h-9 max-w-full self-start whitespace-normal py-1.5 text-left"
         variant={value === "approve" ? "default" : "outline"}
         disabled={!chosen || chosen.disabled || waiting !== null}
         onClick={() => chosen && onDecide(chosen.value)}

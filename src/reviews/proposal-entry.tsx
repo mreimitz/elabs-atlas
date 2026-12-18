@@ -95,6 +95,7 @@ import { DesignImpactSkeleton } from "./design-impact-skeleton";
 import { DesignPublishedNotice } from "./design-published-notice";
 import { ReviewTiles } from "./review-tiles";
 import { useDesignImpact } from "./use-design-impact";
+import { useDesignPreview } from "./use-design-preview";
 import { ProposalThreads, type ThreadAnchorOption } from "./proposal-threads";
 import {
   REVIEWS_MODAL_LABELS,
@@ -106,6 +107,7 @@ import {
 import { reviewsActions, type ReviewSelection } from "./reviews-store";
 
 const DesignImpactReport = lazy(() => import("./design-impact-report"));
+const DesignPreviewTab = lazy(() => import("./design-preview"));
 
 /** The kinds whose threads anchor to an element (the server's element anchors). */
 const ELEMENT_KINDS: readonly DocumentKind[] = [
@@ -466,6 +468,7 @@ function ProposalEntry({
   const [swapped, setSwapped] = useState(false);
   const [tab, setTab] = useState("changes");
   const [reportOpened, setReportOpened] = useState(false);
+  const [previewOpened, setPreviewOpened] = useState(false);
   const [published, setPublished] = useState<Publication | null>(null);
   const impactTab = useRef<HTMLButtonElement>(null);
   const { entryHead, awaitDecidedRead } = useDecisionLanding(state, attempt);
@@ -475,6 +478,7 @@ function ProposalEntry({
     setOpenThreads(null);
     setTab("changes");
     setReportOpened(false);
+    setPreviewOpened(false);
     setPublished(null);
   }, [id]);
 
@@ -483,12 +487,14 @@ function ProposalEntry({
   const kind = proposal?.kind ?? "diagram";
   // A design proposal that waits carries the impact report (DG-326). A decided one has none: the
   // report is worked out against what is live now, not what was live when it was decided.
-  const waitingDesign =
+  const previewable =
     proposal !== null &&
     proposal.status === "submitted" &&
-    targetId !== null &&
     DESIGN_PROPOSAL_KINDS.includes(kind);
+  // A new design changes nothing that exists: it has a preview (DG-552) and no impact report.
+  const waitingDesign = previewable && targetId !== null;
   const impact = useDesignImpact(waitingDesign ? id : null);
+  const preview = useDesignPreview(previewable && previewOpened ? id : null);
   // Approve waits until the report has loaded and been opened, not merely until it was fetched.
   useEffect(() => {
     if (tab === "impact" && impact.load.status === "ready")
@@ -802,7 +808,7 @@ function ProposalEntry({
           <DesignPublishedNotice report={published.designMigrationReport} />
         ) : null}
       </header>
-      {waitingDesign ? null : tiles}
+      {previewable ? null : tiles}
       {DESIGN_PROPOSAL_KINDS.includes(kind) ? null : publication &&
         viewed !== undefined &&
         views ? (
@@ -814,34 +820,53 @@ function ProposalEntry({
           {audienceText(publication.number, 0, views.uniqueViewers)}
         </Text>
       ) : null}
-      {waitingDesign ? (
-        <Tabs value={tab} onValueChange={setTab} className="min-w-0">
+      {previewable ? (
+        <Tabs
+          value={tab}
+          onValueChange={(next) => {
+            setTab(next);
+            if (next === "preview") setPreviewOpened(true);
+          }}
+          className="min-w-0"
+        >
           <TabsList aria-label={DESIGN_IMPACT_LABELS.tabs}>
             <TabsTrigger value="changes">
               {DESIGN_IMPACT_LABELS.changesTab}
             </TabsTrigger>
-            <TabsTrigger
-              ref={impactTab}
-              value="impact"
-              data-slot="design-impact-tab"
-            >
-              {DESIGN_IMPACT_LABELS.tab}
+            <TabsTrigger value="preview" data-slot="design-preview-tab">
+              {DESIGN_IMPACT_LABELS.previewTab}
             </TabsTrigger>
+            {waitingDesign ? (
+              <TabsTrigger
+                ref={impactTab}
+                value="impact"
+                data-slot="design-impact-tab"
+              >
+                {DESIGN_IMPACT_LABELS.tab}
+              </TabsTrigger>
+            ) : null}
           </TabsList>
           <TabsContent value="changes" className="flex min-w-0 flex-col gap-4">
             {tiles}
             <PackageMembers members={members} isAuthor={isAuthor} />
             {documents}
           </TabsContent>
-          <TabsContent value="impact" className="min-w-0">
+          <TabsContent value="preview" className="min-w-0">
             <Suspense fallback={<DesignImpactSkeleton />}>
-              <DesignImpactReport
-                load={impact.load}
-                onRetry={impact.retry}
-                author={isAuthor}
-              />
+              <DesignPreviewTab load={preview.load} onRetry={preview.retry} />
             </Suspense>
           </TabsContent>
+          {waitingDesign ? (
+            <TabsContent value="impact" className="min-w-0">
+              <Suspense fallback={<DesignImpactSkeleton />}>
+                <DesignImpactReport
+                  load={impact.load}
+                  onRetry={impact.retry}
+                  author={isAuthor}
+                />
+              </Suspense>
+            </TabsContent>
+          ) : null}
         </Tabs>
       ) : (
         <>

@@ -5,7 +5,10 @@
  * it. The finished first page moves into a shadow root with its own copy of the styles, and the
  * layout is taken down at once.
  */
-import type { PrintLayout } from "../../../managed/document-export/print-document";
+import type {
+  PrintDocumentInput,
+  PrintLayout,
+} from "../../../managed/document-export/print-document";
 
 /** Only the last of several fast choices is shown, so previews are laid out one by one. */
 let queue: Promise<unknown> = Promise.resolve();
@@ -60,11 +63,16 @@ export interface FirstPage {
   ready: (root: ShadowRoot) => Promise<void>;
 }
 
+/** DG-552: what a preview of a stored document sets besides its text. */
+export type PageChoice = Pick<PrintDocumentInput, "design" | "images">;
+
 async function layOut(
   text: string,
   name: string,
   signal: AbortSignal,
-): Promise<FirstPage> {
+  count: number,
+  choice: PageChoice,
+): Promise<FirstPage[]> {
   signal.throwIfAborted();
   const { layoutPrintDocument } =
     await import("../../../managed/document-export/print-document");
@@ -73,13 +81,13 @@ async function layOut(
     name,
     references: null,
     images: null,
+    ...choice,
     apart: true,
     signal,
   });
   try {
-    const page = layout.pages[0];
-    if (!page) throw new Error("The document has no page.");
-    return {
+    if (!layout.pages.length) throw new Error("The document has no page.");
+    return layout.pages.slice(0, count).map((page) => ({
       nodes: [
         ...appStyles(),
         pageStyles(layout),
@@ -98,19 +106,30 @@ async function layOut(
           ),
         );
       },
-    };
+    }));
   } finally {
     layout.cleanup();
   }
 }
 
-/** Lays out `text` after every earlier preview layout has ended. */
-export function firstPage(
+/** The first `count` pages of `text`, laid out after every earlier preview layout has ended. */
+export function firstPages(
+  text: string,
+  name: string,
+  signal: AbortSignal,
+  count: number,
+  choice: PageChoice = {},
+): Promise<FirstPage[]> {
+  const turn = queue.then(() => layOut(text, name, signal, count, choice));
+  queue = turn.catch(() => undefined);
+  return turn;
+}
+
+/** The first page alone. */
+export async function firstPage(
   text: string,
   name: string,
   signal: AbortSignal,
 ): Promise<FirstPage> {
-  const turn = queue.then(() => layOut(text, name, signal));
-  queue = turn.catch(() => undefined);
-  return turn;
+  return (await firstPages(text, name, signal, 1))[0]!;
 }

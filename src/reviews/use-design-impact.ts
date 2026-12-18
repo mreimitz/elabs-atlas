@@ -21,7 +21,9 @@ export type DesignImpactLoad =
   | { status: "ready"; impact: DesignImpact };
 
 /** What a refused read means on screen. */
-export function impactLoadOfError(error: unknown): DesignImpactLoad {
+export function impactLoadOfError(
+  error: unknown,
+): Exclude<DesignImpactLoad, { status: "ready" }> {
   if (isManagedApiError(error)) {
     if (error.status === 404) return { status: "restricted" };
     if (error.status === 422) return { status: "unreadable" };

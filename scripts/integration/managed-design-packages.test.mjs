@@ -398,6 +398,85 @@ test("P2: one changed document design needs a package version, and its report li
   assert.deepEqual(await d.versions(brief), ["1.0.1", "1.0.0", "1.4.0"]);
 });
 
+test("DG-552: a package's preview draws its other designs in the new theme, on documents the reader may read", async (t) => {
+  const d = await packageWorld(t);
+  const { w, erin, paula, theo, dora, nick, ids } = d;
+  await w.grant(w.brand, erin, "reader");
+  await d.backfill();
+  const story = await d.story("Story");
+  const paper = await d.paper("Paper");
+  const live = async () => [await d.view(story), await d.view(paper)];
+  const before = await live();
+
+  // A changed theme restyles the designs that stay as they are.
+  const { p } = await d.propose(
+    paula,
+    { theme: themeText("1.4.1", "#123456") },
+    "1.0.1",
+  );
+  const written = await d.written();
+  const preview = await d.preview(erin, p);
+  assert.deepEqual(
+    [preview.package.previousVersion, preview.package.version],
+    ["1.0.0", "1.0.1"],
+  );
+  assert.deepEqual(
+    preview.designs.map((one) => [one.name, one.change]).sort(),
+    [
+      ["brief", "unchanged"],
+      ["corporate", "changed"],
+      ["house-brand", "unchanged"],
+      ["house-notes", "unchanged"],
+      ["whitepaper", "unchanged"],
+    ],
+  );
+  const themeOf = (one) =>
+    preview.themes.find((entry) => entry.id === one.theme).theme.effective;
+  for (const one of preview.designs)
+    assert.equal(
+      themeOf(one).light.roles["brand.accent"],
+      "#123456",
+      `${one.name} takes the proposed theme`,
+    );
+  const design = (name) => preview.designs.find((one) => one.name === name);
+  assert.equal(design("corporate").previousVersion, "1.4.0");
+  assert.deepEqual(
+    design("house-brand").samples.map((s) => [s.documentId, s.follows]),
+    [[story, true]],
+  );
+  // A design nobody uses yet is drawn on a document of its kind.
+  assert.deepEqual(
+    design("house-notes").samples.map((s) => [s.documentId, s.follows]),
+    [[story, false]],
+  );
+  assert.deepEqual(
+    design("whitepaper").samples.map((s) => [s.documentId, s.follows]),
+    [[paper, true]],
+  );
+  // Paula owns the sections and does not read the Brand folder: no title reaches her.
+  const own = await d.preview(paula, p);
+  assert.deepEqual(
+    own.designs.flatMap((one) => one.samples),
+    [],
+  );
+  // Only who may read the proposal may read its preview: Theo owns the one section it changes,
+  // Dora and Nick do not.
+  assert.deepEqual(
+    (await d.preview(theo, p)).designs.flatMap((one) => one.samples),
+    [],
+  );
+  for (const who of [dora, nick])
+    refused(
+      await w.get(who, `/api/v1/proposals/${p.id}/design-preview`),
+      404,
+      "not-found",
+    );
+  // What is published is drawn as before, and nothing was written.
+  assert.deepEqual(await live(), before);
+  assert.deepEqual(await d.written(), written);
+  assert.equal(await d.currentVersion(ids.theme), "1.4.0");
+});
+
 test("members keep their own numbers: a person sets only the package's", async (t) => {
   const d = await packageWorld(t);
   const { w, erin, paula, ids } = d;

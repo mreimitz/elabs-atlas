@@ -47,7 +47,7 @@ function fakeFeed(up = false) {
   };
 }
 
-function setup(t, { feed } = {}) {
+function setup(t, { feed, declines = 0 } = {}) {
   t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
   const head = revision();
   let shown = {
@@ -82,6 +82,11 @@ function setup(t, { feed } = {}) {
     visible: () => visible,
     ...(feed ? { feed } : {}),
     apply: (value) => {
+      // The page declines what it cannot take yet (DG-552): it shows the previous document.
+      if (declines > 0) {
+        declines--;
+        return false;
+      }
       applied.push(value);
       shown = value;
     },
@@ -339,6 +344,29 @@ test("stream up: an own save's event that arrives before the save's answer canno
   assert.equal(s.applied.length, 0);
   assert.equal(s.shown(), answered);
 });
+
+for (const up of [true, false])
+  test(`stream ${up ? "up" : "down"}: a head the page could not take yet is read again from two seconds, not dropped (DG-552)`, async (t) => {
+    const feed = fakeFeed(up);
+    // A tab shown again from memory: its one check returns before the remembered copy is
+    // shown, and the event naming the change came while the tab was away. Twice: the doubling.
+    const s = setup(t, { feed, declines: 2 });
+    const remote = s.change();
+    await s.follower.refresh();
+    assert.equal(reads(s), 1);
+    assert.equal(s.applied.length, 0, "declined");
+    await advance(t, 2_000);
+    assert.equal(reads(s), 2, "read again after 2 s");
+    await advance(t, 3_000);
+    assert.equal(reads(s), 2, "the second wait is 4 s");
+    await advance(t, 1_000);
+    assert.equal(reads(s), 3);
+    assert.equal(s.shown().head.id, remote.head.id, "the newer head shows");
+    if (up) {
+      await advance(t, 5 * 60_000);
+      assert.equal(reads(s), 3, "and no timer once it is taken");
+    }
+  });
 
 test("stream up: an event arriving during a read reads once more after it", async (t) => {
   const feed = fakeFeed(true);

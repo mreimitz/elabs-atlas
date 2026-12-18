@@ -36,7 +36,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
@@ -53,19 +53,13 @@ import {
   releaseDesignText,
 } from "./helpers/release-design.mjs";
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
-import { testFixturePath } from "./helpers/dialect-fixtures.mjs";
+import { CORPORATE_1_1_2 } from "../../tests/fixtures/presentation-contract/corporate-sample-1.1.2.mjs";
 import { testPort, localSettings } from "../../server/local-settings.mjs";
 const DEV_SERVER_PORTS = (({ devPort, previewPort, serverPort }) => [
   devPort,
   previewPort,
   serverPort,
 ])(localSettings());
-// The frozen 1.1.2 text is the organization's own design: the active pack's checks hold it.
-const { CORPORATE_1_1_2 } = await import(
-  pathToFileURL(
-    testFixturePath("tests/fixtures/presentation-contract/corporate-1.1.2.mjs"),
-  ).href
-);
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const port = Number(process.env.ATLAS_DESIGN_AREA_PORT ?? testPort(5310));

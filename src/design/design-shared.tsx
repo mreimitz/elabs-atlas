@@ -408,7 +408,10 @@ export function useReturnFocus() {
     if (target?.isConnected) target.focus();
     else
       document
-        .querySelector<HTMLElement>("[data-design-area] main")
+        // The area's content column (a `<main>` before DG-328).
+        .querySelector<HTMLElement>(
+          '[data-design-area] > div > div[tabindex="-1"]',
+        )
         ?.focus({ preventScroll: true });
   }, []);
   return { remember, onCloseAutoFocus };

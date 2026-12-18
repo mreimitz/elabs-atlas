@@ -102,6 +102,8 @@ export interface PrintDocumentInput {
   settleTimeout?: number;
   /** DG-580: the page styles reach this layout alone, so an open Pages view stands still. */
   apart?: boolean;
+  /** DG-552: the design to lay it out in, such as one not published yet; absent: its own. */
+  design?: DocumentDesign;
   /**
    * DG-141 step 7: runs once the print is laid out, before the print dialog opens (the export
    * record is written here). A rejection opens no dialog and rejects `printDocument` with it.
@@ -216,6 +218,31 @@ async function publishedDocumentDesign(
   return loadPrintDesign(managedClient(), name, frontMatter);
 }
 
+/** The design `frontMatter` chooses, read within what is `left` of the print's time. */
+async function readDesign(
+  frontMatter: Record<string, unknown> | null,
+  left: () => number,
+  signal: AbortSignal | undefined,
+): Promise<DocumentDesign> {
+  // DG-329: a document that chooses none takes the tenant's default.
+  const tenantDefault = documentChosenDesign(frontMatter)
+    ? null
+    : await within(tenantDefaultDesign(), left(), signal);
+  aborted(signal);
+  const read = await within(
+    publishedDocumentDesign(
+      designOf(frontMatter, tenantDefault?.value ?? null),
+      frontMatter,
+    ),
+    left(),
+    signal,
+  );
+  aborted(signal);
+  if (!read)
+    throw new Error("The document design did not finish loading. Try again.");
+  return read.value;
+}
+
 /**
  * Draws, settles and lays out the print view on its surface, without opening the dialog. The
  * browser probe uses this; `printDocument` is the export menu's entry point.
@@ -254,23 +281,7 @@ export async function layoutPrintDocument(
   // published document design's zones; the frozen DG-178 layout only without one.
   await within(designOverrides.ready(), left(), signal);
   aborted(signal);
-  // DG-329: a document that chooses none takes the tenant's default.
-  const tenantDefault = documentChosenDesign(frontMatter)
-    ? null
-    : await within(tenantDefaultDesign(), left(), signal);
-  aborted(signal);
-  const designRead = await within(
-    publishedDocumentDesign(
-      designOf(frontMatter, tenantDefault?.value ?? null),
-      frontMatter,
-    ),
-    left(),
-    signal,
-  );
-  aborted(signal);
-  if (!designRead)
-    throw new Error("The document design did not finish loading. Try again.");
-  const design = designRead.value;
+  const design = input.design ?? (await readDesign(frontMatter, left, signal));
 
   const run = String((runs += 1));
   const surface = document.createElement("div");

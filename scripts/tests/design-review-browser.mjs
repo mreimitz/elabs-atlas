@@ -13,6 +13,9 @@
 // - The report: filled, capped, major with what stays, contrast drops, nothing follows, not past the
 //   current version, restricted, unreadable, capacity with Retry, failed with Retry; a sample's
 //   text follows its look in either app scheme.
+// - DG-552, the Preview tab: the proposed theme, a story design and a document design drawn in
+//   light and dark, then on real work by the slide, print and figure renderers; a sample that does
+//   not load; a new design has a Preview and no report; refused, and failed with Retry; the phone.
 // - Conflict (the base moved), read-only (decided), a refused approve, the published notice and
 //   its whole list.
 // - Text contrast AA, a visible focus ring 3:1, no sideways scroll at 390 (the document's or any
@@ -24,7 +27,7 @@ import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import tailwindcss from "@tailwindcss/vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
@@ -43,20 +46,15 @@ import {
   designLayer,
   mergeThemeLayers,
 } from "../../src/spec/theme-resolution.mjs";
+import { contractFromManifest } from "../../server/managed/story-template.mjs";
 import { loadOrganizationPack } from "../../server/organization-pack.mjs";
-import { testFixturePath } from "./helpers/dialect-fixtures.mjs";
+import { CORPORATE_1_1_2 } from "../../tests/fixtures/presentation-contract/corporate-sample-1.1.2.mjs";
 import { testPort, localSettings } from "../../server/local-settings.mjs";
 const DEV_SERVER_PORTS = (({ devPort, previewPort, serverPort }) => [
   devPort,
   previewPort,
   serverPort,
 ])(localSettings());
-// The frozen 1.1.2 text is the organization's own design: the active pack's checks hold it.
-const { CORPORATE_1_1_2 } = await import(
-  pathToFileURL(
-    testFixturePath("tests/fixtures/presentation-contract/corporate-1.1.2.mjs"),
-  ).href
-);
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 // The active pack's corporate story design when its starters ship one, else the frozen 1.1.2
@@ -301,20 +299,198 @@ const lookOf = (lookId, manifest) => {
 const CURRENT_LOOK = "aaaaaaaaaaaaaaaa";
 const PROPOSED_LOOK = "bbbbbbbbbbbbbbbb";
 const PROPOSED_ACCENT = "#B3261E";
+/** The proposal recolours these roles wherever the pack's corporate theme wrote their values. */
+const PROPOSED_THEME = JSON.parse(
+  Object.entries({
+    accent: PROPOSED_ACCENT,
+    "accent-strong": "#8C1D18",
+    "surface-dark": "#3A1E5C",
+    "surface-dark-deep": "#2A1444",
+  }).reduce(
+    (text, [role, value]) =>
+      text.replaceAll(
+        JSON.stringify(CORPORATE.manifest.brand[role]),
+        JSON.stringify(value),
+      ),
+    JSON.stringify({ ...CORPORATE.manifest, version: "1.1.0" }),
+  ),
+);
 const LOOKS = [
   lookOf(CURRENT_LOOK, CORPORATE.manifest),
-  // The proposal recolours every role the corporate theme writes, wherever it wrote it.
-  lookOf(
-    PROPOSED_LOOK,
-    JSON.parse(
-      JSON.stringify({ ...CORPORATE.manifest, version: "1.1.0" })
-        .replaceAll(/#009845/gi, PROPOSED_ACCENT)
-        .replaceAll(/#007A38/gi, "#8C1D18")
-        .replaceAll(/#19416C/gi, "#3A1E5C")
-        .replaceAll(/#0F2D4F/gi, "#2A1444"),
-    ),
-  ),
+  lookOf(PROPOSED_LOOK, PROPOSED_THEME),
 ];
+
+// ── DG-552: the preview's answer ──────────────────────────────────────────────────────────
+
+/** One effective theme of the answer: the proposed theme, under a design's own values. */
+function previewTheme(themeId, kind = null, manifest = null) {
+  const layers = [
+    ...(kind
+      ? [{ origin: `${kind}:own`, layer: designLayer(kind, manifest) }]
+      : []),
+    {
+      origin: `theme:${CORPORATE.name}`,
+      layer: designLayer("theme", PROPOSED_THEME),
+    },
+  ];
+  const theme = {
+    name: CORPORATE.name,
+    version: "1.1.0",
+    publicationId: null,
+  };
+  const effective = mergeThemeLayers(layers, SHIPPED_BASE, {
+    name: theme.name,
+    version: theme.version,
+  });
+  return {
+    id: themeId,
+    theme: {
+      theme,
+      design: null,
+      package: null,
+      chain: [],
+      problems: [],
+      defaults: [],
+      effective,
+      root: emitThemeRoot(effective),
+    },
+  };
+}
+
+const PREVIEW_STORY = `---
+template: ${STORY_DESIGN.name}
+title: "Quarterly results"
+---
+
+--- {#s-first layout=cover}
+# Quarterly results
+
+--- {#s-second layout=title-content}
+# What changed this quarter
+
+Revenue grew in every region.
+
+--- {#s-third layout=title-content}
+# What comes next
+
+Two launches and one new region.
+
+--- {#s-fourth layout=title-content}
+# Questions
+
+Ask anything.
+`;
+const PREVIEW_DOC = `---
+title: Security whitepaper
+type: Whitepaper
+design: ${WHITEPAPER.name}
+---
+
+# Security whitepaper
+
+## How access works {#access}
+
+Every read is checked on the server. A person sees what their role allows.
+
+| Role | May read | May publish |
+| ---- | -------- | ----------- |
+| Reader | Yes | No |
+| Owner | Yes | Yes |
+`;
+const PREVIEW_DIAGRAM = `diagram: "2"
+kind: marketecture
+title: Order flow
+regions:
+  - id: row
+    type: row
+    children:
+      - { id: shop, label: Shop, size: card, caption: Takes the order. }
+      - { id: billing, label: Billing, size: card, caption: Sends the invoice. }
+`;
+/** What the samples hold, by document: their stored text, or null for one that does not load. */
+const PREVIEW_TEXTS = new Map([
+  [id(0xc01), PREVIEW_DIAGRAM],
+  [id(0xc02), PREVIEW_STORY],
+  // An example that names a design nobody knows here is drawn under the proposed one.
+  [
+    id(0xc03),
+    PREVIEW_STORY.replace(/^template: .*$/m, "template: another-design"),
+  ],
+  [id(0xc04), null],
+  [id(0xc05), PREVIEW_DOC],
+]);
+const previewSample = (n, kind, title, follows = true, published = true) => ({
+  kind,
+  documentId: id(0xc00 + n),
+  title,
+  publicationId: published ? id(0xd00 + n) : null,
+  revisionId: id(0xe00 + n),
+  follows,
+});
+
+/** `variant`: `ready`, `long-name`, `added` (a new story design), `bare` (no samples). */
+function previewBody(variant, proposalId) {
+  const name = (title) =>
+    variant === "long-name" ? `${title} ${LONG}` : title;
+  const theme = {
+    kind: "theme",
+    name: CORPORATE.name,
+    documentId: CORPORATE.id,
+    change: "changed",
+    version: "1.1.0",
+    previousVersion: "1.0.0",
+    manifest: PROPOSED_THEME,
+    theme: "a".repeat(16),
+    contract: null,
+    samples: [previewSample(1, "diagram", name("Order flow"))],
+  };
+  const story = {
+    kind: "story-template",
+    name: STORY_DESIGN.name,
+    documentId: STORY_DESIGN.id,
+    change: variant === "added" ? "added" : "unchanged",
+    version: STORY_DESIGN.version,
+    previousVersion: variant === "added" ? null : STORY_DESIGN.version,
+    manifest: STORY_DESIGN.manifest,
+    theme: "b".repeat(16),
+    contract: contractFromManifest(STORY_DESIGN.manifest),
+    samples: [
+      previewSample(2, "story", name("Quarterly results")),
+      previewSample(3, "story", name("Partner update"), false, false),
+      previewSample(4, "story", name("Sales kickoff"), false),
+    ],
+  };
+  const paper = {
+    kind: "document-design",
+    name: WHITEPAPER.name,
+    documentId: WHITEPAPER.id,
+    change: "unchanged",
+    version: WHITEPAPER.version,
+    previousVersion: WHITEPAPER.version,
+    manifest: WHITEPAPER.manifest,
+    theme: "c".repeat(16),
+    contract: null,
+    samples: [previewSample(5, "doc", name("Security whitepaper"))],
+  };
+  const designs =
+    variant === "added"
+      ? [{ ...story, samples: [] }]
+      : [theme, story, paper].map((one) =>
+          variant === "bare" ? { ...one, samples: [] } : one,
+        );
+  const themes = [
+    previewTheme("a".repeat(16)),
+    previewTheme("b".repeat(16), "story-template", STORY_DESIGN.manifest),
+    previewTheme("c".repeat(16), "document-design", WHITEPAPER.manifest),
+  ].filter((one) => designs.some((design) => design.theme === one.id));
+  return valid("DesignPreview", {
+    proposalId,
+    package: null,
+    designs,
+    themes,
+    omitted: 0,
+  });
+}
 
 const LONG =
   "for the northern region with every appendix, annex and supplementary reference table kept together, along with the regional rollout notes of each quarter so far and the people who wrote them";
@@ -751,15 +927,16 @@ function reviewProposal(role, options = {}) {
   const { status = "submitted", base = "current", title, author } = options;
   return {
     id: PROPOSAL,
-    targetDocumentId: CORPORATE.id,
-    targetFolderId: null,
-    targetFolderPath: null,
+    // DG-552: a new design is sent to its section's folder; it has no document there yet.
+    targetDocumentId: options.added ? null : CORPORATE.id,
+    targetFolderId: options.added ? FOLDERS.stories : null,
+    targetFolderPath: options.added ? ["Design", "Story designs"] : null,
     createdDocumentId: null,
     submittedTitle: title ?? "Corporate",
-    kind: "theme",
+    kind: options.added ? "story-template" : "theme",
     author: author ?? PEOPLE.dana,
     submittedRevisionId: id(0x711),
-    expectedPublicationId: CORPORATE.publicationId,
+    expectedPublicationId: options.added ? null : CORPORATE.publicationId,
     status,
     baseStatus: base,
     summary: "A warmer accent for the corporate theme.",
@@ -775,10 +952,17 @@ function reviewBody(role, options) {
   const allowed = { allowed: true, reason: "allowed" };
   return valid("Review", {
     proposal: reviewProposal(role, options),
-    submitted: snapshot(id(0x711), proposedText),
-    base: snapshot(CORPORATE.revisionId, CORPORATE.text),
+    submitted: snapshot(
+      id(0x711),
+      options?.added ? STORY_DESIGN.text : proposedText,
+    ),
+    base: options?.added
+      ? null
+      : snapshot(CORPORATE.revisionId, CORPORATE.text),
     comparison: {
-      baseSnapshotId: `snapshot:${CORPORATE.revisionId.replaceAll("-", "")}`,
+      baseSnapshotId: options?.added
+        ? null
+        : `snapshot:${CORPORATE.revisionId.replaceAll("-", "")}`,
       targetSnapshotId: `snapshot:${id(0x711).replaceAll("-", "")}`,
       exactYamlDiff: "-version: 1.0.0\n+version: 1.1.0\n",
       changes: [{ kind: "metadata", path: "$.version", change: "changed" }],
@@ -813,6 +997,7 @@ async function serve(page, options) {
   const {
     role,
     impact = "ready",
+    preview = "ready",
     viewer,
     review = {},
     versions = "ok",
@@ -827,10 +1012,12 @@ async function serve(page, options) {
     unexpected: [],
     decided: false,
     impact,
+    preview,
     versions,
     proposals,
     posted: { drafts: [], approvals: [] },
     impactReads: 0,
+    previewReads: 0,
     release: null,
     releaseVersions: null,
   };
@@ -940,6 +1127,66 @@ async function serve(page, options) {
             ? { ...(viewer ?? THEME_VIEWER), mayApprove: false }
             : viewer,
         ),
+      );
+    }
+    if (
+      method === "GET" &&
+      path === `/api/v1/proposals/${PROPOSAL}/design-preview`
+    ) {
+      state.previewReads += 1;
+      const now = state.preview;
+      if (now === "restricted")
+        return json(route, 404, refusal("not-found", "Not found."));
+      if (now === "decided")
+        return json(route, 409, refusal("conflict", "Already decided."));
+      if (now === "unreadable")
+        return json(route, 422, refusal("no-manifest", "No manifest."));
+      if (now === "capacity")
+        return json(route, 503, refusal("capacity-exceeded", "Too much."));
+      if (now === "failed")
+        return json(route, 500, refusal("internal", "Something failed."));
+      return json(route, 200, previewBody(now, PROPOSAL));
+    }
+    // A sample's stored text: a published one by its publication, the other by its revision.
+    const sampleDocument = [...PREVIEW_TEXTS.keys()].find((documentId) => {
+      const n = documentId.slice(-2);
+      return (
+        path === `/api/v1/publications/${id(Number(`0xd${n}`))}/snapshot` ||
+        path ===
+          `/api/v1/documents/${documentId}/revisions/${id(Number(`0xe${n}`))}`
+      );
+    });
+    if (method === "GET" && sampleDocument) {
+      const text = PREVIEW_TEXTS.get(sampleDocument);
+      const n = sampleDocument.slice(-2);
+      const revisionId = id(Number(`0xe${n}`));
+      if (text === null)
+        return json(route, 404, refusal("not-found", "Not found."));
+      if (path.includes("/revisions/"))
+        return json(
+          route,
+          200,
+          valid(
+            "Revision",
+            revision({
+              id: revisionId,
+              documentId: sampleDocument,
+              yaml: text,
+            }),
+          ),
+        );
+      return json(
+        route,
+        200,
+        valid("PublicationSnapshot", {
+          publication: {
+            ...publicPublication(CORPORATE, 1, id(Number(`0xd${n}`))),
+            documentId: sampleDocument,
+            revisionId,
+          },
+          snapshot: snapshot(revisionId, text),
+          access: access(),
+        }),
       );
     }
     if (
@@ -1279,7 +1526,7 @@ async function nothingOverflows(page, where) {
     const limit = dialog.getBoundingClientRect().right + 1;
     const found = [];
     for (const node of dialog.querySelectorAll(
-      "[data-slot^=design-impact], [data-slot=reviews-approve-waiting], button, a",
+      "[data-slot^=design-impact], [data-slot^=design-preview], [data-slot=reviews-approve-waiting], button, a",
     )) {
       const box = node.getBoundingClientRect();
       if (box.width > 0 && box.right > limit)
@@ -1348,6 +1595,44 @@ async function openReport(page) {
   await reportTab(page).click();
 }
 
+const previewTab = (page) => page.locator('[data-slot="design-preview-tab"]');
+
+/** DG-552: the Preview tab, its samples brought near the viewport so each one draws. */
+async function openPreview(page) {
+  await reviewRow(page).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.waitFor();
+  await previewTab(page).waitFor();
+  await dialog.evaluate((node) =>
+    Promise.all(
+      node.getAnimations({ subtree: true }).map((each) => each.finished),
+    ),
+  );
+  await previewTab(page).click();
+}
+const previewDesign = (page, kind) =>
+  page.locator(`[data-slot="design-preview-design"][data-kind="${kind}"]`);
+const previewSampleAt = (page, n) =>
+  page.locator(
+    `[data-slot="design-preview-sample"][data-document="${id(0xc00 + n)}"]`,
+  );
+/** Scrolls to each sample that loads and waits until its own renderer has drawn it. */
+async function drawEverySample(page) {
+  for (const [n, drawn] of [
+    [1, '[data-slot="studio-card-picture"]'],
+    [2, '[data-slot="design-preview-slide"]'],
+    [3, '[data-slot="design-preview-slide"]'],
+    [5, '[data-slot="design-preview-page"]'],
+  ]) {
+    const sample = previewSampleAt(page, n);
+    await sample.scrollIntoViewIfNeeded();
+    await sample
+      .locator(drawn)
+      .first()
+      .waitFor({ state: "visible", timeout: 30_000 });
+  }
+}
+
 /** A report's state, its picture in the wanted schemes and sizes. */
 async function shotEverywhere(name, options, reach) {
   if (!shots || (only && !only.test(name))) return;
@@ -1383,10 +1668,10 @@ const sectionShown = async (page, section) => {
   await page.waitForTimeout(100);
 };
 
+// The area's content column, a focusable `div` beside the rail (it was a `<main>` before DG-328).
+const AREA_CONTENT = '[data-design-area] > div > div[tabindex="-1"]';
 const newDraft = (page) =>
-  page
-    .locator("[data-design-area] main")
-    .getByRole("button", { name: "New draft" });
+  page.locator(AREA_CONTENT).getByRole("button", { name: "New draft" });
 
 await check("a reader sees New draft nowhere", async () => {
   const run = await open({ role: "reader" });
@@ -1744,6 +2029,181 @@ for (const [state, slot, retryable, unopened, opened] of [
     },
   );
 }
+
+// ── DG-552: the Preview tab ───────────────────────────────────────────────────────────────
+
+await check(
+  "preview: every design and the reader's own work, light and dark",
+  async () => {
+    const run = await open({ role: "admin" });
+    const { page, api } = run;
+    await openReview(page);
+    assert.equal(api.previewReads, 0, "nothing is drawn until it is opened");
+    await previewTab(page).click();
+    await page.locator('[data-slot="design-preview"]').waitFor();
+    assert.deepEqual(
+      await page
+        .locator('[data-slot="design-preview-design"]')
+        .evaluateAll((nodes) => nodes.map((node) => node.dataset.kind)),
+      ["theme", "story-template", "document-design"],
+    );
+    for (const scheme of ["light", "dark"]) {
+      if (scheme === "dark")
+        await page
+          .locator('[data-slot="design-preview"]')
+          .getByRole("radio", { name: "Dark" })
+          .click();
+      await page
+        .locator(`[data-slot="design-preview"][data-scheme="${scheme}"]`)
+        .waitFor();
+      const theme = previewDesign(page, "theme");
+      await theme.scrollIntoViewIfNeeded();
+      // The proposed accent, never the published one's or the app's own.
+      await page.waitForFunction(
+        ([kind, accent]) =>
+          [
+            ...document.querySelectorAll(
+              `[data-slot="design-preview-design"][data-kind="${kind}"] [data-slot="design-preview-scheme"] *`,
+            ),
+          ].some((node) => {
+            const style = getComputedStyle(node);
+            return (
+              style.backgroundColor === accent ||
+              style.color === accent ||
+              style.fill === accent
+            );
+          }),
+        ["theme", "rgb(179, 38, 30)"],
+      );
+      await shot(page, `preview-theme-${scheme}-1280`);
+      await drawEverySample(page);
+      await previewSampleAt(page, 1)
+        .getByRole("img", {
+          name: `Order flow, ${scheme === "dark" ? "Dark" : "Light"}`,
+        })
+        .waitFor();
+      await previewSampleAt(page, 1).scrollIntoViewIfNeeded();
+      await shot(page, `preview-diagram-${scheme}-1280`);
+      await previewDesign(page, "story-template").evaluate((node) =>
+        node.scrollIntoView(),
+      );
+      await shot(page, `preview-story-design-${scheme}-1280`);
+      // A story's first slides, and how many there are.
+      const story = previewSampleAt(page, 2);
+      await story.evaluate((node) => node.scrollIntoView());
+      assert.equal(
+        await story.locator('[data-slot="design-preview-slide"]').count(),
+        3,
+      );
+      await saysExactly(
+        story.locator('[data-slot="design-preview-note"]'),
+        "First 3 of 4 slides",
+      );
+      await shot(page, `preview-stories-${scheme}-1280`);
+      await previewDesign(page, "document-design").evaluate((node) =>
+        node.scrollIntoView(),
+      );
+      await shot(page, `preview-document-design-${scheme}-1280`);
+      await previewSampleAt(page, 5).evaluate((node) => node.scrollIntoView());
+      await shot(page, `preview-document-${scheme}-1280`);
+    }
+    // What follows this version and what is only an example say so; one that does not load too.
+    assert.match(
+      await previewSampleAt(page, 2).innerText(),
+      /Takes this version/,
+    );
+    assert.match(await previewSampleAt(page, 3).innerText(), /Example only/);
+    await previewSampleAt(page, 4).scrollIntoViewIfNeeded();
+    await saysExactly(
+      previewSampleAt(page, 4).locator('[data-slot="design-preview-note"]'),
+      "This one did not load.",
+    );
+    assert.equal(api.previewReads, 1, "a scheme is no second read");
+    await noSideways(page, "preview 1280");
+    await run.finish();
+  },
+);
+
+await check("preview: it does not open Approve", async () => {
+  const run = await open({ role: "admin" });
+  const { page } = run;
+  await openPreview(page);
+  await page.locator('[data-slot="design-preview"]').waitFor();
+  // The report is what Approve waits for; the preview stands beside it.
+  await page.locator('[data-slot="reviews-approve-waiting"]').waitFor();
+  await run.finish();
+});
+
+await check("preview: a new design shows, and has no report", async () => {
+  const run = await open({
+    role: "admin",
+    preview: "added",
+    review: { added: true },
+  });
+  const { page } = run;
+  await openPreview(page);
+  const design = previewDesign(page, "story-template");
+  await design.waitFor();
+  assert.equal(await design.getAttribute("data-change"), "added");
+  assert.equal(await reportTab(page).count(), 0, "nothing can follow it yet");
+  await saysExactly(
+    design.locator('[data-slot="design-preview-note"]'),
+    "There is no story you can open to draw this on.",
+  );
+  await page.getByRole("radio", { name: /approve/i }).click();
+  assert.ok(await approveSubmit(page).isEnabled(), "Approve waits for nothing");
+  await design.evaluate((node) => node.scrollIntoView());
+  await shot(page, "preview-new-design-light-1280");
+  await run.finish();
+});
+
+await check(
+  "preview: refused, decided, unreadable, busy and failed",
+  async () => {
+    for (const [state, retryable] of [
+      ["restricted", false],
+      ["decided", false],
+      ["unreadable", false],
+      ["capacity", true],
+      ["failed", true],
+    ]) {
+      const run = await open({ role: "admin", preview: state });
+      const { page, api } = run;
+      await openPreview(page);
+      const panel = page.locator(`[data-slot="design-preview-${state}"]`);
+      await panel.waitFor();
+      assert.equal(await panel.getByRole("button").count(), retryable ? 1 : 0);
+      await shot(page, `preview-${state}-light-1280`);
+      if (retryable) {
+        api.preview = "ready";
+        await panel.getByRole("button").click();
+        await page.locator('[data-slot="design-preview"]').waitFor();
+      }
+      await run.finish();
+    }
+  },
+);
+
+await check("preview: at 390 px, long names, light and dark", async () => {
+  for (const theme of ["light", "dark"]) {
+    const run = await open({
+      role: "admin",
+      preview: "long-name",
+      theme,
+      viewport: PHONE,
+    });
+    const { page } = run;
+    await openPreview(page);
+    await page.locator('[data-slot="design-preview"]').waitFor();
+    await shot(page, `preview-long-${theme}-390`);
+    await drawEverySample(page);
+    await noSideways(page, `preview ${theme} 390`);
+    await nothingOverflows(page, `preview ${theme} 390`);
+    await previewSampleAt(page, 2).evaluate((node) => node.scrollIntoView());
+    await shot(page, `preview-long-stories-${theme}-390`);
+    await run.finish();
+  }
+});
 
 await check("a person the server refuses sees no Approve", async () => {
   const run = await open({
@@ -4824,8 +5284,15 @@ await check(
     await page.keyboard.press("Enter");
     await page.getByRole("dialog").waitFor();
     await reportTab(page).waitFor();
-    // Tab to the report's tab and open it by arrow, as the tab list reads.
+    // Tab to the report's tab and open it by arrow, as the tab list reads: What changed, the
+    // preview (DG-552), then the report.
     await tabTo(page, page.getByRole("tab", { name: "What changed" }));
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(
+      () =>
+        document.activeElement?.getAttribute("data-slot") ===
+        "design-preview-tab",
+    );
     await page.keyboard.press("ArrowRight");
     await page.locator('[data-slot="design-impact-report"]').waitFor();
     assert.equal(

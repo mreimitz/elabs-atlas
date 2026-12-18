@@ -1103,6 +1103,18 @@ export async function impactIndexes(
   };
 }
 
+/**
+ * DG-552: the index `subjects` resolve in over `designs` with proposed versions
+ * (`withProposedDesigns`), for a preview of them alone: `impactIndexes` without the two it
+ * compares with.
+ */
+export function proposedIndex(tx, designs, { readable, subjects }) {
+  return visitedIndex(tx, designs, {
+    readable: proposedReader(readable),
+    subjects,
+  });
+}
+
 /** What a theme or document design version reason is about, by its path, in plain words. */
 const DESIGN_REASON_SUBJECTS = Object.freeze([
   [/^\/effective\/(light|dark)\/tokens(\/|$)/, "a base token"],

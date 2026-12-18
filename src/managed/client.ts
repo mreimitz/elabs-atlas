@@ -133,9 +133,11 @@ import {
   parseDesignDraft,
   parseDesignDraftPackage,
   parseDesignImpact,
+  parseDesignPreview,
   type DesignDraft,
   type DesignDraftPackage,
   type DesignImpact,
+  type DesignPreview,
   parsePublishedTemplateContract,
   parseProposalStoryContract,
   parseStoryTemplatePanel,
@@ -1882,6 +1884,14 @@ export interface ManagedClient {
     proposalId: string,
     signal?: AbortSignal,
   ): Promise<DesignImpact>;
+  /**
+   * DG-552: `GET /api/v1/proposals/{proposalId}/design-preview` (`getDesignPreview`): the designs
+   * of an open proposal as they would look once published, to draw before the decision.
+   */
+  getDesignPreview(
+    proposalId: string,
+    signal?: AbortSignal,
+  ): Promise<DesignPreview>;
   /**
    * DG-228 D3 (planned): `POST /api/v1/proposals/{proposalId}/template-review-stories`
    * (`setTemplateReviewStories`), the author's 1 to 5 review stories, set once.
@@ -3931,6 +3941,12 @@ export function createManagedClient(
       get(
         `${V1}/proposals/${id(proposalId)}/design-impact`,
         parseDesignImpact,
+        signal,
+      ),
+    getDesignPreview: async (proposalId, signal) =>
+      get(
+        `${V1}/proposals/${id(proposalId)}/design-preview`,
+        parseDesignPreview,
         signal,
       ),
     getTemplateProposalReview: async (proposalId, signal) =>

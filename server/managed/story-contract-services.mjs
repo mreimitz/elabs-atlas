@@ -153,6 +153,6 @@ export function createPresentationContractServices(config) {
         });
     },
     ...createTemplateReviewServices({ c, compatibility }),
-    ...createDesignImpactServices({ c }),
+    ...createDesignImpactServices({ c, compatibility }),
   });
 }

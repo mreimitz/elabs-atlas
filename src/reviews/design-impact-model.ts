@@ -94,10 +94,57 @@ const CONTRAST_NEEDS = {
   graphic: "graphics need",
 } as const;
 
+/** DG-552: the words of the Preview tab. */
+export const DESIGN_PREVIEW_LABELS = {
+  loading: "Drawing this proposal",
+  failed: "The preview did not load",
+  retry: "Try again",
+  capacityTitle: "There is too much to draw right now",
+  capacityBody: "Nothing changed. Try again in a few minutes.",
+  unreadableTitle: "This version's design text cannot be read",
+  unreadableBody:
+    "Atlas cannot draw it. The author can fix it and send it again.",
+  restrictedTitle: "You cannot see this preview",
+  restrictedBody:
+    "This proposal is no longer open to you. Ask one of this section's design owners if you need it.",
+  decidedTitle: "This proposal has been decided",
+  decidedBody: "Reload the page to see the decision.",
+  intro:
+    "How everything looks once this is approved. Nothing published changes before that.",
+  scheme: "Preview scheme",
+  unchanged: "Same design, new theme",
+  standalone: { changed: "Changed", added: "New" },
+  layouts: "Every layout",
+  onWork: {
+    theme: "On your diagrams",
+    "story-template": "On your stories",
+    "document-design": "On your documents",
+  },
+  paper: "Documents print on light paper, so dark changes nothing here.",
+  noSamples: {
+    theme: "There is no diagram you can open to draw this on.",
+    "story-template": "There is no story you can open to draw this on.",
+    "document-design": "There is no document you can open to draw this on.",
+  },
+  follows: "Takes this version",
+  example: "Example only",
+  firstSlides: (shown: number, total: number) =>
+    `First ${shown} of ${total} slides`,
+  sampleLoading: "Drawing",
+  sampleFailed: "This one cannot be drawn.",
+  sampleUnread: "This one did not load.",
+  omitted: (count: number) =>
+    count === 1
+      ? "1 more design is not drawn here."
+      : `${count} more designs are not drawn here.`,
+  picture: (title: string, scheme: string) => `${title}, ${scheme}`,
+} as const;
+
 export const DESIGN_IMPACT_LABELS = {
   changesTab: "What changed",
   tab: "Impact report",
   tabs: "This proposal",
+  previewTab: "Preview",
   loading: "Working out what this version would change",
   failed: "The impact report did not load",
   retry: "Try again",
@@ -553,12 +600,22 @@ const SAMPLE_ROLES: Readonly<Record<string, string>> = {
  * `--atlas-brand-x` in the previews (`roleVariable`).
  */
 export function lookVariables(style: string): Record<string, string> {
+  return sampleVariables(
+    style.split(";").flatMap((declaration): [string, string][] => {
+      const at = declaration.indexOf(":");
+      return at < 0
+        ? []
+        : [[declaration.slice(0, at).trim(), declaration.slice(at + 1).trim()]];
+    }),
+  );
+}
+
+/** `lookVariables` over the properties themselves, as `contentThemeRoot` answers them (DG-552). */
+export function sampleVariables(
+  properties: Iterable<readonly [string, string]>,
+): Record<string, string> {
   const variables: Record<string, string> = {};
-  for (const declaration of style.split(";")) {
-    const at = declaration.indexOf(":");
-    if (at < 0) continue;
-    const name = declaration.slice(0, at).trim();
-    const value = declaration.slice(at + 1).trim();
+  for (const [name, value] of properties) {
     if (!name.startsWith("--") || !value) continue;
     variables[name] = value;
     if (name.startsWith("--atlas-brand-brand-"))

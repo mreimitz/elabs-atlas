@@ -1,3 +1,4 @@
+import type { EffectiveTheme } from "../../spec/theme-resolution.mjs";
 import { contentThemeRoot } from "../../themes/content-root.mjs";
 import { designPlacementsOf } from "../../catalog/design-overrides";
 import { resolvedDocumentDesign, type DocumentDesign } from "./designs";
@@ -8,8 +9,42 @@ import {
   DEFAULT_COVER_LOGO,
   zonePlacements,
   type DocumentDesignReader,
+  type PublishedDocumentDesign,
 } from "./designs/zones";
 import { documentThemeArtSources } from "./theme-art-sources";
+
+/**
+ * The design a print draws with, from what was read of it: the published design (null: the
+ * release's own of that name) and its theme. DG-552: a proposed design takes the same path.
+ */
+export function printDesignOf(
+  name: string,
+  design: Pick<PublishedDocumentDesign, "manifest" | "logo"> | null,
+  theme: EffectiveTheme | null,
+): DocumentDesign {
+  const chosen = resolvedDocumentDesign(name, design?.manifest ?? null);
+  return {
+    ...chosen,
+    ...(theme
+      ? {
+          theme,
+          variables: {
+            ...chosen.variables,
+            ...contentThemeRoot("light", theme).style,
+          },
+          artSources: documentThemeArtSources(theme),
+        }
+      : {}),
+    logo: design
+      ? coverLogoOf(design.logo, theme?.logos ?? null)
+      : DEFAULT_COVER_LOGO,
+    placements: designPlacementsOf(
+      name,
+      chosen.placements,
+      design ? zonePlacements(design.manifest.zones, theme?.logos) : null,
+    ),
+  };
+}
 
 /** Preserve the built-in print fallback, but never silently replace a custom design. */
 export async function loadPrintDesign(
@@ -31,7 +66,6 @@ export async function loadPrintDesign(
     throw new Error(
       `The document design “${name}” has no readable published version.`,
     );
-  const chosen = resolvedDocumentDesign(name, published?.manifest ?? null);
   let theme: Awaited<ReturnType<typeof loadDesignTheme>> = null;
   if (published) {
     try {
@@ -44,25 +78,5 @@ export async function loadPrintDesign(
         );
     }
   }
-  return {
-    ...chosen,
-    ...(theme
-      ? {
-          theme,
-          variables: {
-            ...chosen.variables,
-            ...contentThemeRoot("light", theme).style,
-          },
-          artSources: documentThemeArtSources(theme),
-        }
-      : {}),
-    logo: published
-      ? coverLogoOf(published.logo, theme?.logos ?? null)
-      : DEFAULT_COVER_LOGO,
-    placements: designPlacementsOf(
-      name,
-      chosen.placements,
-      published ? zonePlacements(published.manifest.zones, theme?.logos) : null,
-    ),
-  };
+  return printDesignOf(name, published, theme);
 }

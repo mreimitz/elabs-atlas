@@ -104400,25 +104400,27 @@ async function designReviewWalk(
           ),
         JSON.stringify(after ?? null),
       );
-      // A first version's proposal (the setup's, the move's) expects no publication.
-      const mine = await api(
+      // A first version's proposal (the setup's, the move's) expects no publication. Every page
+      // is read: late in the whole walk the admin has decided more than one page of proposals.
+      const mine = await allItems(
         admin,
-        "GET",
         "/api/v1/proposals?view=mine&status=approved&limit=100",
       );
       const targets = new Set([
         world.packageId,
         ...world.designs.map((entry) => entry.id),
       ]);
-      const forPackage = (mine.body?.items ?? []).filter(
+      const forPackage = mine.items.filter(
         (item) =>
           targets.has(item.targetDocumentId) &&
           item.expectedPublicationId !== null,
       );
       check(
         `${who}: the author's list shows that one proposal, not one for each design`,
-        forPackage.length === 1 && forPackage[0].id === proposalId,
-        `${outcome(mine)} ${JSON.stringify(forPackage.map((item) => item.id))}`,
+        mine.status === 200 &&
+          forPackage.length === 1 &&
+          forPackage[0].id === proposalId,
+        `${mine.status}${mine.code ? ` ${mine.code}` : ""}, ${mine.items.length} read: ${JSON.stringify(forPackage.map((item) => item.id))}`,
       );
       await openSection(admin, "themes");
       await admin.reload({ waitUntil: "domcontentloaded" });
@@ -104650,19 +104652,18 @@ async function designReviewWalk(
       note.body?.id,
       "The walk's document.",
     );
-    made.push(
-      await seed(
-        rootId,
-        `Review sketch ${suffix}`,
-        "diagram",
-        `diagram: "1"\ntheme: ${themeName}\nnodes:\n  - id: a\nedges: []\n`,
-      ),
+    const sketchId = await seed(
+      rootId,
+      `Review sketch ${suffix}`,
+      "diagram",
+      `diagram: "1"\ntheme: ${themeName}\nnodes:\n  - id: a\nedges: []\n`,
     );
+    made.push(sketchId);
     const illustrationId = await seed(
       rootId,
       `Review picture ${suffix}`,
       "diagram",
-      `diagram: "2"\nkind: illustration\ntheme: ${themeName}\n`,
+      `diagram: "2"\nkind: illustration\nprojection: flat\ntheme: ${themeName}\nelements:\n  - { id: hub, type: tile, label: Hub, at: [32, 32] }\n`,
     );
     made.push(illustrationId);
     const setup = [
@@ -104801,6 +104802,65 @@ async function designReviewWalk(
       },
     );
     await shot(admin, "design-review-report-minor-light");
+    // DG-552: the Preview tab draws the proposed version itself, and the work that follows it.
+    await verify(
+      `${who}: the minor's preview draws the proposed theme and what follows it, light and dark`,
+      async () => {
+        const modal = reviewsModal(admin);
+        await modal.locator('[data-slot="design-preview-tab"]').click();
+        const drawn = modal.locator('[data-slot="design-preview"]');
+        await expect(drawn).toBeVisible({ timeout: 30000 });
+        const followers = [
+          sketchId,
+          illustrationId,
+          story.body.id,
+          note.body.id,
+        ];
+        for (const scheme of ["light", "dark"]) {
+          if (scheme === "dark")
+            await drawn.getByRole("radio", { name: "Dark" }).click();
+          await expect(drawn).toHaveAttribute("data-scheme", scheme);
+          const theme = drawn.locator(
+            '[data-slot="design-preview-design"][data-kind="theme"]',
+          );
+          await theme.scrollIntoViewIfNeeded();
+          await expect
+            .poll(
+              () =>
+                theme
+                  .locator('[data-slot="design-preview-scheme"] *')
+                  .evaluateAll((nodes) =>
+                    nodes.some((node) => {
+                      const style = getComputedStyle(node);
+                      return [
+                        style.backgroundColor,
+                        style.color,
+                        style.fill,
+                      ].includes("rgb(18, 52, 86)");
+                    }),
+                  ),
+              { timeout: 15000 },
+            )
+            .toBe(true);
+          for (const document of followers) {
+            const sample = drawn
+              .locator(
+                `[data-slot="design-preview-sample"][data-document="${document}"]`,
+              )
+              .first();
+            await sample.scrollIntoViewIfNeeded();
+            await expect(
+              sample
+                .locator(
+                  '[data-slot="design-preview-slide"], [data-slot="design-preview-page"], [data-slot="design-preview-figure"] [data-thumbnail="figure"]',
+                )
+                .first(),
+            ).toBeVisible({ timeout: 30000 });
+          }
+          await shot(admin, `design-review-preview-minor-${scheme}`);
+        }
+      },
+    );
 
     // A reader: not on their list, and the server refuses them whatever a client sends.
     const minor = await api(admin, "GET", `/api/v1/proposals/${minorId}`);
@@ -107386,7 +107446,7 @@ async function designStartsWalk(
    * Sends the open "Suggest a new …" dialog for review into `section`, then approves the proposal
    * through the API. The approval's answer.
    */
-  const sendAndApprove = async ({ noun, section, slot, label }) => {
+  const sendAndApprove = async ({ noun, section, slot, label, designs }) => {
     const suggest = admin.locator(
       '[role="dialog"][data-slot="managed-publish-public"]',
     );
@@ -107423,6 +107483,37 @@ async function designStartsWalk(
         review.body?.targetDocumentId == null &&
         review.body?.targetFolderId === (await sectionFolder(slot)),
       `${sent.status()} ${JSON.stringify(review.body ?? {}).slice(0, 300)}`,
+    );
+    // DG-552: whoever approves a design nobody has seen yet sees it first.
+    await verify(
+      `${who}: the approver sees ${label}: ${designs} new design${designs === 1 ? "" : "s"}, drawn`,
+      async () => {
+        await admin.goto(`${origin}/#m/review/${proposal.id}`, {
+          waitUntil: "domcontentloaded",
+        });
+        await expectReviewShown(admin, "proposal", proposal.id);
+        const modal = reviewsModal(admin);
+        await modal.locator('[data-slot="design-preview-tab"]').click();
+        const shown = modal.locator(
+          '[data-slot="design-preview-design"][data-change="added"]',
+        );
+        await expect(shown).toHaveCount(designs, { timeout: 30000 });
+        for (let at = 0; at < designs; at++) {
+          await shown.nth(at).scrollIntoViewIfNeeded();
+          await expect(
+            shown
+              .nth(at)
+              .locator('[data-slot="design-preview-scheme"] > * > *')
+              .first(),
+          ).toBeVisible({ timeout: 30000 });
+        }
+        await shot(
+          admin,
+          `design-starts-preview-${slot}-${noun.replace(/ /g, "-")}`,
+        );
+        await modal.getByRole("button", { name: "Close" }).first().click();
+        await expect(modal).toHaveCount(0);
+      },
     );
     return api(
       admin,
@@ -107551,6 +107642,16 @@ async function designStartsWalk(
     const added = await addedAnswer.json().catch(() => ({}));
     if (added.documentId) drafts.unshift(added.documentId);
     await expect(addDesign).toHaveCount(0, { timeout: 30000 });
+    // The new design opens first, as it does for a person, who stays on it a moment: the
+    // package's change notice arrives while the package is not shown. Back on the package, the
+    // page shown from memory still takes the newer draft (DG-552: its one check was lost when
+    // the page set itself up twice).
+    await expect(
+      admin.locator(
+        `[data-managed-document-id="${added.documentId}"][data-document-shown]`,
+      ),
+    ).toHaveCount(1, { timeout: 30000 });
+    await admin.waitForTimeout(2000);
     await admin.goto(`${origin}/#m/doc/${emptyId}`, {
       waitUntil: "domcontentloaded",
     });
@@ -107587,6 +107688,7 @@ async function designStartsWalk(
       section: "Themes",
       slot: "design-themes",
       label: "the empty theme package",
+      designs: 4,
     });
     const emptyPack = await packOf(empty.name);
     keepPackage(emptyPack);
@@ -107645,6 +107747,7 @@ async function designStartsWalk(
       section: "Story designs",
       slot: "design-stories",
       label: "the empty story design",
+      designs: 1,
     });
     if (deckApproved.body?.documentId)
       published.push(deckApproved.body.documentId);
@@ -107747,6 +107850,7 @@ async function designStartsWalk(
       section: "Themes",
       slot: "design-themes",
       label: "the copied theme package",
+      designs: copyRows.length,
     });
     const copyPack = await packOf(copy.name);
     keepPackage(copyPack);

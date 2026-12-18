@@ -525,7 +525,9 @@ export function ManagedDocumentPage({
           loaded.document.kind === "story" &&
           markdownTextStore.get().path === path &&
           diagramStore.get().path !== path;
-        if (!sceneDraws && diagramStore.get().path !== path) return;
+        // DG-552: not showing this document yet (a tab shown again from memory installs its copy
+        // after the follower's first check began): the follower reads again soon.
+        if (!sceneDraws && diagramStore.get().path !== path) return false;
         const text = isMarkdown(loaded.document);
         const applyReferences = () => {
           if (text) return;
@@ -534,10 +536,11 @@ export function ManagedDocumentPage({
         };
         if (sceneDraws) {
           if (editable(session, loaded.document)) {
-            if (!managedEditing().follow(loaded, since)) return;
+            if (!managedEditing().follow(loaded, since)) return false;
           } else markdownTextActions.setText(loaded.head.yaml);
         } else if (editable(session, loaded.document)) {
-          if (!managedEditing().open(loaded, since, applyReferences)) return;
+          if (!managedEditing().open(loaded, since, applyReferences))
+            return false;
           if (!text) diagramActions.recompile();
         } else {
           applyReferences();
@@ -580,11 +583,15 @@ export function ManagedDocumentPage({
     window.addEventListener("focus", resume);
     window.document.addEventListener("visibilitychange", resume);
     // DG-310: a tab shown again from memory heard no events while it was away: check once.
-    if (recalled.current === id) {
-      recalled.current = null;
-      check();
-    }
+    // DG-552: the check stays owed until a follower finishes it. This effect runs again at once
+    // when its inputs settle after the load, and stopping the first follower ends its read.
+    let ended = false;
+    if (recalled.current === id)
+      void follower.refresh().then(() => {
+        if (!ended && recalled.current === id) recalled.current = null;
+      });
     return () => {
+      ended = true;
       follower.stop();
       releaseStream();
       releaseAccepted();
@@ -1378,6 +1385,8 @@ export function ManagedDocumentPage({
     <div
       data-slot="managed-document"
       data-managed-document-id={id}
+      // The shared store holds this document: the page shows it, not a stale one.
+      data-document-shown={shownHere ? "" : undefined}
       className={cn(
         "flex min-h-0 min-w-0 flex-1 flex-col",
         canvasOnly && "h-svh",

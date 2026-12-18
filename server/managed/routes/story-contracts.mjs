@@ -22,6 +22,7 @@ import { TransportError } from "./transport.mjs";
  * its own method; 503 without it). Reads: `GET /api/v1/template-publications/{p}/contract`,
  * `GET /api/v1/proposals/{p}/story-contract`, `GET /api/v1/proposals/{p}/template-review`,
  * `GET /api/v1/proposals/{p}/design-impact` (DG-326, any design kind),
+ * `GET /api/v1/proposals/{p}/design-preview` (DG-552, the proposed designs as they would look),
  * `GET /api/v1/stories/{d}/template`, `GET /api/v1/stories/{d}/template-migrations/{p}`,
  * `GET /api/v1/design-drafts/{d}/package` (DG-547, the theme package a design draft belongs to);
  * the write `POST /api/v1/proposals/{p}/template-review-stories` (Origin, CSRF, no If-Match, body
@@ -185,6 +186,12 @@ export const storyContractRoutes = defineRoutes([
     method: "GET",
     path: "/api/v1/proposals/{proposalId}/design-impact",
     handler: templateRead("designImpact"),
+  },
+  {
+    name: "proposal-design-preview",
+    method: "GET",
+    path: "/api/v1/proposals/{proposalId}/design-preview",
+    handler: templateRead("designPreview"),
   },
   {
     name: "design-draft-package",

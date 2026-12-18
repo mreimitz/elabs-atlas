@@ -530,6 +530,15 @@ export async function packageWorld(t) {
     assert.equal(response.status, 200, response.body);
     return validateManagedModel("DesignImpact", response.json);
   };
+  /** DG-552: what the designs of proposal `p` look like, as `who` reads it. */
+  const preview = async (who, p) => {
+    const response = await w.get(
+      who,
+      `/api/v1/proposals/${p.id}/design-preview`,
+    );
+    assert.equal(response.status, 200, response.body);
+    return validateManagedModel("DesignPreview", response.json);
+  };
   /** What content document `id`'s current publication draws in `view`. */
   const view = async (id, name = "live") => {
     const { publicationId } = await w.record(id);
@@ -597,6 +606,7 @@ export async function packageWorld(t) {
     proposalAs,
     approveAs,
     impact,
+    preview,
     view,
     versions,
     written,

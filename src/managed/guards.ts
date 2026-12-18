@@ -1,4 +1,5 @@
 import type { CatalogRefEntry } from "../spec/dialect/catalog-refs";
+import type { EffectiveTheme } from "../spec/theme-resolution.mjs";
 /**
  * Strict response guards for the managed API (schema/managed-api.v1.json).
  *
@@ -6193,6 +6194,154 @@ export function parseDesignImpact(
 function ratio(value: unknown, where: string): number {
   if (typeof value !== "number" || !Number.isFinite(value)) fail(where);
   return value;
+}
+
+/** DG-552: what a proposal does with one design of its package. */
+export const DESIGN_PREVIEW_CHANGES = [
+  "added",
+  "changed",
+  "unchanged",
+] as const;
+
+/** `DesignPreviewSample`: a stored document the proposed design is drawn on. */
+export interface DesignPreviewSample {
+  kind: DesignFollowerKind;
+  documentId: string;
+  title: string;
+  publicationId: string | null;
+  revisionId: string;
+  /** Whether it takes the proposed version when it is published. */
+  follows: boolean;
+}
+
+/** `DesignPreviewDesign`: one design as it would be once published. */
+export interface DesignPreviewDesign {
+  kind: DesignRecordKind;
+  name: string;
+  documentId: string;
+  change: (typeof DESIGN_PREVIEW_CHANGES)[number];
+  version: string;
+  previousVersion: string | null;
+  manifest: Record<string, unknown>;
+  /** The id of its effective theme in `DesignPreview.themes`. */
+  theme: string;
+  /** A story design's compiler contract; null for the other kinds. */
+  contract: Record<string, unknown> | null;
+  samples: DesignPreviewSample[];
+}
+
+/** DG-552 `DesignPreview`: the designs of an open proposal before the decision, the theme first. */
+export interface DesignPreview {
+  proposalId: string;
+  package: {
+    name: string;
+    version: string;
+    previousVersion: string | null;
+    step: (typeof TEMPLATE_STEPS)[number] | null;
+  } | null;
+  designs: DesignPreviewDesign[];
+  themes: { id: string; theme: EffectiveTheme }[];
+  /** How many designs a very large package left out. */
+  omitted: number;
+}
+
+export function parseDesignPreview(
+  value: unknown,
+  where = "DesignPreview",
+): DesignPreview {
+  const v = shape(value, where, [
+    "proposalId",
+    "package",
+    "designs",
+    "themes",
+    "omitted",
+  ]);
+  const themes = array(v.themes, `${where}.themes`, 60, (item, w) => {
+    const row = shape(item, w, ["id", "theme"]);
+    return {
+      id: string(row.id, `${w}.id`, { min: 16, max: 16 }),
+      theme: manifestRecord(
+        manifestRecord(row.theme, `${w}.theme`).effective,
+        `${w}.theme.effective`,
+      ) as unknown as EffectiveTheme,
+    };
+  });
+  return {
+    proposalId: uuid(v.proposalId, `${where}.proposalId`, 36),
+    package: nullable(v.package, `${where}.package`, (item, w) => {
+      const row = shape(item, w, [
+        "name",
+        "version",
+        "previousVersion",
+        "step",
+      ]);
+      return {
+        name: templateName(row.name, `${w}.name`),
+        version: templateVersion(row.version, `${w}.version`),
+        previousVersion: optionalVersion(
+          row.previousVersion,
+          `${w}.previousVersion`,
+        ),
+        step: nullable(row.step, `${w}.step`, (step, at) =>
+          oneOf(step, at, TEMPLATE_STEPS),
+        ),
+      };
+    }),
+    designs: array(v.designs, `${where}.designs`, 60, (item, w) => {
+      const row = shape(item, w, [
+        "kind",
+        "name",
+        "documentId",
+        "change",
+        "version",
+        "previousVersion",
+        "manifest",
+        "theme",
+        "contract",
+        "samples",
+      ]);
+      const theme = string(row.theme, `${w}.theme`, { min: 16, max: 16 });
+      if (!themes.some((entry) => entry.id === theme)) fail(`${w}.theme`);
+      return {
+        kind: oneOf(row.kind, `${w}.kind`, DESIGN_RECORD_KINDS),
+        name: templateName(row.name, `${w}.name`),
+        documentId: uuid(row.documentId, `${w}.documentId`, 36),
+        change: oneOf(row.change, `${w}.change`, DESIGN_PREVIEW_CHANGES),
+        version: templateVersion(row.version, `${w}.version`),
+        previousVersion: optionalVersion(
+          row.previousVersion,
+          `${w}.previousVersion`,
+        ),
+        manifest: manifestRecord(row.manifest, `${w}.manifest`),
+        theme,
+        contract: nullable(row.contract, `${w}.contract`, manifestRecord),
+        samples: array(row.samples, `${w}.samples`, 6, (entry, at) => {
+          const sample = shape(entry, at, [
+            "kind",
+            "documentId",
+            "title",
+            "publicationId",
+            "revisionId",
+            "follows",
+          ]);
+          return {
+            kind: oneOf(sample.kind, `${at}.kind`, DESIGN_FOLLOWER_KINDS),
+            documentId: uuid(sample.documentId, `${at}.documentId`, 36),
+            title: followerTitle(sample.title, `${at}.title`),
+            publicationId: nullable(
+              sample.publicationId,
+              `${at}.publicationId`,
+              (x, at2) => uuid(x, at2, 36),
+            ),
+            revisionId: uuid(sample.revisionId, `${at}.revisionId`, 36),
+            follows: boolean(sample.follows, `${at}.follows`),
+          };
+        }),
+      };
+    }),
+    themes,
+    omitted: designCount(v.omitted, `${where}.omitted`),
+  };
 }
 
 /** `DesignMigrationReport`: what a theme's or document design's major version did. */

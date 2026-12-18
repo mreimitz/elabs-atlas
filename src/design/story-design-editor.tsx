@@ -2775,7 +2775,8 @@ function RailThumbnail({
   );
 }
 
-function PreviewSlide({
+/** One layout of a story design, drawn as wide as its box (also the review's preview, DG-552). */
+export function PreviewSlide({
   model,
   layout,
   variables,

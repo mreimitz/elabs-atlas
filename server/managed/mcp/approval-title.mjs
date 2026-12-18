@@ -52,6 +52,7 @@ export const APPROVAL_TITLE_EXCEPTIONS = Object.freeze({
   document_block_put: "the block's title",
   "story from-document": "the new story's title",
   "media promote": "the new Image asset's title",
+  "whiteboard copy": "the copy's title",
 });
 
 /**

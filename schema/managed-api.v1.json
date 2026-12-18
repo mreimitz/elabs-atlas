@@ -57010,7 +57010,7 @@
         {
           "family": "exports",
           "reason": "Exported files (document PDF and Markdown, diagram PNG, SVG and interactive HTML, story PDF) are made and downloaded in the browser; an MCP client reads and renders the source instead. Catalog curation and the person's own profile and avatar, browser routes outside this contract, stay in the browser by the same decision. Whiteboard export is the single exception (owner decision 2026-12-05): whiteboard verbs render and export make a scoped PNG or an ordered PDF through createWhiteboardExport under the same permission checks and answer a short-lived link to it; every other export stays in the browser.",
-          "decided": "2026-12-05",
+          "decided": "2026-11-12",
           "decision": "Owner decision 2026-11-12 (hosted MCP end-to-end review, docs/findings/2026-11-12-mcp-end-to-end-review.md; DG-343); owner decision 2026-12-05 for the Whiteboard exception (DG-542)",
           "operations": ["createExportRecord", "createStoryPdf"]
         },

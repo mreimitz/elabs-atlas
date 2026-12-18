@@ -20,7 +20,8 @@ const STORED = "Payment Flow";
 
 /**
  * The tools and facade verbs with a documentId that take no approval label:
- * where title already means something new, and folder_publication_item,
+ * where title already means something new (whiteboard copy: the copy's
+ * title, like document_copy), and folder_publication_item,
  * whose document the check cannot see (it offers no title at all).
  */
 const UNLABELLED = [
@@ -30,6 +31,7 @@ const UNLABELLED = [
   "folder_publication_item",
   "media promote",
   "story from-document",
+  "whiteboard copy",
 ];
 
 const documentValue = (extra = {}) => ({

@@ -8,7 +8,7 @@ import {
   documentAssetUrl,
   isAssetContentType,
 } from "../../managed/document-assets";
-import { parsePlacementStates } from "../tiles/tile-provider";
+import { parsePlacementStates } from "../tiles/placement-states";
 import type { ClipServer } from "./board-clip";
 import type { BoardImages } from "./board-images";
 

@@ -3538,8 +3538,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       statistics: "2026-11-08",
       feedback: "2026-11-08",
       // Owner decision 2026-11-12 (contract 3.1.0): exported files stay in the browser;
-      // owner decision 2026-12-05 (contract 4.77.0, DG-542): whiteboard export is the one exception.
-      exports: "2026-12-05",
+      // owner decision 2026-12-05 (contract 4.77.0, DG-542) made whiteboard export the one
+      // exception, named in the entry's decision; the exclusion keeps its own date.
+      exports: "2026-11-12",
       // Owner decision 2026-11-23 (contract 4.1.0, DG-335): link previews stay
       // browser-session only.
       "link-preview": "2026-11-23",

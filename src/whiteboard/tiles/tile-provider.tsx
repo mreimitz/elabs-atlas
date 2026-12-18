@@ -21,17 +21,19 @@ import { managedClient } from "../../managed/store";
 import { tabChangeStream } from "../../managed/tab-change-stream";
 import { navigate } from "../../routes/use-hash";
 import { managedPath } from "../../state/managed-path";
+import { parsePlacementStates } from "./placement-states";
 import { publishedSource, type HostedSource } from "./tile-hosted-source";
 import {
   createTileLoader,
   TILE_FRESH_MS,
-  type PlacementState,
   type TileLoader,
   type TileLoaderDeps,
 } from "./tile-loader";
 import type { TileSource } from "./tile-model";
 import { BoardTilesContext, type BoardTilesValue } from "./tiles-context";
 import "./tiles.css";
+
+export { parsePlacementStates };
 
 /** How long a picture just replaced stays readable for the frame that still shows it. */
 const SWAP_MS = 1_000;
@@ -84,19 +86,6 @@ async function get(address: string, signal: AbortSignal): Promise<Response> {
   });
   if (!response.ok) throw new TileReadError(response.status);
   return response;
-}
-
-/** The objects the placement states answer names; anything malformed is left out. */
-export function parsePlacementStates(value: unknown): PlacementState[] {
-  const list = (value as { placements?: unknown } | null)?.placements;
-  if (!Array.isArray(list)) return [];
-  return list.flatMap((item: unknown) => {
-    const { id, access } = (item ?? {}) as Record<string, unknown>;
-    return typeof id === "string" &&
-      (access === "ok" || access === "restricted" || access === "missing")
-      ? [{ id, access }]
-      : [];
-  });
 }
 
 export function hostedTileDeps(

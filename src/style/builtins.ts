@@ -1,6 +1,7 @@
 import technical from "./profiles/atlas-clean.yaml?raw";
 import visual from "./profiles/marketecture.yaml?raw";
 import { loadProfiles } from "./load-profiles";
+import { profilesWithLook } from "./theme-look";
 import { dialectStyle } from "../themes/base-theme-data.mjs";
 import { layerMap } from "../spec/pack-layering.mjs";
 import {
@@ -42,4 +43,14 @@ if (loaded.issues.length)
   throw new Error(
     `Invalid bundled styles: ${loaded.issues.map((issue) => issue.message).join(" ")}`,
   );
-export const BUILTIN_PROFILES = loaded.profiles;
+/**
+ * DG-550: the shipped profiles carry the base package's diagram look (`dialectStyle.look`, what
+ * an edition's own profiles draw differently from the base ones), so a theme's look merges over
+ * the edition's. The pack's files draw the same values; the pack check
+ * (scripts/tests/theme-diagram-look.test.mjs) proves the base profiles plus that look alone give
+ * the edition's look.
+ */
+export const BUILTIN_PROFILES = profilesWithLook(
+  loaded.profiles,
+  dialectStyle.look,
+);

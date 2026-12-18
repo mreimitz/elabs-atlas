@@ -237,6 +237,9 @@ test("a checkout with only the neutral pack loads the theme modules with the neu
     "src/spec/theme-css.mjs",
     // DG-549 part 2: theme-css draws a theme's own font files through their private names.
     "src/spec/theme-typefaces.mjs",
+    // DG-550: the plugin derives an edition's diagram look from its profiles.
+    "src/spec/theme-diagram-look.mjs",
+    "src/style/profiles",
     "src/spec/semver.mjs",
     "pack/neutral",
   ])

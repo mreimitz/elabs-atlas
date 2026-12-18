@@ -1,3 +1,4 @@
+import type { DiagramLooks } from "./theme-diagram-look.mjs";
 /** Types of theme-resolution.mjs (DG-321). */
 export type Scheme = "light" | "dark";
 export type DesignKind = "theme" | "story-template" | "document-design";
@@ -19,6 +20,8 @@ export interface BaseTheme {
   tokens: Record<Scheme, Record<string, string>>;
   atlas: Record<Scheme, Record<string, string>>;
   defaults: Record<string, Record<string, string>>;
+  /** DG-550: the edition's diagram look (its own style profiles), when it has one. */
+  diagramLook?: DiagramLooks;
 }
 export const SCHEMES: readonly Scheme[];
 export const BASE_THEME: "base";
@@ -31,6 +34,7 @@ export function createBaseTheme(spec: {
   tokens: Record<Scheme, Record<string, string>>;
   atlas?: Record<Scheme, Record<string, string>>;
   defaults?: Record<string, Record<string, string>>;
+  diagramLook?: DiagramLooks | null;
 }): BaseTheme;
 
 /** An already loaded publication of a design kind. */
@@ -159,6 +163,8 @@ export interface EffectiveTheme {
   artwork: Record<string, Record<string, unknown>>;
   /** DG-549: font families by name, present only when a layer names one; null retires. */
   typefaces?: Record<string, TypefaceValue | null>;
+  /** DG-550: the diagram look, present only when a layer or the base writes one. */
+  diagramLook?: DiagramLooks;
   /** The layer (`content`, `design:<name>`, `theme:<name>`) that wrote each key. */
   origin: {
     light: Record<string, string>;

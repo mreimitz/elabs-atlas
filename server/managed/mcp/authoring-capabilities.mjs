@@ -79,7 +79,7 @@ import { inputObject } from "./schemas.mjs";
 // 4.80.0: DG-564 (the chart form table-with-small-charts, its starter and the chart key table; operation setTable).
 // 4.81.0: DG-566 (the chart key map of a filled map and operation setMap; contract lists filled-map as later until border layers ship).
 // 5.0.0: DG-596 (breaking: chart addColumn and setColumn refuse an old chart formula, old-formula-syntax with the converted formula in suggestion; the chart contract's formulaFunctions lists the formula language's names; guide verb formulas; :calc warnings in document, story and whiteboard answers; whiteboard insert's name).
-export const MCP_CONTRACT_VERSION = "5.0.0";
+export const MCP_CONTRACT_VERSION = "5.1.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

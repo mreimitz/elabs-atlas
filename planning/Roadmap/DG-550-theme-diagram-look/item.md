@@ -4,7 +4,7 @@ title: "The diagram look in the theme"
 description: "The theme carries the technical and visual diagram look (cards, lines, spacing, labels), today's style profiles, so a theme changes how its diagrams and illustrations look and not only their colours; diagram files are unchanged."
 tags: ["roadmap", "DG-550"]
 timestamp: "2026-12-18T17:06:13Z"
-status: "planned"
+status: "active"
 depends_on: ["DG-547", "DG-324"]
 mcp: "in-item"
 ---

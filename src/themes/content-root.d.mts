@@ -1,5 +1,6 @@
 /** Types of content-root.mjs (DG-323, DG-324). */
 import type { EffectiveTheme, Scheme } from "../spec/theme-resolution.mjs";
+import type { DiagramLooks } from "../spec/theme-diagram-look.mjs";
 
 /** A theme document (schema/theme.v1.json) extending the shipped base. */
 export type ContentThemeDocument = Readonly<{
@@ -29,6 +30,8 @@ export interface ResolvedContentTheme {
   readonly dark: Readonly<Record<string, string>>;
   /** DG-549: present only when the theme names typefaces with usable files. */
   readonly typefaces?: Readonly<Record<string, ResolvedTypeface>>;
+  /** DG-550: present only when the theme has a diagram look. */
+  readonly diagramLook?: Readonly<DiagramLooks>;
 }
 
 /** A host's theme, in any form it can reach the browser. */
@@ -76,3 +79,7 @@ export function illustrationDelta(
   scheme: Scheme,
   theme?: ContentThemeInput | null,
 ): Partial<Record<IllustrationRole, string>>;
+/** DG-550: the diagram look `theme` carries, or null (corporate carries none). */
+export function diagramLookOf(
+  theme?: ContentThemeInput | null,
+): Readonly<DiagramLooks> | null;

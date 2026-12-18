@@ -309,6 +309,9 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   "src/spec/typeface-splice.mjs",
   // DG-549 part 2: the private typeface names theme-css.mjs emits (imports nothing).
   "src/spec/theme-typefaces.mjs",
+  // DG-550: the diagram look a theme carries, which the theme schema, theme validation and
+  // theme resolution read (imports nothing).
+  "src/spec/theme-diagram-look.mjs",
   // DG-227: the story the hosted MCP story facade's verb from-document builds from a document
   // (SHARED_SPEC_RUNTIME; imports the runtime dependency yaml only).
   "src/spec/story-starters/document-story.mjs",
@@ -1251,6 +1254,9 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/spec/typeface-splice.mjs",
   // DG-549 part 2: the private typeface names theme-css.mjs emits (imports nothing).
   "src/spec/theme-typefaces.mjs",
+  // DG-550: the diagram look a theme carries, which the theme schema, theme validation and
+  // theme resolution read (imports nothing).
+  "src/spec/theme-diagram-look.mjs",
   // DG-227: the story a document builds (the story facade's verb from-document); imports the
   // runtime dependency yaml only.
   "src/spec/story-starters/document-story.mjs",
@@ -1698,6 +1704,9 @@ export function opsImportAllowed(file) {
       "src/spec/theme-font-rules.mjs",
       // DG-549 part 2: the private typeface names theme-css.mjs imports (imports nothing).
       "src/spec/theme-typefaces.mjs",
+      // DG-550: the diagram look server/managed/theme-schema.mjs and theme resolution read
+      // (imports nothing).
+      "src/spec/theme-diagram-look.mjs",
       // DG-366: the element pairing the story compiler (L-010) reaches.
       // DG-596: the formula language (grammar, checker, labels) and the document and story values
       // and calculations server/managed/story-compile.mjs draws.

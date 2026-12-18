@@ -23,6 +23,11 @@ import {
   TYPEFACE_STYLES,
   TYPEFACE_WEIGHTS,
 } from "../../src/spec/theme-font-rules.mjs";
+import {
+  DIAGRAM_LOOK_LENSES,
+  DIAGRAM_LOOK_RULES,
+  LOOK_COLOUR_PATTERN,
+} from "../../src/spec/theme-diagram-look.mjs";
 
 /**
  * The brand-ui token names a theme may override, in contract order (241 for 6.0.0): the light
@@ -53,6 +58,54 @@ const colourGroup = (group, description) => ({
     ]),
   ),
 });
+
+/** DG-550: the JSON Schema of one lens's diagram look, from the look's own rules. */
+function lookSchema(rule) {
+  if (rule === "color")
+    return {
+      type: "string",
+      maxLength: 512,
+      pattern: LOOK_COLOUR_PATTERN,
+    };
+  if (rule === "boolean") return { type: "boolean" };
+  if (rule.enum) return { enum: [...rule.enum] };
+  if ("min" in rule)
+    return { type: "number", minimum: rule.min, maximum: rule.max };
+  return {
+    type: "object",
+    additionalProperties: false,
+    minProperties: 1,
+    properties: Object.fromEntries(
+      Object.entries(rule.fields).map(([key, child]) => [
+        key,
+        lookSchema(child),
+      ]),
+    ),
+  };
+}
+
+/**
+ * DG-550: the diagram roles plus the look of each lens (`technical`, `visual`): fields of the
+ * shipped style profile, merged over it key by key.
+ */
+function diagramGroup() {
+  const group = colourGroup("diagram", groupDescriptions.diagram);
+  return {
+    ...group,
+    properties: {
+      ...group.properties,
+      ...Object.fromEntries(
+        DIAGRAM_LOOK_LENSES.map((lens) => [
+          lens,
+          {
+            description: `DG-550: the ${lens} diagram look, fields of the shipped ${lens} style profile (cards: roles and boxes; lines: flows; regions and spacing: zones; ground, label inks and pills), merged over it key by key, nearest theme first. A diagram's file is unchanged; its style still names the lens.`,
+            $ref: "#/$defs/diagram-look",
+          },
+        ]),
+      ),
+    },
+  };
+}
 
 const tokenSet = {
   type: "object",
@@ -135,11 +188,14 @@ export default {
     ...Object.fromEntries(
       COLOUR_GROUPS.filter((group) => group !== "brand").map((group) => [
         group,
-        colourGroup(group, groupDescriptions[group]),
+        group === "diagram"
+          ? diagramGroup()
+          : colourGroup(group, groupDescriptions[group]),
       ]),
     ),
   },
   $defs: {
+    "diagram-look": lookSchema(DIAGRAM_LOOK_RULES),
     name: { type: "string", maxLength: 64, pattern: NAME_PATTERN },
     "piece-slug": {
       type: "string",

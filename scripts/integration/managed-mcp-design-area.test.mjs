@@ -5,6 +5,7 @@ import { test } from "node:test";
 import YAML from "yaml";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
 import { createManagedReadServices } from "../../server/managed/read-services.mjs";
+import { validateManagedModel } from "../../server/managed/projections.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 import {
   packageWorld,
@@ -1117,4 +1118,87 @@ test("DG-548: a design owner's key starts packages and designs empty or as a cop
     2,
     "a copy publishes nothing",
   );
+});
+
+test("DG-550 D4: a design owner's key writes a theme's diagram look; a wrong field is refused with its path, the draft's preview draws it", async (t) => {
+  const d = await designWorld(t);
+  const { w, theo, design, written } = d;
+  const ok = (answer) => {
+    assert.equal(answer.ok, true, JSON.stringify(answer.value));
+    return answer.value;
+  };
+  const drafted = ok(
+    await design(theo, {
+      verb: "draft",
+      newTheme: { name: "lookout", label: "Lookout" },
+    }),
+  );
+  const draftId = drafted.documentId;
+  const head = (await w.record(draftId)).headRevisionId;
+  const plain =
+    "theme: lookout\nversion: 1.0.0\nextends: base\nlabel: Lookout\n";
+  const look = {
+    visual: { zones: { radius: 14 }, roles: { hero: { fill: "#112233" } } },
+    technical: { pills: { enabled: false } },
+  };
+  const withLook = `${plain}${YAML.stringify({ diagram: look })}`;
+
+  // A value out of range and an identity field: refused with their paths, nothing stored.
+  const before = await written();
+  for (const [bad, path] of [
+    [{ visual: { zones: { radius: 400 } } }, "/diagram/visual/zones/radius"],
+    [{ technical: { profile: "mine" } }, "/diagram/technical/profile"],
+  ]) {
+    const text = `${plain}${YAML.stringify({ diagram: bad })}`;
+    const checked = ok(
+      await design(theo, {
+        verb: "write",
+        documentId: draftId,
+        expectedRevision: head,
+        text,
+        dryRun: true,
+      }),
+    );
+    assert.equal(checked.valid, false, path);
+    assert.ok(
+      checked.diagnostics.some((one) => one.path === path),
+      `${path}: ${JSON.stringify(checked.diagnostics)}`,
+    );
+    const refused = await design(theo, {
+      verb: "write",
+      documentId: draftId,
+      expectedRevision: head,
+      text,
+    });
+    assert.equal(refused.ok, false, path);
+    assert.equal(refused.value.code, "validation-failed", path);
+  }
+  assert.deepEqual(await written(), before, "a refused look writes nothing");
+
+  // A valid look is stored as written.
+  const wrote = ok(
+    await design(theo, {
+      verb: "write",
+      documentId: draftId,
+      expectedRevision: head,
+      text: withLook,
+    }),
+  );
+  assert.equal(wrote.diagnosticCount, 0, JSON.stringify(wrote.diagnostics));
+  const read = ok(await design(theo, { verb: "read", documentId: draftId }));
+  assert.equal(read.text, withLook);
+
+  // Its preview resolves the draft with the look, inside the API contract.
+  const previewed = await w.get(
+    theo,
+    `/api/v1/design-drafts/${draftId}/preview`,
+  );
+  assert.equal(previewed.status, 200, previewed.body);
+  const preview = validateManagedModel("DesignDraftPreview", previewed.json);
+  const drawn = preview.themes.map((one) => one.theme.effective);
+  const lookout = drawn.find((one) => one.name === "lookout");
+  assert.ok(lookout, JSON.stringify(drawn.map((one) => one.name)));
+  assert.deepEqual(lookout.diagramLook, look);
+  for (const other of drawn.filter((one) => one.name !== "lookout"))
+    assert.equal(other.diagramLook, undefined, other.name);
 });

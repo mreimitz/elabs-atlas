@@ -19,6 +19,11 @@ export interface DialectStyle {
     readonly name: string;
     readonly hero?: string;
   } | null;
+  /**
+   * DG-550: what the pack's profiles draw differently from the base profiles, as the base
+   * package's diagram look (src/spec/theme-diagram-look.mjs), or null.
+   */
+  readonly look: import("../spec/theme-diagram-look.mjs").DiagramLooks | null;
 }
 export const extensionDefaultsData: {
   roles: Record<string, string>;

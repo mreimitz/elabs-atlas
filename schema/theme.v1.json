@@ -799,6 +799,14 @@
         },
         "infra": {
           "$ref": "#/$defs/scheme-colour"
+        },
+        "technical": {
+          "description": "DG-550: the technical diagram look, fields of the shipped technical style profile (cards: roles and boxes; lines: flows; regions and spacing: zones; ground, label inks and pills), merged over it key by key, nearest theme first. A diagram's file is unchanged; its style still names the lens.",
+          "$ref": "#/$defs/diagram-look"
+        },
+        "visual": {
+          "description": "DG-550: the visual diagram look, fields of the shipped visual style profile (cards: roles and boxes; lines: flows; regions and spacing: zones; ground, label inks and pills), merged over it key by key, nearest theme first. A diagram's file is unchanged; its style still names the lens.",
+          "$ref": "#/$defs/diagram-look"
         }
       }
     },
@@ -842,6 +850,317 @@
     }
   },
   "$defs": {
+    "diagram-look": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "ground": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "fill": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+            }
+          }
+        },
+        "typography": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "text": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+            },
+            "muted": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+            }
+          }
+        },
+        "roles": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "hero": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "fill": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                },
+                "stroke": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                }
+              }
+            },
+            "other": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "fill": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                },
+                "stroke": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                }
+              }
+            },
+            "generic": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "fill": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                },
+                "stroke": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                }
+              }
+            },
+            "sub": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "fill": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                },
+                "stroke": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                }
+              }
+            },
+            "zone": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "fill": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                },
+                "text": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                },
+                "stroke": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                }
+              }
+            }
+          }
+        },
+        "zones": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "radius": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 32
+            },
+            "accentHeight": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 12
+            },
+            "accents": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "vendor-cloud": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                },
+                "sources": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                },
+                "customer-managed": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                },
+                "customer-vpc": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                },
+                "targets": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                }
+              }
+            }
+          }
+        },
+        "boxes": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "title": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "weight": {
+                  "enum": [400, 500, 600, 700]
+                },
+                "align": {
+                  "enum": ["left", "center"]
+                }
+              }
+            },
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "icon": {
+                  "enum": ["mono", "brand", "semantic"]
+                },
+                "bullet": {
+                  "enum": ["ring", "none"]
+                }
+              }
+            }
+          }
+        },
+        "pills": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            },
+            "fill": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+            },
+            "text": {
+              "type": "string",
+              "maxLength": 512,
+              "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+            }
+          }
+        },
+        "flows": {
+          "type": "object",
+          "additionalProperties": false,
+          "minProperties": 1,
+          "properties": {
+            "data": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "stroke": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                },
+                "width": {
+                  "type": "number",
+                  "minimum": 0.5,
+                  "maximum": 8
+                },
+                "dash": {
+                  "enum": ["none", "6 4", "6 5"]
+                },
+                "marker": {
+                  "enum": ["arrow", "none"]
+                }
+              }
+            },
+            "control": {
+              "type": "object",
+              "additionalProperties": false,
+              "minProperties": 1,
+              "properties": {
+                "stroke": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "pattern": "^(?:#(?:[0-9A-Fa-f]{3}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})|var\\(--[a-z][a-z0-9-]*\\)|none|transparent|currentColor)$"
+                },
+                "width": {
+                  "type": "number",
+                  "minimum": 0.5,
+                  "maximum": 8
+                },
+                "dash": {
+                  "enum": ["none", "6 4", "6 5"]
+                },
+                "marker": {
+                  "enum": ["arrow", "none"]
+                }
+              }
+            },
+            "arrowheads": {
+              "enum": ["target-only", "both-when-bidirectional", "none"]
+            }
+          }
+        }
+      }
+    },
     "name": {
       "type": "string",
       "maxLength": 64,

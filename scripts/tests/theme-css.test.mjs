@@ -66,8 +66,10 @@ const schemaNames = () => {
   const names = new Set(THEME_TOKEN_NAMES);
   for (const [group, spec] of Object.entries(themeSchema.properties))
     if (!["tokens", "artwork", "logos"].includes(group) && spec.properties)
-      for (const role of Object.keys(spec.properties))
-        names.add(`--atlas-brand-${group}-${role}`);
+      for (const [role, field] of Object.entries(spec.properties))
+        // DG-550: the diagram look (`diagram.technical`, `diagram.visual`) is a style profile, not a colour role.
+        if (field.$ref !== "#/$defs/diagram-look")
+          names.add(`--atlas-brand-${group}-${role}`);
   // DG-549 part 2: a font role whose family has files draws through `--atlas-typeface-<role>`.
   for (const role of TYPEFACE_ROLES) names.add(typefaceProperty(role));
   return names;

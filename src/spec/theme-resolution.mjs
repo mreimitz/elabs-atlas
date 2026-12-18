@@ -71,9 +71,11 @@
  * - `effectiveManifest(kind, manifest, effective)` the manifest that versions compare
  *   (server/managed/design-versions.mjs).
  */
+import { mergeDiagramLooks } from "./theme-diagram-look.mjs";
 import table, {
   baseSchemes,
   dialectAliases,
+  dialectStyle,
 } from "../themes/base-theme-data.mjs";
 import {
   COLOUR_GROUPS,
@@ -124,6 +126,7 @@ export function createBaseTheme({
   tokens,
   atlas = { light: {}, dark: {} },
   defaults = EXTENSION_DEFAULTS,
+  diagramLook = null,
 }) {
   return deepFreeze({
     name: BASE_THEME,
@@ -132,11 +135,16 @@ export function createBaseTheme({
     tokens: { light: { ...tokens.light }, dark: { ...tokens.dark } },
     atlas: { light: { ...atlas.light }, dark: { ...atlas.dark } },
     defaults: structuredClone(defaults),
+    ...(diagramLook && { diagramLook: structuredClone(diagramLook) }),
   });
 }
 
-/** The shipped base: src/themes/base-theme-data.mjs (the active pack's token table) plus the extension defaults. */
+/**
+ * The shipped base: src/themes/base-theme-data.mjs (the active pack's token table) plus the
+ * extension defaults and (DG-550) the edition's diagram look, what its own style profiles draw.
+ */
 export const SHIPPED_BASE = createBaseTheme({
+  diagramLook: dialectStyle.look ?? null,
   version: table.version,
   contract: table.contract,
   tokens: {
@@ -595,6 +603,14 @@ export function mergeThemeLayers(
           origin.typefaces[family] = from;
         }
   }
+  // The diagram look (DG-550): each lens's fields nearest first, over the base's own look.
+  // Present only when a layer or the base writes one, so a theme without a look resolves
+  // exactly as before.
+  const look = mergeDiagramLooks([
+    ...list.map(({ layer }) => layer.diagram),
+    base.diagramLook,
+  ]);
+  if (look) out.diagramLook = look;
   out.origin = origin;
   return out;
 }

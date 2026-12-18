@@ -19,6 +19,8 @@
  * - DG-549: a theme whose effective form names `typefaces` carries them too (`typefaces`, each
  *   family with its files); the server passes an effective theme with only usable files
  *   (`withUsableTypefaces`, src/spec/theme-resolution.mjs). Without typefaces nothing changes.
+ * - DG-550: a theme whose effective form has a diagram look carries it (`diagramLook`,
+ *   `{ technical?, visual? }`); `diagramLookOf(theme)` reads it. Without one nothing changes.
  *
  * The departure properties (`--atlas-delta-<group>-<role>`)
  * Corporate's roles and what today's paint reads are not the same colours everywhere: a print
@@ -58,6 +60,10 @@ import {
   DOCUMENT_SIDEBAR_ROLES,
 } from "./extension-defaults.mjs";
 import { CORPORATE_THEME } from "./corporate/corporate-theme.mjs";
+import {
+  DIAGRAM_LOOK_LENSES,
+  diagramLookIssues,
+} from "../spec/theme-diagram-look.mjs";
 
 /** The theme a content root carries when its host names none: the shipped corporate theme. */
 export const CONTENT_THEME = CORPORATE_THEME;
@@ -131,13 +137,32 @@ function freezeTypefaces(typefaces) {
   return Object.keys(out).length ? Object.freeze(out) : null;
 }
 
-function freezeResolved(name, light, dark, typefaces = null) {
+/** Deep frozen `value` (a plain JSON tree). */
+const deepFreeze = (value) => {
+  if (isObject(value))
+    for (const item of Object.values(value)) deepFreeze(item);
+  return Object.freeze(value);
+};
+
+/** DG-550: the diagram look a root carries, each lens a valid look; null when there is none. */
+function freezeLook(look) {
+  if (!isObject(look)) return null;
+  const out = {};
+  for (const lens of DIAGRAM_LOOK_LENSES)
+    if (isObject(look[lens]) && !diagramLookIssues(look[lens]).length)
+      out[lens] = structuredClone(look[lens]);
+  return Object.keys(out).length ? deepFreeze(out) : null;
+}
+
+function freezeResolved(name, light, dark, typefaces = null, look = null) {
   const faces = freezeTypefaces(typefaces);
+  const diagramLook = freezeLook(look);
   return Object.freeze({
     name,
     light: Object.freeze(light),
     dark: Object.freeze(dark),
     ...(faces ? { typefaces: faces } : {}),
+    ...(diagramLook ? { diagramLook } : {}),
   });
 }
 
@@ -169,7 +194,13 @@ function resolveEffective(effective) {
       }
     out[scheme] = properties;
   }
-  return freezeResolved(name, out.light, out.dark, effective.typefaces);
+  return freezeResolved(
+    name,
+    out.light,
+    out.dark,
+    effective.typefaces,
+    effective.diagramLook,
+  );
 }
 
 const CORPORATE_RESOLVED = resolveEffective(CORPORATE_EFFECTIVE);
@@ -183,6 +214,9 @@ const sameValues = (a, b) => {
 /** The corporate theme is the default however it arrived: no key, no root of its own. */
 const canonical = (resolved) =>
   !resolved.typefaces &&
+  // DG-550: an edition's base look reaches every theme, the default included.
+  JSON.stringify(resolved.diagramLook ?? null) ===
+    JSON.stringify(CORPORATE_RESOLVED.diagramLook ?? null) &&
   resolved.name === CORPORATE_RESOLVED.name &&
   SCHEMES.every((scheme) =>
     sameValues(resolved[scheme], CORPORATE_RESOLVED[scheme]),
@@ -196,6 +230,14 @@ const FAMILY = /^[A-Za-z0-9 -]{1,80}$/;
 const FONT_FILE = /^sha256:[0-9a-f]{64}$/;
 const WEIGHTS = new Set([100, 200, 300, 400, 500, 600, 700, 800, 900]);
 const STYLES = new Set(["normal", "italic"]);
+/** DG-550: the closed shape of a resolved theme's `diagramLook`. */
+function validateLook(look, bad) {
+  if (!isObject(look) || !Object.keys(look).length) throw bad("diagramLook");
+  for (const [lens, value] of Object.entries(look))
+    if (!DIAGRAM_LOOK_LENSES.includes(lens) || diagramLookIssues(value).length)
+      throw bad(`diagramLook ${lens}`);
+}
+
 /** DG-549: the closed shape of a resolved theme's `typefaces`. */
 function validateTypefaces(typefaces, bad) {
   if (!isObject(typefaces)) throw bad("typefaces");
@@ -249,11 +291,13 @@ export function validateResolvedContentTheme(value) {
   if (!isObject(value)) throw bad("not an object");
   if (
     Object.keys(value).some(
-      (key) => !["name", "light", "dark", "typefaces"].includes(key),
+      (key) =>
+        !["name", "light", "dark", "typefaces", "diagramLook"].includes(key),
     )
   )
     throw bad("unknown key");
   if (value.typefaces !== undefined) validateTypefaces(value.typefaces, bad);
+  if (value.diagramLook !== undefined) validateLook(value.diagramLook, bad);
   if (typeof value.name !== "string" || !NAME.test(value.name))
     throw bad("name");
   const allowed = themePropertyNames();
@@ -322,6 +366,7 @@ export function resolveContentTheme(theme) {
         { ...theme.light },
         { ...theme.dark },
         theme.typefaces ?? null,
+        theme.diagramLook ?? null,
       );
     } catch {
       resolved = CORPORATE_RESOLVED;
@@ -359,14 +404,25 @@ export function contentThemeKey(theme) {
   const resolved = resolveContentTheme(theme);
   if (resolved === CORPORATE_RESOLVED) return "";
   let hash = 5381;
-  const text = JSON.stringify(
-    resolved.typefaces
-      ? [resolved.light, resolved.dark, resolved.typefaces]
-      : [resolved.light, resolved.dark],
-  );
+  const text = JSON.stringify([
+    resolved.light,
+    resolved.dark,
+    ...(resolved.typefaces || resolved.diagramLook
+      ? [resolved.typefaces ?? null]
+      : []),
+    ...(resolved.diagramLook ? [resolved.diagramLook] : []),
+  ]);
   for (let i = 0; i < text.length; i += 1)
     hash = (Math.imul(hash, 33) ^ text.charCodeAt(i)) >>> 0;
   return `${resolved.name}.${hash.toString(36)}`;
+}
+
+/**
+ * DG-550: the diagram look `theme` carries, `{ technical?, visual? }` (each a partial style
+ * profile, src/spec/theme-diagram-look.mjs); null when it carries none, as under corporate.
+ */
+export function diagramLookOf(theme) {
+  return resolveContentTheme(theme).diagramLook ?? null;
 }
 
 /** The seven `illustration` roles of `theme` for `scheme`, as the emitter wrote them. */

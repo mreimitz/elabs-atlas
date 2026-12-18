@@ -12,26 +12,35 @@ import { resolveStyle, themeBindingFor } from "./resolve-style";
 import { currentStyleConfig, onStyleConfigChange } from "./config-service";
 import type { ResolvedStyle } from "./types";
 import { LIGHT_THEME } from "../themes/app-theme";
+import { useContentTheme } from "../themes/content-theme-context";
+import { diagramLookOf } from "../themes/content-root.mjs";
+import { profilesWithLook } from "./theme-look";
 const fallback = resolveStyle({
   theme: themeBindingFor(LIGHT_THEME),
   profiles: BUILTIN_PROFILES,
 });
 const StyleContext = createContext<ResolvedStyle>(fallback);
+/**
+ * The style a diagram draws in. DG-550: under a content theme with a diagram look (a story's
+ * stage, a document, a diagram on its own theme, the published viewer), the profiles carry that
+ * look; elsewhere, the shipped ones.
+ */
 export function useResolvedStyle(ast?: ArchDiagram | null) {
   const { theme } = useTheme();
   const workspace = useSyncExternalStore(
     onStyleConfigChange,
     currentStyleConfig,
   );
+  const look = diagramLookOf(useContentTheme());
   return useMemo(
     () =>
       resolveStyle({
         theme: themeBindingFor(theme),
         workspace,
         diagram: ast?.style,
-        profiles: BUILTIN_PROFILES,
+        profiles: profilesWithLook(BUILTIN_PROFILES, look),
       }),
-    [theme, workspace, ast?.style],
+    [theme, workspace, ast?.style, look],
   );
 }
 export function DiagramStyleProvider({

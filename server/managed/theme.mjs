@@ -5,6 +5,10 @@
 // base: depth at most 2). Resolution (merging the layers into values) is DG-321's.
 import { parseDocument, stringify } from "yaml";
 import { COLOUR_GROUPS } from "../../src/themes/extension-defaults.mjs";
+import {
+  DIAGRAM_LOOK_LENSES,
+  DIAGRAM_LOOK_RULES,
+} from "../../src/spec/theme-diagram-look.mjs";
 import schema, {
   THEME_TOKEN_CONTRACT,
   THEME_TOKEN_NAMES,
@@ -81,6 +85,8 @@ export function plainThemeMessage(
     if (parts.length === 3)
       return `The ${second} value of ${third} must be a CSS value of at most 200 characters, without ; { } < > or a backslash.`;
   }
+  if (group === "diagram" && DIAGRAM_LOOK_LENSES.includes(second))
+    return plainLookMessage(keyword, parts);
   if (COLOURS.has(group)) {
     if (parts.length === 2 && keyword === "additionalProperties")
       return `${second} is not a ${group} role. The ${group} roles are ${roleList(group)}.`;
@@ -97,6 +103,34 @@ export function plainThemeMessage(
     return `${second} is not a valid artwork name: use lowercase letters, digits and hyphens.`;
   if (group === "typefaces") return plainTypefaceMessage(diagnostic, parts);
   return null;
+}
+
+/**
+ * DG-550: the plain sentence for a schema diagnostic under `diagram.technical` or
+ * `diagram.visual`, a diagram look: what the field takes, or which fields the object holds.
+ */
+function plainLookMessage(keyword, parts) {
+  const [, lens, ...rest] = parts;
+  let rule = DIAGRAM_LOOK_RULES;
+  let depth = 0;
+  for (const key of rest) {
+    const next = rule.fields?.[key];
+    if (!next) break;
+    rule = next;
+    depth += 1;
+  }
+  const at = ["diagram", lens, ...rest.slice(0, depth)].join(".");
+  const fields = (r) => Object.keys(r.fields).join(", ");
+  if (rule.fields) {
+    if (depth < rest.length || keyword === "additionalProperties")
+      return `${at} takes ${fields(rule)}${depth < rest.length ? `; ${rest[depth]} is not one of them` : ""}. A diagram look changes only how a diagram is drawn, not what a style profile means.`;
+    return `${at} holds one or more of ${fields(rule)}.`;
+  }
+  if (rule === "color")
+    return `${at} must be a colour: #hex, var(--token), none, transparent or currentColor.`;
+  if (rule === "boolean") return `${at} must be true or false.`;
+  if (rule.enum) return `${at} must be one of ${rule.enum.join(", ")}.`;
+  return `${at} must be a number from ${rule.min} to ${rule.max}.`;
 }
 
 /** DG-549: the plain sentence for a schema diagnostic under `typefaces`, or null. */

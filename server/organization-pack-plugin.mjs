@@ -38,6 +38,8 @@ import {
 } from "node:fs";
 import { basename, dirname, extname, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parse as parseYaml } from "yaml";
+import { lookFromProfiles } from "../src/spec/theme-diagram-look.mjs";
 
 export const PACK_MODULE = "virtual:atlas-pack";
 export const PACK_STYLES_MODULE = "virtual:atlas-pack/styles";
@@ -391,9 +393,12 @@ export function dialectAliases(loaded) {
 
 /**
  * The drawing styles of the active pack (docs/organization-pack.md, "Dialect aliases"):
- * `{ profiles, themeFamily }`. `profiles` maps a base profile's canonical id to the text of the
- * pack's profile file (`dialect.profiles`), which replaces the base profile; `themeFamily` is
- * `dialect.themeFamily` (`{ name, hero? }`) or null.
+ * `{ profiles, themeFamily, look }`. `profiles` maps a base profile's canonical id to the text of
+ * the pack's profile file (`dialect.profiles`), which replaces the base profile; `themeFamily` is
+ * `dialect.themeFamily` (`{ name, hero? }`) or null. DG-550: `look` is what those files draw
+ * differently from the base profiles, as the base package's diagram look (`{ technical?,
+ * visual? }`, src/spec/theme-diagram-look.mjs), or null; a pack profile drawing a look field in
+ * a value a theme's look cannot hold is refused, so the base package carries its whole look.
  */
 export function dialectStyle(loaded) {
   const profiles = {};
@@ -403,7 +408,33 @@ export function dialectStyle(loaded) {
   return {
     profiles,
     themeFamily: family ? { ...family } : null,
+    look: editionLook(profiles, loaded.id),
   };
+}
+
+/** The base profiles' folder (`coreFile("base-style-profiles")`). */
+const BASE_STYLE_PROFILES = join(repositoryRoot, "src", "style", "profiles");
+
+/** DG-550: the base package's diagram look of the pack profile texts `profiles`, or null. */
+export function editionLook(profiles, pack = null) {
+  const ids = Object.keys(profiles);
+  if (!ids.length) return null;
+  const base = {};
+  const edition = {};
+  for (const id of ids) {
+    base[id] = parseYaml(
+      readFileSync(join(BASE_STYLE_PROFILES, `${id}.yaml`), "utf8"),
+    );
+    edition[id] = parseYaml(profiles[id]);
+  }
+  const { look, leftOut } = lookFromProfiles(base, edition);
+  if (leftOut.length)
+    throw new OrganizationPackError(
+      pack,
+      "dialect.profiles",
+      `draws ${leftOut.join(", ")} in a value a theme's diagram look cannot hold.`,
+    );
+  return look;
 }
 
 /** The release note fields a pack's `product.releaseNotes` may replace (by release version). */

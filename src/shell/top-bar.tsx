@@ -647,6 +647,9 @@ export function TopBar() {
   const chartEditorOpen = useChartEditorOpen(managedPath) && chartBar;
   // DG-554: reading, the same place switches between the drawing and its numbers.
   const chartReaderOpen = useChartReaderOpen(managedPath) && chartBar && !edit;
+  // DG-542: a whiteboard's Export, while it is read (its editor's quick menu has its own).
+  const boardReader =
+    documentKind === "whiteboard" && managedPath !== null && !edit;
   // DG-534 (Whiteboards product call 2026-12-06): a whiteboard shows its save state the whole
   // Edit through as well, beside its badges ("Saving…", "All changes saved", "Not saved").
   const saveStateAlways = storyBar || chartBar || documentKind === "whiteboard";
@@ -1087,6 +1090,12 @@ export function TopBar() {
                 chart={managedPath}
               />
             ) : null}
+            {boardReader && managedPath !== null ? (
+              <ExportMenu
+                compact={compact || exportInMore}
+                whiteboard={managedPath}
+              />
+            ) : null}
             {/* DG-284 (owner decision M1, 2026-10-31): the File items are the bar's More menu,
               last; the compact bar's options menu below holds them instead. */}
             {onDoc && !compact ? (
@@ -1104,6 +1113,8 @@ export function TopBar() {
                         <ExportMenuItems document={managedPath} />
                       ) : exportInMore && chartReaderOpen ? (
                         <ExportMenuItems chart={managedPath} />
+                      ) : exportInMore && boardReader ? (
+                        <ExportMenuItems whiteboard={managedPath} />
                       ) : null}
                     </>
                   }
@@ -1151,6 +1162,7 @@ export function TopBar() {
                     chart={chartBar}
                     chartEditor={edit && chartEditorOpen}
                     chartReader={chartReaderOpen}
+                    whiteboard={documentKind === "whiteboard"}
                   />
                 ) : null}
               </>
@@ -2307,6 +2319,7 @@ function DocumentOptionsMenu({
   chart = false,
   chartEditor = false,
   chartReader = false,
+  whiteboard = false,
 }: {
   path: string;
   edit: boolean;
@@ -2326,6 +2339,8 @@ function DocumentOptionsMenu({
   chartEditor?: boolean;
   /** DG-554: a chart being read: its drawing or its numbers, at the same place. */
   chartReader?: boolean;
+  /** DG-542: a whiteboard: its export dialog while it is read, none in Edit. */
+  whiteboard?: boolean;
 }) {
   return (
     <DropdownMenu>
@@ -2374,7 +2389,11 @@ function DocumentOptionsMenu({
           </>
         ) : null}
         <ManagedFileItems path={path} />
-        {chart ? (
+        {whiteboard ? (
+          edit ? null : (
+            <ExportMenuItems whiteboard={path} />
+          )
+        ) : chart ? (
           chartReader ? (
             <ExportMenuItems chart={path} />
           ) : null

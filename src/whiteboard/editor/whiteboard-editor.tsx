@@ -131,6 +131,7 @@ import {
   type EditorHost,
   type PickerRequest,
 } from "./editor-controller";
+import { openBoardExportDialog } from "../export/board-export-dialog";
 import { BOARD_MENU, EDITOR_LABELS, menuShortcut } from "./editor-labels";
 import { EditorShape } from "./editor-shapes";
 import { isCreationTool, isInkTool } from "./editor-tools";
@@ -336,6 +337,12 @@ export function WhiteboardEditor({
           : undefined;
       },
       paste: (request) => void paster.current?.read(request),
+      get exportSelection() {
+        const boardId = latest.current.boardId;
+        return boardId
+          ? (ids: readonly string[]) => openBoardExportDialog(boardId, ids)
+          : undefined;
+      },
       copy: (ids) => {
         const envelope = envelopeOf(
           made.store.text,

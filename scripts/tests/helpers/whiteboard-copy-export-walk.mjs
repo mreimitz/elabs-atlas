@@ -16,13 +16,32 @@
  * - C5: the same clip pasted on the board while it is read (not edited) writes nothing: Alex is
  *   told to choose Edit, Chris (who may only read) that they can only view the whiteboard.
  *
+ * - C7: the Export dialog, opened from the board bar while the board is read, takes the frame
+ *   "Ingest path" as a PNG at 2× in Dark: the preview says 1520 × 1040 pixels, the request names the
+ *   frame, and the file downloaded is that size. The dialog is captured in Light and in Dark; Escape
+ *   gives the focus back to Export.
+ * - C8: a PDF of both frames and the first step, reordered by dragging a sheet and by Alt+↑: the
+ *   request and the downloaded PDF's page titles follow the order shown, and the move is announced.
+ * - C10, C15: a refusal while the board was being exported keeps the dialog open with its sentence
+ *   ("…your access changed.", "Export is not available on this server."), the latter disabling
+ *   Export. These answers are fulfilled by the walk (page.route); the server's own refusals are
+ *   proven elsewhere: a changed access on PostgreSQL (scripts/integration/managed-whiteboard.test.mjs),
+ *   no render service in scripts/tests/managed-whiteboard-export.test.mjs.
+ *
+ * Without a render service (ATLAS_RENDER_SERVICE_URL unset) C7 and C8 prove only the
+ * documented "not available" sentence, and say so as a skip.
+ *
  * Read rights on a copied board and its charts and pictures, and the copy of a board's pictures
  * and charts, are proven on PostgreSQL (scripts/integration/managed-owned-charts.test.mjs,
  * scripts/integration/managed-whiteboard-media.test.mjs), not repeated here.
  */
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect } from "@playwright/test";
 import { parse } from "yaml";
+import { pdfPageCount } from "../../../services/render/service.mjs";
+import { pdfSays, pdfText } from "./pdf-text.mjs";
 import {
   EDITOR,
   SMALL,
@@ -43,6 +62,8 @@ objects:
     box: { x: 0, y: 0, w: 160, h: 160 }
     text: Already here
 `;
+const EXPORT = '[data-slot="board-export"]:visible';
+const DIALOG = '[data-slot="board-export-dialog"]';
 const SOURCE_IDS = parse(SMALL).objects.map((object) => object.id);
 
 export async function runWhiteboardCopyExportWalk(
@@ -60,6 +81,15 @@ export async function runWhiteboardCopyExportWalk(
     ownPrincipal,
     personalRootId,
     headOf,
+    renderService,
+    skip,
+    evidence,
+    wearTheme,
+    keepTheme,
+    restoreTheme,
+    light,
+    dark,
+    routedFailureHeader,
   },
 ) {
   const who = authorName.split(" ")[0];
@@ -354,4 +384,251 @@ export async function runWhiteboardCopyExportWalk(
       after.objects.length === before.objects.length,
     `${before.revision} → ${after.revision}, clip ${frameClip.length} chars`,
   );
+
+  // C7, C8, C10, C15: the Export dialog, opened from the bar of the board as it is read.
+  const keptTheme = await keepTheme(author);
+  try {
+    await exportDialogChecks();
+  } finally {
+    await restoreTheme(author, keptTheme);
+  }
+
+  async function exportDialogChecks() {
+    const dialog = author.locator(DIALOG);
+    const status = dialog.locator('[data-slot="board-export-status"]');
+    const confirm = dialog.locator('[data-slot="board-export-confirm"]');
+    const exportPath = `/api/v1/documents/${sourceId}/whiteboard-export`;
+    const openDialog = async () => {
+      await author.locator(EXPORT).first().click();
+      await expect(dialog).toBeVisible({ timeout: 10000 });
+    };
+    const toggle = (slot, name) =>
+      dialog
+        .locator(`[data-slot="${slot}"]`)
+        .getByRole("radio", { name, exact: true })
+        .click();
+
+    for (const [scheme, tag] of [
+      [light, "light"],
+      [dark, "dark"],
+    ]) {
+      await wearTheme(author, origin, scheme);
+      await openBoard(author, origin, sourceId);
+      await openDialog();
+      await verify(
+        `${who} (C7, ${tag}): the dialog offers the board's frames and draws its preview`,
+        async () => {
+          await expect(dialog).toContainText("Export whiteboard");
+          await expect(
+            dialog.locator('[data-slot="board-export-png-preview"]'),
+          ).toBeVisible();
+        },
+      );
+      await shot(author, `whiteboard-export-dialog-${tag}`);
+      await author.keyboard.press("Escape");
+      await verify(
+        `${who} (C7, ${tag}): Escape closes the dialog and gives the focus back to Export`,
+        async () => {
+          await expect(dialog).toHaveCount(0);
+          await expect(author.locator(EXPORT).first()).toBeFocused();
+        },
+      );
+    }
+
+    // C7: the frame "Ingest path" as a PNG at 2×, Dark (the app wears Dark now).
+    await openDialog();
+    await dialog.locator('[data-slot="board-export-target"]').click();
+    await author
+      .getByRole("option", { name: "Ingest path", exact: true })
+      .click();
+    await toggle("board-export-scale", "2×");
+    await toggle("board-export-theme", "Dark");
+    await verify(`${who} (C7): the preview says 1520 × 1040 pixels`, () =>
+      expect(dialog.locator('[data-slot="board-export-size"]')).toHaveText(
+        "1520 × 1040 pixels",
+      ),
+    );
+    const sent = author.waitForRequest(
+      (request) =>
+        request.method() === "POST" &&
+        new URL(request.url()).pathname === exportPath,
+      { timeout: 30000 },
+    );
+    if (!renderService) {
+      await confirm.click();
+      const body = (await sent).postDataJSON();
+      check(
+        `${who} (C7): the request names the frame, 2× and Dark`,
+        body?.format === "png" &&
+          body?.scope?.type === "frame" &&
+          body?.scope?.id === "f-ingest" &&
+          body?.scale === 2 &&
+          body?.theme === "dark",
+        JSON.stringify(body),
+      );
+      await verify(
+        `${who} (C7): without a render service the dialog says "Export is not available on this server." and stays open`,
+        async () => {
+          await expect(status).toHaveText(
+            "Export is not available on this server.",
+            { timeout: 30000 },
+          );
+          await expect(confirm).toBeDisabled();
+        },
+      );
+      skip(
+        "A whiteboard's PNG and PDF from the Export dialog (C7, C8): the walk's server has no render service (ATLAS_RENDER_SERVICE_URL and ATLAS_RENDER_SERVICE_TOKEN unset), so only the documented sentence was proven",
+      );
+    } else {
+      const [saved] = await Promise.all([
+        author.waitForEvent("download", { timeout: 120000 }),
+        confirm.click(),
+      ]);
+      const body = (await sent).postDataJSON();
+      const path = join(
+        evidence,
+        `whiteboard-export-${saved.suggestedFilename()}`,
+      );
+      await saved.saveAs(path);
+      const png = readFileSync(path);
+      const size =
+        png.length > 24 ? [png.readUInt32BE(16), png.readUInt32BE(20)] : [];
+      check(
+        `${who} (C7): the request names the frame, 2× and Dark, and the PNG is 1520 × 1040`,
+        body?.scope?.type === "frame" &&
+          body?.scope?.id === "f-ingest" &&
+          body?.scale === 2 &&
+          body?.theme === "dark" &&
+          saved.suggestedFilename().endsWith(".png") &&
+          size.join("x") === "1520x1040",
+        `${JSON.stringify(body)} ${saved.suggestedFilename()} ${size.join("x")}`,
+      );
+      await verify(
+        `${who} (C7): the dialog closes and says "Export ready"`,
+        async () => {
+          await expect(dialog).toHaveCount(0);
+          await expect(author.getByText("Export ready")).toBeVisible({
+            timeout: 10000,
+          });
+        },
+      );
+
+      // C8: both frames and the first step as a PDF, reordered.
+      await openDialog();
+      await toggle("board-export-format", "PDF document");
+      for (const token of ["f0", "f1", "s0"])
+        await dialog
+          .locator(
+            `[data-slot="board-export-page-choice"][data-page="${token}"] [role="checkbox"]`,
+          )
+          .click();
+      const sheet = (token) =>
+        dialog.locator(
+          `[data-slot="board-export-sheet-preview"][data-page="${token}"]`,
+        );
+      await sheet("f1").dragTo(sheet("f0"));
+      await sheet("s0").focus();
+      await author.keyboard.press("Alt+ArrowUp");
+      const order = () =>
+        dialog
+          .locator('[data-slot="board-export-sheet-preview"]')
+          .evaluateAll((items) => items.map((item) => item.dataset.page));
+      await verify(
+        `${who} (C8): a drag and Alt+↑ give the order Storage, Where requests enter, Ingest path, and the move is announced`,
+        async () => {
+          await expect.poll(order).toEqual(["f1", "s0", "f0"]);
+          await expect(sheet("s0")).toBeFocused();
+          await expect(
+            dialog.locator('[data-slot="board-export-announce"]'),
+          ).toHaveText("Where requests enter moved to page 2 of 3.");
+        },
+      );
+      await shot(author, "whiteboard-export-pdf-pages-dark");
+      const pdfSent = author.waitForRequest(
+        (request) =>
+          request.method() === "POST" &&
+          new URL(request.url()).pathname === exportPath,
+        { timeout: 30000 },
+      );
+      const [pdfSaved] = await Promise.all([
+        author.waitForEvent("download", { timeout: 180000 }),
+        confirm.click(),
+      ]);
+      const pdfBody = (await pdfSent).postDataJSON();
+      const pdfPath = join(
+        evidence,
+        `whiteboard-export-${pdfSaved.suggestedFilename()}`,
+      );
+      await pdfSaved.saveAs(pdfPath);
+      const pdf = readFileSync(pdfPath);
+      const pages = pdfText(pdf).pages;
+      check(
+        `${who} (C8): the request and the PDF follow the order shown`,
+        JSON.stringify(pdfBody?.pages) ===
+          JSON.stringify([
+            { frame: "f-store" },
+            { step: "st-1" },
+            { frame: "f-ingest" },
+          ]) &&
+          pdfPageCount(pdf) === 3 &&
+          pdfSays(pages[0] ?? "", "Storage") &&
+          pdfSays(pages[1] ?? "", "Where requests enter") &&
+          pdfSays(pages[2] ?? "", "Ingest path"),
+        `${JSON.stringify(pdfBody?.pages)}; ${pages.map((page) => page.slice(0, 60)).join(" | ")}`,
+      );
+    }
+
+    // C10, C15: refusals answered by the walk; the dialog keeps the choice and says why.
+    await openBoard(author, origin, sourceId);
+    const refuse = (status, code, error) => (route) =>
+      route.fulfill({
+        status,
+        contentType: "application/json",
+        // The walk's own answer: the page-wide check for server errors leaves it out.
+        headers: { [routedFailureHeader]: "1" },
+        body: JSON.stringify({ code, error, requestId: "walk" }),
+      });
+    const pattern = `**${exportPath}`;
+    const changed = refuse(409, "export-access-changed", "Access changed.");
+    await author.route(pattern, changed);
+    try {
+      await openDialog();
+      await confirm.click();
+      await verify(
+        `${who} (C10): a changed access keeps the dialog open and says "This export was stopped because your access changed."`,
+        async () => {
+          await expect(status).toHaveText(
+            "This export was stopped because your access changed.",
+            { timeout: 10000 },
+          );
+          await expect(status).toHaveAttribute("role", "alert");
+          await expect(dialog).toBeVisible();
+          await expect(confirm).toBeEnabled();
+          await expect(confirm).toHaveText("Try again");
+        },
+      );
+    } finally {
+      await author.unroute(pattern, changed);
+    }
+    const missing = refuse(503, "render-unavailable", "No render service.");
+    await author.route(pattern, missing);
+    try {
+      await confirm.click();
+      await verify(
+        `${who} (C15): no render service says "Export is not available on this server." and disables Export`,
+        async () => {
+          await expect(status).toHaveText(
+            "Export is not available on this server.",
+            { timeout: 10000 },
+          );
+          await expect(confirm).toBeDisabled();
+        },
+      );
+      await shot(author, "whiteboard-export-unavailable-dark");
+    } finally {
+      await author.unroute(pattern, missing);
+    }
+    await author.keyboard.press("Escape");
+    await expect(dialog).toHaveCount(0);
+  }
 }

@@ -321,6 +321,8 @@ export interface EditorHost {
   paste?(request: { at: Point | null; stickies: boolean }): void;
   /** DG-542: puts the objects `ids` on the clipboard, to paste on this board or another. */
   copy?(ids: readonly string[]): void;
+  /** DG-542: opens the "Export whiteboard" dialog on the objects `ids`. */
+  exportSelection?(ids: readonly string[]): void;
 }
 
 /** The menu's entries that make something new where it was opened: on empty canvas only. */
@@ -478,6 +480,7 @@ export type BoardMenuCommand =
   | "choose-scene"
   | VersionCommand
   | "copy"
+  | "export"
   | "duplicate"
   | "delete"
   | "group"
@@ -3020,6 +3023,8 @@ export class EditorController {
       return !!this.host.paste;
     if (command === "copy")
       return target.kind !== "board-canvas" && !!this.host.copy;
+    if (command === "export")
+      return target.kind !== "board-canvas" && !!this.host.exportSelection;
     if (INSERTS.test(command))
       return (
         target.kind === "board-canvas" &&
@@ -3133,6 +3138,9 @@ export class EditorController {
         return this.create("frame", target.point, null) !== null;
       case "copy":
         this.host.copy?.(this.store.getSelection());
+        return true;
+      case "export":
+        this.host.exportSelection?.(this.store.getSelection());
         return true;
       case "paste":
       case "paste-stickies":

@@ -106,6 +106,8 @@ export const EDITOR_LABELS = Object.freeze({
   textPlaced: "Text placed",
   /** DG-542: copy and paste of board objects, on this board or another. */
   copy: "Copy",
+  /** DG-542: the quick menu's export of the selection. */
+  exportSelection: "Export…",
   copied: (n: number) => (n === 1 ? "1 object copied" : `${n} objects copied`),
   copyFailed: "The objects could not be put on the clipboard.",
   pasteObjects: "Paste objects",
@@ -351,6 +353,7 @@ export const BOARD_MENU: readonly {
     keys: ["Mod", "C"],
     keymap: "whiteboard-copy",
   },
+  { command: "export", group: "edit", label: EDITOR_LABELS.exportSelection },
   {
     command: "duplicate",
     group: "edit",

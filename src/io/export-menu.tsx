@@ -17,6 +17,9 @@
  * DG-560: on a hosted chart being read (`chart`, its managed path) they offer the chart's files
  * (`src/managed/charts/chart-export-menu.tsx`).
  *
+ * DG-542: on a hosted whiteboard being read (`whiteboard`, its managed path) they open the
+ * "Export whiteboard" dialog (`src/whiteboard/export/board-export-menu.tsx`).
+ *
  * DG-58: a hosted diagram's PNG, SVG, sheets, interactive page and Copy as PNG carry their
  * source, revision, version and export time in the file's metadata, and each is recorded on the
  * server without waiting (`src/managed/diagram-download.ts`).
@@ -96,6 +99,10 @@ import {
   useShownManagedDocument,
 } from "../managed/document-store";
 import { useManagedSession } from "../managed/session";
+import {
+  BoardExportButton,
+  BoardExportMenuItem,
+} from "../whiteboard/export/board-export-menu";
 import { managedClient } from "../managed/store";
 import {
   DOCUMENT_EXPORT_ITEMS,
@@ -709,6 +716,8 @@ export interface ExportMenuProps {
   story?: string;
   /** DG-560: a hosted chart's path, while it is read: its files instead. */
   chart?: string;
+  /** DG-542: a hosted whiteboard's path, while it is read: its export dialog instead. */
+  whiteboard?: string;
 }
 
 export function ExportMenu({
@@ -716,7 +725,10 @@ export function ExportMenu({
   document,
   story,
   chart,
+  whiteboard,
 }: ExportMenuProps) {
+  if (whiteboard !== undefined)
+    return compact ? null : <BoardExportButton path={whiteboard} />;
   if (chart !== undefined)
     return compact ? null : <ChartExportMenu path={chart} />;
   if (document !== undefined)
@@ -779,7 +791,15 @@ export function ExportMenuItems({
   document,
   story,
   chart,
-}: { document?: string; story?: string; chart?: string } = {}) {
+  whiteboard,
+}: {
+  document?: string;
+  story?: string;
+  chart?: string;
+  whiteboard?: string;
+} = {}) {
+  if (whiteboard !== undefined)
+    return <BoardExportMenuItem path={whiteboard} />;
   if (chart !== undefined) return <ChartExportMenuItems path={chart} />;
   if (document !== undefined)
     return <DocumentExportMenuItems path={document} />;

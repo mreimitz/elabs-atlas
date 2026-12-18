@@ -100360,8 +100360,9 @@ async function whiteboardEmbedWalk(origin, people) {
 
 /**
  * DG-542: a whole board's own copy (More / Copy to Personal), a frame copied with ⌘C and pasted with ⌘V
- * on another board under new IDs, the notice for what stayed behind, and a paste refused on a
- * board that is read (scripts/tests/helpers/whiteboard-copy-export-walk.mjs).
+ * on another board under new IDs, the notice for what stayed behind, a paste refused on a
+ * board that is read, and the Export dialog: a frame as PNG, a reordered PDF, and its refusals
+ * (scripts/tests/helpers/whiteboard-copy-export-walk.mjs).
  */
 async function whiteboardCopyExportWalk(origin, people) {
   await runWhiteboardCopyExportWalk(origin, {
@@ -100374,6 +100375,18 @@ async function whiteboardCopyExportWalk(origin, people) {
     ownPrincipal,
     personalRootId,
     headOf,
+    renderService: RENDER_SERVICE_CONFIGURED,
+    skip: (message) => {
+      report.skipped.push(message);
+      console.log(`SKIP ${message}`);
+    },
+    evidence: out,
+    wearTheme,
+    keepTheme,
+    restoreTheme,
+    light: LIGHT,
+    dark: DARK,
+    routedFailureHeader: ROUTED_FAILURE_HEADER,
   });
 }
 

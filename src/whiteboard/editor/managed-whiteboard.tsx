@@ -42,6 +42,7 @@ import {
   useManagedEditing,
 } from "../../managed/editing/use-managed-editing";
 import { BoardPageContext, type BoardPage } from "../board-page";
+import { BoardExportDialog } from "../export/board-export-dialog";
 import { partUsesReader } from "../part-uses";
 import { WhiteboardView } from "../whiteboard-view";
 import { NOTE, NOTES } from "./board-note";
@@ -236,6 +237,14 @@ export function ManagedWhiteboard({
     });
   useUploadsLeaveGuard(path, edits);
   const refused = useViewPasteRefusal(!edits, canEdit);
+  // DG-542: the export dialog's preview draws the board as it is on screen.
+  const exportDialog =
+    places && boardId ? (
+      <BoardExportDialog
+        boardId={boardId}
+        text={edits || held ? text : savedText}
+      />
+    ) : null;
   if (edits)
     return (
       <BoardPageContext.Provider value={places ? boardPage : null}>
@@ -251,6 +260,7 @@ export function ManagedWhiteboard({
           boardId={boardId}
           clips={clips}
         />
+        {exportDialog}
       </BoardPageContext.Provider>
     );
   return (
@@ -260,6 +270,7 @@ export function ManagedWhiteboard({
         onRetry={onRetry}
         cameraKey={path}
       />
+      {exportDialog}
       {lost.images > 0 || refused ? (
         <div className={NOTES}>
           {lost.images > 0 ? (

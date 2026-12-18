@@ -650,6 +650,49 @@ export interface StoryPdf {
   readonly filename: string;
 }
 
+/** DG-542: a place on a whiteboard, as the whiteboard scope grammar names it. */
+export type WhiteboardExportScope =
+  | { readonly type: "board" }
+  | {
+      readonly type: "frame" | "object" | "layout" | "step";
+      readonly id: string;
+    }
+  | { readonly type: "area"; readonly name: string }
+  | {
+      readonly type: "rect";
+      readonly rect: {
+        readonly x: number;
+        readonly y: number;
+        readonly w: number;
+        readonly h: number;
+      };
+    };
+
+/**
+ * DG-542: what `createWhiteboardExport` draws: a PNG of one place at a scale, or a PDF of frames
+ * and steps in the order given; either in the light or the dark theme.
+ */
+export type CreateWhiteboardExportInput =
+  | {
+      readonly format: "png";
+      readonly theme: "light" | "dark";
+      readonly scope: WhiteboardExportScope;
+      readonly scale: 1 | 2 | 3;
+    }
+  | {
+      readonly format: "pdf";
+      readonly theme: "light" | "dark";
+      readonly pages: readonly (
+        { readonly frame: string } | { readonly step: string }
+      )[];
+    };
+
+/** DG-542: a whiteboard's PNG or PDF and the name the server gave it. */
+export interface WhiteboardExportFile {
+  readonly blob: Blob;
+  readonly filename: string;
+}
+
 /**
  * DG-58: one diagram download (the picture, Copy as PNG, the interactive page). DG-560: or one of
  * a chart, which alone may also be a `pdf`.
@@ -1029,6 +1072,16 @@ export interface ManagedClient {
     input?: CreateStoryPdfInput,
     signal?: AbortSignal,
   ): Promise<StoryPdf>;
+  /**
+   * DG-542: a whiteboard's PNG of one place or its PDF of frames and steps
+   * (`createWhiteboardExport`), drawn by the render service for the version the person reads;
+   * the server records the export before it sends the file.
+   */
+  createWhiteboardExport(
+    documentId: string,
+    input: CreateWhiteboardExportInput,
+    signal?: AbortSignal,
+  ): Promise<WhiteboardExportFile>;
   /**
    * The same route for a diagram download (DG-58): `internal`, no parts. The browser never
    * waits for it; a failed record does not hold the download back (owner decision 2026-10-27).
@@ -2055,6 +2108,17 @@ export function pdfFileName(disposition: string | null): string {
   return name && name.toLowerCase().endsWith(".pdf") ? name : "story.pdf";
 }
 
+/** DG-542: a whiteboard export's file name from its Content-Disposition, with its format's ending. */
+export function whiteboardExportFileName(
+  disposition: string | null,
+  format: "png" | "pdf",
+): string {
+  const name = /filename="([^"\\/]+)"/.exec(disposition ?? "")?.[1]?.trim();
+  return name && name.toLowerCase().endsWith(`.${format}`)
+    ? name
+    : `whiteboard.${format}`;
+}
+
 /** A path segment is a canonical UUID or the request is never sent. */
 function id(value: string): string {
   if (!isCanonicalUuid(value))
@@ -2711,6 +2775,36 @@ export function createManagedClient(
         ),
         parseExportRecord,
       ),
+    createWhiteboardExport: async (documentId, input, signal) => {
+      const type = input.format === "png" ? "image/png" : "application/pdf";
+      const response = await command(
+        "POST",
+        `${V1}/documents/${id(documentId)}/whiteboard-export`,
+        {
+          body: {
+            acknowledgeUngoverned: true,
+            format: input.format,
+            theme: input.theme,
+            ...(input.format === "png"
+              ? { scope: input.scope, scale: input.scale }
+              : { pages: input.pages }),
+          },
+          extra: { Accept: `${type}, application/json` },
+          ...(signal ? { signal } : {}),
+        },
+      );
+      const blob = await response.blob().catch(() => {
+        throw invalid();
+      });
+      if (blob.size === 0) throw invalid();
+      return {
+        blob: blob.type ? blob : new Blob([blob], { type }),
+        filename: whiteboardExportFileName(
+          response.headers.get("Content-Disposition"),
+          input.format,
+        ),
+      };
+    },
     createStoryPdf: async (storyId, input = {}, signal) => {
       const response = await command(
         "POST",

@@ -67,7 +67,8 @@ before(async () => {
           id === `\0${ENTRY}`
             ? `export { WhiteboardEditor } from "${root}src/whiteboard/editor/whiteboard-editor.tsx";
                export * from "${root}src/whiteboard/editor/board-clip.ts";
-               export { managedBoardClips } from "${root}src/whiteboard/editor/managed-board-clips.ts";`
+               export { managedBoardClips } from "${root}src/whiteboard/editor/managed-board-clips.ts";
+               export { boardExportOpened } from "${root}src/whiteboard/export/board-export-dialog.tsx";`
             : null,
       },
       {
@@ -327,6 +328,33 @@ test("C4: Mod+C on one board and Mod+V on another place the copies as one edit, 
   assert.equal($("whiteboard-clip-notice"), null);
   target.controller.undo();
   assert.equal(target.controller.store.text, TARGET, "one undo takes it away");
+});
+
+test("DG-542: the menu's Export… opens the export dialog on the selected objects", async () => {
+  const page = await mount(SOURCE, { boardId: SOURCE_BOARD });
+  page.controller.select(["n1", "n2"]);
+  await React.act(async () =>
+    page.canvas.dispatchEvent(
+      new window.MouseEvent("contextmenu", {
+        bubbles: true,
+        cancelable: true,
+        button: 2,
+        clientX: 80,
+        clientY: 80,
+      }),
+    ),
+  );
+  await wait();
+  const item = document.querySelector('[data-menu-entry="board-export"]');
+  assert.ok(item, "Export… is in the objects' menu");
+  assert.equal(item.textContent, "Export…");
+  await React.act(async () => item.click());
+  await wait(20);
+  assert.deepEqual(m.boardExportOpened(), {
+    boardId: SOURCE_BOARD,
+    selection: ["n1", "n2"],
+  });
+  assert.equal(page.changes.length, 0, "opening the export changes nothing");
 });
 
 test("the menu's Copy writes the same clip, the connector between the objects with it, through the copy command", async () => {

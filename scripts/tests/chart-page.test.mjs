@@ -210,3 +210,142 @@ test("a page with a broken chart says so instead of staying empty", async () => 
     );
   });
 });
+
+/** DG-566: a filled map of two regions, and a layer of three. */
+const MAP_TEXT = `chart: 1
+title: Sales by country
+form: filled-map
+data:
+  columns:
+    - { key: country, type: text }
+    - { key: sales, type: number }
+  rows:
+    - [DEU, 40]
+    - [FRA, 25]
+encoding: { x: country, y: [sales] }
+parts:
+  - { id: chart, kind: chart, width: full }
+`;
+const square = (id, name, at) => ({
+  type: "Feature",
+  id,
+  properties: { id, name, isoA3: id },
+  geometry: {
+    type: "Polygon",
+    coordinates: [
+      [
+        [at, 40],
+        [at + 5, 40],
+        [at + 5, 45],
+        [at, 45],
+        [at, 40],
+      ],
+    ],
+  },
+});
+const LAYER = {
+  type: "FeatureCollection",
+  features: [
+    square("DEU", "Germany", 8),
+    square("FRA", "France", 0),
+    square("ITA", "Italy", 12),
+  ],
+};
+
+test("a map's page carries the one layer it draws and draws it without a server", async () => {
+  const asked = [];
+  const html = await chartHtml(
+    chartToExport(MAP_TEXT),
+    LIGHT_THEME,
+    TEMPLATE,
+    "Sales by country",
+    undefined,
+    async (layer) => {
+      asked.push(layer);
+      return LAYER;
+    },
+  );
+  assert.deepEqual(asked, ["world"]);
+  const snapshot = JSON.parse(snapshotOf(html));
+  assert.deepEqual(Object.keys(snapshot.borders), ["layer", "collection"]);
+  assert.equal(snapshot.borders.layer, "world");
+  assert.equal(snapshot.borders.collection.features.length, 3);
+  // A page whose borders are not the map's, or not a layer, is refused.
+  for (const borders of [
+    { layer: "DEU", collection: LAYER },
+    { layer: "world", collection: { type: "Feature" } },
+    { layer: "world", collection: LAYER, extra: 1 },
+  ])
+    assert.throws(
+      () => readChartSnapshot(JSON.stringify({ ...snapshot, borders })),
+      /unsupported version/,
+    );
+  // A chart that is no map carries none, and asks for none.
+  const line = await chartHtml(
+    chartToExport(TEXT),
+    LIGHT_THEME,
+    TEMPLATE,
+    "Orders",
+    undefined,
+    async () => assert.fail("a line chart asks for no borders"),
+  );
+  assert.equal(JSON.parse(snapshotOf(line)).borders, undefined);
+
+  let requests = 0;
+  const { fetch } = globalThis;
+  globalThis.fetch = async () => {
+    requests += 1;
+    throw new Error("offline");
+  };
+  try {
+    await opened(snapshotOf(html), "?map", async (root, run) => {
+      await run;
+      const map = await until(
+        () => root.querySelector('[data-part="chart-map"]'),
+        "the map",
+      );
+      assert.equal(map.dataset.layer, "world");
+      await until(() => map.querySelector("svg path"), "the regions");
+    });
+    assert.equal(requests, 0, "the page asks nothing of a server");
+  } finally {
+    globalThis.fetch = fetch;
+  }
+});
+
+test("a map whose borders are not served is written without them and says so", async () => {
+  const html = await chartHtml(
+    chartToExport(MAP_TEXT),
+    LIGHT_THEME,
+    TEMPLATE,
+    "Sales by country",
+    undefined,
+    async () => null,
+  );
+  assert.equal(JSON.parse(snapshotOf(html)).borders, undefined);
+  let requests = 0;
+  const { fetch } = globalThis;
+  globalThis.fetch = async () => {
+    requests += 1;
+    throw new Error("offline");
+  };
+  try {
+    await opened(snapshotOf(html), "?nomap", async (root, run) => {
+      await run;
+      const frame = await until(
+        () =>
+          root.querySelector(
+            '[data-part="chart-map-unavailable"][role="note"]',
+          ),
+        "the frame",
+      );
+      assert.equal(
+        frame.textContent,
+        "The borders for this map are not available yet.",
+      );
+    });
+    assert.equal(requests, 0, "the page asks nothing of a server");
+  } finally {
+    globalThis.fetch = fetch;
+  }
+});

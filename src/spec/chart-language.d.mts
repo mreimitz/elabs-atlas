@@ -58,7 +58,9 @@ export type ChartWord =
   | "belowLine"
   | "aboveLine"
   | "noValue"
-  | "hasNoValue";
+  | "hasNoValue"
+  | "mapRegions"
+  | "mapBorders";
 export declare function chartWords(
   language?: ChartLanguage,
 ): Readonly<Record<ChartWord, string>>;

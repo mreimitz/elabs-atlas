@@ -44,7 +44,7 @@ key-figure card form, the question the card `asks`.
 | What is the number?          | `key-figure`, `table-with-small-charts`                                           | `hero-satellites` (What is the headline?), `ratio-unit` (How big is it in human terms?) |
 | Where is the pattern?        | `heat-grid`, `calendar`                                                           |                                                                                         |
 | How does it flow or connect? | `funnel`                                                                          |                                                                                         |
-| Where does it happen?        | `filled-map`                                                                      |                                                                                         |
+| Where does it happen?        | none yet: `filled-map` is listed as coming in `contract` (`later`)                |                                                                                         |
 
 What Atlas draws today: `line` is drawn by Atlas's own chart sheet with everything below (small
 panels, the emphasis colour, notes, hover). The other drawn forms are drawn by the general chart
@@ -457,7 +457,10 @@ null` gives a note's text its automatic place back. `removeMark {id}` also takes
 - `setEmphasis {emphasis}`: `{mode, pick?, picks?, rule?}`; `pick` and `picks` replace each other. `setWindow {window}`: `{from?, to?}`, or `null`
   for all of the data. `setPanels {panels}`: `{by?, order?, sharedScale?, columns?, baseline?,
 title?}` (what you leave out stays), or `null` for one chart again. `setTable {table}`: the whole
-  `{columns?, sort?, narrow?}` as the format writes it, or `null` for none. A card chart takes none
+  `{columns?, sort?, narrow?}` as the format writes it, or `null` for none. `setMap {map}`: a
+  filled map's `{layer?, edition?, scale?, steps?, breaks?, symbols?, labels?, inset?, fit?}`, or
+  `null` for the defaults; a filled map draws once border layers ship, so do not offer one to a
+  person yet. A card chart takes none
   of the operations on marks, emphasis, window, panels and table.
 - In a card chart `addPart` and `movePart` take `index` (the place in the list) instead of `row`
   and `at`, and a step takes `title`, `narration` and `focus`.

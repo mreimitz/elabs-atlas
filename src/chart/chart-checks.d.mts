@@ -21,14 +21,11 @@ export type ChartCheckId =
   | "line-unordered-categories"
   | "phone-categories"
   | "table-too-wide"
+  | "map-rows-unmatched"
   | "phone-long-labels";
 
 /** A section of the chart editor's inspector a route can open. */
-export type ChartCheckSection =
-  | "form"
-  | "panels"
-  | "screen-readers"
-  | "table";
+export type ChartCheckSection = "form" | "panels" | "screen-readers" | "table";
 
 /**
  * Where the fix is, as data: the editor's view, and in the Chart view one thing to select
@@ -83,13 +80,17 @@ export interface ChartCheckResult {
     setting?: string;
     /** The chart part the finding is about, when the chart's other parts do not share it. */
     part?: string;
+    /** Rows a check found (scale, filled map). */
+    rows?: number;
+    /** DG-566: the renames that put a filled map's unmatched rows on it, by data row. */
+    fixes?: { row: number; from: string; to: string }[];
   };
 }
 
 /** A check that applies to the chart but could not run, and why. */
 export interface ChartCheckNotRun {
   id: ChartCheckId;
-  reason: "no-palette" | "palette-unread";
+  reason: "no-palette" | "palette-unread" | "no-borders";
 }
 
 export const CHART_CHECK_SEVERITIES: readonly ChartCheckSeverity[];
@@ -110,7 +111,27 @@ export interface CheckChartOptions {
    * resolved to colour values (hex, `oklch()`, `rgb()`, `hsl()`).
    */
   palette?: readonly string[];
+  /** DG-566: how a filled map's rows matched its border layer (`mapRegionFindings`). */
+  regions?: MapRegionFindings | null;
 }
+
+/** DG-566: a filled map's rows that name no region of its layer, with the names they may mean. */
+export interface MapRegionFindings {
+  unmatched: { row: number; value: string; suggestions: string[] }[];
+}
+export function mapRegionFindings(matching: {
+  unmatched: readonly {
+    rowIndex: number;
+    value: unknown;
+    suggestions: readonly unknown[];
+  }[];
+  ambiguous: readonly {
+    rowIndex: number;
+    value: unknown;
+    candidates: readonly object[];
+  }[];
+  unavailable: readonly { rowIndex: number; value: unknown }[];
+}): MapRegionFindings;
 /** Checks a normalized chart: what to fix, the most severe first, and what could not run. */
 export function checkChart(
   chart: Chart,

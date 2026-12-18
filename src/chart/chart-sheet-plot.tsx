@@ -147,6 +147,7 @@ import {
 import { FigureTiles } from "./chart-figure-tiles";
 import { ScaleBar } from "./chart-scale-bar";
 import { TableView } from "./chart-table-view";
+import { MapView } from "./chart-map-view";
 import { SHARE_TICKS, SharesArea } from "./chart-shares-area";
 import {
   niceScale,
@@ -2872,6 +2873,10 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
   const drawing =
     form.mode === "tiles" ? (
       <FigureTiles {...figureTiles(plot, only)} label={only.description} />
+    ) : plot.map ? (
+      <DrawingBoundary key={form.id} fallback={notDrawn}>
+        <MapView drawing={plot.map} />
+      </DrawingBoundary>
     ) : plot.table ? (
       <TableView
         drawing={plot.table}

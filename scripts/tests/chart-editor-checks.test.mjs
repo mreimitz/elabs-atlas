@@ -14,6 +14,7 @@ import { checkChart } from "../../src/chart/chart-checks.mjs";
 import { DESIGN_OPTIONS } from "../../src/chart/chart-design-options.mjs";
 import { CHART_CARD_STARTERS } from "../../src/spec/chart-card-starters.mjs";
 import { loadChart } from "../../src/spec/chart-source.mjs";
+import { normalMap } from "../../src/spec/chart-map.mjs";
 import { installDom } from "./helpers/story-studio-dom.mjs";
 import { ssrTestServer } from "./helpers/vite-server.mjs";
 
@@ -37,6 +38,7 @@ const { ChartEditor } = await load("src/chart/chart-editor.tsx");
 const { ChartChecksControl } = await load("src/chart/chart-checks-button.tsx");
 const { ChartEditorMenuItems } = await load("src/chart/chart-bar-controls.tsx");
 const { CHART_CHECK_DELAY } = await load("src/chart/chart-editor-checks.tsx");
+const { provideMapBoundaries } = await load("src/geography/map-boundaries.mjs");
 const { chartEditorBarActions, chartEditorBarStore } = await load(
   "src/chart/chart-editor-bar.ts",
 );
@@ -590,5 +592,112 @@ test("a source that is no longer a chart is not checked, and the entry says why"
     assert.equal(page.entry().getAttribute("aria-disabled"), "true");
     await open(page);
     assert.ok(!page.has('[data-part="chart-checks"]'));
+  });
+});
+
+/** DG-566: a filled map, with a layer of two regions provided, so no request is made. */
+const square = (id, name, at) => ({
+  type: "Feature",
+  id,
+  properties: { id, name, isoA3: id },
+  geometry: {
+    type: "Polygon",
+    coordinates: [
+      [
+        [at, 40],
+        [at + 5, 40],
+        [at + 5, 45],
+        [at, 45],
+        [at, 40],
+      ],
+    ],
+  },
+});
+
+test("a map's rows that name no region are listed, and Rename writes the suggested ones", async () => {
+  provideMapBoundaries("world", {
+    type: "FeatureCollection",
+    features: [square("DEU", "Germany", 8), square("FRA", "France", 0)],
+  });
+  const source = chartText({
+    form: "filled-map",
+    data: {
+      columns: COLUMNS,
+      rows: [
+        ["Germany", 3],
+        ["Frence", 5],
+        ["Atlantis", 2],
+      ],
+    },
+  });
+  await edit(source, async (page) => {
+    await settled();
+    await open(page);
+    assert.ok(page.listed().includes("map-rows-unmatched"));
+    assert.match(
+      page.find('[data-check="map-rows-unmatched"]').textContent,
+      /2 rows name no region of this map.*“Frence” \(perhaps “France”\), “Atlantis”/,
+    );
+    await page.click('[data-check-fix="map-rows-unmatched"]');
+    assert.deepEqual(
+      page.saved().data.rows.map(([place]) => place),
+      ["Germany", "France", "Atlantis"],
+      "only the row with a suggestion is renamed",
+    );
+    assert.ok(page.has('[data-part="chart-checks"]'), "the list stays open");
+    await settled();
+    assert.match(
+      page.find('[data-check="map-rows-unmatched"]').textContent,
+      /One row names no region of this map.*“Atlantis”\./,
+    );
+    assert.ok(
+      !page.has('[data-check-fix="map-rows-unmatched"]'),
+      "nothing is left to rename",
+    );
+    await act(async () => chartEditorBarActions.undo());
+    assert.equal(page.text(), source, "one undo gives the names back");
+  });
+  provideMapBoundaries("world", null);
+});
+
+test("the inspector's Map section sets the borders and the scale; a bad layer is refused in words", async () => {
+  const source = chartText({
+    form: "filled-map",
+    data: {
+      columns: COLUMNS,
+      rows: [
+        ["DEU", 3],
+        ["FRA", 5],
+      ],
+    },
+  });
+  await edit(source, async (page) => {
+    const savedMap = () => normalMap(page.saved().map ?? undefined);
+    const section = page.find(
+      '[data-part="chart-inspector"] [data-section="Map"]',
+    );
+    const field = (name) =>
+      section.querySelector(`[data-setting="${name}"] input`);
+    await page.type(field("Borders"), "Germany");
+    assert.equal(savedMap().layer, "world", "a name is no layer");
+    assert.match(
+      section.querySelector('[data-setting="Borders"]').textContent,
+      /is no map layer/,
+    );
+    await page.type(field("Borders"), "DEU");
+    assert.equal(savedMap().layer, "DEU");
+    await page.type(field("Steps"), "3");
+    assert.equal(savedMap().steps, 3);
+    await page.type(field("Bounds"), "10, 20");
+    assert.deepEqual(savedMap().breaks, [10, 20]);
+    assert.equal(field("Steps"), null, "own bounds set the steps");
+    await act(async () =>
+      section
+        .querySelector('[data-setting="Scale"] [data-value="continuous"]')
+        .click(),
+    );
+    assert.equal(savedMap().scale, "continuous");
+    assert.equal(savedMap().breaks, null);
+    assert.equal(field("Bounds"), null, "a smooth scale has no bounds");
   });
 });

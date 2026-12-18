@@ -397,6 +397,43 @@ table:
 The check `table-too-wide` (see [Checks](#checks)) warns when the columns a phone shows are
 wider than a phone.
 
+### map
+
+`{ layer?, edition?, scale?, steps?, breaks?, symbols?, labels?, inset?, fit? }` (DG-566), on a
+chart of form `filled-map` only (elsewhere `bad-encoding`): regions coloured by a value. The `x`
+column names the regions, by code or by name as the layer knows them; the first `y` column is the
+value that colours each region. Every key is optional.
+
+| Key       | Values                                                   | Default                                                 |
+| --------- | -------------------------------------------------------- | ------------------------------------------------------- |
+| `layer`   | `world`, or a country's ISO 3166-1 alpha-3 code          | `world`: the countries; a code: its first-level regions |
+| `edition` | the border edition the map is drawn on                   | the newest (1); always written back                     |
+| `scale`   | `steps` or `continuous`                                  | `steps`                                                 |
+| `steps`   | 2 to 7 colours of a stepped scale                        | 5                                                       |
+| `breaks`  | a stepped scale's own bounds, ascending, 1 to 6          | even steps; with `breaks`, `steps` is left out          |
+| `symbols` | a number column: a circle on each region, sized by it    | none                                                    |
+| `labels`  | `auto` (region names where they fit) or `off`            | `auto`                                                  |
+| `inset`   | `off` or `locator` (a small map of where the layer lies) | `off`                                                   |
+| `fit`     | `data` (frame the regions with data) or `all`            | `data`                                                  |
+
+A note stands at a region with `at: { x: <region> }`; it is the only mark a map takes. An
+emphasis pick of `x` values, or a rule, sets regions apart with stripes, and a walkthrough step
+that sets regions apart zooms to them. On a phone the key sits under the map and the notes become
+a numbered key; regions without data are hatched. A published page carries the one border layer
+its map draws, so it asks no server.
+
+**Not drawn yet.** Atlas does not serve border layers yet: a filled map is accepted, checked and
+written back, and in their place it shows "The borders for this map are not available yet." The
+Create window and MCP's `contract` list the form as coming until the layers ship.
+
+```yaml
+form: filled-map
+map: { layer: DEU, edition: 1, breaks: [10, 20, 50], labels: off }
+```
+
+The check `map-rows-unmatched` (see [Checks](#checks)) names the rows whose place names no region
+of the layer.
+
 ### text
 
 The frame around the parts. Five are written, each `{ text?, show? }` with `show` defaulting to
@@ -784,8 +821,10 @@ is a card form); `CHART_CARD_FORMS` lists the card forms. They are not in the ta
 [Key-figure card forms](#key-figure-card-forms).
 
 The fields above (`encoding`, panels, marks, emphasis, computed values) describe charts with an
-x column, value columns and series. A form with another data shape (a map, a tree) is accepted by
-name when buildable, but version 1 defines no fields of its own for it.
+x column, value columns and series. A `filled-map` reads its regions from the x column and has
+[`map`](#map) of its own; it is in the table above but draws no regions until Atlas serves border
+layers. A form with another data shape (a tree) is accepted by name when buildable, but version 1
+defines no fields of its own for it.
 
 ## Computed values
 

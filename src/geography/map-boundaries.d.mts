@@ -17,6 +17,12 @@ export type MapBoundaryLayer = Exclude<ChartSpecGeo, string> & {
   };
 };
 
+/** DG-566: serve `collection` for `layer` from now on, without a request (an offline page). */
+export function provideMapBoundaries(
+  layer: string,
+  collection: MapBoundaryLayer | null,
+): void;
+
 /** Load the world layer or a country layer by Natural Earth country code. */
 export function loadMapBoundaries(
   scope?: string,

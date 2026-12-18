@@ -6,14 +6,25 @@
  * the control a result's route names. The entry is `chart-checks-button.tsx`; the checks
  * themselves are `chart-checks.mjs` (docs/chart-checks.md). A reader never sees any of this: only
  * the editor loads this file.
+ *
+ * DG-566: for a filled map the hook loads the border layer the map names and matches its rows,
+ * so `map-rows-unmatched` can name the rows that find no region; without a layer it does not run.
+ * When it can suggest a region for a row, the list offers "Rename", which writes them all in one
+ * edit (`onFix`).
  */
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { Button } from "@elabs-ai/components-ui";
 import type { Chart } from "../spec/chart-source.mjs";
 import type { ColourScheme } from "../themes/app-theme";
+import { MAP_FORM, normalMap } from "../spec/chart-map.mjs";
+import { loadMapBoundaries } from "../geography/map-boundaries.mjs";
+import { matchMapRegions } from "../geography/match-map-regions";
+import { mapRowValues } from "./chart-map-model.mjs";
 import {
   CHART_CHECKS,
   checkChart,
+  mapRegionFindings,
+  type MapRegionFindings,
   type ChartCheckResult,
   type ChartCheckRoute,
   type ChartCheckSection,
@@ -38,6 +49,43 @@ export function themePalette(element: Element): string[] {
   return missing === -1 ? colours : colours.slice(0, missing);
 }
 
+/** DG-566: how a filled map's rows match its border layer; null for any other chart or no layer. */
+function useMapRegions(chart: Chart | null): MapRegionFindings | null {
+  const layerName =
+    chart?.form === MAP_FORM ? (chart.map?.layer ?? normalMap().layer) : null;
+  const [layer, setLayer] = useState<{
+    name: string;
+    found: Parameters<typeof matchMapRegions>[0] | null;
+  } | null>(null);
+  useEffect(() => {
+    if (!layerName) return;
+    const abort = new AbortController();
+    loadMapBoundaries(layerName, { signal: abort.signal }).then(
+      (found) => {
+        if (!abort.signal.aborted) setLayer({ name: layerName, found });
+      },
+      () => {
+        if (!abort.signal.aborted) setLayer({ name: layerName, found: null });
+      },
+    );
+    return () => abort.abort();
+  }, [layerName]);
+  const rows = chart && layerName ? mapRowValues(chart) : null;
+  const key = rows ? JSON.stringify(rows) : "";
+  const [findings, setFindings] = useState<MapRegionFindings | null>(null);
+  useEffect(() => {
+    const found = layer && layer.name === layerName ? layer.found : null;
+    const next =
+      found && rows ? mapRegionFindings(matchMapRegions(found, rows)) : null;
+    setFindings((now) =>
+      JSON.stringify(now) === JSON.stringify(next) ? now : next,
+    );
+    // `key` stands for the rows: a new array each render must not rerun the match.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layer, layerName, key]);
+  return findings;
+}
+
 /**
  * What the checks find in `chart`; null until they first ran. `probe` is an element in the
  * previewed scheme, in the page in every view. They run again after a change of the chart, of
@@ -51,6 +99,7 @@ export function useChartChecks(
 ): ChartCheckReport | null {
   const [report, setReport] = useState<ChartCheckReport | null>(null);
   const [theme, setTheme] = useState(0);
+  const regions = useMapRegions(chart);
   const ran = useRef(false);
   useEffect(() => {
     if (typeof MutationObserver === "undefined") return;
@@ -66,7 +115,7 @@ export function useChartChecks(
     const run = () => {
       ran.current = true;
       const palette = probe.current ? themePalette(probe.current) : undefined;
-      const next = checkChart(chart, { palette });
+      const next = checkChart(chart, { palette, regions });
       setReport((now) =>
         JSON.stringify(now) === JSON.stringify(next) ? now : next,
       );
@@ -78,7 +127,7 @@ export function useChartChecks(
     }
     const timer = window.setTimeout(run, CHART_CHECK_DELAY);
     return () => window.clearTimeout(timer);
-  }, [chart, scheme, theme, probe]);
+  }, [chart, scheme, theme, probe, regions]);
   return report;
 }
 
@@ -98,13 +147,19 @@ const checksEntry = () =>
 /** Escape in the list gives the focus back to the entry that opened it. */
 export const focusChecksEntry = () => checksEntry()?.focus();
 
+/** The renames a result offers in one click (DG-566), or none. */
+export const resultFixes = (result: ChartCheckResult) =>
+  result.detail.fixes ?? [];
+
 /** The list in the inspector's place. It takes the focus when it opens. */
 export function ChartChecksList({
   report,
   onFollow,
+  onFix,
 }: {
   report: ChartCheckReport;
   onFollow: (result: ChartCheckResult) => void;
+  onFix?: (result: ChartCheckResult) => void;
 }) {
   const root = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -147,7 +202,10 @@ export function ChartChecksList({
               </h3>
               <ul className="m-0 flex list-none flex-col p-0">
                 {found.map((item) => (
-                  <li key={`${item.id}:${JSON.stringify(item.route)}`}>
+                  <li
+                    key={`${item.id}:${JSON.stringify(item.route)}`}
+                    className="flex flex-col items-start gap-1"
+                  >
                     <Button
                       variant="ghost"
                       size="sm"
@@ -160,6 +218,17 @@ export function ChartChecksList({
                         {item.message}
                       </span>
                     </Button>
+                    {onFix && resultFixes(item).length > 0 ? (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        data-check-fix={item.id}
+                        title={`Write the suggested ${resultFixes(item).length === 1 ? "name" : "names"} into the data`}
+                        onClick={() => onFix(item)}
+                      >
+                        Rename
+                      </Button>
+                    ) : null}
                   </li>
                 ))}
               </ul>
@@ -167,10 +236,19 @@ export function ChartChecksList({
           );
         })
       )}
-      {notRun.length > 0 ? (
+      {notRun.some((item) => item.reason !== "no-borders") ? (
         <p data-checks-not-run="" className="m-0 text-xs text-muted-foreground">
           The colours were not checked: the theme&apos;s chart colours could not
           be read.
+        </p>
+      ) : null}
+      {notRun.some((item) => item.reason === "no-borders") ? (
+        <p
+          data-checks-not-run="map"
+          className="m-0 text-xs text-muted-foreground"
+        >
+          The map&apos;s rows were not matched to regions: its borders are not
+          available yet.
         </p>
       ) : null}
     </div>

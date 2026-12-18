@@ -405,6 +405,15 @@ export function ChartEditor(props: ChartEditorProps) {
     setSelection("select" in route ? route.select : null);
     setFix((last) => ({ at: (last?.at ?? 0) + 1, route }));
   };
+  // DG-566: "Rename" writes the regions a check suggested; the list stays open, with the focus.
+  const fixCheck = (result: ChartCheckResult) => {
+    const fixes = result.detail.fixes ?? [];
+    if (fixes.length === 0) return;
+    apply((now) => edits.renameMapRows(now, fixes));
+    editorRef.current
+      ?.querySelector<HTMLElement>('[data-part="chart-checks"]')
+      ?.focus();
+  };
   const closeChecks = () => {
     setChecksOpen(false);
     focusChecksEntry();
@@ -1039,7 +1048,11 @@ export function ChartEditor(props: ChartEditorProps) {
                   className="h-full"
                 >
                   {checksShown && report ? (
-                    <ChartChecksList report={report} onFollow={followCheck} />
+                    <ChartChecksList
+                      report={report}
+                      onFollow={followCheck}
+                      onFix={fixCheck}
+                    />
                   ) : (
                     <RevealContext.Provider
                       value={fix ? settingName(fix.route) : null}

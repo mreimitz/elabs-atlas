@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Chart Studio verdict and concept"
 description: "Why the current chart editor fails, how Atlas compares with editorial chart platforms, and the concept the owner chose on 2026-12-05: one chart asset kind, a story-first full-screen workbench, on-chart editing and chart walkthroughs."
 tags: ["research", "output", "RS-42"]
-timestamp: "2026-12-18T16:39:27Z"
+timestamp: "2026-12-18T17:15:34Z"
 status: "review"
 ---
 
@@ -433,6 +433,28 @@ Table round (product calls, 2026-12-18, DG-564).
   that point.
 - The format's JSON Schema describes a table column in one shape whose kinds are listed in words,
   so the schema the MCP guide hands out stays within its 20 KB answer.
+
+Map round (product calls, 2026-12-18, DG-566).
+
+- Borders follow the owner's decision of 2026-12-18: Natural Earth's de facto lines only, with a
+  source line "Borders: Natural Earth (de facto lines)" on every map, disputed areas kept as
+  regions of their own under Natural Earth's codes, and the viewpoint recorded in every border
+  file. No ISO set and no per-chart choice in the first release.
+- The map ships in two landings. The first adds the format, the checks, the editor settings and
+  the drawing, but no border files; until the second, the Create dialog and MCP `contract` list
+  the filled map as later, MCP offers no starter, and `setMap` says it draws once border layers
+  ship. MCP never offers more than the screen.
+- A map's settings are flat fields of one `map` key: layer, scale (steps with a count or bounds,
+  or smooth), circles from a number column, region names, a locator map and the frame (regions
+  with data or all regions). The border edition is always written, so a later edition never
+  redraws an old chart silently.
+- A map takes notes only, placed at a point inside the region its `at.x` names; emphasis stripes
+  the chosen regions and zooms the frame to them. A filled map counts as a form whose values are
+  drawn, so the colour and emphasis checks apply to it.
+- Rows that name no region are a chart check that suggests the nearest region name. Its Rename
+  button writes only the suggestions whose row still holds the name the check saw, and undo takes
+  the renaming back in one step.
+- The source line for borders arrives with the border files, not before.
 
 The owner also asked that the design think like someone who makes all sorts of charts and tells
 stories with them, and use the full breadth of the library and the public gallery.

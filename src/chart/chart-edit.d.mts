@@ -28,6 +28,7 @@ import type {
   TableNarrow,
   TableSortOrder,
 } from "../spec/chart-table.mjs";
+import type { ChartMap } from "../spec/chart-map.mjs";
 
 /** The edited chart, or the diagnostics that refuse the edit (`chart` is then null). */
 export type ChartEditResult =
@@ -138,6 +139,21 @@ export declare function setPanels(
 export declare function setTable(
   chart: Chart,
   table: Partial<ChartTable> | Record<string, unknown> | null,
+): ChartEditResult;
+/** DG-566: the map of a filled map, checked whole; null takes it away. */
+export declare function setMap(
+  chart: Chart,
+  map: Partial<ChartMap> | Record<string, unknown> | null,
+): ChartEditResult;
+/** DG-566: the map with `patch` laid over it; an `undefined` key is taken away. */
+export declare function patchMap(
+  chart: Chart,
+  patch: Record<string, unknown>,
+): ChartEditResult;
+/** DG-566: the renames `map-rows-unmatched` offers, in one edit; rows since changed are kept. */
+export declare function renameMapRows(
+  chart: Chart,
+  fixes: readonly { row: number; from: string; to: string }[],
 ): ChartEditResult;
 /** DG-564: a new table column of `kind`, after the column `after`, or last. */
 export declare function addTableColumn(

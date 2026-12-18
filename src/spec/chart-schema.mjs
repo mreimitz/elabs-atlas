@@ -152,8 +152,8 @@ export const POINT_RULES = Object.freeze(["largest", "smallest", "latest"]);
  * DG-563: the drawings (a form's `draws`) that set one value apart: the sheet's own lines, and the
  * library drawings that wrap each mark in a selection state (every bar form, pie and donut,
  * treemap, unit chart; `chart-emphasis-drawing.test.mjs`), and (DG-564) the table, which tints a
- * row, a column or one cell. Every other drawing sets apart whole series only, and a check says
- * so when single values are chosen.
+ * row, a column or one cell. DG-566: a filled map stripes the regions it sets apart. Every other
+ * drawing sets apart whole series only, and a check says so when single values are chosen.
  */
 export const VALUE_DRAWS = Object.freeze([
   "bar",
@@ -162,6 +162,7 @@ export const VALUE_DRAWS = Object.freeze([
   "treemap",
   "unit",
   "table",
+  "choropleth",
 ]);
 export const PART_KINDS = Object.freeze(["figure", "chart", "text"]);
 export const PART_WIDTHS = Object.freeze({

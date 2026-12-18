@@ -4,14 +4,18 @@ import { ThemeProvider } from "@elabs-ai/components-tokens";
 import { TooltipProvider } from "@elabs-ai/components-ui";
 import { appThemes, installSchemeMarker } from "../themes/app-theme";
 import { ChartPage } from "./chart-view";
-import { readChartSnapshot } from "./chart-snapshot";
+import { chartBorderLayer, readChartSnapshot } from "./chart-snapshot";
+import { provideMapBoundaries } from "../geography/map-boundaries.mjs";
 import "../index.css";
 
 const root = document.getElementById("root")!;
 try {
-  const { theme, chart } = readChartSnapshot(
+  const { theme, chart, borders } = readChartSnapshot(
     document.getElementById("atlas-snapshot")?.textContent,
   );
+  // DG-566: the map draws the layer the page carries, or says it has none; it asks no server.
+  const layer = chartBorderLayer(chart);
+  if (layer) provideMapBoundaries(layer, borders?.collection ?? null);
   installSchemeMarker();
   createRoot(root).render(
     <ThemeProvider

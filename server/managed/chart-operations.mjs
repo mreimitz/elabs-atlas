@@ -38,6 +38,7 @@ import {
   setSizeRow,
   setStepNarration,
   setStepState,
+  setMap,
   setTable,
   setTextShown,
   setTextSlot,
@@ -57,6 +58,7 @@ import {
   COLUMN_TYPES,
   PART_HEIGHTS,
 } from "../../src/spec/chart-schema.mjs";
+import { MAP_FIELDS } from "../../src/spec/chart-map.mjs";
 import { isCardChart, loadChart } from "../../src/spec/chart-source.mjs";
 import { markKinds } from "../../src/spec/chart-values.mjs";
 
@@ -107,6 +109,10 @@ import { markKinds } from "../../src/spec/chart-values.mjs";
  * - `{op: "setTable", table}` (DG-564): the table as the format writes it, `columns`, `sort` and
  *   `narrow`, replacing the one the chart has; null for none (the table form then shows one number
  *   column per `y` column). The format checks it whole.
+ * - `{op: "setMap", map}` (DG-566): a filled map's settings as the format writes them (`layer`,
+ *   `edition`, `scale`, `steps`, `breaks`, `symbols`, `labels`, `inset`, `fit`), replacing the
+ *   ones the chart has; null for the defaults. Refused on another form. The map draws once
+ *   border layers ship.
  *
  * DG-559, the data table; a column is named by its key, and a row holds one cell per column
  * without a formula, as in the text. A card chart has no roles, language or column formats: its
@@ -149,6 +155,7 @@ export const CHART_OPERATION_ARGUMENTS = Object.freeze({
   setWindow: ["window"],
   setPanels: ["panels"],
   setTable: ["table"],
+  setMap: ["map"],
   setData: ["rows", "columns"],
   addRows: ["rows", "row"],
   removeRow: ["row"],
@@ -733,6 +740,12 @@ const OPERATIONS = {
     return done(
       setTable(chart, fields("table", op.table, ["columns", "sort", "narrow"])),
     );
+  },
+
+  setMap(chart, op) {
+    drawnOnly(chart, "has no map.");
+    if (op.map === null) return done(setMap(chart, null));
+    return done(setMap(chart, fields("map", op.map, MAP_FIELDS)));
   },
 
   setData(chart, op) {

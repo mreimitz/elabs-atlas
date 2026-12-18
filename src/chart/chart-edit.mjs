@@ -58,6 +58,7 @@ import {
   keptTable,
   tableColumnKeys,
 } from "../spec/chart-table.mjs";
+import { MAP_FORM, keptMap, plainMap } from "../spec/chart-map.mjs";
 import {
   formulaReads,
   isComputed,
@@ -183,6 +184,8 @@ function repair(next) {
       columns,
       next.encoding.series !== null && next.encoding.series !== undefined,
     );
+  // DG-566: a symbol column that is gone or holds no numbers is let go.
+  if (next.map) next.map = keptMap(next.map, columns);
 
   let series = [];
   let seriesRead = false;
@@ -1094,6 +1097,71 @@ export function setTable(chart, table) {
   return finish(next);
 }
 
+/**
+ * DG-566: the map of a filled map, as the format writes it, replacing the one the chart has;
+ * checked whole. null takes it away: the map draws with the defaults.
+ */
+export function setMap(chart, map) {
+  if (chart.form !== MAP_FORM)
+    return refuse(
+      "map",
+      `Only a ${MAP_FORM} chart has a map; this one is drawn as ${chart.form}.`,
+      "bad-encoding",
+    );
+  const next = copied(chart);
+  delete next.map;
+  if (map !== null && map !== undefined) next.map = clone(map);
+  return finish(next);
+}
+
+/** DG-566: the chart's map with `patch` laid over it; a key set to `undefined` is taken away. */
+export function patchMap(chart, patch) {
+  const current = chart.map ? plainMap(chart.map) : {};
+  const merged = { ...current, ...patch };
+  for (const key of Object.keys(merged))
+    if (merged[key] === undefined) delete merged[key];
+  // A scale of another kind drops what only the other one takes.
+  if (patch.scale === "continuous") {
+    delete merged.steps;
+    delete merged.breaks;
+  }
+  if (patch.breaks !== undefined) delete merged.steps;
+  if (patch.steps !== undefined) delete merged.breaks;
+  return setMap(chart, merged);
+}
+
+/**
+ * DG-566: the renames `map-rows-unmatched` offers, in one edit: each row's place, in the column
+ * the map reads its regions from, becomes the region the check suggested. A row that no longer
+ * holds the name the check saw is left as it is.
+ */
+export function renameMapRows(chart, fixes) {
+  const column = chart.data.columns.findIndex(
+    (item) => item.key === chart.encoding.x,
+  );
+  if (column === -1)
+    return refuse(
+      "encoding.x",
+      "The chart has no column of places to rename.",
+      "bad-encoding",
+    );
+  const next = clone(chart);
+  let renamed = 0;
+  for (const { row, from, to } of fixes) {
+    const cells = next.data.rows[row];
+    if (!cells || String(cells[column] ?? "") !== from) continue;
+    cells[column] = to;
+    renamed += 1;
+  }
+  if (renamed === 0)
+    return refuse(
+      "data.rows",
+      "The rows were changed since the check ran; nothing was renamed.",
+      "bad-cell",
+    );
+  return finish(next);
+}
+
 /** The table's columns as listed, or the columns the table draws without a list. */
 function listedColumns(chart) {
   if (chart.table?.columns) return chart.table.columns;
@@ -1526,6 +1594,8 @@ export function removeColumn(chart, column) {
 const targetsLetGo = (next, key) =>
   next.marks.some((mark) => mark.kind === "target" && mark.column === key) ||
   next.table?.sort?.key === key ||
+  // DG-566: the map's symbols.
+  next.map?.symbols === key ||
   (next.table?.columns ?? []).some((column) =>
     tableColumnKeys(column).includes(key),
   )

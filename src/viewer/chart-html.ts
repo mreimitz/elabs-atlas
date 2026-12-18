@@ -3,9 +3,17 @@
  * (`/viewer.chart.json`, `scripts/build-viewer.mjs`), so a diagram's page carries no chart code
  * and a chart's page no canvas.
  */
+import {
+  loadMapBoundaries,
+  type MapBoundaryLayer,
+} from "../geography/map-boundaries.mjs";
 import type { OrganizationNames } from "../pack/runtime-organization";
 import type { Chart } from "../spec/chart-source.mjs";
-import { chartSnapshot, readChartSnapshot } from "./chart-snapshot";
+import {
+  chartBorderLayer,
+  chartSnapshot,
+  readChartSnapshot,
+} from "./chart-snapshot";
 import { offlinePage } from "./page";
 
 export interface ChartViewerTemplate {
@@ -26,15 +34,24 @@ export async function fetchChartTemplate(
   return { code, css };
 }
 
-/** `theme`: the stored theme name the page is drawn in. */
-export function chartHtml(
+/**
+ * `theme`: the stored theme name the page is drawn in. DG-566: a filled map's page carries the one
+ * border layer it draws (`loadBorders` fetches it); a layer that is not served is left out and the
+ * page says the borders are not available yet.
+ */
+export async function chartHtml(
   chart: Chart,
   theme: string,
   template: ChartViewerTemplate,
   title: string,
   organization?: OrganizationNames,
+  loadBorders: (
+    layer: string,
+  ) => Promise<MapBoundaryLayer | null> = loadMapBoundaries,
 ): Promise<string> {
-  const snapshot = chartSnapshot(chart, theme);
+  const layer = chartBorderLayer(chart);
+  const borders = layer ? await loadBorders(layer) : null;
+  const snapshot = chartSnapshot(chart, theme, borders);
   // The page refuses what this refuses: better now than in the reader's hands.
   readChartSnapshot(JSON.stringify(snapshot));
   return offlinePage({

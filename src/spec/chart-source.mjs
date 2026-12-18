@@ -32,6 +32,8 @@
  *             # all optional; without `by`, one per series; a title's values are the panel's own
  *   table: { columns?: [{ kind, key, … }], sort?: { key, order? }, narrow?: drop|cards }
  *             # DG-564: what a table shows; its shape is in chart-table.mjs
+ *   map: { layer?, edition?, scale?, steps?, breaks?, symbols?, labels?, inset?, fit? }
+ *             # DG-566: what a filled map shows; its shape is in chart-map.mjs
  *   marks:
  *     - { id, kind: reference-line, value: 90, label?,
  *         shade?: off|below|above|good-above|good-below }
@@ -162,11 +164,8 @@ import {
   placeholdersIn,
 } from "./chart-schema.mjs";
 import { xRank } from "./chart-values.mjs";
-import {
-  checkTable,
-  normalTable,
-  plainTable,
-} from "./chart-table.mjs";
+import { checkTable, normalTable, plainTable } from "./chart-table.mjs";
+import { checkMap, normalMap, plainMap } from "./chart-map.mjs";
 import {
   cardChartSource,
   checkCardChart,
@@ -188,6 +187,7 @@ const ROOT_KEYS = [
   "window",
   "panels",
   "table",
+  "map",
   "marks",
   "emphasis",
   "text",
@@ -1603,6 +1603,15 @@ export function validateChart(value) {
       { table, encoding: value.encoding },
       TABLE_TOOLS,
     );
+  // DG-566: the map a filled map draws.
+  if (!isMissing(value.map))
+    checkMap(
+      report,
+      value.map,
+      ["map"],
+      { table, form: value.form },
+      TABLE_TOOLS,
+    );
   const ids = new Map();
   const markKinds = isMissing(value.marks)
     ? new Map()
@@ -1840,6 +1849,8 @@ export function normalizeChart(value) {
     panels: isMissing(value.panels) ? null : normalPanels(value.panels),
     // DG-564: the table's settings, only when the source has them.
     ...(isMissing(value.table) ? {} : { table: normalTable(value.table) }),
+    // DG-566: the map's settings, only when the source has them.
+    ...(isMissing(value.map) ? {} : { map: normalMap(value.map) }),
     marks,
     emphasis: normalEmphasis(value.emphasis, x),
     text,
@@ -1978,6 +1989,7 @@ export function chartSource(chart) {
   if (chart.window) out.window = namedEnds(chart.window);
   if (chart.panels) out.panels = plainPanels(chart.panels);
   if (chart.table) out.table = plainTable(chart.table);
+  if (chart.map) out.map = plainMap(chart.map);
   if (chart.marks.length > 0)
     out.marks = chart.marks.map((mark) => {
       const label = mark.label ? { label: mark.label } : {};
@@ -2049,5 +2061,8 @@ function writeChart(out) {
     const node = document.getIn(path);
     if (isSeq(node)) for (const item of node.items) item.flow = true;
   }
+  // DG-566: the bounds of a stepped map scale on one line.
+  const breaks = document.getIn(["map", "breaks"]);
+  if (isSeq(breaks)) breaks.flow = true;
   return document.toString({ lineWidth: 0, flowCollectionPadding: false });
 }

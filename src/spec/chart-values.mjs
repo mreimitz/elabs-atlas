@@ -109,7 +109,8 @@ export const stepShowsData = (form) =>
 
 /**
  * DG-556: the kinds of mark the form draws. A stream has no value axis; a note is drawn on lines
- * only, a target (DG-563) on lines and bars; every form not named here draws no mark.
+ * and (DG-566) on a filled map, at the region its `at.x` names; a target (DG-563) on lines and
+ * bars; every form not named here draws no mark.
  */
 const MARK_KINDS = {
   line: ["reference-line", "range", "note", "target"],
@@ -117,6 +118,7 @@ const MARK_KINDS = {
   bar: ["reference-line", "range", "target"],
   stream: ["range"],
   scale: ["reference-line", "range"],
+  choropleth: ["note"],
 };
 export const markKinds = (form) =>
   MARK_KINDS[chartForm(form)?.draws ?? ""] ?? [];

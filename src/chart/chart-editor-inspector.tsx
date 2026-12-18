@@ -135,6 +135,7 @@ import {
   TableSection,
 } from "./chart-editor-table";
 import { tableColumns } from "./chart-table-model.mjs";
+import { MapSection } from "./chart-editor-map";
 
 export type { ApplyEdit };
 
@@ -1509,6 +1510,7 @@ function ChartSettings({
       {cards ? null : (
         <TableSection chart={chart} apply={apply} onSelect={onSelect} />
       )}
+      {cards ? null : <MapSection chart={chart} apply={apply} />}
 
       {cards ? (
         <Section

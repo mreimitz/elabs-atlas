@@ -29,6 +29,7 @@ import type {
 } from "./chart-card-schema.mjs";
 import type { CardPart } from "./chart-card-source.mjs";
 import type { ChartTable } from "./chart-table.mjs";
+import type { ChartMap } from "./chart-map.mjs";
 
 export type { CardChart, CardPart } from "./chart-card-source.mjs";
 export { isCardChart } from "./chart-card-source.mjs";
@@ -223,6 +224,8 @@ export interface Chart {
   panels: ChartPanels | null;
   /** DG-564: what a table shows; absent: one number column per `y` column. */
   table?: ChartTable;
+  /** DG-566: what a filled map shows; absent: the defaults (`normalMap()`). */
+  map?: ChartMap;
   marks: ChartMark[];
   emphasis: ChartEmphasis;
   /** The frame texts (DG-562 adds the note, the byline, the data download and the logo). */

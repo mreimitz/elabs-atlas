@@ -322,6 +322,10 @@ test("DG-554: contract answers the format, its limits and one valid chart", asyn
     ...Object.keys(CHART_CARD_STARTERS),
   ]);
   assert.ok(answer.value.forms.some((form) => form.buildable === true));
+  // DG-566 landing A: level with the Create window, a filled map is listed as coming.
+  const map = answer.value.forms.find((form) => form.id === "filled-map");
+  assert.equal(map.buildable, false);
+  assert.equal(map.later, "draws once border layers ship");
   assert.ok(answer.value.diagnosticCodes.includes("missing-prop"));
   assert.deepEqual(loadChart(answer.value.example).diagnostics, []);
 });

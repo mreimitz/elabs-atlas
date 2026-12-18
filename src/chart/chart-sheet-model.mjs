@@ -64,6 +64,7 @@ import {
 import { fromMiddle, niceScale, stackDomain } from "./chart-value-scale.mjs";
 import { scaleDrawing } from "./chart-scale.mjs";
 import { tableDrawing } from "./chart-table-model.mjs";
+import { mapDrawing } from "./chart-map-model.mjs";
 import { sizeLayout } from "./chart-sizes.mjs";
 import {
   chartFigure,
@@ -151,6 +152,8 @@ export function sheetDrawMode(formId) {
   if (form?.draws === "scale") return "scale";
   // DG-564: a table is drawn by the sheet, its small charts in its cells.
   if (form?.draws === "table") return "table";
+  // DG-566: a filled map is drawn by the sheet on the border layer it names.
+  if (form?.draws === "choropleth") return "map";
   return form?.draws && AUTO_TYPES.includes(form.draws) ? "auto" : "none";
 }
 
@@ -1299,6 +1302,8 @@ export function chartSheetModel(authoredChart, options = {}) {
   const table =
     mode === "table" ? tableDrawing(chart, { size: width, step }) : null;
   if (table) panels[0].description = table.description;
+  const map = mode === "map" ? mapDrawing(chart, { size: width, step }) : null;
+  if (map) panels[0].description = map.description;
 
   // The part that draws the panels; a size may put a small chart first (DG-562).
   const charts = laid.filter((part) => part.kind === "chart");
@@ -1392,6 +1397,7 @@ export function chartSheetModel(authoredChart, options = {}) {
       ...(scale ? { scale } : {}),
       // DG-564: a table draws its rows, not the series.
       ...(table ? { table } : {}),
+      ...(map ? { map } : {}),
     },
   };
   // DG-562: what each chart part draws. A part that draws the chart as it is shares the

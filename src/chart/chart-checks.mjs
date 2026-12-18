@@ -17,7 +17,11 @@
  * - `checkChart(chart, { palette? })`: `{ results, notRun }` for a normalized chart (the `chart`
  *   of `loadChart`). `palette` is the theme's categorical chart colours in drawing order
  *   (`--chart-1`, `--chart-2`, ...), resolved to colour values; without it the two colour checks
- *   are listed in `notRun` instead of guessed.
+ *   are listed in `notRun` instead of guessed. `regions` (DG-566) is how a filled map's place
+ *   column matched the regions of its border layer (`mapRegionFindings`); without it the map
+ *   check is listed in `notRun`.
+ * - `mapRegionFindings(matching, rows)`: the `regions` option from `matchMapRegions`' answer
+ *   (src/geography/match-map-regions.ts) for the chart's rows.
  *
  * A combined chart (DG-562) may draw several charts: a part in a form of its own, a part of one
  * series, a small part without panels. The checks read each chart as its part draws it
@@ -179,7 +183,7 @@ export const CHART_CHECKS = Object.freeze(
       severity: "warning",
       label: "Single values set apart",
       applies:
-        "Every drawn form but lines, bars, pie, donut, treemap, unit chart and table, when the emphasis of the chart or of a step sets apart single values.",
+        "Every drawn form but lines, bars, pie, donut, treemap, unit chart, table and filled map, when the emphasis of the chart or of a step sets apart single values.",
     },
     {
       id: "line-unordered-categories",
@@ -203,6 +207,14 @@ export const CHART_CHECKS = Object.freeze(
       label: "A table fits a phone",
       applies:
         "Table with small charts, unless a phone shows it as a card per row.",
+    },
+    {
+      id: "map-rows-unmatched",
+      group: "form",
+      severity: "warning",
+      label: "Every row is a region",
+      applies:
+        "Filled map, once its border layer is loaded: rows whose place names no region of the layer.",
     },
     {
       id: "phone-long-labels",
@@ -443,6 +455,71 @@ function drawings(chart) {
   return out.length > 0 ? out : [{ chart, part: null, small: null }];
 }
 
+/**
+ * DG-566: `matchMapRegions`' answer for a filled map's rows as the check reads it. A row matched
+ * to an unavailable region or to more than one region is unmatched too; its suggestions are the
+ * names of the regions it might mean, the closest first.
+ */
+export function mapRegionFindings(matching) {
+  const name = (feature) =>
+    String(feature?.properties?.name ?? feature?.properties?.id ?? "");
+  const rows = [
+    ...matching.unmatched.map(({ rowIndex, value, suggestions }) => ({
+      row: rowIndex,
+      value: String(value ?? ""),
+      suggestions: suggestions.map(name).filter(Boolean),
+    })),
+    ...matching.ambiguous.map(({ rowIndex, value, candidates }) => ({
+      row: rowIndex,
+      value: String(value ?? ""),
+      suggestions: candidates
+        .map((candidate) =>
+          "feature" in candidate ? name(candidate.feature) : "",
+        )
+        .filter(Boolean),
+    })),
+    ...matching.unavailable.map(({ rowIndex, value }) => ({
+      row: rowIndex,
+      value: String(value ?? ""),
+      suggestions: [],
+    })),
+  ].filter((item) => item.value.trim() !== "");
+  return { unmatched: rows.sort((a, b) => a.row - b.row) };
+}
+
+/** DG-566: the rows of a filled map that name no region; one click renames the sure ones. */
+function mapRows(chart, options, results, notRun) {
+  const regions = options.regions;
+  if (!regions || !Array.isArray(regions.unmatched))
+    return notRun.push({ id: "map-rows-unmatched", reason: "no-borders" });
+  const rows = regions.unmatched;
+  if (rows.length === 0) return;
+  const fixes = rows
+    .filter((item) => item.suggestions.length > 0)
+    .map((item) => ({
+      row: item.row,
+      from: item.value,
+      to: item.suggestions[0],
+    }));
+  const named = rows.map((item) =>
+    item.suggestions.length > 0
+      ? `${quote(item.value)} (perhaps ${quote(item.suggestions[0])})`
+      : quote(item.value),
+  );
+  const shown =
+    named.length > 3
+      ? `${named.slice(0, 3).join(", ")} and ${named.length - 3} more`
+      : named.join(", ");
+  results.push(
+    result(
+      "map-rows-unmatched",
+      `${rows.length === 1 ? "One row names" : `${rows.length} rows name`} no region of this map, so ${rows.length === 1 ? "it is" : "they are"} left off it: ${shown}. Write the region's name or code as the map knows it.`,
+      { view: "data", column: chart.encoding.x },
+      { rows: rows.length, column: chart.encoding.x, fixes },
+    ),
+  );
+}
+
 /** The two colour checks, for things drawn in the palette's colours in their order. */
 function colourChecks(things, part, options, results, notRun) {
   if (things.length < 2) return;
@@ -518,6 +595,9 @@ function drawnChecks({ chart, part, small }, linked, options, results, notRun) {
         ),
       );
   }
+
+  // DG-566: a row whose place names no region of the border layer is left off the map.
+  if (draws === "choropleth") mapRows(chart, options, results, notRun);
 
   if (draws === "scale") {
     const { left } = scaleRows(chart);

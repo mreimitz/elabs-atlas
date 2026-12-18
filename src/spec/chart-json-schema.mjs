@@ -58,6 +58,15 @@ import {
   TABLE_SORT_ORDERS,
   TABLE_WIDTHS,
 } from "./chart-table.mjs";
+import {
+  MAP_EDITION,
+  MAP_FITS,
+  MAP_INSETS,
+  MAP_LABELS,
+  MAP_LAYER_PATTERN,
+  MAP_LIMITS,
+  MAP_SCALES,
+} from "./chart-map.mjs";
 
 const ref = (name) => ({ $ref: `#/$defs/${name}` });
 const label = { type: "string", maxLength: CHART_LIMITS.label };
@@ -294,6 +303,32 @@ const table = record(
   "DG-564: what the form table-with-small-charts draws.",
 );
 
+/** DG-566: a filled map's settings; the format's own check ties `steps` to `breaks`. */
+const map = record(
+  [],
+  {
+    layer: { type: "string", pattern: MAP_LAYER_PATTERN.source },
+    edition: { type: "integer", minimum: 1, maximum: MAP_EDITION },
+    scale: { enum: [...MAP_SCALES] },
+    steps: {
+      type: "integer",
+      minimum: MAP_LIMITS.minSteps,
+      maximum: MAP_LIMITS.maxSteps,
+    },
+    breaks: {
+      type: "array",
+      minItems: 1,
+      maxItems: MAP_LIMITS.maxBreaks,
+      items: { type: "number" },
+    },
+    symbols: ref("columnKey"),
+    labels: { enum: [...MAP_LABELS] },
+    inset: { enum: [...MAP_INSETS] },
+    fit: { enum: [...MAP_FITS] },
+  },
+  "DG-566: the form filled-map. `layer` world or a country's ISO 3166-1 alpha-3 code; `breaks` ascending, instead of `steps`.",
+);
+
 const drawnChart = {
   title: "Drawn chart",
   type: "object",
@@ -386,6 +421,7 @@ const drawnChart = {
     },
     emphasis,
     table,
+    map,
     text: ref("text"),
     parts: {
       type: "array",

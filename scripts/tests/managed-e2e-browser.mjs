@@ -2085,6 +2085,64 @@ const darkSurface = (dialog) =>
   );
 
 /**
+ * The WCAG 2.x contrast ratio of every element `locator` matches (DG-527): its computed text
+ * colour over the background the eye sees behind it (own background composited over each
+ * ancestor's up to the first opaque one, the page white beneath). Returns `[{ text, ratio }]`.
+ */
+const contrastRatios = (locator) =>
+  locator.evaluateAll((elements) => {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext("2d");
+    const rgba = (color) => {
+      context.clearRect(0, 0, 1, 1);
+      context.fillStyle = color;
+      context.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+      return [r, g, b, a / 255];
+    };
+    const channel = (v) => {
+      const c = v / 255;
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    };
+    const luminance = ([r, g, b]) =>
+      0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+    return elements.map((element) => {
+      const layers = [];
+      for (let el = element; el; el = el.parentElement) {
+        const layer = rgba(getComputedStyle(el).backgroundColor);
+        if (layer[3] === 0) continue;
+        layers.push(layer);
+        if (layer[3] === 1) break;
+      }
+      let seen = [255, 255, 255];
+      for (const [r, g, b, a] of layers.reverse())
+        seen = [r, g, b].map((v, i) => v * a + seen[i] * (1 - a));
+      const ink = rgba(getComputedStyle(element).color);
+      const text = [0, 1, 2].map(
+        (i) => ink[i] * ink[3] + seen[i] * (1 - ink[3]),
+      );
+      const [hi, lo] = [luminance(text), luminance(seen)].sort((a, b) => b - a);
+      return {
+        text: element.textContent,
+        ratio: (hi + 0.05) / (lo + 0.05),
+      };
+    });
+  });
+
+/** Throws unless at least `least` marks match and every one reads at 4.5:1 or better. */
+const expectReadableMarks = async (locator, least) => {
+  const found = await contrastRatios(locator);
+  if (found.length < least)
+    throw new Error(`${found.length} marks, expected at least ${least}`);
+  const weak = found.filter(({ ratio }) => ratio < 4.5);
+  if (weak.length > 0)
+    throw new Error(
+      `marks under 4.5:1: ${weak.map((m) => `"${m.text}" ${m.ratio.toFixed(2)}`).join(", ")}`,
+    );
+};
+
+/**
  * The background the eye sees behind `element`: its own background over each ancestor's, walked
  * up to the first opaque one (a transparent wrapper, such as the story page's scroller, shows
  * what lies under it). Translucent layers are composited over what is beneath them; with no
@@ -65009,6 +65067,10 @@ async function searchModalWalk(browser, origin, { name }) {
       (await rows().locator("[data-search-mark]").count()) >= 8,
     );
     await verify(
+      `${who}: every mark in the search reads at 4.5:1 or better, computed text over computed fill ${tag}`,
+      () => expectReadableMarks(search.locator("[data-search-mark]"), 8),
+    );
+    await verify(
       `${who}: every row carries its owner's avatar ${tag}`,
       async () => {
         await expect(rows().locator('[data-slot="person-avatar"]')).toHaveCount(
@@ -66573,6 +66635,26 @@ async function searchCommentsWalk(browser, origin, { name }) {
         await expect(
           row.locator("[data-search-snippet] mark[data-search-mark]"),
         ).toHaveText([new RegExp(word, "i")]);
+      },
+    );
+    await verify(
+      `${who}: the comment snippet, the thread's text and the matched entry's marks read at 4.5:1 or better ${tag}`,
+      async () => {
+        await expect(
+          search.locator("[data-search-thread][data-search-thread-loaded]"),
+        ).toBeVisible({ timeout: 30000 });
+        await expectReadableMarks(
+          row.locator("[data-search-snippet] mark[data-search-mark]"),
+          1,
+        );
+        await expectReadableMarks(
+          search.locator("[data-search-thread-text] mark[data-search-mark]"),
+          1,
+        );
+        await expectReadableMarks(
+          search.locator("[data-search-thread-match] mark[data-search-mark]"),
+          1,
+        );
       },
     );
     await verify(

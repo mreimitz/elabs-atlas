@@ -20,9 +20,9 @@ In the dark theme the mark inherits the surrounding light text (muted-foreground
 
 ## Milestones
 
-- [ ] Mark text uses the highlight foreground token in both themes: every <mark data-search-mark> in the search window has a WCAG 2.x contrast ratio of at least 4.5:1 between its computed text colour and computed background, in light and dark, measured in the browser on document evidence, a comment snippet, a title mark and the thread preview.
-- [ ] A unit test pins the mark's colour classes and fails without the fix (fail-without-fix proof recorded in the log).
-- [ ] A walk step (searchCommentsWalk or the search modal step that draws evidence marks) asserts the 4.5:1 ratio from computed styles in light and dark, and passes; no other mark (find bar, editor find highlights, sidebar and popover bold matches) changes appearance.
+- [x] Mark text uses the highlight foreground token in both themes: every <mark data-search-mark> in the search window has a WCAG 2.x contrast ratio of at least 4.5:1 between its computed text colour and computed background, in light and dark, measured in the browser on document evidence, a comment snippet, a title mark and the thread preview.
+- [x] A unit test pins the mark's colour classes and fails without the fix (fail-without-fix proof recorded in the log).
+- [x] A walk step (searchCommentsWalk or the search modal step that draws evidence marks) asserts the 4.5:1 ratio from computed styles in light and dark, and passes; no other mark (find bar, editor find highlights, sidebar and popover bold matches) changes appearance.
 
 ## Linked research
 

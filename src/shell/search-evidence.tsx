@@ -37,7 +37,7 @@ const INK = {
     line: "text-sidebar-muted-foreground",
   },
   popover: { match: "text-popover-foreground", line: "text-muted-foreground" },
-  mark: { match: "text-inherit", line: "text-muted-foreground" },
+  mark: { match: "text-highlight-foreground", line: "text-muted-foreground" },
 } as const satisfies Record<EvidenceInk, { match: string; line: string }>;
 
 /**
@@ -71,7 +71,7 @@ export function HighlightedText({
         <mark
           key={index}
           data-search-mark=""
-          className={`-mx-0.5 rounded-xs bg-highlight px-0.5 text-inherit${bold ? " font-semibold" : ""}`}
+          className={`-mx-0.5 rounded-xs bg-highlight px-0.5 text-highlight-foreground${bold ? " font-semibold" : ""}`}
         >
           {text.slice(range.start, range.end)}
         </mark>,

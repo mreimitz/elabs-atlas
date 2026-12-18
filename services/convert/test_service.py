@@ -88,7 +88,7 @@ class CheckedRequestTest(unittest.TestCase):
 
     def test_the_protocol_fixture_request_is_valid(self):
         path = os.path.join(
-            HERE, "..", "scripts", "tests", "fixtures", "convert-protocol-v1", "request.json"
+            HERE, "..", "..", "scripts", "tests", "fixtures", "convert-protocol-v1", "request.json"
         )
         if not os.path.exists(path):
             self.skipTest("the repository's fixtures are not mounted")
@@ -193,10 +193,16 @@ class HttpTest(unittest.TestCase):
         if token:
             sent["Authorization"] = f"Bearer {token}"
         sent.update(headers or {})
+        logged = len(self.log)
         connection.request(method, path, body=data, headers=sent)
         answer = connection.getresponse()
         payload = answer.read()
         connection.close()
+        if method == "POST":
+            # The server thread logs a POST after it has answered, so the line can arrive a moment later.
+            deadline = time.monotonic() + 5
+            while len(self.log) == logged and time.monotonic() < deadline:
+                time.sleep(0.005)
         return answer.status, json.loads(payload) if payload else None
 
     def test_health_is_503_until_the_engine_has_loaded(self):

@@ -1,3 +1,7 @@
+import {
+  DOCUMENTED_MCP_VERSION,
+  assertApiVersion,
+} from "./helpers/contract-versions.mjs";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";
@@ -5578,8 +5582,11 @@ test("DG-382 render features: the contract says a deployment without a render se
   const tool = contract["x-managed-mcp"].tools.find((t) => t.name === "story");
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
-  // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.77.0");
+  // The documented tool contract, not a pin (DG-597).
+  assert.equal(
+    contract["x-managed-mcp"].serverInfo.version,
+    DOCUMENTED_MCP_VERSION,
+  );
 });
 
 // DG-403 (contract 1.32.0, owner decision 2026-11-30).
@@ -5644,67 +5651,8 @@ test("DG-403 run-due trigger: one POST outside /api, job token only, the answer 
 // slice C2 (1.46.0), owner decisions 2026-11-30, and the email-and-password
 // first administrator (1.49.0), owner decision 2026-12-01.
 test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup cookie, excluded from MCP", () => {
-  // 1.43.0 is slice C1's; DG-488's 1.44.0 landed on top, and DG-480's 1.45.0
-  // (ranked search; 1.33.0 became DG-399 A's) after it; 1.46.0 is slice
-  // C2's (the test's callback returns to /setup), and DG-504's 1.47.0
-  // (optional Idempotency-Key on the email writes) follows, and DG-399 B2's
-  // 1.48.0 (the methods answer names sso; inviteEmail answers 409
-  // email-invitations-off under single sign-on without Google); 1.49.0 names
-  // the first administrator by email and password; DG-504 milestone 2's
-  // 1.50.0 (the optional Idempotency-Key on the five creates) follows, and
-  // DG-508's 1.51.0 (the sharing summary on listed folders and documents)
-  // follows, DG-507's 1.52.0 (the people list carries the stored sign-in
-  // address) follows, DG-506's 1.53.0 (inherited grants and General
-  // access) follows, DG-399's 1.54.0 (the administrator's sign-in settings
-  // routes; the methods answer names the protocol) follows, DG-509's 1.55.0
-  // (the methods answer names password) follows, DG-499's 1.56.0 (the
-  // audit record export) follows, DG-400 S0's 1.57.0 (the SCIM
-  // provisioning token scheme and models, reserved for S1) follows, and
-  // DG-502's 1.58.0 (the Home row details) follows, and DG-493's 1.59.0
-  // (getMyPins and setMyPins) follows, and DG-515's 1.60.0 (the reference
-  // search's target) follows, DG-495's 1.61.0 (the Home read
-  // listMyPublished) follows, DG-522's 1.62.0 (the version answer names
-  // the edition) follows, DG-514's 1.63.0 (find's timeline counted
-  // before the range, per kind) follows, DG-494's 1.64.0 (the Home
-  // featured publications and announcement) follows, DG-486's 1.65.0
-  // (comment hits with the ladder's stage, marked ranges, part, thread link
-  // and folder) follows, and DG-525's 1.66.0 (refusal rule and
-  // folder-publication blocker title-too-long) follows, DG-533's 1.68.0
-  // (the whiteboard kind; a refused whiteboard's problems carry the
-  // dialect's code) follows, DG-554's 1.69.0 (the chart kind; a refused
-  // chart's problems carry the chart format's code) follows, DG-554's
-  // 1.70.0 (a document's ::chart-asset: pin kind chart, embed and export
-  // part name chart-asset) follows, DG-554's 1.71.0 (a story's slide
-  // ::chart-asset; a story's revision references carry stalePins) follows,
-  // DG-534's 1.72.0 (the save's optional Idempotency-Key) follows,
-  // DG-534's 1.73.0 (a whiteboard revision's highestRetiredIds on
-  // getRevision) follows, DG-537's 1.74.0 (getWhiteboardPlacements)
-  // follows, DG-536's 1.75.0 (the pictures a whiteboard owns) follows, and
-  // DG-558's 1.76.0 (the story scene type chart) is the file's version.
-  // 1.76.0 (DG-558) the story scene type chart.
-  // 1.77.0 (DG-560) the picture link of a chart (getChartRenderImage).
-  // 1.78.0 (DG-560) that link opens with a personal API key too.
-  // 1.79.0 (DG-574) charts that belong to a document, story or whiteboard.
-  // 1.80.0 (DG-579) the browser's first workspace visit.
-  // 1.81.0 (DG-537) the asset search finds whiteboards.
-  // 1.82.0 (DG-547) theme packages.
-  // 1.83.0 (DG-548) designs and packages started empty or as a separate copy.
-  // 1.84.0 (DG-536) a Media picture imported from a link.
-  // 1.85.0 (DG-551) a theme package's files over a link, a new design in an open package draft.
-  // 1.86.0 (DG-541) a whiteboard's comment anchors, Used in for one part, links to a place.
-  // 1.87.0 (DG-552) what a design proposal looks like, for who decides on it (getDesignPreview).
-  // 1.88.0 (DG-539) a story's whiteboard scene pins its board.
-  // 1.89.0 (DG-552) a design draft's preview and its chosen samples (getDesignDraftPreview),
-  //   and its samples drawn in a proposed design (getDesignDraftPicture, getDesignDraftPdf).
-  // 1.90.0 (DG-552 V4) a personal API key opens a draft's preview pictures (owner 2026-12-18).
-  // 1.91.0 (DG-540) a document shows a whiteboard by ::whiteboard.
-  // 1.92.0 (DG-549) a theme's own font files (uploadThemeFont, getThemeFont).
-  // 1.93.0 (DG-570) an approved design draft leaves the lists; an open proposal keeps its draft out of the Trash.
-  // 1.94.0 (DG-542) copying a whiteboard (copyWhiteboard).
-  // 1.95.0 (DG-581) a document design zone takes on: closing, the closing band.
-  // 1.96.0 (DG-557) a history entry that Atlas wrote itself says so.
-  // 1.97.0 (DG-542) exporting a whiteboard as a PNG or PDF (createWhiteboardExport, getWhiteboardExport).
-  assert.equal(contract.info.version, "1.97.0");
+  // The contract's own version, not a pin (DG-597).
+  assertApiVersion(contract.info.version);
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );
@@ -6311,9 +6259,11 @@ test("DG-399 B1 SAML routes: the assertion consumer service and the metadata und
   );
   for (const operationId of ["betterAuthSamlAcs", "betterAuthSamlMetadata"])
     assert.ok(auth.operations.includes(operationId), operationId);
-  // The MCP tool contract is unchanged by B1 (4.18.0 since DG-487, 4.19.0
-  // since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506, 4.25.0 since DG-499, 4.26.0 since DG-502, 4.27.0 since DG-493, 4.28.0 since DG-515, 4.29.0 since DG-514, 4.30.0 since DG-494, 4.31.0 since DG-486).
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.77.0");
+  // The documented tool contract, not a pin (DG-597).
+  assert.equal(
+    contract["x-managed-mcp"].serverInfo.version,
+    DOCUMENTED_MCP_VERSION,
+  );
 });
 
 // DG-399 deliverable B2 (contract 1.48.0, the version the DG-401 test pins): the methods answer
@@ -6360,8 +6310,11 @@ test("DG-399 B2: the methods answer's sso flag, 409 email-invitations-off and th
   assert.ok(admin.operations.includes("inviteEmail"));
   for (const tool of contract["x-managed-mcp"].tools)
     assert.equal(tool.operations.includes("inviteEmail"), false, tool.name);
-  // The MCP tool contract is unchanged by B2 (4.19.0 since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506, 4.25.0 since DG-499, 4.26.0 since DG-502, 4.27.0 since DG-493, 4.28.0 since DG-515, 4.29.0 since DG-514, 4.30.0 since DG-494, 4.31.0 since DG-486).
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.77.0");
+  // The documented tool contract, not a pin (DG-597).
+  assert.equal(
+    contract["x-managed-mcp"].serverInfo.version,
+    DOCUMENTED_MCP_VERSION,
+  );
 });
 
 // DG-488 step 5 (contract 1.44.0, landed after 1.43.0; the DG-401 test pins the version;
@@ -6450,11 +6403,8 @@ test("DG-488 Home reads: needs, since and seen are implemented; needs and since 
   assert.equal(since.additionalProperties, false);
   assert.equal(schemas.NeedsRow.additionalProperties, false);
   const mcp = contract["x-managed-mcp"];
-  // 4.19.0 was DG-488's; DG-502's row details (4.26.0) and DG-493's pins
-  // (4.27.0), DG-515's reference target (4.28.0), DG-514's timeline per
-  // kind (4.29.0), DG-494's admin_home_featured (4.30.0) and DG-486's
-  // comment hits (4.31.0) follow the two reads.
-  assert.equal(mcp.serverInfo.version, "4.77.0");
+  // The documented tool contract, not a pin (DG-597).
+  assert.equal(mcp.serverInfo.version, DOCUMENTED_MCP_VERSION);
   const inbox = mcp.tools.find((t) => t.name === "inbox");
   assert.deepEqual(inbox.operations.slice(-4), [
     "listNeeds",
@@ -6603,10 +6553,8 @@ test("DG-495 published work: listMyPublished mounted, its limit, the closed Publ
   }
   assert.equal(item.properties.usedIn.maximum, 50);
   const mcp = contract["x-managed-mcp"];
-  // No MCP surface change from DG-495: the tool contract stayed at 4.28.0 (DG-515);
-  // DG-514 then raised it to 4.29.0, DG-494 to 4.30.0 (the Home featured tool)
-  // and DG-486 to 4.31.0 (find comments).
-  assert.equal(mcp.serverInfo.version, "4.77.0");
+  // The documented tool contract, not a pin (DG-597).
+  assert.equal(mcp.serverInfo.version, DOCUMENTED_MCP_VERSION);
   const tools = mcp.tools.flatMap((t) => t.operations ?? []);
   assert.ok(!tools.includes("listMyPublished"));
   const excluded = mcp.exclusions.excluded.find(

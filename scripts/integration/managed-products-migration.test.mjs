@@ -22,6 +22,7 @@ import {
   migratedFrom,
   prefixMigration,
 } from "./migration-expectations.mjs";
+import { acceptedValues, kindCheckReference } from "./kind-check-reference.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 
 /**
@@ -68,63 +69,34 @@ const migrationsDirectory = new URL(
 );
 
 /**
- * DG-287: migration 078 renames the story kinds and the `presentation` pin
- * kind in place. A database stopped before it holds the former names, which
- * this maps the registry's to; after the full migration only the new names
- * pass.
- */
-const FORMER_NAME = {
-  story: "presentation",
-  "story-template": "presentation-template",
-};
-const former = (kinds) => kinds.map((kind) => FORMER_NAME[kind] ?? kind);
-/**
  * The two pin kinds 057 adds to the dependency and reference checks, by
  * their names after 078 (the full migration): `presentation` is `story`.
  */
 const NEW_PINS = ["story", "product"];
-/** Every kind check 057 widens: table, column, constraint, before, after. */
+/** The same two at schema 57, before 078 renames `presentation`. */
+const NEW_PINS_THEN = ["presentation", "product"];
+/**
+ * Every kind check 057 widens: table, column, constraint, the values before
+ * and the values 057 adds (by their names at schema 57).
+ */
 assert.ok(ASSET_KIND_IDS.includes("product"));
 assert.ok(ASSET_KIND_IDS.includes("story"));
 /**
- * The kinds a later migration adds (080: the design kinds, DG-320; 130:
- * whiteboard, DG-533; 132: chart, DG-554; 138: design-package, DG-547):
- * refused at 55.
+ * The stored kinds at schema 55, by their names then: a historical fact, so
+ * it never changes when a later migration adds a kind. What later
+ * migrations add is measured (scripts/integration/kind-check-reference.mjs),
+ * not listed here (DG-597).
  */
-const LATER_KINDS = [
-  "theme",
-  "document-design",
-  "whiteboard",
-  "chart",
-  "design-package",
-];
-for (const kind of LATER_KINDS) assert.ok(ASSET_KIND_IDS.includes(kind));
-/**
- * The kinds 130 and 132 also add to the reference index, and those 135
- * (DG-537) and 138 (DG-547) add there, since a whiteboard places any stored kind.
- */
-const LATER_EDGES = [
-  "whiteboard",
-  "chart",
+const STORED = [
+  "diagram",
+  "component",
   "catalog-entry",
-  "story-template",
-  "theme",
-  "document-design",
-  "design-package",
+  "doc",
+  "image",
+  "presentation",
+  "presentation-template",
+  "project",
 ];
-/**
- * What 134 (DG-554) adds: the chart pin to the dependency checks, the
- * reference index triggers and reference_edges_of(), and the `chart-asset`
- * part to the export part names; and what 144 (DG-539) adds: the whiteboard
- * pin to the same checks, triggers and function, and 146 (DG-539) the
- * `whiteboard` part to the export part names.
- */
-const LATER_PINS = ["chart", "whiteboard"];
-const STORED = former(
-  ASSET_KIND_IDS.filter(
-    (kind) => kind !== "product" && !LATER_KINDS.includes(kind),
-  ),
-);
 const PINS = ["diagram", "catalog", "doc", "image", "project"];
 const EDGES = ["diagram", "doc", "image", "project"];
 const PARTS = [
@@ -137,49 +109,43 @@ const PARTS = [
   "project",
 ];
 const KIND_CHECKS = [
-  ["documents", "kind", "documents_kind_check", STORED, ASSET_KIND_IDS],
+  ["documents", "kind", "documents_kind_check", STORED, ["product"]],
   [
     "proposal_display_metadata",
     "submitted_kind",
     "proposal_display_metadata_submitted_kind_check",
     STORED,
-    ASSET_KIND_IDS,
+    ["product"],
   ],
   [
     "publication_display_metadata",
     "kind",
     "publication_display_metadata_kind_check",
     STORED,
-    ASSET_KIND_IDS,
+    ["product"],
   ],
   [
     "revision_dependencies",
     "kind",
     "revision_dependencies_kind_check",
     PINS,
-    [...PINS, ...NEW_PINS, ...LATER_PINS],
+    NEW_PINS_THEN,
   ],
   [
     "publication_dependencies",
     "kind",
     "publication_dependencies_kind_check",
     PINS,
-    [...PINS, ...NEW_PINS, ...LATER_PINS],
+    NEW_PINS_THEN,
   ],
   [
     "reference_edges",
     "kind",
     "reference_edges_kind_check",
     EDGES,
-    [...EDGES, ...NEW_PINS, ...LATER_EDGES],
+    NEW_PINS_THEN,
   ],
-  [
-    "export_parts",
-    "name",
-    "export_parts_name_check",
-    PARTS,
-    [...PARTS, "product", "chart-asset", "whiteboard"],
-  ],
+  ["export_parts", "name", "export_parts_name_check", PARTS, ["product"]],
 ];
 const PROBED = [
   ...new Set([
@@ -201,37 +167,6 @@ const PROBED = [
   ]),
 ];
 
-/**
- * The values the check `constraint` takes: its definition is copied onto a
- * temporary table with the same column, which then takes each value or
- * refuses it with 23514.
- */
-async function accepted(db, table, column, constraint, values) {
-  const { rows } = await db.query(
-    `SELECT pg_get_constraintdef(c.oid) AS def
-       FROM pg_constraint c
-       JOIN pg_class t ON t.oid = c.conrelid
-      WHERE t.relname = $1 AND c.conname = $2`,
-    [table, constraint],
-  );
-  assert.equal(rows.length, 1, constraint);
-  const probe = `probe_${randomUUID().replaceAll("-", "")}`;
-  await db.query(`CREATE TEMP TABLE ${probe} (${column} text)`);
-  await db.query(
-    `ALTER TABLE ${probe} ADD CONSTRAINT ${probe}_check ${rows[0].def}`,
-  );
-  const taken = [];
-  for (const value of values) {
-    try {
-      await db.query(`INSERT INTO ${probe} (${column}) VALUES ($1)`, [value]);
-      taken.push(value);
-    } catch (error) {
-      assert.equal(error.code, "23514", `${constraint} ${value}`);
-    }
-  }
-  await db.query(`DROP TABLE ${probe}`);
-  return taken;
-}
 const sorted = (values) => [...values].sort();
 
 /** A fresh database; returns `{ url, db, store, cleanup }`. */
@@ -285,6 +220,55 @@ async function migrateBefore(url, file) {
 /** The quoted kinds a trigger's WHEN list names, sorted. */
 const quotedKinds = (definition) =>
   sorted([...definition.matchAll(/'([a-z-]+)'::text/g)].map((m) => m[1]));
+/** DG-287: 078 renames the `presentation` kinds in place. */
+const current = (kinds) =>
+  kinds.map((kind) =>
+    kind === "presentation"
+      ? "story"
+      : kind === "presentation-template"
+        ? "story-template"
+        : kind,
+  );
+/** The kind lists of the reference index's triggers and reference_edges_of(). */
+async function indexKinds(db) {
+  const triggers = {};
+  for (const { on_table, def } of (
+    await db.query(
+      "SELECT tgrelid::regclass::text AS on_table,pg_get_triggerdef(oid) AS def FROM pg_trigger WHERE tgname='refresh_reference_edges' AND tgrelid::regclass::text <> 'documents'",
+    )
+  ).rows)
+    triggers[on_table] = quotedKinds(def);
+  const edgesOf = (
+    await db.query(
+      "SELECT pg_get_functiondef('public.reference_edges_of(uuid)'::regprocedure) AS def",
+    )
+  ).rows[0].def;
+  return {
+    triggers,
+    edgesOf: [...edgesOf.matchAll(/p\.kind IN \(([^)]*)\)/g)].map((m) =>
+      sorted([...m[1].matchAll(/'([a-z-]+)'/g)].map((v) => v[1])),
+    ),
+  };
+}
+/** 057 and the full migration, measured once on a scratch database. */
+let referencePromise;
+const fullReference = () =>
+  (referencePromise ??= kindCheckReference({
+    connectionString,
+    through: KIND_FILE,
+    probe: async (scratch) => {
+      const checks = {};
+      for (const [table, column, constraint] of KIND_CHECKS)
+        checks[constraint] = await acceptedValues(
+          scratch,
+          table,
+          column,
+          constraint,
+          PROBED,
+        );
+      return { checks, ...(await indexKinds(scratch)) };
+    },
+  }));
 
 test("migrations 056 and 057: the Products slot and the product kind on an upgraded PostgreSQL", async (t) => {
   const admin = new pg.Client({ connectionString });
@@ -463,7 +447,7 @@ test("migrations 056 and 057: the Products slot and the product kind on an upgra
   }
   for (const [table, column, constraint, prior] of KIND_CHECKS)
     assert.deepEqual(
-      sorted(await accepted(db, table, column, constraint, PROBED)),
+      sorted(await acceptedValues(db, table, column, constraint, PROBED)),
       sorted(prior),
       `${constraint} at schema 55`,
     );
@@ -767,18 +751,31 @@ test("migrations 056 and 057: the Products slot and the product kind on an upgra
   await t.test(
     "every kind check takes exactly its new values and still refuses an unknown value",
     async () => {
-      for (const [table, column, constraint, , after] of KIND_CHECKS)
+      // 057 adds exactly its values to each check, measured on a scratch
+      // database stopped right after it; the upgraded database then ends
+      // with the checks a scratch database has after the full migration.
+      const reference = await fullReference();
+      for (const [table, column, constraint, prior, added] of KIND_CHECKS) {
         assert.deepEqual(
-          sorted(await accepted(db, table, column, constraint, PROBED)),
-          sorted(after),
+          reference.through.checks[constraint],
+          sorted([...prior, ...added]),
+          `${constraint} right after ${KIND_FILE}`,
+        );
+        for (const kind of current(reference.through.checks[constraint]))
+          assert.ok(reference.full.checks[constraint].includes(kind), kind);
+        assert.deepEqual(
+          sorted(await acceptedValues(db, table, column, constraint, PROBED)),
+          reference.full.checks[constraint],
           constraint,
         );
+      }
     },
   );
 
   await t.test(
     "the replaced functions keep their triggers, owner and privileges",
     async () => {
+      const reference = await fullReference();
       assert.deepEqual(await functionsTable(), priorFunctions);
       assert.deepEqual(await sourceTriggers(), priorSourceTriggers);
       const refresh = (
@@ -793,9 +790,11 @@ test("migrations 056 and 057: the Products slot and the product kind on an upgra
       // Both dependency triggers fire for exactly the reference-index kinds.
       for (const { on_table, def } of refresh.slice(1)) {
         assert.match(def, /DEFERRABLE INITIALLY DEFERRED/, on_table);
+        for (const kind of [...EDGES, ...NEW_PINS])
+          assert.ok(quotedKinds(def).includes(kind), `${on_table} ${kind}`);
         assert.deepEqual(
           quotedKinds(def),
-          sorted([...EDGES, ...NEW_PINS, ...LATER_PINS]),
+          reference.full.triggers[on_table],
           on_table,
         );
       }
@@ -809,10 +808,11 @@ test("migrations 056 and 057: the Products slot and the product kind on an upgra
       const lists = [...edgesOf.matchAll(/p\.kind IN \(([^)]*)\)/g)].map((m) =>
         sorted([...m[1].matchAll(/'([a-z-]+)'/g)].map((v) => v[1])),
       );
-      assert.deepEqual(lists, [
-        sorted([...EDGES, ...NEW_PINS, ...LATER_PINS]),
-        sorted([...EDGES, ...NEW_PINS, ...LATER_PINS]),
-      ]);
+      assert.equal(lists.length, 2);
+      for (const list of lists)
+        for (const kind of [...EDGES, ...NEW_PINS])
+          assert.ok(list.includes(kind), kind);
+      assert.deepEqual(lists, reference.full.edgesOf);
     },
   );
 

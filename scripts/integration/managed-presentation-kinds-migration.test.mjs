@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import pg from "pg";
 import { ASSET_KIND_IDS } from "../../server/managed/asset-kinds.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
+import { acceptedValues } from "./kind-check-reference.mjs";
 import {
   MIGRATION_FILES,
   NO_MIGRATION,
@@ -33,18 +34,6 @@ if (
 
 const FILE = "039-presentation-kinds.sql";
 const PRESENTATION_KINDS = ["presentation", "presentation-template"];
-/** Their names in the registry since 075 (DG-287), which renames them. */
-const STORY_KINDS = ["story", "story-template"];
-/** The kinds later migrations add (048, 057, 080, 130, 132, 138). */
-const LATER_KINDS = [
-  "project",
-  "product",
-  "theme",
-  "document-design",
-  "whiteboard",
-  "chart",
-  "design-package",
-];
 /** The three stored-kind checks: table, column and constraint name. */
 const CHECKS = [
   ["documents", "kind", "documents_kind_check"],
@@ -59,38 +48,6 @@ const CHECKS = [
     "publication_display_metadata_kind_check",
   ],
 ];
-
-/**
- * The kinds the stored check `constraint` takes: its definition is copied
- * onto a temporary table with the same column, which then takes each value
- * or refuses it with 23514.
- */
-async function acceptedKinds(db, table, column, constraint, kinds) {
-  const { rows } = await db.query(
-    `SELECT pg_get_constraintdef(c.oid) AS def
-       FROM pg_constraint c
-       JOIN pg_class t ON t.oid = c.conrelid
-      WHERE t.relname = $1 AND c.conname = $2`,
-    [table, constraint],
-  );
-  assert.equal(rows.length, 1, constraint);
-  const probe = `probe_${randomUUID().replaceAll("-", "")}`;
-  await db.query(`CREATE TEMP TABLE ${probe} (${column} text)`);
-  await db.query(
-    `ALTER TABLE ${probe} ADD CONSTRAINT ${probe}_check ${rows[0].def}`,
-  );
-  const accepted = [];
-  for (const kind of kinds) {
-    try {
-      await db.query(`INSERT INTO ${probe} (${column}) VALUES ($1)`, [kind]);
-      accepted.push(kind);
-    } catch (error) {
-      assert.equal(error.code, "23514", `${constraint} ${kind}`);
-    }
-  }
-  await db.query(`DROP TABLE ${probe}`);
-  return accepted;
-}
 
 test("migration 039: presentation kinds on an upgraded PostgreSQL", async (t) => {
   const admin = new pg.Client({ connectionString });
@@ -139,16 +96,10 @@ test("migration 039: presentation kinds on an upgraded PostgreSQL", async (t) =>
   ).rows;
   assert.equal(priorChecks.length, 38);
 
-  // A kind a later migration adds (048: project, DG-260; 057: product,
-  // DG-256; 080: theme and document-design, DG-320; 130: whiteboard, DG-533;
-  // 132: chart, DG-554; 138: design-package, DG-547) is refused at schema 38
-  // too.
-  const older = ASSET_KIND_IDS.filter(
-    (kind) =>
-      !PRESENTATION_KINDS.includes(kind) &&
-      !STORY_KINDS.includes(kind) &&
-      !LATER_KINDS.includes(kind),
-  );
+  // The kinds the checks held at schema 38, before this migration: a
+  // historical fact, so a literal. Every kind a later migration adds is
+  // refused here too (DG-597: no list of later kinds to keep up to date).
+  const older = ["diagram", "component", "catalog-entry", "doc", "image"];
   // DG-287: after the full migration the former names pass no check.
   const probed = [
     ...ASSET_KIND_IDS,
@@ -159,8 +110,8 @@ test("migration 039: presentation kinds on an upgraded PostgreSQL", async (t) =>
   ];
   for (const [table, column, constraint] of CHECKS)
     assert.deepEqual(
-      await acceptedKinds(db, table, column, constraint, probed),
-      older,
+      await acceptedValues(db, table, column, constraint, probed),
+      [...older].sort(),
       `${constraint} at schema 38`,
     );
 
@@ -196,8 +147,8 @@ test("migration 039: presentation kinds on an upgraded PostgreSQL", async (t) =>
     async () => {
       for (const [table, column, constraint] of CHECKS)
         assert.deepEqual(
-          await acceptedKinds(db, table, column, constraint, probed),
-          [...ASSET_KIND_IDS],
+          await acceptedValues(db, table, column, constraint, probed),
+          [...ASSET_KIND_IDS].sort(),
           constraint,
         );
     },

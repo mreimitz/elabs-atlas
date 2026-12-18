@@ -93,11 +93,7 @@ import {
   callRoute,
   jar,
 } from "../tests/helpers/webauthn.mjs";
-import {
-  MIGRATION_FILES,
-  SUPPORTED_SCHEMA_VERSION,
-  prefixMigration,
-} from "./migration-expectations.mjs";
+import { MIGRATION_FILES, prefixMigration } from "./migration-expectations.mjs";
 
 const connectionString = process.env.ATLAS_DB_TEST_URL;
 const container = process.env.ATLAS_DB_TEST_CONTAINER;
@@ -173,30 +169,9 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // Schema 103 first, then 104, from a directory holding only the prefix.
   const at104 = MIGRATION_FILES.slice(0, 104);
   assert.equal(at104.at(-1), "104-subject-key-guards.sql");
-  // DG-399: 113 adds auth."atlasSsoMember" (111, 112, 114, 115 and 117 are
-  // other items': DG-401 slice A, DG-487, DG-401 slices B and C1); DG-398:
-  // 116 adds the invitation link's token hash; 118 is DG-488's; 119 is
-  // DG-504's (email_request_keys); 120 is DG-500's (search closures);
-  // 121 is DG-499's (the audit export index); 122 is DG-502's (folder
-  // grant time and sharer); 123 is DG-493's (home pins); 124 is DG-125's
-  // (Trash purge receipts); 125 is DG-519's (bounded folder title keys);
-  // 126 is DG-521's (request answer pruning); 127 and 128 are DG-494's
-  // (home featured, home announcement); 129 is DG-486's (comment search
-  // indexes); 130 and 131 are DG-533's (the whiteboard kind, the
-  // whiteboards tool group on API keys); 132, 133 and 134 are DG-554's (the
-  // chart kind, the charts tool group on API keys, chart pins); 135 is
-  // DG-537's (whiteboard placements in the reference index); 136 is DG-574's
-  // (a chart's parent document); 137 records
-  // the first workspace visit (DG-579); 138 is DG-547's (theme packages);
-  // 139 is DG-573's (a design's releases in the search closure);
-  // 140 and 141 are DG-551's (theme pictures by kind, design links);
-  // 142 is DG-541's (comments on a whiteboard); 143 is DG-572's (what a
-  // restore may put back); 144 is DG-539's (a story scene pins a whiteboard);
-  // 145 is DG-552's (the documents a design is tried out on); 146 is
-  // DG-540's (a document's board scopes in the reference index); 147 is
-  // DG-549's (the font files a theme names); 148 is DG-557's (which charts and
-  // revisions the chart conversion made).
-  assert.equal(SUPPORTED_SCHEMA_VERSION, 148);
+  // The supported schema version is not pinned here (DG-597): the import of
+  // migration-expectations.mjs already fails when it differs from the
+  // migrations folder, so a new migration needs no edit here.
   const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
   cleanups.push(() => rm(prefix, { recursive: true, force: true }));
   for (const name of at104.slice(0, 103))

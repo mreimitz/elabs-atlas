@@ -22,6 +22,7 @@ import {
   migratedFrom,
   prefixMigration,
 } from "./migration-expectations.mjs";
+import { acceptedValues, kindCheckReference } from "./kind-check-reference.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 
 /**
@@ -65,14 +66,9 @@ const migrationsDirectory = new URL(
 /**
  * DG-287: migration 078 renames the story kinds and the `presentation` pin
  * kind in place. A database stopped before it holds the former names, which
- * this maps the registry's to; after the full migration only the new names
+ * this maps to the registry's; after the full migration only the new names
  * pass.
  */
-const FORMER_NAME = {
-  story: "presentation",
-  "story-template": "presentation-template",
-};
-const former = (kinds) => kinds.map((kind) => FORMER_NAME[kind] ?? kind);
 const current = (kinds) =>
   kinds.map((kind) =>
     kind === "presentation"
@@ -82,63 +78,21 @@ const current = (kinds) =>
         : kind,
   );
 /**
- * Kinds a later migration adds (057: product, DG-256; 080: theme and
- * document-design, DG-320; 130: whiteboard, DG-533; 132: chart, DG-554;
- * 138: design-package, DG-547).
+ * The stored kinds at schema 46, by their names then: a historical fact, so
+ * it never changes when a later migration adds a kind. What later
+ * migrations add is measured (scripts/integration/kind-check-reference.mjs),
+ * not listed here (DG-597).
  */
-const LATER_KINDS = [
-  "product",
-  "theme",
-  "document-design",
-  "whiteboard",
-  "chart",
-  "design-package",
+const STORED = [
+  "diagram",
+  "component",
+  "catalog-entry",
+  "doc",
+  "image",
+  "presentation",
+  "presentation-template",
 ];
-/**
- * What later migrations add to each kind check after 048: 057 (DG-256) the
- * product kind, 080 (DG-320) the two design kinds, 130 (DG-533) the
- * whiteboard kind, 132 (DG-554) the chart kind and 138 (DG-547) the
- * design-package kind to the stored-kind checks;
- * 057 the product kind to the export part names and the presentation and
- * product pins to the dependency checks and the reference index (the
- * presentation pin by its name after 078, `story`); 130 and 132 their kinds
- * to the reference index; 134 (DG-554) the chart pin to the dependency
- * checks and the `chart-asset` part to the export part names; 144 (DG-539)
- * the whiteboard pin to the dependency checks; 146 (DG-539) the `whiteboard`
- * part to the export part names; 135 (DG-537)
- * every other stored kind to the reference index (a whiteboard places any),
- * and so 138 the design-package kind.
- */
-const LATER_ADDS = {
-  documents_kind_check: LATER_KINDS,
-  proposal_display_metadata_submitted_kind_check: LATER_KINDS,
-  publication_display_metadata_kind_check: LATER_KINDS,
-  revision_dependencies_kind_check: ["story", "product", "chart", "whiteboard"],
-  publication_dependencies_kind_check: [
-    "story",
-    "product",
-    "chart",
-    "whiteboard",
-  ],
-  reference_edges_kind_check: [
-    "story",
-    "product",
-    "whiteboard",
-    "chart",
-    "catalog-entry",
-    "story-template",
-    "theme",
-    "document-design",
-    "design-package",
-  ],
-  export_parts_name_check: ["product", "chart-asset", "whiteboard"],
-};
 /** Every kind check 048 widens: table, column, constraint, values before. */
-const STORED = former(
-  ASSET_KIND_IDS.filter(
-    (kind) => kind !== "project" && !LATER_KINDS.includes(kind),
-  ),
-);
 const KIND_CHECKS = [
   ["documents", "kind", "documents_kind_check", STORED],
   [
@@ -196,37 +150,6 @@ const PROBED = [
   ]),
 ];
 
-/**
- * The values the check `constraint` takes: its definition is copied onto a
- * temporary table with the same column, which then takes each value or
- * refuses it with 23514.
- */
-async function accepted(db, table, column, constraint, values) {
-  const { rows } = await db.query(
-    `SELECT pg_get_constraintdef(c.oid) AS def
-       FROM pg_constraint c
-       JOIN pg_class t ON t.oid = c.conrelid
-      WHERE t.relname = $1 AND c.conname = $2`,
-    [table, constraint],
-  );
-  assert.equal(rows.length, 1, constraint);
-  const probe = `probe_${randomUUID().replaceAll("-", "")}`;
-  await db.query(`CREATE TEMP TABLE ${probe} (${column} text)`);
-  await db.query(
-    `ALTER TABLE ${probe} ADD CONSTRAINT ${probe}_check ${rows[0].def}`,
-  );
-  const taken = [];
-  for (const value of values) {
-    try {
-      await db.query(`INSERT INTO ${probe} (${column}) VALUES ($1)`, [value]);
-      taken.push(value);
-    } catch (error) {
-      assert.equal(error.code, "23514", `${constraint} ${value}`);
-    }
-  }
-  await db.query(`DROP TABLE ${probe}`);
-  return taken;
-}
 const sorted = (values) => [...values].sort();
 
 /** A fresh database; returns `{ url, db, store, cleanup }`. */
@@ -450,7 +373,7 @@ test("migrations 047 and 048: the Projects slot and the project kind on an upgra
   }
   for (const [table, column, constraint, before] of KIND_CHECKS)
     assert.deepEqual(
-      sorted(await accepted(db, table, column, constraint, PROBED)),
+      sorted(await acceptedValues(db, table, column, constraint, PROBED)),
       sorted(before),
       `${constraint} at schema 46`,
     );
@@ -733,12 +656,40 @@ test("migrations 047 and 048: the Projects slot and the project kind on an upgra
   await t.test(
     "every kind check takes project and still refuses an unknown value",
     async () => {
-      for (const [table, column, constraint, prior] of KIND_CHECKS)
+      // 048 adds exactly `project` to each check, measured on a scratch
+      // database stopped right after it; the upgraded database then ends
+      // with the checks a scratch database has after the full migration, and
+      // no later migration takes a value away (078 renames two in place).
+      const reference = await kindCheckReference({
+        connectionString,
+        through: KIND_FILE,
+        probe: async (scratch) => {
+          const checks = {};
+          for (const [table, column, constraint] of KIND_CHECKS)
+            checks[constraint] = await acceptedValues(
+              scratch,
+              table,
+              column,
+              constraint,
+              PROBED,
+            );
+          return checks;
+        },
+      });
+      for (const [table, column, constraint, prior] of KIND_CHECKS) {
         assert.deepEqual(
-          sorted(await accepted(db, table, column, constraint, PROBED)),
-          sorted([...current(prior), "project", ...LATER_ADDS[constraint]]),
+          reference.through[constraint],
+          sorted([...prior, "project"]),
+          `${constraint} right after ${KIND_FILE}`,
+        );
+        for (const kind of current(reference.through[constraint]))
+          assert.ok(reference.full[constraint].includes(kind), kind);
+        assert.deepEqual(
+          sorted(await acceptedValues(db, table, column, constraint, PROBED)),
+          reference.full[constraint],
           constraint,
         );
+      }
     },
   );
 

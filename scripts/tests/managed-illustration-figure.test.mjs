@@ -7,6 +7,7 @@
  * at the model's paths; nothing throws. A recipe call reaches the builder as before, and the
  * `input` argument's schema is the one tool contract 4.15.0 had.
  */
+import { DOCUMENTED_MCP_VERSION } from "./helpers/contract-versions.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -80,12 +81,14 @@ const tools = (illustrationBuild = {}) =>
   });
 
 test("figure models came with contract 4.17.0 (now 4.32.0, DG-525) and bad-figure is a documented diagnostic code", () => {
-  assert.equal(MCP_CONTRACT_VERSION, "4.77.0");
+  // The documented tool contract, not a pin (DG-597).
+  assert.equal(MCP_CONTRACT_VERSION, DOCUMENTED_MCP_VERSION);
   assert.match(DIAGNOSTIC_MEANINGS["bad-figure"], /figure/);
   const api = JSON.parse(
     readFileSync(`${root}schema/managed-api.v1.json`, "utf8"),
   );
-  assert.equal(api["x-managed-mcp"].serverInfo.version, "4.77.0");
+  // The documented tool contract, not a pin (DG-597).
+  assert.equal(api["x-managed-mcp"].serverInfo.version, DOCUMENTED_MCP_VERSION);
   assert.match(
     readFileSync(`${root}schema/managed-api.v1.json`, "utf8"),
     /"bad-figure",\n {14}"bad-flow",/,

@@ -92,10 +92,25 @@ test("nightly backup of every live document as the atlas_backup role against act
       .split(";")
       .map((s) => s.trim().replace(/\s+/g, " "))
       .filter(Boolean);
-    // DG-557 adds two: what the conversion of older charts recorded.
-    assert.equal(statements.length, 70);
-    for (const s of statements)
-      assert.match(s, /^(?:GRANT|REVOKE) .* (?:TO|FROM) atlas_backup$/, s);
+    // Its shape, not its count (DG-597): the five schema-wide statements
+    // that clear and open the schema, then only grants on one named table,
+    // so a new table's grant needs no edit here and a broad grant fails.
+    const SCHEMA_WIDE = [
+      "REVOKE ALL ON ALL TABLES IN SCHEMA public FROM atlas_backup",
+      "REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM atlas_backup",
+      "REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM atlas_backup",
+      "REVOKE CREATE ON SCHEMA public FROM atlas_backup",
+      "GRANT USAGE ON SCHEMA public TO atlas_backup",
+    ];
+    assert.deepEqual(statements.slice(0, SCHEMA_WIDE.length), SCHEMA_WIDE);
+    const perTable = statements.slice(SCHEMA_WIDE.length);
+    assert.ok(perTable.length > 0);
+    for (const s of perTable)
+      assert.match(
+        s,
+        /^GRANT SELECT(?: \([a-z_, ]+\))?(?:, INSERT)? ON public\.[a-z_]+ TO atlas_backup$/,
+        s,
+      );
     assert.equal(
       /\b(?:CREATE ROLE|ALTER ROLE|ALTER DEFAULT|PASSWORD|SUPERUSER|BYPASSRLS)\b/i.test(
         statements.join(" "),

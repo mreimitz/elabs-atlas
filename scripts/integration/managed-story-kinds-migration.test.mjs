@@ -17,6 +17,7 @@ import {
   migratedFrom,
   prefixMigration,
 } from "./migration-expectations.mjs";
+import { acceptedValues, kindCheckReference } from "./kind-check-reference.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 
 /**
@@ -87,36 +88,6 @@ const PINS = [
   "story",
   "product",
 ];
-/** The pin kinds later migrations add (134: chart, DG-554; 144: whiteboard, DG-539). */
-const LATER_PINS = ["chart", "whiteboard"];
-
-/** The values the check `constraint` takes, probed on a temporary table. */
-async function accepted(db, table, column, constraint, values) {
-  const { rows } = await db.query(
-    `SELECT pg_get_constraintdef(c.oid) AS def
-       FROM pg_constraint c
-       JOIN pg_class t ON t.oid = c.conrelid
-      WHERE t.relname = $1 AND c.conname = $2`,
-    [table, constraint],
-  );
-  assert.equal(rows.length, 1, constraint);
-  const probe = `probe_${randomUUID().replaceAll("-", "")}`;
-  await db.query(`CREATE TEMP TABLE ${probe} (${column} text)`);
-  await db.query(
-    `ALTER TABLE ${probe} ADD CONSTRAINT ${probe}_check ${rows[0].def}`,
-  );
-  const taken = [];
-  for (const value of values) {
-    try {
-      await db.query(`INSERT INTO ${probe} (${column}) VALUES ($1)`, [value]);
-      taken.push(value);
-    } catch (error) {
-      assert.equal(error.code, "23514", `${constraint} ${value}`);
-    }
-  }
-  await db.query(`DROP TABLE ${probe}`);
-  return taken;
-}
 
 test("the story kinds migration renames the Presentation kinds and pins in place on an upgraded PostgreSQL", async (t) => {
   assert.ok(FILE, "the story kinds migration exists");
@@ -562,41 +533,54 @@ test("the story kinds migration renames the Presentation kinds and pins in place
       const probed = [...ASSET_KIND_IDS, ...FORMER, "catalog", "Story", ""];
       for (const [table, column, constraint] of KIND_COLUMNS.slice(0, 3))
         assert.deepEqual(
-          sorted(await accepted(db, table, column, constraint, probed)),
+          sorted(await acceptedValues(db, table, column, constraint, probed)),
           sorted(ASSET_KIND_IDS),
           constraint,
         );
-      for (const [table, column, constraint] of KIND_COLUMNS.slice(3, 5))
+      // The pin and reference-index checks right after this migration, and
+      // what later migrations add to them, are measured on a scratch
+      // database (scripts/integration/kind-check-reference.mjs, DG-597)
+      // instead of listed by hand.
+      const indexColumns = [
+        ...KIND_COLUMNS.slice(3, 5),
+        ["reference_edges", "kind", "reference_edges_kind_check"],
+      ];
+      const reference = await kindCheckReference({
+        connectionString,
+        through: FILE,
+        probe: async (scratch) => {
+          const checks = {};
+          for (const [table, column, constraint] of indexColumns)
+            checks[constraint] = await acceptedValues(
+              scratch,
+              table,
+              column,
+              constraint,
+              probed,
+            );
+          return checks;
+        },
+      });
+      for (const [table, column, constraint] of indexColumns) {
+        // Right after this migration: the pins by their new names, and the
+        // reference index the same without `catalog`.
         assert.deepEqual(
-          sorted(await accepted(db, table, column, constraint, probed)),
-          sorted([...PINS, ...LATER_PINS]),
+          reference.through[constraint],
+          sorted(
+            constraint === "reference_edges_kind_check"
+              ? PINS.filter((kind) => kind !== "catalog")
+              : PINS,
+          ),
+          `${constraint} right after ${FILE}`,
+        );
+        for (const kind of reference.through[constraint])
+          assert.ok(reference.full[constraint].includes(kind), kind);
+        assert.deepEqual(
+          sorted(await acceptedValues(db, table, column, constraint, probed)),
+          reference.full[constraint],
           constraint,
         );
-      // The reference index also takes the kinds 130 (whiteboard, DG-533)
-      // and 132 (chart, DG-554) add to it after this migration (134 makes
-      // chart a pin kind too, above), and those 135 (DG-537) and 138
-      // (design-package, DG-547) add, since a whiteboard places any stored kind.
-      assert.deepEqual(
-        sorted(
-          await accepted(
-            db,
-            "reference_edges",
-            "kind",
-            "reference_edges_kind_check",
-            probed,
-          ),
-        ),
-        sorted([
-          ...PINS.filter((kind) => kind !== "catalog"),
-          "whiteboard",
-          "chart",
-          "catalog-entry",
-          "story-template",
-          "theme",
-          "document-design",
-          "design-package",
-        ]),
-      );
+      }
     },
   );
 

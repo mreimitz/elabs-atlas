@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Convert service image in every release"
 description: "Every release publishes the convert service image beside the other images and names its digest in the manifest, so an operator can keep PDF and Office import up to date without building anything."
 tags: ["roadmap", "DG-578"]
-timestamp: "2026-12-07T10:22:46Z"
-status: "planned"
+timestamp: "2026-12-18T10:30:00Z"
+status: "active"
 mcp: "n/a: release packaging of an existing service, no hosted capability"
 ---
 
@@ -24,6 +24,11 @@ The deployment guide tells operators to move the convert service to the release'
 - [ ] The release builds the convert image from services/convert, runs its smoke test, pushes it and lists its digest in the manifest and image references; a release without it fails
 - [ ] An edition release carries the convert image's digest through, and the deployment kit moves the convert service to it or leaves an installation without one alone
 - [ ] The deployment guides describe the published image, and the image is rebuilt with each release so base image and package fixes reach operators
+
+## Open checks
+
+- The licence check read an arm64 build only ([findings](../../../docs/findings/2026-12-18-convert-image-licences.md)). An amd64 build installs different torch and OpenCV wheels; read their bundled libraries and notices before the first amd64 image is published.
+- The `.pth` copies of the OCR models are not in RapidOCR's model licence list; read their licence record before publishing.
 
 ## Linked research
 

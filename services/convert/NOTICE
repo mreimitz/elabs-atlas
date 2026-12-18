@@ -1,0 +1,69 @@
+Atlas convert service image: third-party notices
+================================================
+
+This image is built from services/convert/Dockerfile in the Atlas repository. Apart from
+the convert service itself (/app/services/convert/service.py), everything in it is
+third-party software, redistributed unmodified under its own licence. This file says where
+each licence text is in the image and where to get the source of the copyleft parts.
+Which licences were found, and how, is recorded in
+docs/findings/2026-12-18-convert-image-licences.md in the Atlas repository.
+
+
+1. Operating system (Debian 12 "bookworm")
+------------------------------------------
+
+The base image is python:3.12-slim-bookworm at the digest named in the Dockerfile. Its
+Debian packages, many of them GPL or LGPL, are unmodified binaries:
+
+  - licence texts:  /usr/share/doc/<package>/copyright
+  - package list:   /var/lib/dpkg/status (name and exact version of every package)
+  - source:         https://snapshot.debian.org/package/<source package>/<version>/
+                    holds the source of every Debian package version ever published;
+                    the version is the one in /var/lib/dpkg/status.
+
+Python itself (/usr/local) is under the PSF licence: /usr/local/lib/python3.12/LICENSE.txt.
+
+
+2. Python packages (/opt/venv)
+------------------------------
+
+Every package is installed by hash from services/convert/requirements.lock. Each package's
+licence texts are in its folder
+
+  /opt/venv/lib/python3.12/site-packages/<package>-<version>.dist-info/
+
+(in licenses/, or as LICENSE* files), and its declared licence is in METADATA there.
+certifi and tqdm are under MPL-2.0: their source is the matching release on PyPI.
+
+Native libraries bundled inside wheels:
+
+  - opencv-python-headless: FFmpeg (libavcodec, libavformat, libavutil, libswresample,
+    libswscale) under LGPL-2.1, and further libraries, in
+    /opt/venv/lib/python3.12/site-packages/opencv_python_headless.libs/.
+    Licence texts: /opt/venv/lib/python3.12/site-packages/cv2/LICENSE-3RD-PARTY.txt.
+    Source: the opencv-python release of the version in requirements.lock, at
+    https://github.com/opencv/opencv-python (its release tag and build scripts name the
+    FFmpeg source it builds), and https://ffmpeg.org/download.html. The libraries are
+    separate shared objects and may be replaced.
+  - torch and torchvision: licence and third-party notices in their dist-info folders.
+  - pypdfium2: PDFium and its build dependencies, licence texts in its dist-info folder.
+  - numpy and scipy: OpenBLAS and libgfortran (GPL-3 with the GCC Runtime Library
+    Exception), licence texts in their dist-info folders.
+
+
+3. Models (/opt/models)
+-----------------------
+
+  - docling-project--docling-layout-heron and docling-project--docling-layout-heron-onnx:
+    Apache-2.0, https://huggingface.co/docling-project/docling-layout-heron and
+    https://huggingface.co/docling-project/docling-layout-heron-onnx, at the commits pinned
+    in services/convert/fetch_layout_models.py. Each folder's README.md is its model card.
+  - docling-project--docling-models (TableFormer, v2.3.0): CDLA-Permissive-2.0,
+    https://huggingface.co/docling-project/docling-models; its README.md is the model card.
+    Licence text: https://cdla.dev/permissive-2-0/
+  - RapidOcr: PaddleOCR models converted by RapidOCR, Apache-2.0. Attribution and
+    checksums: MODEL_LICENSES.md and LICENSE in
+    /opt/venv/lib/python3.12/site-packages/rapidocr-<version>.dist-info/licenses/.
+
+
+Questions about this notice: open an issue in the Atlas repository.

@@ -19,12 +19,14 @@ const instructions = (source) =>
     .map((line) => line.trim())
     .filter((line) => line && !line.startsWith("#"));
 
-test("the convert image context is deny-by-default and names only the lock and the service", async () => {
+test("the convert image context is deny-by-default and names only the lock, the service, its layout fetch and its notice", async () => {
   const ignore = (await text("services/convert/Dockerfile.dockerignore"))
     .split("\n")
     .filter((line) => line && !line.startsWith("#"));
   assert.deepEqual(ignore, [
     "**",
+    "!services/convert/NOTICE",
+    "!services/convert/fetch_layout_models.py",
     "!services/convert/requirements.lock",
     "!services/convert/service.py",
   ]);
@@ -36,9 +38,11 @@ test("the convert image installs by hash, fetches its models at build time and r
     lines.filter((line) => line.startsWith("COPY")),
     [
       "COPY services/convert/requirements.lock /tmp/requirements.lock",
+      "COPY services/convert/fetch_layout_models.py /tmp/fetch_layout_models.py",
       "COPY --from=build /opt/venv/ /opt/venv/",
       "COPY --from=build /opt/models/ /opt/models/",
       "COPY services/convert/service.py /app/services/convert/service.py",
+      "COPY services/convert/NOTICE /app/NOTICE",
     ],
   );
   const bases = lines
@@ -53,12 +57,19 @@ test("the convert image installs by hash, fetches its models at build time and r
   assert.ok(
     install.includes("--extra-index-url https://download.pytorch.org/whl/cpu"),
   );
+  // DG-578: the layout models come from the pinned fetch step, the rest from Docling's own pins.
+  const models = lines.find((line) =>
+    line.includes("fetch_layout_models.py /opt/models"),
+  );
+  assert.ok(models, "the layout models are fetched at pinned commits");
   assert.ok(
-    lines.some((line) =>
-      line.includes(
-        "docling-tools models download --output-dir /opt/models layout tableformer rapidocr",
-      ),
+    models.includes(
+      "docling-tools models download --output-dir /opt/models tableformer rapidocr",
     ),
+  );
+  assert.ok(
+    !/models download[^&]*\blayout\b/.test(models),
+    "no layout model at main",
   );
   const runtime = lines.slice(
     lines.findIndex((line) => line.endsWith(" AS runtime")),
@@ -82,6 +93,33 @@ test("the convert image installs by hash, fetches its models at build time and r
   for (const forbidden of ["ARG", "SECRET", "ADD"])
     assert.ok(!keywords.includes(forbidden), forbidden);
   assert.ok(!lines.some((line) => line.includes("TOKEN=")));
+});
+
+test("the convert image pins its layout models and ships a notice for every model it carries", async () => {
+  // DG-578: Docling asks for its layout models at "main"; the image pins each to a commit.
+  const fetch = await text("services/convert/fetch_layout_models.py");
+  const pins = [
+    ...fetch.matchAll(/^\s+"(docling-project\/[a-z0-9-]+)": "([0-9a-f]+)",$/gm),
+  ];
+  assert.deepEqual(
+    pins.map((pin) => pin[1]),
+    [
+      "docling-project/docling-layout-heron",
+      "docling-project/docling-layout-heron-onnx",
+    ],
+  );
+  for (const pin of pins) assert.match(pin[2], /^[0-9a-f]{40}$/, pin[1]);
+  const notice = await text("services/convert/NOTICE");
+  for (const needed of [
+    "snapshot.debian.org",
+    "/var/lib/dpkg/status",
+    "https://github.com/opencv/opencv-python",
+    "LGPL-2.1",
+    "CDLA-Permissive-2.0",
+    "MODEL_LICENSES.md",
+    ...pins.map((pin) => `https://huggingface.co/${pin[1]}`),
+  ])
+    assert.ok(notice.includes(needed), needed);
 });
 
 test("the convert image has its own build and smoke commands", async () => {

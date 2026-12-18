@@ -15,8 +15,12 @@ RUN python -m venv /opt/venv \
     --index-url https://pypi.org/simple --extra-index-url https://download.pytorch.org/whl/cpu \
     -r /tmp/requirements.lock
 # The models of the default PDF pipeline (layout, table structure, RapidOCR), fetched at
-# build time only: the service runs offline and never downloads.
-RUN /opt/venv/bin/docling-tools models download --output-dir /opt/models layout tableformer rapidocr \
+# build time only: the service runs offline and never downloads. The layout models are
+# fetched at pinned commits (Docling asks for "main"); Docling pins the table model itself
+# and RapidOCR's come from its pinned wheel.
+COPY services/convert/fetch_layout_models.py /tmp/fetch_layout_models.py
+RUN /opt/venv/bin/python -I /tmp/fetch_layout_models.py /opt/models \
+  && /opt/venv/bin/docling-tools models download --output-dir /opt/models tableformer rapidocr \
   && find /opt/models -type f | grep -q .
 
 FROM python:3.12-slim-bookworm@sha256:b1233897230b2046795042a642dc2a1849774c60469bb57d1a90622b501443a0 AS runtime
@@ -24,6 +28,8 @@ FROM python:3.12-slim-bookworm@sha256:b1233897230b2046795042a642dc2a1849774c6046
 COPY --from=build /opt/venv/ /opt/venv/
 COPY --from=build /opt/models/ /opt/models/
 COPY services/convert/service.py /app/services/convert/service.py
+# Third-party licences and where to get the source of the copyleft parts (DG-578).
+COPY services/convert/NOTICE /app/NOTICE
 RUN useradd --system --uid 10001 --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin convert
 ENV PATH=/opt/venv/bin:$PATH \
   ATLAS_HOST=0.0.0.0 PORT=8091 ATLAS_CONVERT_ARTIFACTS=/opt/models \

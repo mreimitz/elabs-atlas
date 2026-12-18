@@ -22,6 +22,7 @@
 * **Milestone 3 ticked**: the published file embeds the resolved values (walk, offline); the Pages view and the PDF both mount `PrintView`, which now provides the design's theme (unit test with revert proof, 2026-12-06). The PDF's figure colour is not measured in a browser.
 * **Still open**: milestone 2's live embed in a slide (`live-canvas-mount.tsx`), the visual lens follow paint and role fill contrast; milestone 4, the 16-pair light and dark parity, and the owner's before/after screenshot confirmation.
 * **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05. 0 milestone(s) ticked. (task board waived)
+* **Nightly proof 2026-12-18, fixed**: `open-another-document.test.mjs` failed: a theme read the diagram page started rejected unhandled after the page left. Cause: `loadStandaloneTheme` (`src/managed/standalone-theme.tsx`) handed a read still under way to a second caller as it was, without the failed-read-means-default fallback the first caller gets, so a refused read rejected in the canvas scope's effect, which has no handler. A shared read now fails to null for every caller. New unit check in `standalone-diagram-theme.test.mjs`: two callers during one refused read both get null and the server is asked once. It fails with the fix reverted, as does `open-another-document`; both pass with it.
 
 ## 2026-12-06
 

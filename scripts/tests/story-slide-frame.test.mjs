@@ -24,6 +24,7 @@ import {
   renderDigest,
   withoutDg430Rules,
   withoutDg464Rules,
+  withoutDg549Typeface,
 } from "./helpers/story-render-digest.mjs";
 
 const root = new URL("../../", import.meta.url);
@@ -352,7 +353,10 @@ test("additive: the existing story fixtures render byte for byte as before DG-42
   const now = await renderDigest(
     root,
     {},
-    { stylesheet: (css) => withoutDg430Rules(withoutDg464Rules(css)) },
+    {
+      stylesheet: (css) =>
+        withoutDg549Typeface(withoutDg430Rules(withoutDg464Rules(css))),
+    },
   );
   assert.ok(Object.keys(stored).length > 40);
   assert.deepEqual(now, stored);

@@ -21,6 +21,7 @@ import {
   renderDigest,
   withoutDg430Rules,
   withoutDg464Rules,
+  withoutDg549Typeface,
 } from "./helpers/story-render-digest.mjs";
 
 const root = new URL("../../", import.meta.url);
@@ -351,7 +352,10 @@ test("additive: stories render byte for byte as before, the stylesheet only gain
   const stripped = await renderDigest(
     root,
     {},
-    { stylesheet: (css) => withoutDg430Rules(withoutDg464Rules(css)) },
+    {
+      stylesheet: (css) =>
+        withoutDg549Typeface(withoutDg430Rules(withoutDg464Rules(css))),
+    },
   );
   assert.deepEqual(stripped, stored);
   // The rules the strip removes are there: the unstripped stylesheet differs.

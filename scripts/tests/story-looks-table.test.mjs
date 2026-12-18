@@ -21,6 +21,7 @@ import {
   renderDigest,
   withoutDg430Rules,
   withoutDg464Rules,
+  withoutDg549Typeface,
 } from "./helpers/story-render-digest.mjs";
 
 const root = new URL("../../", import.meta.url);
@@ -566,7 +567,10 @@ test("additive: stories and designs without looks, kickers or table styling rend
     await renderDigest(
       root,
       {},
-      { stylesheet: (css) => withoutDg430Rules(withoutDg464Rules(css)) },
+      {
+        stylesheet: (css) =>
+          withoutDg549Typeface(withoutDg430Rules(withoutDg464Rules(css))),
+      },
     ),
     stored,
   );

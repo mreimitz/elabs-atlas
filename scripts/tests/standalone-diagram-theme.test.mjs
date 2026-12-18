@@ -315,6 +315,17 @@ test("a reader the Design area refuses draws the default, and a document not hos
   // A failed read is not kept.
   await standalone.loadStandaloneTheme(refused, "event", resolver);
   assert.equal(refused.calls.area, 2);
+  // Nightly 2026-12-18: a second caller while the read is still under way shares it, and the
+  // refusal draws the default for that caller too (it rejected, unhandled, after the page left).
+  const shared = fakeClient([CORPORATE_THEME, EVENT], { area: "forbidden" });
+  assert.deepEqual(
+    await Promise.all([
+      standalone.loadStandaloneTheme(shared, "event", resolver),
+      standalone.loadStandaloneTheme(shared, "event", resolver),
+    ]),
+    [null, null],
+  );
+  assert.equal(shared.calls.area, 1);
   let asked = false;
   const none = await standalone.standaloneThemeFor(
     "share/link",

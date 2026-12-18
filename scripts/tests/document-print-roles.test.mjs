@@ -64,6 +64,19 @@ const printInput = (manifest, name = manifest?.design) => {
 };
 const digest = (value) =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex").slice(0, 16);
+/**
+ * DG-549 part 2: the Basic family's font declarations before DG-549. A theme with its own font
+ * files draws through `--atlas-typeface-<role>` on the content root, so each Basic declaration
+ * `font-family: var(--atlas-brand-fonts-<role>);` became
+ * `font-family: var(--atlas-typeface-<role>, var(--atlas-brand-fonts-<role>)), var(--atlas-brand-fonts-<role>);`.
+ * Without the property (every theme without font files) both compute to the brand font, as before.
+ * Set back, the page frame CSS must be byte for byte what it was.
+ */
+const withoutDg549Typeface = (css) =>
+  css.replace(
+    /font-family:\s+var\(--atlas-typeface-([a-z]+), (var\(--atlas-brand-fonts-\1\))\),\s+\2;/g,
+    "font-family: $2;",
+  );
 
 test("print roles: a design with every role validates and emits bounded variables", () => {
   assert.deepEqual(validateDocumentDesign(ROLES), []);
@@ -233,7 +246,7 @@ test("print roles W2: existing designs give byte-identical page frame CSS and va
   const digests = {};
   for (const [key, manifest] of Object.entries(designs)) {
     const input = printInput(manifest);
-    digests[key] = digest(input);
+    digests[key] = digest({ ...input, css: withoutDg549Typeface(input.css) });
     assert.equal(
       M.resolvedDocumentDesign(manifest.design, manifest).css,
       M.documentDesign(manifest.family).css,
@@ -248,8 +261,21 @@ test("print roles W2: existing designs give byte-identical page frame CSS and va
       key,
     );
   }
-  for (const id of ["basic", "plain", "whitepaper"])
-    digests[`family:${id}`] = digest(printInput(null, id));
+  for (const id of ["basic", "plain", "whitepaper"]) {
+    const input = printInput(null, id);
+    digests[`family:${id}`] = digest({
+      ...input,
+      css: withoutDg549Typeface(input.css),
+    });
+  }
+  // The Basic family's four font declarations are the only ones set back.
+  const basic = printInput(null, "basic").css;
+  assert.equal(
+    basic.match(/var\(--atlas-typeface-[a-z]+,/g)?.length,
+    4,
+    "the Basic family names the typeface property in four declarations",
+  );
+  assert.doesNotMatch(withoutDg549Typeface(basic), /--atlas-typeface-/);
   // Measured on the commit before DG-571 (3c6c937cc) with this same test: the page frame CSS and
   // variables of every existing design, unchanged.
   assert.deepEqual(digests, EXISTING_DIGESTS);

@@ -62,7 +62,9 @@ export function loadStandaloneTheme(
     kept.set(client, reads);
   }
   const held = reads.get(key);
-  if (held && Date.now() - held.at < KEPT_FOR_MS) return held.read;
+  // A read still under way is shared, and fails to null for every caller, not only the first.
+  if (held && Date.now() - held.at < KEPT_FOR_MS)
+    return held.read.catch(() => null);
   const read = resolve(client, key ? { theme: key } : {});
   const entry = { at: Date.now(), read };
   reads.set(key, entry);

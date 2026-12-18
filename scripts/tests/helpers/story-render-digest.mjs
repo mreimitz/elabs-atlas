@@ -93,3 +93,21 @@ export const withoutDg464Rules = (css) =>
     .split("\n")
     .filter((line) => !DG464_RULE.test(line))
     .join("\n");
+
+/**
+ * DG-549 part 2: the slide's font before DG-549. A story theme with its own font files draws the
+ * body through `--atlas-typeface-body` on the stage, so `.pr-slide` now puts that property, with
+ * the template's stack as its fallback, before the same stack:
+ * `font-family: var(--atlas-typeface-body, "Inter", sans-serif), "Inter", sans-serif;`. Without the
+ * property (every theme without font files) it computes to the template's stack, as before. With
+ * that one declaration set back, what remains must be the stylesheet as DG-464 left it.
+ */
+export const withoutDg549Typeface = (css) => {
+  const back = css.replace(
+    /font-family: var\(--atlas-typeface-body, ([^()]+)\), \1;/g,
+    "font-family: $1;",
+  );
+  if (back === css)
+    throw new Error("no DG-549 typeface declaration to set back");
+  return back;
+};

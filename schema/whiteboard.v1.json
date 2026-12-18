@@ -260,7 +260,7 @@
       ]
     },
     "view": {
-      "description": "What a step shows: exactly one of frame, layout, area, objects or rect.",
+      "description": "What a step shows: exactly one of frame, layout, cell, area, objects or rect.",
       "oneOf": [
         {
           "type": "object",
@@ -278,6 +278,16 @@
           "additionalProperties": false,
           "properties": {
             "layout": {
+              "$ref": "#/$defs/id"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["cell"],
+          "additionalProperties": false,
+          "properties": {
+            "cell": {
               "$ref": "#/$defs/id"
             }
           }
@@ -312,6 +322,10 @@
           "properties": {
             "rect": {
               "$ref": "#/$defs/rect"
+            },
+            "was": {
+              "enum": ["frame", "layout", "cell", "objects"],
+              "description": "What the step showed before its target was removed; `rect` is that target's last place."
             }
           }
         }

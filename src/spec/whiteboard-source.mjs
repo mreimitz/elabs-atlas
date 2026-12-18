@@ -40,8 +40,10 @@
  *   guides:                       # reusable editor guides; optional
  *     - { id, axis: x|y, at }    # a line at a constant coordinate on that axis
  *   steps:                        # ordered walkthrough; optional
- *     - { id, title?, caption?, view: { frame: <id> } | { layout: <id> } | { area: <id> }
- *         | { objects: [<id>, …] } | { rect: { x, y, w, h } } }
+ *     - { id, title?, caption?, view: { frame: <id> } | { layout: <id> } | { cell: <id> }
+ *         | { area: <id> } | { objects: [<id>, …] } | { rect: { x, y, w, h }, was?: <kind> } }
+ *         # was: what the step showed before its target was removed (frame, layout, cell or
+ *         # objects); the rect is then that target's last place (DG-539, whiteboard-steps.mjs)
  *
  * Geometry (`box`, `rect`, `overview`, `at`, points, `width`) is in board units: finite numbers
  * with at most two decimals, negative values ordinary. `w`, `h` and `width` are above zero. A
@@ -1120,8 +1122,8 @@ export function validateWhiteboard(value, options = {}) {
             (found.kind === "object" &&
               !UNBINDABLE.has(found.type) &&
               target !== source)
-          : expected === "area"
-            ? found.kind === "area"
+          : expected === "area" || expected === "cell"
+            ? found.kind === expected
             : found.kind === "object" && found.type === expected;
     if (!fits)
       report.add(
@@ -1385,7 +1387,9 @@ function checkCells(
   });
 }
 
-const VIEW_KEYS = ["frame", "layout", "area", "objects", "rect"];
+const VIEW_KEYS = ["frame", "layout", "cell", "area", "objects", "rect"];
+/** What a step may have shown before its target was removed (DG-539): `was` beside a `rect`. */
+export const STEP_WAS = Object.freeze(["frame", "layout", "cell", "objects"]);
 
 function checkView(report, stepId, view, segments, references) {
   if (!isRecord(view)) {
@@ -1396,7 +1400,10 @@ function checkView(report, stepId, view, segments, references) {
     );
     return;
   }
-  checkKeys(report, view, segments, VIEW_KEYS);
+  const gone = view.rect !== undefined && view.rect !== null;
+  checkKeys(report, view, segments, gone ? [...VIEW_KEYS, "was"] : VIEW_KEYS);
+  if (gone && view.was !== undefined)
+    checkEnum(report, view.was, [...segments, "was"], STEP_WAS);
   const present = VIEW_KEYS.filter(
     (key) => view[key] !== undefined && view[key] !== null,
   );
@@ -1405,8 +1412,8 @@ function checkView(report, stepId, view, segments, references) {
       "bad-view",
       segments,
       present.length === 0
-        ? "A step shows exactly one of: frame, layout, area, objects or rect."
-        : `A step shows exactly one of frame, layout, area, objects or rect, not ${present.join(" and ")}.`,
+        ? "A step shows exactly one of: frame, layout, cell, area, objects or rect."
+        : `A step shows exactly one of frame, layout, cell, area, objects or rect, not ${present.join(" and ")}.`,
     );
     return;
   }
@@ -1418,7 +1425,7 @@ function checkView(report, stepId, view, segments, references) {
       references.push([stepId, target, targetAt, "any"]);
   else if (typeof view[key] !== "string")
     report.add("wrong-type", at, `Expected an ID, got ${describe(view[key])}.`);
-  else references.push([stepId, view[key], at, key === "area" ? "area" : key]);
+  else references.push([stepId, view[key], at, key]);
 }
 
 /** Membership cycles, then the nesting depth of containers (invariant 10). */

@@ -536,6 +536,11 @@ export function createHostedSceneSources(
         contentTheme: current
           ? await storyTheme(ownerOf(current, scene), signal)
           : null,
+        ...(options.print
+          ? { placed: "none" as const }
+          : view === "revision-pinned" || view === "publication-approved"
+            ? { placed: "approved" as const }
+            : {}),
       };
     },
 

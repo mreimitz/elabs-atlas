@@ -53,12 +53,13 @@ import {
   ANCHORS,
   ID_PATTERN,
   OBJECT_TYPES,
+  STEP_WAS,
   WHITEBOARD_LIMITS,
   parseWhiteboard,
   validateWhiteboard,
 } from "./whiteboard-source.mjs";
 
-/** ID prefixes for objects and reusable ruler guides. */
+/** ID prefixes for objects, reusable ruler guides and walkthrough steps. */
 export const ID_PREFIXES = Object.freeze({
   sticky: "n",
   text: "t",
@@ -71,6 +72,7 @@ export const ID_PREFIXES = Object.freeze({
   group: "g",
   layout: "l",
   guide: "r",
+  step: "st",
 });
 
 /** The duplicate offset in board units (P6). */
@@ -499,7 +501,7 @@ function boundsOf(byId, id, depth = 0) {
 }
 
 /** A step rectangle around `rect`: two decimals, outward, never thinner than one unit. */
-function stepRect(rect) {
+export function stepRect(rect) {
   const x = Math.floor(rect.x * 100) / 100 + 0;
   const y = Math.floor(rect.y * 100) / 100 + 0;
   const w = Math.max(1, Math.ceil((rect.x + rect.w - x) * 100) / 100);
@@ -1344,8 +1346,8 @@ export function removeObjects(text, ids, options = {}) {
 /** `removeObjects` within a command: removes exactly `ids` and what is bound to them. */
 export function removeFrom(model, ids) {
   const gone = new Set(ids);
-  for (const id of model.boundTo(new Set([...gone, ...model.cellsOf(gone)])))
-    gone.add(id);
+  const cells = model.cellsOf(gone);
+  for (const id of model.boundTo(new Set([...gone, ...cells]))) gone.add(id);
   model.unlocked(
     model.objects.filter((object) => gone.has(object.id)).map((o) => o.id),
     "remove",
@@ -1353,9 +1355,6 @@ export function removeFrom(model, ids) {
   model.groupsKeep(gone);
   // Bounds and step views as they were, before anything below changes them.
   const original = clone(model.value);
-  const originalById = new Map(
-    original.objects.map((object) => [object.id, object]),
-  );
   model.setObjects(model.objects.filter((object) => !gone.has(object.id)));
   model.dropMembership(gone);
   const dissolved = [];
@@ -1367,26 +1366,29 @@ export function removeFrom(model, ids) {
     dissolved.push(lone.id);
     model.dissolve(lone);
   }
-  const steps = asArray(model.value.steps);
-  for (const [index, step] of steps.entries()) {
+  keepStepPlaces(model, original, new Set([...gone, ...cells]));
+  return [...gone, ...dissolved];
+}
+
+/**
+ * A step that showed one of `gone` (objects or layout cells) keeps the place it had on
+ * `original`, the plain board before the change, and says what it showed (`was`, DG-539).
+ */
+export function keepStepPlaces(model, original, gone) {
+  const byId = new Map(original.objects.map((object) => [object.id, object]));
+  for (const [index, step] of asArray(model.value.steps).entries()) {
     const view = asArray(original.steps)[index]?.view;
     if (!isRecord(view) || !isRecord(step?.view)) continue;
-    const shown =
-      typeof view.frame === "string"
-        ? [view.frame]
-        : typeof view.layout === "string"
-          ? [view.layout]
-          : Array.isArray(view.objects)
-            ? view.objects
-            : [];
+    const was = STEP_WAS.find((key) => view[key] !== undefined);
+    if (!was) continue;
+    const shown = was === "objects" ? asArray(view.objects) : [view[was]];
     // A view still showing something (a dissolved group's survivor) keeps its objects.
     const emptied =
       Array.isArray(step.view.objects) && step.view.objects.length === 0;
     if (!emptied && !shown.some((id) => gone.has(id))) continue;
-    const rect = union(shown.map((id) => boundsOf(originalById, id)));
-    if (rect) step.view = { rect: stepRect(rect) };
+    const rect = union(shown.map((id) => boundsOf(byId, id)));
+    if (rect) step.view = { rect: stepRect(rect), was };
   }
-  return [...gone, ...dissolved];
 }
 
 /**

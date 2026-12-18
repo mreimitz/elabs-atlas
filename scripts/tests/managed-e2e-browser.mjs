@@ -462,6 +462,8 @@ import { runChartFormsWalk } from "./helpers/chart-forms-walk.mjs";
 import { runChartEditWalk } from "./helpers/chart-edit-walk.mjs";
 import { runChartOnChartWalk } from "./helpers/chart-on-chart-walk.mjs";
 import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
+import { runWhiteboardStoryWalk } from "./helpers/whiteboard-story-walk.mjs";
+import { runWhiteboardWalkthroughWalk } from "./helpers/whiteboard-walkthrough-walk.mjs";
 import { runChartExportWalk } from "./helpers/chart-export-walk.mjs";
 import { releaseDesignText } from "./helpers/release-design.mjs";
 import { layeredWorkspace } from "./helpers/layered-workspace.mjs";
@@ -99427,6 +99429,45 @@ async function chartStoryWalk(origin, people) {
 }
 
 /**
+ * DG-539 W2 to W4: a board's walkthrough, authored by pointer in Light and by keys in Dark, and
+ * played in the reader, by a step's link too (scripts/tests/helpers/whiteboard-walkthrough-walk.mjs).
+ */
+async function whiteboardWalkthroughWalk(origin, people) {
+  await runWhiteboardWalkthroughWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    wearTheme,
+    folderPrincipal,
+    ownPrincipal,
+    headOf,
+    personalRootId,
+    light: LIGHT,
+    dark: DARK,
+    phone: PHONE,
+  });
+}
+
+/**
+ * DG-539: a whiteboard as a scene of a story. Presented, each of the board's walkthrough steps is
+ * one press, with its words and no step buttons of its own; the story's print page has one sheet
+ * for it, the board's overview and its steps in words
+ * (scripts/tests/helpers/whiteboard-story-walk.mjs).
+ */
+async function whiteboardStoryWalk(origin, people) {
+  await runWhiteboardStoryWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    personalRootId,
+  });
+}
+
+/**
  * DG-560: a chart's Export menu. A reader takes the chart as PNG, SVG, PDF, CSV and as one
  * offline page, each but the CSV recorded for the revision on screen; Edit offers no Export. The
  * offline page opens from disk without a network in both themes, on a desktop and a phone, with
@@ -103815,6 +103856,10 @@ function walkSteps(origin) {
     admin(chartOnChartWalk),
     // Its story names the corporate design, release starter content: without it the create is 422.
     adminAndReader(chartStoryWalk, starter),
+    // DG-539: its story names the corporate design too.
+    admin(whiteboardStoryWalk, starter),
+    // DG-539: the walkthrough, authored and read.
+    admin(whiteboardWalkthroughWalk),
     step(chartExportWalk, async (w) =>
       chartExportWalk(origin, {
         browser,

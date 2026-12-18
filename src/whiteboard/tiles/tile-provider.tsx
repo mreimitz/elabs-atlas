@@ -26,6 +26,7 @@ import {
   createTileLoader,
   TILE_FRESH_MS,
   type PlacementState,
+  type TileLoader,
   type TileLoaderDeps,
 } from "./tile-loader";
 import type { TileSource } from "./tile-model";
@@ -179,24 +180,52 @@ export function openTileSource(
   else navigate({ kind: "doc", path: managedPath(source.asset) });
 }
 
+/** A placement asked for in its source's approved version, whatever it was placed as. */
+const asApproved = (source: TileSource): TileSource =>
+  source.type === "placement" && source.resolution !== "approved"
+    ? { ...source, resolution: "approved" }
+    : source;
+
+/**
+ * DG-539: a loader that shows every placement in its source's approved version: a board in a
+ * Story read on its approved route. The latest version never stands in for it.
+ */
+export function approvedOnly(loader: TileLoader): TileLoader {
+  return {
+    ...loader,
+    view: (source, shape) => loader.view(asApproved(source), shape),
+    kindOf: (source) => loader.kindOf(asApproved(source)),
+    hasApproved: (source) => loader.hasApproved(asApproved(source)),
+    subscribe: (source, listener) =>
+      loader.subscribe(asApproved(source), listener),
+    near: (id, source, place, shape) =>
+      loader.near(id, asApproved(source), place, shape),
+    identify: (id, source) => loader.identify(id, asApproved(source)),
+    retry: (source, shape) => loader.retry(asApproved(source), shape),
+  };
+}
+
 export function TileProvider({
   boardId,
   publicationId = null,
+  approved = false,
   children,
 }: {
   readonly boardId: string;
   /** Set when the page shows the board's published version. */
   readonly publicationId?: string | null;
+  /** DG-539: every placement shows its source's approved version (a Story's approved route). */
+  readonly approved?: boolean;
   readonly children: ReactNode;
 }) {
   const theme = usePageTheme();
-  const value = useMemo<BoardTilesValue>(
-    () => ({
-      loader: createTileLoader(hostedTileDeps(boardId, publicationId)),
+  const value = useMemo<BoardTilesValue>(() => {
+    const loader = createTileLoader(hostedTileDeps(boardId, publicationId));
+    return {
+      loader: approved ? approvedOnly(loader) : loader,
       open: openTileSource,
-    }),
-    [boardId, publicationId],
-  );
+    };
+  }, [boardId, publicationId, approved]);
   const { loader } = value;
   useEffect(() => loader.setTheme(theme), [loader, theme]);
   useEffect(() => () => loader.reset(), [loader]);

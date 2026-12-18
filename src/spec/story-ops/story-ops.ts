@@ -103,7 +103,13 @@ export type StoryOpResult = StoryOpSuccess | StoryOpRefusal;
 
 /** The full-stage scene types an asset may be inserted as; `video` waits for RS-26 study 7. */
 export type StoryAssetSceneType =
-  "diagram" | "illustration" | "chart" | "document-excerpt" | "image" | "demo";
+  | "diagram"
+  | "illustration"
+  | "chart"
+  | "whiteboard"
+  | "document-excerpt"
+  | "image"
+  | "demo";
 
 export type NewScene =
   | {
@@ -261,6 +267,7 @@ const ASSET_TYPES: readonly string[] = [
   "diagram",
   "illustration",
   "chart",
+  "whiteboard",
   "document-excerpt",
   "image",
   "demo",

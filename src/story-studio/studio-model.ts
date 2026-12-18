@@ -603,6 +603,7 @@ export const SCENE_TYPE_NAMES: Record<StoryScene["type"] | "section", string> =
     diagram: "Diagram",
     illustration: "Illustration",
     chart: "Chart",
+    whiteboard: "Whiteboard",
     "document-excerpt": "Document excerpt",
     image: "Image",
     demo: "Web demo",

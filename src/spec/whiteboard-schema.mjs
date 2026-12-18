@@ -18,6 +18,7 @@ import {
   PATTERNS,
   RESOLUTIONS,
   SHAPES,
+  STEP_WAS,
   WHITEBOARD_LIMITS,
   WHITEBOARD_VERSION,
 } from "./whiteboard-source.mjs";
@@ -215,9 +216,9 @@ const schema = {
     },
     view: {
       description:
-        "What a step shows: exactly one of frame, layout, area, objects or rect.",
+        "What a step shows: exactly one of frame, layout, cell, area, objects or rect.",
       oneOf: [
-        ...["frame", "layout", "area"].map((key) => ({
+        ...["frame", "layout", "cell", "area"].map((key) => ({
           type: "object",
           required: [key],
           additionalProperties: false,
@@ -233,7 +234,14 @@ const schema = {
           type: "object",
           required: ["rect"],
           additionalProperties: false,
-          properties: { rect: ref("rect") },
+          properties: {
+            rect: ref("rect"),
+            was: {
+              enum: STEP_WAS,
+              description:
+                "What the step showed before its target was removed; `rect` is that target's last place.",
+            },
+          },
         },
       ],
     },

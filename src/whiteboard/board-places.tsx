@@ -31,6 +31,8 @@ export interface BoardPlacesProps {
   pick: () => BoardPick | null;
   /** C turns comment mode on (the read-only view; in the editor C is the connector tool). */
   commentKey: boolean;
+  /** DG-539: plays the walkthrough from the step a link names; without it the board moves there. */
+  onStep?: (id: string) => void;
 }
 
 /** Moves the board to the spot its link names and answers that spot while it is marked. */
@@ -38,12 +40,15 @@ function useArrival({
   board,
   canvas,
   moveTo,
-}: Pick<BoardPlacesProps, "board" | "canvas" | "moveTo">) {
+  onStep,
+}: Pick<BoardPlacesProps, "board" | "canvas" | "moveTo" | "onStep">) {
   const page = useBoardPage();
   const [spot, setSpot] = useState<Rect | null>(null);
   const move = useRef(moveTo);
+  const step = useRef(onStep);
   useEffect(() => {
     move.current = moveTo;
+    step.current = onStep;
   });
   useEffect(() => {
     const element = canvas.current;
@@ -51,6 +56,11 @@ function useArrival({
     const box = scopeBox(board, page.scope);
     if (!box) {
       toast.info(PLACE_LABELS.missing, { id: "whiteboard-missing-place" });
+      page.onArrived();
+      return;
+    }
+    if (page.scope.type === "step" && step.current) {
+      step.current(page.scope.id);
       page.onArrived();
       return;
     }

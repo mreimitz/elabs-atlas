@@ -17,6 +17,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -24,6 +25,7 @@ import {
   type MouseEvent,
   type PointerEvent,
   type UIEvent,
+  useSyncExternalStore,
 } from "react";
 import {
   PointContextMenu,
@@ -31,6 +33,7 @@ import {
 } from "../interaction/context-menu-entries";
 import type { Point, Rect } from "../spec/whiteboard-source.mjs";
 import { unitBounds } from "../spec/whiteboard-geometry.mjs";
+import { stepCamera } from "../spec/whiteboard-steps.mjs";
 import { pickAt } from "./board-comments";
 import { placeOf, useBoardPage } from "./board-page";
 import { BoardPlaces } from "./board-places";
@@ -87,6 +90,7 @@ import {
   panBy,
   revealTransform,
   pinchTransform,
+  stageTransform,
   transformAttribute,
   wheelFactor,
   zoomAt,
@@ -97,6 +101,13 @@ import { BoardTile } from "./tiles/board-tile";
 import { createPressGuard } from "./tiles/board-press";
 import { TileOverlay } from "./tiles/tile-overlay";
 import { BoardTilesContext, useBoardTiles } from "./tiles/tiles-context";
+import { WalkthroughControls } from "./walkthrough-controls";
+import {
+  dragKind,
+  swipeMove,
+  walkKey,
+  WalkthroughPlayer,
+} from "./walkthrough-player";
 import { ZoomControl, zoomPercent } from "./zoom-control";
 
 export type WhiteboardViewState =
@@ -113,6 +124,20 @@ export interface WhiteboardViewProps {
    * where this board's view or editor last left the camera, and keeps it across text changes.
    */
   readonly cameraKey?: string;
+  /** DG-539: the board away from its page, where its walkthrough is played. */
+  readonly stage?: WhiteboardStage;
+}
+
+/** The editor's preview and a Story scene: no outline, no comments and no menu. */
+export interface WhiteboardStage {
+  readonly player: WalkthroughPlayer;
+  /** The preview's bar, with the way out of it; a Story scene has the Story's own. */
+  readonly onEnd?: () => void;
+  /**
+   * A Story scene: the step's title and caption stand under the board, and the Story's own bar,
+   * keys and swipes move through the steps.
+   */
+  readonly story?: boolean;
 }
 
 const KEY_PAN = 48;
@@ -124,6 +149,7 @@ export function WhiteboardView({
   state,
   onRetry,
   cameraKey,
+  stage,
 }: WhiteboardViewProps) {
   const text = state.status === "ready" ? state.text : null;
   const result = useMemo(
@@ -134,7 +160,13 @@ export function WhiteboardView({
   if (state.status === "failed" || (result && !result.ok))
     return <WhiteboardFailure onRetry={onRetry} />;
   if (!result?.ok) return <WhiteboardSkeleton />;
-  return <WhiteboardCanvas scene={result.scene} cameraKey={cameraKey} />;
+  return (
+    <WhiteboardCanvas
+      scene={result.scene}
+      cameraKey={cameraKey}
+      stage={stage}
+    />
+  );
 }
 
 function WhiteboardSkeleton() {
@@ -186,11 +218,29 @@ function WhiteboardFailure({ onRetry }: { onRetry?: () => void }) {
 function WhiteboardCanvas({
   scene,
   cameraKey,
+  stage,
 }: {
   scene: Scene;
   cameraKey?: string;
+  stage?: WhiteboardStage;
 }) {
   const host = useRef<HTMLDivElement | null>(null);
+  // DG-539: the walkthrough this board is played through; its own, or the stage's.
+  const [ownPlayer] = useState(() => new WalkthroughPlayer());
+  const player = stage?.player ?? ownPlayer;
+  const walk = useSyncExternalStore(
+    player.state.subscribe,
+    player.state.get,
+    player.state.get,
+  );
+  const steps = scene.board?.steps;
+  useLayoutEffect(() => {
+    player.setSteps(steps?.map(({ id }) => id) ?? []);
+  }, [player, steps]);
+  /** Whether the bar that plays the steps is there, and its keys with it. */
+  const played = Boolean(steps?.length) && (!stage || Boolean(stage.onEnd));
+  /** Whether the step's words stand under the board: wherever it is played, and in a Story. */
+  const worded = played || (Boolean(steps?.length) && Boolean(stage?.story));
   const [transform, setTransform] = useState<ViewTransform>(
     () => recallCamera(cameraKey) ?? IDENTITY,
   );
@@ -204,9 +254,10 @@ function WhiteboardCanvas({
     (next: ViewTransform | ((t: ViewTransform) => ViewTransform)) => {
       glide.current += 1;
       moved.current = true;
+      player.explore();
       setTransform(next);
     },
-    [],
+    [player],
   );
   // DG-537: the tile the mouse is over, and the place a tap started.
   const tiles = useBoardTiles();
@@ -216,6 +267,8 @@ function WhiteboardCanvas({
   );
   const [hovered, setHovered] = useState<string | null>(null);
   const tap = useRef<Point | null>(null);
+  /** A finger that draws across a step turns it when it lifts; the board stays still meanwhile. */
+  const swipe = useRef(false);
   const openTile = (id: string | null): boolean => {
     const object = scene.board?.objects.find((entry) => entry.id === id);
     return Boolean(object && tiles?.openAsset(object));
@@ -252,10 +305,12 @@ function WhiteboardCanvas({
     observer.observe(element);
     return () => observer.disconnect();
   }, [fit, cameraKey]);
+  // A step's own camera is the walkthrough's, not one a person chose.
+  const onStep = walk.step !== null && !walk.exploring;
   useEffect(() => {
-    if (cameraKey !== undefined && moved.current)
+    if (cameraKey !== undefined && moved.current && !onStep)
       rememberCamera(cameraKey, transform);
-  }, [cameraKey, transform]);
+  }, [cameraKey, transform, onStep]);
 
   // The paper (DG-534): the diagrams' steady dots and halo around the objects, driven from the
   // camera imperatively; the view renders per camera change anyway, the painter adds no render.
@@ -274,30 +329,79 @@ function WhiteboardCanvas({
     () => (selected && scene.board ? unitBounds(scene.board, selected) : null),
     [selected, scene],
   );
+  /** Moves the camera over the glide's time, at once under reduced motion. */
+  const fly = useCallback((target: ViewTransform) => {
+    const run = (glide.current += 1);
+    const ms = glideMs();
+    if (ms <= 0 || typeof requestAnimationFrame !== "function") {
+      setTransform(target);
+      return;
+    }
+    let from: ViewTransform | null = null;
+    let start: number | null = null;
+    const step = (now: number) => {
+      if (run !== glide.current) return;
+      // Read with the first frame: a board that has just opened was fitted after this call.
+      from ??= camera.current;
+      start ??= now;
+      const t = Math.min(1, (now - start) / ms);
+      setTransform(glideAt(from, target, t));
+      if (t < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  }, []);
+  /** A glide a person asked for. */
   const glideTo = useCallback(
     (target: ViewTransform) => {
-      const ms = glideMs();
-      if (ms <= 0 || typeof requestAnimationFrame !== "function") {
-        move(target);
-        return;
-      }
-      const run = (glide.current += 1);
       moved.current = true;
-      let from: ViewTransform | null = null;
-      let start: number | null = null;
-      const step = (now: number) => {
-        if (run !== glide.current) return;
-        // Read with the first frame: a board that has just opened was fitted after this call.
-        from ??= camera.current;
-        start ??= now;
-        const t = Math.min(1, (now - start) / ms);
-        setTransform(glideAt(from, target, t));
-        if (t < 1) requestAnimationFrame(step);
-      };
-      requestAnimationFrame(step);
+      player.explore();
+      fly(target);
     },
-    [move],
+    [fly, player],
   );
+  // DG-539: the step on screen. The camera glides to it, follows it when the board or its place
+  // changes size, and leaves it when a person moves the camera (`move`).
+  const stepRect = useMemo(() => {
+    const step = onStep && steps?.find(({ id }) => id === walk.step);
+    return step && scene.board ? stepCamera(scene.board, step) : null;
+  }, [onStep, steps, scene, walk.step]);
+  const showStep = useCallback((id: string) => void player.show(id), [player]);
+  const walked = useRef(false);
+  /** A stage opens on its step; only the steps after it glide. */
+  const cut = useRef(Boolean(stage));
+  useEffect(() => {
+    const element = host.current;
+    if (!element) return;
+    if (walk.step === null) {
+      // Back before the first step: the whole board again.
+      if (!walked.current) return;
+      walked.current = false;
+      const { width, height } = visibleCanvas(element);
+      fly(fitTransform(scene.home, width, height));
+      return;
+    }
+    walked.current = true;
+    if (!stepRect) return;
+    let was = "";
+    const look = () => {
+      const { width, height } = visibleCanvas(element);
+      const size = `${width} ${height}`;
+      if (width <= 0 || height <= 0 || size === was) return;
+      const target = stageTransform(stepRect, width, height);
+      if (was || cut.current) {
+        glide.current += 1;
+        setTransform(target);
+      } else fly(target);
+      cut.current = false;
+      was = size;
+      fitted.current = true;
+    };
+    look();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(look);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [walk.step, stepRect, scene, fly]);
   /** Brings a rectangle of the board into view; no move when it is. */
   const revealRect = useCallback(
     (bounds: Rect | null) => {
@@ -358,7 +462,8 @@ function WhiteboardCanvas({
 
   // DG-541: the menu of a place on the board (its link and its comments): a right-click, a long
   // press and Shift+F10. A board drawn away from its page has none, and the browser's stays.
-  const page = useBoardPage();
+  const boardPage = useBoardPage();
+  const page = stage ? null : boardPage;
   const menu = useRef<PointMenuHandle | null>(null);
   const press = useRef<ReturnType<typeof setTimeout> | null>(null);
   /** When a finger last touched: the browser's own long-press `contextmenu` is then ignored. */
@@ -445,6 +550,7 @@ function WhiteboardCanvas({
       pointers.current.size === 1 && event.button === 0
         ? { x: event.clientX, y: event.clientY }
         : null;
+    swipe.current = false;
     endPress();
     if (event.pointerType !== "touch") return;
     touchedAt.current = performance.now();
@@ -461,6 +567,12 @@ function WhiteboardCanvas({
     const from = tap.current;
     tap.current = null;
     onPointerEnd(event);
+    if (swipe.current && from) {
+      const move = swipeMove(event.clientX - from.x);
+      swipe.current = false;
+      if (move) player.move(move);
+      return;
+    }
     if (
       !tiles ||
       !from ||
@@ -483,6 +595,13 @@ function WhiteboardCanvas({
       Math.hypot(event.clientX - from.x, event.clientY - from.y) > TAP_PX
     )
       endPress();
+    if (played && onStep && from && event.pointerType === "touch") {
+      const kind = swipe.current
+        ? "swipe"
+        : dragKind(event.clientX - from.x, event.clientY - from.y);
+      swipe.current = kind === "swipe" && pointers.current.size === 1;
+      if (kind === "tap" || swipe.current) return;
+    }
     pointers.current.set(event.pointerId, now);
     const pair = twoFingers();
     if (pair && gesture.current) {
@@ -533,6 +652,8 @@ function WhiteboardCanvas({
       setSelected(null);
       return;
     }
+    // The walkthrough's keys are its bar's, which hears them after the board.
+    if (played && walkKey(event.key, walk)) return;
     const next = step[event.key];
     if (!next || event.metaKey || event.ctrlKey || event.altKey) return;
     event.preventDefault();
@@ -568,11 +689,17 @@ function WhiteboardCanvas({
     [move],
   );
 
+  // The preview opens over the editor: its keys work at once.
+  const previews = Boolean(stage?.onEnd);
+  useEffect(() => {
+    if (previews) host.current?.focus({ preventScroll: true });
+  }, [previews]);
+
   const empty = scene.items.length === 0;
-  return (
+  const pane = (
     <div
       data-slot="whiteboard-view-pane"
-      className="relative flex size-full min-h-0 flex-row"
+      className="relative flex min-h-0 w-full flex-1 flex-row"
     >
       <div className="relative h-full min-w-0 flex-1">
         <div
@@ -648,23 +775,28 @@ function WhiteboardCanvas({
             />
           ) : null}
         </div>
-        <BoardPlaces
-          board={scene.board ?? null}
-          camera={transform}
-          canvas={host}
-          moveTo={glideTo}
-          reveal={revealRect}
-          pick={pick}
-          commentKey
-        />
+        {stage ? null : (
+          <BoardPlaces
+            board={scene.board ?? null}
+            camera={transform}
+            canvas={host}
+            moveTo={glideTo}
+            reveal={revealRect}
+            pick={pick}
+            commentKey
+            onStep={showStep}
+          />
+        )}
       </div>
-      <WhiteboardOutline
-        board={scene.board ?? null}
-        selection={selection}
-        boardKey={cameraKey}
-        onPick={reveal}
-        onLeave={focusBoard}
-      />
+      {stage ? null : (
+        <WhiteboardOutline
+          board={scene.board ?? null}
+          selection={selection}
+          boardKey={cameraKey}
+          onPick={reveal}
+          onLeave={focusBoard}
+        />
+      )}
       <ZoomControl
         percent={zoomPercent(transform.k)}
         onFit={onFit}
@@ -672,7 +804,7 @@ function WhiteboardCanvas({
         focusBoard={focusBoard}
         keys={VIEW_ZOOM_KEYS}
       />
-      <OutlineToggleSlot />
+      {stage ? null : <OutlineToggleSlot />}
       <PointContextMenu
         handle={menu}
         slot="whiteboard-context-menu"
@@ -682,6 +814,20 @@ function WhiteboardCanvas({
           focusBoard();
         }}
       />
+    </div>
+  );
+  return (
+    <div className="flex size-full min-h-0 flex-col">
+      {pane}
+      {worded && scene.board ? (
+        <WalkthroughControls
+          board={scene.board}
+          player={player}
+          canvas={host}
+          onEnd={stage?.onEnd}
+          words={!played}
+        />
+      ) : null}
     </div>
   );
 }

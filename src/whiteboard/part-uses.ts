@@ -63,10 +63,16 @@ export function partUsesReader(
   };
 }
 
-/** What a removal would leave without its frame or layout elsewhere. */
+/** What can be removed here and shown elsewhere. */
+export interface RemovedPart {
+  readonly type: "frame" | "layout" | "step";
+  readonly id: string;
+}
+
+/** What a removal would leave without its frame, layout or step elsewhere. */
 export interface RemovalUses extends PartUses {
   /** The removed parts that are shown somewhere, by type. */
-  shown: readonly ("frame" | "layout")[];
+  shown: readonly RemovedPart["type"][];
   /** The server could not say: the person decides without knowing. */
   unknown: boolean;
 }
@@ -77,7 +83,7 @@ export interface RemovalUses extends PartUses {
  */
 export async function removalUses(
   reader: PartUsesReader,
-  parts: readonly { type: "frame" | "layout"; id: string }[],
+  parts: readonly RemovedPart[],
 ): Promise<RemovalUses | null> {
   const answers = await Promise.all(
     parts.map(({ type, id }) =>
@@ -92,7 +98,7 @@ export async function removalUses(
   );
   const readable = new Map<string, UsedInEntry>();
   let unreadable = 0;
-  const shown: ("frame" | "layout")[] = [];
+  const shown: RemovedPart["type"][] = [];
   for (const { type, uses } of answers) {
     if (!uses || placesOf(uses) === 0) continue;
     shown.push(type);

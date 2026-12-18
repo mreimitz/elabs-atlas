@@ -15,6 +15,7 @@ export type StorySceneType =
   | "diagram"
   | "illustration"
   | "chart"
+  | "whiteboard"
   | "document-excerpt"
   | "image"
   | "demo"

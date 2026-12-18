@@ -1372,6 +1372,8 @@ function followedPin(value) {
         "product",
         // DG-554: a document's ::chart-asset (migration 134).
         "chart",
+        // DG-539: a story's whiteboard scene (migration 141).
+        "whiteboard",
       ].includes(value.kind) &&
       string(value.reference) &&
       string(value.documentId) &&

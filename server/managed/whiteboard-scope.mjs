@@ -8,6 +8,7 @@ import {
   loadWhiteboard,
 } from "../../src/spec/whiteboard-source.mjs";
 import { hasTracks } from "../../src/spec/whiteboard-layout.mjs";
+import { stepBox } from "../../src/spec/whiteboard-steps.mjs";
 
 /**
  * DG-533: resolve one scope of a whiteboard to its stored geometry. The scopes
@@ -257,27 +258,13 @@ export function resolveWhiteboardScope(board, scope) {
     case "step": {
       const step = board.steps.find((s) => s.id === scope.id);
       if (!step) return missing(scope.id);
-      const v = step.view;
-      let box = null;
-      if ("frame" in v) box = copyRect(objects.get(v.frame).box);
-      else if ("layout" in v) box = copyRect(objects.get(v.layout).box);
-      else if ("area" in v)
-        box = copyRect(board.areas.find((a) => a.id === v.area).rect);
-      else if ("rect" in v) box = copyRect(v.rect);
-      else
-        box = union(
-          v.objects
-            .map((id) => objects.get(id))
-            .filter(Boolean)
-            .map((o) => objectBox(board, o))
-            .filter(Boolean),
-        );
+      const box = stepBox(board, step);
       return {
         ok: true,
         scope: "step",
         id: step.id,
-        view: structuredClone(v),
-        box,
+        view: structuredClone(step.view),
+        box: box && copyRect(box),
       };
     }
     case "area": {

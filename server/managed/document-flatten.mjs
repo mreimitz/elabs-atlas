@@ -1200,6 +1200,7 @@ const SCENE_TYPES = Object.freeze({
   diagram: "Diagram",
   illustration: "Illustration",
   chart: "Chart",
+  whiteboard: "Whiteboard",
   "document-excerpt": "Document excerpt",
   image: "Image",
   demo: "Demo",

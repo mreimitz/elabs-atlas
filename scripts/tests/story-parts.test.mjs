@@ -674,11 +674,18 @@ test("the client guard keeps a story part's scenes and refuses anything more", a
     parseDocumentReferences(withChart).embeds[0].scenes[0].type,
     "chart",
   );
+  // DG-539: so is a whiteboard.
+  const withBoard = structuredClone(model);
+  withBoard.embeds[0].scenes[0].type = "whiteboard";
+  assert.equal(
+    parseDocumentReferences(withBoard).embeds[0].scenes[0].type,
+    "whiteboard",
+  );
   const refused = [
     (m) => (m.embeds[1].scenes[0].title = ARCH_TITLE),
     (m) => (m.embeds[1].scenes[0].status = "hidden"),
     (m) => (m.embeds[0].scenes[0].ref = "https://example.invalid"),
-    (m) => (m.embeds[0].scenes[0].type = "whiteboard"),
+    (m) => (m.embeds[0].scenes[0].type = "spreadsheet"),
     (m) => (m.embeds[0].moreScenes = 0),
     (m) => {
       delete m.embeds[0].scenes;

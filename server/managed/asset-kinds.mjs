@@ -58,8 +58,9 @@
  *   MCP `story` (verb create)), a brand template by DG-222's create.
  * - `dependencySource`: the source-selection kind under which a revision of
  *   this kind may itself be pinned as a dependency (`diagram`, `catalog`,
- *   `doc`, `image`, `project`, `product`, `story` or, DG-554, `chart`: a
- *   document's `::chart-asset`), or null when it can never be pinned.
+ *   `doc`, `image`, `project`, `product`, `story`, DG-554's `chart` (a
+ *   document's `::chart-asset`) or DG-539's `whiteboard` (a story's
+ *   whiteboard scene)), or null when it can never be pinned.
  * - `schemaVersion`: the fixed schema version a revision of the kind carries,
  *   or null when the version is the dialect version written in the content.
  * - `compare`: how two revisions are compared (`yaml`: exact text diff plus
@@ -441,7 +442,8 @@ const ENTRIES = [
   {
     // DG-533 (RS-40 whiteboard concept): a whiteboard, one YAML board of
     // objects, frames, layouts, areas and steps (src/spec/whiteboard-source.mjs).
-    // It carries no pins and is never pinned. DG-537: each placement is a row
+    // It carries no pins. DG-539: a story's whiteboard scene pins it as
+    // `whiteboard` (migration 141). DG-537: each placement is a row
     // of the reference index with its part (migration 135), not a pin. It
     // goes where a Markdown document goes: anywhere but the Catalog area.
     id: "whiteboard",
@@ -451,7 +453,7 @@ const ENTRIES = [
     catalog: false,
     dependencies: false,
     references: "none",
-    dependencySource: null,
+    dependencySource: "whiteboard",
     schemaVersion: "1",
     compare: "whiteboard",
     // DG-536: its image objects name pictures of its own Media, 60 MB of

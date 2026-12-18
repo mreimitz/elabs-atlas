@@ -975,11 +975,15 @@ test("DG-554: the store writes a chart pin; an unknown pin kind is still refused
   assert.equal(inserted.length, 1);
   assert.equal(inserted[0][2], "chart");
   assert.equal(inserted[0][6], "yaml-bytes");
+  // DG-539: a story's whiteboard scene pins its board the same way.
+  await dependencies.add(ID, pin("whiteboard"));
+  assert.equal(inserted.length, 2);
+  assert.equal(inserted[1][2], "whiteboard");
   await assert.rejects(
-    dependencies.add(ID, pin("whiteboard")),
+    dependencies.add(ID, pin("spreadsheet")),
     (error) => error instanceof StoreError && error.code === "invalid-input",
   );
-  assert.equal(inserted.length, 1);
+  assert.equal(inserted.length, 2);
 });
 
 // DG-574: charts that belong to the document being saved ----

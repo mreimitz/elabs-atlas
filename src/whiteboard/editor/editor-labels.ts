@@ -270,6 +270,7 @@ export const EDITOR_LABELS = Object.freeze({
   /** D2c-2: the Outline panel's name, its bar toggle's name, and its close button. */
   outline: "Outline",
   closeOutline: "Close outline",
+  panelTabs: "Outline and walkthrough",
   /** The context menu's header on empty canvas, and an object's header when it has no words. */
   menuCanvas: "Whiteboard",
   kinds: {

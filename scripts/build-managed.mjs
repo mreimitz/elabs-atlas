@@ -314,6 +314,7 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // source above and the runtime dependency yaml only).
   "src/spec/whiteboard-edit.mjs",
   "src/spec/whiteboard-geometry.mjs",
+  "src/spec/whiteboard-steps.mjs",
   // DG-534: a board text's IDs and its highest retired ones, which server/managed/whiteboard-ids.mjs
   // shares with the browser (SHARED_SPEC_RUNTIME; imports the two whiteboard modules above only).
   "src/spec/whiteboard-ids.mjs",
@@ -1213,6 +1214,7 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // they import the whiteboard source above and the runtime dependency yaml only.
   "src/spec/whiteboard-edit.mjs",
   "src/spec/whiteboard-geometry.mjs",
+  "src/spec/whiteboard-steps.mjs",
   // DG-534: a board text's IDs, shared by the server and the browser's save loop.
   "src/spec/whiteboard-ids.mjs",
   // DG-545: the line style rules the whiteboard source reads, and the arrangement rules and edits
@@ -1628,6 +1630,7 @@ export function opsImportAllowed(file) {
       // DG-541: where an object is, which a board's comments are placed by after every save
       // (server/managed/comment-anchors-whiteboard.mjs); imports the cells and ink reach here.
       "src/spec/whiteboard-geometry.mjs",
+      "src/spec/whiteboard-steps.mjs",
       // DG-535: the ink reach the edit commands measure strokes with (imports nothing).
       "src/spec/whiteboard-ink.mjs",
       // DG-554: the chart source format server/managed/content-compatibility.mjs checks every

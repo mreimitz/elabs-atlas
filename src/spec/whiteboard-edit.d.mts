@@ -11,7 +11,7 @@ import type {
 } from "./whiteboard-source.mjs";
 
 export declare const ID_PREFIXES: Readonly<
-  Record<ObjectType | "guide", string>
+  Record<ObjectType | "guide" | "step", string>
 >;
 export declare const DUPLICATE_OFFSET: 16;
 export type ArrangeTarget = "front" | "back" | "forward" | "backward";

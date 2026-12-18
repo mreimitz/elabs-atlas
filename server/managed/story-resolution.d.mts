@@ -39,7 +39,12 @@ export interface StoryBudgets {
 export const STORY_BUDGETS: Readonly<StoryBudgets>;
 export const ASSET_SCENE_KINDS: Readonly<
   Record<
-    "diagram" | "illustration" | "chart" | "document-excerpt" | "image",
+    | "diagram"
+    | "illustration"
+    | "chart"
+    | "whiteboard"
+    | "document-excerpt"
+    | "image",
     string
   >
 >;

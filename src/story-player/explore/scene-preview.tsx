@@ -26,6 +26,7 @@ export const TYPE_FACES: Record<
   diagram: { icon: Workflow, name: "Diagram" },
   illustration: { icon: Shapes, name: "Illustration" },
   chart: { icon: ChartLine, name: "Chart" },
+  whiteboard: { icon: Shapes, name: "Whiteboard" },
   "document-excerpt": { icon: FileText, name: "Document excerpt" },
   image: { icon: ImageIcon, name: "Image" },
   demo: { icon: MonitorPlay, name: "Web demo" },

@@ -188,7 +188,7 @@ test("DG-534: highestRetiredIds answers the highest generated ID per prefix, nev
       "l9c0",
       "l9cx",
     ]),
-    ["i12", "im3", "l5", "n10", "s7"],
+    ["i12", "im3", "l5", "n10", "s7", "st9"],
   );
   assert.deepEqual(highestRetiredIds(["n9007199254740991"]), [
     "n9007199254740991",

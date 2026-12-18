@@ -40,6 +40,7 @@ const GLYPHS = {
   diagram: Workflow,
   illustration: Shapes,
   chart: ChartLine,
+  whiteboard: Shapes,
   "document-excerpt": FileText,
   demo: Globe,
 };

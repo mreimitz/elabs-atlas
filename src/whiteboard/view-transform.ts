@@ -43,6 +43,23 @@ export function fitTransform(
   };
 }
 
+/**
+ * DG-539: the camera of a walkthrough step: `rect`, which holds the step's own margin, fills the
+ * viewport. Unlike a fitted board, a small one is drawn larger than its size.
+ */
+export function stageTransform(
+  rect: Rect,
+  width: number,
+  height: number,
+): ViewTransform {
+  const k = clampZoom(Math.min(width / rect.w, height / rect.h));
+  return {
+    x: width / 2 - (rect.x + rect.w / 2) * k,
+    y: height / 2 - (rect.y + rect.h / 2) * k,
+    k,
+  };
+}
+
 /** `t` moved by a screen distance. */
 export function panBy(t: ViewTransform, dx: number, dy: number): ViewTransform {
   return { x: t.x + dx, y: t.y + dy, k: t.k };

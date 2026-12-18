@@ -53,6 +53,7 @@ export type SceneType =
   | "diagram"
   | "illustration"
   | "chart"
+  | "whiteboard"
   | "document-excerpt"
   | "image"
   | "demo"
@@ -60,7 +61,7 @@ export type SceneType =
 
 /**
  * Per-scene capabilities (study 6 table): `show` for every readable scene; `open-in-atlas` too
- * for an asset scene (diagram, illustration, chart, document excerpt, image). A placeholder has none.
+ * for an asset scene (diagram, illustration, chart, whiteboard, document excerpt, image). A placeholder has none.
  */
 export type SceneCapability = "show" | "open-in-atlas";
 

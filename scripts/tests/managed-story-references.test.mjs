@@ -153,6 +153,7 @@ test("each use takes exactly one dependency source kind", () => {
     "illustration",
     "image",
     "section",
+    "whiteboard",
   ]);
   assert.equal(storyUseAccepts("section", "story"), true);
   assert.equal(storyUseAccepts("section", "doc"), false);
@@ -164,6 +165,8 @@ test("each use takes exactly one dependency source kind", () => {
   assert.equal(storyUseAccepts("chart", "diagram"), false);
   assert.equal(storyUseAccepts("image", "image"), true);
   assert.equal(storyUseAccepts("image", "diagram"), false);
+  assert.equal(storyUseAccepts("whiteboard", "whiteboard"), true);
+  assert.equal(storyUseAccepts("whiteboard", "chart"), false);
   assert.equal(storyUseAccepts("demo", "diagram"), false);
 });
 

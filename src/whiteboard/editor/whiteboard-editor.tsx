@@ -60,7 +60,7 @@ import {
   type MouseEvent,
   type PointerEvent,
 } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { registerContextAction } from "../../interaction/context-actions";
 import { isMacPlatform } from "../../shell/keymap";
 import {
@@ -98,6 +98,7 @@ import { motionMs, prefersReducedMotion, readMotion } from "../../motion";
 import { WHITEBOARD_EMPTY_HINT, WHITEBOARD_LABELS } from "../labels";
 import { sceneHaloRects } from "../scene-halo";
 import { transformAttribute } from "../view-transform";
+import { WalkthroughPlayer } from "../walkthrough-player";
 import { BOARD_INK, WhiteboardView } from "../whiteboard-view";
 import { EditorSnapGuides } from "./editor-snap-guides";
 import { EditorRulers } from "./editor-rulers";
@@ -164,6 +165,7 @@ import { SCENE_BUTTON, SceneButton } from "./scene-button";
 import { TextField } from "./text-field";
 import { ToolRow } from "./tool-row";
 import { UPLOAD_ACTION, UploadTiles, UploadsWaiting } from "./upload-tiles";
+import { StepOutline, WalkthroughPanel } from "./walkthrough-panel";
 import {
   EditorStore,
   type OverlaySnapshot,
@@ -326,11 +328,24 @@ export function WhiteboardEditor({
   const [paste] = useState(
     () => new BoardPaste(controller, uploads, setPasting),
   );
+  /** DG-539: the walkthrough plays over the editor. */
+  const [previewing, setPreviewing] = useState(false);
+  const startPreview = useCallback(() => setPreviewing(true), []);
+  const endPreview = useCallback(() => {
+    // The pane takes focus again before its button gets it back.
+    flushSync(() => setPreviewing(false));
+    const button = document.querySelector<HTMLElement>(
+      '[data-slot="whiteboard-walkthrough-preview"]',
+    );
+    if (button) button.focus();
+    else focusCanvas();
+  }, [focusCanvas]);
   useEffect(() => {
     paster.current = paste;
+    if (previewing) return;
     paste.open();
     return () => paste.close();
-  }, [paste]);
+  }, [paste, previewing]);
   // Another board, or none: what is still on its way to this one stops.
   useEffect(() => {
     uploads.open();
@@ -424,97 +439,140 @@ export function WhiteboardEditor({
       </div>
     );
   return (
-    <div
-      data-slot="whiteboard-editor-pane"
-      className="relative flex size-full min-h-0 flex-row"
-    >
-      {toolSlot
-        ? createPortal(
-            <ToolRow
-              controller={controller}
-              focusCanvas={focusCanvas}
-              layoutMenu={layoutMenu}
-              setLayoutMenu={setLayoutMenu}
-            />,
-            toolSlot,
-          )
-        : null}
-      <div className="relative min-h-0 min-w-0 flex-1">
-        <EditorCanvas
+    <div className="relative size-full min-h-0">
+      <div
+        data-slot="whiteboard-editor-pane"
+        className="relative flex size-full min-h-0 flex-row"
+        inert={previewing}
+      >
+        {toolSlot && !previewing
+          ? createPortal(
+              <ToolRow
+                controller={controller}
+                focusCanvas={focusCanvas}
+                layoutMenu={layoutMenu}
+                setLayoutMenu={setLayoutMenu}
+              />,
+              toolSlot,
+            )
+          : null}
+        <div className="relative min-h-0 min-w-0 flex-1">
+          <EditorCanvas
+            controller={controller}
+            title={title}
+            cameraKey={cameraKey}
+            canvas={canvas}
+            openMenu={onMenu.open}
+            selectionPanel={selectionPanel}
+            setSelectionPanel={setSelectionPanel}
+            cellMenu={cellMenu}
+            setCellMenu={setCellMenu}
+            uploads={uploads}
+            paste={paste}
+          />
+          <EditorPlaces controller={controller} canvas={canvas} />
+        </div>
+        <input
+          ref={fileInput}
+          type="file"
+          multiple
+          hidden
+          accept={ASSET_ACCEPT}
+          data-slot="whiteboard-image-files"
+          onChange={({ target }) => {
+            const files = Array.from(target.files ?? []);
+            // The same file can be chosen again.
+            target.value = "";
+            void uploads.add(files, filesAt.current, true);
+          }}
+        />
+        <EditorOutline
           controller={controller}
-          title={title}
-          cameraKey={cameraKey}
-          canvas={canvas}
-          openMenu={onMenu.open}
-          selectionPanel={selectionPanel}
-          setSelectionPanel={setSelectionPanel}
-          cellMenu={cellMenu}
-          setCellMenu={setCellMenu}
-          uploads={uploads}
+          boardKey={cameraKey}
+          focusCanvas={focusCanvas}
+          onPreview={startPreview}
+        />
+        <EditorZoom controller={controller} focusCanvas={focusCanvas} />
+        {previewing ? null : <OutlineToggleSlot />}
+        <PointContextMenu
+          handle={menu}
+          slot="whiteboard-context-menu"
+          headerSlot="whiteboard-context-header"
+          onCloseAutoFocus={onMenu.closed}
+        />
+        {picking ? (
+          <AssetPicker
+            controller={controller}
+            request={picking}
+            onClose={() => setPicking(null)}
+            focusCanvas={focusCanvas}
+          />
+        ) : null}
+        <RemoveLayoutDialog
+          controller={controller}
+          id={removing}
+          onClose={() => setRemoving(null)}
+          focusCanvas={focusCanvas}
+        />
+        <RemoveUsedDialog
+          question={usedRemoval}
+          onClose={() => setUsedRemoval(null)}
+          focusCanvas={focusCanvas}
+        />
+        <PasteDialog
           paste={paste}
+          request={pasting}
+          onClose={() => setPasting(null)}
+          focusCanvas={focusCanvas}
         />
-        <EditorPlaces controller={controller} canvas={canvas} />
+        {linking ? (
+          <ImageLinkDialog
+            uploads={uploads}
+            at={linking.at}
+            onClose={() => setLinking(null)}
+            focusCanvas={focusCanvas}
+          />
+        ) : null}
       </div>
-      <input
-        ref={fileInput}
-        type="file"
-        multiple
-        hidden
-        accept={ASSET_ACCEPT}
-        data-slot="whiteboard-image-files"
-        onChange={({ target }) => {
-          const files = Array.from(target.files ?? []);
-          // The same file can be chosen again.
-          target.value = "";
-          void uploads.add(files, filesAt.current, true);
-        }}
-      />
-      <EditorOutline
-        controller={controller}
-        boardKey={cameraKey}
-        focusCanvas={focusCanvas}
-      />
-      <EditorZoom controller={controller} focusCanvas={focusCanvas} />
-      <OutlineToggleSlot />
-      <PointContextMenu
-        handle={menu}
-        slot="whiteboard-context-menu"
-        headerSlot="whiteboard-context-header"
-        onCloseAutoFocus={onMenu.closed}
-      />
-      {picking ? (
-        <AssetPicker
+      {previewing ? (
+        <WalkthroughPreview
           controller={controller}
-          request={picking}
-          onClose={() => setPicking(null)}
-          focusCanvas={focusCanvas}
+          text={text}
+          onEnd={endPreview}
         />
       ) : null}
-      <RemoveLayoutDialog
-        controller={controller}
-        id={removing}
-        onClose={() => setRemoving(null)}
-        focusCanvas={focusCanvas}
+    </div>
+  );
+}
+
+/**
+ * DG-539: "Preview walkthrough" plays the steps over the editor exactly as the reader plays them,
+ * from the chosen step on. Nothing under it can be reached until it ends.
+ */
+function WalkthroughPreview({
+  controller,
+  text,
+  onEnd,
+}: {
+  controller: EditorController;
+  text: string;
+  onEnd: () => void;
+}) {
+  const [player] = useState(() => {
+    const ids = (controller.store.getBoard()?.steps ?? []).map(({ id }) => id);
+    const made = new WalkthroughPlayer(ids);
+    if (!made.show(controller.walk.state.get().selected ?? "")) made.goTo(0);
+    return made;
+  });
+  return (
+    <div
+      data-slot="whiteboard-preview"
+      className="absolute inset-0 z-20 bg-canvas"
+    >
+      <WhiteboardView
+        state={{ status: "ready", text }}
+        stage={{ player, onEnd }}
       />
-      <RemoveUsedDialog
-        question={usedRemoval}
-        onClose={() => setUsedRemoval(null)}
-        focusCanvas={focusCanvas}
-      />
-      <PasteDialog
-        paste={paste}
-        request={pasting}
-        onClose={() => setPasting(null)}
-        focusCanvas={focusCanvas}
-      />
-      {linking ? (
-        <ImageLinkDialog
-          uploads={uploads}
-          at={linking.at}
-          onClose={() => setLinking(null)}
-          focusCanvas={focusCanvas}
-        />
-      ) : null}
     </div>
   );
 }
@@ -558,10 +616,12 @@ const EditorOutline = memo(function EditorOutline({
   controller,
   boardKey,
   focusCanvas,
+  onPreview,
 }: {
   controller: EditorController;
   boardKey?: string;
   focusCanvas: () => void;
+  onPreview: () => void;
 }) {
   const { store } = controller;
   // A closed outline reads nothing: a selection, a drag or an edit renders nothing here.
@@ -577,6 +637,12 @@ const EditorOutline = memo(function EditorOutline({
     focusCanvas();
   });
   const [onToggle] = useState(() => (id: string) => controller.toggle(id));
+  const [walkthrough, setWalkthrough] = useState(false);
+  useEffect(() => {
+    controller.walk.setOpen(open && walkthrough);
+    // Done, and leaving the page, keep what was typed.
+    return () => controller.walk.setOpen(false);
+  }, [controller, open, walkthrough]);
   editorRenderProbe.on?.("outline");
   return (
     <WhiteboardOutline
@@ -599,6 +665,20 @@ const EditorOutline = memo(function EditorOutline({
           }
         />
       }
+      walkthrough={{
+        open: walkthrough,
+        onOpen: setWalkthrough,
+        body: (showCanvas) =>
+          board ? (
+            <WalkthroughPanel
+              controller={controller}
+              board={board}
+              focusCanvas={focusCanvas}
+              showCanvas={showCanvas}
+              onPreview={onPreview}
+            />
+          ) : null,
+      }}
     />
   );
 });
@@ -792,11 +872,16 @@ function tidyTiming(): ReturnType<NonNullable<EditorHost["tidyMotion"]>> {
 const focusOf = (canvas: { current: HTMLDivElement | null }) => () =>
   canvas.current?.focus({ preventScroll: true });
 
-/** The cursor of a tool: crosshair to create, grab (grabbing while panning) for the hand. */
-export function cursorOf(tool: ToolSnapshot): string {
+/**
+ * The cursor of a tool: crosshair to create and to pick (a walkthrough step's target), grab
+ * (grabbing while panning) for the hand.
+ */
+export function cursorOf(tool: ToolSnapshot, picking = false): string {
   if (tool.panning) return "grabbing";
   if (tool.tool === "hand" || tool.spaceHand) return "grab";
-  return isCreationTool(tool.tool) || isInkTool(tool.tool) ? "crosshair" : "";
+  return picking || isCreationTool(tool.tool) || isInkTool(tool.tool)
+    ? "crosshair"
+    : "";
 }
 
 /** Inside the text field and on a button over the board, pointer and key events are their own. */
@@ -912,13 +997,14 @@ const EditorCanvas = memo(function EditorCanvas({
       const element = host.current;
       if (!element) return;
       const tool = store.getTool();
-      element.style.cursor = cursorOf(tool);
+      element.style.cursor = cursorOf(tool, controller.walk.picking);
       element.dataset.tool = tool.tool;
       if (tool.touch) element.dataset.touch = "true";
       else delete element.dataset.touch;
     };
     cursor();
     const offTool = store.subscribeTool(cursor);
+    const offPicking = controller.walk.state.subscribe(cursor);
     // While a text is typed the selection shows no resize handles: they would cover its words.
     const typing = () => {
       const element = host.current;
@@ -935,10 +1021,11 @@ const EditorCanvas = memo(function EditorCanvas({
       offCamera();
       offScene();
       offTool();
+      offPicking();
       offEditing();
       painter?.dispose();
     };
-  }, [store, host]);
+  }, [store, host, controller]);
 
   // The wheel pans; Mod+wheel zooms at the pointer. Native: React's wheel listener is passive.
   useEffect(() => {
@@ -1356,6 +1443,7 @@ const EditorCanvas = memo(function EditorCanvas({
         setOpen={setCellMenu}
         focusCanvas={focusCanvas}
       />
+      <StepOutline controller={controller} />
       <SelectionOverlay store={store} />
       <EditorSelectionTools
         controller={controller}
@@ -1814,7 +1902,7 @@ function StatusLine({ store }: { store: EditorStore }) {
     () => store.getTool().snapping,
   );
   useEffect(() => {
-    if (!status) return;
+    if (!status || store.statusMs === 0) return;
     const timer = setTimeout(() => store.setStatus(""), store.statusMs);
     return () => clearTimeout(timer);
   }, [status, store]);

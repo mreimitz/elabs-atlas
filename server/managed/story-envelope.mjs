@@ -78,6 +78,7 @@ export const STORY_SCENE_TYPES = Object.freeze([
   "diagram",
   "illustration",
   "chart",
+  "whiteboard",
   "document-excerpt",
   "image",
   "demo",
@@ -124,6 +125,8 @@ const ENTRY_KEYS = {
   illustration: ["ref", "beats"],
   // DG-558: a chart scene plays the chart's own steps, so the story holds no beats for it.
   chart: ["ref"],
+  // DG-539: a whiteboard scene plays the board's own walkthrough steps, edited on the board.
+  whiteboard: ["ref"],
   "document-excerpt": ["ref"],
   image: ["ref", "alt"],
   demo: ["ref"],
@@ -135,6 +138,7 @@ const REQUIRED = {
   diagram: "ref",
   illustration: "ref",
   chart: "ref",
+  whiteboard: "ref",
   "document-excerpt": "ref",
   image: "ref",
   demo: "ref",

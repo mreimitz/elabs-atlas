@@ -7,6 +7,7 @@
 import type { WhiteboardAnchor } from "../comments/model";
 import type { WhiteboardScope } from "../routes/use-hash";
 import { boundsOf, unitBounds } from "../spec/whiteboard-geometry.mjs";
+import { stepBox } from "../spec/whiteboard-steps.mjs";
 import type {
   Point,
   Rect,
@@ -42,13 +43,8 @@ export function scopeBox(
   if (scope.type === "area")
     return board.areas.find((area) => area.name === scope.name)?.rect ?? null;
   if (scope.type === "step") {
-    const view = board.steps.find((step) => step.id === scope.id)?.view;
-    if (!view) return null;
-    if ("rect" in view) return view.rect;
-    if ("objects" in view) return boundsOf(board, view.objects);
-    if ("area" in view)
-      return board.areas.find((area) => area.id === view.area)?.rect ?? null;
-    return unitBounds(board, "frame" in view ? view.frame : view.layout);
+    const step = board.steps.find((entry) => entry.id === scope.id);
+    return step ? stepBox(board, step) : null;
   }
   const object = board.objects.find((entry) => entry.id === scope.id);
   if (!object || (scope.type !== "object" && object.type !== scope.type))

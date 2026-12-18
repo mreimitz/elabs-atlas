@@ -387,6 +387,33 @@ test("DG-558: a saved chart is inserted as a scene that holds its reference and 
   assert.equal(removeScene(result.text, { id: "sc-chart" }).text, mixed);
 });
 
+test("DG-539: a saved whiteboard is inserted as a scene that holds its reference and no beats", () => {
+  const result = insertScene(mixed, {
+    route: "rt-tech",
+    after: "sc-arch",
+    scene: {
+      kind: "asset",
+      id: "sc-board",
+      type: "whiteboard",
+      ref: ASSET,
+      title: "Ingest tour",
+    },
+  });
+  assert.equal(result.ok, true);
+  assert.deepEqual(lineDiff(mixed, result.text).added, [
+    "    - type: whiteboard\n",
+    "      id: sc-board\n",
+    '      title: "Ingest tour"\n',
+    `      ref: ${ASSET}\n`,
+    "      stops: [s-open, sc-arch, sc-board, sc-demo, s-end]\n",
+  ]);
+  const scene = storyOf(result.text).story.scenes.find(
+    (s) => s.id === "sc-board",
+  );
+  assert.deepEqual(scene.entry, { ref: ASSET });
+  assert.equal(removeScene(result.text, { id: "sc-board" }).text, mixed);
+});
+
 // ---------------------------------------------------------------------------------------------
 // Criterion 11: route editor
 

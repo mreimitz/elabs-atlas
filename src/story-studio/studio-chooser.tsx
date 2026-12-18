@@ -566,6 +566,7 @@ function ChooserBody({
                   "diagram",
                   "illustration",
                   "chart",
+                  "whiteboard",
                   "document-excerpt",
                   "image",
                 ].includes(a.type),

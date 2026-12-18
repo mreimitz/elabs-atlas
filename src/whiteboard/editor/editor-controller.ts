@@ -93,6 +93,7 @@ import {
 } from "../../spec/whiteboard-stickies.mjs";
 import { fieldBreaks, labelBox } from "../board-text";
 import { createHistory, type History } from "../history";
+import type { RemovedPart } from "../part-uses";
 import { pickLabel } from "../pick-label";
 import { noteThings } from "../returned-things";
 import {
@@ -160,6 +161,7 @@ import {
   type CropView,
 } from "../picture-crop";
 import { sceneOfText, type SceneItem } from "../scene";
+import { WalkthroughSession } from "./walkthrough-session";
 import type { TilePicture } from "../tiles/tile-model";
 import type { BoardTiles } from "../tiles/tiles-context";
 import type { BoardAssets } from "./board-assets";
@@ -289,12 +291,9 @@ export interface EditorHost {
   askRemoveLayout?(id: string): void;
   /**
    * DG-541: `remove` would take these frames and layouts away. The host runs it, after a question
-   * when other documents show one of them.
+   * when other documents show one of them. DG-539: a walkthrough step too.
    */
-  beforeRemoval?(
-    parts: readonly { type: "frame" | "layout"; id: string }[],
-    remove: () => void,
-  ): void;
+  beforeRemoval?(parts: readonly RemovedPart[], remove: () => void): void;
   /** DG-535: Smart assist made a shape of a stroke; `keepStroke` gives the stroke back. */
   strokeFitted?(kind: "line" | "shape"): void;
   /** The board changed after that: the offer to keep the stroke ends. */
@@ -415,6 +414,14 @@ type Gesture =
       box: Rect | null;
       snapContext: SnapContext;
       last: PointerInput | null;
+      slop: number;
+    }
+  | {
+      /** DG-539: picking what a walkthrough step shows. */
+      kind: "area";
+      start: Point;
+      startScreen: Point;
+      box: Rect | null;
       slop: number;
     };
 
@@ -546,6 +553,8 @@ export class EditorController {
   private penSeen = false;
   /** DG-536: what waits for its place to be confirmed. */
   readonly pending = new Channel<Pending | null>(null);
+  /** DG-539: the walkthrough's chosen step, its typed words and the picking of what it shows. */
+  readonly walk = new WalkthroughSession(this);
   /** The text Smart assist wrote last, while nothing has changed since. */
   private fittedText: string | null = null;
 
@@ -662,7 +671,7 @@ export class EditorController {
     for (const id of ids) this.seen.add(id);
   }
 
-  private options(): EditOptions {
+  options(): EditOptions {
     return {
       avoidIds: [...this.seen, ...(this.host.retiredIds?.() ?? [])],
     };
@@ -970,6 +979,17 @@ export class EditorController {
       this.gesture = { kind: "pan", last: input.screen };
       return;
     }
+    if (this.walk.picking) {
+      this.store.setHover(null);
+      this.gesture = {
+        kind: "area",
+        start: input.point,
+        startScreen: input.screen,
+        box: null,
+        slop: touch ? TOUCH_DRAG_THRESHOLD : DRAG_THRESHOLD,
+      };
+      return;
+    }
     if (isInkTool(tool)) {
       if (touch && this.penSeen) {
         // The pen draws; a finger moves the board.
@@ -1125,6 +1145,16 @@ export class EditorController {
           ),
         );
         gesture.last = input.screen;
+        return;
+      }
+      case "area": {
+        const distance = Math.hypot(
+          input.screen.x - gesture.startScreen.x,
+          input.screen.y - gesture.startScreen.y,
+        );
+        if (!gesture.box && distance < gesture.slop) return;
+        gesture.box = dragRect(gesture.start, input.point);
+        this.store.setDraft(gesture.box);
         return;
       }
       case "create": {
@@ -1392,6 +1422,11 @@ export class EditorController {
             eraseStrokes(this.store.text, [...gesture.ids], this.options()),
           );
         this.store.setErasing([]);
+        return;
+      case "area":
+        this.store.setDraft(null);
+        if (gesture.box) this.walk.takeArea(gesture.box);
+        else this.walk.takeAt(gesture.start);
         return;
       case "create":
         this.store.setDraft(null);
@@ -1725,12 +1760,13 @@ export class EditorController {
   }
 
   /**
-   * Escape, and the start of anything else: the gesture in progress and what waits for its place
-   * (`pending`) both end, and nothing is written.
+   * Escape, and the start of anything else: the gesture in progress, what waits for its place
+   * (`pending`) and the picking of a step's target all end, and nothing is written.
    */
   cancel(): boolean {
     const ended = this.cancelGesture();
-    return this.dropPending() || ended;
+    const picked = this.walk.endPicking();
+    return this.dropPending() || picked || ended;
   }
 
   /** The start geometry and selection come back. */
@@ -1928,6 +1964,12 @@ export class EditorController {
       // The board may have changed before the answer.
       this.host.beforeRemoval(parts, () => remove(removal()));
     else remove(result);
+  }
+
+  /** Runs `remove`, after the host's question when other documents show one of `parts`. */
+  askRemoval(parts: readonly RemovedPart[], remove: () => void): void {
+    if (this.host.beforeRemoval) this.host.beforeRemoval(parts, remove);
+    else remove();
   }
 
   /** Removes a layout, with or without what is in its cells. */
@@ -3138,6 +3180,8 @@ export class EditorController {
         (mod && !alt && HELD_KEYS.has(key.toLowerCase()))
       );
     }
+    if (this.walk.picking && key === "Enter" && !mod && !alt && !shift)
+      return this.walk.takeView();
     const guide = this.store.getGuideSelection();
     if (
       guide &&

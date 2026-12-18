@@ -517,6 +517,8 @@ export function createSourceSelection(config) {
         "product",
         // DG-554: a chart, pinned by a document's ::chart-asset.
         "chart",
+        // DG-539: a story's whiteboard scene (migration 141).
+        "whiteboard",
       ].includes(expectedKind)
         ? expectedKind
         : "diagram")
@@ -2087,6 +2089,8 @@ export function createSourceSelection(config) {
           "story",
           "product",
           "chart",
+          // DG-539: a story's whiteboard scene (migration 141).
+          "whiteboard",
         ].includes(pin.kind)
           ? pin.kind
           : "catalog";
@@ -2149,6 +2153,8 @@ export function createSourceSelection(config) {
             "story",
             "product",
             "chart",
+            // DG-539: a story's whiteboard scene (migration 141).
+            "whiteboard",
           ].includes(s?.kind)
         )
           throw new StoreError("invalid-input");

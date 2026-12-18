@@ -36,6 +36,7 @@ import { MOTION_DEFAULTS } from "./story-compile.mjs";
 import { lru } from "./lru.mjs";
 import { STAGE_TRANSITIONS, storyStage } from "../../src/spec/story-stage.mjs";
 import { readChart } from "../../src/spec/chart-source.mjs";
+import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
 
 /**
  * DG-288 (RS-26 studies 3 and 6): the story resolver and the session manifest.
@@ -78,8 +79,9 @@ import { readChart } from "../../src/spec/chart-source.mjs";
  * revision the scene shows, so the story holds no second list. `beats` and `beatIds` are their
  * count and ids; a chart without steps, or one that cannot be read, has one position. The chart's
  * text is charged to `sourceBytes` once per distinct revision, as a linked source's is. The steps
- * of a revision are remembered across requests (`chartBeatsOf`), because reading a large chart
+ * of a revision are remembered across requests (`steppedBeatsOf`), because reading a large chart
  * takes up to half a second; the lookup has checked the reader's access before they are asked for.
+ * Whiteboard scenes (DG-539) play the board's own walkthrough steps the same way.
  *
  * Follow model (study 3). A reference the containing revision pins (`dependencies`, recorded
  * at save, part b of DG-288) resolves exactly as a document's part (`partStatus`). A reference
@@ -147,6 +149,7 @@ export const ASSET_SCENE_KINDS = Object.freeze({
   diagram: "diagram",
   illustration: "diagram",
   chart: "chart",
+  whiteboard: "whiteboard",
   "document-excerpt": "doc",
   image: "image",
 });
@@ -218,6 +221,7 @@ const SCENE_KIND_NAMES = {
   diagram: "Diagram",
   illustration: "Illustration",
   chart: "Chart",
+  whiteboard: "Whiteboard",
   "document-excerpt": "Document excerpt",
   image: "Image",
   demo: "Web demo",
@@ -230,15 +234,31 @@ export function chartSceneBeats(text) {
   return (chart?.steps ?? []).map((step) => ({ id: step.id }));
 }
 
-/** How many chart revisions keep their steps in memory. */
+/** DG-539: the walkthrough steps a whiteboard scene plays as its beats; none for an unreadable board. */
+export function whiteboardSceneBeats(text) {
+  const board = typeof text === "string" ? loadWhiteboard(text).board : null;
+  return (board?.steps ?? []).map((step) => ({ id: step.id }));
+}
+
+const STEPPED_SCENE_BEATS = {
+  chart: chartSceneBeats,
+  whiteboard: whiteboardSceneBeats,
+};
+
+/** How many chart and whiteboard revisions keep their steps in memory. */
 export const CHART_BEATS_CACHE_ENTRIES = 2048;
 const chartBeats = lru(CHART_BEATS_CACHE_ENTRIES);
 
-/** `chartSceneBeats` of a stored revision, parsed once: a revision's text never changes. */
-function chartBeatsOf(revisionId, text) {
+/**
+ * The steps of a stored chart or whiteboard revision, parsed once: a revision's text never
+ * changes, and a revision id names one revision of one kind.
+ */
+function steppedBeatsOf(type, revisionId, text) {
   const known = chartBeats.get(revisionId);
   if (known) return known;
-  const beats = Object.freeze(chartSceneBeats(text).map(Object.freeze));
+  const beats = Object.freeze(
+    STEPPED_SCENE_BEATS[type](text).map(Object.freeze),
+  );
   // An answer without a text says nothing about the revision.
   if (typeof text === "string") chartBeats.set(revisionId, beats);
   return beats;
@@ -638,11 +658,14 @@ export async function resolveStory({
     if (!hit) return settle("restricted");
     if (hit.status === "withdrawn") return settle("withdrawn");
     let shownScene = scene;
-    if (scene.type === "chart") {
+    if (STEPPED_SCENE_BEATS[scene.type]) {
       const { revisionId } = hit.target;
       if (!charge(revisionId, hit.text ?? ""))
         return settle("over-budget", "sourceBytes");
-      shownScene = { ...scene, beats: chartBeatsOf(revisionId, hit.text) };
+      shownScene = {
+        ...scene,
+        beats: steppedBeatsOf(scene.type, revisionId, hit.text),
+      };
     }
     scenes.set(
       key,

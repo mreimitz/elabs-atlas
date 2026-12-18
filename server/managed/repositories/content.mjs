@@ -335,6 +335,8 @@ export function contentRepositories(tx) {
             "product",
             // DG-554: a document's ::chart-asset (migration 134).
             "chart",
+            // DG-539: a story's whiteboard scene (migration 141).
+            "whiteboard",
           ].includes(p.kind),
       )
     )
@@ -915,6 +917,8 @@ export function contentRepositories(tx) {
             "product",
             // DG-554: a document's ::chart-asset pin (migration 134).
             "chart",
+            // DG-539: a story's whiteboard scene (migration 141).
+            "whiteboard",
           ].includes(pin?.kind)
         )
           throw new StoreError("invalid-input");

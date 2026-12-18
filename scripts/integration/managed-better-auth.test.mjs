@@ -191,8 +191,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // 139 is DG-573's (a design's releases in the search closure);
   // 140 and 141 are DG-551's (theme pictures by kind, design links);
   // 142 is DG-541's (comments on a whiteboard); 143 is DG-572's (what a
-  // restore may put back).
-  assert.equal(SUPPORTED_SCHEMA_VERSION, 143);
+  // restore may put back); 144 is DG-539's (a story scene pins a whiteboard).
+  assert.equal(SUPPORTED_SCHEMA_VERSION, 144);
   const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
   cleanups.push(() => rm(prefix, { recursive: true, force: true }));
   for (const name of at104.slice(0, 103))

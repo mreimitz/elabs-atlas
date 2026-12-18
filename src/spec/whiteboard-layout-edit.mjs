@@ -13,6 +13,7 @@
 import {
   common,
   asArray,
+  keepStepPlaces,
   newObject,
   refuse,
   removeFrom,
@@ -361,6 +362,7 @@ export function changeLayout(text, id, set = {}, options = {}) {
     }
     const unbound = model.boundTo(dropped);
     if (unbound.length > 0) removeFrom(model, unbound);
+    keepStepPlaces(model, model.original, dropped);
     const after = boardOf(model);
     if (after) write(model, reflowPatches(before, objectOf(after, id)));
     return { ids: [id], cells: layout.cells.map((cell) => cell.id) };

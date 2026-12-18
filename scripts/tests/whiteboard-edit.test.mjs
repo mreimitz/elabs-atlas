@@ -465,6 +465,7 @@ test("P5: remove takes bound connectors, leaves member lists and rewrites step v
   // st-3 showed s-db and n3: it now shows the rect around both, as they were.
   assert.deepEqual(board.steps.find((step) => step.id === "st-3").view, {
     rect: { x: 700, y: 20, w: 380, h: 160 },
+    was: "objects",
   });
   assert.deepEqual(board.steps.find((step) => step.id === "st-1").view, {
     frame: "f-ingest",
@@ -490,6 +491,7 @@ test("P5: a group left with one member dissolves; a removed container takes its 
   // st4 showed n1 and c1 (from a point at -3.5, -4 to the centre of s1 at 180, 100).
   assert.deepEqual(board.steps.find((step) => step.id === "st4").view, {
     rect: { x: -120, y: -4, w: 300, h: 204 },
+    was: "objects",
   });
   // A step showing the dissolved group shows its survivor; one that also showed the removed
   // object becomes the rect around the whole group, as it was before the remove.
@@ -502,13 +504,16 @@ test("P5: a group left with one member dissolves; a removed container takes its 
   assert.deepEqual(viewOf("st6"), { objects: ["s1"] });
   assert.deepEqual(viewOf("st7"), { objects: ["s1", "t1"] });
   // g1 was n1 (-120, 40, 160 by 160) and s1 (80, 40, 200 by 120).
-  assert.deepEqual(viewOf("st8"), { rect: { x: -120, y: 40, w: 400, h: 160 } });
+  assert.deepEqual(viewOf("st8"), {
+    rect: { x: -120, y: 40, w: 400, h: 160 },
+    was: "objects",
+  });
   // Removing both members dissolves the group with no survivor: its step shows where it was.
   const bothGone = removeObjects(withSteps, ["n1", "s1"]);
   assert.deepEqual(bothGone.ids.sort(), ["c1", "g1", "n1", "s1"]);
   assert.deepEqual(
     boardOf(bothGone.text).steps.find((step) => step.id === "st6").view,
-    { rect: { x: -120, y: 40, w: 400, h: 160 } },
+    { rect: { x: -120, y: 40, w: 400, h: 160 }, was: "objects" },
   );
   // Removing a frame removes its members and the connectors bound to them.
   const frameGone = removeObjects(small, ["f-store"]);
@@ -522,13 +527,14 @@ test("P5: a group left with one member dissolves; a removed container takes its 
   ]);
   assert.deepEqual(
     boardOf(frameGone.text).steps.find((step) => step.id === "st-3").view,
-    { rect: { x: 700, y: 20, w: 380, h: 160 } },
+    { rect: { x: 700, y: 20, w: 380, h: 160 }, was: "objects" },
   );
   // A layout's cells go with it; a removed layout's step view becomes its box.
   const layoutGone = boardOf(ok(removeObjects(everyType, ["l1"])));
   assert.ok(!layoutGone.objects.some((object) => object.id === "p1"));
   assert.deepEqual(layoutGone.steps.find((step) => step.id === "st2").view, {
     rect: { x: 600, y: 300, w: 600, h: 400 },
+    was: "layout",
   });
   refused(removeObjects(small, ["zz"]), "not-found", /"zz"/);
   refused(removeObjects(small, []), "bad-argument");

@@ -13,6 +13,7 @@
  *   draws as a placeholder is a neutral (muted) entry with its ID, never dropped.
  * - In the editor, Shift+Enter and Shift+click on an entry add the object's unit to the selection
  *   or take it out (`onToggle`); focus stays on the entry and the panel stays open.
+ * - DG-539: in the editor the panel has a second tab, Walkthrough, whose content the editor passes.
  * - Escape inside the panel hands focus back to the canvas with the selection intact.
  * - The toggle ("Outline", pressed while open) sits in the board's bar (`AssetBarSlot`), where a
  *   diagram's panel toggle sits. It replaces no control: the board had no outline.
@@ -40,7 +41,15 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { ListTree } from "lucide-react";
-import { Toggle, TooltipProvider, cn } from "@elabs-ai/components-ui";
+import {
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+  Toggle,
+  TooltipProvider,
+  cn,
+} from "@elabs-ai/components-ui";
 import type { WhiteboardBoard } from "../spec/whiteboard-source.mjs";
 import { DocumentReaderPanel } from "../managed/document-reader-panel";
 import {
@@ -64,6 +73,7 @@ import {
   useBoardTiles,
   useTilesVersion,
 } from "./tiles/tiles-context";
+import { WALKTHROUGH_LABELS } from "./walkthrough";
 
 // ── Open or closed, for the session ───────────────────────────────────────────────────
 
@@ -240,6 +250,13 @@ export interface WhiteboardOutlineProps {
   readonly onLeave: () => void;
   /** The editing outline can dock controls below its object list. */
   readonly properties?: ReactNode;
+  /** DG-539: the editor's Walkthrough tab; `body` is drawn while it is open. */
+  readonly walkthrough?: {
+    readonly open: boolean;
+    readonly onOpen: (open: boolean) => void;
+    /** `showCanvas` closes the panel where it covers the canvas. */
+    readonly body: (showCanvas: () => void) => ReactNode;
+  };
 }
 
 export const WhiteboardOutline = memo(function WhiteboardOutline({
@@ -250,6 +267,7 @@ export const WhiteboardOutline = memo(function WhiteboardOutline({
   onToggle,
   onLeave,
   properties,
+  walkthrough,
 }: WhiteboardOutlineProps) {
   const open = useOutlineOpen();
   const panel = useRef<HTMLElement | null>(null);
@@ -262,18 +280,49 @@ export const WhiteboardOutline = memo(function WhiteboardOutline({
     [open, board, names],
   );
   const current = useMemo(() => new Set(selection), [selection]);
-  const pick = (id: string) => {
-    // On a phone the panel covers the canvas: it gets out of the way of the chosen object.
+  // On a phone the panel covers the canvas.
+  const showCanvas = () => {
     if (phone) outlineOpen.set(false);
+  };
+  const pick = (id: string) => {
+    showCanvas();
     onPick(id);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key !== "Escape" || event.defaultPrevented) return;
     event.preventDefault();
     event.stopPropagation();
-    if (phone) outlineOpen.set(false);
+    showCanvas();
     onLeave();
   };
+  const list = open ? (
+    <div
+      data-slot="whiteboard-outline-body"
+      className="h-full overflow-y-auto px-2 pb-4"
+    >
+      <OutlineList
+        entries={entries}
+        current={current}
+        onPick={pick}
+        onToggle={onToggle}
+      />
+    </div>
+  ) : null;
+  const frame = (header: ReactNode, body: ReactNode, footer: ReactNode) => (
+    <DocumentReaderPanel
+      open={open}
+      width={phone ? PANEL_OVERLAY_WIDTH : undefined}
+      closeLabel={EDITOR_LABELS.closeOutline}
+      onClose={() => {
+        outlineOpen.set(false);
+        onLeave();
+      }}
+      header={header}
+      footer={open ? footer : null}
+    >
+      {body}
+    </DocumentReaderPanel>
+  );
   return (
     <aside
       ref={panel}
@@ -291,33 +340,46 @@ export const WhiteboardOutline = memo(function WhiteboardOutline({
         phone && !open && "pointer-events-none",
       )}
     >
-      <DocumentReaderPanel
-        open={open}
-        width={phone ? PANEL_OVERLAY_WIDTH : undefined}
-        closeLabel={EDITOR_LABELS.closeOutline}
-        onClose={() => {
-          outlineOpen.set(false);
-          onLeave();
-        }}
-        header={
-          <h2 data-slot="document-panel-title">{EDITOR_LABELS.outline}</h2>
-        }
-        footer={open ? properties : null}
-      >
-        {open ? (
-          <div
-            data-slot="whiteboard-outline-body"
-            className="h-full overflow-y-auto px-2 pb-4"
-          >
-            <OutlineList
-              entries={entries}
-              current={current}
-              onPick={pick}
-              onToggle={onToggle}
-            />
-          </div>
-        ) : null}
-      </DocumentReaderPanel>
+      {walkthrough ? (
+        <Tabs
+          value={walkthrough.open ? "walkthrough" : "outline"}
+          onValueChange={(tab) => walkthrough.onOpen(tab === "walkthrough")}
+          className={cn("h-full min-h-0 gap-0", phone && "w-full")}
+        >
+          {frame(
+            <TabsList
+              variant="underline"
+              aria-label={EDITOR_LABELS.panelTabs}
+              data-slot="document-panel-tabs"
+            >
+              <TabsTrigger value="outline" data-slot="whiteboard-outline-tab">
+                {EDITOR_LABELS.outline}
+              </TabsTrigger>
+              <TabsTrigger
+                value="walkthrough"
+                data-slot="whiteboard-walkthrough-tab"
+              >
+                {WALKTHROUGH_LABELS.tab}
+              </TabsTrigger>
+            </TabsList>,
+            <>
+              <TabsContent value="outline" className="h-full min-h-0">
+                {list}
+              </TabsContent>
+              <TabsContent value="walkthrough" className="h-full min-h-0">
+                {open ? walkthrough.body(showCanvas) : null}
+              </TabsContent>
+            </>,
+            walkthrough.open ? null : properties,
+          )}
+        </Tabs>
+      ) : (
+        frame(
+          <h2 data-slot="document-panel-title">{EDITOR_LABELS.outline}</h2>,
+          list,
+          properties,
+        )
+      )}
     </aside>
   );
 });

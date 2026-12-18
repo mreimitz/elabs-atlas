@@ -156,16 +156,16 @@ the one-line form above and appends the key at the end of the envelope when it i
 
 Every scene takes these keys:
 
-| Key           | Type | Meaning                                                                                      |
-| ------------- | ---- | -------------------------------------------------------------------------------------------- |
-| `id`          | id   | The scene's identity (section 3).                                                            |
-| `type`        | enum | `slide`, `diagram`, `illustration`, `chart`, `document-excerpt`, `image`, `demo` or `video`. |
-| `title`       | text | The scene's title.                                                                           |
-| `transition`  | name | The transition into the scene, a name of the design's list (L-007 otherwise).                |
-| `duration`    | int  | Seconds the scene shows when the story plays by itself, 1 to 300 (L-414 otherwise).          |
-| `explanation` | text | The reader explanation, shown beside the scene when it is read.                              |
-| `notes`       | text | Presenter notes.                                                                             |
-| `fallback`    | text | The static fallback: what the audience sees when the scene cannot be shown.                  |
+| Key           | Type | Meaning                                                                                                    |
+| ------------- | ---- | ---------------------------------------------------------------------------------------------------------- |
+| `id`          | id   | The scene's identity (section 3).                                                                          |
+| `type`        | enum | `slide`, `diagram`, `illustration`, `chart`, `whiteboard`, `document-excerpt`, `image`, `demo` or `video`. |
+| `title`       | text | The scene's title.                                                                                         |
+| `transition`  | name | The transition into the scene, a name of the design's list (L-007 otherwise).                              |
+| `duration`    | int  | Seconds the scene shows when the story plays by itself, 1 to 300 (L-414 otherwise).                        |
+| `explanation` | text | The reader explanation, shown beside the scene when it is read.                                            |
+| `notes`       | text | Presenter notes.                                                                                           |
+| `fallback`    | text | The static fallback: what the audience sees when the scene cannot be shown.                                |
 
 The entry state of each type, the keys it takes besides those:
 
@@ -174,6 +174,7 @@ The entry state of each type, the keys it takes besides those:
 | `diagram`          | `ref`, `lens` (`technical` or `visual`), `beats`                                      | `ref`                           |
 | `illustration`     | `ref`, `beats`                                                                        | `ref`                           |
 | `chart`            | `ref` (a saved chart, `ws/<id>`)                                                      | `ref`                           |
+| `whiteboard`       | `ref` (a saved whiteboard, `ws/<id>`)                                                 | `ref`                           |
 | `document-excerpt` | `ref` (a document or `ws/<id>#section:<heading id>`)                                  | `ref`                           |
 | `image`            | `ref`, `alt`                                                                          | `ref`                           |
 | `demo`             | `ref` (an Atlas reference or a web address)                                           | `ref`, and a `fallback` (L-409) |
@@ -204,6 +205,14 @@ shows each step's title and narration under the chart; a chart without steps sta
 with one beat. The steps are edited in the chart, so a story never holds a second list that could
 disagree with it. The story's PDF and the scene's thumbnail keep one sheet per chart scene, with
 every step drawn on it.
+
+A **whiteboard** scene (DG-539) takes no `beats` either: its beats are the walkthrough steps of the
+board it names, in the board's order, at the revision the scene shows. The board's camera goes to
+each step's place and the step's title and caption stand under the board; the story's own
+controls and keys move through the steps, and a reader who pans or zooms can go back to the step.
+A board without steps stands there whole, with one beat. Placed content is read as the reader, on
+the approved route at its approved version. The story's PDF keeps one sheet per whiteboard scene:
+the board's overview, with every placement as a placeholder, and its steps listed in words.
 
 ## 5. Sections
 

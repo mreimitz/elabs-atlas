@@ -797,6 +797,50 @@ test("DG-558 chart scenes: the remembered steps are bounded, and the least recen
   assert.equal((await oneChart("bound-dropped", "x")).beatIds, undefined);
 });
 
+test("DG-539 whiteboard scenes: the beats are the board's own walkthrough steps; a board without steps has one position", async () => {
+  const board = readFileSync(
+    new URL("./fixtures/whiteboards/wb-small.yaml", import.meta.url),
+    "utf8",
+  );
+  const plain = board.slice(0, board.indexOf("\nsteps:") + 1);
+  const texts = { [uuid(321)]: board, [uuid(322)]: plain };
+  const out = await resolveStory({
+    root: {
+      documentId: uuid(999),
+      revisionId: "boards-root",
+      text: `---
+story:
+  scenes:
+    - { type: whiteboard, id: sc-walk, ref: ws/${uuid(321)}, title: Walk }
+    - { type: whiteboard, id: sc-plain, ref: ws/${uuid(322)} }
+  routes:
+    - { id: rt-a, title: A, default: true, stops: [sc-walk, sc-plain] }
+---
+`,
+    },
+    lookup: async ({ documentId }) => ({
+      status: "published",
+      target: {
+        documentId,
+        revisionId: `${documentId}-board-r1`,
+        publicationId: `${documentId}-board-r1-p`,
+      },
+      text: texts[documentId],
+    }),
+  });
+  const scene = byId(out.scenes);
+  assert.equal(scene.get("sc-walk").status, "ok");
+  assert.equal(scene.get("sc-walk").type, "whiteboard");
+  assert.equal(scene.get("sc-walk").beats, 3);
+  assert.deepEqual(scene.get("sc-walk").beatIds, ["st-1", "st-2", "st-3"]);
+  assert.equal(scene.get("sc-plain").status, "ok");
+  assert.ok(!("beats" in scene.get("sc-plain")));
+  assert.equal(
+    out.usage.sourceBytes,
+    Buffer.byteLength(board) + Buffer.byteLength(plain),
+  );
+});
+
 test("DG-292 mode: explore omits every scene's notes key, present and no mode keep the DG-288 payload, placeholders unchanged", async () => {
   const store = memory({
     assets: {

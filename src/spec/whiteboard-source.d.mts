@@ -202,9 +202,13 @@ export type WhiteboardLayout = Extract<WhiteboardObject, { type: "layout" }>;
 export type StepView =
   | { frame: string }
   | { layout: string }
+  | { cell: string }
   | { area: string }
   | { objects: string[] }
-  | { rect: Rect };
+  | { rect: Rect; was?: StepWas };
+/** What a step showed before its target was removed (DG-539). */
+export type StepWas = "frame" | "layout" | "cell" | "objects";
+export declare const STEP_WAS: readonly StepWas[];
 
 export interface WhiteboardGuide {
   id: string;

@@ -40,6 +40,20 @@ const closureStatements = readdirSync(migrations)
   )
   .filter((sql) => /FUNCTION public\.search_text_closure\(\)/.test(sql))
   .at(-1);
+// The rows the newest such migration computes anew (DG-573, 139; DG-539's
+// 141 admits a new pin kind, so no stored row is stale and it recomputes none).
+const recomputeStatements = readdirSync(migrations)
+  .filter((name) => /^\d{3}-[a-z0-9-]+\.sql$/.test(name))
+  .sort()
+  .map((name) =>
+    readFileSync(new URL(name, migrations), "utf8").replace(/--[^\n]*/g, ""),
+  )
+  .filter((sql) =>
+    /UPDATE public\.document_search_text s SET closure_revision_id = NULL/.test(
+      sql,
+    ),
+  )
+  .at(-1);
 
 test("the closure walk's kind lists are the registry's and the policy's", () => {
   // DG-554: the newest definition of the function, not 120's.
@@ -74,7 +88,10 @@ test("the closure walk's kind lists are the registry's and the policy's", () => 
   // DG-573: the releases of a kind whose revisions name nothing else are
   // passed over (facts.mjs `firstRelease`, policy.mjs `releaseRun`), in the
   // walk and in the rows the migration computes anew.
-  const passed = [...statements.matchAll(/\b(?:wd|d)\.kind IN \(([^)]*)\)/g)];
+  const passed = [
+    ...statements.matchAll(/\bwd\.kind IN \(([^)]*)\)/g),
+    ...recomputeStatements.matchAll(/\bd\.kind IN \(([^)]*)\)/g),
+  ];
   assert.equal(passed.length, 2);
   for (const m of passed)
     assert.deepEqual(

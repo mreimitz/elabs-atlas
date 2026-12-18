@@ -79,13 +79,18 @@ export function printSources(sources: SceneSources): PrintSources {
         },
         signal,
       ),
-    // DG-558: a chart's sheet holds every step of its walkthrough.
+    // DG-558: a chart's sheet holds every step of its walkthrough; DG-539: a whiteboard's
+    // holds the whole board and its steps' words.
     drawing: async (scene, signal) =>
       scene.type === "chart"
         ? (await import("./print-chart")).printChart(
             await sources.canvas(scene, signal),
           )
-        : null,
+        : scene.type === "whiteboard"
+          ? (await import("./print-whiteboard")).printWhiteboard(
+              await sources.canvas(scene, signal),
+            )
+          : null,
   };
 }
 

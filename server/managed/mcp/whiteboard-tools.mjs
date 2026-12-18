@@ -39,6 +39,7 @@ import {
   parseWhiteboard,
 } from "../../../src/spec/whiteboard-source.mjs";
 import { LAYOUT_PRESETS } from "../../../src/spec/whiteboard-layout.mjs";
+import { stepCamera } from "../../../src/spec/whiteboard-steps.mjs";
 import { WHITEBOARD_STICKY_SPLITS } from "../../../src/spec/whiteboard-stickies.mjs";
 import { WHITEBOARD_STARTERS } from "../../../src/spec/whiteboard-starters.mjs";
 import { createdPins, keyedOptions } from "./documents.mjs";
@@ -419,7 +420,15 @@ export function whiteboardTools({
       frames: board.objects
         .filter((o) => o.type === "frame")
         .map((o) => ({ id: o.id, title: o.title ?? "", box: o.box })),
-      steps: board.steps.map((s) => ({ id: s.id, title: s.title ?? "" })),
+      // DG-539: each step's words and the rectangle its camera fits to the screen (null when
+      // it shows nothing); `was` names the kind of a removed target the step still remembers.
+      steps: board.steps.map((s) => ({
+        id: s.id,
+        title: s.title ?? "",
+        ...(s.caption ? { caption: s.caption } : {}),
+        camera: stepCamera(board, s),
+        ...(s.view.was !== undefined ? { was: s.view.was } : {}),
+      })),
       areas: board.areas.map((a) => ({ id: a.id, name: a.name, rect: a.rect })),
       bounds: resolveWhiteboardScope(board, { type: "board" }).bounds,
       ...(board.guides.length ? { guides: board.guides } : {}),
@@ -902,7 +911,7 @@ export function whiteboardTools({
       },
       read: {
         hint: "read",
-        summary: `Read a board. Without cursor: the overview (title, counts, frames, steps, areas, guide IDs and coordinates, bounds, etag, head revision) and nextCursor; then pass nextCursor for the objects in list order (paint order), limit per page (default ${WHITEBOARD_PAGE_DEFAULT}, at most ${WHITEBOARD_PAGE_MAX}). scope (default the board) keeps the objects inside one frame, object, layout, step, area or rect; a scope naming nothing answers target {code: "target-missing"}. A placement carries asset (its document ID), part, resolution, access and resolvedRevisionId (the revision shown to you); in the Trash where you can see it: access "missing"; one you may not read, or that does not exist, is only {id, box, access: "restricted"}. A board you may read only as its publication answers that revision (source "publication", no etag). Any other kind is not-found.`,
+        summary: `Read a board. Without cursor: the overview (title, counts, frames, steps with title, caption and camera rectangle, areas, guide IDs and coordinates, bounds, etag, head revision) and nextCursor; then pass nextCursor for the objects in list order (paint order), limit per page (default ${WHITEBOARD_PAGE_DEFAULT}, at most ${WHITEBOARD_PAGE_MAX}). scope (default the board) keeps the objects inside one frame, object, layout, step, area or rect; a scope naming nothing answers target {code: "target-missing"}. A placement carries asset (its document ID), part, resolution, access and resolvedRevisionId (the revision shown to you); in the Trash where you can see it: access "missing"; one you may not read, or that does not exist, is only {id, box, access: "restricted"}. A board you may read only as its publication answers that revision (source "publication", no etag). Any other kind is not-found.`,
         properties: {
           documentId,
           revisionId: uuid(

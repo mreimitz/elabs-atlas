@@ -531,7 +531,8 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // 1.85.0 (DG-551) a theme package's files over a link, a new design in an open package draft.
   // 1.86.0 (DG-541) a whiteboard's comment anchors, Used in for one part, links to a place.
   // 1.87.0 (DG-552) what a design proposal looks like, for who decides on it (getDesignPreview).
-  assert.equal(contract.info.version, "1.87.0");
+  // 1.88.0 (DG-539) a story's whiteboard scene pins its board.
+  assert.equal(contract.info.version, "1.88.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

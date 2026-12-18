@@ -113,7 +113,8 @@ export interface PrintSources {
     signal?: AbortSignal,
   ): Promise<PrintFigure | null>;
   /**
-   * A chart scene drawn with every step (`print-chart.tsx`); null for any other scene. Absent:
+   * A chart scene drawn with every step (`print-chart.tsx`), a whiteboard scene as its whole
+   * board and its steps (`print-whiteboard.tsx`); null for any other scene. Absent:
    * the sheet shows its adapter's fallback alone.
    */
   drawing?(

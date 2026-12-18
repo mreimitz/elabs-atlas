@@ -14,6 +14,7 @@ import {
   Image as ImageIcon,
   Lock,
   Play,
+  Shapes,
   Unlink,
 } from "lucide-react";
 import type { CardPreview } from "./card-preview";
@@ -148,9 +149,12 @@ export function CardSchematic({ preview }: { preview: CardPreview }) {
         </div>
       );
     case "media": {
-      const Icon = { chart: ChartLine, image: ImageIcon, video: Play }[
-        preview.media
-      ];
+      const Icon = {
+        chart: ChartLine,
+        whiteboard: Shapes,
+        image: ImageIcon,
+        video: Play,
+      }[preview.media];
       return (
         <div
           data-slot="studio-schematic"

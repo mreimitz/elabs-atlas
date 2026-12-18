@@ -642,6 +642,59 @@ test("DG-534: whiteboard read select answers the browser's membership: units for
   }
 });
 
+test("DG-539 W12: whiteboard read answers each step's title, caption and the camera the browser plays it with", async () => {
+  const { call, append } = await whiteboardWorld();
+  const { loadWhiteboard } =
+    await import("../../src/spec/whiteboard-source.mjs");
+  const { stepCamera } = await import("../../src/spec/whiteboard-steps.mjs");
+  const small = readFileSync(
+    new URL("./fixtures/whiteboards/wb-small.yaml", import.meta.url),
+    "utf8",
+  );
+  const documentId = ID(611);
+  append(documentId, small, "Ingest review");
+  const { board } = loadWhiteboard(small);
+  const answer = await call({ verb: "read", documentId });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  const { steps } = answer.value;
+  assert.deepEqual(
+    steps.map(({ id, title, caption }) => ({ id, title, caption })),
+    [
+      {
+        id: "st-1",
+        title: "Where requests enter",
+        caption: "The ingest API takes every write.",
+      },
+      { id: "st-2", title: "", caption: undefined },
+      { id: "st-3", title: "", caption: "Storage keeps events for 30 days." },
+    ],
+  );
+  // The camera is the browser's own (one rule, src/spec/whiteboard-steps.mjs), never null here.
+  for (const [index, step] of board.steps.entries()) {
+    assert.deepEqual(steps[index].camera, stepCamera(board, step));
+    assert.ok(steps[index].camera, step.id);
+    assert.equal("was" in steps[index], false);
+  }
+  // A step whose target was removed keeps its last place and says what it was.
+  const removed = small.replace(
+    "view: { frame: f-ingest }",
+    "view: { rect: { x: 10, y: 20, w: 300, h: 200 }, was: frame }",
+  );
+  assert.notEqual(removed, small);
+  const gone = ID(612);
+  append(gone, removed, "Ingest review");
+  const after = await call({ verb: "read", documentId: gone });
+  assert.equal(after.ok, true, JSON.stringify(after.value));
+  assert.equal(after.value.steps[0].was, "frame");
+  assert.deepEqual(
+    after.value.steps[0].camera,
+    stepCamera(
+      loadWhiteboard(removed).board,
+      loadWhiteboard(removed).board.steps[0],
+    ),
+  );
+});
+
 test("DG-534: a deleted ID the caller writes itself is refused by validate and write alike, as reused-id", async () => {
   const { call, board, first, saves, tag, retired } = await whiteboardWorld();
   // getRevision answers n151 only; the save knows all three.

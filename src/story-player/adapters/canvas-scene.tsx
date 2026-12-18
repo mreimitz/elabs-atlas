@@ -92,6 +92,12 @@ export interface LoadedCanvasScene {
   readonly path: string;
   /** DG-324 (owner decision H12): the story's theme; the scene's drawing takes it. */
   readonly contentTheme?: ContentThemeInput | null;
+  /**
+   * DG-539: how a whiteboard shows what is placed on it. `approved`: every placement its source's
+   * approved version (the Story's approved or pinned route); `none`: no placed content is read at
+   * all (a printed page). Absent: each placement as it was placed, read as this person.
+   */
+  readonly placed?: "approved" | "none";
 }
 
 /** Fetches a canvas scene's document text through the authorized asset route. */

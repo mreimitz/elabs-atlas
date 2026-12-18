@@ -360,6 +360,7 @@ test("every scene type of the registry compiles; video is provisional", () => {
     diagram: "ref: ws/d",
     illustration: "ref: ws/i",
     chart: "ref: ws/c",
+    whiteboard: "ref: ws/w",
     "document-excerpt": "ref: ws/doc#section:h-a",
     image: "ref: ws/img",
     demo: "ref: https://example.invalid\n      fallback: A picture",

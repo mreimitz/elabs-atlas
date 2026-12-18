@@ -297,6 +297,7 @@ const TYPE_GLYPHS: Record<StorySceneType | "section", typeof Presentation> = {
   diagram: Workflow,
   illustration: Shapes,
   chart: ChartLine,
+  whiteboard: Shapes,
   "document-excerpt": FileText,
   image: ImageIcon,
   demo: MonitorPlay,
@@ -2402,6 +2403,8 @@ function editSceneWords(type: StoryScene["type"] | undefined): string {
       return "Edit illustration";
     case "chart":
       return "Edit chart";
+    case "whiteboard":
+      return "Edit whiteboard";
     case "image":
       return "Edit image";
     case "video":

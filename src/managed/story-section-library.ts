@@ -406,6 +406,7 @@ const SCENE_TYPE_OF: Partial<Record<DocumentKind, ChooserAsset["type"]>> = {
   diagram: "diagram",
   component: "diagram",
   chart: "chart",
+  whiteboard: "whiteboard",
   doc: "document-excerpt",
   image: "image",
 };

@@ -70,7 +70,7 @@ export type CardPreview =
     }
   | { kind: "document"; heading: string | null }
   | { kind: "demo"; host: string | null }
-  | { kind: "media"; media: "chart" | "image" | "video" }
+  | { kind: "media"; media: "chart" | "whiteboard" | "image" | "video" }
   | { kind: "unavailable" }
   /** A shared section whose source was withdrawn or deleted (DG-294): not a lock. */
   | { kind: "source-unavailable" };
@@ -233,6 +233,12 @@ export function sceneFace(
       return {
         ...base,
         preview: { kind: "media", media: "chart" },
+        caption: "",
+      };
+    case "whiteboard":
+      return {
+        ...base,
+        preview: { kind: "media", media: "whiteboard" },
         caption: "",
       };
     case "document-excerpt":

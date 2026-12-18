@@ -601,6 +601,7 @@ export class EditorStore {
   }
 
   /** Shows `status` for `ms`; a confirmation goes sooner than a refusal, which takes reading. */
+  /** Says `status` for `ms`; 0 says it until something else is said. */
   setStatus(status: string, ms = 5000): void {
     if (status === this.status) return;
     this.status = status;

@@ -10,6 +10,7 @@
  * | diagram          | `createDiagramAdapter` (DG-290)              | `sources.canvas`            |
  * | illustration     | `createIllustrationAdapter` (DG-290)         | `sources.canvas`            |
  * | chart            | `createChartAdapter` (DG-558)                | `sources.canvas`            |
+ * | whiteboard       | `createWhiteboardAdapter` (DG-539)           | `sources.canvas`            |
  * | image            | `createImageAdapter` (DG-290)                | its own authorized read     |
  * | document-excerpt | `createDocumentExcerptAdapter` (DG-290)      | its own authorized read     |
  * | demo             | `createDemoAdapter` (DG-290)                 | none (a frame)              |
@@ -26,6 +27,7 @@ import { createDocumentExcerptAdapter } from "../adapters/document-excerpt";
 import { createIllustrationAdapter } from "../adapters/illustration";
 import { createImageAdapter } from "../adapters/image";
 import { createVideoAdapter } from "../adapters/video";
+import { createWhiteboardAdapter } from "../adapters/whiteboard-scene";
 import { placeholderForScene } from "../placeholder-adapter";
 import type { ReadableScene, SceneType } from "../manifest";
 import { createSlideAdapter } from "../slide/slide-adapter";
@@ -76,6 +78,7 @@ export function sceneFactories(
     diagram: (scene) => createDiagramAdapter(scene, canvas),
     illustration: (scene) => createIllustrationAdapter(scene, canvas),
     chart: (scene) => createChartAdapter(scene, canvas),
+    whiteboard: (scene) => createWhiteboardAdapter(scene, canvas),
     image: (scene) =>
       createImageAdapter(scene, { entry: sources.entry(scene) }),
     "document-excerpt": (scene) =>

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-18T09:03:37Z"
+timestamp: "2026-12-18T14:45:04Z"
 status: "active"
 ---
 
@@ -34,6 +34,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [2026-11-30-home-plan](plans/2026-11-30-home-plan.md) — Home: order and how one orchestrator runs it · `planned`
 * [2026-11-30-search-plan](plans/2026-11-30-search-plan.md) — Search: order and how one orchestrator runs it · `planned`
 * [2026-12-05-whiteboards-plan](plans/2026-12-05-whiteboards-plan.md) — Whiteboards: delivery order, dependencies and launch gates · `planned`
+* [2026-12-18-user-tables-plan](plans/2026-12-18-user-tables-plan.md) — User tables: delivery order, dependencies, mockups and the prototype · `planned`
 * [current](plans/current.md) — Current roadmap · `active`
 * [execution-guidance](plans/execution-guidance.md) — Roadmap execution guidance · `active`
 * [item-index](plans/item-index.md) — Atlas roadmap — organization internal platform first · `active`
@@ -76,7 +77,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `planned`
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `active`
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
-* [DG-540-whiteboard-document-embeds](DG-540-whiteboard-document-embeds/item.md) — Whiteboard scoped references in Documents · `planned`
+* [DG-540-whiteboard-document-embeds](DG-540-whiteboard-document-embeds/item.md) — Whiteboard scoped references in Documents · `active`
 * [DG-542-whiteboard-copy-export](DG-542-whiteboard-copy-export/item.md) — Whiteboard copy and scoped export · `planned`
 * [DG-543-whiteboard-merge](DG-543-whiteboard-merge/item.md) — Whiteboard merge and consolidation · `planned`
 * [DG-544-whiteboard-launch-acceptance](DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `planned`
@@ -93,6 +94,21 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-572-backup-restore-covers-every](DG-572-backup-restore-covers-every/item.md) — Backup restore covers every content kind · `active`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `active`
 * [DG-581-closing-band-artwork](DG-581-closing-band-artwork/item.md) — A document design decorates the closing band · `planned`
+* [DG-582-sharing-changes-turn-under-load](DG-582-sharing-changes-turn-under-load/item.md) — Sharing changes get their turn under load · `planned`
+* [DG-583-table-formula-module](DG-583-table-formula-module/item.md) — Formula columns in tables · `planned`
+* [DG-584-table-row-store](DG-584-table-row-store/item.md) — Table row store and table kind · `planned`
+* [DG-585-table-editor](DG-585-table-editor/item.md) — Table editor · `planned`
+* [DG-586-table-links-and-colour](DG-586-table-links-and-colour/item.md) — Links, lookups, rollups and colour rules · `planned`
+* [DG-587-table-workbooks-and-create](DG-587-table-workbooks-and-create/item.md) — Workbooks, templates and the Create window · `planned`
+* [DG-588-table-publishing](DG-588-table-publishing/item.md) — Publishing tables and workbooks · `planned`
+* [DG-589-table-live-changes](DG-589-table-live-changes/item.md) — Live changes and presence in tables · `planned`
+* [DG-590-table-forms-and-polls](DG-590-table-forms-and-polls/item.md) — Forms and polls · `planned`
+* [DG-591-table-downloads](DG-591-table-downloads/item.md) — Downloads of tables and workbooks · `planned`
+* [DG-592-table-excel-import](DG-592-table-excel-import/item.md) — Excel import into workbooks · `planned`
+* [DG-593-table-in-other-assets](DG-593-table-in-other-assets/item.md) — Tables in documents, stories and charts · `planned`
+* [DG-594-table-history-and-erasure](DG-594-table-history-and-erasure/item.md) — Table history, restore and erasure · `planned`
+* [DG-595-table-launch-acceptance](DG-595-table-launch-acceptance/item.md) — User tables launch acceptance · `planned`
+* [DG-596-formula-language](DG-596-formula-language/item.md) — One formula language for all Atlas assets · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 
@@ -650,6 +666,8 @@ This concept is the live project-level index of roadmap items and research topic
 * [RS-41-complete-theme-ai-operable](../Research/RS-41-complete-theme-ai-operable/topic.md) — One complete theme, operable by AI · `active`
 * [RS-42-chart-studio-charts-as](../Research/RS-42-chart-studio-charts-as/topic.md) — Chart Studio: charts as assets and a story-first chart workbench · `active`
 * [RS-43-create-dialog-live-sheet](../Research/RS-43-create-dialog-live-sheet/topic.md) — Create dialog: the live sheet · `active`
+* [RS-44-artifact-type-coverage](../Research/RS-44-artifact-type-coverage/topic.md) — Artifact type coverage: Claude, ChatGPT and Gemini against Atlas · `active`
+* [RS-45-user-tables](../Research/RS-45-user-tables/topic.md) — User tables: the data layer under lists, polls, forms and calculations · `active`
 
 ## Documentation
 

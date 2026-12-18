@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Convert service image in every release"
 description: "Every release publishes the convert service image beside the other images and names its digest in the manifest, so an operator can keep PDF and Office import up to date without building anything."
 tags: ["roadmap", "DG-578"]
-timestamp: "2026-12-18T13:30:00Z"
+timestamp: "2026-12-18T14:00:00Z"
 status: "active"
 mcp: "n/a: release packaging of an existing service, no hosted capability"
 ---
@@ -27,7 +27,7 @@ The deployment guide tells operators to move the convert service to the release'
 
 ## Open checks
 
-- The `.pth` copies of the OCR models are not in RapidOCR's model licence list; read their licence record before publishing. Since milestone 2 every release publishes the image, so this read comes before the next `/release`.
+- **Release blocker until done:** the `.pth` copies of the OCR models are not in RapidOCR's model licence list; read their licence record before publishing. Since milestone 2 every release publishes the image, so no `/release` runs before this read is recorded here.
 
 ## Linked research
 

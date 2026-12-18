@@ -2051,6 +2051,46 @@ test("DG-570 H1: an approved design draft leaves its author's list and search, s
   assert.deepEqual(edited, { mine: [last], root: [last], search: [last] });
 });
 
+test("DG-570 H1: a draft whose design went to the Trash leaves its author's lists, and the lists still answer", async (t) => {
+  const d = await designWorld(t);
+  const { w, theo } = d;
+  const l = draftLists(d);
+  const theme = await d.theme();
+  const draft = await d.draftOf(theo, theme.publicationId);
+  await d.saveDraft(theo, draft.documentId, themeText("1.1.0", "#008071"));
+  const root = (await w.record(draft.documentId)).folderId;
+  const approved = await w.approve(
+    theo,
+    await d.submit(theo, theme.id, draft.documentId),
+  );
+  assert.equal(approved.status, 201, approved.body);
+  // Edited again, the draft is no longer archived: it is listed.
+  await d.saveDraft(theo, draft.documentId, themeText("1.2.0", "#008072"));
+  assert.ok((await l.listed(theo)).includes(draft.documentId));
+  // A published version came from the draft, so it stays when its design goes to the Trash.
+  const removed = await l.trash(theo, theme.id);
+  assert.equal(removed.status, 204, removed.body);
+  const kept = await w.get(theo, `/api/v1/documents/${draft.documentId}`);
+  assert.equal(kept.status, 404, kept.body);
+  // Every list the Personal tree, Recent, search and MCP read still answers, without the draft
+  // (Recent is the browser's own selection from the `view=mine` list).
+  const byKind = await w.dependencies.reads.listByKind({
+    actor: theo.actor,
+    kinds: ["theme"],
+    position: null,
+    limit: 100,
+  });
+  for (const list of [
+    await l.listed(theo),
+    await l.listed(theo, root),
+    await l.folderListed(theo, root),
+    await l.searched(theo, "Corporate"),
+    await l.found(theo, "Corporate"),
+    byKind.items.map((item) => item.id),
+  ])
+    assert.equal(list.includes(draft.documentId), false);
+});
+
 test("DG-570 H2: a design draft never proposed, rejected or withdrawn goes to the Trash and comes back", async (t) => {
   const d = await designWorld(t);
   const { theo } = d;

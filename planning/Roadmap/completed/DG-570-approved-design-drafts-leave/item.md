@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Approved design drafts leave the Personal list"
 description: "Once its proposal is approved, a design draft is archived out of its author's Personal list (or can be moved to Trash), instead of piling up as several 'X (draft)' entries that cannot be deleted."
 tags: ["roadmap", "DG-570"]
-timestamp: "2026-12-06T18:23:17Z"
-status: "planned"
+timestamp: "2026-12-18T10:57:43Z"
+status: "done"
 mcp: "in-item"
 ---
 
@@ -20,8 +20,8 @@ Partner edition, rc.4 production (2026-12-06): approved drafts accumulate in Per
 
 ## Milestones
 
-- [ ] An approved design draft no longer shows in Personal; its proposal and history still open it
-- [ ] A rejected or withdrawn draft can be moved to Trash; MCP lists match the browser
+- [x] An approved design draft no longer shows in Personal; its proposal and history still open it
+- [x] A rejected or withdrawn draft can be moved to Trash; MCP lists match the browser
 
 ## Scope
 

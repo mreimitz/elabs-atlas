@@ -266,6 +266,9 @@ function legacyInput(input) {
  * record gone (the store's own `not-found`, e.g. a proposal whose target or
  * submitted document is in the Trash) as silently as a denied one. Policy
  * refusals (`ManagedReadError`) and every other failure still fail the page.
+ * DG-570: the document scans (lists, search, by kind) skip the same way, so a
+ * published design draft whose design went to the Trash no longer fails its
+ * author's lists.
  */
 const missingRecord = (e) => e?.name === "StoreError" && e.code === "not-found";
 /** `toItem` of a policy scan: end the page before this candidate. */
@@ -2459,7 +2462,9 @@ export function createManagedReadServices(config) {
               ),
             toItem,
             // DG-281: a proposal naming a document in the Trash is left out.
-            skipMissing: namespace === "proposals",
+            // DG-570: so is a document whose lineage names one there (a
+            // published design draft after its design went to the Trash).
+            skipMissing: namespace === "proposals" || namespace === "documents",
           });
           // DG-260: project folders carry their profile (one read a page).
           if (namespace === "folders") {
@@ -2762,6 +2767,9 @@ export function createManagedReadServices(config) {
                 access: view.access,
               };
             },
+            // DG-570: a document whose lineage names one in the Trash is
+            // left out.
+            skipMissing: true,
           });
         },
       );
@@ -2955,6 +2963,8 @@ export function createManagedReadServices(config) {
           views.set(c.id, { c, view });
           return c.id;
         },
+        // DG-570: a hit whose lineage names a document in the Trash is left out.
+        skipMissing: true,
       });
       // A read-budget stop: the rows after the last one decided wait.
       if (!scanned.exhausted) {
@@ -3524,6 +3534,8 @@ export function createManagedReadServices(config) {
           matches: (match.reasons ?? []).slice(0, 16),
         });
       },
+      // DG-570: a hit whose lineage names a document in the Trash is left out.
+      skipMissing: true,
     });
     await attachHitTags(tx, page.items ?? [], hitFolders);
     if (paths) {

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-18T14:45:04Z"
+timestamp: "2026-12-18T14:51:09Z"
 status: "active"
 ---
 
@@ -78,7 +78,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `active`
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
 * [DG-540-whiteboard-document-embeds](DG-540-whiteboard-document-embeds/item.md) — Whiteboard scoped references in Documents · `active`
-* [DG-542-whiteboard-copy-export](DG-542-whiteboard-copy-export/item.md) — Whiteboard copy and scoped export · `planned`
+* [DG-542-whiteboard-copy-export](DG-542-whiteboard-copy-export/item.md) — Whiteboard copy and scoped export · `active`
 * [DG-543-whiteboard-merge](DG-543-whiteboard-merge/item.md) — Whiteboard merge and consolidation · `planned`
 * [DG-544-whiteboard-launch-acceptance](DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `planned`
 * [DG-549-theme-fonts](DG-549-theme-fonts/item.md) — Fonts as files in the theme · `planned`
@@ -90,7 +90,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-565-chart-driver-tree](DG-565-chart-driver-tree/item.md) — Driver trees and hierarchy charts · `planned`
 * [DG-566-chart-map-form](DG-566-chart-map-form/item.md) — Map charts · `active`
 * [DG-567-whiteboard-stale-proposal-combine](DG-567-whiteboard-stale-proposal-combine/item.md) — Combine a stale whiteboard proposal · `planned`
-* [DG-570-approved-design-drafts-leave](DG-570-approved-design-drafts-leave/item.md) — Approved design drafts leave the Personal list · `planned`
 * [DG-572-backup-restore-covers-every](DG-572-backup-restore-covers-every/item.md) — Backup restore covers every content kind · `active`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `active`
 * [DG-581-closing-band-artwork](DG-581-closing-band-artwork/item.md) — A document design decorates the closing band · `planned`
@@ -577,6 +576,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-568-document-web-reader-smaller](completed/DG-568-document-web-reader-smaller/item.md) — Document Web reader: smaller text, figures on the text width, diagrams without cards · `done`
 * [DG-569-design-pictures-resolve-through](completed/DG-569-design-pictures-resolve-through/item.md) — Design pictures resolve through their own theme · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
+* [DG-570-approved-design-drafts-leave](completed/DG-570-approved-design-drafts-leave/item.md) — Approved design drafts leave the Personal list · `done`
 * [DG-571-document-design-print-roles](completed/DG-571-document-design-print-roles/item.md) — Document design print roles · `done`
 * [DG-573-design-releases-without-limit](completed/DG-573-design-releases-without-limit/item.md) — A design can be released any number of times · `done`
 * [DG-574-chart-owned-by-parent](completed/DG-574-chart-owned-by-parent/item.md) — Charts owned by a document, story or whiteboard · `done`

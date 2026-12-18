@@ -1,5 +1,9 @@
 # Drafts, review and impact report for themes and designs Update Log
 
+## 2026-12-18
+
+- **Bug found by DG-570's walk, fixed there.** A published design draft cannot be trashed, so after its design went to the Trash its author's lists (Personal tree, search, MCP folder listing) answered 404 for every page. DG-570 makes the document scans skip a candidate whose lineage names a gone record, as the proposals scan does (DG-281). Details in DG-570's log.
+
 ## 2026-11-09
 
 - **Critic round 7 passed; owner approved the look.** The critic scored 9/9/9/9 with no BLOCK, FIX or POLISH at e4aaf7a3c. The branch was squashed onto wp/story. The owner approved the impact report look from real hosted pictures: the major report in the light app, the dark app and on a phone, and the illustration samples in both app themes. This closes the owner-gated step.

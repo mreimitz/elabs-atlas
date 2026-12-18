@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-18T08:54:43Z"
+timestamp: "2026-12-18T10:57:43Z"
 status: "current"
 ---
 
@@ -3385,6 +3385,22 @@ Completed 2026-10-10. Roadmap item: [DG-57](/Roadmap/completed/DG-57-atlas-serve
 **Where the code lives:**
 
 - `server/managed`
+
+### DG-570 — Approved design drafts leave the Personal list
+
+Completed 2026-12-18. Roadmap item: [DG-570](/Roadmap/completed/DG-570-approved-design-drafts-leave/item.md).
+
+**Shipped:** An approved design draft leaves its author's Personal tree, document list, search and MCP find and folder listing; its proposal and history still open it by id, and editing it again brings it back. A draft whose proposal was rejected, withdrawn or had changes requested, or that was never proposed, goes to the Trash and restores; a draft under a submitted proposal is refused the Trash (409 proposal-open naming the design), alone or in a folder. Contract API 1.93.0 / MCP 4.72.0 (landed cb0f9ecaf). Proof: hosted-design-review DB suite (fail-without-fix on the new list test, 22/23 without the fix), unit fail-without-fix 5/7 to 7/7, walk check in designReviewWalk.
+
+**Planned vs delivered:** Archived is derived from the approved proposal, not stored: no migration, and drafts already piled up clear at once.; Only a submitted proposal holds its draft out of the Trash; changes requested lets it go, because such a proposal can no longer be withdrawn or decided (plan said submitted or changes-requested).; The walk check extends designReviewWalk instead of adding a step.; Fixed a pre-existing bug the walk found (cause in DG-326): after a design went to the Trash, every list of a person holding a published draft of it answered 404. The document scans now skip a candidate whose facts load finds a record gone, the DG-281 rule of the proposals scan.
+
+**Known gaps:** No index on proposals.submitted_document_id for the archived-draft check; folder item counts may still count archived drafts.
+
+**Where the code lives:**
+
+- `server/managed/archived-drafts.mjs`
+- `server/managed/read-services.mjs`
+- `server/managed/read-models.mjs`
 
 ### DG-573 — A design can be released any number of times
 

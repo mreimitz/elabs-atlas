@@ -465,6 +465,7 @@
 * [Document Web reader: smaller text, figures on the text width, diagrams without cards](DG-568-document-web-reader-smaller/) - Browse document web reader: smaller text, figures on the text width, diagrams without cards.
 * [Design pictures resolve through their own theme](DG-569-design-pictures-resolve-through/) - Browse design pictures resolve through their own theme.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
+* [Approved design drafts leave the Personal list](DG-570-approved-design-drafts-leave/) - Browse approved design drafts leave the personal list.
 * [Document design print roles](DG-571-document-design-print-roles/) - Browse document design print roles.
 * [A design can be released any number of times](DG-573-design-releases-without-limit/) - Browse a design can be released any number of times.
 * [Charts owned by a document, story or whiteboard](DG-574-chart-owned-by-parent/) - Browse charts owned by a document, story or whiteboard.

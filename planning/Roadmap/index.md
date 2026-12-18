@@ -55,7 +55,6 @@
 * [Driver trees and hierarchy charts](DG-565-chart-driver-tree/) - Browse driver trees and hierarchy charts.
 * [Map charts](DG-566-chart-map-form/) - Browse map charts.
 * [Combine a stale whiteboard proposal](DG-567-whiteboard-stale-proposal-combine/) - Browse combine a stale whiteboard proposal.
-* [Approved design drafts leave the Personal list](DG-570-approved-design-drafts-leave/) - Browse approved design drafts leave the personal list.
 * [Backup restore covers every content kind](DG-572-backup-restore-covers-every/) - Browse backup restore covers every content kind.
 * [Convert service image in every release](DG-578-convert-service-image-in/) - Browse convert service image in every release.
 * [A document design decorates the closing band](DG-581-closing-band-artwork/) - Browse a document design decorates the closing band.

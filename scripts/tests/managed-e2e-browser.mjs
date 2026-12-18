@@ -104718,7 +104718,8 @@ function walkSteps(origin) {
  * Publish now, which would step around the report. Approve stays disabled until the report tab
  * has been opened; it counts every kind and shows samples. A reader's approval is refused and the
  * proposal is not on his To review list. The administrator then approves their own proposal, and
- * the story's slide paints the new accent. A story's and a document's "as approved" view has no
+ * the story's slide paints the new accent. That approved draft leaves its author's Personal tree
+ * while a later, still undecided draft is listed there, and it still opens by its URL (DG-570). A story's and a document's "as approved" view has no
  * screen or route, so both views are read through the server's own resolver from the harness
  * database: live moves, as approved does not. A major lists what stays, publishes with a notice,
  * and moves neither. Dana approves her own document design the same way. Before all that, a theme
@@ -105835,6 +105836,55 @@ async function designReviewWalk(
       `${who}: the major is submitted (201)`,
       major.status === 201,
       outcome(major),
+    );
+    // DG-570 H1, in the browser: the minor's draft, its proposal approved, has left its author's
+    // Personal tree, while the major's draft, proposed and not yet decided, is listed there; the
+    // approved draft still opens by its URL. Both drafts carry the design's "(draft)" title, so
+    // the rows are told apart by their document ids.
+    const placeOf = async (id) =>
+      (await api(admin, "GET", `/api/v1/documents/${id}`)).body?.folderId ??
+      null;
+    const personalRoot = await personalRootId(admin);
+    const sidebarDocument = (id) =>
+      admin.locator(
+        `[data-sidebar="sidebar"] a[data-managed-document="${id}"]`,
+      );
+    const [minorPlace, majorPlace] = [
+      await placeOf(draftId),
+      await placeOf(majorDraftId),
+    ];
+    await admin.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await verify(
+      `${who}: the approved draft has left its author's Personal tree, the proposed one is listed`,
+      async () => {
+        expect(minorPlace).toBe(majorPlace);
+        if (majorPlace === personalRoot) await expandSidebar(admin);
+        else {
+          await revealSidebarFolder(admin, majorPlace);
+          const toggle = admin
+            .locator(
+              `[data-sidebar="sidebar"] [data-managed-folder-toggle="${majorPlace}"]`,
+            )
+            .first();
+          if ((await toggle.getAttribute("aria-expanded")) !== "true")
+            await toggle.click();
+        }
+        await expect(sidebarDocument(majorDraftId)).toBeVisible({
+          timeout: 30_000,
+        });
+        await expect(sidebarDocument(draftId)).toHaveCount(0);
+      },
+    );
+    await shot(admin, "design-review-personal-after-approval");
+    await verify(
+      `${who}: the approved draft still opens by its URL`,
+      async () => {
+        await admin.goto(`${origin}/#m/doc/${draftId}`, {
+          waitUntil: "domcontentloaded",
+        });
+        await designDraftReady(admin, "theme");
+      },
     );
     await openFromList(admin, major.body?.id);
     await passGate(admin, "theme major");

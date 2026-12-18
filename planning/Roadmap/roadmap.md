@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-18T17:06:13Z"
+timestamp: "2026-12-18T18:02:10Z"
 status: "active"
 ---
 
@@ -80,7 +80,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-542-whiteboard-copy-export](DG-542-whiteboard-copy-export/item.md) — Whiteboard copy and scoped export · `active`
 * [DG-543-whiteboard-merge](DG-543-whiteboard-merge/item.md) — Whiteboard merge and consolidation · `planned`
 * [DG-544-whiteboard-launch-acceptance](DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `planned`
-* [DG-549-theme-fonts](DG-549-theme-fonts/item.md) — Fonts as files in the theme · `planned`
+* [DG-549-theme-fonts](DG-549-theme-fonts/item.md) — Fonts as files in the theme · `active`
 * [DG-550-theme-diagram-look](DG-550-theme-diagram-look/item.md) — The diagram look in the theme · `planned`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `active`
 * [DG-561-chart-checks](DG-561-chart-checks/item.md) — Chart checks · `active`
@@ -107,6 +107,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-597-test-time-parallel-db-fair-queue](DG-597-test-time-parallel-db-fair-queue/item.md) — Test time: parallel DB suites, a fair gate queue and walk timing · `planned`
 * [DG-598-a-dragged-closing-zone](DG-598-a-dragged-closing-zone/item.md) — A dragged closing zone stays inside the closing band · `planned`
 * [DG-599-visual-lens-follows-theme](DG-599-visual-lens-follows-theme/item.md) — The visual lens follows a content theme's diagram roles · `planned`
+* [DG-600-theme-typeface-reaches-story](DG-600-theme-typeface-reaches-story/item.md) — Theme typeface reaches story slides · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 

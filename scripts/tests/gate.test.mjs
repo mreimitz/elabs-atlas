@@ -18,7 +18,12 @@ import {
   testConcurrency,
   treeHash,
 } from "../gate-plan.mjs";
-import { keepAwake, proofRefusal } from "../heavy-lock.mjs";
+import {
+  inProofWindow,
+  keepAwake,
+  proofMayStart,
+  proofRefusal,
+} from "../heavy-lock.mjs";
 import { historyCheckFiles } from "../pack-checks.mjs";
 import { findAfterFullStamp, findFullStamp } from "../release/release.mjs";
 
@@ -460,6 +465,8 @@ test("a failed heavy run on an unchanged tree is refused; a walk that never star
           env: {
             ...process.env,
             ATLAS_PROOF: "1",
+            // Proof runs start only at night (DG-597); this test may run in the day.
+            ATLAS_PROOF_DAYTIME: "1",
             WALK_RUNS: runs,
             WALK_EXIT: String(exit),
           },
@@ -622,6 +629,8 @@ test("after a full run that failed, --after-full runs what changed and what fail
     const env = {
       ...process.env,
       ATLAS_PROOF: "1",
+      // Proof runs start only at night (DG-597); this test may run in the day.
+      ATLAS_PROOF_DAYTIME: "1",
       PATH: `${path.join(dir, "node_modules/.bin")}:${process.env.PATH}`,
     };
     // The test runner marks its children; a nested run would then report to it and run nothing.
@@ -732,7 +741,8 @@ test("a heavy run started outside the gate waits for the machine-wide lock", asy
     const lock = path.join(dir, ".git/atlas-gate/heavy.lock");
     const release = await acquireLock(lock, { label: "busy gate" });
     const marker = path.join(dir, "ran.txt");
-    const env = { ...process.env, ATLAS_PROOF: "1" };
+    // Proof runs start only at night (DG-597); this test may run in the day.
+    const env = { ...process.env, ATLAS_PROOF: "1", ATLAS_PROOF_DAYTIME: "1" };
     delete env.ATLAS_HEAVY_LOCK_HELD;
     const child = spawn(
       process.execPath,
@@ -760,8 +770,38 @@ test("a heavy run started outside the gate waits for the machine-wide lock", asy
   }
 });
 
+test("DG-597: the test supervisor's proof run starts only from 22:00 to 07:00, unless the owner said yes", () => {
+  const at = (hour, minute = 0) => new Date(2026, 11, 18, hour, minute);
+  const mark = { ATLAS_PROOF: "1" };
+  for (const now of [at(7), at(12), at(21, 59)])
+    assert.match(
+      proofRefusal("The whole walk", mark, now),
+      /proof runs start only from 22:00 to 07:00/,
+    );
+  for (const now of [at(22), at(23, 30), at(0), at(6, 59)])
+    assert.equal(proofRefusal("The whole walk", mark, now), null);
+  assert.equal(
+    proofRefusal(
+      "The whole walk",
+      { ...mark, ATLAS_PROOF_DAYTIME: "1" },
+      at(12),
+    ),
+    null,
+  );
+  // A run under a proof run's lock, and CI, are not new proof runs.
+  for (const env of [{ ATLAS_HEAVY_LOCK_HELD: "1" }, { CI: "true" }])
+    assert.equal(proofRefusal("The whole walk", env, at(12)), null);
+  // A focused run is never refused, day or night.
+  assert.equal(proofRefusal(null, mark, at(12)), null);
+  assert.equal(inProofWindow(at(12)), false);
+  assert.equal(proofMayStart({}, at(23)), true);
+  assert.equal(proofMayStart({}, at(9)), false);
+  assert.equal(proofMayStart({ ATLAS_PROOF_DAYTIME: "1" }, at(9)), true);
+});
+
 test("only a named proof run is refused, and never with the test supervisor's mark", () => {
   const unmarked = {};
+  const night = new Date(2026, 11, 18, 23);
   assert.equal(proofRefusal(null, unmarked), null);
   assert.equal(proofRefusal("", unmarked), null);
   assert.match(
@@ -773,7 +813,7 @@ test("only a named proof run is refused, and never with the test supervisor's ma
     { ATLAS_HEAVY_LOCK_HELD: "1" },
     { CI: "true" },
   ])
-    assert.equal(proofRefusal("The whole walk", env), null);
+    assert.equal(proofRefusal("The whole walk", env, night), null);
 });
 
 test("a proof run started without the test supervisor's mark is refused before it queues", () => {

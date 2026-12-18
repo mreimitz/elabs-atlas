@@ -415,10 +415,22 @@ export function acquireLock(file, options) {
  * later arrivals went first (2026-11-30). A ticket whose process is gone is skipped and
  * removed. `onWait(holder, { position, ahead })` is called once, when this process first
  * waits; `holder` is the lock's holder or, while the lock is free, the waiter first in line.
+ *
+ * A `proof` waiter (a proof run, scripts/heavy-lock.mjs) is served after every focused waiter,
+ * whenever they arrived (owner decision 2026-12-18, DG-597: focused fix reruns waited up to
+ * 210 minutes behind proof runs). While `mayStart()` is false, a waiter first in line does not
+ * take the lock; `onHold()` is called once when that first happens.
  */
 export async function acquireSlot(
   files,
-  { label = "", pollMs = 2000, onWait = () => {} } = {},
+  {
+    label = "",
+    pollMs = 2000,
+    onWait = () => {},
+    proof = false,
+    mayStart = () => true,
+    onHold = () => {},
+  } = {},
 ) {
   for (const file of files)
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -429,11 +441,13 @@ export async function acquireSlot(
     label,
     cwd: process.cwd(),
     started: Date.now(),
+    proof: Boolean(proof),
   };
   let ticket = enqueue(queue, entry);
   const leave = () => fs.rmSync(ticket, { force: true });
   process.on("exit", leave);
   let told = false;
+  let held = false;
   try {
     for (;;) {
       // Someone removed this ticket (it should not happen to a live process): queue again
@@ -442,7 +456,12 @@ export async function acquireSlot(
       const line = lockQueue(files[0], { prune: true });
       const position = line.findIndex((waiter) => waiter.file === ticket);
       let holder = null;
-      if (position === 0) {
+      const may = position !== 0 || mayStart();
+      if (!may && !held) {
+        held = true;
+        onHold();
+      }
+      if (position === 0 && may) {
         for (const file of files) {
           const taken = take(file, label);
           if (taken === true) return releaser(file);
@@ -476,7 +495,7 @@ export function queueDir(file) {
 
 /**
  * The live waiters for lock `file` in the order they are served: `{ file, ticket, pid, label,
- * cwd, started }`. A ticket of a process that is gone, or one that cannot be read, is left
+ * cwd, started, proof }`, every focused waiter before every proof waiter, each group by ticket. A ticket of a process that is gone, or one that cannot be read, is left
  * out; with `prune` it is also removed.
  *
  * A process still running code from before this queue existed waits by polling the lock
@@ -509,7 +528,11 @@ export function lockQueue(file, { prune = false } = {}) {
     }
     line.push({ ...waiter, file: ticketFile, ticket: Number(match[1]) });
   }
-  return line.sort((a, b) => a.ticket - b.ticket);
+  return line.sort(
+    (a, b) =>
+      Number(a.proof === true) - Number(b.proof === true) ||
+      a.ticket - b.ticket,
+  );
 }
 
 /**

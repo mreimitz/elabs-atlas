@@ -9,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { acquireLock } from "../gate-plan.mjs";
+import { acquireLock, lockQueue } from "../gate-plan.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const gatePlan = pathToFileURL(path.join(root, "scripts/gate-plan.mjs")).href;
@@ -18,10 +18,14 @@ const gatePlan = pathToFileURL(path.join(root, "scripts/gate-plan.mjs")).href;
 const WAITER = `
 import fs from "node:fs";
 import { acquireLock } from ${JSON.stringify(gatePlan)};
-const [lock, label, pollMs, holdMs, log] = process.argv.slice(2);
+const [lock, label, pollMs, holdMs, log, proof, dayFile] = process.argv.slice(2);
 const release = await acquireLock(lock, {
   label,
   pollMs: Number(pollMs),
+  proof: proof === "1",
+  // While \`dayFile\` exists it is "day": a proof waiter first in line does not start.
+  mayStart: () => proof !== "1" || !dayFile || !fs.existsSync(dayFile),
+  onHold: () => console.log("held"),
   onWait: () => console.log("waiting"),
 });
 fs.appendFileSync(log, label + "\\n");
@@ -43,12 +47,28 @@ async function waiter(
   dir,
   lock,
   label,
-  { pollMs = 300, holdMs = 100, queued = true } = {},
+  {
+    pollMs = 300,
+    holdMs = 100,
+    queued = true,
+    proof = false,
+    dayFile = "",
+    until = "waiting",
+  } = {},
 ) {
   const log = path.join(dir, "order.log");
   const child = spawn(
     process.execPath,
-    [path.join(dir, "waiter.mjs"), lock, label, pollMs, holdMs, log],
+    [
+      path.join(dir, "waiter.mjs"),
+      lock,
+      label,
+      pollMs,
+      holdMs,
+      log,
+      proof ? "1" : "0",
+      dayFile,
+    ],
     { cwd: dir, stdio: ["ignore", "pipe", "inherit"] },
   );
   const exited = new Promise((resolve) => child.on("close", resolve));
@@ -57,7 +77,7 @@ async function waiter(
     let output = "";
     child.stdout.on("data", (chunk) => {
       output += chunk;
-      if (output.includes("waiting")) resolve();
+      if (output.includes(until)) resolve();
     });
     child.on("close", (code) =>
       reject(new Error(`${label} exited (${code}) before waiting`)),
@@ -88,6 +108,62 @@ test("waiters get the lock in the order they arrived, even one that polls faster
     assert.deepEqual(order(dir), ["A", "B", "C"]);
     assert.deepEqual(fs.readdirSync(`${lock}.queue`), []);
     assert.equal(fs.existsSync(lock), false);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("DG-597: every focused run is served before a proof run that arrived earlier", async () => {
+  const dir = scratch();
+  try {
+    const lock = path.join(dir, "heavy.lock");
+    const release = await acquireLock(lock, { label: "holder" });
+    const proof1 = await waiter(dir, lock, "proof 1", { proof: true });
+    const a = await waiter(dir, lock, "A");
+    const proof2 = await waiter(dir, lock, "proof 2", {
+      proof: true,
+      pollMs: 5,
+    });
+    const b = await waiter(dir, lock, "B");
+    assert.deepEqual(
+      lockQueue(lock).map((entry) => entry.label),
+      ["A", "B", "proof 1", "proof 2"],
+    );
+    release();
+    assert.deepEqual(
+      await Promise.all([a.exited, b.exited, proof1.exited, proof2.exited]),
+      [0, 0, 0, 0],
+    );
+    assert.deepEqual(order(dir), ["A", "B", "proof 1", "proof 2"]);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("DG-597: a proof run first in line waits for the night while the lock is free; a focused run still starts", async () => {
+  const dir = scratch();
+  try {
+    const lock = path.join(dir, "heavy.lock");
+    const dayFile = path.join(dir, "day");
+    fs.writeFileSync(dayFile, "");
+    const proof = await waiter(dir, lock, "proof", {
+      proof: true,
+      dayFile,
+      pollMs: 20,
+      until: "held",
+    });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    assert.equal(
+      fs.existsSync(lock),
+      false,
+      "a proof run took the lock in the day",
+    );
+    const focused = await waiter(dir, lock, "focused", { queued: false });
+    assert.equal(await focused.exited, 0);
+    assert.deepEqual(order(dir), ["focused"]);
+    fs.rmSync(dayFile);
+    assert.equal(await proof.exited, 0);
+    assert.deepEqual(order(dir), ["focused", "proof"]);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -165,6 +241,9 @@ test("`pnpm gate --status` lists the line in order, with how long each has waite
     execFileSync("git", ["init", "--quiet"], { cwd: repo });
     const lock = path.join(repo, ".git/atlas-gate/heavy.lock");
     const release = await acquireLock(lock, { label: "pnpm gate --db" });
+    waiters.push(
+      await waiter(dir, lock, "pnpm gate --db all", { proof: true }),
+    );
     waiters.push(await waiter(dir, lock, "pnpm gate --walk -- --only a"));
     waiters.push(await waiter(dir, lock, "pnpm test"));
     const output = execFileSync(
@@ -175,7 +254,7 @@ test("`pnpm gate --status` lists the line in order, with how long each has waite
     assert.match(output, /the lock is held by `pnpm gate --db`/);
     assert.match(
       output,
-      /2 waiting for the lock, served in this order:\n {2}1\. `pnpm gate --walk -- --only a` \(pid \d+, waiting 0 min, [^)]+\)\n {2}2\. `pnpm test` \(pid \d+, waiting 0 min/,
+      /3 waiting for the lock, served in this order:\n {2}1\. `pnpm gate --walk -- --only a` \(pid \d+, waiting 0 min, [^)]+\)\n {2}2\. `pnpm test` \(pid \d+, waiting 0 min, [^)]+\)\n {2}3\. `pnpm gate --db all` \(proof run, pid \d+, waiting 0 min/,
     );
     release();
     await Promise.all(waiters.map(({ exited }) => exited));

@@ -59,7 +59,12 @@ import {
   treeHash,
   walkRerun,
 } from "./gate-plan.mjs";
-import { keepAwake, proofRefusal } from "./heavy-lock.mjs";
+import {
+  keepAwake,
+  PROOF_WINDOW,
+  proofMayStart,
+  proofRefusal,
+} from "./heavy-lock.mjs";
 import { activePackId } from "./pack-checks.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -413,8 +418,8 @@ function status() {
           queue
             .map(
               (waiter, at) =>
-                `${at + 1}. \`${waiter.label}\` (pid ${waiter.pid}, waiting ` +
-                `${minutes(waiter.started)} min, ${waiter.cwd})`,
+                `${at + 1}. \`${waiter.label}\` (${waiter.proof ? "proof run, " : ""}` +
+                `pid ${waiter.pid}, waiting ${minutes(waiter.started)} min, ${waiter.cwd})`,
             )
             .join("\n  ")
       : "gate: nobody waits in the lock's queue.",
@@ -587,7 +592,8 @@ async function main() {
     return 0;
   }
 
-  const refusal = proofRefusal(proofRunName(steps));
+  const proofName = proofRunName(steps);
+  const refusal = proofRefusal(proofName);
   if (refusal) {
     console.error(`gate: ${refusal}`);
     return 2;
@@ -639,6 +645,14 @@ async function main() {
   )
     release = await acquireLock(lockFile, {
       label: `pnpm gate ${own.join(" ")}`.trim(),
+      // A proof run goes behind every focused run and starts only at night (DG-597).
+      proof: Boolean(proofName),
+      mayStart: () => !proofName || proofMayStart(),
+      onHold: () =>
+        console.log(
+          `gate: first in line, but a proof run starts only from ${PROOF_WINDOW.from}:00 ` +
+            `to 0${PROOF_WINDOW.to}:00; waiting for the night window.`,
+        ),
       onWait: (holder, { position }) =>
         console.log(
           `gate: waiting for \`${holder.label}\` (pid ${holder.pid}, ` +

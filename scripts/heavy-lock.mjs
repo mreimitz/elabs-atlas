@@ -49,14 +49,38 @@ export function heavyLockFile(cwd = process.cwd()) {
 // its own, often stale, tree while the others queued. Only the test supervisor starts them,
 // once, on merged main, with ATLAS_PROOF=1; a run under one of them (ATLAS_HEAVY_LOCK_HELD) and
 // CI pass too. Everyone else runs what their change reaches and hands the branch over.
-export function proofRefusal(what, env = process.env) {
-  if (
-    !what ||
-    env.ATLAS_PROOF === "1" ||
-    env.ATLAS_HEAVY_LOCK_HELD === "1" ||
-    env.CI === "true"
-  )
+//
+// Owner decision 2026-12-18 (DG-597): an item lands after its focused checks and the full proof
+// runs once a night. On 2026-12-18 daytime proof runs held the lock and focused fix reruns
+// waited up to 210 minutes. A proof run now starts only from 22:00 to 07:00 local time, and in
+// the queue every focused run goes before it. ATLAS_PROOF_DAYTIME=1 lets one start in the day:
+// set it only on the owner's explicit yes for that run.
+export const PROOF_WINDOW = { from: 22, to: 7 };
+
+/** Whether `now` falls in the night window in which a proof run may start. */
+export function inProofWindow(now = new Date()) {
+  const hour = now.getHours();
+  return hour >= PROOF_WINDOW.from || hour < PROOF_WINDOW.to;
+}
+
+/** Whether a proof run may take the lock at `now` (the night window, or the owner's yes). */
+export function proofMayStart(env = process.env, now = new Date()) {
+  return env.ATLAS_PROOF_DAYTIME === "1" || inProofWindow(now);
+}
+
+export function proofRefusal(what, env = process.env, now = new Date()) {
+  if (!what || env.ATLAS_HEAVY_LOCK_HELD === "1" || env.CI === "true")
     return null;
+  if (env.ATLAS_PROOF === "1")
+    return proofMayStart(env, now)
+      ? null
+      : [
+          `${what} is a proof run, and proof runs start only from ` +
+            `${PROOF_WINDOW.from}:00 to 0${PROOF_WINDOW.to}:00 (owner decision 2026-12-18, DG-597): ` +
+            "in the day the lock belongs to focused runs.",
+          "Start it again after 22:00. Only on the owner's explicit yes for this run may " +
+            "ATLAS_PROOF_DAYTIME=1 start it now.",
+        ].join("\n");
   return [
     `${what} is a proof run: only the test supervisor starts it, once, on merged main ` +
       "(owner decision 2026-11-01). Do not set ATLAS_PROOF yourself.",
@@ -69,16 +93,25 @@ export function proofRefusal(what, env = process.env) {
   ].join("\n");
 }
 
-/** Prints the refusal and exits 2 when `what` is a proof run this process may not start. */
+/**
+ * Prints the refusal and exits 2 when `what` is a proof run this process may not start.
+ * Returns whether this process is a proof run, for `holdHeavyLock`'s `proof` option.
+ */
 export function refuseProofRun(what) {
   const refusal = proofRefusal(what);
-  if (!refusal) return;
-  console.error(refusal);
-  process.exit(2);
+  if (refusal) {
+    console.error(refusal);
+    process.exit(2);
+  }
+  return Boolean(what);
 }
 
-/** Waits for and takes the lock; returns its release (also run when this process exits). */
-export async function holdHeavyLock(label) {
+/**
+ * Waits for and takes the lock; returns its release (also run when this process exits). A
+ * `proof` run waits behind every focused run in the queue and takes the lock only inside the
+ * night window (`proofMayStart`).
+ */
+export async function holdHeavyLock(label, { proof = false } = {}) {
   if (process.env.ATLAS_HEAVY_LOCK_HELD === "1") return () => {};
   let file;
   try {
@@ -88,6 +121,13 @@ export async function holdHeavyLock(label) {
   }
   const release = await acquireLock(file, {
     label,
+    proof,
+    mayStart: () => !proof || proofMayStart(),
+    onHold: () =>
+      console.log(
+        `${label}: first in line, but a proof run starts only from ${PROOF_WINDOW.from}:00 ` +
+          `to 0${PROOF_WINDOW.to}:00; waiting for the night window.`,
+      ),
     onWait: (holder, { position }) =>
       console.log(
         `${label}: waiting for \`${holder.label}\` (pid ${holder.pid}, ` +

@@ -36,8 +36,8 @@ const args =
         }),
       );
 
-refuseProofRun(`\`${label}\` (the whole suite)`);
-await holdHeavyLock(label);
+const proof = refuseProofRun(`\`${label}\` (the whole suite)`);
+await holdHeavyLock(label, { proof });
 const child = spawn(command, args, { stdio: "inherit", env: process.env });
 const stopWatching = watchMemory((free) => {
   console.error(

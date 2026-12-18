@@ -113962,14 +113962,15 @@ async function runSteps(selected, w) {
 
 try {
   // The whole walk (or --from a step on) is a proof run, for the test supervisor only.
-  if (!options.only.length)
-    refuseProofRun(
-      options.from
-        ? `The browser walk from ${options.from} on`
-        : "The whole browser walk",
-    );
+  const proof = options.only.length
+    ? false
+    : refuseProofRun(
+        options.from
+          ? `The browser walk from ${options.from} on`
+          : "The whole browser walk",
+      );
   // Started on its own (not through `pnpm gate --walk`), it still queues behind other heavy runs.
-  await holdHeavyLock("hosted browser walk");
+  await holdHeavyLock("hosted browser walk", { proof });
   await quietMachine();
   let origin = options.origin;
   if (!origin) {

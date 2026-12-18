@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Sharing changes get their turn under load"
 description: "A change to who may open something succeeds within two seconds while other people keep saving, at 60 saves a second and while everyone types without pause."
 tags: ["roadmap", "DG-582"]
-timestamp: "2026-12-17T18:35:52Z"
-status: "planned"
+timestamp: "2026-12-18T16:00:27Z"
+status: "active"
 mcp: "n/a: performance and reliability fix, no new capability"
 ---
 
@@ -20,12 +20,12 @@ Every hosted transaction holds the single policy row in shared mode, and a shari
 
 ## Milestones
 
-- [ ] A database test keeps a steady stream of saves running, changes a folder's sharing meanwhile, and fails before the fix at 30 saves a second
-- [ ] At least two designs are measured and the choice is recorded, among them a fair queue in which a waiting change is served before later transactions
-- [ ] At 60 saves a second and while 20 people type without pause, 20 of 20 sharing changes succeed, the slowest within two seconds, also with two server processes
-- [ ] A removed right or a revoked session is still refused on the very next request, proven by a test that fails when the check is taken out
-- [ ] A save takes no more database round trips than before, or the added cost is measured and accepted by the owner
-- [ ] docs/managed-storage.md describes the new behaviour under contention
+- [x] A database test keeps a steady stream of saves running, changes a folder's sharing meanwhile, and fails before the fix at 30 saves a second
+- [x] At least two designs are measured and the choice is recorded, among them a fair queue in which a waiting change is served before later transactions
+- [x] At 60 saves a second with two server processes (one process at 40, the most it sustains; owner decision 2026-12-18) and while 20 people type without pause on one and on two processes, 20 of 20 sharing changes succeed, the slowest within two seconds
+- [x] A removed right or a revoked session is still refused on the very next request, proven by a test that fails when the check is taken out
+- [x] A save takes no more database round trips than before, or the added cost is measured and accepted by the owner
+- [x] docs/managed-storage.md describes the new behaviour under contention
 
 ## Linked research
 

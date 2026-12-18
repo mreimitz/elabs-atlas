@@ -23,6 +23,8 @@ import {
 import { loadManagedConfig } from "../../server/managed/config.mjs";
 import {
   createPostgresStore,
+  POLICY_CHANGE_ATTEMPTS,
+  POLICY_LOCK_ATTEMPTS,
   SUPPORTED_SCHEMA_VERSION,
 } from "../../server/managed/postgres.mjs";
 import {
@@ -357,14 +359,55 @@ test("every retried policy-lock attempt counts", async (t) => {
       store.transaction(async () => "never", { policyMutation: true }),
       { code: "transaction-retry-required" },
     );
+    // DG-582: a policy change asks POLICY_CHANGE_ATTEMPTS (10) times.
     const attempt = ["BEGIN", "policy-lock UPDATE", "ROLLBACK"];
-    assert.deepEqual(statements.map(label), [
-      ...attempt,
-      ...attempt,
-      ...attempt,
-    ]);
+    assert.equal(POLICY_CHANGE_ATTEMPTS, 10);
+    assert.deepEqual(
+      statements.map(label),
+      Array.from({ length: 10 }, () => attempt).flat(),
+    );
+    assert.equal(requestCost().dbStatements, 30);
+  });
+});
+
+test("an ordinary transaction still asks POLICY_LOCK_ATTEMPTS (3) times", async (t) => {
+  const { store, statements } = fakeDatabase(t, {
+    fail: (text) =>
+      /^SELECT epoch FROM policy_state/.test(text)
+        ? Object.assign(new Error("lock timeout"), { code: "55P03" })
+        : null,
+  });
+  await withRequestCost(async () => {
+    await assert.rejects(
+      store.transaction(async () => "never"),
+      { code: "transaction-retry-required" },
+    );
+    const attempt = ["BEGIN", "policy-lock SHARE", "ROLLBACK"];
+    assert.equal(POLICY_LOCK_ATTEMPTS, 3);
+    assert.deepEqual(
+      statements.map(label),
+      Array.from({ length: 3 }, () => attempt).flat(),
+    );
     assert.equal(requestCost().dbStatements, 9);
   });
+});
+
+test("DG-582: the policy lock queues in the same statement, shared for a transaction and alone for a change", async (t) => {
+  const { store, statements } = fakeDatabase(t);
+  await store.transaction(async () => {});
+  await store.transaction(async () => {}, { policyMutation: true });
+  const locks = statements.filter((text) =>
+    /^SELECT epoch FROM policy_state/.test(text),
+  );
+  assert.equal(locks.length, 2);
+  assert.match(
+    locks[0],
+    /pg_advisory_xact_lock_shared\(hashtextextended\('atlas\.policy-queue',0\)\).*FOR SHARE$/,
+  );
+  assert.match(
+    locks[1],
+    /pg_advisory_xact_lock\(hashtextextended\('atlas\.policy-queue',0\)\).*FOR UPDATE$/,
+  );
 });
 
 test("waiting for a connection that never comes counts nothing", async (t) => {
@@ -662,6 +705,7 @@ test("a write that fails on the policy lock logs every attempt", async (t) => {
   assert.equal(answer.status, 503);
   const [entry] = await completed(logs, 1);
   assert.equal(entry.route, "folders-create");
-  assert.equal(statements.length, 9);
-  assert.equal(entry.dbStatements, 9);
+  // DG-582: 10 attempts of BEGIN, the policy lock and ROLLBACK.
+  assert.equal(statements.length, 30);
+  assert.equal(entry.dbStatements, 30);
 });

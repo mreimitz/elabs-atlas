@@ -223,6 +223,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-job-permission-change.test.mjs",
   "scripts/integration/managed-audit-rollback.test.mjs",
   "scripts/integration/managed-trash-purge.test.mjs",
+  // DG-582: its own database; sharing changes under a stream of saves.
+  "scripts/integration/managed-sharing-under-load.test.mjs",
 ];
 
 /**

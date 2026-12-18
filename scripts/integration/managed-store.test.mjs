@@ -1093,6 +1093,214 @@ test("real PostgreSQL storage acceptance", async (t) => {
       },
     );
     await t.test(
+      "DG-582: a policy change waiting behind a long read is served before every transaction that asked after it, also from another process",
+      async () => {
+        // PostgreSQL lets a new FOR SHARE join the holders of the policy
+        // row while a FOR UPDATE waits, so under steady load a change never
+        // got its turn. Two stores stand for two server processes: a long
+        // read of the first holds the policy lock, a folder change of the
+        // second waits for it, and reads of both processes ask after the
+        // change. They must wait behind the change and see its epoch.
+        const timeouts = {
+          statementMs: 5000,
+          lockMs: 2000,
+          idleTransactionMs: 5000,
+        };
+        const first = createPostgresStore({
+          connectionString,
+          ssl: false,
+          timeouts,
+        });
+        const second = createPostgresStore({
+          connectionString,
+          ssl: false,
+          timeouts,
+        });
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        let release, entered;
+        try {
+          const order = [];
+          const gate = new Promise((resolve) => {
+            release = resolve;
+          });
+          const acquired = new Promise((resolve) => {
+            entered = resolve;
+          });
+          const longRead = first.read(async (tx) => {
+            entered();
+            await gate;
+            return tx.policyEpoch;
+          });
+          await acquired;
+          const change = second.transaction(
+            (tx) => {
+              order.push("change");
+              return tx.folders.create({
+                audit: {
+                  actorId: subject.id,
+                  action: "fixture.folder",
+                  requestId: randomUUID(),
+                },
+                name: "created ahead of later reads",
+                parentId: folder.id,
+                ownerIds: [subject.id],
+              });
+            },
+            { policyMutation: true },
+          );
+          await wait(100);
+          const later = [first, second].map((store) =>
+            store.read((tx) => {
+              order.push("read");
+              return tx.policyEpoch;
+            }),
+          );
+          await wait(150);
+          // The later reads queue behind the waiting change.
+          assert.deepEqual(order, []);
+          release();
+          const [before, created, ...after] = await Promise.all([
+            longRead,
+            change,
+            ...later,
+          ]);
+          assert.equal(created.name, "created ahead of later reads");
+          assert.deepEqual(order, ["change", "read", "read"]);
+          for (const epoch of after)
+            assert.ok(BigInt(epoch) > BigInt(before), `${epoch} > ${before}`);
+        } finally {
+          release?.();
+          await Promise.all([first.close(), second.close()]);
+        }
+      },
+    );
+    await t.test(
+      "DG-582: while a change waits behind a long read of another process, everyone else waits at most one short change attempt",
+      async () => {
+        // A long read of one process (a hosted MCP call's shared read lives
+        // up to 11 s) holds the policy queue shared; a folder change of a
+        // second process queues behind it; transactions of both processes
+        // arrive at 30 a second, and every tenth a read that fails fast
+        // (`bounds` with a 1000 ms lock wait, as comment search and MCP view
+        // writes). Each change attempt waits at most POLICY_CHANGE_LOCK_MS,
+        // so the others flow between attempts: none that fails fast is
+        // refused and none waits long. A holder shorter than the change's
+        // budget is outwaited; a longer one refuses the change, as before.
+        const timeouts = {
+          statementMs: 5000,
+          lockMs: 2000,
+          idleTransactionMs: 15000,
+        };
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+        const outcome = (promise) => {
+          const started = Date.now();
+          return promise.then(
+            (value) => ({ ms: Date.now() - started, value }),
+            (error) => ({ ms: Date.now() - started, error }),
+          );
+        };
+        async function underLoad(holdMs) {
+          const first = createPostgresStore({
+            connectionString,
+            ssl: false,
+            timeouts,
+          });
+          const second = createPostgresStore({
+            connectionString,
+            ssl: false,
+            timeouts,
+          });
+          const stream = [];
+          const quick = [];
+          let stop = false;
+          try {
+            let entered;
+            const acquired = new Promise((resolve) => {
+              entered = resolve;
+            });
+            const holder = first.read(async (tx) => {
+              entered();
+              await wait(holdMs);
+              return tx.folders.get(folder.id);
+            });
+            await acquired;
+            const load = (async () => {
+              for (let i = 0; !stop; i++) {
+                const store = i % 2 ? second : first;
+                stream.push(
+                  outcome(store.transaction((tx) => tx.folders.get(folder.id))),
+                );
+                if (i % 10 === 0)
+                  quick.push(
+                    outcome(
+                      store.read((tx) => tx.folders.get(folder.id), {
+                        bounds: { lockMs: 1000, statementMs: 5000 },
+                      }),
+                    ),
+                  );
+                await wait(33);
+              }
+            })();
+            await wait(200);
+            const change = await outcome(
+              second.transaction(
+                (tx) =>
+                  tx.folders.create({
+                    audit: {
+                      actorId: subject.id,
+                      action: "fixture.folder",
+                      requestId: randomUUID(),
+                    },
+                    name: `created behind a ${holdMs} ms read`,
+                    parentId: folder.id,
+                    ownerIds: [subject.id],
+                  }),
+                { policyMutation: true },
+              ),
+            );
+            await wait(300);
+            stop = true;
+            await load;
+            await holder;
+            return {
+              change,
+              stream: await Promise.all(stream),
+              quick: await Promise.all(quick),
+            };
+          } finally {
+            stop = true;
+            await Promise.all([first.close(), second.close()]);
+          }
+        }
+        for (const holdMs of [2500, 9000]) {
+          const { change, stream, quick } = await underLoad(holdMs);
+          const slowest = Math.max(...stream.map((r) => r.ms));
+          const refused = quick.filter((r) => r.error);
+          const detail = `${holdMs} ms holder: change ${change.error?.code ?? "ok"} after ${change.ms} ms, ${refused.length} of ${quick.length} quick reads refused, ${stream.filter((r) => r.error).length} of ${stream.length} transactions refused, slowest ${slowest} ms`;
+          assert.ok(stream.length >= 50, detail);
+          assert.deepEqual(
+            refused.map((r) => r.error.code),
+            [],
+            detail,
+          );
+          assert.deepEqual(
+            stream.filter((r) => r.error).map((r) => r.error.code),
+            [],
+            detail,
+          );
+          assert.ok(slowest < 1500, detail);
+          if (holdMs === 2500) {
+            assert.equal(change.error, undefined, detail);
+            assert.equal(change.value.name, "created behind a 2500 ms read");
+          } else {
+            assert.equal(change.error?.code, "transaction-retry-required");
+            assert.equal(change.error?.stage, "policy-lock", detail);
+            assert.equal(change.error?.cause?.code, "55P03", detail);
+          }
+        }
+      },
+    );
+    await t.test(
       "outbox is ordered by committed visibility, with terminal repository guard",
       async () => {
         let release, entered, retained;

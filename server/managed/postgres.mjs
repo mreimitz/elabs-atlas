@@ -23,6 +23,31 @@ export { SUPPORTED_SCHEMA_VERSION };
  */
 export const POLICY_LOCK_ATTEMPTS = 3;
 const POLICY_LOCK_PAUSE_MS = 50;
+/**
+ * DG-582: a policy change (`policyMutation` or `registry`) waits for the
+ * policy queue (`policyLockStatement`) at most POLICY_CHANGE_LOCK_MS per
+ * attempt, and asks up to POLICY_CHANGE_ATTEMPTS times with the same random
+ * pause. While it waits, every transaction that asked after it waits behind
+ * it, so each such wait ends well inside the 1000 ms lock wait of the
+ * requests that fail fast (`bounds`: comment search, MCP view writes), even
+ * after the change, once served, holds the lock for its own work (about
+ * 300 ms). Its whole budget, about 6 s, stays that of the three 2-second
+ * attempts before; a long holder (a read of another process) is outwaited
+ * between attempts, while everyone else flows.
+ */
+export const POLICY_CHANGE_LOCK_MS = 500;
+export const POLICY_CHANGE_ATTEMPTS = 10;
+/**
+ * DG-582: policy changes take their connection from a pool of their own,
+ * so they never wait in the queue of a process whose saves use every
+ * connection of the main pool. Its connections carry the change's short
+ * lock wait (POLICY_CHANGE_LOCK_MS) as their lock timeout, so the wait
+ * costs no statement. It bounds every lock wait of a change, also inside
+ * its callback: while a change holds the policy queue alone no other
+ * transaction of the store holds a lock, so a wait there is for work
+ * outside the store (a migration, an operator job) and fails fast.
+ */
+export const POLICY_POOL_MAX = 2;
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 /** A lock timeout on the policy row itself: nothing of the callback has run yet. */
 const policyLockTimeout = (error) =>
@@ -30,6 +55,24 @@ const policyLockTimeout = (error) =>
   error.code === "transaction-retry-required" &&
   error.stage === "policy-lock" &&
   error.cause?.code === "55P03";
+/**
+ * DG-582: the fair queue in front of the policy row. PostgreSQL lets a new
+ * row lock FOR SHARE join the holders of the row while a FOR UPDATE already
+ * waits for it, so under a steady stream of transactions a policy change
+ * never got its turn. A transaction advisory lock waits in the lock
+ * manager's queue instead: a new request that conflicts with one already
+ * waiting waits behind it. Every transaction therefore first takes this
+ * lock, shared, or alone (`exclusive`) for a policy change, and then the
+ * policy row as before; a change is served before every transaction that
+ * asked after it. Both locks are taken in the one statement that read the
+ * epoch before (no added round trip): the advisory lock in its filter, on
+ * the row the scan found, before the row is locked above the scan. Nothing
+ * else is locked before it, so a wait for it can close no cycle inside the
+ * database; it ends at commit or rollback with the row lock. The key is
+ * derived from a name, as the store's other advisory locks derive theirs.
+ */
+const policyLockStatement = (exclusive) =>
+  `SELECT epoch FROM policy_state WHERE singleton=true AND pg_advisory_xact_lock${exclusive ? "" : "_shared"}(hashtextextended('atlas.policy-queue',0)) IS NOT NULL FOR ${exclusive ? "UPDATE" : "SHARE"}`;
 /**
  * DG-332: the read transaction a hosted MCP read call shares
  * (call-scope.mjs) lives at most as long as the call (which its 11-second
@@ -77,8 +120,17 @@ export function createPostgresStore(options = {}) {
   const pool = poolOptions
     ? new pg.Pool({ ...poolOptions, application_name: "atlas-managed" })
     : null;
+  const policyPool = poolOptions
+    ? new pg.Pool({
+        ...poolOptions,
+        max: POLICY_POOL_MAX,
+        lock_timeout: Math.min(POLICY_CHANGE_LOCK_MS, poolOptions.lock_timeout),
+        application_name: "atlas-managed",
+      })
+    : null;
   // Pool errors contain infrastructure details; keep them out of logs and readiness DTOs.
   pool?.on("error", () => {});
+  policyPool?.on("error", () => {});
   // DG-337: this store's (this pool's) presence probe answer, once every
   // probed table is present (`historySchema`); never shared between stores.
   const storeSchema = {};
@@ -136,7 +188,10 @@ export function createPostgresStore(options = {}) {
           !policyLockTimeout(error) ||
           options.bounds ||
           closed ||
-          attempt >= POLICY_LOCK_ATTEMPTS
+          attempt >=
+            (options.policyMutation || options.registry
+              ? POLICY_CHANGE_ATTEMPTS
+              : POLICY_LOCK_ATTEMPTS)
         )
           throw error;
         await pause(Math.random() * POLICY_LOCK_PAUSE_MS * attempt);
@@ -213,8 +268,9 @@ export function createPostgresStore(options = {}) {
     // already waiting for one.
     if (liveSessions.size && poolNeedsConnection())
       for (const session of liveSessions) if (!session.busy) retire(session);
+    const exclusiveLock = policyMutation || registry;
     try {
-      client = await pool.connect();
+      client = await (exclusiveLock ? policyPool : pool).connect();
       client.on("error", onClientError);
       stage = "begin";
       await send("BEGIN");
@@ -224,15 +280,14 @@ export function createPostgresStore(options = {}) {
         stage = "bounds";
         await send(
           "SELECT set_config('lock_timeout',$1,true),set_config('statement_timeout',$2,true)",
-          [`${boundMs(bounds.lockMs)}ms`, `${boundMs(bounds.statementMs)}ms`],
+          [
+            `${exclusiveLock ? Math.min(POLICY_CHANGE_LOCK_MS, boundMs(bounds.lockMs)) : boundMs(bounds.lockMs)}ms`,
+            `${boundMs(bounds.statementMs)}ms`,
+          ],
         );
       }
       stage = "policy-lock";
-      const policy = (
-        await send(
-          `SELECT epoch FROM policy_state WHERE singleton=true FOR ${policyMutation || registry ? "UPDATE" : "SHARE"}`,
-        )
-      ).rows[0];
+      const policy = (await send(policyLockStatement(exclusiveLock))).rows[0];
       if (!policy) throw new StoreError("store-unavailable");
       const guard = () => {
         if (!active || terminal) throw new StoreError("transaction-closed");
@@ -800,7 +855,7 @@ export function createPostgresStore(options = {}) {
     exclusiveIdle,
     async close() {
       closed = true;
-      await pool?.end();
+      await Promise.all([pool?.end(), policyPool?.end()]);
     },
   };
   return store;

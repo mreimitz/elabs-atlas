@@ -21,7 +21,10 @@ import {
   DEFAULT_RATE_LIMIT,
   SLOT_RETRY_SECONDS,
 } from "../../server/managed/mcp/rate-limit.mjs";
-import { POLICY_LOCK_ATTEMPTS } from "../../server/managed/postgres.mjs";
+import {
+  POLICY_CHANGE_ATTEMPTS,
+  POLICY_LOCK_ATTEMPTS,
+} from "../../server/managed/postgres.mjs";
 import { PHOTO_RETRY_MS } from "../../server/managed/profile-services.mjs";
 import { APPROVE_ATTEMPTS } from "../../server/managed/project-services.mjs";
 import { CONVERT_RETRY_AFTER_SECONDS } from "../../server/managed/routes/file-imports.mjs";
@@ -63,6 +66,12 @@ const RETRIES = [
     "3 attempts, a random pause of up to 50 ms × attempt between them",
     POLICY_LOCK_ATTEMPTS,
     3,
+  ],
+  [
+    "A policy change waiting for the policy queue (DG-582)",
+    "10 attempts of at most 500 ms each, a random pause of up to 50 ms × attempt between them",
+    POLICY_CHANGE_ATTEMPTS,
+    10,
   ],
   [
     "An approval whose flow changed under it (`precondition-failed`, `conflict`)",

@@ -1317,4 +1317,139 @@ test("mounted write routes run CSRF, policy and transactions on PostgreSQL", asy
     assertError(refused, 401, "authentication-required");
     assert.ok(refused.headers["set-cookie"]);
   });
+
+  await t.test(
+    "DG-582: under a stream of saves, a removed folder grant and a revoked session are refused on the very next request",
+    async () => {
+      // Milestone 4: the fair queue in front of the policy row must not let
+      // a request answer from before a sharing change or a sign-out that
+      // committed before it was sent. The raw answers are read: status and
+      // body, never a helper's interpretation.
+      const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+      const guest = await employee("Guest"),
+        leaver = await employee("Leaver");
+      const room = await folder("Room", [
+        [owner, "folder-owner"],
+        [guest, "contributor"],
+        [leaver, "contributor"],
+      ]);
+      // The guest keeps a right in another folder, which must stay listed.
+      // Nothing here answers from a remembered decision: the Shared listing
+      // reads its candidates from the grants (`listGrantedCandidates`) and
+      // decides each with facts loaded in the request's own transaction;
+      // the access tree cached by policy epoch holds folder structure only.
+      const lobby = await folder("Lobby", [
+        [owner, "folder-owner"],
+        [guest, "reader"],
+      ]);
+      const own = await send("POST", "/api/v1/documents", guest, {
+        ...documentInput(room.id),
+        title: "Guest document",
+      });
+      assert.equal(own.status, 201, own.body);
+      const documentPath = `/api/v1/documents/${own.json.id}`;
+      // The stream: the author saves into Shared about 30 times a second.
+      let stop = false;
+      const saves = [];
+      const load = (async () => {
+        for (let i = 0; !stop; i++) {
+          saves.push(
+            send("POST", "/api/v1/documents", author, {
+              ...documentInput(shared.id),
+              title: `Load ${i}`,
+            }),
+          );
+          await wait(33);
+        }
+      })();
+      try {
+        // About 20 saves before the change, so it lands in a running stream.
+        await wait(600);
+        const before = await get(documentPath, guest);
+        assert.equal(before.status, 200, before.body);
+        assert.equal(before.json.id, own.json.id);
+        // The folder and the Shared listing show the room before the change.
+        const roomPath = `/api/v1/folders/${room.id}`;
+        const roomBefore = await get(roomPath, guest);
+        assert.equal(roomBefore.status, 200, roomBefore.body);
+        const sharedBefore = await get("/api/v1/shared", guest);
+        assert.equal(sharedBefore.status, 200, sharedBefore.body);
+        assert.deepEqual(
+          sharedBefore.json.items
+            .map((f) => f.id)
+            .filter((id) => id === room.id || id === lobby.id)
+            .sort(),
+          [room.id, lobby.id].sort(),
+        );
+        const grantsPath = `/api/v1/folders/${room.id}/grants`;
+        const listed = await get(grantsPath, owner);
+        assert.equal(listed.status, 200, listed.body);
+        const changed = await send(
+          "PUT",
+          grantsPath,
+          owner,
+          {
+            accessMode: "restricted",
+            owners: [selection(owner)],
+            grants: [
+              { principal: selection(owner), role: "folder-owner" },
+              { principal: selection(leaver), role: "contributor" },
+            ],
+          },
+          { "If-Match": listed.headers.etag },
+        );
+        assert.equal(changed.status, 200, changed.body);
+        // The very next requests of the guest: the folder, the listing, the
+        // document and a write.
+        const roomAfter = await get(roomPath, guest);
+        assert.equal(roomAfter.status, 404, roomAfter.body);
+        assert.equal(roomAfter.json.code, "not-found");
+        const sharedAfter = await get("/api/v1/shared", guest);
+        assert.equal(sharedAfter.status, 200, sharedAfter.body);
+        assert.deepEqual(
+          sharedAfter.json.items
+            .map((f) => f.id)
+            .filter((id) => id === room.id || id === lobby.id),
+          [lobby.id],
+        );
+        const read = await get(documentPath, guest);
+        assert.equal(read.status, 404, read.body);
+        assert.equal(read.json.code, "not-found");
+        const write = await send(
+          "POST",
+          "/api/v1/documents",
+          guest,
+          documentInput(room.id),
+        );
+        assert.equal(write.status, 404, write.body);
+        assert.equal(write.json.code, "not-found");
+        // A sign-out through the store's own revocation while saves go on.
+        const allowed = await send("POST", "/api/v1/documents", leaver, {
+          ...documentInput(room.id),
+          title: "Leaver document",
+        });
+        assert.equal(allowed.status, 201, allowed.body);
+        await store.transaction((tx) =>
+          tx.sessions.revoke({ id: leaver.actor.sessionId }),
+        );
+        const refused = await send(
+          "POST",
+          "/api/v1/documents",
+          leaver,
+          documentInput(room.id),
+        );
+        assert.equal(refused.status, 401, refused.body);
+        assert.equal(refused.json.code, "authentication-required");
+      } finally {
+        stop = true;
+        await load;
+      }
+      const statuses = (await Promise.all(saves)).map((r) => r.status);
+      assert.ok(statuses.length >= 20, `${statuses.length} saves`);
+      assert.deepEqual(
+        statuses.filter((status) => status !== 201),
+        [],
+      );
+    },
+  );
 });

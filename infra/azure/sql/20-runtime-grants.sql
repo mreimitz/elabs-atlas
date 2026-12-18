@@ -310,6 +310,13 @@ GRANT SELECT, INSERT ON public.design_artwork_folds TO atlas_runtime;
 -- nightly backup writes each picture once as theme-artwork/<hash>.<ext>.
 GRANT SELECT, INSERT ON public.theme_artwork TO atlas_runtime;
 
+-- Theme fonts (schema 147, DG-549): the bytes of the font files a theme's
+-- typefaces name as sha256:<hash>, keyed by tenant and content hash. An
+-- upload inserts one row ON CONFLICT DO NOTHING; its triggers refuse UPDATE,
+-- DELETE and TRUNCATE. The backup role has no access yet: the backup does not
+-- carry font files (content-coverage.mjs, backup "open").
+GRANT SELECT, INSERT ON public.theme_fonts TO atlas_runtime;
+
 -- Layout folds (schema 95, DG-328 F): one row per tenant and document design
 -- once the starter run carried its frozen DG-178 layout into the stored
 -- document design (or found nothing to carry); its triggers refuse UPDATE,

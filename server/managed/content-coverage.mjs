@@ -352,6 +352,15 @@ export const TABLE_COVERAGE = Object.freeze({
     restore: "restored",
     omits: { [WHO]: ["uploaded_by", "request_id"], [WHEN]: ["created_at"] },
   },
+  // DG-549 part 1: the font files a theme's typefaces name. Not carried yet: a
+  // restored theme naming one draws that role in the base font (font-unknown)
+  // until the file is uploaded again. Carrying them as the theme artwork is
+  // carried is open work recorded in DG-549's log.
+  theme_fonts: {
+    backup: "open",
+    reason:
+      "font files of a theme's typefaces; the backup does not carry them yet (DG-549)",
+  },
   hosted_design_art: {
     backup: "carried",
     restore: "context",

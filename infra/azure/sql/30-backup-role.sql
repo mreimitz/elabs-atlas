@@ -118,6 +118,8 @@ GRANT SELECT (revision_id, asset_id) ON public.revision_assets TO atlas_backup;
 GRANT SELECT (tenant_id, content_hash, media_type, image_bytes) ON public.theme_artwork TO atlas_backup;
 GRANT SELECT (tenant_id, revision, media_type, image_bytes) ON public.hosted_design_art TO atlas_backup;
 GRANT SELECT (tenant_id, revision, media_type, image_bytes) ON public.hosted_design_pieces TO atlas_backup;
+-- public.theme_fonts (schema 147, DG-549): no access yet. The backup does not
+-- carry a theme's font files; content-coverage.mjs lists the table as open.
 -- public.asset_views (schema 41): no access. View rows are per-person
 -- activity that only points at documents and publications; the backup does
 -- not read them.

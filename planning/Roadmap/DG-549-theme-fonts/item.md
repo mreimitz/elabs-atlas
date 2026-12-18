@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Fonts as files in the theme"
 description: "A theme carries its font files with source and licence, and every content surface (canvas, stories, document pages, print and PDF, the offline published viewer) draws with them; the application look keeps the edition build's fonts."
 tags: ["roadmap", "DG-549"]
-timestamp: "2026-12-17T20:00:14Z"
+timestamp: "2026-12-18T09:00:00Z"
 status: "planned"
 depends_on: ["DG-547"]
 mcp: "in-item"
@@ -21,16 +21,16 @@ Owner 2026-12-05: everything except the app look is part of the theme. Today a t
 
 ## Milestones
 
-- [ ] Font files in the theme with source and licence; policy N6 reworded with owner sign-off
+- [ ] Font files in the theme, with source and licence recorded when given; policy N6 unchanged (owner 2026-12-18)
 - [ ] Every content surface and the published viewer draw with the theme's fonts, with a stated fallback
 - [ ] Font upload over MCP
 
 ## Scope
 
-- Theme fonts gain files: WOFF2 preferred (TTF and OTF accepted and stored as given), per family, weight and style, each with its source and licence text or link.
+- Theme fonts gain files: WOFF2 preferred (TTF and OTF accepted and stored as given), per family, weight and style; a family may record its source and licence text or link, for information only.
 - Every content surface draws with them: diagram canvas, story player, document pages, print and server PDF, and the published viewer, which embeds them because it is self-contained.
 - A missing or failing font falls back to the base font and says so in the design's diagnostics.
-- Product policy N6 is reworded so that a theme records its own fonts' source and licence; the owner signs off the wording before the item lands.
+- Product policy N6 stays as it is: Atlas neither requires nor checks a theme font's licence (owner 2026-12-18).
 - The application look keeps the edition build's fonts (owner 2026-12-05).
 - Upload goes through [DG-551](/Roadmap/completed/DG-551-design-bulk-upload-bundle/item.md) when it exists; until then a single-file upload like artwork's.
 
@@ -53,7 +53,7 @@ Read on 2026-12-05.
 | --- | --- | --- | --- |
 | F1 | Upload a font family with licence to a draft theme | Stored by hash; the theme names it | DB suite |
 | F2 ◆ | Story, document PDF and published viewer on that theme | Text drawn with the uploaded font, including the viewer opened offline | Walk and server PDF check |
-| F3 | Font without a licence record | Proposal refused with a message naming the font | DB suite |
+| F3 | Font without a licence record (deviation by owner decision 2026-12-18: no licence rule) | The theme saves and proposes like any other; nothing warns or refuses | DB suite |
 | F4 | Broken font file | Base font used; diagnostic shown | Unit and walk |
 | F5 | Application interface | Unchanged fonts | Walk screenshot |
 | F6 | Import a bundle that holds font files, then export it | One upload pass sends them with the pictures; the draft theme names them; the export gives them back byte for byte (the font half of DG-551's B1) | DB suite |
@@ -69,6 +69,7 @@ Read on 2026-12-05.
 ## Settled decisions
 
 - Fonts become files uploaded with the theme (owner 2026-12-05). The app look stays in the build (owner 2026-12-05).
+- No licence rule for theme fonts: N6 is not reworded, and a font without a licence is neither refused nor flagged (owner 2026-12-18).
 
 ## Linked research
 

@@ -249,6 +249,10 @@ export const DIAGNOSTIC_MEANINGS = Object.freeze({
   "duplicate-step": "Two flows use the same step number.",
   "unknown-art":
     "art: must be design/<slug>, catalog/illustration-primitives/<slug> or ws/<id>; the node or tile shows its icon instead.",
+  "font-unknown":
+    "A typeface file names a sha256 the tenant's font store does not hold; upload it (design verb font-add). The family is drawn with the base font until then.",
+  "font-broken":
+    "A stored typeface file is damaged (its header does not fit the file); upload a whole copy. The file is not used.",
   "bad-svg":
     "An illustration's svg drawing breaks the safe-SVG rules (guide verb write, kind illustration); the line and column show where the check stopped.",
   "unknown-part":

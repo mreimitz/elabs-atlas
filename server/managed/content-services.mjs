@@ -101,6 +101,7 @@ import {
 } from "./product-catalog.mjs";
 import { referenceDiagnostic } from "./document-pins.mjs";
 import { themeArtworkDiagnostics } from "./theme-artwork-services.mjs";
+import { themeFontDiagnostics } from "./theme-font-services.mjs";
 import { pinnedBlockFacts } from "./block-pins.mjs";
 import {
   highestRetiredIds,
@@ -365,6 +366,11 @@ export function createContentServices(config) {
     if (kind === "theme")
       captured.referenceDiagnostics.push(
         ...(await themeArtworkDiagnostics(tx, {
+          tenantId: c.settings.tenantId,
+          text,
+        })),
+        // DG-549: its typefaces' warnings (a file not held, a damaged file).
+        ...(await themeFontDiagnostics(tx, {
           tenantId: c.settings.tenantId,
           text,
         })),

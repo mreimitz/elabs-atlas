@@ -1187,8 +1187,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     "design-impact-services.mjs": 1,
     // DG-551: an upload link, a download link, the description and a picture
     // that arrive over one, and a file given over one; each gates directly
-    // with c.authenticate(tx) as the link's person.
-    "design-transfer-services.mjs": 5,
+    // with c.authenticate(tx) as the link's person; DG-549 adds a font file that
+    // arrives over one (receiveFont), gated the same way.
+    "design-transfer-services.mjs": 6,
     // Document delete and restore, and (GitHub #16) the folder restore; each gates
     // directly with c.authenticate(tx).
     "deletion-services.mjs": 3,
@@ -1380,6 +1381,8 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     "template-review-services.mjs": 1,
     // DG-328 theme artwork upload (gates directly with c.authenticate(tx)).
     "theme-artwork-services.mjs": 1,
+    // DG-549 theme font upload (gates directly with c.authenticate(tx)).
+    "theme-font-services.mjs": 1,
   });
   // DG-309 added two: the release start's marking and the fix notice claim
   // give-back. DG-319 added one: the project tag adoption. DG-339 added

@@ -139,7 +139,7 @@ test("a colour outside tokens and the extension groups is refused with a plain s
   const top = { ...event, accent: "#7B2D8E" };
   assert.equal(ajvTheme(top), false);
   assert.deepEqual(messages(validateTheme(top, { lookup })), [
-    "accent is not part of a theme. A theme holds colours only under tokens (light, dark) or an extension group (brand, slide, document, diagram, illustration); fonts, logos and artwork have their own groups.",
+    "accent is not part of a theme. A theme holds colours only under tokens (light, dark) or an extension group (brand, slide, document, diagram, illustration); fonts, logos, artwork and typefaces have their own groups.",
   ]);
   const role = { ...event, diagram: { background: "#000000" } };
   assert.equal(ajvTheme(role), false);

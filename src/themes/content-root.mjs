@@ -16,6 +16,9 @@
  * - `illustrationRoles(scheme, theme)` the seven `illustration` roles.
  * - `illustrationDelta(scheme, theme)` the roles where a theme departs from the corporate theme.
  * - `validateResolvedContentTheme(value)` the closed shape a snapshot may carry.
+ * - DG-549: a theme whose effective form names `typefaces` carries them too (`typefaces`, each
+ *   family with its files); the server passes an effective theme with only usable files
+ *   (`withUsableTypefaces`, src/spec/theme-resolution.mjs). Without typefaces nothing changes.
  *
  * The departure properties (`--atlas-delta-<group>-<role>`)
  * Corporate's roles and what today's paint reads are not the same colours everywhere: a print
@@ -98,11 +101,40 @@ const isResolved = (theme) =>
 const CORPORATE_EFFECTIVE = effectiveThemeOf(CORPORATE_THEME);
 const CORPORATE_ROOT = emitThemeRoot(CORPORATE_EFFECTIVE);
 
-function freezeResolved(name, light, dark) {
+/**
+ * DG-549: the typefaces a root carries, each family with its files, deep frozen; null when
+ * there are none (a theme without typefaces resolves exactly as before).
+ */
+function freezeTypefaces(typefaces) {
+  if (!isObject(typefaces)) return null;
+  const out = {};
+  for (const [family, face] of Object.entries(typefaces)) {
+    if (!isObject(face) || !Array.isArray(face.files) || !face.files.length)
+      continue;
+    out[family] = Object.freeze({
+      ...(typeof face.source === "string" ? { source: face.source } : {}),
+      ...(typeof face.licence === "string" ? { licence: face.licence } : {}),
+      files: Object.freeze(
+        face.files.map((file) =>
+          Object.freeze({
+            file: file.file,
+            weight: file.weight,
+            style: file.style,
+          }),
+        ),
+      ),
+    });
+  }
+  return Object.keys(out).length ? Object.freeze(out) : null;
+}
+
+function freezeResolved(name, light, dark, typefaces = null) {
+  const faces = freezeTypefaces(typefaces);
   return Object.freeze({
     name,
     light: Object.freeze(light),
     dark: Object.freeze(dark),
+    ...(faces ? { typefaces: faces } : {}),
   });
 }
 
@@ -134,7 +166,7 @@ function resolveEffective(effective) {
       }
     out[scheme] = properties;
   }
-  return freezeResolved(name, out.light, out.dark);
+  return freezeResolved(name, out.light, out.dark, effective.typefaces);
 }
 
 const CORPORATE_RESOLVED = resolveEffective(CORPORATE_EFFECTIVE);
@@ -147,6 +179,7 @@ const sameValues = (a, b) => {
 };
 /** The corporate theme is the default however it arrived: no key, no root of its own. */
 const canonical = (resolved) =>
+  !resolved.typefaces &&
   resolved.name === CORPORATE_RESOLVED.name &&
   SCHEMES.every((scheme) =>
     sameValues(resolved[scheme], CORPORATE_RESOLVED[scheme]),
@@ -155,6 +188,53 @@ const canonical = (resolved) =>
     : resolved;
 const cache = new WeakMap();
 const rootCache = new WeakMap();
+
+const FAMILY = /^[A-Za-z0-9 -]{1,80}$/;
+const FONT_FILE = /^sha256:[0-9a-f]{64}$/;
+const WEIGHTS = new Set([100, 200, 300, 400, 500, 600, 700, 800, 900]);
+const STYLES = new Set(["normal", "italic"]);
+/** DG-549: the closed shape of a resolved theme's `typefaces`. */
+function validateTypefaces(typefaces, bad) {
+  if (!isObject(typefaces)) throw bad("typefaces");
+  const families = Object.entries(typefaces);
+  if (families.length < 1 || families.length > 16) throw bad("typefaces");
+  for (const [family, face] of families) {
+    if (!FAMILY.test(family) || !isObject(face)) throw bad("typeface");
+    if (
+      Object.keys(face).some(
+        (key) => !["source", "licence", "files"].includes(key),
+      )
+    )
+      throw bad("typeface");
+    for (const [key, limit] of [
+      ["source", 300],
+      ["licence", 2000],
+    ])
+      if (
+        face[key] !== undefined &&
+        (typeof face[key] !== "string" || face[key].length > limit)
+      )
+        throw bad(`typeface ${key}`);
+    if (
+      !Array.isArray(face.files) ||
+      face.files.length < 1 ||
+      face.files.length > 16
+    )
+      throw bad("typeface files");
+    for (const file of face.files)
+      if (
+        !isObject(file) ||
+        Object.keys(file).some(
+          (key) => !["file", "weight", "style"].includes(key),
+        ) ||
+        typeof file.file !== "string" ||
+        !FONT_FILE.test(file.file) ||
+        !WEIGHTS.has(file.weight) ||
+        !STYLES.has(file.style)
+      )
+        throw bad("typeface file");
+  }
+}
 
 /**
  * Throws unless `value` is a `ResolvedContentTheme`: a theme name and, per scheme, only the
@@ -165,9 +245,12 @@ export function validateResolvedContentTheme(value) {
   const bad = (why) => new Error(`Invalid published content theme: ${why}.`);
   if (!isObject(value)) throw bad("not an object");
   if (
-    Object.keys(value).some((key) => !["name", "light", "dark"].includes(key))
+    Object.keys(value).some(
+      (key) => !["name", "light", "dark", "typefaces"].includes(key),
+    )
   )
     throw bad("unknown key");
+  if (value.typefaces !== undefined) validateTypefaces(value.typefaces, bad);
   if (typeof value.name !== "string" || !NAME.test(value.name))
     throw bad("name");
   const allowed = themePropertyNames();
@@ -235,6 +318,7 @@ export function resolveContentTheme(theme) {
         theme.name,
         { ...theme.light },
         { ...theme.dark },
+        theme.typefaces ?? null,
       );
     } catch {
       resolved = CORPORATE_RESOLVED;
@@ -272,7 +356,11 @@ export function contentThemeKey(theme) {
   const resolved = resolveContentTheme(theme);
   if (resolved === CORPORATE_RESOLVED) return "";
   let hash = 5381;
-  const text = JSON.stringify([resolved.light, resolved.dark]);
+  const text = JSON.stringify(
+    resolved.typefaces
+      ? [resolved.light, resolved.dark, resolved.typefaces]
+      : [resolved.light, resolved.dark],
+  );
   for (let i = 0; i < text.length; i += 1)
     hash = (Math.imul(hash, 33) ^ text.charCodeAt(i)) >>> 0;
   return `${resolved.name}.${hash.toString(36)}`;

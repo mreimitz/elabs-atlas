@@ -82,6 +82,8 @@ import { createAnnouncementServices } from "./announcement-services.mjs";
 import { tagsAdapter } from "./routes/tags.mjs";
 import { themeArtworkAdapter } from "./routes/theme-artwork.mjs";
 import { createThemeArtworkServices } from "./theme-artwork-services.mjs";
+import { themeFontsAdapter } from "./routes/theme-fonts.mjs";
+import { createThemeFontServices } from "./theme-font-services.mjs";
 import { designTransfersAdapter } from "./routes/design-transfers.mjs";
 import { createDesignBundleServices } from "./design-bundle-services.mjs";
 import { createDesignTransferServices } from "./design-transfer-services.mjs";
@@ -1630,6 +1632,13 @@ function composeWith({
           seams.createThemeArtworkServices ?? createThemeArtworkServices
         )(serviceConfig),
       });
+      // DG-549: the font files a theme draft's typefaces name, uploaded by
+      // whoever may write that theme and read by anyone signed in.
+      dependencies.themeFonts = themeFontsAdapter({
+        themeFonts: (seams.createThemeFontServices ?? createThemeFontServices)(
+          serviceConfig,
+        ),
+      });
       // DG-551: a whole theme package in and out as one bundle, its files over
       // links of their own. Both go through the content services' design
       // drafts, so a composition whose content services have none offers neither.
@@ -1672,6 +1681,9 @@ function composeWith({
           packageBump: (args) =>
             dependencies.presentationContracts.packageBump(args),
           uploadArtwork: (args) => dependencies.themeArtwork.upload(args),
+          // DG-549: the font verbs upload and look up font files the same way.
+          uploadFont: (args) => dependencies.themeFonts.upload(args),
+          knownFonts: (args) => dependencies.themeFonts.known(args),
           // DG-552: a draft's preview and its sample set, and a proposal's preview, as their
           // routes serve them.
           ...(typeof dependencies.presentationContracts.designPreview ===

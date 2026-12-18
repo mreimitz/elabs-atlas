@@ -26,10 +26,11 @@ import { requireUuid } from "./facts.mjs";
 import { compareVersions } from "../../src/spec/semver.mjs";
 import {
   bundledName,
+  bundleFiles,
   bundleLeftBehind,
   bundlePictures,
   designBundleText,
-  MAX_BUNDLE_PICTURES,
+  MAX_BUNDLE_FILES,
   MAX_DESIGN_BUNDLE_BYTES,
   parseDesignBundle,
   statedIdentity,
@@ -74,16 +75,32 @@ class PlanChanged extends StoreError {
   }
 }
 
-/** The pictures of `hashes` the tenant holds: a Map of hash to `{ mediaType, byteLength }`. */
+/**
+ * The pictures and (DG-549) font files of `hashes` the tenant holds: a Map of hash to
+ * `{ mediaType, byteLength }`. A theme names a hash as one or the other; the stores share none.
+ */
 export async function heldPictures(tx, { tenantId, hashes }) {
   if (!tx.themeArtwork) throw new StoreError("unavailable");
   const held = new Map();
-  for (let at = 0; at < hashes.length; at += KNOWN_BATCH)
+  for (let at = 0; at < hashes.length; at += KNOWN_BATCH) {
+    const batch = hashes.slice(at, at + KNOWN_BATCH);
     for (const [hash, picture] of await tx.themeArtwork.known({
       tenantId,
-      hashes: hashes.slice(at, at + KNOWN_BATCH),
+      hashes: batch,
     }))
       held.set(hash, picture);
+    const fonts = tx.themeFonts
+      ? await tx.themeFonts.known({
+          tenantId,
+          hashes: batch.filter((hash) => !held.has(hash)),
+        })
+      : new Map();
+    for (const [hash, font] of fonts)
+      held.set(hash, {
+        mediaType: font.mediaType,
+        byteLength: font.byteLength,
+      });
+  }
   return held;
 }
 
@@ -343,10 +360,10 @@ export function createDesignBundleServices(config) {
   /** Refuses a bundle whose theme names a picture nobody has sent yet, before anything is made. */
   async function picturesHeld(tx, hashes) {
     if (!hashes.length) return;
-    if (hashes.length > MAX_BUNDLE_PICTURES)
+    if (hashes.length > MAX_BUNDLE_FILES)
       throw uploadRefusal(
         422,
-        `A bundle holds at most ${MAX_BUNDLE_PICTURES} pictures.`,
+        `A bundle holds at most ${MAX_BUNDLE_FILES} pictures and font files.`,
       );
     const held = await heldPictures(tx, { tenantId, hashes });
     const missing = hashes.filter((hash) => !held.has(hash));
@@ -644,7 +661,8 @@ export function createDesignBundleServices(config) {
     async importBundle({ actor, bundle: value, requestId }) {
       commandAudit(actor, "copy.create", requestId);
       const bundle = parseDesignBundle(value);
-      const pictures = bundlePictures(bundle.designs);
+      // DG-549 (F6): the font files its themes name are needed like their pictures.
+      const pictures = bundleFiles(bundle.designs);
       for (let at = 1; ; at++) {
         try {
           return await attempt({ actor, requestId, bundle, pictures });
@@ -685,12 +703,13 @@ export function createDesignBundleServices(config) {
           throw notExported([
             "Its text has errors. Fix them in its Source first.",
           ]);
-        const hashes = bundlePictures(source.designs);
+        // DG-549 (F6): with the font files its themes name, byte for byte.
+        const hashes = bundleFiles(source.designs);
         const held = await heldPictures(tx, { tenantId, hashes });
         const lost = hashes.filter((hash) => !held.has(hash));
         if (lost.length)
           throw notExported([
-            `One of its themes names ${lost.length === 1 ? "a picture" : `${lost.length} pictures`} that Atlas does not hold: ${lost.slice(0, 5).join(", ")}.`,
+            `One of its themes names ${lost.length === 1 ? "a picture or font file" : `${lost.length} pictures or font files`} that Atlas does not hold: ${lost.slice(0, 5).join(", ")}.`,
           ]);
         const pictures = hashes.map((hash) => ({
           hash,

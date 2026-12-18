@@ -1139,6 +1139,10 @@ The migration also adds the generated column `folder_publications.named_audience
 
 Migration `145-design-samples.sql` (DG-552, rollback mark `add-only`) adds `design_samples` and changes no other table: at most 12 rows per design, each naming one document at one position. The design is a theme package's document, the document of a design in no package, or the draft of one nobody published yet; the approval that first publishes such a draft moves its rows to the document it creates, in the same transaction. A write replaces the whole list, and the last write wins. Deleting the design or a chosen document for good deletes the rows that name it. The rows say what to look at, not how anything looks, so the backup leaves them out: after a restore a design owner chooses again. Rollback: deploy the previous release; it does not read them.
 
+### Theme fonts (schema 147)
+
+Migration `147-theme-fonts.sql` (DG-549, rollback mark `add-only`) adds `theme_fonts` and changes no other table. It holds the font files a theme's `typefaces` name, one row per tenant and SHA-256 content hash (the primary key): `media_type` (`font/woff2`, `font/ttf` or `font/otf`), `font_bytes` (at most 8 MiB), `uploaded_by`, `request_id` and `created_at`. A check ties `content_hash` to the 64-hex form; triggers refuse UPDATE and DELETE, so a row is immutable, and `PUBLIC` has no rights. An upload inserts with `ON CONFLICT DO NOTHING`: identical bytes are stored once and a repeat writes nothing. The runtime role gets `SELECT, INSERT`. The backup does not read the table yet (`content-coverage.mjs` marks it open, DG-549); a restore without these rows leaves the theme naming fonts the tenant does not hold, which saves with `font-unknown` warnings and draws in the base font.
+
 ## Projects (schemas 47 and 48)
 
 Migrations `047-projects-slot.sql` and `048-project-kind.sql` (DG-260, RS-23 contract §11) are additive. Checksums 001-046 are unchanged. The product rules they serve are in [managed-platform-contract.md](managed-platform-contract.md#projects-dg-260).

@@ -13,6 +13,8 @@
  * The text is deterministic: `designs` in the package's member order, `files` sorted by hash,
  * so the same package always exports as the same bytes. `files` only describes what the sender
  * has at hand; which pictures an import needs is read from the theme texts (`bundlePictures`).
+ * DG-549 (F6): the font files a theme's `typefaces` name travel the same way (`bundleFonts`,
+ * `bundleFiles` for both), as WOFF2, TrueType or OpenType files.
  * A design the package names but the bundle leaves out stays as it is on the server.
  *
  * Pure: the import and export (design-bundle-services.mjs) decide rights and store.
@@ -28,7 +30,13 @@ import {
 import { DESIGN_NAME_KEYS } from "./design-start.mjs";
 import { assetKind } from "./asset-kinds.mjs";
 import { namedImages, uploadRefusal } from "./theme-artwork-services.mjs";
+import { namedTypefaces } from "./theme-font-services.mjs";
 import { MAX_EFFECTIVE_ARTWORK_PIECES } from "../../src/spec/theme-artwork-rules.mjs";
+import {
+  MAX_TYPEFACE_FILES,
+  MAX_TYPEFACES,
+  themeFontFormat,
+} from "../../src/spec/theme-font-rules.mjs";
 
 export const DESIGN_BUNDLE_FORMAT = "atlas-design-bundle";
 export const DESIGN_BUNDLE_VERSION = 1;
@@ -36,6 +44,10 @@ export const DESIGN_BUNDLE_VERSION = 1;
 export const MAX_DESIGN_BUNDLE_BYTES = 4 * 1024 * 1024;
 /** The most pictures one bundle carries: what one theme may draw from. */
 export const MAX_BUNDLE_PICTURES = MAX_EFFECTIVE_ARTWORK_PIECES;
+/** DG-549: the most font files one bundle carries: what one theme's typefaces may name. */
+export const MAX_BUNDLE_FONTS = MAX_TYPEFACES * MAX_TYPEFACE_FILES;
+/** The most files of any kind one bundle carries. */
+export const MAX_BUNDLE_FILES = MAX_BUNDLE_PICTURES + MAX_BUNDLE_FONTS;
 
 const HASH = /^[a-f0-9]{64}$/;
 const ASSET_REFERENCE = /\basset:[A-Za-z0-9][A-Za-z0-9-]{0,63}\b/g;
@@ -62,9 +74,17 @@ export const bundledName = ({ kind, name }) =>
 
 function checkedFiles(files) {
   if (files === undefined) return [];
-  if (!Array.isArray(files) || files.length > MAX_BUNDLE_PICTURES)
+  // DG-549: font files (by the type the bundle states) count apart from pictures.
+  const fonts = Array.isArray(files)
+    ? files.filter((file) => themeFontFormat(file?.mediaType)).length
+    : 0;
+  if (
+    !Array.isArray(files) ||
+    files.length - fonts > MAX_BUNDLE_PICTURES ||
+    fonts > MAX_BUNDLE_FONTS
+  )
     throw refuse(
-      `The bundle's files are a list of at most ${MAX_BUNDLE_PICTURES} pictures.`,
+      `The bundle's files are a list of at most ${MAX_BUNDLE_PICTURES} pictures and ${MAX_BUNDLE_FONTS} font files.`,
     );
   const seen = new Set();
   for (const file of files) {
@@ -177,20 +197,42 @@ export function statedIdentity(kind, text) {
     : null;
 }
 
+/** The parsed theme values of `designs`. */
+const themeValues = (designs) =>
+  designs
+    .filter(({ kind }) => kind === "theme")
+    .map(
+      ({ text }) =>
+        parseDesignYaml(text, {
+          code: "theme-yaml",
+          what: "theme",
+          limit: MAX_THEME_LENGTH,
+        }).value,
+    );
+
 /** The hashes of the pictures the bundled (or stored) theme texts of `designs` name, sorted. */
 export function bundlePictures(designs) {
   const hashes = new Set();
-  for (const { kind, text } of designs) {
-    if (kind !== "theme") continue;
-    const { value } = parseDesignYaml(text, {
-      code: "theme-yaml",
-      what: "theme",
-      limit: MAX_THEME_LENGTH,
-    });
+  for (const value of themeValues(designs))
     for (const piece of namedImages(value)) hashes.add(piece.hash);
-  }
   return [...hashes].sort();
 }
+
+/** DG-549: the hashes of the font files the theme texts of `designs` name, sorted. */
+export function bundleFonts(designs) {
+  const hashes = new Set();
+  for (const value of themeValues(designs))
+    for (const face of namedTypefaces(value))
+      for (const file of face.files) hashes.add(file.hash);
+  return [...hashes].sort();
+}
+
+/**
+ * Every file the theme texts of `designs` name, pictures and font files, sorted: what a bundle
+ * carries beside its text (DG-549 F6).
+ */
+export const bundleFiles = (designs) =>
+  [...new Set([...bundlePictures(designs), ...bundleFonts(designs)])].sort();
 
 /**
  * The references of `designs` to Image documents (`asset:<id>`): they name a document of this

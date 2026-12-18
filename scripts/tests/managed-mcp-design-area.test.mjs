@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { parse } from "yaml";
 import { assetKind } from "../../server/managed/asset-kinds.mjs";
-import { MAX_BUNDLE_PICTURES } from "../../server/managed/design-bundle.mjs";
+import { MAX_BUNDLE_FILES } from "../../server/managed/design-bundle.mjs";
 import { composeManagedServices } from "../../server/managed/composition.mjs";
 import {
   facadeProblems,
@@ -334,6 +334,9 @@ test("design follows the facade convention in group documents", async () => {
     "artwork-add",
     "artwork-replace",
     "artwork-retire",
+    "font-list",
+    "font-add",
+    "font-retire",
     "upload-links",
     "bundle-import",
     "bundle-export",
@@ -363,6 +366,13 @@ test("design follows the facade convention in group documents", async () => {
   assert.equal(tool.costFor({ verb: "read" }), 2);
   assert.equal(tool.costFor({ verb: "write" }), 4);
   assert.equal(tool.costFor({ verb: "upload-links" }), 2);
+  // DG-549: a theme's own font files.
+  assert.equal(tool.writeFor({ verb: "font-list" }), false);
+  for (const verb of ["font-add", "font-retire"])
+    assert.equal(tool.writeFor({ verb }), true, verb);
+  assert.equal(tool.costFor({ verb: "font-list" }), 2);
+  assert.equal(tool.costFor({ verb: "font-add" }), 4);
+  assert.equal(tool.costFor({ verb: "font-retire" }), 2);
   assert.equal(tool.costFor({ verb: "bundle-import" }), 5);
   assert.equal(tool.costFor({ verb: "bundle-export" }), 3);
 });
@@ -805,7 +815,7 @@ test("DG-551 a theme package travels over links, never through the model", async
   for (const files of [
     ["A".repeat(64)],
     ["abc"],
-    Array(MAX_BUNDLE_PICTURES + 1).fill(HASH),
+    Array(MAX_BUNDLE_FILES + 1).fill(HASH),
   ])
     assert.equal(validate({ verb: "upload-links", files }), false);
   assert.equal(validate({ verb: "bundle-export" }), false);
@@ -1119,10 +1129,12 @@ test("composition offers the facade with the design services; mcpAdapter fails c
     "exportBundle",
     "impact",
     "importBundle",
+    "knownFonts",
     "packageBump",
     "proposalPreview",
     "setSamples",
     "uploadArtwork",
+    "uploadFont",
     "uploadLink",
     "uploadedBundle",
   ]);
@@ -1152,6 +1164,7 @@ test("the contract lists the facade with its operations, actions and version", (
     "getDesignPreview",
     "getDesignDraftPreview",
     "setDesignSamples",
+    "uploadThemeFont",
   ]);
   assert.deepEqual(entry.actions, [
     "mcp.connect",
@@ -1164,7 +1177,7 @@ test("the contract lists the facade with its operations, actions and version", (
     assert.ok(!mcp.exclusions.planned.some((e) => e.family === family), family);
   const raw = mcp.exclusions.excluded.find((e) => e.family === "raw-bytes");
   assert.ok(raw.operations.includes("getThemeArtwork"));
-  assert.equal(mcp.serverInfo.version, "4.70.0"); // DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0, DG-494 (admin_home_featured) to 4.30.0, DG-486 (find comments) to 4.31.0
+  assert.equal(mcp.serverInfo.version, "4.71.0"); // DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0, DG-494 (admin_home_featured) to 4.30.0, DG-486 (find comments) to 4.31.0
   assert.ok(GUIDE_TOPICS.includes("design"));
   // The DG-420 design tools stay as they are.
   for (const name of [

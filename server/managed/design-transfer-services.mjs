@@ -25,8 +25,8 @@ import {
   createServiceContext,
 } from "./service-context.mjs";
 import {
-  bundlePictures,
-  MAX_BUNDLE_PICTURES,
+  bundleFiles,
+  MAX_BUNDLE_FILES,
   parseDesignBundle,
 } from "./design-bundle.mjs";
 import { heldPictures } from "./design-bundle-services.mjs";
@@ -36,6 +36,11 @@ import {
   THEME_ARTWORK_UPLOAD_ACTION,
   uploadRefusal,
 } from "./theme-artwork-services.mjs";
+import {
+  checkThemeFont,
+  THEME_FONT_UPLOAD_ACTION,
+} from "./theme-font-services.mjs";
+import { sniffFontType } from "../../src/spec/theme-font-rules.mjs";
 
 /** The longest a link works, and how long the bundle it brought is kept. */
 export const LINK_MS = 15 * 60 * 1000;
@@ -179,11 +184,12 @@ export function createDesignTransferServices(config) {
 
   async function receiveBundle({ link, actor, bytes }) {
     const text = bytes.toString("utf8");
-    const pictures = bundlePictures(parseDesignBundle(text).designs);
-    if (pictures.length > MAX_BUNDLE_PICTURES)
+    // DG-549 (F6): the font files its themes name are announced like their pictures.
+    const pictures = bundleFiles(parseDesignBundle(text).designs);
+    if (pictures.length > MAX_BUNDLE_FILES)
       throw uploadRefusal(
         422,
-        `A bundle holds at most ${MAX_BUNDLE_PICTURES} pictures.`,
+        `A bundle holds at most ${MAX_BUNDLE_FILES} pictures and font files.`,
       );
     return store.transaction(async (tx) => {
       const state = await c.authenticate(tx, actor);
@@ -195,13 +201,48 @@ export function createDesignTransferServices(config) {
       return { file: BUNDLE_FILE, missing };
     });
   }
+  /**
+   * DG-549 (F6): a font file over the link, told from a picture by its own first bytes (WOFF2,
+   * TrueType, OpenType), checked as an upload is and stored in the theme font store.
+   */
+  async function receiveFont({ link, actor, file, bytes, requestId }) {
+    const audit = commandAudit(actor, THEME_FONT_UPLOAD_ACTION, requestId);
+    const font = checkThemeFont({ bytes: new Uint8Array(bytes) });
+    return store.transaction(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      await allowed(tx, actor, state, file);
+      if (!tx.themeFonts) throw new StoreError("unavailable");
+      await useOnce(tx, link, file);
+      const stored = await tx.themeFonts.put({
+        tenantId,
+        mediaType: font.mediaType,
+        bytes: font.bytes,
+        actorId: actor.id,
+        requestId,
+      });
+      if (stored.hash !== file) throw new StoreError("invalid-input");
+      if (stored.created)
+        await tx.audit.append({
+          ...audit,
+          resourceId: link.id,
+          details: {
+            font: `sha256:${file}`,
+            mediaType: stored.mediaType,
+            byteLength: font.bytes.length,
+          },
+        });
+      return { file, created: stored.created };
+    });
+  }
   async function receivePicture({ link, actor, file, bytes, requestId }) {
-    const audit = commandAudit(actor, THEME_ARTWORK_UPLOAD_ACTION, requestId);
     if (sha256(bytes) !== file)
       throw uploadRefusal(
         422,
         "These bytes do not have the hash the link names. Send the file the bundle lists under this hash, unchanged.",
       );
+    if (sniffFontType(new Uint8Array(bytes)))
+      return receiveFont({ link, actor, file, bytes, requestId });
+    const audit = commandAudit(actor, THEME_ARTWORK_UPLOAD_ACTION, requestId);
     const picture = checkThemeArtwork({
       contentType: mediaTypeOf(bytes),
       bytes,
@@ -244,7 +285,7 @@ export function createDesignTransferServices(config) {
       requireKey(actor);
       if (
         !Array.isArray(files) ||
-        files.length > MAX_BUNDLE_PICTURES ||
+        files.length > MAX_BUNDLE_FILES ||
         files.some((hash) => typeof hash !== "string" || !HASH.test(hash))
       )
         throw new StoreError("invalid-input");
@@ -340,7 +381,10 @@ export function createDesignTransferServices(config) {
             file === BUNDLE_FILE
               ? await tx.designTransfers.file({ id: link.id, file })
               : ((await tx.themeArtwork.get(wanted)) ??
-                (await tx.themeArtwork.frozen(wanted)));
+                (await tx.themeArtwork.frozen(wanted)) ??
+                // DG-549 (F6): a font file the bundle names, byte for byte.
+                (await tx.themeFonts?.get(wanted)) ??
+                null);
           if (!given) throw invalidLink();
           await useOnce(tx, link, file);
           return file === BUNDLE_FILE

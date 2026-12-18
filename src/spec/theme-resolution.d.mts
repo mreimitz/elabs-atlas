@@ -157,6 +157,8 @@ export interface EffectiveTheme {
   /** An artwork slug, or null for brand-ui's own lockup. */
   logos: Record<string, string | null>;
   artwork: Record<string, Record<string, unknown>>;
+  /** DG-549: font families by name, present only when a layer names one; null retires. */
+  typefaces?: Record<string, TypefaceValue | null>;
   /** The layer (`content`, `design:<name>`, `theme:<name>`) that wrote each key. */
   origin: {
     light: Record<string, string>;
@@ -164,8 +166,29 @@ export interface EffectiveTheme {
     fonts: Record<string, string>;
     logos: Record<string, string>;
     artwork: Record<string, string>;
+    typefaces?: Record<string, string>;
   };
 }
+/** DG-549: one font family of a theme's `typefaces`. */
+export interface TypefaceValue {
+  source?: string;
+  licence?: string;
+  files: { file: string; weight: number; style: "normal" | "italic" }[];
+}
+export function usableTypefaces(
+  effective: EffectiveTheme,
+  usable: Iterable<string>,
+  base?: BaseTheme,
+): {
+  typefaces: Record<string, TypefaceValue>;
+  fonts: Record<string, string | null>;
+  fallbacks: { role: string; family: string }[];
+};
+export function withUsableTypefaces(
+  effective: EffectiveTheme,
+  usable: Iterable<string>,
+  base?: BaseTheme,
+): EffectiveTheme;
 export function mergeThemeLayers(
   layers: { origin: string; layer: Record<string, unknown> }[],
   base?: BaseTheme,

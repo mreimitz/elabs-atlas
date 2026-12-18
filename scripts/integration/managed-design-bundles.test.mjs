@@ -8,6 +8,7 @@ import {
   svgPicture,
   WEBP_PICTURE,
 } from "../tests/helpers/theme-pictures.mjs";
+import { ttfFont, woff2Font } from "../tests/helpers/theme-fonts.mjs";
 import { packageWorld, paperText, THEME } from "./design-packages-fixture.mjs";
 import { mcpFacade } from "./mcp-facade-fixture.mjs";
 import { call } from "./template-versions-fixture.mjs";
@@ -24,6 +25,7 @@ import { call } from "./template-versions-fixture.mjs";
  * - B4: exported and imported into another server, the bundle comes back byte for byte.
  * - B5: who owns no Design section gets no link; who owns one changes only that one.
  * - B8 and broken bundles: refused, nothing written.
+ * - DG-549 F6: a theme's font files go in and out with its pictures, byte for byte.
  *
  * Run: node scripts/test-managed-db.mjs --suite managed-design-bundles
  */
@@ -662,4 +664,107 @@ test("B8: a picture with a script and a bundle that does not fit are refused, no
     );
     assert.deepEqual(await d.stored(), held, state);
   }
+});
+
+test("DG-549 F6: a theme's font files travel with its bundle, byte for byte", async (t) => {
+  const from = await bundleWorld(t);
+  const to = await bundleWorld(t);
+  const pictures = brandPictures();
+  const fonts = {
+    "font-regular": { bytes: woff2Font("harbour"), mediaType: "font/woff2" },
+    "font-bold": { bytes: ttfFont("harbour-bold"), mediaType: "font/ttf" },
+  };
+  const bundle = brandBundle(from, pictures);
+  const theme = YAML.parse(bundle.designs[0].text);
+  theme.fonts = { ...theme.fonts, display: "Harbour Sans" };
+  // No licence: the owner's decision of 2026-12-18 asks for none.
+  theme.typefaces = {
+    "Harbour Sans": {
+      source: "The harbour foundry",
+      files: [
+        {
+          file: `sha256:${sha(fonts["font-regular"].bytes)}`,
+          weight: 400,
+          style: "normal",
+        },
+        {
+          file: `sha256:${sha(fonts["font-bold"].bytes)}`,
+          weight: 700,
+          style: "normal",
+        },
+      ],
+    },
+  };
+  bundle.designs[0].text = YAML.stringify(theme);
+  const files = { ...pictures, ...fonts };
+
+  // In: the fonts are asked for like the pictures and stored in the font store.
+  const agent = await from.keyOf(from.paula);
+  const sent = await from.upload(agent, bundle, files);
+  assert.equal(sent.missing.length, 51);
+  const made = await from.ask(agent, {
+    verb: "bundle-import",
+    uploadId: sent.uploadId,
+  });
+  assert.equal(made.created, true);
+  for (const { bytes, mediaType } of Object.values(fonts)) {
+    const { rows } = await from.w.db.query(
+      "SELECT font_bytes,media_type,uploaded_by FROM theme_fonts WHERE content_hash=$1",
+      [sha(bytes)],
+    );
+    assert.equal(rows.length, 1);
+    assert.ok(rows[0].font_bytes.equals(bytes));
+    assert.equal(rows[0].media_type, mediaType);
+    assert.equal(rows[0].uploaded_by, from.paula.actor.id);
+  }
+  const themeDraft = made.designs.find((x) => x.kind === "theme").documentId;
+  const head = (
+    await from.w.db.query(
+      "SELECT r.valid,r.diagnostics FROM documents d JOIN revisions r ON r.id=d.head_revision_id WHERE d.id=$1",
+      [themeDraft],
+    )
+  ).rows[0];
+  assert.equal(head.valid, true);
+  assert.deepEqual(
+    (head.diagnostics ?? []).filter((x) => x.code.startsWith("font-")),
+    [],
+  );
+
+  /** An export as a script fetches it: the bundle's text and every file by its hash. */
+  const download = async (d, who, documentId) => {
+    const link = await d.ask(who, { verb: "bundle-export", documentId });
+    const text = await d.fetchFile(link.url, "bundle");
+    assert.equal(text.status, 200, text.body);
+    const got = {};
+    for (const { hash, mediaType, bytes } of text.json.files) {
+      const file = await d.fetchFile(link.url, hash);
+      assert.equal(file.status, 200, file.body);
+      assert.equal(file.headers["content-type"], mediaType);
+      assert.equal(file.bytes.length, bytes);
+      assert.equal(sha(file.bytes), hash);
+      got[hash] = { bytes: file.bytes, mediaType };
+    }
+    return { text: text.bytes, bundle: text.json, files: got };
+  };
+  const out = await download(from, agent, made.package.documentId);
+  assert.equal(Object.keys(out.files).length, 51);
+  for (const { bytes, mediaType } of Object.values(fonts)) {
+    const file = out.files[sha(bytes)];
+    assert.ok(file, "the font is listed");
+    assert.ok(file.bytes.equals(bytes), "byte for byte");
+    assert.equal(file.mediaType, mediaType);
+  }
+
+  // Into a server that never saw the brand, and out again: the same bundle.
+  const other = await to.keyOf(to.paula);
+  const moved = await to.upload(other, out.bundle, out.files);
+  assert.equal(moved.missing.length, 51);
+  const arrived = await to.ask(other, {
+    verb: "bundle-import",
+    uploadId: moved.uploadId,
+  });
+  const back = await download(to, other, arrived.package.documentId);
+  assert.ok(back.text.equals(out.text), "the bundle there");
+  for (const { bytes } of Object.values(fonts))
+    assert.ok(back.files[sha(bytes)].bytes.equals(bytes));
 });

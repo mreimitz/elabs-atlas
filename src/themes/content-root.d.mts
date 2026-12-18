@@ -8,11 +8,27 @@ export type ContentThemeDocument = Readonly<{
   [key: string]: unknown;
 }>;
 
+/** DG-549: one file of a typeface, a stored font by content hash. */
+export interface ResolvedTypefaceFile {
+  readonly file: string;
+  readonly weight: 100 | 200 | 300 | 400 | 500 | 600 | 700 | 800 | 900;
+  readonly style: "normal" | "italic";
+}
+
+/** DG-549: a font family a theme draws from its own files. */
+export interface ResolvedTypeface {
+  readonly source?: string;
+  readonly licence?: string;
+  readonly files: readonly ResolvedTypefaceFile[];
+}
+
 /** What a host carries: per scheme, the custom properties of its root. A snapshot embeds this. */
 export interface ResolvedContentTheme {
   readonly name: string;
   readonly light: Readonly<Record<string, string>>;
   readonly dark: Readonly<Record<string, string>>;
+  /** DG-549: present only when the theme names typefaces with usable files. */
+  readonly typefaces?: Readonly<Record<string, ResolvedTypeface>>;
 }
 
 /** A host's theme, in any form it can reach the browser. */

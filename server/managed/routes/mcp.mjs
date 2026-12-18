@@ -517,7 +517,8 @@ const pastWriteBound = (text) =>
  *   the history facade (DG-335): the timeline list, compare and summary
  *   edits, through the same adapter as the history timeline routes.
  *   `design` (`{impact, packageBump, uploadArtwork}`, DG-335; DG-552 adds the optional
- *   `draftPreview` and `setSamples`) is optional and, with the
+ *   `draftPreview` and `setSamples`, DG-549 the optional `uploadFont` and `knownFonts` of
+ *   the theme font adapter) is optional and, with the
  *   personal adapter's `designArea` and the copy adapter's
  *   `createDesignDraft`, adds the design facade: the presentation contract
  *   service's `designImpact` and `packageBump` and the theme artwork adapter's `upload`, the

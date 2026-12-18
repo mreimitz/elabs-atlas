@@ -390,7 +390,14 @@ export function contentLinks(kind, data) {
 // ---------------------------------------------------------------------------------------------
 // Layers.
 
-const THEME_GROUPS = ["tokens", ...COLOUR_GROUPS, "fonts", "logos", "artwork"];
+const THEME_GROUPS = [
+  "tokens",
+  ...COLOUR_GROUPS,
+  "fonts",
+  "logos",
+  "artwork",
+  "typefaces",
+];
 
 /** The theme-shaped part of a theme manifest (or of any theme-shaped value). */
 function themeShape(value) {
@@ -573,8 +580,81 @@ export function mergeThemeLayers(
         out.artwork[slug] = structuredClone(piece);
         origin.artwork[slug] = from;
       }
+  // Typefaces (DG-549): by family, the nearest whole, like artwork; null retires a family (it is
+  // drawn as the edition draws it). Present only when a layer names one, so a theme without
+  // typefaces resolves exactly as before.
+  if (list.some(({ layer }) => isObject(layer.typefaces))) {
+    out.typefaces = {};
+    origin.typefaces = {};
+    for (const { origin: from, layer } of [...list].reverse())
+      for (const [family, face] of Object.entries(
+        isObject(layer.typefaces) ? layer.typefaces : {},
+      ))
+        if (face === null || isObject(face)) {
+          out.typefaces[family] = face === null ? null : structuredClone(face);
+          origin.typefaces[family] = from;
+        }
+  }
   out.origin = origin;
   return out;
+}
+
+/** The value `base` gives the font role `role` when no theme writes it. */
+const baseFont = (base, role) => {
+  const fallback = base.defaults.fonts?.[role];
+  return base.atlas.light?.[fallback] ?? base.tokens.light?.[fallback] ?? null;
+};
+
+/**
+ * DG-549: the typefaces of an effective theme (`mergeThemeLayers`) a surface may draw, given the
+ * set of font file hashes (bare hex) that are stored and whole (`usable`):
+ * `{ typefaces, fonts, fallbacks }`.
+ * - `typefaces`: each family with only its usable files, in order; a family left with none is
+ *   dropped, and so is a retired (null) family;
+ * - `fonts`: the effective fonts, with every role whose family had files but none usable set to
+ *   the base font (the role's default), so nothing names a font that cannot load;
+ * - `fallbacks`: `[{ role, family }]` of the roles that fell back.
+ * A family the theme names without a typeface entry is untouched: the edition draws it.
+ */
+export function usableTypefaces(effective, usable, base = SHIPPED_BASE) {
+  const typefaces = {};
+  const lost = new Set();
+  const held = usable instanceof Set ? usable : new Set(usable ?? []);
+  for (const [family, face] of Object.entries(
+    isObject(effective?.typefaces) ? effective.typefaces : {},
+  )) {
+    if (!isObject(face)) continue;
+    const files = (Array.isArray(face.files) ? face.files : []).filter(
+      (file) =>
+        typeof file?.file === "string" &&
+        held.has(file.file.replace(/^sha256:/, "")),
+    );
+    if (files.length)
+      typefaces[family] = {
+        ...structuredClone(face),
+        files: structuredClone(files),
+      };
+    else lost.add(family);
+  }
+  const fonts = { ...(isObject(effective?.fonts) ? effective.fonts : {}) };
+  const fallbacks = [];
+  for (const [role, family] of Object.entries(fonts))
+    if (typeof family === "string" && lost.has(family)) {
+      fonts[role] = baseFont(base, role);
+      fallbacks.push({ role, family });
+    }
+  return { typefaces, fonts, fallbacks };
+}
+
+/**
+ * DG-549: `effective` with only the typefaces a surface may draw (`usableTypefaces`): its
+ * `typefaces` the usable families, its `fonts` with the base font where a family has no usable
+ * file. `effective` itself when it names no typefaces.
+ */
+export function withUsableTypefaces(effective, usable, base = SHIPPED_BASE) {
+  if (!isObject(effective) || !isObject(effective.typefaces)) return effective;
+  const { typefaces, fonts } = usableTypefaces(effective, usable, base);
+  return { ...effective, typefaces, fonts };
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -207,6 +207,7 @@ test("the catalog routes keep the removed local mode's paths and methods, and on
     "GET /api/catalog/all",
     "GET /api/catalog/design",
     "GET /api/catalog/design-art/{slug}/{file}",
+    "GET /api/catalog/design-font/{file}",
     "GET /api/catalog/documentation",
     "GET /api/catalog/revision",
     "POST /api/catalog/design/piece",

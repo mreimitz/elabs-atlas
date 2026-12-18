@@ -2212,7 +2212,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // 1.89.0 (DG-552) a design draft's preview and its chosen samples (getDesignDraftPreview).
   // 1.90.0 (DG-552 V4) a personal API key opens a draft's preview pictures (owner 2026-12-18).
   // 1.91.0 (DG-540) a document shows a whiteboard by ::whiteboard.
-  assert.equal(contract.info.version, "1.91.0");
+  // 1.92.0 (DG-549) a theme's own font files (uploadThemeFont, getThemeFont).
+  assert.equal(contract.info.version, "1.92.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

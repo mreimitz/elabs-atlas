@@ -17,6 +17,7 @@ import {
 } from "./transport.mjs";
 import { invalid, parseQuery, writeError } from "./domain.mjs";
 import { readJsonBody, requireJsonContentType } from "./body.mjs";
+import { getDesignFont } from "./theme-fonts.mjs";
 
 /**
  * The hosted catalog over HTTP (DG-108): the `/api/catalog/*` paths, request bodies and
@@ -482,6 +483,14 @@ export const catalogRoutes = defineRoutes([
     method: "GET",
     path: "/api/catalog/design-art/{slug}/{file}",
     handler: getDesignArt,
+  },
+  {
+    // DG-549: a theme font's drawing address, the read rules of design-art
+    // (routes/theme-fonts.mjs getDesignFont, over dependencies.themeFonts).
+    name: "catalog-design-font-read",
+    method: "GET",
+    path: "/api/catalog/design-font/{file}",
+    handler: getDesignFont,
   },
   {
     name: "catalog-design-art-write",

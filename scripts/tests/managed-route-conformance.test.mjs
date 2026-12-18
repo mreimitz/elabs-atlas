@@ -117,6 +117,11 @@ const NON_ID_PARAMS = Object.freeze({
     reason:
       "A design's slug and an artwork file name (routes/catalog.mjs), not resource ids; the foundation still refuses `..` and encoded slashes.",
   },
+  "GET catalog-design-font-read": {
+    params: ["file"],
+    reason:
+      "A font file name, its content hash and extension (routes/catalog.mjs, DG-549), not a resource id; the foundation still refuses `..` and encoded slashes.",
+  },
   "GET mcp-skill-download": {
     params: ["skill"],
     reason:
@@ -194,6 +199,7 @@ const VALID_INPUT = Object.freeze({
   },
   "GET link-info": { query: "url=https%3A%2F%2Fexample.com%2F" },
   "GET theme-artwork-read": { query: `image=sha256:${"a".repeat(64)}` },
+  "GET theme-fonts-read": { query: `font=sha256:${"a".repeat(64)}` },
   "GET mcp-skill-download": { params: { skill: "atlas" } },
   "PUT profile-write": { body: { displayName: "Ada" } },
   "PUT avatar-write": { body: { data: "AAAA" } },

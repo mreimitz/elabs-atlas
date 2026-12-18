@@ -26,6 +26,7 @@ import {
   inspectImageDescriptor,
 } from "./image-descriptor.mjs";
 import { themeArtworkDiagnostics } from "./theme-artwork-services.mjs";
+import { themeFontDiagnostics } from "./theme-font-services.mjs";
 import { MAX_OWNED_CHARTS, OWNED_KIND } from "./owned-charts.mjs";
 import { referencedIds, restoreUnits } from "./restore-order.mjs";
 import { RESTORABLE_KINDS } from "./content-coverage.mjs";
@@ -1243,6 +1244,11 @@ export function createRestoreServices(config) {
             hash,
             { mediaType: f.contentType, byteLength: f.byteLength },
           ]),
+        })),
+        // DG-549: the typefaces' warnings, against the fonts the tenant holds.
+        ...(await themeFontDiagnostics(tx, {
+          tenantId: c.settings.tenantId,
+          text: l.text,
         })),
       );
     return captured;

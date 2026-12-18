@@ -109,7 +109,8 @@ test("catalog curation and profile routes are recorded exclusions of 2026-11-12,
     assert.ok(entry.reason.length > 20, entry.family);
     assert.match(entry.decision, /^Owner decision 2026-11-12: /, entry.family);
   }
-  assert.equal(exclusions[0].routes.length, 16);
+  // DG-549: the drawing address of a theme font, beside design-art.
+  assert.equal(exclusions[0].routes.length, 17);
   assert.equal(exclusions[1].routes.length, 5);
   const byFamily = Object.fromEntries(exclusions.map((e) => [e.family, e]));
   for (const family of ["catalog-curation", "profile"]) {

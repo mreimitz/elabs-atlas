@@ -15,6 +15,14 @@ import {
   THEME_ARTWORK_FORMATS,
   THEME_ARTWORK_KINDS,
 } from "../../src/spec/theme-artwork-rules.mjs";
+import {
+  MAX_TYPEFACE_FILES,
+  MAX_TYPEFACE_LICENCE,
+  MAX_TYPEFACE_SOURCE,
+  MAX_TYPEFACES,
+  TYPEFACE_STYLES,
+  TYPEFACE_WEIGHTS,
+} from "../../src/spec/theme-font-rules.mjs";
 
 /**
  * The brand-ui token names a theme may override, in contract order (241 for 6.0.0): the light
@@ -67,7 +75,7 @@ const groupDescriptions = {
 export default {
   $schema: "https://json-schema.org/draft/2020-12/schema",
   title: "Atlas theme v1",
-  description: `A stored theme (DG-320; RS-27 concept §3.1): overrides of its parent only. \`tokens\` overrides base tokens by scheme, exactly the names of ${THEME_TOKEN_CONTRACT} (THEME_TOKEN_NAMES); the extension groups (brand, fonts, logos, artwork, slide, document, diagram, illustration) override Atlas roles, a bare colour applying to both schemes. \`extends\` is \`base\` (the shipped theme) or one stored theme that extends \`base\` (depth at most 2), checked by server/managed/theme.mjs.`,
+  description: `A stored theme (DG-320; RS-27 concept §3.1): overrides of its parent only. \`tokens\` overrides base tokens by scheme, exactly the names of ${THEME_TOKEN_CONTRACT} (THEME_TOKEN_NAMES); the extension groups (brand, fonts, logos, artwork, slide, document, diagram, illustration) override Atlas roles, a bare colour applying to both schemes; \`typefaces\` (DG-549) names the font files of a family. \`extends\` is \`base\` (the shipped theme) or one stored theme that extends \`base\` (depth at most 2), checked by server/managed/theme.mjs.`,
   type: "object",
   additionalProperties: false,
   required: ["theme", "version", "extends"],
@@ -111,6 +119,17 @@ export default {
       propertyNames: { $ref: "#/$defs/piece-slug" },
       additionalProperties: {
         anyOf: [{ $ref: "#/$defs/artwork" }, { type: "null" }],
+      },
+    },
+    typefaces: {
+      description:
+        "DG-549: font families by name (the names `fonts` roles use), each drawn from font files stored by content hash. Merges by family. A family is null when this theme retires it: it is drawn as the edition draws it, whatever a farther layer holds. A family without usable files falls back to the base font.",
+      type: "object",
+      minProperties: 1,
+      maxProperties: MAX_TYPEFACES,
+      propertyNames: { $ref: "#/$defs/font" },
+      additionalProperties: {
+        anyOf: [{ $ref: "#/$defs/typeface" }, { type: "null" }],
       },
     },
     ...Object.fromEntries(
@@ -157,6 +176,45 @@ export default {
       minLength: 1,
       maxLength: 80,
       pattern: "^[A-Za-z0-9 -]+$",
+    },
+    typeface: {
+      description:
+        "One font family: its files, one per weight and style, and, for information only, where it comes from and its licence (owner decision 2026-12-18: neither is required or checked).",
+      type: "object",
+      additionalProperties: false,
+      required: ["files"],
+      properties: {
+        source: {
+          description:
+            "Optional, for information: where the font comes from (a foundry, a project, a link).",
+          type: "string",
+          minLength: 1,
+          maxLength: MAX_TYPEFACE_SOURCE,
+        },
+        licence: {
+          description:
+            "Optional, for information: the font's licence, its text or a link to it. Atlas does not check it.",
+          type: "string",
+          minLength: 1,
+          maxLength: MAX_TYPEFACE_LICENCE,
+        },
+        files: {
+          type: "array",
+          minItems: 1,
+          maxItems: MAX_TYPEFACE_FILES,
+          items: { $ref: "#/$defs/typeface-file" },
+        },
+      },
+    },
+    "typeface-file": {
+      type: "object",
+      additionalProperties: false,
+      required: ["file", "weight", "style"],
+      properties: {
+        file: { type: "string", pattern: "^sha256:[0-9a-f]{64}$" },
+        weight: { enum: [...TYPEFACE_WEIGHTS] },
+        style: { enum: [...TYPEFACE_STYLES] },
+      },
     },
     artwork: {
       type: "object",

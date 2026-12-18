@@ -95,13 +95,72 @@ export function plainThemeMessage(
   }
   if (group === "artwork" && parts.length === 2 && keyword === "propertyNames")
     return `${second} is not a valid artwork name: use lowercase letters, digits and hyphens.`;
+  if (group === "typefaces") return plainTypefaceMessage(diagnostic, parts);
   return null;
+}
+
+/** DG-549: the plain sentence for a schema diagnostic under `typefaces`, or null. */
+function plainTypefaceMessage({ keyword }, parts) {
+  const [, family, field, index, key] = parts;
+  if (parts.length === 1)
+    return keyword === "maxProperties"
+      ? "typefaces holds at most 16 families."
+      : "typefaces is a map of font families, each with its files (and, if you like, its source and licence).";
+  if (parts.length === 2 && keyword === "propertyNames")
+    return `${family} is not a valid font family name: use letters, digits, spaces and hyphens, at most 80 characters.`;
+  if (parts.length === 2)
+    return keyword === "required"
+      ? `typefaces.${family} needs at least one file.`
+      : `typefaces.${family} is a family with files (and optionally source and licence), or null to retire it.`;
+  if (parts.length === 3 && keyword === "required")
+    return `typefaces.${family} needs at least one file.`;
+  if (field === "source")
+    return `typefaces.${family}.source says where the font comes from, in at most 300 characters.`;
+  if (field === "licence")
+    return `typefaces.${family}.licence is the licence's text or a link to it, in at most 2000 characters.`;
+  if (field === "files" && parts.length === 3)
+    return `typefaces.${family}.files lists 1 to 16 files, each with file, weight and style.`;
+  if (field === "files" && key === "file")
+    return `typefaces.${family}.files.${index}.file names a stored font as sha256: and 64 hex digits.`;
+  if (field === "files" && key === "weight")
+    return `typefaces.${family}.files.${index}.weight is one of 100, 200, 300, 400, 500, 600, 700, 800 or 900.`;
+  if (field === "files" && key === "style")
+    return `typefaces.${family}.files.${index}.style is normal or italic.`;
+  if (field === "files")
+    return `typefaces.${family}.files.${index} takes file, weight and style.`;
+  if (parts.length === 3 && keyword === "additionalProperties")
+    return `typefaces.${family} takes source, licence and files only; ${field} is not one of them.`;
+  return null;
+}
+
+/** DG-549: a family's files differ in weight or style; the second of a pair is the problem. */
+export function checkTypefaceFiles(theme) {
+  const out = [];
+  const typefaces = theme?.typefaces;
+  if (!isObject(typefaces)) return out;
+  for (const [family, face] of Object.entries(typefaces)) {
+    if (!isObject(face) || !Array.isArray(face.files)) continue;
+    const seen = new Set();
+    face.files.forEach((file, index) => {
+      const key = `${file?.weight} ${file?.style}`;
+      if (seen.has(key))
+        out.push(
+          problem(
+            "uniqueItems",
+            `/typefaces/${family.replace(/~/g, "~0").replace(/\//g, "~1")}/files/${index}`,
+            `typefaces.${family} has two files of weight ${file.weight}, ${file.style}. A family holds one file per weight and style.`,
+          ),
+        );
+      seen.add(key);
+    });
+  }
+  return out;
 }
 
 function plainMessage(diagnostic) {
   const parts = segments(diagnostic.path);
   if (parts.length === 1 && diagnostic.keyword === "additionalProperties")
-    return `${parts[0]} is not part of a theme. A theme holds colours only under tokens (light, dark) or an extension group (${COLOUR_GROUPS.join(", ")}); fonts, logos and artwork have their own groups.`;
+    return `${parts[0]} is not part of a theme. A theme holds colours only under tokens (light, dark) or an extension group (${COLOUR_GROUPS.join(", ")}); fonts, logos, artwork and typefaces have their own groups.`;
   if (parts.length === 1 && diagnostic.keyword === "required")
     return `A theme needs ${parts[0]}.`;
   return (
@@ -166,6 +225,7 @@ export function validateTheme(value, { lookup } = {}) {
     else {
       for (const diagnostic of check(value))
         out.push({ ...diagnostic, message: plainMessage(diagnostic) });
+      if (!out.length) out.push(...checkTypefaceFiles(value));
       if (!out.length) out.push(...checkThemeChain(value, lookup));
     }
   } catch (error) {

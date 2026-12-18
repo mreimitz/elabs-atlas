@@ -50,6 +50,7 @@ import {
 } from "./announcements.mjs";
 import { tagRoutes } from "./tags.mjs";
 import { themeArtworkRoutes } from "./theme-artwork.mjs";
+import { themeFontRoutes } from "./theme-fonts.mjs";
 import { designTransferRoutes } from "./design-transfers.mjs";
 import { eventRoutes } from "./events.mjs";
 import { homePinRoutes } from "./home-pins.mjs";
@@ -162,6 +163,8 @@ const coreRoutes = defineRoutes([
  * 503 until the composition provides `dependencies.tags`.
  * `themeArtworkRoutes` (DG-328) upload a picture a theme draft names and read a stored picture
  * by its content hash; 503 until the composition provides `dependencies.themeArtwork`.
+ * `themeFontRoutes` (DG-549) upload a font file a theme draft names and read a stored font by
+ * its content hash; 503 until the composition provides `dependencies.themeFonts`.
  * `designTransferRoutes` (DG-551) take and give the files of a theme package over a link an
  * MCP client asked for (no session; the link is the credential); 503 until the composition
  * provides `dependencies.designTransfers`.
@@ -227,6 +230,7 @@ export const managedRouteFragments = Object.freeze([
   announcementRoutes,
   tagRoutes,
   themeArtworkRoutes,
+  themeFontRoutes,
   designTransferRoutes,
   eventRoutes,
   homePinRoutes,

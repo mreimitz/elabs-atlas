@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.91.0",
+    "version": "1.92.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -209,6 +209,228 @@
                 }
               },
               "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/documents/{documentId}/theme-fonts": {
+      "post": {
+        "operationId": "uploadThemeFont",
+        "summary": "store a font file a theme draft's typefaces name",
+        "description": "DG-549 (part 1): stores a WOFF2, TrueType or OpenType font in the tenant's theme font store and answers the `font` value (`sha256:<hash>` of its bytes) a theme's `typefaces.<family>.files[].file` names it by. Allowed to whoever may edit the theme: the `document.write` decision on that theme document (its owner while it is a Personal draft; a Themes section owner or an administrator inside Design). Anyone else, an unknown document and a document that is not a theme are 404. Two body forms, same checks and answers: application/json `{data}` (the file as base64, optionally as a data URL, at most 512 KiB of font) and multipart/form-data with the file part `file` (the font's own bytes, at most 8 MiB), whose `document.write` decision comes before the body is read. The type is read from the file's own bytes, never declared: another body shape is 400, a font over 8 MiB (or a JSON body over its limit) is 413 request-too-large, a file that is no WOFF2, TrueType or OpenType font, or whose header is damaged (table directory out of the file), is 422 validation-failed. Idempotent: identical bytes are stored once, and uploading them again answers the same `font` with `created: false` and writes no audit. A new font is audited (theme-font.upload on the theme document, with the font, its type and size). Stored fonts are immutable; a theme stops naming one through a new revision. No If-Match or Idempotency-Key (400). Browser session; over MCP the design facade's verb font-add calls the same service as the API key's person (contract 4.71.0).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-549",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ThemeFontUpload"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/ThemeFontForm"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The stored font, new or already there.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemeFont"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/theme-fonts": {
+      "get": {
+        "operationId": "getThemeFont",
+        "summary": "read a stored theme font by its hash",
+        "description": "DG-549 (part 1): the bytes of a font in the tenant's theme font store, with its own type (font/woff2, font/ttf or font/otf) and inert headers. Read rule: any signed-in person of the tenant, as everyone signed in reads the Design tree; a font named only by an unpublished draft is readable by anyone who learns its hash. Exactly one `font` query value of the form sha256:<64 lower-case hex> (else 400); a hash the tenant holds no font under is 404. Raw bytes: no MCP tool reads them (x-managed-mcp exclusions, raw-bytes).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-549",
+        "parameters": [
+          {
+            "name": "font",
+            "in": "query",
+            "required": true,
+            "description": "The font's `sha256:<hash>`, as a theme's `typefaces.<family>.files[].file` names it.",
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$",
+              "maxLength": 71
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The font bytes.",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "$ref": "#/components/schemas/MutationETag"
+                },
+                "description": "Strong ETag of the font's content hash. If-None-Match is ignored: there is no 304."
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "description": "The font's stored byte length."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries. The drawing path GET /api/catalog/design-font/<hash>.<woff2|ttf|otf> caches the same bytes privately for good."
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "const": "nosniff"
+                },
+                "description": "The browser uses the stored font type only."
+              },
+              "Content-Security-Policy": {
+                "schema": {
+                  "const": "default-src 'none'; sandbox"
+                },
+                "description": "Opening the font directly runs nothing."
+              },
+              "Cross-Origin-Resource-Policy": {
+                "schema": {
+                  "const": "same-origin"
+                },
+                "description": "Only Atlas pages may load the font."
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              }
+            },
+            "content": {
+              "font/woff2": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "font/ttf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "font/otf": {
                 "schema": {
                   "type": "string",
                   "format": "binary"
@@ -27235,6 +27457,60 @@
         "required": ["contentType", "file"],
         "additionalProperties": false
       },
+      "ThemeFontUpload": {
+        "type": "object",
+        "description": "DG-549: a font for a theme's typefaces, as base64 (optionally a data URL) of a WOFF2, TrueType or OpenType file of at most 512 KiB; a larger one (up to 8 MiB) is sent as ThemeFontForm.",
+        "properties": {
+          "data": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 700000,
+            "pattern": "^(data:[a-z0-9/+.-]*;base64,)?[A-Za-z0-9+/]+={0,2}$"
+          }
+        },
+        "required": ["data"],
+        "additionalProperties": false
+      },
+      "ThemeFontForm": {
+        "type": "object",
+        "description": "DG-549: a font for a theme's typefaces as its own bytes, of at most 8 MiB; its type is read from the bytes.",
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
+          }
+        },
+        "required": ["file"],
+        "additionalProperties": false
+      },
+      "ThemeFont": {
+        "type": "object",
+        "description": "DG-549: a stored theme font. `font` is the value a theme's `typefaces.<family>.files[].file` takes; `format` is woff2, ttf or otf.",
+        "properties": {
+          "font": {
+            "type": "string",
+            "pattern": "^sha256:[a-f0-9]{64}$",
+            "maxLength": 71
+          },
+          "format": {
+            "enum": ["woff2", "ttf", "otf"]
+          },
+          "mediaType": {
+            "enum": ["font/woff2", "font/ttf", "font/otf"]
+          },
+          "byteLength": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 8388608
+          },
+          "created": {
+            "type": "boolean",
+            "description": "False when the same bytes were already stored."
+          }
+        },
+        "required": ["font", "format", "mediaType", "byteLength", "created"],
+        "additionalProperties": false
+      },
       "ThemeArtwork": {
         "type": "object",
         "description": "DG-328: a stored theme artwork picture. `image` and `format` are the values a theme's `artwork.<slug>` takes.",
@@ -34290,6 +34566,8 @@
               "expand-limit",
               "expand-not-diagram",
               "external-in-zone",
+              "font-broken",
+              "font-unknown",
               "inner-flow",
               "invalid-layout",
               "invalid-style",
@@ -54667,7 +54945,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.70.0"
+      "version": "4.71.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -55705,7 +55983,8 @@
           "getDesignTransferFile",
           "getDesignPreview",
           "getDesignDraftPreview",
-          "setDesignSamples"
+          "setDesignSamples",
+          "uploadThemeFont"
         ],
         "actions": [
           "mcp.connect",
@@ -55717,7 +55996,7 @@
           "publication.read",
           "document.write"
         ],
-        "authorization": "DG-335 facade over the Design area (DG-320, DG-323), design drafts (DG-326, DG-327), the design impact report and a theme's artwork pieces (DG-328), with the same permissions as the Design routes. Each verb calls the same service as its route, as the key's person, and maps failures with that route's mapper; the facade authorizes nothing itself. area (getDesignArea) is for everyone signed in (the first page lets an administrator provision a missing area; anyone else gets not-found until then), pages with the route's sealed cursors (purpose design-area.children) and maps through domainError; DG-547 (4.58.0): its packages lists only the theme packages whose publication the person may read (publication.read), each with its members. draft (createDesignDraft) is allowed to an administrator or a design owner of the design's section (of Design > Themes for newTheme, Design > Document designs for newDocumentDesign; DG-547: with packageId, of the section of the package or of any of its members; DG-548, 4.62.0: of Design > Story designs for newStoryDesign, and for newPackage or asNew of the section of every design the draft holds); anyone else, and an unreadable publication, is not-found and nothing is written; copyError. DG-547: a design in a theme package is drafted inside the person's one draft of that package (packageDraftId), opened with it; an open package or member draft is answered again as it is. DG-551 (4.65.0): packageDraftId beside newStoryDesign or newDocumentDesign puts the new design into the person's own open package draft (another person's draft or no package: not-found; nothing is written when it is refused). impact (getDesignImpact) needs proposal.read on a proposal to a design or theme package; a package's report lists its changed members and names only content the person may read; templateError. artwork-list reads the theme (document.read; another kind is not-found), then the text of its current publication (getPublishedDocument) or, for the person's own private draft, its head (getRevision); domainError. read (DG-546, 4.43.0; getDocument, then getPublishedDocument for a published design or getRevision for the person's own draft; document.read; a kind other than theme, story-template, document-design or design-package is not-found) answers a design's whole text and head revision; domainError. write (DG-546, 4.43.0) saves a whole theme, story design, document design or (DG-547) theme package text: the ordinary save run as a dry run (saveRevision with dryRun) plus the kind's own checks first (errors: validation-failed with the diagnostics, nothing written); then, for a draft the person owns (private, or never published: a new theme or document design, shared in the author's Personal root until proposed), saveRevision under the document ETag (revision kind mcp; the save's policy decides: document.write, a design owner of the section or an administrator); for a published design createDesignDraft first (copy.create, as draft) and the save into that draft; another person's unpublished document is invalid-request; expectedRevision other than the head is conflict; dryRun answers the check and writes nothing; DG-547: for a draft inside the person's own package draft the answer adds packageBump, the plan the submit uses (document.write on the draft and its package draft), and an open package or member draft that holds other changes is never written over (invalid-request naming it); copyError. artwork-add, artwork-replace and artwork-retire change only a draft of a theme the person owns (private, or since DG-546 a new theme never published; any other readable document is invalid-request naming verb draft; an unreadable one not-found), at expectedRevision (conflict otherwise); add and replace store the picture first through the theme artwork upload (uploadThemeArtwork: document.write on the theme and the route's checks: base64 SVG, PNG or, since DG-551, JPEG or WebP of at most 512 KiB decoded, an unsafe SVG or damaged picture 422 validation-failed, a new picture audited as theme-artwork.upload) and map through uploadError; each then saves one splice of the draft's text with the ordinary save (saveRevision under the document ETag, revision kind mcp; writeError). DG-551 (4.65.0): upload-links and bundle-export make a link for the key itself (putDesignTransferFile, getDesignTransferFile), so a theme package's text and pictures travel between the person's script and Atlas and never through the model. upload-links needs the Design sections a theme package needs (an administrator or their design owner), a picture the Themes section; anyone else is not-found. bundle-export reads the package and every design in it as the person (publication.read, or the person's own package draft); one unreadable design is not-found. A link's token is stored hashed, opens only its files, each once, ends with the key's evidence and at most 15 minutes after it was made, and the key and the person are checked again at each use. bundle-import writes as draft and write do, all of it or nothing: every design it changes needs its section, every text passes the checks of write, and every picture must be held; it writes the person's own drafts and never publishes. uploadError. Picture bytes (getThemeArtwork) are not readable (raw-bytes). Approval and the tenant default are no verb (owner decision 2026-12-05). Retry: optional idempotencyKey on the write verbs draft, write (not with dryRun), artwork-add, artwork-replace and artwork-retire (DG-343, 4.10.0, the generic MCP key; a read verb, and area, an idempotent page that at most creates what is missing, refuse it, as do bundle-import, which writes nothing the second time, and upload-links and bundle-export, whose link is never kept); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace. DG-552 (4.68.0): preview reads what designs look like on real work, either the person's own draft (documentId, getDesignDraftPreview: whoever may change the draft, document.write on it; anyone else is not-found) or a submitted proposal to a design or theme package (proposalId, getDesignPreview: proposal.read; a decided proposal is conflict); exactly one of the two, else invalid-request; templateError. Its picture addresses (getDesignDraftPicture, getDesignDraftPdf, raw bytes over HTTP, never through MCP) are listed while the one switch in server/managed/design-picture-keys.mjs lets an API key open them (on: owner decision 2026-12-18, DG-552 V4, 4.69.0); never for a proposal. samples (setDesignSamples) sets a design's sample set as the route does: an administrator or a design owner of the section (else forbidden), a draft the person may not change not-found, a document the person may not read validation-failed; the same set again changes nothing (idempotent), a changed set is audited as design.samples.set."
+        "authorization": "DG-335 facade over the Design area (DG-320, DG-323), design drafts (DG-326, DG-327), the design impact report and a theme's artwork pieces (DG-328), with the same permissions as the Design routes. Each verb calls the same service as its route, as the key's person, and maps failures with that route's mapper; the facade authorizes nothing itself. area (getDesignArea) is for everyone signed in (the first page lets an administrator provision a missing area; anyone else gets not-found until then), pages with the route's sealed cursors (purpose design-area.children) and maps through domainError; DG-547 (4.58.0): its packages lists only the theme packages whose publication the person may read (publication.read), each with its members. draft (createDesignDraft) is allowed to an administrator or a design owner of the design's section (of Design > Themes for newTheme, Design > Document designs for newDocumentDesign; DG-547: with packageId, of the section of the package or of any of its members; DG-548, 4.62.0: of Design > Story designs for newStoryDesign, and for newPackage or asNew of the section of every design the draft holds); anyone else, and an unreadable publication, is not-found and nothing is written; copyError. DG-547: a design in a theme package is drafted inside the person's one draft of that package (packageDraftId), opened with it; an open package or member draft is answered again as it is. DG-551 (4.65.0): packageDraftId beside newStoryDesign or newDocumentDesign puts the new design into the person's own open package draft (another person's draft or no package: not-found; nothing is written when it is refused). impact (getDesignImpact) needs proposal.read on a proposal to a design or theme package; a package's report lists its changed members and names only content the person may read; templateError. artwork-list reads the theme (document.read; another kind is not-found), then the text of its current publication (getPublishedDocument) or, for the person's own private draft, its head (getRevision); domainError. read (DG-546, 4.43.0; getDocument, then getPublishedDocument for a published design or getRevision for the person's own draft; document.read; a kind other than theme, story-template, document-design or design-package is not-found) answers a design's whole text and head revision; domainError. write (DG-546, 4.43.0) saves a whole theme, story design, document design or (DG-547) theme package text: the ordinary save run as a dry run (saveRevision with dryRun) plus the kind's own checks first (errors: validation-failed with the diagnostics, nothing written); then, for a draft the person owns (private, or never published: a new theme or document design, shared in the author's Personal root until proposed), saveRevision under the document ETag (revision kind mcp; the save's policy decides: document.write, a design owner of the section or an administrator); for a published design createDesignDraft first (copy.create, as draft) and the save into that draft; another person's unpublished document is invalid-request; expectedRevision other than the head is conflict; dryRun answers the check and writes nothing; DG-547: for a draft inside the person's own package draft the answer adds packageBump, the plan the submit uses (document.write on the draft and its package draft), and an open package or member draft that holds other changes is never written over (invalid-request naming it); copyError. artwork-add, artwork-replace and artwork-retire change only a draft of a theme the person owns (private, or since DG-546 a new theme never published; any other readable document is invalid-request naming verb draft; an unreadable one not-found), at expectedRevision (conflict otherwise); add and replace store the picture first through the theme artwork upload (uploadThemeArtwork: document.write on the theme and the route's checks: base64 SVG, PNG or, since DG-551, JPEG or WebP of at most 512 KiB decoded, an unsafe SVG or damaged picture 422 validation-failed, a new picture audited as theme-artwork.upload) and map through uploadError; each then saves one splice of the draft's text with the ordinary save (saveRevision under the document ETag, revision kind mcp; writeError). DG-551 (4.65.0): upload-links and bundle-export make a link for the key itself (putDesignTransferFile, getDesignTransferFile), so a theme package's text and pictures travel between the person's script and Atlas and never through the model. upload-links needs the Design sections a theme package needs (an administrator or their design owner), a picture the Themes section; anyone else is not-found. bundle-export reads the package and every design in it as the person (publication.read, or the person's own package draft); one unreadable design is not-found. A link's token is stored hashed, opens only its files, each once, ends with the key's evidence and at most 15 minutes after it was made, and the key and the person are checked again at each use. bundle-import writes as draft and write do, all of it or nothing: every design it changes needs its section, every text passes the checks of write, and every picture must be held; it writes the person's own drafts and never publishes. uploadError. Picture bytes (getThemeArtwork) are not readable (raw-bytes). Approval and the tenant default are no verb (owner decision 2026-12-05). Retry: optional idempotencyKey on the write verbs draft, write (not with dryRun), artwork-add, artwork-replace and artwork-retire (DG-343, 4.10.0, the generic MCP key; a read verb, and area, an idempotent page that at most creates what is missing, refuse it, as do bundle-import, which writes nothing the second time, and upload-links and bundle-export, whose link is never kept); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace. DG-552 (4.68.0): preview reads what designs look like on real work, either the person's own draft (documentId, getDesignDraftPreview: whoever may change the draft, document.write on it; anyone else is not-found) or a submitted proposal to a design or theme package (proposalId, getDesignPreview: proposal.read; a decided proposal is conflict); exactly one of the two, else invalid-request; templateError. Its picture addresses (getDesignDraftPicture, getDesignDraftPdf, raw bytes over HTTP, never through MCP) are listed while the one switch in server/managed/design-picture-keys.mjs lets an API key open them (on: owner decision 2026-12-18, DG-552 V4, 4.69.0); never for a proposal. samples (setDesignSamples) sets a design's sample set as the route does: an administrator or a design owner of the section (else forbidden), a draft the person may not change not-found, a document the person may not read validation-failed; the same set again changes nothing (idempotent), a changed set is audited as design.samples.set. DG-549 (4.71.0): font-list reads the theme as artwork-list does (document.read; domainError) and asks the theme font service which named files the tenant holds and whether their header is sound (any signed-in person). font-add and font-retire change only a draft of a theme the person owns, at expectedRevision, as the artwork changes do; font-add stores data first through the theme font upload (uploadThemeFont: document.write on the theme, a WOFF2, TrueType or OpenType file of at most 512 KiB decoded, recognised by its bytes, a damaged or other file 422 validation-failed, a new font audited as theme-font.upload; uploadError) or names a font the tenant already holds (font: sha256:<hash>, sent over upload-links up to 8 MiB); each then saves one splice of typefaces.<family> with the ordinary save (saveRevision, revision kind mcp; writeError). Font bytes (getThemeFont) are not readable (raw-bytes). Retry: optional idempotencyKey on font-add and font-retire, as on the artwork changes."
       },
       {
         "name": "comment",
@@ -56234,7 +56513,8 @@
             "getStoryThumbnail",
             "getThemeArtwork",
             "getDesignDraftPicture",
-            "getDesignDraftPdf"
+            "getDesignDraftPdf",
+            "getThemeFont"
           ]
         },
         {
@@ -56417,6 +56697,7 @@
             "GET /api/catalog/all",
             "GET /api/catalog/design",
             "GET /api/catalog/design-art/{slug}/{file}",
+            "GET /api/catalog/design-font/{file}",
             "GET /api/catalog/documentation",
             "GET /api/catalog/revision",
             "POST /api/catalog/design/piece",

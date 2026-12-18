@@ -442,6 +442,8 @@ export const DIAGNOSTIC_CODES = [
   "expand-limit",
   "expand-not-diagram",
   "external-in-zone",
+  "font-broken",
+  "font-unknown",
   "inner-flow",
   "invalid-layout",
   "invalid-style",

@@ -139,6 +139,7 @@ services answers the full first answer, read as the person now, without `replaye
 A repeat leaves the same state, or only plans, reads or signs in again.
 
 - `uploadThemeArtwork`: identical bytes are stored once; a repeat answers `created: false`.
+- `uploadThemeFont`: identical bytes are stored once; a repeat answers `created: false` and writes no audit.
 - `setDocumentTags`: sets the same tags.
 - `setFolderTags`: sets the same tags.
 - `resendFeedback`: makes the same submission due again; it is filed once.

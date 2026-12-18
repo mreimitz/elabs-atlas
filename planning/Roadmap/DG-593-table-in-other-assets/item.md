@@ -34,6 +34,21 @@ The reason to keep data in Atlas rather than Excel is that one change reaches ev
 - [ ] Deleting or taking back a table that others read shows the list first
 - [ ] MCP: the document, story and whiteboard tools accept the table directive and placement
 
+- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill places a table's view in a document with a sum over it, and points a chart at the table, recorded in the item's log
+## Assistant parity
+
+What a person does in this item: Place a table in a document, on a slide, on a board; a chart reading a table; calculations reading a table; Used in; deleting a table others read.
+
+| In the UI | Over MCP |
+| --- | --- |
+| Place a table | `document_write`, `story`, `whiteboard` take `::table-asset` and a table placement |
+| Chart reads a table | `chart` `setData` takes a table reference; the old operations write into the owned table |
+| Calculations reading a table | `:calc[...]{ref=ws/<table id> view}` in the same tools |
+| Used in | `activity used-in` lists the documents, stories, charts and boards that read a table |
+| Delete a table others read | `diagram_trash` answers `usedBy` and needs `confirm: true` when it is not empty |
+
+Skill: Updates `references/documents.md` (table directive, calculations reading a table), `references/charts.md` (`data.table`, owned tables) and the whiteboard guide.
+
 ## Acceptance (pass/fail)
 
 The document steps of `planning/Research/RS-45-user-tables/outputs/prototype/checks/new.mjs` and `planning/Research/RS-45-user-tables/outputs/prototype/checks/breakit.mjs` against the hosted build; a change of a number in a table reaches a live list in a document at once and a published chart only after Update; the migration proof above passes on the production copy before the job runs in production, and the owner sees its report.

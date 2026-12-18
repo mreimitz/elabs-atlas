@@ -30,6 +30,7 @@ Formula columns are what turn a list into a working table: days until a due date
 - [ ] Table rules of the language: `RUNNING`, `PREVIOUS` and `FIRSTVALUE` are `order-function` (decision 35); `ALLROWS` is allowed and computed once per read for the whole table, or per group, in the database
 - [ ] MCP: the `table` tool's `define` takes and checks `formula`; `describe` answers each formula column's formula with labels; `query` sorts and filters by formula columns as the browser does
 
+- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill adds a formula column with a condition and a date, fixes a misspelt column name from the diagnostics, and sorts by the column, recorded in the item's log
 ## Scope
 
 In: the above. Out: the formula card in the editor (DG-585 shows it, DG-586 adds lookups), the language and its functions (DG-596), formulas across tables other than through links (out of version one).
@@ -39,6 +40,18 @@ In: the above. Out: the formula card in the editor (DG-585 shows it, DG-586 adds
 - **SQL translation.** A function of DG-596's list is flagged "SQL" when a PostgreSQL expression gives the same result on the conformance fixtures (Excel empties: `COALESCE(x, 0)` in arithmetic and `''` in text; dates as `date`; division by 0 as `NULL` with an error marker). At least: the operators and `IF IFS AND OR NOT ISBLANK SUM AVERAGE MIN MAX COUNT COUNTA ROUND ROUNDUP ROUNDDOWN INT ABS MOD POWER LEFT RIGHT MID LEN UPPER LOWER TRIM CONCAT SUBSTITUTE TODAY DATE YEAR MONTH DAY DAYS EDATE`. Proof: for every fixture formula flagged "SQL", the JavaScript and SQL results are equal over the fixture table.
 - **Targets**, measured in DG-584's benchmark at 1,000,000 rows: sorting by `{rate} * {days}` answers the first page in 1.5 s or less; filtering by `IF({due} < TODAY() + 7, "Soon", "") = "Soon"` answers in 1.5 s or less.
 - **Errors in cells** show the code muted with DG-596's plain tooltip; sorting puts errors after values, as Excel does.
+
+## Assistant parity
+
+What a person does in this item: Write a formula column with the formula editor (names, functions, problems, fixes, the first row's result), sort, filter and add up by it.
+
+| In the UI | Over MCP |
+| --- | --- |
+| Add or change a formula column | `table define addColumn` / `setColumn` with `formula` (labels or keys accepted; stored with keys) |
+| See problems, fixes and the first row's result | `define` with `dryRun` answers DG-596's diagnostics (code, words, position, `fix`) and the result for a sample row (`sample: <row id>`, default the first) |
+| Sort, filter, add up by a formula column | `table query` and `read` with `sort`, `filter`, `group` on the column, with the same 100,000-row limit and words for functions without a SQL form |
+
+Skill: Adds formula columns to `references/tables.md`, pointing to `references/formulas.md` (DG-596) for the language.
 
 ## Acceptance (pass/fail)
 

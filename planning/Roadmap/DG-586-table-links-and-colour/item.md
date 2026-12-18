@@ -30,6 +30,7 @@ Connected tables are where Atlas competes with Airtable and beats a spreadsheet 
 - [ ] Rights: a lookup, rollup, formula or link name from a table the reader cannot open is absent for that reader (`hiddenColumns`); a circle across tables is refused (`circle`) with the path named
 - [ ] MCP `table query` (filter, group, add up over links, conditions on results, in the database) and `describe` names links and their gaps
 
+- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill connects Orders to Suppliers, shows Day rate, adds up Days per supplier with the proof value, and colours overdue rows, recorded in the item's log
 ## Scope
 
 In: everything above for tables in folders, workbooks and documents. Out: formulas across tables except through links (decided out), connections to rows of other workspaces.
@@ -42,6 +43,22 @@ In: everything above for tables in folders, workbooks and documents. Out: formul
 - A rollup header shows the sum icon; its tooltip says "Days is added up from Rollout readiness".
 - Several links: chips in the cell, the picker with ticks; a list of numbers shows "1,450, 1,100".
 - Colour: tool "Colour" in the bar, popover "Colour rows that need it": When [column] [condition] [value], colour [meaning] [the row / the cell], Else when …; Rule button; at most 5.
+
+## Assistant parity
+
+What a person does in this item: The connect offer, connect, don't ask again, show from another table, add up, several links in one cell, colour rules.
+
+| In the UI | Over MCP |
+| --- | --- |
+| See the connect offer | `table describe` answers `offers` (column, other table, names found, names left as text) |
+| Connect, or don't ask again | `table define setColumn {type: "link", table, many}`; `define dismissOffer` |
+| Show from another table | `table define addColumn {type: "lookup", via, column}` |
+| Add up in the other table | `table define addColumn {type: "rollup", …}` with `dryRun` answering the first row's value, as the card's proof line |
+| Several links in one cell | `table write` takes a list of row ids or names (`"Alder & Co; Delta Works"`) |
+| Colour rules | `table define setColours` (up to 5 rules, tones or `chart-1` to `chart-8`) |
+| Ask across tables | `table query` |
+
+Skill: Adds connecting tables, lookups, add-ups and colours to `references/tables.md`.
 
 ## Acceptance (pass/fail)
 

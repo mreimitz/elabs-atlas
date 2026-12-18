@@ -32,6 +32,7 @@ The editor decides whether people leave Excel for Atlas. Five simulated testers 
 - [ ] The column menu item "Only for us" (marks `internal`, owner decision 29) with its eye icon in the header
 - [ ] MCP `table` verb `define` with operations (add, set, remove column; add, set view; set colours), as the chart tool's operations
 
+- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill adds a board view grouped by Status, adds a column, marks it "Only for us", and saves a filtered view for everyone, recorded in the item's log
 ## Scope
 
 In: the table page for tables in folders and in workbooks; the table as shown in a document when opened. Out: links and their cards (DG-586), workbooks strip and map (DG-587), presence and others' changes (DG-589), publish dialog (DG-588), forms view (DG-590), download window (DG-591).
@@ -54,6 +55,22 @@ In: the table page for tables in folders and in workbooks; the table as shown in
 **Words.** Use the prototype's words: "Only you see this" for a view changed but not saved, "Save for everyone", "Moved out of “Still open”" with Show, "No rows yet. Type below, or paste from a spreadsheet." Never "relation", "lookup", "rollup", "field".
 
 **Visual states.** Empty table; table with marked values (question-mark icon with the reason as tooltip); read-only for a reader (no new-row line, no column menu items that change); a saving indicator "Saving" then "Saved"; offline refusal shown as a toast that keeps the typed value.
+
+## Assistant parity
+
+What a person does in this item: Views (add, rename, delete, save for everyone), filter, sort, group, hidden columns, board; columns (add, edit, change type, delete, hide, "Only for us"); undo of one's own changes.
+
+| In the UI | Over MCP |
+| --- | --- |
+| Add, rename, delete a view; board view | `table define` operations `addView`, `setView`, `removeView` (`kind: grid | board`) |
+| Filter, sort, group, hide for oneself | `table read` and `query` take `filter`, `sort`, `group`, `hidden` for the call; `table define setView {personal: true}` keeps them as the person's own |
+| Save a view for everyone | `table define setView {forEveryone: true}` |
+| Add, edit, delete, hide a column | `table define` `addColumn`, `setColumn`, `removeColumn`, `hideColumn`; a type change with `dryRun` answers what stops working, as the card lists it |
+| "Only for us" | `table define setColumn {internal: true}` |
+| Undo one's own change | `table restore` of one's own change (DG-594); until then `write` with the old value |
+| Not offered (UI only) | Column width, density, row height, scroll: excluded as family `ui-only` in `x-managed-mcp.exclusions` with that reason |
+
+Skill: Extends `references/tables.md` with views and columns, and the `define` operations in `references/tools.md`.
 
 ## Acceptance (pass/fail)
 

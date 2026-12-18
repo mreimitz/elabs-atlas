@@ -6,7 +6,7 @@ tags: ["roadmap", "DG-595"]
 timestamp: "2026-12-18T11:00:00Z"
 status: "planned"
 depends_on: ["DG-589", "DG-590", "DG-591", "DG-592", "DG-593", "DG-594"]
-mcp: "n/a: acceptance of the items before it; no new capability"
+mcp: "in-item"
 ---
 
 # User tables launch acceptance
@@ -28,6 +28,8 @@ The concept was tested by simulated users and assistants only. Five real people 
 - [ ] The raw-response rights tests of DG-584, DG-586, DG-588 and DG-590 pass on the integrated build
 - [ ] Release notes and the guide for people (`docs/`) are written
 
+- [ ] Assistant acceptance (owner rule 2026-12-18): a fresh assistant session with only MCP and the served skill completes every task of the rewritten five-person script (create from a template, connect, add up, colour, publish answering the questions, answer a form, a download plan, an Excel import) on the integrated build; results recorded in `docs/findings/` beside the people's
+- [ ] The MCP coverage check of DG-330 passes with every table, workbook, form and import operation either an MCP operation or an exclusion with the owner's reason (`ui-only`, `exports`)
 ## Acceptance (pass/fail)
 
 The thresholds of the rewritten script are met (current script: tasks 1, 2 and 7 by at least four of five alone; tasks 3 to 5 by three of five; nobody wrong about who sees what), and every item above is checked.

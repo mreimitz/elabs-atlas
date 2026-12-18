@@ -31,6 +31,7 @@ Decided on 2026-12-17 (decisions 17 to 20): the workbook is the package for peop
 - [ ] The same tab strip and map appear in a document that holds two or more tables
 - [ ] MCP `workbook` `describe` (all tables and connections in one call), `create` (blank, template; `dryRun`), `add_table`
 
+- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill creates a workbook from the Suppliers and orders template without one table, renames a tab, and saves it as a template for itself, recorded in the item's log
 ## Scope
 
 In: the above. Out: Excel import (DG-592; "From a spreadsheet" reads a paste and a CSV here, the Excel reader comes there), publishing a workbook (DG-588), forms in the Create window (DG-590).
@@ -44,6 +45,22 @@ Follow the prototype's Create window exactly (layout 1024 × 648, columns 160 / 
 - The place picker under the preview: Personal, Into Rollout plan (a document), Into a workbook.
 - Enter in the name field creates.
 - The map fits the sheet; it is never cut.
+
+## Assistant parity
+
+What a person does in this item: The Create window (Table: blank, from a paste or CSV, templates, several tables, leaving one out), the workbook's tabs (rename, stand alone, Trash, add), the map and its sentence, shared choice lists, save as a template.
+
+| In the UI | Over MCP |
+| --- | --- |
+| Create from blank, paste, CSV or a template | `workbook create {blank | template | paste | csv}`, `dryRun` answering the tables and map; `workbook templates` lists the templates the person may use |
+| Leave a table out | `workbook create {leaveOut: [...]}` |
+| Rename a tab, let it stand alone, Trash, add | `workbook` verbs `rename_table`, `detach_table`, `remove_table`, `add_table` |
+| What the workbook is for | `workbook set {purpose}`; `describe` answers it with the map's sentences |
+| Shared choice lists | `workbook set_list` (rename a choice everywhere in one transaction) |
+| Save as a template | `workbook save_template {rows: "none" | "examples", audience: "me" | "everyone"}`; "everyone" goes through the proposal tools |
+| Find a workbook | `find` kind `workbook` |
+
+Skill: Adds workbooks and templates to `references/tables.md`.
 
 ## Acceptance (pass/fail)
 

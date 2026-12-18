@@ -30,6 +30,7 @@ Owner decisions of 2026-12-18 (34 revised, 47, 48, 49; [engine research](/Resear
 - [ ] **M6 Whiteboards.** Named numbers on stickies, text and shapes; `:calc` in their text; recalculated as the board changes.
 - [ ] **M7 Assistants.** MCP and guide changes below, contract bumps, skill reference.
 
+- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill writes a chart's share-of-month column with `ALLROWS`, a document with `:value` and `:calc`, a whiteboard sum over named stickies, and fixes a misspelt name from the diagnostics, recorded in the item's log
 ## Scope
 
 In: the language, the engine, charts and their conversion, documents, stories and whiteboards with values written in the asset itself. Out, each in its item: formula columns in tables over the row store (DG-583); calculations reading a table from a document, story or whiteboard (`ref=` on `:calc`, DG-593); Excel formula translation on import (DG-592, now almost one to one); formulas in diagrams (a later item if the owner wants it); localized function names and `;` separators (English only in this item).
@@ -121,6 +122,21 @@ Empties: where a converted formula reads a column that has an empty cell in the 
 - `document_write`, `document_validate` and the `story` tool accept `:value` and `:calc` and report checker codes as diagnostics; the `whiteboard` tool accepts them in text and takes `name` on stickies, text and shapes.
 - `guide` gains the topic `formulas` (the language and the function list); the served `atlas` skill gains a formulas reference.
 - Contracts: refusing a formula that was valid is a breaking change, so the MCP contract moves to the next major version and the API contract to its next minor; `docs/managed-mcp.md` says so in the version list.
+
+## Assistant parity
+
+What a person does in this item: Write formulas with IntelliSense in charts, documents, stories and whiteboards: names and functions offered, problems and fixes, the result for a sample, the function list; name a value or an object.
+
+| In the UI | Over MCP |
+| --- | --- |
+| The function list, what a function does | `guide` topic `formulas` and `chart contract formulaFunctions` answer `FORMULA_FUNCTIONS` (name, signature, meaning, example, where it works) |
+| Names offered here | Each host's `validate` (or `dryRun`) answers the names a formula may use there, with their kind |
+| Problems, fixes, the result | The same `validate`/`dryRun` answers the diagnostics with position and `fix`, and the result for a sample (`sample`: a row id in charts, nothing in documents and boards) |
+| A chart's computed column | `chart` `addColumn` / `setColumn` with `formula`; an old formula is refused with `old-formula-syntax` and the converted one in `suggestion` |
+| A document's or slide's value and calculation | `document_write`, `document_validate`, `story` take `:value` and `:calc` |
+| A whiteboard's named value and calculation | `whiteboard` takes `name` on stickies, text and shapes, and `:calc` in their text |
+
+Skill: Creates `references/formulas.md` in the served `atlas` skill (the language, the function list generated from `FORMULA_FUNCTIONS`, examples per asset); updates `references/charts.md` (new syntax, `ALLROWS`, `RUNNING`), `references/documents.md` (`:value`, `:calc`), the whiteboard guide and `references/tools.md`; the repository skill `atlas-diagram` routes formula questions to the new reference.
 
 ## Acceptance (pass/fail)
 

@@ -6,7 +6,7 @@ tags: ["roadmap", "DG-589"]
 timestamp: "2026-12-18T11:00:00Z"
 status: "planned"
 depends_on: ["DG-585"]
-mcp: "n/a: assistants read with the change number and are refused with cell-changed; there is no stream over MCP"
+mcp: "in-item"
 ---
 
 # Live changes and presence in tables
@@ -32,9 +32,23 @@ Teams keep lists together; a table that does not show changes live sends them ba
 - [ ] A person who loses access while the table is open stops receiving within one delivery and their next write is refused
 - [ ] At most 500 open streams per server; the 501st falls back to polling every 10 s, said in the bar
 
+- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill reads the changes since its last call, writes a cell another person changed and handles `cell-changed`, recorded in the item's log
 ## Scope
 
 In: the above. Out: which cell or field another person is in, and typing indicators: a later real-time collaboration package (owner decision 32); working offline (decision 33: not in version one); presence in documents.
+
+## Assistant parity
+
+What a person does in this item: Others' changes, rows changed by others, who is here, the clash on one field, Shared folder roles.
+
+| In the UI | Over MCP |
+| --- | --- |
+| Others' changes | `table changes {after: changeSeq}` answers the rows changed since, with author and change number, under the same rights (polling; no stream over MCP) |
+| The clash | `table write` with `expectedVersion` is refused with `cell-changed` carrying the current value and its author; the agent decides, as "Keep mine / Use theirs" |
+| Who is here | `table describe` answers `here` (names of people in the table now) |
+| Shared folder roles | The existing `shared_folder_*` and `folder_access_*` tools; `describe` says which role a person has on rows |
+
+Skill: Adds working beside people (changes, clashes) to `references/tables.md`.
 
 ## Acceptance (pass/fail)
 

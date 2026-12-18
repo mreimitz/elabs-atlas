@@ -32,9 +32,26 @@ Owner request of 2026-12-17. The [forms paper](/Research/RS-45-user-tables/outpu
 - [ ] A form gives no right on the table: no read path (search, lookups, history, export, MCP) opens for a respondent; raw-response tests for each
 - [ ] MCP `form`: `describe`, `answer`, `my_answers`; for owners `create`, `publish`
 
+- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill creates a poll for a table, publishes it to two people, answers it as one of them, and reads the totals, recorded in the item's log
 ## Scope
 
 In: the above. Out: respondents outside the organization (decision 45: later, with sharing with outsiders for all assets), a form inside the text of a document, closing dates sent as reminders.
+
+## Assistant parity
+
+What a person does in this item: Create a form (blank, poll, feedback, request, for a table), edit its questions, publish (signed in, chosen people, after sending, hidden names), close, open, take back, publish changes; answer, change one's answer, see totals.
+
+| In the UI | Over MCP |
+| --- | --- |
+| Create | `form create {kind: "blank" | "poll" | "feedback" | "request", table?}` |
+| Edit title, introduction, questions | `form define` operations |
+| Publish | `form publish {audience, people, afterSending, hiddenNames}` |
+| Close, open, take back, publish changes | `form close`, `open`, `withdraw`, `publish_changes` |
+| Answer, change the answer | `form answer` (`replace: true` while open), `my_answers` |
+| Totals | `form totals` (the same rules: from 5 answers or after closing when names are hidden) |
+| Read answers (owner) | `table read` of the answers table; names hidden when chosen |
+
+Skill: Creates `references/forms.md` in the served skill and adds the `form` tool to `references/tools.md`.
 
 ## Acceptance (pass/fail)
 

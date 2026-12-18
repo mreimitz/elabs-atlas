@@ -33,6 +33,7 @@ Ten simulated testers found four ways for private data to reach Public; all were
 - [ ] A table that holds private form answers cannot go to Public (`holds-private-answers`), also when the answer arrives while the request waits (forms come in DG-590; the check and test are here)
 - [ ] MCP: `table` and `workbook` publish through the existing proposal tools with the same questions as arguments; a call without an answer for a private source is refused naming the source
 
+- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill publishes a document with a table, answers "leave out" for one private source, and is refused when it omits an answer, recorded in the item's log
 ## Scope
 
 In: the above. Out: forms publishing (DG-590), downloads (DG-591).
@@ -40,6 +41,22 @@ In: the above. Out: forms publishing (DG-590), downloads (DG-591).
 ## Interaction specification
 
 The publish dialog is one page that opens on the result. Words from the prototype: "“Rollout plan” goes to Public › Projects with everything in it. Everyone signed in can read it.", "Rollout readiness shows Phone and Day rate from Suppliers, which only you can open.", options "Show them as they are today (Only the 5 suppliers used here, nothing else about them)", "Leave Supplier, Phone and Day rate out (You keep them, others do not see them)", "Publish Suppliers too (Everyone would see all 6 suppliers with …)". The send button stays disabled with "Choose for Suppliers first" until every question is answered. Cyril Frei reviews it first; "Rows you change while he does go along, nothing else."
+
+## Assistant parity
+
+What a person does in this item: Publish a table, document or workbook; row rights; the questions about values from private tables; the one question after publishing; leave out; take back.
+
+| In the UI | Over MCP |
+| --- | --- |
+| Publish | The existing `proposal_submit`, `folder_publish` and `folder_publish_preview` take tables and workbooks; the preview names every source that needs an answer |
+| Answer the questions | `sourceAnswers: [{source, answer: "show" | "leave-out" | "publish"}]`, no default: a missing answer is refused naming the source |
+| Row rights | `table define setRights {rows: "owner" | "named" | "everyone", people}` |
+| The question after publishing | A change that would widen a publication is refused with `needs-confirmation` naming what becomes visible; the same call with `confirm: true` goes on |
+| Leave out, locked | `describe` marks left-out columns and charts; `define` refuses changes that would bring them back without `confirm` |
+| Take back | The existing take-back of a publication takes tables and workbooks and answers everything that comes back |
+| Read a publication | `publication_read` and `published_read` read table publications |
+
+Skill: Adds publishing and the questions to `references/tables.md`; `references/tools.md` names the new arguments of the proposal tools.
 
 ## Acceptance (pass/fail)
 

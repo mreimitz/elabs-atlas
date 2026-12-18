@@ -28,6 +28,20 @@ A shared list without history loses trust the first time someone overwrites a co
 - [ ] Erasure (blocked until G-RETENTION is decided; if it is not decided when the rest is done, this milestone moves to a follow-up item): erase an answer or row for good, with its changes, link entries and entries in shown states, writing a receipt without content; "My answers" lets a person export and erase their own; an administrator can erase one person's answers seeing counts only; erased data in backups is re-erased after a restore from the receipts
 - [ ] MCP `table` `history` (a row's changes) and `restore` with `dryRun`
 
+- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill restores a table to an hour ago after a `dryRun` and reads one row's changes, recorded in the item's log
+## Assistant parity
+
+What a person does in this item: A row's changes, restore a cell, a row or the table to a moment, Trash and restore with links, erasure.
+
+| In the UI | Over MCP |
+| --- | --- |
+| A row's changes | `table history {row}` |
+| Restore a cell, a row, a moment | `table restore {cell | row | moment}` with `dryRun` answering the list of what changes |
+| Trash and restore | `diagram_trash`, `deleted_restore` with the links rule |
+| Erasure | `table erase` (with G-RETENTION; moves with the milestone) |
+
+Skill: Adds history and restore to `references/tables.md`.
+
 ## Acceptance (pass/fail)
 
 A cell changed by Ada and restored by Bea shows both changes; a table restored to yesterday changes exactly the rows changed since; an erased answer appears in no API answer, no shown state and no new backup (test reads all three).

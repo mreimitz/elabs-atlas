@@ -72,6 +72,10 @@ All decisions are taken: 1 to 25 in the [one concept](../../Research/RS-45-user-
 | 44 | Every chart's own rows move into a table automatically, existing charts included | DG-593 |
 | 34, 47 to 49 | One formula language with Excel's syntax and functions on an open-source library; `{Column}`; chart formulas converted; documents, stories and whiteboards included | DG-596 (new), DG-583, DG-592, DG-593 |
 
+## Assistants
+
+Owner rule, restated 2026-12-18: an agent can do over MCP everything a person can do in the UI. No separate MCP item: each item carries a section "Assistant parity" (UI action → MCP verb), the served skill references it updates, and a check by a fresh assistant with only MCP and the skill. DG-595 repeats the whole script as an assistant and runs the DG-330 coverage check.
+
 ## Risks
 
 | Risk | Where it is handled |

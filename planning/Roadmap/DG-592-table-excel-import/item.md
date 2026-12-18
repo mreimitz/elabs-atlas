@@ -32,9 +32,24 @@ Most tables people bring to Atlas live in Excel today. Today's file import turns
 - [ ] The Create window asks "A workbook or a document" for Excel; the document path is today's file import
 - [ ] MCP `table_import` `plan` (returns the plan and the comparison) and `commit`
 
+- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill imports the budget sample, reads the three differences of the comparison, leaves one table out and creates the workbook, recorded in the item's log
 ## Scope
 
 In: the above. Out: importing the same file again into an existing workbook (decision 40: after version one), Google Sheets and Numbers files.
+
+## Assistant parity
+
+What a person does in this item: Upload an Excel or CSV file, read the plan (sheets, regions, formulas, comparison, not brought in), switch tables off, create the workbook, follow progress, stop; Excel as a document.
+
+| In the UI | Over MCP |
+| --- | --- |
+| Bring the file | The existing `file_import` staging, extended to 200 MiB in parts for table imports |
+| Read the plan and comparison | `table_import plan` (nothing written) |
+| Choose and create | `table_import commit {keep: [...], names}` |
+| Progress, stop | `table_import status`, `table_import stop` |
+| Excel as a document | `file_import` as today |
+
+Skill: Adds Excel import to `references/tables.md`.
 
 ## Acceptance (pass/fail)
 

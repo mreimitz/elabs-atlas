@@ -31,6 +31,19 @@ People will take data to Excel and to customers anyway. A download that follows 
 - [ ] People let in may download unless the owner switches it off (`download_allowed`, decision 27)
 - [ ] MCP `table download_plan` (the plan, never a file)
 
+- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill asks for a customer plan and reads which columns stay out, recorded in the item's log
+## Assistant parity
+
+What a person does in this item: Download as interactive page, Excel, CSV or PDF, for our organization or a customer; the owner's download switch.
+
+| In the UI | Over MCP |
+| --- | --- |
+| See what a download holds | `table download_plan` and `workbook download_plan` (columns, rows, what stays out and why) |
+| Get the file | Follows the owner's exclusion of the `exports` family (2026-11-12): no file over MCP unless the owner changes that decision |
+| The download switch | `asset_access_set {downloadAllowed}`; `asset_access_get` answers it |
+
+Skill: Adds downloads to `references/tables.md`, including why the file itself is not offered.
+
 ## Acceptance (pass/fail)
 
 `planning/Research/RS-45-user-tables/outputs/prototype/checks/export.mjs` (7 steps) against the hosted build. Plus one test that builds all four files from one plan and compares their columns and rows; a customer download of the fixture contains no internal column in any format (file-content test).

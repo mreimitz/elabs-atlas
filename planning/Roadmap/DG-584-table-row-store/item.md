@@ -33,6 +33,7 @@ Everything else in the user tables plan builds on this item. A revision per edit
 - [ ] MCP `table` verbs `describe`, `read`, `write` (add, change, delete, `dryRun`), contract version raised, rows in `docs/managed-mcp.md`
 - [ ] `docs/managed-platform-contract.md`, `docs/managed-policy.md` and `docs/managed-storage.md` describe what was built
 
+- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill creates a table of suppliers, adds 20 rows in one call, changes one with `expectedVersion`, and finds it with `find`, recorded in the item's log
 ## Scope
 
 In: storage, kind, format v1 for plain columns (`text`, `number`, `date`, `check`, `choice`, `person`) rows API, rights, limits, backup, the three MCP verbs. Out: formula columns (DG-583, on DG-596's language); links, lookups, rollups, several links and colour rules (DG-586); the editor (DG-585); live changes (DG-589); publishing (DG-588); history view and restore (DG-594).
@@ -47,6 +48,23 @@ In: storage, kind, format v1 for plain columns (`text`, `number`, `date`, `check
 - **Positions** are fractional numbers so a row moves with one write.
 - **Errors** of the contract, section 10.
 - **Rows from a template** are created only when the person asks for examples (decision 19: a new table starts empty).
+
+## Assistant parity
+
+What a person does in this item: Create, rename, move, copy (with rows or empty), Trash and restore a table; read pages; add, change, delete rows; paste many rows; share as Reader or Contributor; tags; comments on a row.
+
+| In the UI | Over MCP |
+| --- | --- |
+| Create a table | `diagram_create` with kind `table` (format text of `docs/table-format.md`), `dryRun` |
+| Rename, move, Trash, restore | `diagram_rename`, `diagram_move`, `diagram_trash`, `deleted_restore` take kind `table` |
+| Copy with rows or empty | `document_copy` gains `rows: "with" | "empty"` for a table (required for a table, refused for other kinds) |
+| Read rows | `table read` (pages, cursor, `view`), `table describe` |
+| Add, change, delete rows; paste | `table write` with operations `add`, `set`, `delete`, up to 500 rows a call, `dryRun`, `expectedVersion` per row |
+| Share as Reader or Contributor | `asset_access_get` and `asset_access_set` take a table; the roles' meaning for rows is in their descriptions |
+| Tags, comments on a row | `tags_*` take a table; `comment_create` takes `part: {type: "row", id}` |
+| Find a table | `find` kinds `table`; a found row is a part `{type: "row"}` with a link |
+
+Skill: Creates `references/tables.md` in the served `atlas` skill (what a table is, the format, rows, rights, limits) and adds the table tools to `references/tools.md`; `guide` gains the topic `tables`.
 
 ## Acceptance (pass/fail)
 

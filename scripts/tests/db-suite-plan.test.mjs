@@ -9,6 +9,8 @@ import {
   suiteName,
   workerCount,
   workersForLoad,
+  nativePlatform,
+  POSTGRES_TEST_IMAGE,
 } from "../db-suite-plan.mjs";
 import { DB_SUITES } from "../db-suites.mjs";
 
@@ -181,4 +183,10 @@ test("the worker count shrinks with the load, about 2 of load per worker, never 
   assert.equal(workersForLoad(4, 9, 12), 1);
   assert.equal(workersForLoad(4, 14, 12), 1);
   assert.equal(workersForLoad(2, 0, 12), 2);
+});
+
+test("the test image is postgres 16.16's index digest; the platform is the machine's own", () => {
+  assert.match(POSTGRES_TEST_IMAGE, /^postgres@sha256:[0-9a-f]{64}$/);
+  assert.equal(nativePlatform("arm64"), "linux/arm64");
+  assert.equal(nativePlatform("x64"), "linux/amd64");
 });

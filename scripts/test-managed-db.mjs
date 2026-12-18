@@ -9,6 +9,8 @@ import {
   suiteName,
   workerCount,
   workersForLoad,
+  nativePlatform,
+  POSTGRES_TEST_IMAGE,
 } from "./db-suite-plan.mjs";
 import { runSuite } from "./db-suite-run.mjs";
 import { DB_SUITES, inRunOrder } from "./db-suites.mjs";
@@ -46,16 +48,20 @@ if (process.argv.includes("--list")) {
 }
 // Docker Desktop sometimes wedges with a new container stuck in Created; unbounded, a run then
 // waits silently for as long as Docker stays stuck (90 minutes on 2026-10-25).
+const platform = nativePlatform();
 const dockerTimeoutMs =
   Number(process.env.ATLAS_DB_DOCKER_TIMEOUT_MS) || 60_000;
-function docker(args, { allowFailure = false } = {}) {
+function docker(
+  args,
+  { allowFailure = false, timeout = dockerTimeoutMs } = {},
+) {
   const result = spawnSync("docker", args, {
     encoding: "utf8",
-    timeout: dockerTimeoutMs,
+    timeout,
   });
   if (result.error?.code === "ETIMEDOUT")
     throw new Error(
-      `Docker did not answer \`docker ${args[0]}\` within ${dockerTimeoutMs / 1000} s; Docker Desktop is probably stuck: restart it and run again`,
+      `Docker did not answer \`docker ${args[0]}\` within ${timeout / 1000} s; Docker Desktop is probably stuck: restart it and run again`,
     );
   if (result.status !== 0) {
     if (allowFailure) return null;
@@ -167,6 +173,8 @@ function startContainer(digest, worker) {
     `atlas.test.pid=${process.pid}`,
     "--label",
     `atlas.test.worker=${worker}`,
+    "--platform",
+    platform,
     "--publish",
     "127.0.0.1::5432",
     "--env",
@@ -207,13 +215,30 @@ async function untilReady(container, evidence) {
 }
 try {
   removeLeftovers();
-  const image = JSON.parse(
-    docker(["image", "inspect", "postgres:16", "--format", "{{json .}}"]),
-  );
-  const digest = image.RepoDigests.find((v) =>
-    v.startsWith("postgres@sha256:"),
-  );
-  if (!digest) throw new Error("Resolved PostgreSQL image digest required");
+  // The pinned image, in this machine's own build: pulled when it is missing or only an
+  // emulated build is here.
+  const inspectImage = () => {
+    const found = docker(
+      ["image", "inspect", POSTGRES_TEST_IMAGE, "--format", "{{json .}}"],
+      { allowFailure: true },
+    );
+    return found ? JSON.parse(found) : null;
+  };
+  let image = inspectImage();
+  if (`linux/${image?.Architecture}` !== platform) {
+    console.log(`DB suites: pulling ${POSTGRES_TEST_IMAGE} for ${platform}.`);
+    docker(["pull", "--quiet", "--platform", platform, POSTGRES_TEST_IMAGE], {
+      timeout: 600_000,
+    });
+    image = inspectImage();
+  }
+  if (`linux/${image?.Architecture}` !== platform)
+    throw new Error(
+      `PostgreSQL image ${POSTGRES_TEST_IMAGE} for ${platform} required`,
+    );
+  const digest = POSTGRES_TEST_IMAGE;
+  if (!image.RepoDigests?.includes(digest))
+    throw new Error("Resolved PostgreSQL image digest required");
   const suites = process.argv.includes("--areas-only")
     ? ["scripts/integration/managed-areas.test.mjs"]
     : process.argv.includes("--review-publication-only")

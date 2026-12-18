@@ -14,6 +14,20 @@ import { loadavg } from "node:os";
 import path from "node:path";
 import { inRunOrder } from "./db-suites.mjs";
 
+/**
+ * The PostgreSQL image every DB suite runs on: 16.16, the same major and minor version as the
+ * hosted database, pinned by its multi-platform index digest so each machine pulls its own
+ * native build (arm64 on Apple silicon, amd64 on CI) instead of an emulated one (DG-597).
+ */
+export const POSTGRES_TEST_INDEX_DIGEST =
+  "sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811";
+export const POSTGRES_TEST_IMAGE = `postgres@${POSTGRES_TEST_INDEX_DIGEST}`;
+
+/** Docker's platform for this machine: `linux/arm64` on Apple silicon, `linux/amd64` on x64. */
+export function nativePlatform(arch = process.arch) {
+  return `linux/${arch === "x64" ? "amd64" : arch}`;
+}
+
 /** The workers a run uses when neither `--workers` nor `ATLAS_DB_WORKERS` says otherwise. */
 export const DEFAULT_DB_WORKERS = 4;
 

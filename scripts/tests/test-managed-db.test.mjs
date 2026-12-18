@@ -5,8 +5,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { before } from "node:test";
 import { fileURLToPath } from "node:url";
+import { nativePlatform, POSTGRES_TEST_IMAGE } from "../db-suite-plan.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
+const NATIVE_ARCH = nativePlatform().slice("linux/".length);
 
 // The DB runner (scripts/test-managed-db.mjs) against a fake `docker` first on PATH: a stuck
 // Docker ends the run quickly with a message instead of hanging, containers left by dead runs
@@ -16,7 +18,8 @@ const fs = require("node:fs");
 const [command, ...rest] = process.argv.slice(2);
 fs.appendFileSync(process.env.FAKE_DOCKER_LOG, [command, ...rest].join(" ") + "\\n");
 if (process.env.FAKE_DOCKER_MODE === "stuck") setTimeout(() => {}, 60_000);
-else if (command === "image" && !process.env.FAKE_DOCKER_NO_IMAGE) console.log(JSON.stringify({ Id: "sha256:fake", RepoDigests: ["postgres@sha256:fake"] }));
+else if (command === "image" && !process.env.FAKE_DOCKER_NO_IMAGE) console.log(JSON.stringify({ Id: "sha256:fake", Architecture: process.env.FAKE_DOCKER_ARCH || "${NATIVE_ARCH}", RepoDigests: ["${POSTGRES_TEST_IMAGE}"] }));
+else if (command === "pull") {}
 else if (command === "run") {}
 else if (command === "inspect" && rest.includes("--format")) console.log(JSON.stringify({ "5432/tcp": [{ HostIp: "0.0.0.0", HostPort: "1" }] }));
 else if (command === "ps") console.log(JSON.parse(process.env.FAKE_DOCKER_FOUND).map((c) => c.Id).join("\\n"));
@@ -173,4 +176,42 @@ test("a loaded machine starts fewer workers than asked, down to one", async () =
   assert.match(run.output, /DB suites: 1 of 3 workers, the one-minute load is/);
   const started = run.calls.filter((call) => call.startsWith("run "));
   assert.equal(started.length, 1, run.output);
+});
+
+test("suites run on the pinned PostgreSQL 16.16 image, in this machine's native build", async () => {
+  const run = await runRunner(
+    { FAKE_DOCKER_FOUND: "[]", ATLAS_DB_LOAD_CEILING: "0.001" },
+    ["--suite", "managed-tags"],
+  );
+  const started = run.calls
+    .filter((call) => call.startsWith("run "))
+    .map((call) => call.split(" "));
+  assert.equal(started.length, 1, run.output);
+  assert.equal(started[0].at(-1), POSTGRES_TEST_IMAGE);
+  assert.equal(
+    started[0][started[0].indexOf("--platform") + 1],
+    nativePlatform(),
+  );
+  // The native build is already here: nothing is pulled.
+  assert.ok(!run.calls.some((call) => call.startsWith("pull ")));
+});
+
+test("an emulated build of the image is replaced by a pull of the native one", async () => {
+  const run = await runRunner(
+    { FAKE_DOCKER_FOUND: "[]", FAKE_DOCKER_ARCH: "s390x" },
+    ["--suite", "managed-tags"],
+  );
+  assert.ok(
+    run.calls.includes(
+      `pull --quiet --platform ${nativePlatform()} ${POSTGRES_TEST_IMAGE}`,
+    ),
+    run.calls.join("\n"),
+  );
+  // The fake still answers s390x after the pull, so the run stops before any container.
+  assert.equal(run.code, 1);
+  assert.match(
+    run.output,
+    /PostgreSQL image postgres@sha256:[0-9a-f]{64} for linux\/\w+ required/,
+  );
+  assert.ok(!run.calls.some((call) => call.startsWith("run ")));
 });

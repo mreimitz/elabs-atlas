@@ -57,7 +57,8 @@ jobs:
   managed-db:
     if: github.event_name == 'workflow_dispatch'
     # The PostgreSQL integration suites (contract, migration and authorization fixtures). The
-    # runner starts its own throwaway postgres:16 containers through the Docker socket.
+    # runner starts its own throwaway PostgreSQL 16.16 containers through the Docker socket and
+    # pulls its pinned image (by digest, the runner's native build) itself.
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -75,9 +76,7 @@ jobs:
         env:
           NODE_OPTIONS: --max-old-space-size=4096
       - name: PostgreSQL integration suites
-        run: |
-          docker pull postgres:16
-          node scripts/test-managed-db.mjs
+        run: node scripts/test-managed-db.mjs
   managed-e2e:
     if: github.event_name == 'workflow_dispatch'
     # The hosted bundle and the real hosted browser proof (nothing mocked). --ephemeral needs

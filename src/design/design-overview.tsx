@@ -976,7 +976,7 @@ export function DocumentDesignEditorSkeleton({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <Skeleton className="h-6 w-16" />
               <Skeleton
-                className="hidden h-8 w-[11.5rem] md:block"
+                className="hidden h-8 w-[18.125rem] md:block"
                 data-skeleton-toggle=""
               />
             </div>

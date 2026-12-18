@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-18T08:54:43Z"
+timestamp: "2026-12-18T15:21:13Z"
 status: "current"
 ---
 
@@ -1164,6 +1164,21 @@ Completed 2026-12-17. Roadmap item: [DG-569](/Roadmap/completed/DG-569-design-pi
 
 - `server/managed/design-resolution.mjs`
 - `src/catalog/design-overrides.ts`
+
+### DG-581 — A document design decorates the closing band
+
+Completed 2026-12-18. Roadmap item: [DG-581](/Roadmap/completed/DG-581-closing-band-artwork/item.md).
+
+**Shipped:** A document design can place artwork and a logo in a document's closing band (zone rule on: closing): drawn in the last band when nothing printed follows it, on whatever page it lands, in the page view and the PDF; the design editor shows a Closing band page; MCP API 1.95.0 / MCP 4.74.0 accepts, returns and previews the rule. Evidence: commit on 744b9f0e9, walk documentClosingBandWalk 43/43, document-closing-band.test.mjs 9/9 (fail-without-change 9/9), DB hosted-design-review 24/24 and managed-mcp-design-area 17/17.
+
+**Planned vs delivered:** The rule is named on: closing (option 1); the closing band is the body's last outermost band when nothing printed follows it; a closing logo resolves its theme role as an every zone does; story designs refuse the rule naming the zone. B4 needed no version rule change (a same-name move is a patch already), so its DB test has no revert proof.; Contract numbers were renumbered at landing to API 1.95.0 / MCP 4.74.0 because DG-542 slice A landed first with 1.94.0 / 4.73.0.
+
+**Known gaps:** A dragged (rect) closing zone keeps its centre as a share of the page, and band art is not clipped to the band, so where the real closing band sits elsewhere than the editor's sample band the picture can fall outside the band, over text above it. Anchored zones (the default) stay in the band. Follow-up item to be allocated: place a dragged closing zone by its share of the band.
+
+**Where the code lives:**
+
+- `src/managed/document-export/designs/`
+- `server/managed/document-design.mjs`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

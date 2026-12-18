@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "A document design decorates the closing band"
 description: "A document design can give a document's closing band its logo and artwork, on whatever page the band lands, in the page view and the PDF alike."
 tags: ["roadmap", "DG-581"]
-timestamp: "2026-12-09T00:35:22Z"
-status: "planned"
+timestamp: "2026-12-18T15:21:13Z"
+status: "done"
 mcp: "in-item"
 ---
 
@@ -20,10 +20,10 @@ A design can place artwork on the cover, on chapter openers or on fixed page num
 
 ## Milestones
 
-- [ ] A design's closing artwork and logo are drawn in the closing band, in the page view and the PDF
-- [ ] The document design editor shows the closing band and its zones
-- [ ] Moving an existing page-number zone to the closing band reaches approved documents without a major version
-- [ ] An assistant can read, set and preview the new zone rule over MCP
+- [x] A design's closing artwork and logo are drawn in the closing band, in the page view and the PDF
+- [x] The document design editor shows the closing band and its zones
+- [x] Moving an existing page-number zone to the closing band reaches approved documents without a major version
+- [x] An assistant can read, set and preview the new zone rule over MCP
 
 ## Where this comes from
 

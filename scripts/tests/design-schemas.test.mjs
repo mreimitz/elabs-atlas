@@ -216,7 +216,7 @@ test("a document design refuses an unknown family, a stray colour and a page zon
     },
   };
   assert.deepEqual(messages(validateDocumentDesign({ ...whitepaper, zones })), [
-    "Zone wide: a document has no layouts, so a document zone is on cover, chapter or every.",
+    "Zone wide: a document has no layouts, so a document zone is on cover, chapter, every or closing.",
     "Zone wide: a document zone's rect is in page shares from 0 to 1, and w is 1.5.",
   ]);
 });

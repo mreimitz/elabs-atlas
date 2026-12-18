@@ -69,9 +69,10 @@ import { inputObject } from "./schemas.mjs";
 // 4.71.0: DG-549 (design verbs font-list, font-add and font-retire: a theme's own font files).
 // 4.72.0: DG-570 (find and folder listings leave approved design drafts out; trash refuses a draft under an open proposal).
 // 4.73.0: DG-542 (whiteboard verb copy: a board into the caller's Personal area with its pictures and own charts).
+// 4.74.0: DG-581 (a document design zone takes on: closing, the closing band; design tools accept, return and preview it).
 // 4.65.0: DG-551 (design verbs upload-links, bundle-import and bundle-export; packageDraftId on draft; JPEG and WebP artwork with a kind).
 // 4.64.0: DG-536 (whiteboard operation stickies, crop on image; 60 MB of pictures on a board).
-export const MCP_CONTRACT_VERSION = "4.73.0";
+export const MCP_CONTRACT_VERSION = "4.74.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

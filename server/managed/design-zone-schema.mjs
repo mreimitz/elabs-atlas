@@ -95,10 +95,10 @@ export const ZONE_DEFS = Object.freeze({
       },
       on: {
         description:
-          "Where the zone shows: `cover`, `chapter`, `every` or `layout:<name>`.",
+          "Where the zone shows: `cover`, `chapter`, `every`, `closing` (a document's closing band) or `layout:<name>`.",
         type: "string",
         maxLength: 72,
-        pattern: `^(?:cover|chapter|every|layout:${NAME})$`,
+        pattern: `^(?:cover|chapter|every|closing|layout:${NAME})$`,
       },
       rect: {
         description:

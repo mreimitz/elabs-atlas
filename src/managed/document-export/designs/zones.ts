@@ -5,10 +5,11 @@
  * 1. `zonePlacements(zones)` (pure): a document design's `zones` (schema/document-design.v1.json,
  *    `$defs/zone`) as the placement rules `page-art.ts` paints (`DesignPlacement`, in the zones'
  *    order, so a rule's index is its position here). Art zones and repeating logo zones convert:
- *    - `content: { art: <slug> }` is `design/<slug>`; a cover `logo` zone is drawn by `CoverLogo`; an every-page logo resolves its theme role.
- *      Text zones are not drawn by the page-art layer.
+ *    - `content: { art: <slug> }` is `design/<slug>`; a cover `logo` zone is drawn by `CoverLogo`; an every-page
+ *      or closing-band logo resolves its theme role. Text zones are not drawn by the page-art layer.
  *    - `on: cover` and `on: chapter` are the cover and the chapter openers. `on: every` repeats on physical pages,
- *      bounded by optional start-page/end-page. Documents have no named layouts.
+ *      bounded by optional start-page/end-page. `on: closing` (DG-581) is the document's closing band
+ *      (`insertClosingArt`). Documents have no named layouts.
  *    - An `anchor` that is a page-art anchor (the eight corners and sides, and `behind-next`:
  *      full page width behind the next figure or card, a band's middle) is `at` as it is, with
  *      `size` (default 0.5, the page art's own default for a marker without one), `bleed`
@@ -102,11 +103,17 @@ export function zonePlacement(
   const content = record(zone.content);
   const art =
     content.art ??
-    (zone.on === "every" && typeof content.logo === "string"
+    ((zone.on === "every" || zone.on === "closing") &&
+    typeof content.logo === "string"
       ? logos[content.logo]
       : null);
   if (typeof art !== "string" || !SLUG.test(art)) return null;
-  if (zone.on !== "cover" && zone.on !== "chapter" && zone.on !== "every")
+  if (
+    zone.on !== "cover" &&
+    zone.on !== "chapter" &&
+    zone.on !== "every" &&
+    zone.on !== "closing"
+  )
     return null;
   const anchor = typeof zone.anchor === "string" ? zone.anchor : null;
   const rect = record(zone.rect);

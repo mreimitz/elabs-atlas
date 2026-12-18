@@ -64,7 +64,7 @@ import {
 import type { DocumentDesign } from "./designs";
 import { loadPrintDesign } from "./load-print-design";
 import { designOverrides } from "../../catalog/design-overrides";
-import { insertChapterArt } from "./designs/page-art";
+import { insertChapterArt, insertClosingArt } from "./designs/page-art";
 import { layoutPages } from "./paged-layout";
 import { onePrint, openPrintDialog } from "./print-dialog";
 import {
@@ -405,6 +405,7 @@ export async function layoutPrintDocument(
     paperLinks(content);
     numberSteps(content);
     insertChapterArt(content, design.placements);
+    insertClosingArt(content, design.placements);
     unmount();
 
     const pagesArea = document.createElement("div");

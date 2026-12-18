@@ -18,13 +18,21 @@
  * page and the theme's colours. The read screen draws sample copy in the theme's document roles,
  * so its type can be judged too; Plain's cover title there is in ink, as on its card, and
  * Whitepaper's is in the heading role.
+ *
+ * DG-581: the closing band page is a sample page ending in a band, the document's closing band,
+ * where the design's `closing` zones sit as the paged view draws them: under the band text, over
+ * the band fill, an anchored zone at its anchor in the band (`bandArtStyle`), a `rect` zone at its
+ * centre on the page. The read preview shows it only for a design with a closing zone; the editor
+ * always offers it.
  */
 import { cn } from "@elabs-ai/components-ui";
 import { useState, type CSSProperties } from "react";
 import { designSrc } from "../../server/managed/design-files.mjs";
 import { packLogoSrc } from "../managed/document-export/designs/cover-logo";
 import {
+  bandArtStyle,
   decorationStyle,
+  MARGIN_MM,
   PAGE_MM,
 } from "../managed/document-export/designs/page-art";
 import type { DecorationAnchor } from "../managed/document-export/designs/types";
@@ -42,12 +50,13 @@ export type CoverLogos = Readonly<{
   inverse?: string | null;
 }>;
 
-export type DocumentPageKind = "cover" | "contents" | "chapter";
+export type DocumentPageKind = "cover" | "contents" | "chapter" | "closing";
 
-const PAGE_LABELS: Readonly<Record<DocumentPageKind, string>> = {
+export const PAGE_LABELS: Readonly<Record<DocumentPageKind, string>> = {
   cover: "Cover",
   contents: "Contents page",
   chapter: "Chapter opener",
+  closing: "Closing band",
 };
 
 const ANCHORS = new Set<string>([
@@ -62,12 +71,18 @@ const ANCHORS = new Set<string>([
   "behind-next",
 ]);
 
-/** The pages a design draws: the cover, its contents page when on, a chapter opener. */
+/**
+ * The pages a design draws: the cover, its contents page when on, a chapter opener, and the
+ * closing band when a zone is on it (DG-581).
+ */
 export function documentPages(look: DocumentLook): DocumentPageKind[] {
   return [
     "cover",
     ...(look.contents ? (["contents"] as const) : []),
     "chapter",
+    ...(look.zones.some((zone) => zone.on === "closing")
+      ? (["closing"] as const)
+      : []),
   ];
 }
 
@@ -79,7 +94,7 @@ function cardPages(look: DocumentLook): DocumentPageKind[] {
   return ["cover", chapterArt || !look.contents ? "chapter" : "contents"];
 }
 
-const onPage = (zone: DocumentZoneLook, page: DocumentPageKind) =>
+export const onPage = (zone: DocumentZoneLook, page: DocumentPageKind) =>
   zone.on === page ||
   (zone.on === "every" && page !== "cover") ||
   (zone.on === "chapter" && page === "chapter");
@@ -104,6 +119,119 @@ function zoneStyle(zone: DocumentZoneLook, width: number): CSSProperties {
     size: zone.size ?? width,
     bleed: zone.bleed === true,
   }) as CSSProperties;
+}
+
+/** DG-581: the sample closing band's top, as a share of the page height. */
+const CLOSING_BAND_TOP = 0.6;
+/** The sample band's box in millimetres: inside the side margins, down to the content's foot. */
+const BAND_MM = {
+  left: MARGIN_MM.side,
+  right: MARGIN_MM.side,
+  top: CLOSING_BAND_TOP * PAGE_MM.height,
+  bottom: MARGIN_MM.bottom,
+  width: PAGE_MM.width - 2 * MARGIN_MM.side,
+  height: PAGE_MM.height - MARGIN_MM.bottom - CLOSING_BAND_TOP * PAGE_MM.height,
+} as const;
+/** Millimetres as container-width units of a page as wide as A4. */
+const cqw = (mm: number) =>
+  `${Number(((mm * 100) / PAGE_MM.width).toFixed(4))}cqw`;
+/** A `bandArtStyle` length (`0`, `<n>mm`, `<n>%` of the band) in millimetres. */
+const bandLength = (value: string, along: number) =>
+  value.endsWith("%")
+    ? (Number.parseFloat(value) / 100) * along
+    : Number.parseFloat(value) || 0;
+
+/**
+ * DG-581: where an anchored closing zone sits on the sample page: the band's own picture
+ * (`bandArtStyle`, relative to the band) moved onto the page by the band's box, so the editor
+ * measures and moves it as any other zone. A `rect` zone sits on the page (`zoneStyle`), as the
+ * paged view puts a hand-placed band picture at its page centre.
+ */
+function closingZoneStyle(zone: DocumentZoneLook): CSSProperties {
+  if (zone.rect) return zoneStyle(zone, 0.5);
+  const at = (
+    zone.anchor && ANCHORS.has(zone.anchor) ? zone.anchor : "top"
+  ) as DecorationAnchor;
+  const band = bandArtStyle({
+    at,
+    size: zone.anchor === "full" ? 1 : (zone.size ?? 0.5),
+    bleed: zone.bleed === true,
+  });
+  const style: Record<string, string> = {};
+  for (const [name, value] of Object.entries(band)) {
+    if (name === "left" || name === "right")
+      style[name] = cqw(BAND_MM[name] + bandLength(value, BAND_MM.width));
+    else if (name === "top" || name === "bottom")
+      style[name] = cqw(BAND_MM[name] + bandLength(value, BAND_MM.height));
+    else if (name === "width")
+      style[name] = value.endsWith("mm") ? cqw(bandLength(value, 0)) : value;
+    else style[name] = value;
+  }
+  return style as CSSProperties;
+}
+
+/** The band's box on the sample page: inside the side margins, from its top to the content's foot. */
+const CLOSING_BAND_BOX: CSSProperties = {
+  left: `${(MARGIN_MM.side / PAGE_MM.width) * 100}%`,
+  right: `${(MARGIN_MM.side / PAGE_MM.width) * 100}%`,
+  top: `${CLOSING_BAND_TOP * 100}%`,
+  bottom: `${(MARGIN_MM.bottom / PAGE_MM.height) * 100}%`,
+};
+const CLOSING_BAND_FILL = "var(--atlas-brand-document-band)";
+const ON_BAND = "var(--atlas-brand-document-page)";
+
+/** The sample closing band's fill: the whole page width, from its top to the page's foot. */
+function ClosingBandFill() {
+  return (
+    <span
+      className="absolute inset-x-0 bottom-0"
+      style={{
+        top: `${CLOSING_BAND_TOP * 100}%`,
+        background: CLOSING_BAND_FILL,
+      }}
+      data-closing-band=""
+    />
+  );
+}
+
+/** The sample closing band's text, over its pictures. */
+function ClosingBandText({ sample }: { sample: boolean }) {
+  return (
+    <span
+      className="absolute flex flex-col gap-[2.4cqw] pt-[7cqw]"
+      style={CLOSING_BAND_BOX}
+      aria-hidden="true"
+      data-page-sample={sample ? "closing-band" : undefined}
+    >
+      {sample ? (
+        <>
+          <span
+            className="text-[5.4cqw] font-semibold leading-tight"
+            style={{
+              color: ON_BAND,
+              fontFamily: "var(--atlas-theme-font-display, inherit)",
+            }}
+          >
+            Talk to us
+          </span>
+          <span
+            className="text-[3cqw] leading-snug"
+            style={{
+              color: ON_BAND,
+              fontFamily: "var(--atlas-theme-font-body, inherit)",
+            }}
+          >
+            We help teams move to one platform.
+          </span>
+        </>
+      ) : (
+        <>
+          <Bar className="w-2/5" colour={ON_BAND} />
+          <Bar className="w-3/5" colour={ON_BAND} />
+        </>
+      )}
+    </span>
+  );
 }
 
 function Bar({
@@ -171,6 +299,20 @@ function PageText({
               <Bar />
             </span>
             <Bar className="w-[4cqw]" />
+          </span>
+        ))}
+      </span>
+    );
+  if (page === "closing")
+    return (
+      <span className="absolute inset-x-[8.6%] top-[8%] flex flex-col gap-[2.6cqw]">
+        {[1, 0.94, 0.97, 0.88, 1, 0.92, 0.5].map((width, index) => (
+          <span
+            key={index}
+            className="block"
+            style={{ width: `${width * 100}%` }}
+          >
+            <Bar />
           </span>
         ))}
       </span>
@@ -273,6 +415,22 @@ function SamplePageText({
             <span className="tabular-nums">{number}</span>
           </span>
         ))}
+      </span>
+    );
+  if (page === "closing")
+    return (
+      <span
+        className="absolute inset-x-[8.6%] top-[8%] flex flex-col gap-[2.6cqw]"
+        aria-hidden="true"
+        data-page-sample={page}
+      >
+        <span className="text-[3cqw] leading-snug" style={body}>
+          Two regions already run on the platform, and the third moves in the
+          spring. Reports now come together in a day, and they agree.
+        </span>
+        <span className="text-[3cqw] leading-snug" style={body}>
+          The next year is about what the platform makes possible.
+        </span>
       </span>
     );
   return (
@@ -394,12 +552,15 @@ function ZonePicture({
   artSrc,
   logos,
   bare = false,
+  place,
 }: {
   zone: DocumentZoneLook;
   artSrc: (slug: string) => string | null;
   logos?: CoverLogos | undefined;
   /** A card's page draws no words, so a logo without a picture is a bare tile there. */
   bare?: boolean;
+  /** DG-581: the zone's place in the closing band's box instead of on the page (`zoneStyle`). */
+  place?: CSSProperties | undefined;
 }) {
   const { artwork } = useDesignData();
   const artName = (slug: string) =>
@@ -417,7 +578,7 @@ function ZonePicture({
         // Unplaced, the zone hugs the lockup (the print draws it at its own width), so the
         // editor's frame measures what prints; a rect keeps the rect's width.
         style={{
-          ...zoneStyle(zone, 0.2),
+          ...(place ?? zoneStyle(zone, 0.2)),
           ...(zone.rect ? {} : { width: "max-content" }),
         }}
         data-document-zone={zone.id}
@@ -430,7 +591,7 @@ function ZonePicture({
     return (
       <span
         className="absolute"
-        style={zoneStyle(zone, 0.2)}
+        style={place ?? zoneStyle(zone, 0.2)}
         data-document-zone={zone.id}
         data-anchor={zone.anchor ?? undefined}
       >
@@ -449,7 +610,7 @@ function ZonePicture({
     return (
       <span
         className="absolute"
-        style={zoneStyle(zone, 0.5)}
+        style={place ?? zoneStyle(zone, 0.5)}
         data-document-zone={zone.id}
         data-anchor={zone.anchor ?? undefined}
         data-art={zone.piece}
@@ -508,7 +669,12 @@ export function DocumentPage({
       data-document-page={page}
     >
       {look.zones
-        .filter((zone) => zone.content === "art" && onPage(zone, page))
+        .filter(
+          (zone) =>
+            zone.content === "art" &&
+            zone.on !== "closing" &&
+            onPage(zone, page),
+        )
         .map((zone) => (
           <ZonePicture key={zone.id} zone={zone} artSrc={artSrc} />
         ))}
@@ -517,8 +683,32 @@ export function DocumentPage({
       ) : (
         <PageText page={page} look={look} />
       )}
+      {page === "closing" ? (
+        <>
+          <ClosingBandFill />
+          {/* DG-581: the band's own pictures, under its text, over its fill. */}
+          {look.zones
+            .filter((zone) => zone.on === "closing")
+            .map((zone) => (
+              <ZonePicture
+                key={zone.id}
+                zone={zone}
+                artSrc={artSrc}
+                logos={logos}
+                bare={!sample}
+                place={closingZoneStyle(zone)}
+              />
+            ))}
+          <ClosingBandText sample={sample === true} />
+        </>
+      ) : null}
       {look.zones
-        .filter((zone) => zone.content !== "art" && onPage(zone, page))
+        .filter(
+          (zone) =>
+            zone.content !== "art" &&
+            zone.on !== "closing" &&
+            onPage(zone, page),
+        )
         .map((zone) => (
           <ZonePicture
             key={zone.id}

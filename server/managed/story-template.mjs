@@ -213,6 +213,13 @@ function referenceProblems(manifest) {
   // DG-320: the schema lets a story design that names a theme leave its fonts, tokens and
   // artwork to the theme. Until theme resolution lands (DG-321) nothing fills them in, so a
   // manifest still carries its own; this check goes when the resolver does.
+  // DG-581: `on: closing` decorates a document's closing band; a story has no such band.
+  for (const [name, zone] of Object.entries(manifest.zones ?? {}))
+    if (zone?.on === "closing")
+      fail(
+        `/zones/${name}/on`,
+        `Zone ${name}: on: closing is not for a story design; a closing band is a document rule.`,
+      );
   const unresolved = ["fonts", "tokens", "artwork"].filter(
     (key) => !Object.hasOwn(manifest, key),
   );

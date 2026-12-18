@@ -1335,10 +1335,10 @@
           ]
         },
         "on": {
-          "description": "Where the zone shows: `cover`, `chapter`, `every` or `layout:<name>`.",
+          "description": "Where the zone shows: `cover`, `chapter`, `every`, `closing` (a document's closing band) or `layout:<name>`.",
           "type": "string",
           "maxLength": 72,
-          "pattern": "^(?:cover|chapter|every|layout:[a-z][a-z0-9-]{0,63})$"
+          "pattern": "^(?:cover|chapter|every|closing|layout:[a-z][a-z0-9-]{0,63})$"
         },
         "rect": {
           "description": "The zone's box: canvas px on a slide (1920 by 1080), shares of the page on a document page.",

@@ -33,7 +33,9 @@
  * A marker inside a band (DG-178) is that band's artwork: the art is drawn inside the band, under
  * its text and over its colour (`bandArtStyle`), so a streak can run across a dark opener as it
  * does in the sample whitepaper. Its anchors are the band's corners and edges; `bleed` runs it over the
- * band's side bleed; `behind-next` is the band's middle.
+ * band's side bleed; `behind-next` is the band's middle. DG-581: a design's `closing` rules put
+ * such markers at the end of the document's closing band, the body's last band when nothing
+ * printed follows it (`insertClosingArt`).
  */
 import { designSrc } from "../../../../server/managed/design-files.mjs";
 import type { DecorationAnchor, DesignPlacement } from "./types";
@@ -391,6 +393,15 @@ export function coverPlacements(
   );
 }
 
+/** DG-581: the closing band's art from the design's `closing` rules. */
+export function closingPlacements(
+  placements: readonly DesignPlacement[],
+): PlacedArt[] {
+  return placements.flatMap((rule, index) =>
+    rule.on === "closing" ? [placed(rule, index, false)] : [],
+  );
+}
+
 /** A decoration marker's attributes for `art` (the contract in the module comment). */
 export function decorationMarker(art: PlacedArt): Record<string, string> {
   return {
@@ -438,6 +449,69 @@ export function insertChapterArt(
       heading.append(marker);
     }
   });
+}
+
+/** Node types `printsSomething` reads (literals: the unit tests' JSDOM has no global `Node`). */
+const TEXT_NODE = 3;
+const ELEMENT_NODE = 1;
+
+/** What draws something on its own though it holds no text (`printsSomething`). */
+const DRAWN =
+  'img, svg, picture, canvas, video, iframe, table, hr, figure, [data-card], [data-slot="document-figure"]';
+
+/**
+ * DG-581: whether `node`, which follows the closing band, prints anything. A page break, a
+ * decoration marker, a hidden element and an element with no text and nothing drawn print
+ * nothing; text, a figure, a card, a list or a table do.
+ */
+function printsSomething(node: Node): boolean {
+  if (node.nodeType === TEXT_NODE)
+    return (node.textContent ?? "").trim() !== "";
+  if (node.nodeType !== ELEMENT_NODE) return false;
+  const element = node as HTMLElement;
+  const slot = element.getAttribute("data-slot");
+  if (slot === "atlas-pagebreak" || slot === "atlas-decoration") return false;
+  if (element.hidden || element.style?.display === "none") return false;
+  if ((element.textContent ?? "").trim() !== "") return true;
+  return element.matches(DRAWN) || element.querySelector(DRAWN) !== null;
+}
+
+/**
+ * DG-581: puts the design's closing art into the document's closing band under `root` (the copy
+ * of the print view that is laid out): markers at the end of the body's last band, only when
+ * nothing printed follows that band in the body (`printsSomething`). The markers are the band's
+ * own pictures (`paintPageArt`), so the art sits under the band text and over its fill; a band
+ * the layout splits keeps them in its last part. A design without `closing` rules, a body
+ * without a band, or a band with text after it gets none.
+ */
+export function insertClosingArt(
+  root: ParentNode,
+  placements: readonly DesignPlacement[],
+): void {
+  const arts = closingPlacements(placements);
+  if (!arts.length) return;
+  const body = root.querySelector<HTMLElement>(
+    '[data-slot="document-print-body"]',
+  );
+  if (!body) return;
+  const bands = Array.from(
+    body.querySelectorAll<HTMLElement>('[data-print-bleed="band"]'),
+  ).filter((band) => !band.parentElement?.closest('[data-print-bleed="band"]'));
+  const band = bands.at(-1);
+  if (!band) return;
+  for (
+    let node: Node | null = band;
+    node && node !== body;
+    node = node.parentNode
+  )
+    for (let next = node.nextSibling; next; next = next.nextSibling)
+      if (printsSomething(next)) return;
+  for (const art of arts) {
+    const marker = band.ownerDocument.createElement("span");
+    for (const [name, value] of Object.entries(decorationMarker(art)))
+      marker.setAttribute(name, value);
+    band.append(marker);
+  }
 }
 
 const NEXT_BLOCK = 'figure, [data-card], [data-slot="document-figure"]';

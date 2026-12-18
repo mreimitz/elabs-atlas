@@ -77,7 +77,12 @@ export function retiredZoneMessage(
   name: string,
   on: DesignPlacement["on"],
 ): string {
-  const where = on === "cover" ? "on the cover" : "on chapter openers";
+  const where =
+    on === "cover"
+      ? "on the cover"
+      : on === "closing"
+        ? "in the closing band"
+        : "on chapter openers";
   return `The ${design} design places ${name} ${where}, but ${name} is retired, so nothing is drawn there. A design owner can place another piece in Design, or choose another design for this document.`;
 }
 

@@ -538,7 +538,8 @@ test("contract 1.10.0: StoryManifest carries the optional motion fields", () => 
   // 1.92.0 (DG-549) a theme's own font files (uploadThemeFont, getThemeFont).
   // 1.93.0 (DG-570) an approved design draft leaves the lists; an open proposal keeps its draft out of the Trash.
   // 1.94.0 (DG-542) copying a whiteboard (copyWhiteboard).
-  assert.equal(contract.info.version, "1.94.0");
+  // 1.95.0 (DG-581) a document design zone takes on: closing, the closing band.
+  assert.equal(contract.info.version, "1.95.0");
   const manifest = contract.components.schemas.StoryManifest;
   for (const key of ["defaults", "design"]) {
     assert.ok(manifest.properties[key], key);

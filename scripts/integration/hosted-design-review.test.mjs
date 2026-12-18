@@ -2225,3 +2225,58 @@ test("DG-570 H3: a design draft under an open proposal is refused the Trash, alo
   const released = await l.trash(theo, second.documentId);
   assert.equal(released.status, 204, released.body);
 });
+
+// DG-581 B4: a whitepaper whose page-three art moves, under the same zone name, to the closing
+// band. The fixture's zones end the file, so the zone is appended under them.
+const pageThreeText = (version, zone) =>
+  `${whitepaperText(version).trimEnd()}\n  page-three-art:\n${zone}`;
+const PAGE_THREE =
+  "    content: { art: streak-light }\n    on: every\n    start-page: 3\n    end-page: 3\n    anchor: top-right\n";
+const CLOSING =
+  "    content: { art: streak-light }\n    on: closing\n    anchor: top-right\n";
+
+test("DG-581 B4: moving a page-3 zone to the closing band is a patch; a follower takes it, a pin keeps page 3", async (t) => {
+  const d = await designWorld(t);
+  const { w, dora } = d;
+  await d.theme();
+  const whitepaper = await d.design(
+    dora,
+    "design-documents",
+    "document-design",
+    "Whitepaper",
+    pageThreeText("1.0.0", PAGE_THREE),
+  );
+  const follower = await d.publishedDoc("Follower");
+  const pinned = await d.publishedDoc("Pinned", "design-version: 1.0.0\n");
+  const zoneOf = async (doc) => {
+    const view = await d.view(doc.publicationId, "live");
+    return {
+      version: view.design.version,
+      zone: view.design.manifest.zones["page-three-art"],
+    };
+  };
+  const before = await zoneOf(follower);
+  assert.equal(before.version, "1.0.0");
+  assert.equal(before.zone.on, "every");
+  assert.equal(before.zone["start-page"], 3);
+
+  const p = await d.proposal(dora, whitepaper, pageThreeText("1.0.1", CLOSING));
+  const report = await d.report(dora, p);
+  assert.equal(report.step, "patch");
+  assert.equal(report.manifests.proposed.zones["page-three-art"].on, "closing");
+  d.published(await w.approve(dora, p));
+
+  // The next document that follows the design resolves the new rule.
+  const after = await zoneOf(follower);
+  assert.equal(after.version, "1.0.1");
+  assert.equal(after.zone.on, "closing");
+  assert.equal(after.zone["start-page"], undefined);
+  const next = await zoneOf(await d.publishedDoc("Next"));
+  assert.equal(next.version, "1.0.1");
+  assert.equal(next.zone.on, "closing");
+  // A document pinned to 1.0.0 keeps its page-3 rule.
+  const kept = await zoneOf(pinned);
+  assert.equal(kept.version, "1.0.0");
+  assert.equal(kept.zone.on, "every");
+  assert.equal(kept.zone["start-page"], 3);
+});

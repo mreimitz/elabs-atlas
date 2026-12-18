@@ -64,9 +64,11 @@ export type DesignArt = `design/${string}`;
  * A placement rule: the design puts `art` at `at` on the cover, or on chapter openers (the
  * headings of the body's top level). `every` places it on every n-th opener (default 1, all);
  * `alternate` swaps a left anchor for its right one (and back) on every other placed opener.
+ * `closing` (DG-581) puts it in the document's closing band: the body's last band, when nothing
+ * printed follows it, drawn as a band's own picture (under the band text, over the band fill).
  */
 export interface DesignPlacement {
-  on: "cover" | "chapter" | "every";
+  on: "cover" | "chapter" | "every" | "closing";
   startPage?: number;
   endPage?: number;
   art: DesignArt;

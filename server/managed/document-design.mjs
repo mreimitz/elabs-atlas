@@ -71,9 +71,10 @@ function zoneProblems(zones) {
         problem(
           "zone-on",
           `/zones/${name}/on`,
-          `Zone ${name}: a document has no layouts, so a document zone is on cover, chapter or every.`,
+          `Zone ${name}: a document has no layouts, so a document zone is on cover, chapter, every or closing.`,
         ),
       );
+    // DG-581: a closing band is not a page; its zone has no page bounds.
     if (
       (zone["start-page"] !== undefined || zone["end-page"] !== undefined) &&
       zone.on !== "every"
@@ -82,7 +83,9 @@ function zoneProblems(zones) {
         problem(
           "zone-pages",
           `/zones/${name}/on`,
-          `Zone ${name}: page bounds require on: every.`,
+          zone.on === "closing"
+            ? `Zone ${name}: a closing band is not a page, so on: closing takes no start-page or end-page; page bounds require on: every.`
+            : `Zone ${name}: page bounds require on: every.`,
         ),
       );
     if (

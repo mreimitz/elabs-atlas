@@ -103639,6 +103639,9 @@ function walkSteps(origin) {
     admin(nativeDocumentPrintWalk, starter),
     // DG-571: the Basic family's print roles in Pages and the PDF, light and dark.
     admin(documentPrintRolesWalk, starter),
+    // DG-581: a document design's closing zones in the editor's Closing band page, and their art
+    // and logo in the closing band of a three- and a six-page document (Pages and the PDF) only.
+    admin(documentClosingBandWalk, starter),
     // Step 21s2 (DG-323, formerly DG-178): design change writes refused with design-moved for an
     // administrator and a reader; the design reads from the default theme, not editable. DG-328:
     // the administrator's bar links to the design in Design, so the seeded designs must exist.
@@ -114655,6 +114658,610 @@ async function documentPrintRolesWalk(origin, { admin, adminName }) {
     await restoreTheme(admin, themeBefore);
     if (viewportBefore) await admin.setViewportSize(viewportBefore);
   }
+}
+
+/**
+ * documentClosingBandWalk (DG-581): a document design decorates the closing band. The
+ * administrator starts a new document design of its own (a unique name on the whitepaper family,
+ * so the shipped designs and later steps are untouched) with two zones `on: closing`: line art
+ * anchored bottom right and the inverse logo (the design's own, `overrides.logos.inverse`)
+ * anchored top right. Then:
+ *
+ * - B6, on the draft's page: the page to read shows the closing band among its pages, with both
+ *   zones on it, at 1280 and 390 px. In Edit's Form, "Page to edit" offers Closing band; choosing
+ *   it draws the sample closing page, its band and both zones, each centred inside the band, and
+ *   the cover holds neither. The art, selected from the list and dragged, is written by the
+ *   autosave as one line (its `rect:`), the zone still `on: closing`. The anchored text is then
+ *   put back through the API, so the published design places the pictures by their anchors.
+ * - The draft is proposed into Design › Document designs and approved by its author (the API).
+ * - B1: a three-page and a six-page document with that design, each ending in a dark band (page
+ *   breaks make the page count). In the paged view and on the PDF's print surface (the print
+ *   dialog stubbed), each is drawn in the new design on 3 and 6 pages, the band on the last page,
+ *   and the art and the logo are each drawn once, as the band's own pictures in that band on the
+ *   last page, loaded; no other page carries either.
+ * - B2: a document whose band is followed by ordinary text draws neither picture, in the paged
+ *   view and the PDF, and its band is still drawn.
+ *
+ * The new design stays published (a published version keeps the draft it came from; the
+ * nativeDocumentPrintWalk and documentPrintRolesWalk designs stay the same way); the three
+ * documents are deleted. Calls its own setup, so `--only documentClosingBandWalk` runs.
+ * Screenshots (no check rests on them): the closing band page in the editor, light and dark, the
+ * draft's page at 390 px, and the last page of each document.
+ */
+async function documentClosingBandWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: closing band artwork (DG-581)`;
+  const errorsBefore = admin.errors.length;
+  const serverErrorsBefore = admin.serverErrors.length;
+  const suffix = randomUUID().slice(0, 8);
+  const name = `walk-closing-band-${suffix}`;
+  const ART = "data-lines-on-dark";
+  const LOGO = "swoosh";
+  const pieces = [`design/${ART}`, `design/${LOGO}`];
+  const designText = [
+    `design: ${name}`,
+    "version: 1.0.0",
+    "theme: base",
+    "family: whitepaper",
+    "label: Closing band proof",
+    "contents: false",
+    "overrides:",
+    "  logos:",
+    `    inverse: ${LOGO}`,
+    "zones:",
+    "  closing-art:",
+    `    content: { art: ${ART} }`,
+    "    on: closing",
+    "    anchor: bottom-right",
+    "    size: 0.4",
+    "    bleed: true",
+    "  closing-logo:",
+    "    content: { logo: inverse }",
+    "    on: closing",
+    "    anchor: top-right",
+    "    size: 0.15",
+    "",
+  ].join("\n");
+  const editor = admin.locator('[data-design-draft="document-design"]');
+  const viewportBefore = admin.viewportSize() ?? VIEWPORT;
+  const themeBefore = await keepTheme(admin);
+  // The documents are read in Pages; later steps open documents in what was chosen.
+  const previewViewsBefore = await keepPreviewViews(admin);
+  const docs = [];
+  let draftId = null;
+  let published = false;
+  const openDraft = async () => {
+    await admin.goto(`${origin}/#m/doc/${draftId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await designDraftReady(admin, "document-design");
+  };
+  const editButton = () =>
+    admin.locator('button[aria-keyshortcuts="E"]').first();
+  /** Done on the bar when the page is in Edit, so the page to read shows (a phone has no E). */
+  const toView = async () => {
+    if (!(await editButton().isVisible())) return;
+    if ((await editButton().getAttribute("aria-label")) === "Done") {
+      await editButton().click();
+      await expect(editButton()).toHaveAttribute("aria-label", "Edit", {
+        timeout: 15000,
+      });
+    }
+  };
+  const saveText = async (documentId, yaml, summary) => {
+    const current = await api(admin, "GET", `/api/v1/documents/${documentId}`);
+    return api(
+      admin,
+      "POST",
+      `/api/v1/documents/${documentId}/revisions`,
+      {
+        expectedRevisionId: current.body?.headRevisionId,
+        yaml,
+        schemaVersion: "1",
+        summary,
+      },
+      { "If-Match": current.etag },
+    );
+  };
+  /** One line changed, or one line added, between `before` and `after`; else a description. */
+  const oneLine = (before, after) => {
+    const a = before.split("\n");
+    const b = after.split("\n");
+    if (a.length === b.length) {
+      const changed = a.filter((line, index) => line !== b[index]);
+      return changed.length === 1 ? true : `${changed.length} lines changed`;
+    }
+    if (b.length === a.length + 1) {
+      const at = b.findIndex((line, index) => line !== a[index]);
+      const rest = [...b.slice(0, at), ...b.slice(at + 1)];
+      return rest.join("\n") === before
+        ? true
+        : "more than the added line differs";
+    }
+    return `${a.length} lines became ${b.length}`;
+  };
+  const closingArtIn = (text) => {
+    try {
+      return parseYaml(text)?.zones?.["closing-art"] ?? null;
+    } catch {
+      return null;
+    }
+  };
+  /**
+   * Where the sample closing page in `scope` draws the band and both zones (viewport pixels):
+   * each zone's centre must lie inside the band's fill.
+   */
+  const closingPagePlaces = (scope) =>
+    scope.evaluate((root) => {
+      const page = root.querySelector('[data-document-page="closing"]');
+      const box = (node) => {
+        const r = node?.getBoundingClientRect();
+        return r && r.width > 0 ? { top: r.top, bottom: r.bottom } : null;
+      };
+      return {
+        band: box(page?.querySelector("[data-closing-band]")),
+        art: box(page?.querySelector('[data-document-zone="closing-art"]')),
+        logo: box(page?.querySelector('[data-document-zone="closing-logo"]')),
+      };
+    });
+  const inBand = (places) =>
+    Boolean(places.band) &&
+    [places.art, places.logo].every(
+      (zone) =>
+        zone !== null &&
+        (zone.top + zone.bottom) / 2 >= places.band.top &&
+        (zone.top + zone.bottom) / 2 <= places.band.bottom,
+    );
+
+  /**
+   * The laid-out pages of the paged view, or of the PDF's print surface when `surface` is set:
+   * the page count, the design they are drawn in, the pages holding the band whose text is
+   * `band`, and per closing piece every picture of it (its page, whether it is a band picture in
+   * that band, whether it loaded).
+   */
+  const closingLaidOut = (surface, band) =>
+    admin.evaluate(
+      ({ surface, band, pieces }) => {
+        const root = surface
+          ? document.querySelector('[data-slot="document-print-surface"]')
+          : document.querySelector('[data-slot="paged-view"]');
+        const pages = Array.from(root?.querySelectorAll(".pagedjs_page") ?? []);
+        const theBand = (element) =>
+          Array.from(
+            element.querySelectorAll('[data-print-bleed="band"]'),
+          ).filter((node) => node.textContent.includes(band));
+        return {
+          pages: pages.length,
+          design:
+            root
+              ?.querySelector("[data-design-name]")
+              ?.getAttribute("data-design-name") ?? "",
+          bandPages: pages.flatMap((page, index) =>
+            theBand(page).length ? [index + 1] : [],
+          ),
+          pictures: Object.fromEntries(
+            pieces.map((src) => [
+              src,
+              pages.flatMap((page, index) =>
+                Array.from(page.querySelectorAll(`img[data-src="${src}"]`)).map(
+                  (image) => ({
+                    page: index + 1,
+                    inBand:
+                      image.classList.contains("atlas-band-art") &&
+                      theBand(page).includes(
+                        image.closest('[data-print-bleed="band"]'),
+                      ),
+                    loaded: image.complete && image.naturalWidth > 0,
+                  }),
+                ),
+              ),
+            ]),
+          ),
+        };
+      },
+      { surface, band, pieces },
+    );
+  /** Waits (30 s at most) until both closing pieces have a loaded picture, or reads as it is. */
+  const laidOutWhenLoaded = async (surface, band, expectArt) => {
+    let laid = await closingLaidOut(surface, band);
+    if (!expectArt) return laid;
+    await expect
+      .poll(
+        async () => {
+          laid = await closingLaidOut(surface, band);
+          return pieces.every((src) =>
+            laid.pictures[src].some((picture) => picture.loaded),
+          );
+        },
+        { timeout: 30000, intervals: [250, 500, 1000] },
+      )
+      .toBe(true)
+      .catch(() => {});
+    return laid;
+  };
+  /** The B1 or B2 checks on one laid-out document (`pages` null: any count). */
+  const closingChecks = (label, where, laid, { pages, art }) => {
+    const last = laid.pages;
+    check(
+      `${who} (${label}, ${where}): drawn in the new design${pages ? ` on ${pages} pages` : ""}, the band on ${art ? "the last page" : "a page"}`,
+      laid.design === name &&
+        (pages === null || laid.pages === pages) &&
+        laid.bandPages.length > 0 &&
+        (!art || laid.bandPages.at(-1) === last),
+      JSON.stringify({
+        design: laid.design,
+        pages: laid.pages,
+        bandPages: laid.bandPages,
+      }),
+    );
+    if (art) {
+      check(
+        `${who} (${label}, ${where}): the closing art and logo are each drawn once, in the band on the last page, loaded`,
+        pieces.every(
+          (src) =>
+            laid.pictures[src].length === 1 &&
+            laid.pictures[src][0].page === last &&
+            laid.pictures[src][0].inBand &&
+            laid.pictures[src][0].loaded,
+        ),
+        JSON.stringify(laid.pictures),
+      );
+      check(
+        `${who} (${label}, ${where}): no page but the last carries the closing art or logo`,
+        pieces.every((src) =>
+          laid.pictures[src].every((picture) => picture.page === last),
+        ),
+        JSON.stringify(laid.pictures),
+      );
+    } else
+      check(
+        `${who} (${label}, ${where}): a band with text after it draws no closing art and no closing logo`,
+        pieces.every((src) => laid.pictures[src].length === 0),
+        JSON.stringify(laid.pictures),
+      );
+  };
+  /** One document, in its paged view and on the PDF's print surface (print dialog stubbed). */
+  const closingDocument = async (doc) => {
+    await admin.goto(`${origin}/#m/doc/${doc.id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await expect(
+      admin.locator('[data-slot="markdown-document-workspace"]'),
+    ).toBeVisible({ timeout: 60000 });
+    await admin.getByRole("radio", { name: "Pages", exact: true }).click();
+    const paged = admin.locator('[data-slot="paged-view"]');
+    await verify(`${who} (${doc.label}): the paged view lays it out`, () =>
+      expect(paged).toHaveAttribute("data-status", "ready", {
+        timeout: 90000,
+      }),
+    );
+    closingChecks(
+      doc.label,
+      "paged view",
+      await laidOutWhenLoaded(false, doc.band, doc.art),
+      doc,
+    );
+    await paged.locator(".pagedjs_page").last().scrollIntoViewIfNeeded();
+    await shot(admin, `closing-band-${doc.key}-paged`);
+
+    await admin.getByRole("radio", { name: "Web" }).click();
+    await expect(paged).toHaveCount(0, { timeout: 30000 });
+    await admin.evaluate(() => {
+      const printBefore = window.print;
+      window.__e2eClosingBand = { printBefore, printed: 0 };
+      window.print = () => {
+        window.__e2eClosingBand.printed += 1;
+      };
+    });
+    try {
+      const toolbarExport = admin
+        .locator('[data-slot="diagram-toolbar"]')
+        .getByRole("button", { name: "Export", exact: true });
+      if (await toolbarExport.isVisible()) await toolbarExport.click();
+      else {
+        await admin.getByRole("button", { name: "Document options" }).click();
+        await admin
+          .getByRole("menuitem", { name: "Export", exact: true })
+          .click();
+      }
+      const pdf = admin.getByRole("menuitem", { name: "PDF", exact: true });
+      await expect(pdf).toBeEnabled({ timeout: 60000 });
+      await pdf.click();
+      await verify(
+        `${who} (${doc.label}): the PDF export asks for the print dialog`,
+        () =>
+          admin.waitForFunction(
+            () => window.__e2eClosingBand.printed === 1,
+            null,
+            { timeout: 120000 },
+          ),
+      );
+      closingChecks(
+        doc.label,
+        "PDF",
+        await laidOutWhenLoaded(true, doc.band, doc.art),
+        doc,
+      );
+    } finally {
+      await admin.evaluate(() => {
+        if (!window.__e2eClosingBand) return;
+        window.dispatchEvent(new Event("afterprint"));
+        window.print = window.__e2eClosingBand.printBefore;
+        delete window.__e2eClosingBand;
+      });
+    }
+  };
+
+  try {
+    // Setup: a new document design draft holding the two closing zones.
+    const area = await apiAgain(admin, "GET", "/api/v1/design-area?limit=50");
+    const folder = (area.body?.children?.items ?? []).find(
+      (item) => item.slot === "design-documents",
+    )?.id;
+    const draft = await apiAgain(admin, "POST", "/api/v1/design-drafts", {
+      newDocumentDesign: {
+        name,
+        label: "Closing band proof",
+        family: "whitepaper",
+      },
+    });
+    draftId = draft.body?.documentId ?? null;
+    const written = draftId
+      ? await saveText(draftId, designText, "Closing band zones (walk)")
+      : null;
+    check(
+      `Setup: ${who}: a new document design draft with two closing zones (201)`,
+      Boolean(folder) && draft.status === 201 && written?.status === 201,
+      `${outcome(draft)}; ${written ? outcome(written) : "not written"}`,
+    );
+
+    // B6. The page to read shows the closing band with both zones, at 1280 and 390 px.
+    for (const [size, viewport] of [
+      ["1280", { width: 1280, height: 800 }],
+      ["390", PHONE],
+    ]) {
+      await admin.setViewportSize(viewport);
+      await openDraft();
+      await toView();
+      const readPage = editor.locator(
+        '[data-document-preview] [data-document-page="closing"]',
+      );
+      await verify(
+        `${who}: at ${size} px the draft's page to read shows the closing band with its art and logo`,
+        async () => {
+          await expect(readPage).toBeVisible({ timeout: 15000 });
+          await expect(readPage.locator("[data-closing-band]")).toHaveCount(1);
+          await expect(
+            readPage.locator('[data-document-zone="closing-art"]'),
+          ).toHaveCount(1);
+          await expect(
+            readPage.locator('[data-document-zone="closing-logo"]'),
+          ).toHaveCount(1);
+        },
+      );
+      await readPage.scrollIntoViewIfNeeded();
+      if (size === "390") await shot(admin, "closing-band-draft-phone");
+    }
+    await admin.setViewportSize({ width: 1280, height: 800 });
+
+    // B6. Edit's Form: Closing band is a page to edit, its zones sit in its band, and a drag
+    // writes the art's rect.
+    await openDraft();
+    await designDraftForm(admin, "document-design");
+    const pageChoice = editor.getByRole("radiogroup", { name: "Page to edit" });
+    const closingChoice = pageChoice.getByRole("radio", {
+      name: "Closing band",
+      exact: true,
+    });
+    await verify(
+      `${who}: the Form offers Cover, Chapter opener and Closing band as pages to edit`,
+      async () => {
+        await expect(closingChoice).toBeVisible({ timeout: 15000 });
+        await expect(
+          pageChoice.getByRole("radio", { name: "Cover", exact: true }),
+        ).toBeVisible();
+        await expect(
+          pageChoice.getByRole("radio", {
+            name: "Chapter opener",
+            exact: true,
+          }),
+        ).toBeVisible();
+      },
+    );
+    await pageChoice.getByRole("radio", { name: "Cover", exact: true }).click();
+    const coverCanvas = editor.locator('[data-art-canvas="cover"]');
+    await expect(coverCanvas).toBeVisible({ timeout: 15000 });
+    const onCover = await coverCanvas
+      .locator(
+        '[data-document-zone="closing-art"], [data-document-zone="closing-logo"]',
+      )
+      .count();
+    check(
+      `${who}: the cover to edit holds neither closing zone`,
+      onCover === 0,
+      `${onCover} closing zones on the cover`,
+    );
+    await closingChoice.click();
+    const canvas = editor.locator('[data-art-canvas="closing"]');
+    await verify(
+      `${who}: choosing Closing band draws the sample closing page with its band and both closing zones`,
+      async () => {
+        await expect(closingChoice).toHaveAttribute("aria-checked", "true");
+        await expect(
+          canvas.locator('[data-document-page="closing"]'),
+        ).toBeVisible({ timeout: 15000 });
+        await expect(canvas.locator("[data-closing-band]")).toHaveCount(1);
+        await expect(
+          canvas.locator('[data-document-zone="closing-art"]'),
+        ).toBeVisible();
+        await expect(
+          canvas.locator('[data-document-zone="closing-logo"]'),
+        ).toBeVisible();
+      },
+    );
+    const places = await closingPagePlaces(canvas);
+    check(
+      `${who}: on the closing page to edit, the art and the logo each sit inside the band`,
+      inBand(places),
+      JSON.stringify(places),
+    );
+    await shot(admin, "closing-band-editor-light");
+    const before = (await headOf(admin, draftId)).yaml ?? "";
+    await editor
+      .locator('[data-zone-row="closing-art"]')
+      .getByRole("button", { name: /^Select to move/ })
+      .click();
+    const frame = editor.locator('[data-box-frame][data-zone="closing-art"]');
+    await expect(frame).toBeVisible({ timeout: 15000 });
+    const box = await frame.boundingBox();
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    await admin.mouse.move(x, y);
+    await admin.mouse.down();
+    await admin.mouse.move(x - 30, y - 15, { steps: 20 });
+    await admin.mouse.up();
+    const movedText = await savedWhen(
+      admin,
+      draftId,
+      (text) => closingArtIn(text)?.rect != null,
+    );
+    const shape = movedText === null ? "not saved" : oneLine(before, movedText);
+    check(
+      `${who}: moving the closing art writes one line of the draft (its rect), the zone still on: closing`,
+      shape === true && closingArtIn(movedText ?? "")?.on === "closing",
+      `${shape}; ${JSON.stringify(closingArtIn(movedText ?? ""))}`,
+    );
+    check(
+      `${who}: the closing band is still the page to edit after the move`,
+      (await closingChoice.getAttribute("aria-checked")) === "true",
+    );
+    await preferTheme(admin, DARK);
+    await openDraft();
+    await expect.poll(() => appliedTheme(admin), { timeout: 15000 }).toBe(DARK);
+    await designDraftForm(admin, "document-design");
+    await closingChoice.click();
+    await expect(canvas.locator('[data-document-page="closing"]')).toBeVisible({
+      timeout: 15000,
+    });
+    await shot(admin, "closing-band-editor-dark");
+    await restoreTheme(admin, themeBefore);
+
+    // The anchored text again (the drag is the editor's proof, not the documents'), then the
+    // draft proposed into Document designs and approved by its author.
+    await admin.goto(`${origin}/`, { waitUntil: "domcontentloaded" });
+    const back = await saveText(draftId, designText, "Anchored again (walk)");
+    const head = await apiAgain(admin, "GET", `/api/v1/documents/${draftId}`);
+    const proposal = await apiAgain(admin, "POST", "/api/v1/proposals", {
+      targetFolderId: folder,
+      submittedDocumentId: draftId,
+      submittedRevisionId: head.body?.headRevisionId,
+      expectedPublicationId: null,
+      summary: "Closing band proof (DG-581 walk)",
+    });
+    const review =
+      proposal.status === 201
+        ? await apiAgain(admin, "GET", `/api/v1/proposals/${proposal.body?.id}`)
+        : null;
+    const approved = review
+      ? await apiAgain(
+          admin,
+          "POST",
+          `/api/v1/proposals/${proposal.body?.id}/approve`,
+          {
+            expectedPublicationId: null,
+            submittedRevisionId: head.body?.headRevisionId,
+            comment: "Approved by its author (DG-581 walk).",
+          },
+          { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
+        )
+      : null;
+    published = approved?.status === 200 || approved?.status === 201;
+    check(
+      `Setup: ${who}: the design, anchored again, is proposed and approved into Document designs`,
+      back.status === 201 && proposal.status === 201 && published,
+      `${outcome(back)}; ${outcome(proposal)}; ${approved ? outcome(approved) : "not approved"}`,
+    );
+
+    // B1 and B2: three documents in the new design.
+    const personal = await apiAgain(admin, "GET", "/api/v1/personal?limit=50");
+    const diagramsFolder = (personal.body?.children?.items ?? []).find(
+      (item) => item.slot === "personal-diagrams",
+    )?.id;
+    const paragraph = (index) =>
+      `Section ${index} of the closing band proof ${suffix}: the platform keeps every report in one place, so teams agree on the numbers.`;
+    const documents = [
+      { key: "three", label: "three-page document", pages: 3, art: true },
+      { key: "six", label: "six-page document", pages: 6, art: true },
+      {
+        key: "text-last",
+        label: "text after the band",
+        pages: null,
+        art: false,
+      },
+    ];
+    for (const doc of documents) {
+      const title = `E2E closing band ${doc.key} ${suffix}`;
+      doc.band = `Talk to us about the platform ${doc.key} ${suffix}.`;
+      // Cover, then one page per section: a page break before each section after the first.
+      const sections = doc.pages ? doc.pages - 1 : 1;
+      const yaml = [
+        "---",
+        `design: ${name}`,
+        `title: "${title}"`,
+        "---",
+        "",
+        ...Array.from({ length: sections }, (_, index) => [
+          ...(index ? ["::pagebreak", ""] : []),
+          paragraph(index + 1),
+          "",
+        ]).flat(),
+        ':::band{tone="dark"}',
+        doc.band,
+        ":::",
+        "",
+        ...(doc.art ? [] : [`A last paragraph after the band ${suffix}.`, ""]),
+      ].join("\n");
+      const made = await apiAgain(admin, "POST", "/api/v1/documents", {
+        folderId: diagramsFolder,
+        title,
+        kind: "doc",
+        yaml,
+        schemaVersion: "1",
+        dependencySelections: [],
+      });
+      doc.id = made.body?.id ?? null;
+      if (doc.id) docs.push(doc.id);
+      check(
+        `Setup: ${who}: the ${doc.label} in the new design (201)`,
+        made.status === 201 && Boolean(doc.id),
+        outcome(made),
+      );
+    }
+    for (const doc of documents) await closingDocument(doc);
+  } finally {
+    await admin.setViewportSize(viewportBefore);
+    await restoreTheme(admin, themeBefore);
+    await restorePreviewViews(admin, previewViewsBefore);
+    // A draft that published stays (the retained-publication rule, docs/managed-storage.md).
+    const removed = await deleteDocuments(admin, [
+      ...docs,
+      ...(published ? [] : [draftId]),
+    ]);
+    check(
+      `Cleanup: ${who}: the documents${published ? "" : " and the unpublished draft"} are deleted`,
+      removed.every((code) => code === 204 || code === 404),
+      removed.join(" "),
+    );
+  }
+  const fresh = admin.errors.slice(errorsBefore);
+  check(`${who}: no page error`, fresh.length === 0, fresh.join(" | "));
+  const failed = admin.serverErrors.slice(serverErrorsBefore);
+  check(
+    `${who}: no server error (5xx)`,
+    failed.length === 0,
+    failed.join(", "),
+  );
 }
 
 /** In the page: the print roles as laid out, in points of the unscaled A4 page. */

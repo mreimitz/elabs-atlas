@@ -17,7 +17,7 @@ Basic supports the existing `:::columns` and `:::aside` blocks; a design chooses
 
 A closing `:::band` may hold normal editable blocks. Its small aside stays in normal flow by default. A design can explicitly select `layout.legal-code-position: end` to place a second short paragraph at the end of its final line; keep that code short enough not to overlap the first paragraph. No company-specific closing content is generated.
 
-Artwork and text remain separate. Document zones with `on: every` repeat at physical page numbers; optional `start-page` and `end-page` inclusively bound them. For a source-specific graphic layer, set both to its physical page number. Art and logo-role zones resolve from the document design's own theme. Text zones are not artwork and are not flattened by this renderer.
+Artwork and text remain separate. Document zones with `on: every` repeat at physical page numbers; optional `start-page` and `end-page` inclusively bound them. Zones with `on: closing` (DG-581) decorate the document's closing band: the body's last `:::band` when nothing printed follows it (a page break, an empty element or a decoration does not count; text, a figure, a card, a list or a table does). They draw as the band's own pictures, under the band text and over the band fill, and take no page bounds. For a source-specific graphic layer, set both to its physical page number. Art and logo-role zones resolve from the document design's own theme. Text zones are not artwork and are not flattened by this renderer.
 
 ```yaml
 design: example-basic-a4

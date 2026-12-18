@@ -6,6 +6,8 @@ Create an opt-in, coverless A4 design with `design` verb `draft` and `newDocumen
 
 The manifest's `typography` holds bounded numeric point metrics; `frame.margin` holds millimetres. `layout` controls spacing in points and explicit choices: `descriptor-position: flow|above`, `footer-title-align: start|center|end`, `legal-code-position: flow|end`, `ordered-list-markers: native|tabbed`, and `ligatures: normal|none`. Omitted settings retain neutral defaults. Unknown CSS properties, arbitrary CSS values and out-of-range metrics are refused. The schema is `document-design.v1.json`; the host's Basic design contract lists the metrics. Do not encode a company layout as a renderer default.
 
+A document design's `zones` place art and logo pictures by `on`: `cover`, `chapter` (each chapter opener), `every` (physical pages, optionally bounded by `start-page` and `end-page`) or `closing`. `on: closing` decorates the document's closing band: the body's last `:::band`, when nothing printed follows it (a page break or an empty line does not count; text, a figure, a card, a list or a table does). Its pictures sit in the band, under the band text and over the band fill, at the zone's anchor in the band or at its `rect` centre on the page; a `logo` zone resolves its theme role. `closing` takes no `start-page` or `end-page`, and a story design refuses it: a closing band is a document rule.
+
 ## Document content
 
 A document (kind `doc`) is a Markdown page that embeds diagrams and other documents by

@@ -160,7 +160,14 @@ const DRAFT_THEME = "__document-draft";
 const PAGE_NAMES: Readonly<Record<string, string>> = {
   cover: "Cover",
   chapter: "Chapter opener",
+  closing: "Closing band",
 };
+
+/** DG-581: the pages the editor places pictures on; the closing band is the document's last band. */
+type EditedPage = "cover" | "chapter" | "closing";
+const EDITED_PAGES: readonly EditedPage[] = ["cover", "chapter", "closing"];
+const isEditedPage = (value: string): value is EditedPage =>
+  (EDITED_PAGES as readonly string[]).includes(value);
 
 const onPageOf = (zone: DocumentZoneLook, page: DocumentPageKind) =>
   zone.on === page || (zone.on === "every" && page !== "cover");
@@ -286,7 +293,7 @@ export function DocumentDesignEditor({
     !draftSource && state === "part-error",
   );
   const [selected, setSelected] = useState<string | null>(null);
-  const [page, setPage] = useState<"cover" | "chapter">("cover");
+  const [page, setPage] = useState<EditedPage>("cover");
   const [refusal, setRefusal] = useState<Refusal | null>(null);
   const focus = useReturnFocus();
   const readOnly = state === "readonly";
@@ -978,7 +985,7 @@ export function DocumentDesignEditor({
             setSelected(id);
             const zone = zones.find((entry) => entry.id === id);
             if (zone && zone.on !== "every")
-              setPage(zone.on === "cover" ? "cover" : "chapter");
+              setPage(isEditedPage(zone.on) ? zone.on : "chapter");
           }}
           values={values}
           baseline={baseline}
@@ -1184,8 +1191,8 @@ function PagesSection({
   zones: DocumentZoneLook[];
   variables: Record<string, string>;
   editable: boolean;
-  page: "cover" | "chapter";
-  onPage: (page: "cover" | "chapter") => void;
+  page: EditedPage;
+  onPage: (page: EditedPage) => void;
   selected: string | null;
   onSelect: (id: string | null) => void;
   values: DocumentValues;
@@ -1214,7 +1221,7 @@ function PagesSection({
             type="single"
             value={page}
             onValueChange={(next) => {
-              if (next === "cover" || next === "chapter") onPage(next);
+              if (isEditedPage(next)) onPage(next);
             }}
             aria-label="Page to edit"
             variant="outline"
@@ -1222,6 +1229,7 @@ function PagesSection({
           >
             <ToggleGroupItem value="cover">Cover</ToggleGroupItem>
             <ToggleGroupItem value="chapter">Chapter opener</ToggleGroupItem>
+            <ToggleGroupItem value="closing">Closing band</ToggleGroupItem>
           </ToggleGroup>
         ) : null}
       </div>
@@ -1336,7 +1344,7 @@ function PageArtCanvas({
   onMove,
 }: {
   look: DocumentLook;
-  page: "cover" | "chapter";
+  page: EditedPage;
   zones: DocumentZoneLook[];
   variables: Record<string, string>;
   selected: string | null;

@@ -74,11 +74,20 @@ URL.createObjectURL = () => "blob:test";
 URL.revokeObjectURL = () => {};
 
 const { runnerImport } = await import("vite");
+// The board's tiles import their stylesheet (src/whiteboard/tiles/tiles.css); since DG-542 the
+// board's clip code reaches it, and Vite's module runner cannot load CSS without a config.
+const noCss = {
+  name: "no-css",
+  enforce: "pre",
+  resolveId: (id) => (id.endsWith(".css") ? "\0no-css" : null),
+  load: (id) => (id === "\0no-css" ? "export default {}" : null),
+};
 const ui = (
   await runnerImport(`${root}scripts/tests/helpers/whiteboard-save-entry.ts`, {
     root,
     configFile: false,
     logLevel: "error",
+    plugins: [noCss],
   })
 ).module;
 const { createElement: h, act, useSyncExternalStore } = await import("react");

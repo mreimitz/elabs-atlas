@@ -420,6 +420,11 @@ export function acquireLock(file, options) {
  * whenever they arrived (owner decision 2026-12-18, DG-597: focused fix reruns waited up to
  * 210 minutes behind proof runs). While `mayStart()` is false, a waiter first in line does not
  * take the lock; `onHold()` is called once when that first happens.
+ *
+ * With more than one file the pool is shared: a focused waiter takes a free file while other
+ * files are held only if no holder is a proof run and `shareWhen()` is true (the machine has
+ * room); a proof waiter takes a file only when no file is held, so a proof run has the machine
+ * to itself (owner, 2026-12-18: six sessions queued behind one heavy run at a time).
  */
 export async function acquireSlot(
   files,
@@ -430,6 +435,7 @@ export async function acquireSlot(
     proof = false,
     mayStart = () => true,
     onHold = () => {},
+    shareWhen = () => true,
   } = {},
 ) {
   for (const file of files)
@@ -462,11 +468,18 @@ export async function acquireSlot(
         onHold();
       }
       if (position === 0 && may) {
-        for (const file of files) {
-          const taken = take(file, label);
-          if (taken === true) return releaser(file);
-          holder ??= taken;
-        }
+        const busy = liveHolders(files);
+        const room = proof
+          ? busy.length === 0
+          : busy.length === 0 ||
+            (!busy.some((other) => other.proof === true) && shareWhen());
+        if (room)
+          for (const file of files) {
+            const taken = take(file, label, proof);
+            if (taken === true) return releaser(file);
+            holder ??= taken;
+          }
+        else holder = busy[0];
       }
       holder ??= readHolder(files) ?? (position > 0 ? line[0] : null);
       if (holder && !told && position >= 0) {
@@ -569,6 +582,30 @@ function enqueue(queue, entry) {
 }
 
 /** The first readable holder of any of `files`, or null. */
+/** The holders of `files` whose process is alive, in file order. */
+export function liveHolders(files) {
+  const holders = [];
+  for (const file of files) {
+    try {
+      const holder = JSON.parse(fs.readFileSync(file, "utf8"));
+      if (alive(holder.pid)) holders.push({ ...holder, file });
+    } catch {
+      // Free, or half-written.
+    }
+  }
+  return holders;
+}
+
+/**
+ * The pool of heavy-lock files: `file` itself (so a process still running older code, which
+ * knows only `file`, takes part) and `file.2` ... `file.<count>`.
+ */
+export function heavySlotFiles(file, count) {
+  return Array.from({ length: Math.max(1, Math.floor(count) || 1) }, (_, at) =>
+    at === 0 ? file : `${file}.${at + 1}`,
+  );
+}
+
 function readHolder(files) {
   for (const file of files) {
     try {
@@ -581,7 +618,7 @@ function readHolder(files) {
 }
 
 /** `true` when this process now holds `file`, else its live holder (or null if unreadable). */
-function take(file, label) {
+function take(file, label, proof = false) {
   for (;;) {
     try {
       fs.writeFileSync(
@@ -591,6 +628,7 @@ function take(file, label) {
           label,
           cwd: process.cwd(),
           started: Date.now(),
+          proof: Boolean(proof),
         }),
         { flag: "wx" },
       );

@@ -8,7 +8,30 @@
 // their own parent.
 import { execFileSync, spawn as spawnProcess } from "node:child_process";
 import path from "node:path";
-import { acquireLock } from "./gate-plan.mjs";
+import { loadavg } from "node:os";
+import { acquireSlot, heavySlotFiles } from "./gate-plan.mjs";
+
+// Owner, 2026-12-18: six sessions queued behind one heavy run at a time. A DB run starts its
+// own container and a walk its own throwaway server on a free port, so focused runs can share
+// the machine: up to HEAVY_SLOTS at once, a second or third only while the one-minute load
+// stays under HEAVY_SHARE_LOAD. A proof run still has the machine to itself.
+// ATLAS_HEAVY_SLOTS and ATLAS_HEAVY_SHARE_LOAD override.
+export const HEAVY_SLOTS = Math.max(
+  1,
+  Math.floor(Number(process.env.ATLAS_HEAVY_SLOTS)) || 3,
+);
+export const HEAVY_SHARE_LOAD =
+  Number(process.env.ATLAS_HEAVY_SHARE_LOAD) || 10;
+
+/** Whether the machine has room for one more focused heavy run next to those running. */
+export function heavyRoom(load = loadavg()[0]) {
+  return load < HEAVY_SHARE_LOAD;
+}
+
+/** The heavy-lock pool for the checkout at `cwd`. */
+export function heavyLockFiles(cwd = process.cwd()) {
+  return heavySlotFiles(heavyLockFile(cwd), HEAVY_SLOTS);
+}
 
 /**
  * Keeps a Mac awake while process `pid` holds the heavy lock: `caffeinate` refuses idle, disk
@@ -113,15 +136,16 @@ export function refuseProofRun(what) {
  */
 export async function holdHeavyLock(label, { proof = false } = {}) {
   if (process.env.ATLAS_HEAVY_LOCK_HELD === "1") return () => {};
-  let file;
+  let files;
   try {
-    file = heavyLockFile();
+    files = heavyLockFiles();
   } catch {
     return () => {}; // not a git checkout (an image build): nothing to share the machine with
   }
-  const release = await acquireLock(file, {
+  const release = await acquireSlot(files, {
     label,
     proof,
+    shareWhen: () => heavyRoom(),
     mayStart: () => !proof || proofMayStart(),
     onHold: () =>
       console.log(

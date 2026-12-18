@@ -9,7 +9,12 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { acquireLock, lockQueue } from "../gate-plan.mjs";
+import {
+  acquireLock,
+  acquireSlot,
+  heavySlotFiles,
+  lockQueue,
+} from "../gate-plan.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const gatePlan = pathToFileURL(path.join(root, "scripts/gate-plan.mjs")).href;
@@ -251,7 +256,10 @@ test("`pnpm gate --status` lists the line in order, with how long each has waite
       ["scripts/gate.mjs", "--status"],
       { cwd: repo, encoding: "utf8" },
     );
-    assert.match(output, /the lock is held by `pnpm gate --db`/);
+    assert.match(
+      output,
+      /1 of 3 heavy slots in use:\n {2}`pnpm gate --db` \(pid \d+, 0 min, /,
+    );
     assert.match(
       output,
       /3 waiting for the lock, served in this order:\n {2}1\. `pnpm gate --walk -- --only a` \(pid \d+, waiting 0 min, [^)]+\)\n {2}2\. `pnpm test` \(pid \d+, waiting 0 min, [^)]+\)\n {2}3\. `pnpm gate --db all` \(proof run, pid \d+, waiting 0 min/,
@@ -260,6 +268,73 @@ test("`pnpm gate --status` lists the line in order, with how long each has waite
     await Promise.all(waiters.map(({ exited }) => exited));
   } finally {
     for (const { child } of waiters) child.kill("SIGKILL");
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// Owner, 2026-12-18: six sessions queued behind one heavy run at a time. The pool lets focused
+// runs share the machine while it has room; a proof run still has it to itself.
+const settled = (promise, ms = 600) =>
+  Promise.race([
+    promise.then(() => true),
+    new Promise((resolve) => setTimeout(() => resolve(false), ms)),
+  ]);
+
+function pool() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "atlas-heavy-pool-"));
+  return { dir, files: heavySlotFiles(path.join(dir, "heavy.lock"), 3) };
+}
+
+test("focused heavy runs share the pool while the machine has room", async () => {
+  const { dir, files } = pool();
+  try {
+    assert.deepEqual(
+      files.map((file) => path.basename(file)),
+      ["heavy.lock", "heavy.lock.2", "heavy.lock.3"],
+    );
+    const first = await acquireSlot(files, { label: "a", pollMs: 50 });
+    const second = acquireSlot(files, { label: "b", pollMs: 50 });
+    assert.equal(await settled(second), true);
+    assert.equal(fs.existsSync(files[0]) && fs.existsSync(files[1]), true);
+    (await second)();
+    first();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a focused run waits for a free machine when the load leaves no room", async () => {
+  const { dir, files } = pool();
+  try {
+    const first = await acquireSlot(files, { label: "a", pollMs: 50 });
+    const second = acquireSlot(files, {
+      label: "b",
+      pollMs: 50,
+      shareWhen: () => false,
+    });
+    assert.equal(await settled(second), false);
+    first();
+    assert.equal(await settled(second), true);
+    (await second)();
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("a proof run waits until no slot is held, and nothing joins it", async () => {
+  const { dir, files } = pool();
+  try {
+    const focused = await acquireSlot(files, { label: "a", pollMs: 50 });
+    const proof = acquireSlot(files, { label: "p", pollMs: 50, proof: true });
+    assert.equal(await settled(proof), false);
+    focused();
+    assert.equal(await settled(proof), true);
+    const later = acquireSlot(files, { label: "b", pollMs: 50 });
+    assert.equal(await settled(later), false);
+    (await proof)();
+    assert.equal(await settled(later), true);
+    (await later)();
+  } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });

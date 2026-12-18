@@ -49,9 +49,10 @@ import { availableParallelism, loadavg } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  acquireLock,
   acquireSlot,
   buildGraph,
+  heavySlotFiles,
+  liveHolders,
   lockQueue,
   planGate,
   suiteResult,
@@ -60,6 +61,8 @@ import {
   walkRerun,
 } from "./gate-plan.mjs";
 import {
+  HEAVY_SLOTS,
+  heavyRoom,
   keepAwake,
   PROOF_WINDOW,
   proofMayStart,
@@ -404,12 +407,18 @@ const minutes = (since) => Math.round((Date.now() - since) / 60000);
 
 /** `pnpm gate --status`: what holds the machine-wide lock and which heavy runs wait for it. */
 function status() {
-  const holder = readJson(lockFile, null);
+  const holders = liveHolders(heavySlotFiles(lockFile, HEAVY_SLOTS));
   console.log(
-    holder
-      ? `gate: the lock is held by \`${holder.label}\` (pid ${holder.pid}, ` +
-          `${minutes(holder.started)} min, ${holder.cwd}).`
-      : "gate: nothing holds the lock.",
+    holders.length
+      ? `gate: ${holders.length} of ${HEAVY_SLOTS} heavy slots in use:\n  ` +
+          holders
+            .map(
+              (holder) =>
+                `\`${holder.label}\` (${holder.proof ? "proof run, " : ""}pid ${holder.pid}, ` +
+                `${minutes(holder.started)} min, ${holder.cwd})`,
+            )
+            .join("\n  ")
+      : `gate: none of the ${HEAVY_SLOTS} heavy slots is in use.`,
   );
   const queue = lockQueue(lockFile);
   console.log(
@@ -643,8 +652,9 @@ async function main() {
     steps.some((step) => step.heavy) &&
     process.env.ATLAS_HEAVY_LOCK_HELD !== "1"
   )
-    release = await acquireLock(lockFile, {
+    release = await acquireSlot(heavySlotFiles(lockFile, HEAVY_SLOTS), {
       label: `pnpm gate ${own.join(" ")}`.trim(),
+      shareWhen: () => heavyRoom(),
       // A proof run goes behind every focused run and starts only at night (DG-597).
       proof: Boolean(proofName),
       mayStart: () => !proofName || proofMayStart(),

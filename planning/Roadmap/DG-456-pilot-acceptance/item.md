@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-12-18T08:40:00Z"
+timestamp: "2026-12-18T10:30:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -164,6 +164,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The owner makes the `atlas-local` package on GitHub Container Registry public (0.1.0-rc.2 published it private; the other four are public), pushes main so the README's Compose link resolves, and one person on a clean Docker Desktop (Windows or Intel, and Apple silicon) follows the README prompt with no login (from DG-528)
 - [ ] On a real phone, a whiteboard's review by touch: hold for the place menu, "Add comment here" and "Copy link here", the menu clear of the screen edge, touch targets of the menu and the pins large enough, and no keyboard hint shown (from DG-541)
 - [ ] On a real screen, a whiteboard place link's highlight and its reduced-motion form, the comment pins' tooltips and focus rings, and the contrast of a removed target's pin and of the Light highlight in both themes (from DG-541; the craft review judged stills only)
+- [ ] On a real phone, a whiteboard walkthrough in the board reader and in a Story: swipe to change steps, pinch and pan into Explore, "Back to step", and the caption's "More" (from DG-539; the walk used an emulated 390 px touch screen)
 
 ## Linked research
 

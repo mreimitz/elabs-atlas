@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard scoped references in Documents"
 description: "Document authors embed a whole board, one walkthrough step or excerpt, or a named or drawn area, choose and edit the scope in the shared picker and figure settings, and resolve live or approved revisions with pins, in Web, Pages and PDF."
 tags: ["roadmap", "DG-540"]
-timestamp: "2026-12-18T07:24:15Z"
+timestamp: "2026-12-18T07:30:37Z"
 status: "planned"
 depends_on: ["DG-539", "DG-541"]
 mcp: "in-item"
@@ -35,7 +35,7 @@ Documents are where most readers meet a board. Scoped embeds let one board feed 
 
 ## Dependencies
 
-- [DG-539](/Roadmap/DG-539-whiteboard-walkthrough-story/item.md): steps and excerpts are scopes a Document can embed.
+- [DG-539](/Roadmap/completed/DG-539-whiteboard-walkthrough-story/item.md): steps and excerpts are scopes a Document can embed.
 - [DG-541](/Roadmap/completed/DG-541-whiteboard-review-recovery/item.md): added 2026-12-05. Used in with part scopes is built there; this item writes the embed edges and proves them with a real Document.
 
 ## Affected interfaces

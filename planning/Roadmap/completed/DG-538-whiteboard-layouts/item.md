@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard layout containers"
 description: "Authors add Grid, Bento, Card and Card grid layouts, place text, notes, images and asset tiles in their cells, and move or resize a layout as a unit; one cell-geometry model serves the editor, connectors, rendering and Story focus."
 tags: ["roadmap", "DG-538"]
-timestamp: "2026-12-17T16:52:40Z"
+timestamp: "2026-12-18T07:30:37Z"
 status: "done"
 depends_on: ["DG-534"]
 mcp: "in-item"
@@ -41,7 +41,7 @@ Layouts turn a loose board into a readable review artifact. A single geometry mo
 
 Read on 2026-12-05.
 
-- **Geometry:** a new pure module `src/whiteboard/layout-cells.ts` (tracks, spans, gap, cell bounds), shared with the server for MCP and with the Story adapter of [DG-539](/Roadmap/DG-539-whiteboard-walkthrough-story/item.md) for focus.
+- **Geometry:** a new pure module `src/whiteboard/layout-cells.ts` (tracks, spans, gap, cell bounds), shared with the server for MCP and with the Story adapter of [DG-539](/Roadmap/completed/DG-539-whiteboard-walkthrough-story/item.md) for focus.
 - **Existing grids are not the mechanism.** `BentoGrid` in `src/managed/blocks/gallery-block.tsx` and the cover grid in `src/home/landing-parts.tsx` (`CoverCard`, `COVER_GRID_CLASS`) are responsive CSS grids that size themselves to the page; a board layout has authored tracks in board units. What can be shared is the card's look (surface, radius, title bar), extracted only if `CoverCard` can take a fixed box without a responsive branch; otherwise the board draws its own card from the same tokens. `documentGalleriesWalk`, `assetCoverWalk` and the home walks must stay green.
 - **Dialect:** layout and cell rules in the whiteboard validator (`src/spec/`, DG-533): capacity 20 layouts, 48 cells each.
 - **Connectors:** a connector end may bind to a cell ID; the binding code of DG-534 asks this module for the cell's box.

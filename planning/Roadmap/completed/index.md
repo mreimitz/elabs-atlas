@@ -444,6 +444,7 @@
 * [Whiteboard images, clipboard and quick actions](DG-536-whiteboard-media-clipboard-quick-actions/) - Browse whiteboard images, clipboard and quick actions.
 * [Whiteboard governed asset placement](DG-537-whiteboard-asset-placement/) - Browse whiteboard governed asset placement.
 * [Whiteboard layout containers](DG-538-whiteboard-layouts/) - Browse whiteboard layout containers.
+* [Whiteboard walkthrough and Story scene](DG-539-whiteboard-walkthrough-story/) - Browse whiteboard walkthrough and story scene.
 * [Whiteboard review and recovery](DG-541-whiteboard-review-recovery/) - Browse whiteboard review and recovery.
 * [Whiteboard precision, line styles and arrange commands](DG-545-whiteboard-precision-line-styles/) - Browse whiteboard precision, line styles and arrange commands.
 * [Design MCP works on every draft](DG-546-design-mcp-every-draft/) - Browse design mcp works on every draft.

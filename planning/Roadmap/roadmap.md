@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-18T07:24:16Z"
+timestamp: "2026-12-18T07:30:37Z"
 status: "active"
 ---
 
@@ -77,7 +77,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `planned`
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `active`
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
-* [DG-539-whiteboard-walkthrough-story](DG-539-whiteboard-walkthrough-story/item.md) — Whiteboard walkthrough and Story scene · `planned`
 * [DG-540-whiteboard-document-embeds](DG-540-whiteboard-document-embeds/item.md) — Whiteboard scoped references in Documents · `planned`
 * [DG-542-whiteboard-copy-export](DG-542-whiteboard-copy-export/item.md) — Whiteboard copy and scoped export · `planned`
 * [DG-543-whiteboard-merge](DG-543-whiteboard-merge/item.md) — Whiteboard merge and consolidation · `planned`
@@ -544,6 +543,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-536-whiteboard-media-clipboard-quick-actions](completed/DG-536-whiteboard-media-clipboard-quick-actions/item.md) — Whiteboard images, clipboard and quick actions · `done`
 * [DG-537-whiteboard-asset-placement](completed/DG-537-whiteboard-asset-placement/item.md) — Whiteboard governed asset placement · `done`
 * [DG-538-whiteboard-layouts](completed/DG-538-whiteboard-layouts/item.md) — Whiteboard layout containers · `done`
+* [DG-539-whiteboard-walkthrough-story](completed/DG-539-whiteboard-walkthrough-story/item.md) — Whiteboard walkthrough and Story scene · `done`
 * [DG-541-whiteboard-review-recovery](completed/DG-541-whiteboard-review-recovery/item.md) — Whiteboard review and recovery · `done`
 * [DG-545-whiteboard-precision-line-styles](completed/DG-545-whiteboard-precision-line-styles/item.md) — Whiteboard precision, line styles and arrange commands · `done`
 * [DG-546-design-mcp-every-draft](completed/DG-546-design-mcp-every-draft/item.md) — Design MCP works on every draft · `done`

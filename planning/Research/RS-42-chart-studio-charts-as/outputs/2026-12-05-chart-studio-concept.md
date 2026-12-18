@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Chart Studio verdict and concept"
 description: "Why the current chart editor fails, how Atlas compares with editorial chart platforms, and the concept the owner chose on 2026-12-05: one chart asset kind, a story-first full-screen workbench, on-chart editing and chart walkthroughs."
 tags: ["research", "output", "RS-42"]
-timestamp: "2026-12-08T01:46:47Z"
+timestamp: "2026-12-18T07:30:37Z"
 status: "review"
 ---
 
@@ -459,7 +459,7 @@ first value axis when data changes; highlight, brush and zoom as stored state.
 - [Scene adapter contract](../../../../src/story-player/adapter.ts) and the
   [story envelope](../../../../docs/story-envelope.md).
 - [Whiteboard asset kind](/Roadmap/completed/DG-533-whiteboard-asset-kind/item.md) and
-  [Whiteboard walkthrough and Story scene](/Roadmap/DG-539-whiteboard-walkthrough-story/item.md),
+  [Whiteboard walkthrough and Story scene](/Roadmap/completed/DG-539-whiteboard-walkthrough-story/item.md),
   the models for a new kind and a new scene type.
 - [Atlas product policies](../../../../PRODUCT.md) and the
   [hosted MCP reference](../../../../docs/managed-mcp.md).

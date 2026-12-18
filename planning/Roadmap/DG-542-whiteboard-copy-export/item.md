@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard copy and scoped export"
 description: "Authors make an independent copy of a board, copy a frame or selection across boards with internal links kept, and export a frame or selection as PNG or chosen frames and steps as an ordered PDF with a preview; AI clients get the same exports as short-lived links under the same checks."
 tags: ["roadmap", "DG-542"]
-timestamp: "2026-12-07T14:15:06Z"
+timestamp: "2026-12-18T07:30:37Z"
 status: "planned"
 depends_on: ["DG-539"]
 mcp: "in-item"
@@ -36,7 +36,7 @@ Handoff and reuse are part of the first release. Copy shares its object remappin
 
 ## Dependencies
 
-- [DG-539](/Roadmap/DG-539-whiteboard-walkthrough-story/item.md): export orders frames and steps and reuses the static board renderer and its placeholder handling.
+- [DG-539](/Roadmap/completed/DG-539-whiteboard-walkthrough-story/item.md): export orders frames and steps and reuses the static board renderer and its placeholder handling.
 
 ## Affected interfaces
 

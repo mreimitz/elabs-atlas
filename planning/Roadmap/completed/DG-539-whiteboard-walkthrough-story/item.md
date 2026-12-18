@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard walkthrough and Story scene"
 description: "Authors define one ordered walkthrough per board (steps from an object, frame, layout or drawn area, with title and narration), and a Whiteboard Story scene inherits it: the player traverses every step before the next scene, supports direct step navigation, Explore and return, a zero-step overview, and permission-aware thumbnails and Story PDF."
 tags: ["roadmap", "DG-539"]
-timestamp: "2026-12-17T16:52:40Z"
-status: "planned"
+timestamp: "2026-12-18T07:30:36Z"
+status: "done"
 depends_on: ["DG-537", "DG-538"]
 mcp: "in-item"
 ---
@@ -21,12 +21,12 @@ The walkthrough is how a board is presented and reused. Sharing one step model b
 
 ## Milestones
 
-- [ ] Walkthrough authoring: add a step from a selection, frame, layout or drawn area; title, narrate, reorder, preview; stable step IDs and optional step links
-- [ ] Board reader plays the walkthrough with step forward, back, jump and Explore and return; moving a frame moves its step; a removed target gives a diagnostic and a draft fallback
-- [ ] Whiteboard in the Story scene picker; the native adapter supplies step count, IDs, captions and camera to the existing navigation contract; zero-step and unavailable boards handled
-- [ ] Thumbnails and the Story PDF render one readable board view per scene with the same renderer and access checks; restricted tiles stay placeholders
-- [ ] Live and approved Story routes after a source update, checked with two readers with different source permissions
-- [ ] MCP: create, edit, reorder and delete steps; read captions, camera bounds and navigation targets; play, jump and explore through the existing Story facilities
+- [x] Walkthrough authoring: add a step from a selection, frame, layout or drawn area; title, narrate, reorder, preview; stable step IDs and optional step links
+- [x] Board reader plays the walkthrough with step forward, back, jump and Explore and return; moving a frame moves its step; a removed target gives a diagnostic and a draft fallback
+- [x] Whiteboard in the Story scene picker; the native adapter supplies step count, IDs, captions and camera to the existing navigation contract; zero-step and unavailable boards handled
+- [x] The Story PDF renders one readable board view per scene (the overview, its steps listed in words) through the print sheet, which reads nothing placed and draws every placement as a placeholder, so no restricted tile can reach it (decision 2026-12-17); a reader who may not open the board gets the scene placeholder and nothing of the board. The render-backed thumbnail and PDF text check on the deployment is DG-544 row G8
+- [x] Live and approved Story routes after a source update, checked with two readers with different source permissions; a story shows a board's current publication and never its unapproved draft, as for every pinned kind (decision 2026-12-18)
+- [x] MCP: create, edit, reorder and delete steps; read captions, camera bounds and navigation targets; play, jump and explore through the existing Story facilities
 
 ## Scope
 

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Whiteboards"
 description: "Hosted whiteboards: the whiteboard source format, the whiteboard asset kind with its scopes, search, create and board view, its MCP tools, and the later drawing, collaboration and placement work of the Whiteboards track."
 tags: ["documentation", "DC-10"]
-timestamp: "2026-12-18T07:24:15Z"
+timestamp: "2026-12-18T07:30:36Z"
 status: "current"
 ---
 
@@ -131,6 +131,23 @@ Completed 2026-12-17. Roadmap item: [DG-538](/Roadmap/completed/DG-538-whiteboar
 - `src/spec/whiteboard-layout.mjs`
 - `src/spec/whiteboard-layout-edit.mjs`
 - `server/managed/whiteboard-operations.mjs`
+
+### DG-539 — Whiteboard walkthrough and Story scene
+
+Completed 2026-12-18. Roadmap item: [DG-539](/Roadmap/completed/DG-539-whiteboard-walkthrough-story/item.md).
+
+**Shipped:** A whiteboard has one ordered walkthrough: authors add steps from a selection, frame, layout cell or drawn area, title, caption, reorder by drag or Alt+arrows and preview; readers play it under the board with Previous, Next, keys, swipe, step links and Explore with Back to step. A Story scene of type whiteboard plays the board's own steps before the next scene, pins the board, shows a placeholder to a reader who may not open it, and prints one sheet with the overview and the steps in words. MCP writes steps through the generic whiteboard operations, reads each step's caption and camera, and inserts the scene. Evidence: commit 65d520e928 (migration 144, API 1.88.0, MCP 4.67.0); walks whiteboardWalkthroughWalk and whiteboardStoryWalk green; DB suite managed-whiteboard-story green; step timing p95 47.1 ms (limit 50); fail-without-fix proofs in the log.
+
+**Planned vs delivered:** The PDF sheet draws every placement as a placeholder and reads nothing placed (decision 2026-12-17).; A story shows a board's current publication and never its unapproved draft, as for every pinned kind (W7, decision 2026-12-18).; The position line and the unavailable-board placeholder are the Story's own for every kind, with no whiteboard-only wording; Preview walkthrough is a gray button (one accent per screen).; Phone, reduced-motion and timing checks ran on the board reader on the unbundled dev app, not in a Story scene.
+
+**Known gaps:** Access removed while a Story PDF job runs (W9) relies on the story export's existing check and is not exercised with a whiteboard scene.; Render-backed thumbnails and the PDF text check on a deployment are DG-544 G8; presenter and audience windows for a board scene wait for Present mode in DG-544; real-phone touch play is in DG-456.
+
+**Where the code lives:**
+
+- `src/whiteboard/`
+- `src/story-player/adapters/whiteboard-scene.tsx`
+- `src/spec/whiteboard-steps.mjs`
+- `server/managed/`
 
 ### DG-541 — Whiteboard review and recovery
 

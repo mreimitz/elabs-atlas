@@ -2,6 +2,7 @@
 
 ## 2026-12-18
 
+* **Added from DG-539 (whiteboard walkthrough and Story scene)**: one step in "Other": playing a walkthrough by touch on a real phone, in the board reader and in a Story. The walk used an emulated phone screen.
 * **Added from DG-541 (whiteboard review and recovery)**: two steps in "Other": the touch review on a real phone, and the highlight, motion, focus and measured contrast on a real screen. The craft review judged still captures only.
 
 ## 2026-12-08

@@ -1,0 +1,59 @@
+---
+type: "Roadmap Item"
+title: "Tables in documents, stories and charts"
+description: "Tables appear where Atlas content is: a list placed in a document, a table's view on a story slide fixed at publishing, every chart reading a table, its own rows moved there automatically, and a whiteboard card that opens a table."
+tags: ["roadmap", "DG-593"]
+timestamp: "2026-12-18T11:00:00Z"
+status: "planned"
+depends_on: ["DG-588"]
+mcp: "in-item"
+---
+
+# Tables in documents, stories and charts
+
+## Goal
+
+Tables feed the other asset kinds (the [concept](/Research/RS-45-user-tables/outputs/2026-12-17-connected-tables.md) "one home, many uses", decisions 1 and 2, and owner decisions 43 and 44 of 2026-12-18: documents, stories and whiteboards in version one; chart rows move into tables automatically).
+
+## Why it matters
+
+The reason to keep data in Atlas rather than Excel is that one change reaches every document, chart and story that shows it.
+
+## Milestones
+
+- [ ] Document: a table placed in the text (`::table-asset{ref=ws/<id> view=<view id>}`), drawn with the document's own view of the table; a list in a document is live, a chart fixed at publishing (decision 2); the owned table follows DG-574 rules (DG-587 extended the parent check)
+- [ ] Story: a slide shows a table's view, fixed at publishing like a chart; a step can highlight rows by a filter
+- [ ] Chart reads a table: the chart format (`docs/chart-format.md`) gains `data.table` (`ref: ws/<table id>`, optional `view`), exclusive with inline `columns` and `rows`; the Data tab edits the table's rows in place, with the chart's column roles, units, formats and computed columns kept on the chart; a chart the person may read but whose table they may not read is drawn from the chart's last published revision, as for any closed source
+- [ ] Every chart's own rows become a table, automatically (owner decision 44): a new chart's rows are created in an owned table (`parent_document_id` = the chart, DG-574 rules; the parent check extended to `table` under `chart`), and the table follows the chart's rights, Trash and history, never listed on its own
+- [ ] The migration of existing charts: a resumable job (not one SQL migration) moves each chart head's inline rows into an owned table and saves one chart revision that reads it, summary "Rows moved to a table"; idempotent per chart (a chart already reading a table is skipped); earlier revisions, published revisions and story and document pins stay as they are and keep drawing from their own inline rows; a chart that fails validation after the move keeps its inline rows, is listed in the job's report and is retried by the next run
+- [ ] Proof of the migration: on a copy of the production workspace, every migrated chart draws the same picture as before (the same SVG from `diagram_render`/chart render for the head, byte for byte or listed with the difference) and the same values in its data table; the report counts moved, skipped and failed; the job can stop and resume at any chart
+- [ ] The `chart` MCP tool keeps its operations: `setData`, `addRows`, `removeRow`, `setCell`, `addColumn`, `setColumn`, `removeColumn` write into the owned table, so every call from before still works; `read` answers the rows as before, plus `data.table`; contract `contract` says so; `setData` also takes a reference to another table the person may read (the chart then reads that one and its owned table goes to Trash with Undo)
+- [ ] Whiteboard: a card shows the table's name and first rows and opens it; no editing on the board
+- [ ] Calculations reading a table (DG-596's `:calc` gains `ref=ws/<table id>` and optional `view=<view id>`): in a document, story slide or whiteboard text, `{Column}` is that column of the view as a list (`SUM({cost})`, `COUNTIF({status}, "Done")`); a reader who may not open the table sees "—" and the raw answer holds no number (test fails when the check is removed); the publication keeps the result as published
+- [ ] Used in: the table's Used in panel lists every document, story, chart and board that reads it
+- [ ] Deleting or taking back a table that others read shows the list first
+- [ ] MCP: the document, story and whiteboard tools accept the table directive and placement
+
+## Acceptance (pass/fail)
+
+The document steps of `planning/Research/RS-45-user-tables/outputs/prototype/checks/new.mjs` and `planning/Research/RS-45-user-tables/outputs/prototype/checks/breakit.mjs` against the hosted build; a change of a number in a table reaches a live list in a document at once and a published chart only after Update; the migration proof above passes on the production copy before the job runs in production, and the owner sees its report.
+
+## Mockups
+
+- [A list in a document, charts reading it](/Research/RS-45-user-tables/outputs/mockups/docs-01-list-in-document.jpg)
+- [Two tables in a document share the tab strip](/Research/RS-45-user-tables/outputs/mockups/workbook-04-tabs-in-a-document.jpg)
+
+## Test / gate
+
+`pnpm gate`, walk steps `tables-documents`, `tables-stories`.
+
+## For the coding agent
+
+- The behaviour is specified by this item, the [draft contract](/Research/RS-45-user-tables/outputs/2026-12-18-contract.md) and the prototype. Where they disagree, this item wins, then the contract; the prototype shows behaviour and words, never code to copy. It is a single-page React prototype on the elabs components with all data in the browser: no rights, no server, no persistence.
+- Open the prototype: `planning/Research/RS-45-user-tables/outputs/prototype/tables-prototype.html` in a browser. Its source is under `planning/Research/RS-45-user-tables/outputs/prototype/src/`; its Chromium checks under `planning/Research/RS-45-user-tables/outputs/prototype/checks/` (they expect the build at `/home/claude/v3/dist-editor/editor.html` and Playwright; read them as executable scenarios).
+- Words shown to people are part of the specification: use the prototype's wording unless this item says otherwise. No "relation", "lookup", "rollup" or "field" in the interface.
+- Build and check in hosted mode (`pnpm dev`). Follow `.claude/CLAUDE.md`: list the checks with time estimates first, fail-without-fix proof for every bug-fix test, one squash commit, READY to the supervisor.
+
+## Linked research
+
+- [RS-45](/Research/RS-45-user-tables/topic.md), in particular the [draft contract](/Research/RS-45-user-tables/outputs/2026-12-18-contract.md)

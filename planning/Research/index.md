@@ -44,3 +44,5 @@
 * [One complete theme, operable by AI](RS-41-complete-theme-ai-operable/) - Browse one complete theme, operable by ai.
 * [Chart Studio: charts as assets and a story-first chart workbench](RS-42-chart-studio-charts-as/) - Browse chart studio: charts as assets and a story-first chart workbench.
 * [Create dialog: the live sheet](RS-43-create-dialog-live-sheet/) - Browse create dialog: the live sheet.
+* [Artifact type coverage: Claude, ChatGPT and Gemini against Atlas](RS-44-artifact-type-coverage/) - Browse artifact type coverage: claude, chatgpt and gemini against atlas.
+* [User tables: the data layer under lists, polls, forms and calculations](RS-45-user-tables/) - Browse user tables: the data layer under lists, polls, forms and calculations.

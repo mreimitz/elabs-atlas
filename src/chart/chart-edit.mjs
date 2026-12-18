@@ -54,6 +54,11 @@ import {
 } from "../spec/chart-schema.mjs";
 import { CARD_WIDTHS } from "../spec/chart-card-schema.mjs";
 import {
+  TABLE_LIMITS,
+  keptTable,
+  tableColumnKeys,
+} from "../spec/chart-table.mjs";
+import {
   formulaReads,
   isComputed,
   recomputed,
@@ -171,6 +176,13 @@ function repair(next) {
     panels.by === null ||
     columns.get(panels.by)?.type === "text";
   if (!panelsOk(next.panels)) next.panels = null;
+  // DG-564: a table column whose data column is gone or holds no numbers is let go.
+  if (next.table)
+    next.table = keptTable(
+      next.table,
+      columns,
+      next.encoding.series !== null && next.encoding.series !== undefined,
+    );
 
   let series = [];
   let seriesRead = false;
@@ -1069,6 +1081,161 @@ export function setWindow(chart, window) {
   return finish(next);
 }
 
+// ---------------------------------------------------------------- the table (DG-564)
+
+/**
+ * The table: `null` takes it away (the table form then draws one number column per `y`
+ * column); otherwise a table of the format (`columns?`, `sort?`, `narrow?`), checked whole.
+ */
+export function setTable(chart, table) {
+  const next = copied(chart);
+  delete next.table;
+  if (table !== null && table !== undefined) next.table = clone(table);
+  return finish(next);
+}
+
+/** The table's columns as listed, or the columns the table draws without a list. */
+function listedColumns(chart) {
+  if (chart.table?.columns) return chart.table.columns;
+  return chart.encoding.y.map((key) => ({ kind: "number", key }));
+}
+
+/** The table with `columns` as its list, the rest kept. */
+function withColumns(chart, columns) {
+  const table = chart.table ?? { columns: null, sort: null, narrow: "drop" };
+  return setTable(chart, {
+    ...table,
+    columns: columns.length > 0 ? columns : null,
+  });
+}
+
+/** `list` with `count` items from `at` replaced by `items`; the list given is not changed. */
+const spliced = (list, at, count, ...items) => {
+  const out = [...list];
+  out.splice(at, count, ...items);
+  return out;
+};
+
+const tableColumnAt = (chart, index) =>
+  Number.isInteger(index) && index >= 0 && index < listedColumns(chart).length
+    ? null
+    : refuse(
+        `table.columns[${index}]`,
+        `The table has no column ${index + 1}.`,
+      );
+
+/**
+ * A new table column of `kind` after the column `after` (an index), or last: it shows the first
+ * number column the table does not show yet, else the first one.
+ */
+export function addTableColumn(chart, kind, after) {
+  const listed = listedColumns(chart);
+  const numbers = chart.data.columns.filter(
+    (column) => column.type === "number" && column.key !== chart.encoding.x,
+  );
+  const shown = new Set(
+    listed.flatMap((column) =>
+      column.kind === "line" ? column.values : [column.key],
+    ),
+  );
+  const key = (numbers.find((column) => !shown.has(column.key)) ?? numbers[0])
+    ?.key;
+  if (kind !== "text" && key === undefined)
+    return refuse(
+      "table.columns",
+      "The data has no number column for the table to show.",
+    );
+  const column =
+    kind === "text"
+      ? {
+          kind,
+          key:
+            chart.data.columns.find(
+              (item) => item.type === "text" && item.key !== chart.encoding.x,
+            )?.key ?? chart.encoding.x,
+        }
+      : kind === "line"
+        ? {
+            kind,
+            values: numbers
+              .slice(0, TABLE_LIMITS.lineValues)
+              .map((item) => item.key),
+          }
+        : kind === "target" || kind === "status"
+          ? { kind, key, target: 0 }
+          : { kind, key };
+  const at = Number.isInteger(after) ? after + 1 : listed.length;
+  return withColumns(chart, spliced(listed, at, 0, column));
+}
+
+/** One table column with `patch` laid over it; a key set to `undefined` is taken away. */
+export function setTableColumn(chart, index, patch) {
+  const missing = tableColumnAt(chart, index);
+  if (missing) return missing;
+  const listed = listedColumns(chart);
+  const column = { ...listed[index], ...patch };
+  for (const key of Object.keys(column))
+    if (column[key] === undefined) delete column[key];
+  return withColumns(chart, spliced(listed, index, 1, column));
+}
+
+/**
+ * A table column made a column of `kind`: what it shows, its name and what a phone and the
+ * column size show are kept; settings the new kind has no use for are taken away.
+ */
+export function setTableColumnKind(chart, index, kind) {
+  const missing = tableColumnAt(chart, index);
+  if (missing) return missing;
+  const listed = listedColumns(chart);
+  const old = listed[index];
+  const key = old.kind === "line" ? old.values?.[0] : old.key;
+  const column = { kind };
+  // A small line runs through at least two cells: every number column, as a new one does.
+  if (kind === "line")
+    column.values = chart.data.columns
+      .filter((item) => item.type === "number" && item.key !== chart.encoding.x)
+      .slice(0, TABLE_LIMITS.lineValues)
+      .map((item) => item.key);
+  else column.key = key ?? chart.encoding.x;
+  if (kind === "target" || kind === "status")
+    column.target =
+      old.target !== undefined && old.target !== null ? old.target : 0;
+  for (const field of ["label", "phone", "column"])
+    if (old[field] !== undefined && old[field] !== null)
+      column[field] = old[field];
+  return withColumns(chart, spliced(listed, index, 1, column));
+}
+
+/** A table column moved `by` places, as far as the ends. */
+export function moveTableColumn(chart, index, by) {
+  const missing = tableColumnAt(chart, index);
+  if (missing) return missing;
+  const listed = [...listedColumns(chart)];
+  const to = Math.max(0, Math.min(listed.length - 1, index + by));
+  const [column] = listed.splice(index, 1);
+  listed.splice(to, 0, column);
+  return withColumns(chart, listed);
+}
+
+/** A table column taken away; the last one taken away leaves the default columns. */
+export function removeTableColumn(chart, index) {
+  const missing = tableColumnAt(chart, index);
+  if (missing) return missing;
+  return withColumns(chart, spliced(listedColumns(chart), index, 1));
+}
+
+/** The sort of the table (`{ key, order? }`), or `null` for the order of the data. */
+export function setTableSort(chart, sort) {
+  const table = chart.table ?? { columns: null, sort: null, narrow: "drop" };
+  return setTable(chart, { ...table, sort: sort ?? null });
+}
+
+/** What a phone shows: `drop` leaves out the columns marked so, `cards` draws a card per row. */
+export function setTableNarrow(chart, narrow) {
+  const table = chart.table ?? { columns: null, sort: null, narrow: "drop" };
+  return setTable(chart, { ...table, narrow });
+}
+
 /** The two ends, open where they stand at the edge of the data. */
 function openAtEdges(chart, ends) {
   const { first, last } = firstAndLast(chart);
@@ -1352,9 +1519,16 @@ export function removeColumn(chart, column) {
   return finish(targetsLetGo(next, chart.data.columns[column].key));
 }
 
-/** DG-563: a target that read the column is let go, and the steps stop showing it. */
+/**
+ * DG-563: a target that read the column is let go, and the steps stop showing it. DG-564: so is
+ * what the table read from it: its column, its sort, or one point of a small line.
+ */
 const targetsLetGo = (next, key) =>
-  next.marks.some((mark) => mark.kind === "target" && mark.column === key)
+  next.marks.some((mark) => mark.kind === "target" && mark.column === key) ||
+  next.table?.sort?.key === key ||
+  (next.table?.columns ?? []).some((column) =>
+    tableColumnKeys(column).includes(key),
+  )
     ? repair(next)
     : next;
 

@@ -38,6 +38,7 @@ import {
   setSizeRow,
   setStepNarration,
   setStepState,
+  setTable,
   setTextShown,
   setTextSlot,
   setWindow,
@@ -103,6 +104,9 @@ import { markKinds } from "../../src/spec/chart-values.mjs";
  * - `{op: "setPanels", panels}` (DG-563): small multiples, any of `by` (a column, null: by
  *   series), `order`, `sharedScale`, `columns`, `baseline` and `title`; what is left out stays, or
  *   starts as the format's default. null draws one chart again.
+ * - `{op: "setTable", table}` (DG-564): the table as the format writes it, `columns`, `sort` and
+ *   `narrow`, replacing the one the chart has; null for none (the table form then shows one number
+ *   column per `y` column). The format checks it whole.
  *
  * DG-559, the data table; a column is named by its key, and a row holds one cell per column
  * without a formula, as in the text. A card chart has no roles, language or column formats: its
@@ -144,6 +148,7 @@ export const CHART_OPERATION_ARGUMENTS = Object.freeze({
   setEmphasis: ["emphasis"],
   setWindow: ["window"],
   setPanels: ["panels"],
+  setTable: ["table"],
   setData: ["rows", "columns"],
   addRows: ["rows", "row"],
   removeRow: ["row"],
@@ -719,6 +724,14 @@ const OPERATIONS = {
           "title",
         ]),
       ),
+    );
+  },
+
+  setTable(chart, op) {
+    drawnOnly(chart, "has no table.");
+    if (op.table === null) return done(setTable(chart, null));
+    return done(
+      setTable(chart, fields("table", op.table, ["columns", "sort", "narrow"])),
     );
   },
 

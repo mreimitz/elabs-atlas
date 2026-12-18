@@ -95,6 +95,15 @@ const WORDS = Object.freeze({
     suggestLargestOne: "The highest value is {largest.value} ({largest.at})",
     suggestContributor:
       "{contributor.name} makes up {contributor.share} % of the total",
+    // DG-564: the table's words.
+    tableTrend: "Trend",
+    onTarget: "On target",
+    nearTarget: "Close to target",
+    offTarget: "Off target",
+    ofTarget: "{value} of {target}",
+    tableRows: "Table of {count} rows",
+    lineFromTo: "from {from} to {to}",
+    tableStatus: "Status",
   }),
   de: Object.freeze({
     noData: "Keine Daten",
@@ -153,6 +162,15 @@ const WORDS = Object.freeze({
     suggestLargestOne: "Der höchste Wert ist {largest.value} ({largest.at})",
     suggestContributor:
       "{contributor.name} macht {contributor.share} % der Summe aus",
+    // DG-564: the table's words.
+    tableTrend: "Verlauf",
+    onTarget: "Im Ziel",
+    nearTarget: "Knapp am Ziel",
+    offTarget: "Nicht im Ziel",
+    ofTarget: "{value} von {target}",
+    tableRows: "Tabelle mit {count} Zeilen",
+    lineFromTo: "von {from} bis {to}",
+    tableStatus: "Status",
   }),
   fr: Object.freeze({
     noData: "Aucune donnée",
@@ -212,6 +230,15 @@ const WORDS = Object.freeze({
       "La valeur la plus élevée est {largest.value} ({largest.at})",
     suggestContributor:
       "{contributor.name} représente {contributor.share} % du total",
+    // DG-564: the table's words.
+    tableTrend: "Tendance",
+    onTarget: "Objectif atteint",
+    nearTarget: "Proche de l’objectif",
+    offTarget: "Objectif manqué",
+    ofTarget: "{value} sur {target}",
+    tableRows: "Tableau de {count} lignes",
+    lineFromTo: "de {from} à {to}",
+    tableStatus: "Statut",
   }),
   es: Object.freeze({
     noData: "Sin datos",
@@ -269,6 +296,15 @@ const WORDS = Object.freeze({
     suggestLargestOne: "El valor más alto es {largest.value} ({largest.at})",
     suggestContributor:
       "{contributor.name} supone el {contributor.share} % del total",
+    // DG-564: the table's words.
+    tableTrend: "Tendencia",
+    onTarget: "En objetivo",
+    nearTarget: "Cerca del objetivo",
+    offTarget: "Fuera de objetivo",
+    ofTarget: "{value} de {target}",
+    tableRows: "Tabla de {count} filas",
+    lineFromTo: "de {from} a {to}",
+    tableStatus: "Estado",
   }),
   it: Object.freeze({
     noData: "Nessun dato",
@@ -326,6 +362,15 @@ const WORDS = Object.freeze({
     suggestLargestOne: "Il valore più alto è {largest.value} ({largest.at})",
     suggestContributor:
       "{contributor.name} rappresenta il {contributor.share} % del totale",
+    // DG-564: the table's words.
+    tableTrend: "Andamento",
+    onTarget: "In obiettivo",
+    nearTarget: "Vicino all’obiettivo",
+    offTarget: "Fuori obiettivo",
+    ofTarget: "{value} su {target}",
+    tableRows: "Tabella di {count} righe",
+    lineFromTo: "da {from} a {to}",
+    tableStatus: "Stato",
   }),
   pt: Object.freeze({
     noData: "Sem dados",
@@ -384,6 +429,15 @@ const WORDS = Object.freeze({
     suggestLargestOne: "O valor mais alto é {largest.value} ({largest.at})",
     suggestContributor:
       "{contributor.name} representa {contributor.share} % do total",
+    // DG-564: the table's words.
+    tableTrend: "Tendência",
+    onTarget: "Na meta",
+    nearTarget: "Perto da meta",
+    offTarget: "Fora da meta",
+    ofTarget: "{value} de {target}",
+    tableRows: "Tabela de {count} linhas",
+    lineFromTo: "de {from} a {to}",
+    tableStatus: "Estado",
   }),
   nl: Object.freeze({
     noData: "Geen gegevens",
@@ -441,6 +495,15 @@ const WORDS = Object.freeze({
     suggestLargestOne: "De hoogste waarde is {largest.value} ({largest.at})",
     suggestContributor:
       "{contributor.name} is goed voor {contributor.share} % van het totaal",
+    // DG-564: the table's words.
+    tableTrend: "Verloop",
+    onTarget: "Op doel",
+    nearTarget: "Bijna op doel",
+    offTarget: "Niet op doel",
+    ofTarget: "{value} van {target}",
+    tableRows: "Tabel met {count} rijen",
+    lineFromTo: "van {from} tot {to}",
+    tableStatus: "Status",
   }),
 });
 

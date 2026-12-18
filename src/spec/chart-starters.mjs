@@ -146,6 +146,52 @@ design:
       shortenAfter: 100
       labels: "0; 100; 500 = 5 times the plan"
 `,
+  // DG-564: one row per region, its half year as a small line, June against its own target.
+  "table-with-small-charts": `chart: 1
+title: Regions against their on-time target
+form: table-with-small-charts
+data:
+  columns:
+    - { key: region, label: Region, type: text }
+    - { key: jan, label: January, type: number, unit: "%" }
+    - { key: feb, label: February, type: number, unit: "%" }
+    - { key: mar, label: March, type: number, unit: "%" }
+    - { key: apr, label: April, type: number, unit: "%" }
+    - { key: may, label: May, type: number, unit: "%" }
+    - { key: jun, label: June, type: number, unit: "%" }
+    - { key: change, label: Since January, type: number, unit: points }
+    - { key: target, label: Target, type: number, unit: "%" }
+  rows:
+    - [North, 91, 92, 91, 93, 92, 94, 3, 92]
+    - [East, 88, 89, 90, 89, 91, 92, 4, 92]
+    - [South, 90, 89, 89, 88, 87, 88, -2, 92]
+    - [West, 86, 87, 88, 88, 89, 90, 4, 90]
+    - [Central, 92, 91, 92, 92, 91, 92, 0, 92]
+    - [Islands, 84, 85, 84, 86, 87, 86, 2, 88]
+encoding:
+  x: region
+  y: [jun]
+table:
+  columns:
+    - { kind: line, values: [jan, feb, mar, apr, may, jun], label: January to June, phone: hide }
+    - { kind: number, key: jun }
+    - { kind: change, key: change, good: up }
+    - { kind: status, key: jun, target: target, near: 1 }
+  sort: { key: jun }
+emphasis:
+  mode: pick
+  picks:
+    - { x: South }
+parts:
+  - { id: chart, kind: chart }
+text:
+  headline:
+    text: South is the one region that fell since January
+  subheader:
+    text: Share of orders delivered on time, per region, January to June 2026.
+  source:
+    text: "Source: sample data."
+`,
 });
 
 /** What each starter is called where it is offered. */
@@ -156,7 +202,10 @@ export const CHART_STARTER_LABELS = Object.freeze({
   "two-charts": "Two charts side by side",
   "small-charts": "Chart and small charts",
 });
-export const CHART_FORM_STARTER_LABELS = Object.freeze({ scale: "Scale" });
+export const CHART_FORM_STARTER_LABELS = Object.freeze({
+  scale: "Scale",
+  "table-with-small-charts": "Table with small charts",
+});
 
 // The starters of the key-figure card forms (DG-562), two per form.
 export {

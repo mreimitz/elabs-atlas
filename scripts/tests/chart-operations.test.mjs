@@ -582,6 +582,7 @@ test("every operation is in the argument table", () => {
     "setEmphasis",
     "setWindow",
     "setPanels",
+    "setTable",
     "setData",
     "addRows",
     "removeRow",

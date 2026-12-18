@@ -9,6 +9,7 @@ import test from "node:test";
 import {
   CHART_DIAGNOSTIC_CODES,
   CARD_DRAWS,
+  TABLE_DRAWS,
   CHART_FORMS,
   CHART_LIMITS,
   CHART_QUESTIONS,
@@ -127,6 +128,14 @@ const VALUE_FIXTURES = [
     ),
   ],
   ["unknown-column", "encoding.x", change((v) => (v.encoding.x = "week"))],
+  [
+    "unknown-column-kind",
+    "table.columns[0].kind",
+    change((v) => {
+      delete v.encoding.series;
+      v.table = { columns: [{ kind: "sparkle", key: "orders" }] };
+    }),
+  ],
   ["bad-column-type", "encoding.y", change((v) => (v.encoding.y = "region"))],
   [
     "bad-encoding",
@@ -503,6 +512,36 @@ test("one over each limit is refused with the diagnostic naming the limit", () =
         v.steps = Array.from({ length: CHART_LIMITS.steps + 1 }, (_, n) => ({
           id: `step-${n}`,
         }));
+      },
+    ],
+    tableColumns: [
+      "table.columns",
+      (v) => {
+        delete v.encoding.series;
+        v.form = "table-with-small-charts";
+        v.table = {
+          columns: Array.from(
+            { length: CHART_LIMITS.tableColumns + 1 },
+            () => ({
+              kind: "number",
+              key: "orders",
+            }),
+          ),
+        };
+      },
+    ],
+    lineValues: [
+      "table.columns[0].values",
+      (v) => {
+        const keys = Array.from(
+          { length: CHART_LIMITS.lineValues + 1 },
+          (_, n) => `m${n}`,
+        );
+        for (const key of keys) v.data.columns.push({ key, type: "number" });
+        for (const row of v.data.rows) row.push(...keys.map(() => 1));
+        delete v.encoding.series;
+        v.form = "table-with-small-charts";
+        v.table = { columns: [{ kind: "line", values: keys }] };
       },
     ],
     label: ["title", (v) => (v.title = long(CHART_LIMITS.label))],
@@ -906,7 +945,7 @@ test("the written text keeps one row per line and leaves silent defaults out", (
 
 // ── Catalogue and starters ─────────────────────────────────────────────────
 
-test("the form catalogue: ten questions, unique forms, buildable ones drawn by a block chart type or as cards", () => {
+test("the form catalogue: ten questions, unique forms, buildable ones drawn by a block chart type, as cards or as the table", () => {
   assert.equal(CHART_QUESTIONS.length, 10);
   const ids = CHART_FORMS.map((form) => form.id);
   assert.equal(new Set(ids).size, ids.length);
@@ -917,9 +956,12 @@ test("the form catalogue: ten questions, unique forms, buildable ones drawn by a
       assert.ok(questions.has(question), form.id);
     assert.equal(form.buildable, form.draws !== null, form.id);
     if (form.card) assert.equal(form.draws, CARD_DRAWS, form.id);
+    else if (form.draws === TABLE_DRAWS)
+      assert.equal(form.id, "table-with-small-charts");
     else if (form.buildable)
       assert.ok(BLOCK_CHART_TYPES.includes(form.draws), form.id);
     assert.ok(!BLOCK_CHART_TYPES.includes(CARD_DRAWS));
+    assert.ok(!BLOCK_CHART_TYPES.includes(TABLE_DRAWS));
     assert.equal(chartForm(form.id), form);
   }
   for (const question of CHART_QUESTIONS)

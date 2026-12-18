@@ -128,6 +128,13 @@ import {
   type DesignAxis,
 } from "./chart-design-options.mjs";
 import { ColumnsSection } from "./chart-editor-columns";
+import {
+  TABLE_KIND_LABELS,
+  TableColumnInspector,
+  TableRowPick,
+  TableSection,
+} from "./chart-editor-table";
+import { tableColumns } from "./chart-table-model.mjs";
 
 export type { ApplyEdit };
 
@@ -310,6 +317,12 @@ export function inspectorTitle(
       ? undefined
       : chartSeries(chart).find((item) => item.key === value?.series);
     return `${series?.name ?? value?.series ?? ""} · ${value?.x ?? ""}`;
+  }
+  if (selection.kind === "table-column") {
+    const column = isCardChart(chart)
+      ? undefined
+      : tableColumns(chart)[Number(selection.id)];
+    return column ? `${TABLE_KIND_LABELS[column.kind]} · Column` : "Column";
   }
   if (selection.kind === "axis")
     return DESIGN_AXES[selection.id as DesignAxis] ?? "Axis";
@@ -1020,6 +1033,7 @@ const CHART_PART_FORM_LABELS: Record<PartChartForm, string> = {
   line: "Line",
   columns: "Columns",
   bars: "Bars",
+  "table-with-small-charts": "Table",
 };
 const SAME = "__chart__";
 
@@ -1332,6 +1346,14 @@ function StepInspector({
         </Section>
       ) : null}
       {cards ? null : (
+        <TableRowPick
+          chart={chart}
+          stepId={stepId}
+          apply={apply}
+          emphasis={shown.emphasis}
+        />
+      )}
+      {cards ? null : (
         <EmphasisFields
           chart={chart}
           emphasis={shown.emphasis}
@@ -1484,6 +1506,9 @@ function ChartSettings({
       </Section>
 
       {cards ? null : <ColumnsSection chart={chart} apply={apply} />}
+      {cards ? null : (
+        <TableSection chart={chart} apply={apply} onSelect={onSelect} />
+      )}
 
       {cards ? (
         <Section
@@ -1974,6 +1999,16 @@ export function ChartInspector(props: ChartInspectorProps) {
         chart={chart}
         seriesKey={seriesKey}
         stepId={stepId}
+        apply={apply}
+        onSelect={onSelect}
+      />
+    );
+  else if (selection.kind === "table-column" && !isCardChart(chart))
+    body = (
+      <TableColumnInspector
+        key={selection.id}
+        chart={chart}
+        index={Number(selection.id)}
         apply={apply}
         onSelect={onSelect}
       />

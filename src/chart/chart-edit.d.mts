@@ -5,6 +5,7 @@ import type {
   ColumnType,
   FigureValue,
   MarkShade,
+  PartChartForm,
   PartWidth,
   PhoneMode,
   RangeAxis,
@@ -20,6 +21,13 @@ import type {
   ColumnFormat,
   StepPeriod,
 } from "../spec/chart-source.mjs";
+import type {
+  ChartTable,
+  ChartTableColumn,
+  TableColumnKind,
+  TableNarrow,
+  TableSortOrder,
+} from "../spec/chart-table.mjs";
 
 /** The edited chart, or the diagnostics that refuse the edit (`chart` is then null). */
 export type ChartEditResult =
@@ -64,7 +72,7 @@ export interface PartPatch {
   value?: FigureValue;
   text?: string;
   /** Of a chart part (DG-562): its own form; null for the chart's. */
-  form?: "line" | "columns" | "bars" | null;
+  form?: PartChartForm | null;
   /** The one series a chart part draws (null: all), or a figure is about (null: the first). */
   series?: string | null;
   /** Of a card part: the measure it states; "" for the default title or sentence. */
@@ -125,6 +133,46 @@ export declare function setEmphasis(
 export declare function setPanels(
   chart: Chart,
   panels: Partial<ChartPanels> | null,
+): ChartEditResult;
+/** DG-564: the table, checked whole; null takes it away. */
+export declare function setTable(
+  chart: Chart,
+  table: Partial<ChartTable> | Record<string, unknown> | null,
+): ChartEditResult;
+/** DG-564: a new table column of `kind`, after the column `after`, or last. */
+export declare function addTableColumn(
+  chart: Chart,
+  kind: TableColumnKind,
+  after?: number,
+): ChartEditResult;
+/** DG-564: one table column with `patch` laid over it; an `undefined` key is taken away. */
+export declare function setTableColumn(
+  chart: Chart,
+  index: number,
+  patch: Partial<Record<keyof ChartTableColumn, unknown>>,
+): ChartEditResult;
+/** DG-564: a table column made a column of `kind`, what it shows and its name kept. */
+export declare function setTableColumnKind(
+  chart: Chart,
+  index: number,
+  kind: TableColumnKind,
+): ChartEditResult;
+export declare function moveTableColumn(
+  chart: Chart,
+  index: number,
+  by: number,
+): ChartEditResult;
+export declare function removeTableColumn(
+  chart: Chart,
+  index: number,
+): ChartEditResult;
+export declare function setTableSort(
+  chart: Chart,
+  sort: { key: string; order?: TableSortOrder } | null,
+): ChartEditResult;
+export declare function setTableNarrow(
+  chart: Chart,
+  narrow: TableNarrow,
 ): ChartEditResult;
 /** DG-556: the part of the data the chart shows, an open end null; null for all of it. */
 export declare function setWindow(

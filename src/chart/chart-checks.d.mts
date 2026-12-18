@@ -20,10 +20,15 @@ export type ChartCheckId =
   | "scale-rows"
   | "line-unordered-categories"
   | "phone-categories"
+  | "table-too-wide"
   | "phone-long-labels";
 
 /** A section of the chart editor's inspector a route can open. */
-export type ChartCheckSection = "form" | "panels" | "screen-readers";
+export type ChartCheckSection =
+  | "form"
+  | "panels"
+  | "screen-readers"
+  | "table";
 
 /**
  * Where the fix is, as data: the editor's view, and in the Chart view one thing to select
@@ -70,6 +75,8 @@ export interface ChartCheckResult {
     limit?: number;
     series?: number;
     slices?: number;
+    /** Of a table on a phone, in pixels (DG-564). */
+    width?: number;
     categories?: number | string[];
     label?: string;
     column?: string;
@@ -93,6 +100,7 @@ export const CHART_CHECK_LIMITS: Readonly<{
   series: number;
   seriesWithEmphasis: number;
   pieSlices: number;
+  phoneTableWidth: number;
 }>;
 export const CHART_CHECKS: readonly ChartCheck[];
 

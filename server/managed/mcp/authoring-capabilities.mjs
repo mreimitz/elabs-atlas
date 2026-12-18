@@ -76,7 +76,8 @@ import { inputObject } from "./schemas.mjs";
 // 4.64.0: DG-536 (whiteboard operation stickies, crop on image; 60 MB of pictures on a board).
 // 4.78.0: DG-563 (chart panels, targets and two-colour fill; operation setPanels; headlineSuggestions on read).
 // 4.79.0: DG-326 (a document publication answers approved: the document design and theme package versions its approval recorded).
-export const MCP_CONTRACT_VERSION = "4.79.0";
+// 4.80.0: DG-564 (the chart form table-with-small-charts, its starter and the chart key table; operation setTable).
+export const MCP_CONTRACT_VERSION = "4.80.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

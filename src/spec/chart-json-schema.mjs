@@ -48,6 +48,16 @@ import {
   MAX_CARD_DECIMALS,
   MEASURE_DIRECTIONS,
 } from "./chart-card-schema.mjs";
+import {
+  SHARED_TABLE_FIELDS,
+  TABLE_COLUMN_FIELDS,
+  TABLE_COLUMN_KINDS,
+  TABLE_GOOD,
+  TABLE_LIMITS,
+  TABLE_NARROW,
+  TABLE_SORT_ORDERS,
+  TABLE_WIDTHS,
+} from "./chart-table.mjs";
 
 const ref = (name) => ({ $ref: `#/$defs/${name}` });
 const label = { type: "string", maxLength: CHART_LIMITS.label };
@@ -229,6 +239,61 @@ const steps = (state) => ({
   }),
 });
 
+/**
+ * DG-564: what the table form draws. One shape for every kind of column, with the fields each
+ * kind takes in its description: the format's own check refuses a field a kind does not take
+ * (src/spec/chart-table.mjs), and one shape keeps the schema answer within its budget.
+ */
+const kindFields = TABLE_COLUMN_KINDS.map((kind) => {
+  const [required, optional] = TABLE_COLUMN_FIELDS[kind];
+  const named = (fields) => fields.filter((field) => field !== "kind");
+  return `${kind}: ${named(required).join(", ")}${optional.length ? ` (${optional.filter((field) => !SHARED_TABLE_FIELDS.includes(field)).join(", ")})` : ""}`.replace(
+    " ()",
+    "",
+  );
+}).join("; ");
+const lineKeys = {
+  type: "array",
+  minItems: 2,
+  maxItems: TABLE_LIMITS.lineValues,
+  items: ref("columnKey"),
+};
+const table = record(
+  [],
+  {
+    columns: {
+      type: "array",
+      minItems: 1,
+      maxItems: TABLE_LIMITS.columns,
+      items: record(
+        ["kind"],
+        {
+          kind: { enum: [...TABLE_COLUMN_KINDS] },
+          key: ref("columnKey"),
+          values: lineKeys,
+          compare: lineKeys,
+          target: { anyOf: [{ type: "number" }, ref("columnKey")] },
+          good: { enum: [...TABLE_GOOD] },
+          near: { type: "number", minimum: 0 },
+          label,
+          width: { enum: [...TABLE_WIDTHS] },
+          phone: { enum: [...PHONE_MODES] },
+          column: { enum: [...PHONE_MODES] },
+        },
+        `By kind, its fields (optional ones in brackets; every kind also takes ${SHARED_TABLE_FIELDS.join(", ")}): ${kindFields}.`,
+      ),
+      description:
+        "The columns after the row name. Absent: one number column per `y` column; with a series column, one per series and no list.",
+    },
+    sort: record(["key"], {
+      key: ref("columnKey"),
+      order: { enum: [...TABLE_SORT_ORDERS] },
+    }),
+    narrow: { enum: [...TABLE_NARROW] },
+  },
+  "DG-564: what the form table-with-small-charts draws.",
+);
+
 const drawnChart = {
   title: "Drawn chart",
   type: "object",
@@ -248,7 +313,7 @@ const drawnChart = {
       ),
       description: "The form the chart is drawn in.",
     },
-    data: common.data,
+    data: ref("data"),
     encoding: record(
       ["x", "y"],
       {
@@ -320,7 +385,8 @@ const drawnChart = {
       },
     },
     emphasis,
-    text: common.text,
+    table,
+    text: ref("text"),
     parts: {
       type: "array",
       minItems: 1,
@@ -445,7 +511,7 @@ const cardChart = {
       enum: CHART_FORMS.filter((form) => form.card).map((form) => form.id),
       description: "The key-figure card form.",
     },
-    data: common.data,
+    data: ref("data"),
     period: record(
       [],
       {
@@ -467,7 +533,7 @@ const cardChart = {
       description:
         "The options of the form; which ones exist depends on the form (docs/chart-format.md).",
     },
-    text: common.text,
+    text: ref("text"),
     parts: {
       type: "array",
       minItems: 1,
@@ -504,6 +570,9 @@ const schema = {
   $defs: {
     id: { type: "string", pattern: ID_PATTERN.source },
     columnKey: { type: "string", pattern: COLUMN_KEY_PATTERN.source },
+    // Both shapes share them, written once.
+    data: common.data,
+    text: common.text,
   },
 };
 

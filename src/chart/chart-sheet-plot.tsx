@@ -146,6 +146,7 @@ import {
 } from "./chart-sheet-shared";
 import { FigureTiles } from "./chart-figure-tiles";
 import { ScaleBar } from "./chart-scale-bar";
+import { TableView } from "./chart-table-view";
 import { SHARE_TICKS, SharesArea } from "./chart-shares-area";
 import {
   niceScale,
@@ -2871,6 +2872,12 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
   const drawing =
     form.mode === "tiles" ? (
       <FigureTiles {...figureTiles(plot, only)} label={only.description} />
+    ) : plot.table ? (
+      <TableView
+        drawing={plot.table}
+        selected={props.selected}
+        onSelect={props.onSelect}
+      />
     ) : plot.scale ? (
       <>
         <ScaleBar

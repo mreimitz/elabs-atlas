@@ -93,6 +93,7 @@ Every key not listed here is refused (`unknown-prop`). Required keys are marked.
 | `panels`   | no       | Split into one small chart per value of a column.                          |
 | `marks`    | no       | Reference lines, ranges and notes on the chart.                            |
 | `emphasis` | no       | Which series is drawn in colour. Default: `{ mode: off }`.                 |
+| `table`    | no       | The columns of a table and how it sorts (see [table](#table)).             |
 | `text`     | no       | The frame texts: written ones and two switches (see below).                |
 | `parts`    | yes      | The arrangement: figures, the chart, short texts, in reading order.        |
 | `sizes`    | no       | What a text column or a phone arranges differently.                        |
@@ -326,7 +327,9 @@ at the end.
   - `latest`: the last x value of the data: every value there, or with one series its last value.
 
 The emphasised series keeps its colour and the others are grey, in line, area, bar and scatter
-drawings.
+drawings. A table (DG-564) sets apart a row (`{ x }`), every column that shows a `y` column (`{ series }`)
+or those cells of one row (`{ series, x }`) with a tint. A column of the table whose data column
+is not a `y` column cannot be picked.
 
 Where the subheader names a series that has a colour of its own on the chart, the name is written in
 that colour, so a chart with a few series often needs no key. The name must stand there as a whole
@@ -345,6 +348,54 @@ take one (`unknown-prop`).
 ```yaml
 window: { from: 2026-03 }
 ```
+
+### table
+
+`{ columns?, sort?, narrow? }` (DG-564): how a table shows the rows. The form
+`table-with-small-charts` draws the table as the whole chart; any other drawn form shows it in a
+chart part with `form: table-with-small-charts`. The row name, the `x` column, always stands
+first and is not listed.
+
+- `columns`: in reading order, 1 to 12 (limit `tableColumns`). Without it the table has one
+  number column per `y` column. Each column has a `kind`:
+
+  | Kind     | Fields                                                       | Draws                                                                                                   |
+  | -------- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------- |
+  | `text`   | `key`                                                        | the cell as written                                                                                     |
+  | `number` | `key`                                                        | the number in its column's format and unit                                                              |
+  | `change` | `key`, `good?: up\|down`                                     | the number with an arrow; `good` says which way is good and tones it                                    |
+  | `bar`    | `key`                                                        | a bar from zero, on one scale for every row                                                             |
+  | `line`   | `values: [<key>, …]`, `compare?: [<key>, …]`                 | a small line through 2 to 24 number columns in order (limit `lineValues`); `compare` a grey line behind |
+  | `target` | `key`, `target: <key>\|<number>`                             | a bar with a tick at its target                                                                         |
+  | `status` | `key`, `target: <key>\|<number>`, `good?`, `near?: <number>` | met, near (missed by at most `near`) or missed, in words and a tone                                     |
+
+  Every kind also takes `label?`, `width?: narrow|medium|wide`, `phone?: show|hide` and
+  `column?: show|hide`. A kind outside the list is `unknown-column-kind`; a key the data does not
+  have is `unknown-column`, and a text column where a number is needed `bad-column-type`.
+  `compare` runs through as many columns as `values`.
+
+- `sort`: `{ key, order?: highest-first|lowest-first }`, a number column, highest first unless
+  `order` says otherwise. Without it the rows keep the order of the data.
+- `narrow`: what a phone draws: `drop` (the default) leaves out the columns with `phone: hide`,
+  `cards` draws each row as a card.
+
+With a `series` column a table has one column per series and takes `narrow` only (`columns` or
+`sort` is `bad-encoding`), on the table form as in a chart part: a chart switched to the table form
+keeps its data and its encoding. `serializeChart` writes `table` only when the source has one, with `columns` in
+flow style.
+
+```yaml
+table:
+  columns:
+    - { kind: line, values: [jan, feb, mar, apr, may, jun], phone: hide }
+    - { kind: number, key: jun }
+    - { kind: change, key: change, good: up }
+    - { kind: status, key: jun, target: target, near: 1 }
+  sort: { key: jun }
+```
+
+The check `table-too-wide` (see [Checks](#checks)) warns when the columns a phone shows are
+wider than a phone.
 
 ### text
 
@@ -382,15 +433,15 @@ one row holds. A seventh part or a fourth row is `capacity-exceeded` (limits `pa
 rows limit with more than three rows is still drawn for readers (`readChart`); its editor shows
 the problem and a save refuses the chart until it is fixed.
 
-| Kind     | Fields                                                                                                                                                                                                | Defaults          |
-| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
-| `figure` | `value`, `series?: <series name>`, `width?: quarter\|third\|half`, `phone?: show\|hide`, `column?: show\|hide`                                                                                        | `quarter`, `show` |
-| `chart`  | `width?: quarter\|third\|half\|two-thirds\|three-quarters\|full`, `height?: short\|medium\|tall`, `form?: line\|columns\|bars`, `series?: <series name>`, `phone?: show\|hide`, `column?: show\|hide` | `full`            |
-| `text`   | `text`, `width?: third\|half\|full`, `phone?: show\|hide`, `column?: show\|hide`                                                                                                                      | `full`, `show`    |
+| Kind     | Fields                                                                                                                                                                                                                         | Defaults          |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------- |
+| `figure` | `value`, `series?: <series name>`, `width?: quarter\|third\|half`, `phone?: show\|hide`, `column?: show\|hide`                                                                                                                 | `quarter`, `show` |
+| `chart`  | `width?: quarter\|third\|half\|two-thirds\|three-quarters\|full`, `height?: short\|medium\|tall`, `form?: line\|columns\|bars\|table-with-small-charts`, `series?: <series name>`, `phone?: show\|hide`, `column?: show\|hide` | `full`            |
+| `text`   | `text`, `width?: third\|half\|full`, `phone?: show\|hide`, `column?: show\|hide`                                                                                                                                               | `full`, `show`    |
 
 A `chart` part a quarter or a third wide is a small chart: one chart without panels, drawn low.
-Beside a large chart in the same row it is as tall as that chart. A chart part's `form` draws it as a line, standing bars (`columns`) or lying bars
-(`bars`) instead of the chart's own form, and its `series` draws that one series only (an
+Beside a large chart in the same row it is as tall as that chart. A chart part's `form` draws it as a line, standing bars (`columns`), lying bars
+(`bars`) or a [table](#table) (`table-with-small-charts`) instead of the chart's own form, and its `series` draws that one series only (an
 unknown series is `unknown-reference`). Without either, a chart part draws the whole chart.
 
 A chart part's `height` is `short` (two thirds of the usual height), `medium` (the usual height,
@@ -706,18 +757,18 @@ sheet draws as cards (`draws: card`). A source naming a form that is not buildab
 (`form-not-buildable`), one naming a form outside the catalogue with `unknown-form`. Buildable
 says a drawing exists for the form; it does not say this format is connected to it yet.
 
-| Question                     | Buildable forms                                                                                  | In the catalogue, not buildable                         |
-| ---------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
-| How did it change?           | `line`, `area`, `stacked-area`, `stream`, `columns`, `rank-over-time`, `calendar`, `candlestick` | `slope`                                                 |
-| Which is bigger?             | `bars`, `ranked-bars`, `grouped-bars`, `stacked-bars`, `radar`                                   | `dot-plot`, `parallel-lines`                            |
-| How far from the goal?       | `two-point-rows`, `bars-against-reference`, `area-against-threshold`, `scale`                    | `arrow-plot`, `target-bar`, `before-after`              |
-| What makes up the whole?     | `stacked-bars`, `pie`, `donut`, `treemap`, `unit-chart`                                          |                                                         |
-| What drove the change?       | `waterfall`                                                                                      | `bridge-subtotals`, `driver-tree`                       |
-| How is it spread?            | `histogram`, `box`, `strip`, `scatter`                                                           | `bubble`, `density`                                     |
-| Where is the pattern?        | `calendar`, `heat-grid`                                                                          | `cohort-grid`                                           |
-| How does it flow or connect? | `funnel`                                                                                         | `flow`, `tree`, `network`                               |
-| Where does it happen?        | `filled-map`                                                                                     | `symbol-map`                                            |
-| What is the number?          | `key-figure`                                                                                     | `figure-with-trend`, `gauge`, `table-with-small-charts` |
+| Question                     | Buildable forms                                                                                  | In the catalogue, not buildable            |
+| ---------------------------- | ------------------------------------------------------------------------------------------------ | ------------------------------------------ |
+| How did it change?           | `line`, `area`, `stacked-area`, `stream`, `columns`, `rank-over-time`, `calendar`, `candlestick` | `slope`                                    |
+| Which is bigger?             | `bars`, `ranked-bars`, `grouped-bars`, `stacked-bars`, `radar`                                   | `dot-plot`, `parallel-lines`               |
+| How far from the goal?       | `two-point-rows`, `bars-against-reference`, `area-against-threshold`, `scale`                    | `arrow-plot`, `target-bar`, `before-after` |
+| What makes up the whole?     | `stacked-bars`, `pie`, `donut`, `treemap`, `unit-chart`                                          |                                            |
+| What drove the change?       | `waterfall`                                                                                      | `bridge-subtotals`, `driver-tree`          |
+| How is it spread?            | `histogram`, `box`, `strip`, `scatter`                                                           | `bubble`, `density`                        |
+| Where is the pattern?        | `calendar`, `heat-grid`                                                                          | `cohort-grid`                              |
+| How does it flow or connect? | `funnel`                                                                                         | `flow`, `tree`, `network`                  |
+| Where does it happen?        | `filled-map`                                                                                     | `symbol-map`                               |
+| What is the number?          | `key-figure`, `table-with-small-charts`                                                          | `figure-with-trend`, `gauge`               |
 
 A `donut` is a `pie` with the sum of its values in the middle; drawn lower than 240 pixels (a small
 or short chart) it has no hole and no sum. A `key-figure` chart draws one tile
@@ -832,6 +883,8 @@ menu, and MCP `chart` verb `read` answers them as `headlineSuggestions`.
 | `parts`                | 6         | parts                                                    |
 | `partRows`             | 3         | rows the parts fill (`partRows`)                         |
 | `steps`                | 30        | steps                                                    |
+| `tableColumns`         | 12        | columns of a table besides the row name                  |
+| `lineValues`           | 24        | number columns one small line of a table runs through    |
 | `label`                | 200       | characters of a title, label, unit or picked series name |
 | `text`                 | 600       | characters of a frame text, description, note or text    |
 | `narration`            | 2,000     | characters of a step's narration                         |
@@ -868,7 +921,8 @@ line when it can be found. At most 200 are reported. The functions never throw o
 | `bad-row`              | a row is not a list with one cell per column without a `formula`                                                     |
 | `bad-cell`             | a cell does not fit its column's type                                                                                |
 | `bad-formula`          | a `formula` cannot be read, or uses its own result                                                                   |
-| `unknown-column`       | `encoding` or `panels.by` names a column the data does not have                                                      |
+| `unknown-column`       | `encoding`, `panels.by` or a table column names a column the data does not have                                      |
+| `unknown-column-kind`  | a table column's `kind` is not one of the kinds of table column                                                      |
 | `bad-column-type`      | a column has the wrong type for its role; a unit on a column that is no number; a format on a text column            |
 | `bad-encoding`         | a column used twice, several `y` columns together with a `series` column, a `baseline` on panels not split by series |
 | `bad-parts`            | no `chart` part                                                                                                      |

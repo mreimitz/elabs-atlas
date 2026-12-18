@@ -167,6 +167,19 @@ const ROLES = Object.freeze({
     series: null,
     many: true,
   },
+  // DG-564: one row per name; a series column makes one column per series.
+  table: {
+    x: role("Rows", "One row per name in this column."),
+    y: role(
+      "Values",
+      "Each is a number column of the table; the table's own columns say how it is shown.",
+    ),
+    series: role(
+      "Columns from",
+      "One number column per name in this column, in place of the table's own columns.",
+    ),
+    many: true,
+  },
   choropleth: {
     x: role("Places"),
     y: role("Value"),

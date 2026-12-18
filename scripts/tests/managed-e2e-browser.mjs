@@ -100210,8 +100210,9 @@ async function chartPlaceWalk(origin, people) {
 /**
  * DG-557: shares of 100 %, a donut with its sum, key figures with their change, a line that writes
  * its values and draws two rows of one name, lying bars from a middle line, and a scale with its
- * segments and its limit, placed in a document and read on a desktop and a phone
- * (scripts/tests/helpers/chart-forms-walk.mjs).
+ * segments and its limit, placed in a document and read on a desktop and a phone. DG-564: a table
+ * with a row per region, sorted, one row set apart and a small line per row that a phone leaves
+ * out (scripts/tests/helpers/chart-forms-walk.mjs).
  */
 async function chartFormsWalk(origin, people) {
   await runChartFormsWalk(origin, {

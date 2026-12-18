@@ -134,6 +134,7 @@ test("every check has an id, a group, a severity from the list and words for the
       "emphasis-whole-series": "warning",
       "line-unordered-categories": "warning",
       "phone-categories": "warning",
+      "table-too-wide": "warning",
       "phone-long-labels": "hint",
     },
   );

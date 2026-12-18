@@ -11,6 +11,7 @@ import chartSchema from "../../src/spec/chart-json-schema.mjs";
 import { loadChart, parseChart } from "../../src/spec/chart-source.mjs";
 import {
   CHART_CARD_STARTERS,
+  CHART_FORM_STARTERS,
   CHART_STARTERS,
 } from "../../src/spec/chart-starters.mjs";
 
@@ -73,5 +74,32 @@ test("the schema accepts every key-figure card starter, and keeps the two shapes
     check({ ...drawn, form: "pace" }),
     false,
     "a drawn chart cannot name a card form",
+  );
+});
+
+test("DG-564: the schema accepts every form's own starter, the table's included, and a table column needs its kind", () => {
+  const ajv = new Ajv2020({ strict: false, allErrors: true });
+  const check = ajv.compile(chartSchema);
+  assert.ok(
+    Object.keys(CHART_FORM_STARTERS).includes("table-with-small-charts"),
+  );
+  for (const [name, text] of Object.entries(CHART_FORM_STARTERS)) {
+    assert.deepEqual(loadChart(text).diagnostics, [], name);
+    const { value } = parseChart(text);
+    assert.equal(
+      check(value),
+      true,
+      `${name}: ${JSON.stringify(check.errors)}`,
+    );
+  }
+  const { value: table } = parseChart(
+    CHART_FORM_STARTERS["table-with-small-charts"],
+  );
+  const columns = table.table.columns.map(({ kind: _kind, ...rest }) => rest);
+  assert.equal(check({ ...table, table: { columns } }), false, "no kind");
+  assert.equal(
+    check({ ...table, table: { columns: [{ kind: "sparkle", key: "x" }] } }),
+    false,
+    "an unknown kind",
   );
 });

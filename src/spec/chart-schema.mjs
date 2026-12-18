@@ -39,6 +39,12 @@ export const CHART_LIMITS = Object.freeze({
   /** Rows the parts fill (`partRows`); beyond that the work is a document (DG-562). */
   partRows: 3,
   steps: 30,
+  /**
+   * DG-564: columns of a table besides the row name, and the cells one small line runs through
+   * (24: two years of months, about three pixels apart in a narrow column).
+   */
+  tableColumns: 12,
+  lineValues: 24,
   /** Characters of a title, a label, a unit or a series name picked for emphasis. */
   label: 200,
   /** Characters of a headline, subheader, source line, note or text part. */
@@ -72,6 +78,7 @@ export const CHART_DIAGNOSTIC_CODES = Object.freeze([
   "bad-cell",
   "bad-formula",
   "unknown-column",
+  "unknown-column-kind",
   "bad-column-type",
   "bad-encoding",
   "bad-parts",
@@ -144,8 +151,9 @@ export const POINT_RULES = Object.freeze(["largest", "smallest", "latest"]);
 /**
  * DG-563: the drawings (a form's `draws`) that set one value apart: the sheet's own lines, and the
  * library drawings that wrap each mark in a selection state (every bar form, pie and donut,
- * treemap, unit chart; `chart-emphasis-drawing.test.mjs`). Every other drawing sets apart whole
- * series only, and a check says so when single values are chosen.
+ * treemap, unit chart; `chart-emphasis-drawing.test.mjs`), and (DG-564) the table, which tints a
+ * row, a column or one cell. Every other drawing sets apart whole series only, and a check says
+ * so when single values are chosen.
  */
 export const VALUE_DRAWS = Object.freeze([
   "bar",
@@ -153,6 +161,7 @@ export const VALUE_DRAWS = Object.freeze([
   "pie",
   "treemap",
   "unit",
+  "table",
 ]);
 export const PART_KINDS = Object.freeze(["figure", "chart", "text"]);
 export const PART_WIDTHS = Object.freeze({
@@ -190,9 +199,15 @@ export const PARTS_PER_ROW = 4;
 export const SMALL_CHART_WIDTHS = Object.freeze(["quarter", "third"]);
 /**
  * The forms a chart part may draw instead of the chart's own (DG-562): a line, or bars
- * standing (`columns`) or lying (`bars`). Absent, a chart part draws the chart's form.
+ * standing (`columns`) or lying (`bars`), or (DG-564) a table of the rows. Absent, a chart part
+ * draws the chart's form.
  */
-export const PART_CHART_FORMS = Object.freeze(["line", "columns", "bars"]);
+export const PART_CHART_FORMS = Object.freeze([
+  "line",
+  "columns",
+  "bars",
+  "table-with-small-charts",
+]);
 /** The width a part has when its source names none. */
 export const PART_DEFAULT_WIDTH = Object.freeze({
   figure: "quarter",
@@ -411,9 +426,12 @@ export const CHART_QUESTIONS = Object.freeze(
 // [id, label, questions, draws, asks?]: `draws` is the document chart block's type that draws
 // the form today (BLOCK_CHART_TYPES in server/managed/document-references.mjs), null when none
 // does. A fifth entry marks a key-figure card form: the question its pattern states; such a
-// form draws `CARD_DRAWS`, the card sheet, which is not a chart type of the chart block.
+// form draws `CARD_DRAWS`, the card sheet, which is not a chart type of the chart block. The
+// table form draws `TABLE_DRAWS`, the chart sheet's own table (DG-564), not one either.
 /** What a key-figure card form `draws`: the chart sheet's own cards. */
 export const CARD_DRAWS = "card";
+/** What the table form `draws`: the chart sheet's own table, one row per name (DG-564). */
+export const TABLE_DRAWS = "table";
 const FORMS = [
   ["line", "Line", ["change"], "line"],
   ["area", "Area", ["change"], "area"],
@@ -464,7 +482,13 @@ const FORMS = [
   ["key-figure", "Key figure", ["number"], "kpi"],
   ["figure-with-trend", "Figure with trend", ["number"], null],
   ["gauge", "Gauge", ["number"], null],
-  ["table-with-small-charts", "Table with small charts", ["number"], null],
+  // DG-564: rows of numbers, each with its own small drawings, drawn by the sheet itself.
+  [
+    "table-with-small-charts",
+    "Table with small charts",
+    ["number"],
+    TABLE_DRAWS,
+  ],
   ["target-bullet", "Target card", ["goal"], CARD_DRAWS, "Am I on target?"],
   [
     "multi-baseline",

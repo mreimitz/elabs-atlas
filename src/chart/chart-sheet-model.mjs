@@ -17,7 +17,8 @@
  *   each named part width takes; `PANEL_MIN_WIDTH` the narrowest a panel is drawn;
  *   `heightScale(height)` how much taller than medium a row height draws (DG-562).
  * - `sheetDrawMode(form)` how a form is drawn: `line` (the sheet's own drawing), `auto` (the
- *   chart library's general drawing), `tiles`, `scale`, `card` or `none` (not drawable yet).
+ *   chart library's general drawing), `tiles`, `scale`, `table` (DG-564), `card` or `none` (not
+ *   drawable yet).
  * - `figureTiles(plot, panel)` the tiles of a key-figure chart, every text written (DG-557).
  * - `xLabelCount(width)`, `referenceLabelSide(side, y, height)`, `valueLabelRoom(plot, ticks,
  *   least)` where labels fit in a drawing.
@@ -62,6 +63,7 @@ import {
 } from "./chart-linked.mjs";
 import { fromMiddle, niceScale, stackDomain } from "./chart-value-scale.mjs";
 import { scaleDrawing } from "./chart-scale.mjs";
+import { tableDrawing } from "./chart-table-model.mjs";
 import { sizeLayout } from "./chart-sizes.mjs";
 import {
   chartFigure,
@@ -147,6 +149,8 @@ export function sheetDrawMode(formId) {
   if (form?.card && form.buildable) return "card";
   if (form?.draws === "kpi") return "tiles";
   if (form?.draws === "scale") return "scale";
+  // DG-564: a table is drawn by the sheet, its small charts in its cells.
+  if (form?.draws === "table") return "table";
   return form?.draws && AUTO_TYPES.includes(form.draws) ? "auto" : "none";
 }
 
@@ -1292,6 +1296,9 @@ export function chartSheetModel(authoredChart, options = {}) {
   const scale =
     mode === "scale" ? scaleDrawing(chart, panels[0].marks, values) : null;
   if (scale) panels[0].description = scale.description;
+  const table =
+    mode === "table" ? tableDrawing(chart, { size: width, step }) : null;
+  if (table) panels[0].description = table.description;
 
   // The part that draws the panels; a size may put a small chart first (DG-562).
   const charts = laid.filter((part) => part.kind === "chart");
@@ -1383,6 +1390,8 @@ export function chartSheetModel(authoredChart, options = {}) {
       panels,
       // DG-557: a scale is not drawn from the series: every row is a segment of its own.
       ...(scale ? { scale } : {}),
+      // DG-564: a table draws its rows, not the series.
+      ...(table ? { table } : {}),
     },
   };
   // DG-562: what each chart part draws. A part that draws the chart as it is shares the

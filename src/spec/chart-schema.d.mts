@@ -14,6 +14,8 @@ export interface ChartLimits {
   readonly parts: number;
   readonly partRows: number;
   readonly steps: number;
+  readonly tableColumns: number;
+  readonly lineValues: number;
   readonly label: number;
   readonly text: number;
   readonly narration: number;
@@ -43,6 +45,7 @@ export type ChartDiagnosticCode =
   | "bad-cell"
   | "bad-formula"
   | "unknown-column"
+  | "unknown-column-kind"
   | "bad-column-type"
   | "bad-encoding"
   | "bad-parts"
@@ -83,7 +86,8 @@ export type PartWidth = ChartPartWidth;
 /** How tall a chart part is drawn (DG-562); absent: medium. */
 export type PartHeight = "short" | "medium" | "tall";
 /** The forms a chart part may draw instead of the chart's own (DG-562). */
-export type PartChartForm = "line" | "columns" | "bars";
+export type PartChartForm =
+  "line" | "columns" | "bars" | "table-with-small-charts";
 export type TextPartWidth = "third" | "half" | "full";
 export type PhoneMode = "show" | "hide";
 /** A narrow size with settings of its own (DG-562). */
@@ -227,11 +231,12 @@ export interface ChartForm {
   readonly id: string;
   readonly label: string;
   readonly questions: readonly ChartQuestionId[];
-  /** The form is drawn today: by a chart type of the document chart block, or as cards. */
+  /** The form is drawn today: by a chart type of the document chart block, as cards or as a table. */
   readonly buildable: boolean;
   /**
-   * That chart type, or `CARD_DRAWS` for a key-figure card form (drawn by the chart sheet's
-   * own cards); null when the form is not buildable.
+   * That chart type, `CARD_DRAWS` for a key-figure card form (drawn by the chart sheet's own
+   * cards) or `TABLE_DRAWS` for the table form (the sheet's own table); null when the form is
+   * not buildable.
    */
   readonly draws: string | null;
   /** A key-figure card form (DG-562): measures and cards instead of an encoding. */
@@ -243,6 +248,8 @@ export interface ChartForm {
 }
 /** What a key-figure card form `draws`: the chart sheet's own cards. */
 export declare const CARD_DRAWS: "card";
+/** What the table form `draws`: the chart sheet's own table, one row per name (DG-564). */
+export declare const TABLE_DRAWS: "table";
 export declare const CHART_FORMS: readonly ChartForm[];
 /** The key-figure card forms, in catalogue order. */
 export declare const CHART_CARD_FORMS: readonly ChartForm[];

@@ -41,7 +41,7 @@ key-figure card form, the question the card `asks`.
 | What makes up the whole?     | `stacked-bars`, `pie`, `donut`, `treemap`                                         | `composition` (What is it made of?)                                                     |
 | What drove the change?       | `waterfall`                                                                       | `movers` (What changed most?)                                                           |
 | How is it spread?            | `histogram`, `box`, `strip`, `scatter`                                            | `distribution` (Is it consistent?)                                                      |
-| What is the number?          | `key-figure`                                                                      | `hero-satellites` (What is the headline?), `ratio-unit` (How big is it in human terms?) |
+| What is the number?          | `key-figure`, `table-with-small-charts`                                           | `hero-satellites` (What is the headline?), `ratio-unit` (How big is it in human terms?) |
 | Where is the pattern?        | `heat-grid`, `calendar`                                                           |                                                                                         |
 | How does it flow or connect? | `funnel`                                                                          |                                                                                         |
 | Where does it happen?        | `filled-map`                                                                      |                                                                                         |
@@ -53,7 +53,8 @@ area and scale forms, ranges along x also on `stream`; the emphasis colour and t
 column, area and scatter forms. The headline, figures and steps work for every form. A `donut` is a
 `pie` with the total in its middle (a small or short one is a plain pie). A `key-figure` chart is one tile per row: the name from
 `encoding.x`, the first `y` column in large type and, with a second `y` column, the change against
-it; twelve tiles at most. Each of the twelve card forms states one measure as a card.
+it; twelve tiles at most. A `table-with-small-charts` is drawn by the chart sheet as a table, one row
+per name (see `table` below). Each of the twelve card forms states one measure as a card.
 
 ## Workflow (story first)
 
@@ -268,6 +269,19 @@ increasesFirst}` or `decreasesFirst` orders its changes between two totals.
 {shortenAfter: 100, labels: "0; 100; 500 = 5 times the plan"}}}`: the `tone` column says `positive`,
   `warning`, `negative` or `neutral`; `limit` draws the last reference line as the end; `shortenAfter`
   gives the rest less room. Start from `starter: scale`.
+- `table-with-small-charts` is a table for several rows that each need more than one number: which
+  regions are on target, which are falling. `x` names the rows; `table: {columns, sort?, narrow?}`
+  lists up to 12 columns, each `{kind, ...}`: `text` or `number` with `key`; `change` with `key` and
+  `good: up|down` (an arrow, toned); `bar` with `key` (one scale for every row); `line` with
+  `values: [<key>, ...]` (2 to 24 number columns in order, `compare` a grey line of as many);
+  `target` with `key` and `target` (a column key or a number; a bar with a tick); `status` with
+  `key`, `target`, `good?` and `near?` (on target, near or off, in words). Each also takes `label`,
+  `width: narrow|medium|wide`, `phone: hide` and `column: hide`. `sort: {key, order?}` sorts by a
+  number column, highest first by default. `narrow: cards` draws a card per row on a phone instead of
+  leaving out the columns with `phone: hide`. With a `series` column the table has one column per series and takes only `narrow`. Set apart a
+  row with `picks: [{x}]`, the columns of a `y` column with `[{series: <key>}]`, a cell with both. Any other drawn form
+  shows the table in a chart part with `form: table-with-small-charts`. Start from
+  `starter: table-with-small-charts`.
 
 A comparison with bars:
 
@@ -442,8 +456,9 @@ null` gives a note's text its automatic place back. `removeMark {id}` also takes
   steps.
 - `setEmphasis {emphasis}`: `{mode, pick?, picks?, rule?}`; `pick` and `picks` replace each other. `setWindow {window}`: `{from?, to?}`, or `null`
   for all of the data. `setPanels {panels}`: `{by?, order?, sharedScale?, columns?, baseline?,
-title?}` (what you leave out stays), or `null` for one chart again. A card chart takes none of
-  the operations on marks, emphasis, window and panels.
+title?}` (what you leave out stays), or `null` for one chart again. `setTable {table}`: the whole
+  `{columns?, sort?, narrow?}` as the format writes it, or `null` for none. A card chart takes none
+  of the operations on marks, emphasis, window, panels and table.
 - In a card chart `addPart` and `movePart` take `index` (the place in the list) instead of `row`
   and `at`, and a step takes `title`, `narration` and `focus`.
 

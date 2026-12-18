@@ -408,6 +408,32 @@ Devices round (product calls, 2026-12-17, DG-563).
   below, the highest, the largest share. Only forms whose values are amounts of series get them.
   They head the headline's value menu, so no control is added, and MCP `read` answers the same.
 
+Table round (product calls, 2026-12-18, DG-564).
+
+- A table is a chart's own `table`, not a new asset: the form `table-with-small-charts` draws it as
+  the whole chart, and a chart part of that form draws it beside other parts, from the same data
+  and with the same emphasis and steps.
+- Seven column kinds: text, number, change (an arrow toned by which way is good), bar (one scale for
+  every row), small line (2 to 24 number columns, with an optional grey comparison line), target
+  bar and status (met, near or missed, in words and a tone). At most 12 columns. Changing a
+  column's kind keeps what it shows, its label and its phone setting, takes the new kind's width
+  and drops the fields the new kind has no use for; a small line made from another kind runs
+  through every number column.
+- A small line takes at most 24 values, two years of months, about three pixels apart in a narrow
+  column. A larger limit could not be reached: the data holds at most 50 columns.
+- Widths are three words, 72, 120 and 200 pixels, beside a 96-pixel name column. A phone either
+  leaves out the columns marked to hide there (the default) or draws each row as a card. A check
+  warns when what a phone shows is wider than 360 pixels.
+- The sort is fixed by the author on one number column; there is no reader sorting. The row that
+  carries the story is chosen from a list of the row names and is the emphasis; only a `y` column
+  can be set apart as a column.
+- A chart switched to the table form keeps its data and its encoding: with a series column it has
+  one number column per series and takes only the phone setting.
+- Removing a data column takes it out of the table columns that show it; a small line loses only
+  that point.
+- The format's JSON Schema describes a table column in one shape whose kinds are listed in words,
+  so the schema the MCP guide hands out stays within its 20 KB answer.
+
 The owner also asked that the design think like someone who makes all sorts of charts and tells
 stories with them, and use the full breadth of the library and the public gallery.
 

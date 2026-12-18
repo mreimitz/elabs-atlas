@@ -30,6 +30,8 @@
  *   panels: { by: region, order: data|lowest-last-first|highest-last-first, sharedScale: true,
  *             columns: 1-6, baseline: <series>, title: "{panel.name}: {latest.value}" }
  *             # all optional; without `by`, one per series; a title's values are the panel's own
+ *   table: { columns?: [{ kind, key, … }], sort?: { key, order? }, narrow?: drop|cards }
+ *             # DG-564: what a table shows; its shape is in chart-table.mjs
  *   marks:
  *     - { id, kind: reference-line, value: 90, label?,
  *         shade?: off|below|above|good-above|good-below }
@@ -161,6 +163,11 @@ import {
 } from "./chart-schema.mjs";
 import { xRank } from "./chart-values.mjs";
 import {
+  checkTable,
+  normalTable,
+  plainTable,
+} from "./chart-table.mjs";
+import {
   cardChartSource,
   checkCardChart,
   normalizeCardChart,
@@ -180,6 +187,7 @@ const ROOT_KEYS = [
   "encoding",
   "window",
   "panels",
+  "table",
   "marks",
   "emphasis",
   "text",
@@ -1520,6 +1528,9 @@ const CARD_TOOLS = {
   list,
 };
 
+/** The checks a chart's table uses (chart-table.mjs, DG-564). */
+const TABLE_TOOLS = { ...CARD_TOOLS };
+
 /** The diagnostics of a plain value (what `parseChart` returns as `value`). */
 export function validateChart(value) {
   const report = new Report();
@@ -1583,6 +1594,15 @@ export function validateChart(value) {
   checkPeriod(report, value.window, ["window"], drawn);
   if (!isMissing(value.panels))
     checkPanels(report, value.panels, ["panels"], table, value.encoding, drawn);
+  // DG-564: the table a table chart draws, or a chart part of `form: table`.
+  if (!isMissing(value.table))
+    checkTable(
+      report,
+      value.table,
+      ["table"],
+      { table, encoding: value.encoding },
+      TABLE_TOOLS,
+    );
   const ids = new Map();
   const markKinds = isMissing(value.marks)
     ? new Map()
@@ -1818,6 +1838,8 @@ export function normalizeChart(value) {
     // DG-556: the part of the data the chart shows, only when it is not all of it.
     ...(isMissing(value.window) ? {} : { window: ends(value.window) }),
     panels: isMissing(value.panels) ? null : normalPanels(value.panels),
+    // DG-564: the table's settings, only when the source has them.
+    ...(isMissing(value.table) ? {} : { table: normalTable(value.table) }),
     marks,
     emphasis: normalEmphasis(value.emphasis, x),
     text,
@@ -1955,6 +1977,7 @@ export function chartSource(chart) {
   };
   if (chart.window) out.window = namedEnds(chart.window);
   if (chart.panels) out.panels = plainPanels(chart.panels);
+  if (chart.table) out.table = plainTable(chart.table);
   if (chart.marks.length > 0)
     out.marks = chart.marks.map((mark) => {
       const label = mark.label ? { label: mark.label } : {};
@@ -2017,8 +2040,13 @@ export function chartSource(chart) {
 
 function writeChart(out) {
   const document = new Document(out, { aliasDuplicateObjects: false });
-  for (const key of ["columns", "rows"]) {
-    const node = document.getIn(["data", key]);
+  for (const path of [
+    ["data", "columns"],
+    ["data", "rows"],
+    // DG-564: one line per table column.
+    ["table", "columns"],
+  ]) {
+    const node = document.getIn(path);
     if (isSeq(node)) for (const item of node.items) item.flow = true;
   }
   return document.toString({ lineWidth: 0, flowCollectionPadding: false });

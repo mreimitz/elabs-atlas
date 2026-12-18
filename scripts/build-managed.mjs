@@ -354,6 +354,9 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // DG-559: the computed column; the source imports it, and it imports the constants.
   "src/spec/chart-formula.mjs",
   "src/spec/chart-schema.mjs",
+  // DG-564: the table form's columns; the source, the JSON Schema and the edits import it, and it
+  // imports the constants only.
+  "src/spec/chart-table.mjs",
   "src/spec/chart-starters.mjs",
   "src/spec/chart-card-source.mjs",
   "src/spec/chart-card-schema.mjs",
@@ -1264,6 +1267,9 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // DG-559: the computed column; the source imports it, and it imports the constants.
   "src/spec/chart-formula.mjs",
   "src/spec/chart-schema.mjs",
+  // DG-564: the table form's columns; the source, the JSON Schema and the edits import it, and it
+  // imports the constants only.
+  "src/spec/chart-table.mjs",
   "src/spec/chart-starters.mjs",
   "src/spec/chart-card-source.mjs",
   "src/spec/chart-card-schema.mjs",
@@ -1681,6 +1687,8 @@ export function opsImportAllowed(file) {
       // DG-559: the computed column; the source imports it, and it imports the constants.
       "src/spec/chart-formula.mjs",
       "src/spec/chart-schema.mjs",
+      // DG-564: the table form's columns, which the source imports (constants only).
+      "src/spec/chart-table.mjs",
       "src/spec/chart-card-source.mjs",
       "src/spec/chart-card-schema.mjs",
       // DG-558: the resolved values a chart's steps are read with.

@@ -52,6 +52,11 @@ import { SIMULATED_VISIONS, colourDistance } from "./chart-colour-vision.mjs";
 import { linkedSeries, partColouredBySeries } from "./chart-linked.mjs";
 import { scaleRows } from "./chart-scale.mjs";
 import { partChart } from "./chart-sheet-model.mjs";
+import {
+  TABLE_COLUMN_PX,
+  TABLE_NAME_PX,
+  tableDrawing,
+} from "./chart-table-model.mjs";
 
 /** The severities, the most severe first. */
 export const CHART_CHECK_SEVERITIES = Object.freeze([
@@ -74,6 +79,8 @@ export const CHART_CHECK_LIMITS = Object.freeze({
   seriesWithEmphasis: 12,
   /** Slices a reader can compare in a pie. */
   pieSlices: 6,
+  /** Pixels of table a phone shows without scrolling sideways (DG-564). */
+  phoneTableWidth: 360,
 });
 
 const LIMITS = CHART_CHECK_LIMITS;
@@ -172,7 +179,7 @@ export const CHART_CHECKS = Object.freeze(
       severity: "warning",
       label: "Single values set apart",
       applies:
-        "Every drawn form but lines, bars, pie, donut, treemap and unit chart, when the emphasis of the chart or of a step sets apart single values.",
+        "Every drawn form but lines, bars, pie, donut, treemap, unit chart and table, when the emphasis of the chart or of a step sets apart single values.",
     },
     {
       id: "line-unordered-categories",
@@ -188,6 +195,14 @@ export const CHART_CHECKS = Object.freeze(
       label: "Categories on a phone",
       applies:
         "Forms with a category axis (bars, two-point rows, waterfall, funnel, radar, heat grid) and a text column across.",
+    },
+    {
+      id: "table-too-wide",
+      group: "phone",
+      severity: "warning",
+      label: "A table fits a phone",
+      applies:
+        "Table with small charts, unless a phone shows it as a card per row.",
     },
     {
       id: "phone-long-labels",
@@ -612,6 +627,24 @@ function drawnChecks({ chart, part, small }, linked, options, results, notRun) {
         { categories: categories.length, limit: LIMITS.phoneCategories },
       ),
     );
+
+  // DG-564: a table a phone must scroll sideways hides its last columns from the reader.
+  if (draws === "table" && (chart.table?.narrow ?? "drop") !== "cards") {
+    const phone = tableDrawing(chart, { size: "phone" });
+    const width = phone.columns.reduce(
+      (sum, item) => sum + TABLE_COLUMN_PX[item.width],
+      TABLE_NAME_PX,
+    );
+    if (width > LIMITS.phoneTableWidth)
+      results.push(
+        result(
+          "table-too-wide",
+          `On a phone this table is ${width} pixels wide, wider than the ${LIMITS.phoneTableWidth} a phone shows, so a reader must scroll sideways to see its last columns: hide columns on a phone, or show a card per row.`,
+          { view: "chart", section: "table" },
+          { width, limit: LIMITS.phoneTableWidth },
+        ),
+      );
+  }
 
   const labels = [
     ...categories.map((label) => ({ label: String(label), column: x.key })),

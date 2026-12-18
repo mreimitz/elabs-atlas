@@ -182,6 +182,7 @@ const SECTION_TITLES: Record<ChartCheckSection, string> = {
   form: "Form",
   panels: "Panels",
   "screen-readers": "Screen readers",
+  table: "Table",
 };
 
 const CONTROLS =

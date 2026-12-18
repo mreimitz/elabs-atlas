@@ -18,7 +18,9 @@ export type ChartSheetThing =
   | "part"
   | "series"
   | "value"
-  | "axis";
+  | "axis"
+  /** DG-564: one column of a table; `id` is its place in the table's list. */
+  | "table-column";
 
 /**
  * One selected thing. `id` is the mark's or the part's id, the panel's value of the panel

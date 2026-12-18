@@ -7,11 +7,13 @@
  * change from the figure before; the line writes its values on an axis from 0
  * (`design.axes.y.zero`), and two rows of one name are two points under that name; lying stacked
  * bars from a middle line hold the first half of the answers on the left, each with its value; a
- * scale cuts one bar into its segments and writes every name and value whole. The same is drawn on
- * a phone.
+ * scale cuts one bar into its segments and writes every name and value whole. DG-564: the table
+ * from its starter has one row per region, sorted by June, South set apart, a small line in each
+ * row; on a phone the line column, marked `phone: hide`, is left out. The same is drawn on a phone.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
+import { CHART_FORM_STARTERS } from "../../../src/spec/chart-starters.mjs";
 
 const chartText = ({
   title,
@@ -136,7 +138,10 @@ const CHARTS = {
     design:
       "tone: { key: tone }, limit: true, axes: { y: { shortenAfter: 100 } }",
   }),
+  // DG-564: the table form's own starter, as the Create dialog makes it.
+  table: CHART_FORM_STARTERS["table-with-small-charts"],
 };
+const TABLE_HEADLINE = "South is the one region that fell since January";
 
 /**
  * In the page: the number a rolling number stands at. Each place holds the digits 0 to 9 in its
@@ -196,7 +201,7 @@ export async function runChartFormsWalk(
       .join("\n\n")}\n`,
   );
   check(
-    `Setup: ${who} saves a document that places the six charts`,
+    `Setup: ${who} saves a document that places the seven charts`,
     doc.status === 201,
     `${doc.status} ${doc.body?.code ?? ""} ${doc.body?.message ?? ""}`,
   );
@@ -211,7 +216,7 @@ export async function runChartFormsWalk(
       .locator('[data-part="chart-plot"]')
       .locator(":is(text, span, p, div):not(.sr-only, .sr-only *)")
       .filter({ hasText: new RegExp(`^${text}$`) });
-  const seen = async (where) => {
+  const seen = async (where, onPhone = false) => {
     await verify(
       `${who}: ${where} the stacked bars are shares of 100 %`,
       async () => {
@@ -359,6 +364,34 @@ export async function runChartFormsWalk(
         expect(crossing).toEqual([]);
       },
     );
+    await verify(
+      `${who}: ${where} the table has a row per region, highest June first, South set apart${onPhone ? ", and no line column" : ", each with its small line"}`,
+      async () => {
+        const table = sheet(TABLE_HEADLINE).locator(
+          '[data-part="chart-table"]',
+        );
+        await table.scrollIntoViewIfNeeded({ timeout: 60000 });
+        const rows = table.locator('[data-part="chart-table-row"]');
+        await expect(rows).toHaveCount(6);
+        expect(
+          await rows.evaluateAll((nodes) =>
+            nodes.map((node) => node.querySelector("th")?.textContent.trim()),
+          ),
+        ).toEqual(["North", "East", "Central", "West", "South", "Islands"]);
+        await expect(rows.filter({ hasText: "South" })).toHaveAttribute(
+          "data-set-apart",
+          "true",
+        );
+        await expect(table.locator('tr[data-set-apart="true"]')).toHaveCount(1);
+        await expect(table.locator('th[data-kind="line"]')).toHaveCount(
+          onPhone ? 0 : 1,
+        );
+        await expect(
+          table.locator('[data-part="chart-table-line"]'),
+        ).toHaveCount(onPhone ? 0 : 6);
+        await expect(table.locator('th[data-kind="status"]')).toHaveCount(1);
+      },
+    );
   };
 
   // Without the drawings growing in, so that the pictures show the finished charts.
@@ -379,7 +412,7 @@ export async function runChartFormsWalk(
 
   const viewport = author.viewportSize();
   await author.setViewportSize(phone);
-  await seen("on a phone");
+  await seen("on a phone", true);
   await shot(author, "chart-forms-phone");
   await author.emulateMedia({ reducedMotion: null });
   if (viewport) await author.setViewportSize(viewport);

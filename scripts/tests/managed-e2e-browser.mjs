@@ -60618,20 +60618,65 @@ async function referenceDrawingWalk(origin, { admin, adminName }) {
     '[data-slot="atlas-directive-leaf"][data-directive="catalog"][data-drawn]',
   );
   const details = drawnCatalog.locator('[data-slot="reference-details"]');
+  const picture = drawnCatalog.locator('[data-slot="catalog-picture"]');
   const opacity = () =>
     details.evaluate((element) => getComputedStyle(element).opacity);
+  // At rest means no pointer over a reference and no focus inside one: the window just closed
+  // hands its focus back to the page, and a long-lived page (late in the full walk) keeps
+  // whatever pointer and focus state earlier steps left. The hover is taken again on every
+  // poll, so a redraw or a late layout settle after one hover cannot leave it stale; the card
+  // must still read fully shown while the pointer is on the icon.
+  await admin.evaluate(() => {
+    if (document.activeElement instanceof HTMLElement)
+      document.activeElement.blur();
+  });
   await admin.mouse.move(0, 0);
   const restingOpacity = await opacity();
-  await drawnCatalog.locator('[data-slot="catalog-picture"]').hover();
+  const hovered = async () => {
+    await picture.hover();
+    return opacity();
+  };
+  // What the pointer meets at the icon's centre, for a failure's line.
+  const hoverFacts = () =>
+    picture.evaluate((element) => {
+      const box = element.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        box.left + box.width / 2,
+        box.top + box.height / 2,
+      );
+      const card = element
+        .closest('[data-directive="catalog"]')
+        ?.querySelector('[data-slot="reference-details"]');
+      const name = (node) =>
+        node
+          ? `${node.tagName.toLowerCase()}[${node.getAttribute("data-slot") ?? ""}]`
+          : null;
+      return {
+        opacity: card ? getComputedStyle(card).opacity : null,
+        hit: name(hit),
+        hitOnIcon: Boolean(hit && element.contains(hit)),
+        canHover: matchMedia("(hover: hover)").matches,
+        focus: name(document.activeElement),
+        visibility: document.visibilityState,
+        animations: card
+          ? card.getAnimations().map((a) => `${a.playState}@${a.currentTime}`)
+          : [],
+      };
+    });
   await verify(
     `${who}: the catalog entry is its icon alone, its details shown on hover`,
     async () => {
-      await expect(
-        drawnCatalog.locator('[data-slot="catalog-picture"]'),
-      ).toBeVisible({ timeout: 30000 });
+      await expect(picture).toBeVisible({ timeout: 30000 });
       if (restingOpacity !== "0")
         throw new Error(`details shown at rest (opacity ${restingOpacity})`);
-      await expect.poll(opacity, { timeout: 10000 }).toBe("1");
+      try {
+        await expect.poll(hovered, { timeout: 10000 }).toBe("1");
+      } catch (error) {
+        throw new Error(
+          `details not shown on hover ${JSON.stringify(await hoverFacts().catch(() => null))}`,
+          { cause: error },
+        );
+      }
     },
   );
   // Owner request 2026-10-19: the card hangs below the icon at a readable width, with a height.

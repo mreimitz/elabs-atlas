@@ -86621,7 +86621,17 @@ const magentaPixels = (page, png) =>
 async function ownThemeArtworkChecks(
   origin,
   { admin, reader },
-  { who, suffix, designName, paperName, artwork, backgroundHash, made, open },
+  {
+    who,
+    suffix,
+    designName,
+    paperName,
+    artwork,
+    backgroundHash,
+    made,
+    open,
+    face,
+  },
 ) {
   const publicArea = await api(admin, "GET", "/api/v1/public?limit=50");
   const folderId = publicArea.body?.children?.items?.find(
@@ -86916,6 +86926,50 @@ async function ownThemeArtworkChecks(
       "the document's PDF",
       await pageArt('[data-slot="document-print-surface"]'),
     );
+    // DG-549 part 3 (F2): the text the PDF is printed from draws the theme's own font file.
+    const printedText = await admin
+      .locator('[data-slot="document-print-surface"] .pagedjs_page p:visible')
+      .filter({ hasText: "A page with a placed picture." })
+      .first()
+      .evaluate(async (paragraph, name) => {
+        await document.fonts.ready;
+        const mine = [...document.fonts].filter(
+          (font) => font.family.replace(/["']/g, "") === name,
+        );
+        await Promise.all(mine.map((font) => font.load().catch(() => null)));
+        return {
+          family: getComputedStyle(paragraph)
+            .fontFamily.split(",")[0]
+            .replace(/["']/g, "")
+            .trim(),
+          statuses: mine.map((font) => font.status),
+          stack: getComputedStyle(paragraph).fontFamily.slice(0, 160),
+          marked: Boolean(paragraph.closest("[data-atlas-typeface]")),
+          chain: (() => {
+            const steps = [];
+            for (
+              let at = paragraph;
+              at && at !== document.body;
+              at = at.parentElement
+            )
+              steps.push(
+                `${at.tagName.toLowerCase()}${at.dataset.slot ? `[${at.dataset.slot}]` : ""}${at.className && typeof at.className === "string" ? `.${at.className.split(" ")[0]}` : ""}${at.hasAttribute("data-atlas-typeface") ? "*" : ""}=${getComputedStyle(at).fontFamily.split(",")[0]}`,
+              );
+            return steps.join(" < ");
+          })(),
+          property: getComputedStyle(paragraph)
+            .getPropertyValue("--atlas-typeface-body")
+            .slice(0, 120),
+        };
+      }, face)
+      .catch((error) => ({ error: String(error).slice(0, 200) }));
+    record(
+      `${who}: the document's PDF prints its text in the theme's own font file, loaded (DG-549)`,
+      printedText.family === face &&
+        printedText.statuses.length > 0 &&
+        printedText.statuses.every((status) => status === "loaded"),
+      `${JSON.stringify(printedText)} against ${face}`,
+    );
     await admin.emulateMedia({ media: "print" });
     await paints(
       "a diagram in the document's PDF",
@@ -87070,6 +87124,40 @@ async function ownThemeArtworkChecks(
     answer.status === 200 && pdfPageCount(file) === 3 && colours >= 1,
     `${answer.status} ${answer.type}, ${colours} magenta fills`,
   );
+  // DG-549 part 3 (F2): the render service reads the theme's font file under the grant and the
+  // PDF embeds it. Its renamed copy (tests/fixtures/fonts/) is the only `AtlasWalkFace` there is.
+  const fonts = answer.status === 200 ? pdfFontNames(file) : [];
+  record(
+    `${who}: the story's server PDF embeds the theme's own font file (DG-549)`,
+    fonts.some((name) => name.includes("AtlasWalkFace")),
+    `${answer.status}; fonts ${fonts.join(" ") || "none"}`,
+  );
+}
+
+/**
+ * The `/BaseFont` names a PDF's font dictionaries give, read from the file and from its compressed
+ * streams (object streams hold dictionaries too), without the subset tag (`ABCDEF+`).
+ */
+function pdfFontNames(pdf) {
+  const texts = [pdf.toString("latin1")];
+  const raw = texts[0];
+  for (const match of raw.matchAll(/stream\r?\n/g)) {
+    const from = match.index + match[0].length;
+    const to = raw.indexOf("endstream", from);
+    if (raw.slice(match.index - 3, match.index) === "end" || to < 0) continue;
+    try {
+      texts.push(inflateSync(pdf.subarray(from, to)).toString("latin1"));
+    } catch {
+      // Not a compressed stream.
+    }
+  }
+  const names = new Set();
+  for (const text of texts)
+    for (const found of text.matchAll(
+      /\/(?:BaseFont|FontName)\s*\/([^\s/<>[\]()]+)/g,
+    ))
+      names.add(found[1].replace(/^[A-Z]{6}\+/, ""));
+  return [...names].sort();
 }
 
 /** How often a PDF's drawing instructions set the fill colour #FF00FF (`1 0 1 rg`). */
@@ -87105,10 +87193,14 @@ function pdfMagentaFills(pdf) {
  * story (DG-569), and the JPEG background both designs name on a slide, a page and both prints
  * (DG-551). The step deletes what it made.
  *
- * DG-549 part 2: the theme also holds a font file of its own (the repository's Inter bytes, under
- * the family `Walk Face`), named as both its fonts and as the story design's family. The story's
- * content draws through the file's private name, which the page loads; the story's pad keeps the
- * application's font; the published file loads the font offline from its own bytes (F2, F5).
+ * DG-549 part 2: the theme also holds a font file of its own (a renamed copy of the repository's
+ * Inter, tests/fixtures/fonts/, under the family `Walk Face`), named as both its fonts and as the
+ * story design's family. The story's content draws through the file's private name, which the page
+ * loads; the story's pad keeps the application's font; the published file loads the font offline
+ * from its own bytes (F2, F5). Part 3: the document's PDF prints in that face, and the story's
+ * server PDF (`--render`) embeds `AtlasWalkFace` (F2); then the theme moves its fonts to a family
+ * whose only file is cut short, the save answers `font-broken` and, once published, the document
+ * draws the base font and never loads the damaged file (F4).
  *
  * No route creates a theme or a story design from text: the document create refuses both kinds and
  * only the starter seed makes them. So both are seeded through the hosted database as the starting
@@ -87141,12 +87233,19 @@ async function themedDiagramWalk(origin, { admin, reader }) {
   // DG-551: a JPEG background the story design's cover and the document design's pages both name.
   const background = jpegPicture({ mark: suffix });
   const backgroundHash = createHash("sha256").update(background).digest("hex");
-  // DG-549 part 2: a drawable font file the theme names under a family of its own.
+  // DG-549 part 2: a drawable font file the theme names under a family of its own. Part 3: a
+  // renamed copy of the repository's Inter (tests/fixtures/fonts/README.md), so a PDF that embeds
+  // it names `AtlasWalkFace` and cannot be mistaken for the application's own Inter.
   const fontBytes = readFileSync(
-    join(root, "src/fonts/inter-3.19/Inter-roman.var.woff2"),
+    join(root, "tests/fixtures/fonts/walk-face.woff2"),
   );
   const fontHash = createHash("sha256").update(fontBytes).digest("hex");
   const FACE = `atlas-face-${fontHash.slice(0, 16)}`;
+  // Part 3 (F4): the same file cut short, which the store holds but the font check calls damaged.
+  const brokenFontBytes = fontBytes.subarray(0, 1024);
+  const brokenFontHash = createHash("sha256")
+    .update(brokenFontBytes)
+    .digest("hex");
   const ACCENT = { light: [123, 45, 142], dark: [183, 132, 198] };
   const HERO =
     '[data-slot="mk-tile"][data-emphasis="hero"] [data-slot="mk-tile-frame"]';
@@ -87256,6 +87355,8 @@ async function themedDiagramWalk(origin, { admin, reader }) {
       statuses.join(" "),
     );
   };
+  // The theme's first text; part 3 saves it again with a damaged font file (F4).
+  let themeText = "";
   try {
     try {
       // Stored as an upload stores it: a theme may name only a picture the tenant holds (DG-328).
@@ -87273,36 +87374,35 @@ async function themedDiagramWalk(origin, { admin, reader }) {
           }),
         );
       // DG-549: stored as an upload stores it; identical bytes from an earlier run are kept once.
-      await store.transaction((tx) =>
-        tx.themeFonts.put({
-          tenantId: session?.tenantId,
-          mediaType: "font/woff2",
-          bytes: fontBytes,
-          actorId: ownerId,
-          requestId: randomUUID(),
-        }),
-      );
+      // The cut-short copy goes in the same way: the upload route would refuse it, but a file
+      // damaged after its upload is what `font-broken` reports (part 3, F4).
+      for (const bytes of [fontBytes, brokenFontBytes])
+        await store.transaction((tx) =>
+          tx.themeFonts.put({
+            tenantId: session?.tenantId,
+            mediaType: "font/woff2",
+            bytes,
+            actorId: ownerId,
+            requestId: randomUUID(),
+          }),
+        );
       const piece = (slug, tone) =>
         `  ${slug}: { image: "sha256:${artwork.hash}", family: streak, anchor: right-middle, bleed: true, size: 0.75, tone: ${tone} }`;
+      themeText = [
+        fixture("tests/fixtures/design/event.theme.yaml")
+          .replace(/^theme: event$/m, `theme: ${themeName}`)
+          .trimEnd(),
+        "artwork:",
+        piece("streak-light", "light"),
+        piece("streak-on-dark", "dark"),
+        `  background: { image: "sha256:${backgroundHash}", format: jpeg, kind: background }`,
+        "fonts: { display: Walk Face, body: Walk Face }",
+        "typefaces:",
+        `  Walk Face: { files: [{ file: "sha256:${fontHash}", weight: 400, style: normal }] }`,
+        "",
+      ].join("\n");
       made.push(
-        await seed(
-          slot("design-themes"),
-          themeName,
-          "theme",
-          [
-            fixture("tests/fixtures/design/event.theme.yaml")
-              .replace(/^theme: event$/m, `theme: ${themeName}`)
-              .trimEnd(),
-            "artwork:",
-            piece("streak-light", "light"),
-            piece("streak-on-dark", "dark"),
-            `  background: { image: "sha256:${backgroundHash}", format: jpeg, kind: background }`,
-            "fonts: { display: Walk Face, body: Walk Face }",
-            "typefaces:",
-            `  Walk Face: { files: [{ file: "sha256:${fontHash}", weight: 400, style: normal }] }`,
-            "",
-          ].join("\n"),
-        ),
+        await seed(slot("design-themes"), themeName, "theme", themeText),
       );
       made.push(
         await seed(
@@ -87713,7 +87813,91 @@ async function themedDiagramWalk(origin, { admin, reader }) {
           backgroundHash,
           made,
           open,
+          face: FACE,
         },
+      );
+
+      // DG-549 part 3 (F4): the theme's family keeps its name, but its only file is now a damaged
+      // one. The save keeps going with a `font-broken` warning, and once published the story
+      // (whose design names that family) draws the base font: no private face stands first in its
+      // content, and the damaged file is never registered.
+      const before = await api(admin, "GET", `/api/v1/documents/${themeId}`);
+      const brokenSave = await api(
+        admin,
+        "POST",
+        `/api/v1/documents/${themeId}/revisions`,
+        {
+          expectedRevisionId: before.body?.headRevisionId,
+          yaml: themeText
+            .replace(/^version: 1\.0\.0$/m, "version: 1.0.1")
+            .replace(`sha256:${fontHash}`, `sha256:${brokenFontHash}`),
+          schemaVersion: "1",
+          summary: "A family whose file is damaged (DG-549 walk).",
+          // A save copies the head's review base, which was the first publication's `null`.
+          reviewBasePublicationId: themePublished.body?.id ?? null,
+        },
+        { "If-Match": before.etag },
+      );
+      const saidBroken = JSON.stringify(brokenSave.body ?? null).includes(
+        '"font-broken"',
+      );
+      check(
+        `${who}: saving a theme that names a damaged font file goes through with the font-broken warning`,
+        brokenSave.status === 201 && saidBroken,
+        `${brokenSave.status} ${JSON.stringify(brokenSave.body ?? null).slice(0, 600)}`,
+      );
+      const headNow = brokenSave.body?.id ?? brokenSave.body?.revisionId;
+      // The proposal names the base its revision was saved against.
+      const expected = brokenSave.body?.reviewBasePublicationId ?? null;
+      const proposal = await api(admin, "POST", "/api/v1/proposals", {
+        targetDocumentId: themeId,
+        submittedDocumentId: themeId,
+        submittedRevisionId:
+          headNow ??
+          (await api(admin, "GET", `/api/v1/documents/${themeId}`)).body
+            ?.headRevisionId,
+        expectedPublicationId: expected,
+        summary: "A family whose file is damaged (DG-549 walk).",
+      });
+      const review = await api(
+        admin,
+        "GET",
+        `/api/v1/proposals/${proposal.body?.id}`,
+      );
+      const approved = await api(
+        admin,
+        "POST",
+        `/api/v1/proposals/${proposal.body?.id}/approve`,
+        {
+          expectedPublicationId: expected,
+          submittedRevisionId: review.body?.submittedRevisionId,
+          comment: "Approved by its author (DG-549 walk).",
+        },
+        { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
+      );
+      await open(`#story/${story.body.id}/sc-market`, HERO, "light");
+      const brokenFace = `atlas-face-${brokenFontHash.slice(0, 16)}`;
+      const drawn = await expect
+        .poll(() => firstFamily(admin, CONTENT_ROOT), { timeout: 30000 })
+        .not.toBe(FACE)
+        .then(
+          () => firstFamily(admin, CONTENT_ROOT),
+          () => firstFamily(admin, CONTENT_ROOT),
+        );
+      const registered = await admin.evaluate(
+        (name) =>
+          [...document.fonts].filter(
+            (font) => font.family.replace(/["']/g, "") === name,
+          ).length,
+        brokenFace,
+      );
+      check(
+        `${who}: a theme whose font file is damaged draws the base font, and the damaged file is never loaded`,
+        proposal.status === 201 &&
+          approved.status === 201 &&
+          !drawn.startsWith("atlas-face-") &&
+          registered === 0,
+        `proposal ${proposal.status}, approve ${approved.status}; first family ${drawn}; ${registered} faces under ${brokenFace}; saved ${String(brokenSave.body?.yaml ?? "").match(/^fonts:.*$/m)?.[0]}; ${JSON.stringify(proposal.status === 201 ? (approved.body ?? null) : (proposal.body ?? null)).slice(0, 200)}`,
       );
       check(
         `${who}: no page error on the way`,

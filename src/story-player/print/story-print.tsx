@@ -448,6 +448,7 @@ function SlideSheet({
           slide={loaded.slide}
           manifest={loaded.template}
           beat={beat}
+          contentTheme={loaded.contentTheme}
           mode="render"
           plainHeadings
           label={shownTitle(page.title)}

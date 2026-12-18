@@ -440,6 +440,23 @@ const SECTION_STATEMENTS = [
   ["FROM revision_catalog_snapshots s", "catalogParts", "revision_id"],
   ["FROM revision_catalog_sources n", "catalogSources", "revision_id"],
   ["FROM revision_block_pins n JOIN document_blocks b", "pins", "revision_id"],
+  [
+    "FROM revision_conversions c JOIN documents d",
+    "convertedHeads",
+    ["revision_id"],
+  ],
+  ["FROM chart_conversions m JOIN documents d", "changedCharts", ["chart_id"]],
+  ["FROM revision_conversions v", "conversions", "revision_id"],
+  [
+    "FROM revision_conversions h JOIN documents d",
+    "headConversions",
+    ["revision_id"],
+  ],
+  [
+    "FROM chart_conversions x JOIN documents d",
+    "convertedCharts",
+    ["chart_id"],
+  ],
   ["FROM copy_origins o JOIN documents d", "origins", ["document_id"]],
   [
     "FROM documents d WHERE d.deleted_at IS NULL AND d.published_as",
@@ -3597,6 +3614,13 @@ function withHistory(w) {
   revision(id(816), id(207), "diagram: pinned by the pinned\n");
   revision(id(817), id(203), "diagram: basis\n");
   revision(id(818), id(209), "diagram: parts\n");
+  // Only referred to by the conversion of older charts (DG-557): 802 is what a
+  // person saved before the current version of 202 was converted, 803 the
+  // first version of a chart somebody has changed since, 804 what the pinned
+  // 816 was converted from.
+  revision(id(802), id(202), "diagram: before the conversion\n");
+  revision(id(803), id(208), "diagram: the chart as converted\n");
+  revision(id(804), id(207), "diagram: before 816\n");
   const partText = '{"name":"pump"}';
   bodies.part.set(sha(partText), partText);
   const registration = { version: 1, complete: true, slots: [] };
@@ -3815,6 +3839,18 @@ function withHistory(w) {
       },
     ],
     revisions,
+    convertedHeads: [
+      {
+        revision_id: id(102),
+        document_id: id(202),
+        authored_revision_id: id(802),
+      },
+    ],
+    changedCharts: [{ chart_id: id(208), chart_revision_id: id(803) }],
+    conversions: [
+      { revision_id: id(803), authored_revision_id: null },
+      { revision_id: id(816), authored_revision_id: id(804) },
+    ],
     revisionPins: [
       pin(801, "parts/flow", id(207), id(815)),
       pin(815, "parts/inner", id(207), id(816)),
@@ -3888,6 +3924,33 @@ function withHistory(w) {
   bodies["catalog-text-after"].set(id(877), "parts: new\n");
   const bare = (bytes) => sha(bytes).slice("sha256:".length);
   w.details = {
+    headConversions: [
+      {
+        revision_id: id(102),
+        document_id: id(202),
+        authored_revision_id: id(802),
+      },
+      {
+        revision_id: id(103),
+        document_id: id(203),
+        authored_revision_id: null,
+      },
+    ],
+    convertedCharts: [
+      {
+        chart_id: id(208),
+        chart_revision_id: id(803),
+        document_id: id(202),
+        source_revision_id: id(802),
+        block_id: null,
+        source_name: "sales",
+        source_title: "Sales per quarter",
+        source_hash: sha("old chart"),
+        occurrence: 1,
+        changed_from_publication: true,
+        created_at: at(9),
+      },
+    ],
     origins: [
       {
         document_id: id(201),
@@ -4172,9 +4235,33 @@ test("every publication, proposal and folder request exports with its people, de
     json(`review-history/pinned/${id(n)}.json`).revisions.map(
       (r) => r.revisionId,
     );
-  assert.deepEqual(pinned(207), [id(815), id(816)]);
+  assert.deepEqual(pinned(207), [id(804), id(815), id(816)]);
   assert.deepEqual(pinned(203), [id(817)]);
   assert.deepEqual(pinned(209), [id(818)]);
+  // So is the version a conversion was made from, and a converted chart's
+  // first one; each version says whether a person saved it.
+  assert.deepEqual(pinned(202), [id(802)]);
+  assert.deepEqual(pinned(208), [id(803)]);
+  const conversions = Object.fromEntries(
+    [...a.files.keys()]
+      .filter((path) =>
+        /^review-history\/(documents|folders|folder-requests|pinned)\//.test(
+          path,
+        ),
+      )
+      .flatMap((path) => json(path).revisions)
+      .map((r) => [r.revisionId, r.converted]),
+  );
+  assert.equal(Object.keys(conversions).length, 15);
+  for (const [revisionId, converted] of Object.entries(conversions))
+    assert.deepEqual(
+      converted,
+      {
+        [id(803)]: { authoredRevisionId: null },
+        [id(816)]: { authoredRevisionId: id(804) },
+      }[revisionId] ?? null,
+      revisionId,
+    );
   const folder = json(`review-history/folders/${id(10)}.json`);
   assert.deepEqual(
     folder.proposals.map((p) => [p.proposalId, p.status, p.kind]),
@@ -4223,6 +4310,32 @@ test("every publication, proposal and folder request exports with its people, de
       .draftDocumentId,
     id(208),
   );
+  // What the conversion of older charts wrote, beside the current version it
+  // wrote and beside the chart it made; null where it did nothing.
+  const converted = (n) => {
+    const { headConversion, convertedFrom } = json(
+      `content-details/documents/${id(n)}.json`,
+    );
+    return [headConversion, convertedFrom];
+  };
+  assert.deepEqual(converted(202), [{ authoredRevisionId: id(802) }, null]);
+  assert.deepEqual(converted(203), [{ authoredRevisionId: null }, null]);
+  assert.deepEqual(converted(201), [null, null]);
+  assert.deepEqual(converted(208), [
+    null,
+    {
+      documentId: id(202),
+      sourceRevisionId: id(802),
+      chartRevisionId: id(803),
+      blockId: null,
+      sourceName: "sales",
+      sourceTitle: "Sales per quarter",
+      sourceHash: sha("old chart"),
+      occurrence: 1,
+      changedFromPublication: true,
+      createdAt: "2026-11-09T10:00:00.000Z",
+    },
+  ]);
   // In the order the choices were made: the last one is the current default.
   assert.deepEqual(
     json("content-details/design-defaults.json").choices.map(
@@ -4247,8 +4360,8 @@ test("every publication, proposal and folder request exports with its people, de
   assert.equal(manifest.reviewHistory.publicationCount, 2);
   assert.equal(manifest.reviewHistory.proposalCount, 5);
   assert.equal(manifest.reviewHistory.folderRequestCount, 1);
-  assert.equal(manifest.reviewHistory.revisionCount, 12);
-  assert.equal(manifest.contentDetails.documentCount, 5);
+  assert.equal(manifest.reviewHistory.revisionCount, 15);
+  assert.equal(manifest.contentDetails.documentCount, 6);
   assert.equal(manifest.contentDetails.catalogChangeCount, 1);
   const manifestText = a.files.get(BACKUP_MANIFEST_NAME).toString("utf8");
   for (const text of [
@@ -4309,6 +4422,32 @@ test("an organization that never proposed anything still has an empty review his
     [history.people.path],
   );
   assert.equal(exported.historyFileCount, 1);
+});
+
+test("a converted document nobody ever proposed keeps the version its author saved", async () => {
+  const w = withHistory(world());
+  for (const [name, list] of Object.entries(w.history))
+    if (!["revisions", "convertedHeads"].includes(name)) list.length = 0;
+  w.details = null;
+  const { files } = await exportHistory(w);
+  assert.deepEqual(
+    [...files.keys()].filter((p) => SECTION_PATH.test(p)).sort(),
+    [
+      "review-history/people.json",
+      `review-history/pinned/${id(202)}.json`,
+      `review-history/revisions/${sha(w.bodies.revision.get(id(802))).slice(7)}.yaml`,
+    ].sort(),
+  );
+  const { reviewHistory } = JSON.parse(files.get(BACKUP_MANIFEST_NAME));
+  assert.deepEqual(
+    [
+      reviewHistory.publicationCount,
+      reviewHistory.proposalCount,
+      reviewHistory.folderRequestCount,
+      reviewHistory.revisionCount,
+    ],
+    [0, 0, 0, 1],
+  );
 });
 
 test("unchanged history is taken from the previous backup, and only new texts are read from the database", async () => {
@@ -4422,6 +4561,17 @@ test("history rows that do not fit the snapshot, changed bytes and the history l
     (w) => (w.history.overrideBases[0].basis_revision_id = id(899)),
     (w) => (w.history.catalogSources[0].source_revision_id = id(899)),
     (w) => w.history.catalogManifests.shift(),
+    // A conversion of a document not exported, one whose saved version is not
+    // there or is of another document, and a converted chart without its
+    // first version.
+    (w) => (w.history.convertedHeads[0].document_id = id(299)),
+    (w) => (w.history.convertedHeads[0].authored_revision_id = id(899)),
+    (w) => (w.history.convertedHeads[0].document_id = id(203)),
+    (w) => (w.history.changedCharts[0].chart_revision_id = id(899)),
+    (w) => (w.history.conversions[1].authored_revision_id = id(899)),
+    (w) => (w.details.headConversions[0].document_id = id(299)),
+    (w) => (w.details.convertedCharts[0].source_hash = "old chart"),
+    (w) => (w.details.convertedCharts[0].changed_from_publication = null),
     // A folder request without a live folder.
     (w) => (w.history.requests[0].source_folder_id = id(99)),
     // Details of a document not exported, and a file of an unknown type.

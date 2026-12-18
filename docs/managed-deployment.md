@@ -183,7 +183,7 @@ All five jobs, and the restore job `atlas-restore` when `restoreJob=true` (defau
 
 **The atlas-ops image** is the Dockerfile's `ops` target; `runtime` stays the last stage and the default target. It is built from the same pinned Node 22 Debian image and runs as `node`, with these contents under `/app`, root-owned:
 
-- **The operator CLIs** (`OPS_SCRIPTS` in `scripts/build-managed.mjs`): `admin-managed.mjs`, `backup-managed.mjs`, `backup-nightly.mjs`, `db-roles-managed.mjs`, `export-managed.mjs`, `import-managed.mjs`, `managed-output.mjs`, `migrate-managed.mjs`, `restore-job.mjs`, `restore-managed.mjs` and `restore-test.mjs` in `scripts/`.
+- **The operator CLIs** (`OPS_SCRIPTS` in `scripts/build-managed.mjs`): `admin-managed.mjs`, `backup-managed.mjs`, `backup-nightly.mjs`, `convert-charts-managed.mjs`, `db-roles-managed.mjs`, `export-managed.mjs`, `import-managed.mjs`, `managed-output.mjs`, `migrate-managed.mjs`, `restore-job.mjs`, `restore-managed.mjs` and `restore-test.mjs` in `scripts/`.
 - **What they import**, resolved from the source tree and checked against an ops allowlist: the managed server modules they reach, the backup export modules included and the development identity provider never; the pure catalog hierarchy helper; the API contract; and the private content engine of the same managed build. Staging fails when a CLI imports anything else, or when the staged tree is missing an import.
 - **The files they read by path:** the numbered migrations and the grant files in `infra/azure/sql/`.
 - **A flat `node_modules`** with exactly the production closure of the runtime's packages (ajv, ajv-formats, openid-client, pg, yaml).

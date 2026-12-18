@@ -8,6 +8,7 @@ import {
 import { evaluateAdministration } from "./policy.mjs";
 import { validateManagedModel } from "./projections.mjs";
 import { DEFAULT_WINDOW, parseWindow } from "./view-services.mjs";
+import { savedByPersonSql } from "./repositories/chart-conversions.mjs";
 
 /**
  * DG-217: collaboration statistics. Daily totals per asset
@@ -219,8 +220,8 @@ const ASSET_DAILY = `WITH v AS (
      GROUP BY 1, 2
   ), w AS (
     SELECT ${dayOf("created_at")} AS day, document_id AS key, count(*)::int AS n
-      FROM public.revisions
-     WHERE ${range("created_at")}${keyed("document_id")}
+      FROM public.revisions w
+     WHERE ${savedByPersonSql("w")} AND ${range("created_at")}${keyed("document_id")}
      GROUP BY 1, 2
   ), k AS (
     SELECT day, key FROM v UNION SELECT day, key FROM c
@@ -260,8 +261,8 @@ const USER_DAILY = `WITH v AS (
      GROUP BY 1, 2
   ), w AS (
     SELECT ${dayOf("created_at")} AS day, actor_id AS key, count(*)::int AS n
-      FROM public.revisions
-     WHERE ${range("created_at")}${keyed("actor_id")}
+      FROM public.revisions w
+     WHERE ${savedByPersonSql("w")} AND ${range("created_at")}${keyed("actor_id")}
      GROUP BY 1, 2
   ), k AS (
     SELECT day, key FROM v UNION SELECT day, key FROM c
@@ -288,7 +289,7 @@ const ACTIVE_PEOPLE = `SELECT ${dayOf("started_at")} AS day, viewer_id AS who
     UNION SELECT ${dayOf("resolved_at")}, resolved_by
       FROM public.comment_threads WHERE status = 'resolved' AND ${range("resolved_at")}
     UNION SELECT ${dayOf("created_at")}, actor_id
-      FROM public.revisions WHERE ${range("created_at")}`;
+      FROM public.revisions w WHERE ${savedByPersonSql("w")} AND ${range("created_at")}`;
 
 /** Per day for the platform over [$1, $2). Every day with activity has an active person. */
 const PLATFORM_DAILY = `WITH v AS (
@@ -308,7 +309,7 @@ const PLATFORM_DAILY = `WITH v AS (
      WHERE status = 'resolved' AND ${range("resolved_at")} GROUP BY 1
   ), w AS (
     SELECT ${dayOf("created_at")} AS day, count(*)::int AS n
-      FROM public.revisions WHERE ${range("created_at")} GROUP BY 1
+      FROM public.revisions w WHERE ${savedByPersonSql("w")} AND ${range("created_at")} GROUP BY 1
   ), a AS (
     SELECT day, count(*)::int AS n FROM (${ACTIVE_PEOPLE}) p GROUP BY day
   )

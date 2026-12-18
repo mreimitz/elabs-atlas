@@ -34,7 +34,8 @@ import {
  *   into a live folder that created none.
  * - `review-history/folder-requests/<id>.json`: one folder request.
  * - `review-history/pinned/<document id>.json`: versions of a document that
- *   only another version here pins.
+ *   only another version here pins, or that a conversion of older charts
+ *   (DG-557) refers to.
  * - `review-history/revisions|images|blocks/<sha256>.<extension>`: the exact
  *   texts, the pictures they use and the block texts they show.
  * - `review-history/catalog-parts/<sha256>.json`: a catalog part as a version
@@ -45,8 +46,11 @@ import {
  * A record names its texts by ID and hash, never by a path, and the files are
  * named by their hash, so history that does not change gives the same files
  * every night. A saved version that was never published, proposed or pinned
- * by one that was is not here. A proposal whose document is in the Trash or
- * purged is not here either.
+ * by one that was is not here, with one exception (DG-557): the version a
+ * person saved last before a conversion that is here or is a document's
+ * current one, and a converted chart's first version. Without the first, a
+ * restore could not tell a person's draft from what the conversion wrote. A
+ * proposal whose document is in the Trash or purged is not here either.
  */
 export const BACKUP_REVIEW_HISTORY_ROOT = "review-history";
 export const BACKUP_REVIEW_HISTORY_SCOPE = Object.freeze({
@@ -54,6 +58,7 @@ export const BACKUP_REVIEW_HISTORY_SCOPE = Object.freeze({
   proposals: "every-proposal-of-a-live-document-or-folder",
   folderRequests: "every-request-of-a-live-folder",
   revisions: "published-proposed-or-pinned-by-one-of-them",
+  convertedVersions: "the-version-converted-and-a-chart's-first",
   otherSavedVersions: "not-exported",
   permissions: "not-exported",
   restore: "publications-and-proposals",
@@ -493,6 +498,27 @@ export async function readReviewHistory(
       want(i.sourceDocumentId, i.sourceRevisionId);
       named.add(i.sourceRevisionId);
     }
+  // What the conversion of older charts (DG-557) refers to: the version a
+  // person saved that a document's current one was made from, and the first
+  // version of a converted chart somebody has changed since. The current
+  // versions themselves are the exported documents.
+  const wantOfLive = (documentId, revisionId) => {
+    if (!live.has(documentId)) throw inconsistent();
+    keep();
+    want(documentId, revisionId);
+  };
+  await readPages(
+    tx,
+    "SELECT c.revision_id, c.document_id, c.authored_revision_id FROM revision_conversions c JOIN documents d ON d.id=c.document_id AND d.head_revision_id=c.revision_id AND d.deleted_at IS NULL WHERE c.authored_revision_id IS NOT NULL AND ($1::uuid IS NULL OR c.revision_id>$1) ORDER BY c.revision_id LIMIT $2",
+    (r) => [r?.revision_id ?? null],
+    (r) => wantOfLive(asId(r.document_id), asId(r.authored_revision_id)),
+  );
+  await readPages(
+    tx,
+    "SELECT m.chart_id, m.chart_revision_id FROM chart_conversions m JOIN documents d ON d.id=m.chart_id AND d.head_revision_id<>m.chart_revision_id AND d.deleted_at IS NULL WHERE ($1::uuid IS NULL OR m.chart_id>$1) ORDER BY m.chart_id LIMIT $2",
+    (r) => [r?.chart_id ?? null],
+    (r) => wantOfLive(asId(r.chart_id), asId(r.chart_revision_id)),
+  );
   const revisions = new Map();
   const revisionOf = (v) => {
     const record = revisions.get(asId(v));
@@ -532,6 +558,9 @@ export async function readReviewHistory(
           blocks: [],
           dependencies: [],
           overrideBases: [],
+          // Null for a version a person saved; else the one the conversion of
+          // older charts made it from (null there for a chart's first).
+          converted: null,
           catalog: null,
         };
         if (
@@ -583,6 +612,18 @@ export async function readReviewHistory(
         };
         revisionOf(r.revision_id).overrideBases.push(basis);
         want(null, basis.basisRevisionId);
+      },
+    );
+    await readByIds(
+      tx,
+      "SELECT v.revision_id, v.authored_revision_id FROM revision_conversions v WHERE v.revision_id=ANY($1::uuid[])",
+      ids,
+      (r) => {
+        const record = revisionOf(r.revision_id);
+        record.converted = {
+          authoredRevisionId: asIdOrNull(r.authored_revision_id),
+        };
+        want(record.documentId, record.converted.authoredRevisionId);
       },
     );
     await readByIds(
@@ -716,7 +757,8 @@ function proposalRevisions(record, documentId) {
 /**
  * The files of the history: record files (bytes ready) and stored files (bytes
  * read later by `writeStoredFiles`). Deterministic: sorted, no run ID or time,
- * no path of a current document. Empty when nothing was ever proposed: the part is
+ * no path of a current document. Empty when nothing was ever proposed and no
+ * conversion of older charts (DG-557) refers to an earlier version: the part is
  * there all the same, so a restore can tell an empty history apart from the backup of an
  * older release, which has none.
  */
@@ -830,7 +872,8 @@ export function planReviewHistory({ tenantId, history, subjects }) {
         { kind: "folder-request", id: record.folderPublicationId },
       ),
     );
-  // The versions only pinned by one of the versions above, by their document.
+  // The versions only pinned by one of the versions above or referred to by a
+  // conversion, by their document.
   const pinned = new Map();
   for (const { revisionId, documentId } of history.revisions.values())
     if (!history.named.has(revisionId))

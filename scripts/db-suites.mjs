@@ -169,6 +169,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-mcp-document-blocks.test.mjs",
   // DG-557: the chart conversion dry run reads every form and writes nothing.
   "scripts/integration/managed-chart-conversion.test.mjs",
+  // DG-557: converted charts of private copies, their originals and Public.
+  "scripts/integration/managed-chart-conversion-copies.test.mjs",
   "scripts/integration/managed-documents-sections-migration.test.mjs",
   "scripts/integration/managed-folder-publications-migration.test.mjs",
   "scripts/integration/managed-folder-publications.test.mjs",

@@ -11,6 +11,8 @@ export const CHART_PARENT_KINDS = Object.freeze(["doc", "story", "whiteboard"]);
 export const mayOwnCharts = (kind) => CHART_PARENT_KINDS.includes(kind);
 /** The most charts one document, story or whiteboard can own. */
 export const MAX_OWNED_CHARTS = 200;
+/** The most documents one approval publishes: the document and its own charts. */
+export const MAX_TOGETHER = 50;
 /**
  * Why a command on an owned chart is refused (StoreError `owned-chart-refused`
  * with `refusal`, 409 `conflict`): each sentence says what to do. All are

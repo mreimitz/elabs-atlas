@@ -63,7 +63,10 @@ import {
   chartPartLabel,
   chartPartMarks,
   DOCUMENT_TARGET_LABELS,
+  DRAWN_TITLE,
   FIGURE_DIRECTIVES,
+  PLACED_CHART,
+  placedChartPartAt,
   selectionLabel,
   shortText,
   wordAround,
@@ -77,6 +80,7 @@ import {
   lineBoxes,
   localBox,
   marksWithFigures,
+  placedChartTarget,
   placeInReadView,
   rangeTextRects,
   registerDocumentCommentActions,
@@ -262,6 +266,20 @@ function drawnFigures(prose: Element, text: string): Map<string, Element> {
   return found;
 }
 
+/** DG-557: the drawn groups of the text's placed charts, in reading order. */
+function placedCharts(
+  prose: Element,
+  text: string,
+): { group: Element; directive: TextEmbed }[] {
+  const embeds = textEmbeds(text);
+  return Array.from(
+    prose.querySelectorAll(`${EMBED}[data-embed-directive="${PLACED_CHART}"]`),
+  ).flatMap((group) => {
+    const directive = directiveOfGroup(group, embeds);
+    return directive ? [{ group, directive }] : [];
+  });
+}
+
 /** The documents the text's embedded `ws/` figures draw. */
 export function previewFigureIds(text: string): string[] {
   return [...textEmbeds(text).values()].flatMap((embed) =>
@@ -291,6 +309,8 @@ export function measurePreview(
     previewSections(prose, text).map((s) => [s.id, s] as const),
   );
   const charts = drawnCharts(prose, text);
+  let placedGroups: ReturnType<typeof placedCharts> | undefined;
+  const placed = () => (placedGroups ??= placedCharts(prose, text));
   const targets: MarkTarget[] = [];
   for (const thread of threads) {
     if (!isDocumentAnchor(thread.anchor)) continue;
@@ -343,23 +363,27 @@ export function measurePreview(
           ...(series !== undefined ? { series } : {}),
           ...(category !== undefined ? { category } : {}),
         });
-        const bars = union(
-          marks.flatMap((mark) => {
-            const box = elementBox(mark, scroller);
-            return box ? [box] : [];
-          }),
-        );
-        if (bars) {
-          targets.push({
-            thread,
-            ...chartPartTarget(bars, marks, anchor, scroller),
-            edge,
-          });
+        const part = chartPartTarget(marks, anchor, scroller);
+        if (part) {
+          targets.push({ thread, ...part, edge });
           continue;
         }
       }
       targets.push({ thread, kind: "bracket", box: block, edge });
       continue;
+    }
+    if (anchor.kind === "embed") {
+      // DG-557: a placed chart is a chart: its own mark, on the part the thread names.
+      const group = placed().find(
+        ({ directive, group }) =>
+          directive.ref === anchor.ref && range.intersectsNode(group),
+      )?.group;
+      const box = group ? elementBox(group, scroller) : null;
+      if (group && box) {
+        const part = placedChartTarget(group, anchor, scroller);
+        targets.push({ thread, ...(part ?? { kind: "bracket", box }), edge });
+        continue;
+      }
     }
     sectionMark();
   }
@@ -576,19 +600,27 @@ export function resolvePreviewTarget(
   const group = element.closest(EMBED);
   if (group && prose.contains(group)) {
     const found = embedOf(element, prose, textEmbeds(text));
-    if (found && FIGURE_DIRECTIVES.has(found.directive.name)) {
+    const placedChart = found?.directive.name === PLACED_CHART;
+    if (found && (placedChart || FIGURE_DIRECTIVES.has(found.directive.name))) {
       const { directive } = found;
+      const part = placedChart
+        ? placedChartPartAt(found.group, pointer.elements)
+        : null;
       const name = directiveName(directive.name);
       const title =
-        found.group
-          .querySelector("figcaption, [data-slot$='-title']")
-          ?.textContent?.trim() || directive.title;
-      const label = title ? `${name}${L.separator}${shortText(title)}` : name;
-      const target: ContextTarget = {
-        kind: "figure",
-        label,
-        ...(directive.ref ? { ref: directive.ref } : {}),
+        found.group.querySelector(DRAWN_TITLE)?.textContent?.trim() ||
+        directive.title;
+      const { label, ...names } = part ?? {
+        label: title ? `${name}${L.separator}${shortText(title)}` : name,
       };
+      // DG-557: a placed chart is a chart of this text, not a figure with comments of its own.
+      const target: ContextTarget = placedChart
+        ? { kind: part ? "chart-part" : "block", label, ...names }
+        : {
+            kind: "figure",
+            label,
+            ...(directive.ref ? { ref: directive.ref } : {}),
+          };
       const section = sectionOf(found.group);
       // A placement only for a `ws/` figure, as in the visual editor.
       return placed(
@@ -599,6 +631,7 @@ export function resolvePreviewTarget(
                 kind: "embed",
                 blockId: section.id,
                 ref: directive.ref,
+                ...names,
               },
               label,
             }

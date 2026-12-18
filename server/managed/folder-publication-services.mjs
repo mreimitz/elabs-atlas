@@ -687,11 +687,11 @@ export function createFolderPublicationServices(config) {
           sourceRevisionId: d.headRevisionId,
           sourceFolderId: rootFolderId,
           publicDocumentId: copy?.publicDocumentId ?? newPublicId(tx, d.id),
-          action: !copy
-            ? "create"
-            : copy.publishedSourceRevisionId === d.headRevisionId
-              ? "unchanged"
-              : "update",
+          action: actionOf(
+            copy,
+            d.headRevisionId,
+            await authoredRevisions(tx, [[copy, d.headRevisionId]]),
+          ),
           kind: d.kind,
           title: d.title,
           copy,
@@ -727,6 +727,44 @@ export function createFolderPublicationServices(config) {
   }
 
   /**
+   * DG-557: for each pair of a Public copy and its source's head that differ,
+   * the version a person made that the two source revisions carry (a Map; a
+   * revision not in it is a person's own).
+   */
+  async function authoredRevisions(tx, pairs) {
+    const ids = new Set(),
+      found = new Map();
+    for (const [copy, head] of pairs)
+      if (
+        copy?.publishedSourceRevisionId &&
+        copy.publishedSourceRevisionId !== head
+      ) {
+        ids.add(copy.publishedSourceRevisionId);
+        ids.add(head);
+      }
+    const all = tx.chartConversions ? [...ids] : [];
+    for (let i = 0; i < all.length; i += 1000)
+      for (const [id, made] of await tx.chartConversions.authored(
+        all.slice(i, i + 1000),
+      ))
+        found.set(id, made);
+    return found;
+  }
+  /**
+   * What publishing source revision `head` does to its Public copy. The chart
+   * conversion changes nothing readers see, so a head it wrote from the
+   * version that was published is no change.
+   */
+  function actionOf(copy, head, authored = new Map()) {
+    if (!copy) return "create";
+    const published = copy.publishedSourceRevisionId ?? null;
+    return published !== null &&
+      (authored.get(published) ?? published) === (authored.get(head) ?? head)
+      ? "unchanged"
+      : "update";
+  }
+
+  /**
    * DG-574: the items of the charts among `rows` (the charts that belong to
    * `item`, from `ownedCharts`) that the document shows: they are published
    * with it and never without it. A document whose chart is new or changed is
@@ -758,6 +796,20 @@ export function createFolderPublicationServices(config) {
           copy,
         ]),
       ),
+      // DG-557: the charts the conversion made, by id. One nobody changed
+      // since, and which was the same in what is published, is no change of
+      // the document (`silent`): it goes along once the document goes.
+      converted = new Map(
+        (going.every(
+          (d) =>
+            actionOf(copies.get(d.id) ?? null, d.headRevisionId) ===
+            "unchanged",
+        )
+          ? []
+          : ((await tx.chartConversions?.list(item.sourceDocumentId)) ?? [])
+        ).map((record) => [record.chartId, record]),
+      ),
+      silent = new Set(),
       charts = [],
       blockers = [];
     for (const d of going) {
@@ -773,29 +825,35 @@ export function createFolderPublicationServices(config) {
       else if (
         copy &&
         (!item.copy ||
+          // Only the chart conversion (DG-557) links a chart that has no
+          // publication yet; it gets its first one with this folder.
           copy.parentDocumentId !== item.copy.publicDocumentId ||
-          copy.visibility !== "shared" ||
-          !copy.publicationId)
+          copy.visibility !== "shared")
       )
         blockers.push({ code: "copy-moved", ...named });
       else if (titleTooLong(d.title) || titleTooLong(copy?.title))
         blockers.push({ code: TITLE_TOO_LONG_RULE, ...named });
-      else
+      else {
+        const made = converted.get(d.id),
+          same =
+            made?.chartRevisionId === d.headRevisionId &&
+            !made.changedFromPublication;
+        if (same && !copy?.publicationId) silent.add(d.id);
         charts.push({
           sourceDocumentId: d.id,
           sourceRevisionId: d.headRevisionId,
           sourceFolderId: item.sourceFolderId,
           sourceParentId: item.sourceDocumentId,
           publicDocumentId: copy?.publicDocumentId ?? newPublicId(tx, d.id),
-          action: !copy
-            ? "create"
-            : copy.publishedSourceRevisionId === d.headRevisionId
+          action:
+            same && copy?.publicationId
               ? "unchanged"
-              : "update",
+              : actionOf(copy, d.headRevisionId),
           kind: d.kind,
           title: d.title,
           copy,
         });
+      }
     }
     if (blockers.length)
       blockers.push({
@@ -804,13 +862,19 @@ export function createFolderPublicationServices(config) {
         title: item.title,
         uses: shownTitle(blockers[0].title),
       });
+    const action =
+      item.action === "unchanged" &&
+      charts.some(
+        (i) => i.action !== "unchanged" && !silent.has(i.sourceDocumentId),
+      )
+        ? "update"
+        : item.action;
     return {
-      action:
-        item.action === "unchanged" &&
-        charts.some((i) => i.action !== "unchanged")
-          ? "update"
-          : item.action,
-      charts,
+      action,
+      charts:
+        action === "unchanged"
+          ? charts.filter((i) => !silent.has(i.sourceDocumentId))
+          : charts,
       copies,
       blockers,
     };
@@ -1009,6 +1073,10 @@ export function createFolderPublicationServices(config) {
     const copies = new Map(
       (await fp.copiesOf(ids)).map((copy) => [copy.sourceDocumentId, copy]),
     );
+    const authored = await authoredRevisions(
+      tx,
+      documents.map((d) => [copies.get(d.id) ?? null, d.headRevisionId]),
+    );
     const proposed = await fp.openProposals(ids);
     const charts = await fp.ownedCharts(
       documents.filter((d) => mayOwnCharts(d.kind)).map((d) => d.id),
@@ -1069,11 +1137,7 @@ export function createFolderPublicationServices(config) {
       // one (owner decision 2026-12-02); the person renames it first.
       else if (titleTooLong(d.title) || titleTooLong(copy?.title))
         blocker = { code: TITLE_TOO_LONG_RULE, ...named };
-      const action = !copy
-        ? "create"
-        : copy.publishedSourceRevisionId === d.headRevisionId
-          ? "unchanged"
-          : "update";
+      const action = actionOf(copy, d.headRevisionId, authored);
       if (
         !blocker &&
         designsByPerson &&
@@ -1679,7 +1743,9 @@ export function createFolderPublicationServices(config) {
         (copy.parentDocumentId ?? null) !==
           (item.sourceParentId ? publicIds.get(item.sourceParentId) : null) ||
         copy.folderId !== folderOf.get(item.sourceFolderId) ||
-        !copy.publicationId ||
+        // DG-557: a converted chart's copy gets its first publication here.
+        (!copy.publicationId &&
+          !(item.sourceParentId && item.action === "update")) ||
         (item.action === "unchanged" &&
           copy.publicationContentHash !== item.contentHash)
       )

@@ -193,9 +193,10 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // 142 is DG-541's (comments on a whiteboard); 143 is DG-572's (what a
   // restore may put back); 144 is DG-539's (a story scene pins a whiteboard);
   // 145 is DG-552's (the documents a design is tried out on); 146 is
-  // DG-540's; 147 is DG-549's (the font files a theme names).
-  // 146 is DG-540's (a document's board scopes in the reference index).
-  assert.equal(SUPPORTED_SCHEMA_VERSION, 147);
+  // DG-540's (a document's board scopes in the reference index); 147 is
+  // DG-549's (the font files a theme names); 148 is DG-557's (which charts and
+  // revisions the chart conversion made).
+  assert.equal(SUPPORTED_SCHEMA_VERSION, 148);
   const prefix = await mkdtemp(join(tmpdir(), "atlas-ba-migrations-"));
   cleanups.push(() => rm(prefix, { recursive: true, force: true }));
   for (const name of at104.slice(0, 103))
@@ -267,7 +268,9 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // home_featured; the home-announcement migration (DG-494) adds
   // home_announcements and home_announcement_dismissals; migration 138 (DG-547,
   // theme packages) adds the five package tables; migration 141 (DG-551) adds
-  // design_transfers and design_transfer_files.
+  // design_transfers and design_transfer_files; 145 (DG-552) adds
+  // design_samples; 147 (DG-549) adds theme_fonts; 148 (DG-557, the chart
+  // conversion) adds its two records.
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",
@@ -291,6 +294,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
     "design_transfer_files",
     "design_samples",
     "theme_fonts",
+    "revision_conversions",
+    "chart_conversions",
   ];
   const publicTablesBefore107 = async () => {
     const tables = await publicTables();

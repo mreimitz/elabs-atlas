@@ -142,7 +142,8 @@ const again = (times) =>
   times === 0
     ? ""
     : times.toString(2).replace(/0/g, "\u2060").replace(/1/g, "\u2063");
-const plainName = (name) => name.replace(/[\u2060\u2063]+$/, "");
+/** A name as it is written, without what tells it from another row's. */
+export const plainName = (name) => name.replace(/[\u2060\u2063]+$/, "");
 
 /** Whether the form draws two rows of one name (text) as two things (`distinctNames`). */
 export const drawsNamesAgain = (form) =>

@@ -23,6 +23,7 @@
 !scripts/admin-managed.mjs
 !scripts/backup-managed.mjs
 !scripts/backup-nightly.mjs
+!scripts/convert-charts-managed.mjs
 !scripts/db-roles-managed.mjs
 !scripts/export-managed.mjs
 !scripts/import-managed.mjs

@@ -85,6 +85,8 @@ export interface HistoryEntry {
   author?: HistoryAuthor | null;
   /** Whether the caller may edit this summary now (the edit route's own rule). */
   canEditSummary?: boolean;
+  /** DG-557: Atlas wrote this version when it moved older charts into chart assets. */
+  converted?: boolean;
 }
 
 export interface HistoryAuthor {
@@ -235,7 +237,7 @@ const ENTRY_KEYS = [
   "orphanedThreadCount",
 ] as const;
 /** DG-213: additive, optional. */
-const OPTIONAL_ENTRY_KEYS = ["author", "canEditSummary"] as const;
+const OPTIONAL_ENTRY_KEYS = ["author", "canEditSummary", "converted"] as const;
 
 function historyAuthor(value: unknown, where: string): HistoryAuthor {
   const keys = ["id", "displayName", "markerColor"] as const;
@@ -326,6 +328,9 @@ export function parseHistoryEntry(
       : {}),
     ...("canEditSummary" in v
       ? { canEditSummary: bool(v.canEditSummary, `${where}.canEditSummary`) }
+      : {}),
+    ...("converted" in v
+      ? { converted: bool(v.converted, `${where}.converted`) }
       : {}),
   };
 }

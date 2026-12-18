@@ -228,6 +228,19 @@ export function assertRewriteOnly(
 }
 
 /**
+ * A plan that changes nothing. `waitsOn` (GitHub #25): the documents a run is
+ * publishing now whose publication a pin of the plan waits for (`draftPlan`,
+ * review-services.mjs). `own` (DG-574): the charts to create in the document
+ * an approval creates (`planOwned` there).
+ */
+export const emptyPlan = () => ({
+  ids: new Map(),
+  pins: new Map(),
+  waitsOn: new Set(),
+  own: new Map(),
+});
+
+/**
  * The Public revision of source revision `r` under `plan` (`ids`: source
  * document to copy; `pins`: reference to replacement pin, from `switchPlan`
  * or a folder publication's own map). `engine` is the content engine

@@ -46,6 +46,7 @@ export const TIMELINE_LABELS = {
   invalid: "Has problems",
   you: "You",
   colleague: "Another author",
+  atlas: "Atlas",
   noSummary: "No description",
   published: (number: number) => `Published as v${number}`,
   resolved: (n: number) => `Resolved ${n} ${n === 1 ? "comment" : "comments"}`,
@@ -103,13 +104,16 @@ export function formatTime(iso: string): string {
 /**
  * Who saved a version: "You", the author's name from the entry (DG-213's additive `author`),
  * else the document owner's name when the owner saved it, else a neutral "Another author" (an
- * author no longer stored, or an older server; no identifier is ever shown).
+ * author no longer stored, or an older server; no identifier is ever shown). "Atlas" for a
+ * version Atlas wrote itself (DG-557): it names the author of the version it converted, who did
+ * not save it.
  */
 export function entryAuthor(
-  entry: Pick<HistoryEntry, "actorId" | "author">,
+  entry: Pick<HistoryEntry, "actorId" | "author" | "converted">,
   subjectId: string | null,
   document: Pick<EntryDocument, "ownerId" | "owner">,
 ): string {
+  if (entry.converted) return TIMELINE_LABELS.atlas;
   if (entry.actorId === subjectId) return TIMELINE_LABELS.you;
   if (entry.author) return entry.author.displayName;
   if (document.owner && entry.actorId === document.owner.id)
@@ -323,7 +327,7 @@ export function TimelineEntry({
                     </span>
                     <span className="flex items-center gap-1.5 text-meta text-muted-foreground">
                       <PersonAvatar
-                        subjectId={entry.actorId}
+                        subjectId={entry.converted ? null : entry.actorId}
                         name={author}
                         className="size-4"
                       />

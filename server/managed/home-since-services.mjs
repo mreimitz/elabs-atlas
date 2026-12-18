@@ -3,6 +3,7 @@ import { createServiceContext } from "./service-context.mjs";
 import { createSourceSelection } from "./source-selection.mjs";
 import { capacity, homeAccess, homeActor, people } from "./home-access.mjs";
 import { inLibrarySql } from "./owned-charts.mjs";
+import { savedByPersonSql } from "./repositories/chart-conversions.mjs";
 
 /**
  * DG-488 step 4: "Changed since your last visit"
@@ -171,7 +172,7 @@ export function createHomeSince(config) {
            LEFT JOIN LATERAL (
              SELECT max(r.created_at) AS at FROM public.revisions r
               WHERE r.document_id = d.id AND r.created_at > $3
-                AND r.actor_id <> $4) rv ON true
+                AND r.actor_id <> $4 AND ${savedByPersonSql("r")}) rv ON true
            LEFT JOIN LATERAL (
              SELECT max(p.created_at) AS at FROM public.publications p
               WHERE p.document_id = d.id AND p.created_at > $3
@@ -190,7 +191,7 @@ export function createHomeSince(config) {
            SELECT 'revision' AS type, r.actor_id AS person, r.created_at AS at
              FROM public.revisions r
             WHERE r.document_id = docs.id AND r.created_at > $3
-              AND r.actor_id <> $4
+              AND r.actor_id <> $4 AND ${savedByPersonSql("r")}
            UNION ALL
            SELECT 'publication', p.author_id, p.created_at
              FROM public.publications p

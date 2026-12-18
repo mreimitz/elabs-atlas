@@ -18,8 +18,10 @@
  * asset would not carry (`unknownKeys`), the chart asset source it would become (or why it
  * cannot convert), and the `::chart-asset` placement that would replace it, with a placeholder
  * chart id (`placeholderChartId`). The conversion itself (milestone 3) gives each chart a real
- * id; nothing here allocates one.
+ * id; nothing here allocates one. `source` says which chart of the text it was, so the charts of
+ * a private copy and of its original find each other after both were converted.
  */
+import { createHash } from "node:crypto";
 import {
   BLOCK_CHART_TYPES,
   csvNumber,
@@ -187,6 +189,11 @@ export const REFUSALS = Object.freeze({
   format: "The converted chart is not a valid chart source.",
   readBack: "The written chart source does not read back.",
 });
+const REFUSAL_CODES = new Map(
+  Object.entries(REFUSALS).map(([code, sentence]) => [sentence, code]),
+);
+/** The key of `REFUSALS` a refusal's `reason` is the sentence of: short enough for a job log. */
+export const refusalCode = (reason) => REFUSAL_CODES.get(reason) ?? "other";
 
 // Types that draw their first measure only, whatever other columns of numbers the data has.
 const FIRST_MEASURE = new Set([
@@ -232,6 +239,50 @@ export function placeholderChartId(n) {
   if (!Number.isInteger(n) || n < 1 || n > 0xffffffffffff)
     throw new RangeError("n is a whole number from 1.");
   return `00000000-0000-4000-8000-${n.toString(16).padStart(12, "0")}`;
+}
+
+/** The most characters of a chart's name or title `source` keeps (migration 148). */
+const SOURCE_TEXT_LIMIT = 200;
+
+/**
+ * Which chart of its document this was: `name`, the hidden name the text gives it; `title`, its
+ * own title; `hash`, its content without that name, because a comment writes the name into one of
+ * two documents that otherwise hold the same chart. A name or title that is empty or longer than
+ * the record takes is null. `numberSources` adds `occurrence`.
+ */
+function sourceOf({ name = null, title = null, content }) {
+  const kept = (value) =>
+    typeof value === "string" &&
+    value.trim() !== "" &&
+    value.length <= SOURCE_TEXT_LIMIT
+      ? value
+      : null;
+  return {
+    name: kept(name),
+    title: kept(title),
+    hash: `sha256:${createHash("sha256").update(JSON.stringify(content)).digest("hex")}`,
+  };
+}
+
+/** The attributes and body of a chart written in the text, as `sourceOf` hashes them. */
+function writtenContent(attributes, body) {
+  return [
+    Object.entries(attributes)
+      .filter(([key]) => key !== "id")
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+    body,
+  ];
+}
+
+/** Numbers the charts of equal content from 0, in document order. */
+function numberSources(charts) {
+  const seen = new Map();
+  for (const { source } of charts) {
+    if (!source) continue;
+    source.occurrence = seen.get(source.hash) ?? 0;
+    seen.set(source.hash, source.occurrence + 1);
+  }
+  return charts;
 }
 
 /** The line numbers (from 1) of offsets in `text`. */
@@ -1327,7 +1378,7 @@ function chartAssetPlacement(id, attributes) {
  * The charts of one Markdown document (`kind: doc`). `blocks`: the chart blocks of its Blocks
  * folder, `[{ id, title, definition }]` with `definition` the block revision's YAML text.
  */
-function inventoryDocument(text, blocks, documentTitle) {
+function inventoryDocument(text, blocks, documentTitle, chartId) {
   const bodyStart = documentBodyStart(text);
   const parsed = parseDocumentBody(text, bodyStart);
   const lines = lineIndex(text);
@@ -1350,7 +1401,7 @@ function inventoryDocument(text, blocks, documentTitle) {
   for (const directive of parsed.directives) {
     if (directive.name !== "chart" || !directive.container) continue;
     const n = charts.length + 1;
-    const id = placeholderChartId(n);
+    const id = chartId(n);
     const attributes = decoded(directive);
     const grammar = [
       ...errorsIn(directive.headRange),
@@ -1372,6 +1423,7 @@ function inventoryDocument(text, blocks, documentTitle) {
       type: attributes.type ?? null,
       // What the threads on this chart point at.
       commentAnchor: attributes.id ?? null,
+      source: null,
     };
     let converted;
     if (grammar.length) converted = unreadable("grammar", grammar);
@@ -1379,6 +1431,11 @@ function inventoryDocument(text, blocks, documentTitle) {
       const body = directive.bodyRange
         ? text.slice(directive.bodyRange[0], directive.bodyRange[1])
         : "";
+      entry.source = sourceOf({
+        name: attributes.id,
+        title: attributes.title,
+        content: writtenContent(attributes, body),
+      });
       converted = convertOldChart({
         type: attributes.type,
         title: attributes.title ?? null,
@@ -1398,7 +1455,7 @@ function inventoryDocument(text, blocks, documentTitle) {
           );
       if (attributes.id !== undefined)
         converted.warnings.push(
-          "Comments on this chart point at its id; converting it has to move them to the placed chart.",
+          "Comments on this chart move to the placed chart when it converts.",
         );
     }
     const placement = converted.asset
@@ -1410,7 +1467,7 @@ function inventoryDocument(text, blocks, documentTitle) {
         )
       : null;
     if (placement)
-      replacements.push({ range: directive.range, text: placement });
+      replacements.push({ index: n, range: directive.range, text: placement });
     charts.push({
       ...entry,
       ...converted,
@@ -1437,9 +1494,10 @@ function inventoryDocument(text, blocks, documentTitle) {
   });
   for (const block of blocks) {
     const n = charts.length + 1;
-    const id = placeholderChartId(n);
+    const id = chartId(n);
     const references = uses.get(block.id) ?? [];
     const checked = validateBlockDefinition("chart", block.definition);
+    let source = null;
     let converted;
     let type = null;
     let placementAttributes = [];
@@ -1447,6 +1505,10 @@ function inventoryDocument(text, blocks, documentTitle) {
     else {
       const definition = checked.definition;
       type = definition.type;
+      source = sourceOf({
+        title: definition.title,
+        content: ["block", block.definition],
+      });
       const inline = parseDocumentBody(checked.markdown, 0).directives[0];
       converted = convertOldChart({
         type,
@@ -1476,7 +1538,7 @@ function inventoryDocument(text, blocks, documentTitle) {
             ...placementAttributes,
             ...internal,
           ]);
-          replacements.push({ range: directive.range, text: textOf });
+          replacements.push({ index: n, range: directive.range, text: textOf });
           return {
             startLine: lines.lineOf(directive.range[0]),
             endLine: lines.lineOf(
@@ -1506,6 +1568,7 @@ function inventoryDocument(text, blocks, documentTitle) {
         references: references.length,
       },
       type,
+      source,
       ...converted,
       chartId: converted.asset ? id : null,
       placements,
@@ -1537,14 +1600,15 @@ function inventoryDocument(text, blocks, documentTitle) {
         });
   }
   return {
-    charts,
+    charts: numberSources(charts),
     rewritten: replacements.length ? rewritten : null,
+    changes: replacements.reverse(),
     problems,
   };
 }
 
 /** The charts of one story (`kind: story`): `:::chart` containers on its slides. */
-function inventoryStory(text, documentTitle) {
+function inventoryStory(text, documentTitle, chartId) {
   const story = parsePresentation(text);
   const lines = text.split("\n");
   const lineStart = [];
@@ -1558,7 +1622,7 @@ function inventoryStory(text, documentTitle) {
     for (const node of walkSlide(slide)) {
       if (node.type !== "directive" || node.name !== "chart") continue;
       const n = charts.length + 1;
-      const id = placeholderChartId(n);
+      const id = chartId(n);
       const attributes = Object.fromEntries(
         node.attributes.map((a) => [a.key, a.value]),
       );
@@ -1574,22 +1638,30 @@ function inventoryStory(text, documentTitle) {
             break;
           }
       }
+      let source = null;
       let converted;
       if (!node.closed || node.problems.length)
         converted = unreadable(
           node.closed ? "storyAttributes" : "storyOpen",
           node.problems,
         );
-      else
+      else {
+        const body = bodyLines.map((line) => line.text).join("\n");
+        source = sourceOf({
+          name: node.id,
+          title: attributes.title,
+          content: writtenContent(attributes, body),
+        });
         converted = convertOldChart({
           type: attributes.type,
           title: attributes.title ?? null,
           fallbackTitle: documentTitle
             ? `${documentTitle}, chart ${n}`
             : `Chart ${n}`,
-          body: bodyLines.map((line) => line.text).join("\n"),
+          body,
           hasHead: false,
         });
+      }
       let placement = null;
       if (converted.asset) {
         // Every attribute the chart itself does not take stays, as written.
@@ -1615,7 +1687,7 @@ function inventoryStory(text, documentTitle) {
         const from = lineStart[node.line - 1];
         const to =
           lineStart[endLine - 1] + lines[endLine - 1].replace(/\r$/, "").length;
-        replacements.push({ range: [from, to], text: placement });
+        replacements.push({ index: n, range: [from, to], text: placement });
       }
       charts.push({
         index: n,
@@ -1624,6 +1696,7 @@ function inventoryStory(text, documentTitle) {
         endLine,
         internal: false,
         type: attributes.type ?? null,
+        source,
         ...converted,
         chartId: converted.asset ? id : null,
         placements: placement
@@ -1656,8 +1729,9 @@ function inventoryStory(text, documentTitle) {
       });
   }
   return {
-    charts,
+    charts: numberSources(charts),
     rewritten: replacements.length ? rewritten : null,
+    changes: replacements.reverse(),
     problems,
   };
 }
@@ -1666,21 +1740,112 @@ function inventoryStory(text, documentTitle) {
  * Every old chart of one document. `input`: `{ kind, text, blocks?, documentTitle? }`; `kind`
  * `doc` or `story` (any other kind holds no old chart and gives none); `blocks` the chart
  * blocks of a `doc`'s Blocks folder, `[{ id, title, definition }]`. Returns `{ kind, charts,
- * rewritten, problems }`: `rewritten` the text with every convertible chart replaced by its
- * placement (null when none converts), `problems` the checks of that text.
+ * rewritten, changes, problems }`: `rewritten` the text with every convertible chart replaced by
+ * its placement (null when none converts), `changes` those replacements in the order of the text
+ * (`[{ index, range, text }]`, positions in the old text, `index` the chart's), `problems` the
+ * checks of the new text. `chartId` gives the `n`th chart (from 1) the id its placement names.
+ *
+ * A chart's `source` is null when its text cannot be read, else `{ name, title, hash,
+ * occurrence }` (`sourceOf`); `occurrence` counts the charts of equal content before it.
  */
 export function inventoryCharts({
   kind,
   text,
   blocks = [],
   documentTitle = "",
+  chartId = placeholderChartId,
 }) {
   if (typeof text !== "string") throw new TypeError("text is a string.");
   if (!Array.isArray(blocks)) throw new TypeError("blocks is a list.");
   if (kind === "doc")
-    return { kind, ...inventoryDocument(text, blocks, documentTitle) };
-  if (kind === "story") return { kind, ...inventoryStory(text, documentTitle) };
-  return { kind, charts: [], rewritten: null, problems: [] };
+    return {
+      kind,
+      ...inventoryDocument(text, blocks, documentTitle, chartId),
+    };
+  if (kind === "story")
+    return { kind, ...inventoryStory(text, documentTitle, chartId) };
+  return { kind, charts: [], rewritten: null, changes: [], problems: [] };
+}
+
+/**
+ * Which of `others` each of `charts` is, as a Map from the chart to the other one: the charts of
+ * a private copy and of its original, or of one document at two times. Both lists hold
+ * `{ source, blockId }` (`source` as in an inventory, or null: never matched); each other one is
+ * taken once, the first of equal ones. In this order: the same block, the same name in the text,
+ * the same content at the same place among equal charts, the same content anywhere, and the same
+ * own title when each side has one such chart left.
+ */
+export function matchCharts(charts, others) {
+  const found = new Map();
+  let left = charts.filter((chart) => chart.source);
+  let free = others.filter((other) => other.source);
+  const take = (chart, other) => {
+    found.set(chart, other);
+    left = left.filter((item) => item !== chart);
+    free = free.filter((item) => item !== other);
+  };
+  for (const same of [
+    (a, b) => a.blockId !== null && a.blockId === b.blockId,
+    (a, b) => a.source.name !== null && a.source.name === b.source.name,
+    (a, b) =>
+      a.source.hash === b.source.hash &&
+      a.source.occurrence === b.source.occurrence,
+    (a, b) => a.source.hash === b.source.hash,
+  ])
+    for (const chart of [...left]) {
+      const other = free.find((item) => same(chart, item));
+      if (other) take(chart, other);
+    }
+  const titled = (list, title) =>
+    list.filter((item) => item.source.title === title);
+  for (const chart of [...left]) {
+    const { title } = chart.source;
+    if (title === null || titled(left, title).length !== 1) continue;
+    const same = titled(free, title);
+    if (same.length === 1) take(chart, same[0]);
+  }
+  return found;
+}
+
+/**
+ * The stored diagnostics of a text after `changes` (an inventory's): one inside a replaced chart
+ * goes with it, one after a replacement moves by its change of length, one without a position
+ * stays. Returns `{ diagnostics, valid }`; a revision that was not valid becomes valid only when
+ * a replaced chart held its last error.
+ */
+export function diagnosticsAfter(diagnostics, valid, changes) {
+  let droppedError = false;
+  const kept = [];
+  for (const diagnostic of diagnostics ?? []) {
+    const range = diagnostic?.range;
+    if (!Array.isArray(range) || range.length !== 2) {
+      kept.push(diagnostic);
+      continue;
+    }
+    if (changes.some((c) => range[0] >= c.range[0] && range[0] < c.range[1])) {
+      droppedError ||= diagnostic.severity === "error";
+      continue;
+    }
+    const moved = (offset) =>
+      changes.reduce(
+        (at, c) =>
+          c.range[1] <= offset
+            ? at + c.text.length - (c.range[1] - c.range[0])
+            : at,
+        offset,
+      );
+    const from = moved(range[0]);
+    kept.push({
+      ...diagnostic,
+      range: [from, Math.max(from, moved(range[1]))],
+    });
+  }
+  return {
+    diagnostics: kept,
+    valid:
+      valid ||
+      (droppedError && !kept.some((item) => item?.severity === "error")),
+  };
 }
 
 /**

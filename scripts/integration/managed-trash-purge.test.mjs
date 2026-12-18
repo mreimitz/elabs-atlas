@@ -679,15 +679,13 @@ test("Trash purge on PostgreSQL: off without a period, cutoff boundary, kept ref
       assert.deepEqual(schema.unclassified, []);
       // The unlock names exactly the purgeable tables the immutability
       // trigger guards.
-      const migration = readFileSync(
-        new URL(
-          "../../server/managed/migrations/124-trash-purge.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      );
+      const { definition } = (
+        await db.query(
+          `SELECT pg_get_functiondef('public.forbid_immutable_change()'::regprocedure) AS definition`,
+        )
+      ).rows[0];
       const unlocked = [
-        ...migration
+        ...definition
           .match(/ANY\(ARRAY\[([\s\S]*?)\]\)/)[1]
           .matchAll(/'([a-z_]+)'/g),
       ]

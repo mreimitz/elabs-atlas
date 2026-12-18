@@ -92,7 +92,8 @@ test("nightly backup of every live document as the atlas_backup role against act
       .split(";")
       .map((s) => s.trim().replace(/\s+/g, " "))
       .filter(Boolean);
-    assert.equal(statements.length, 68);
+    // DG-557 adds two: what the conversion of older charts recorded.
+    assert.equal(statements.length, 70);
     for (const s of statements)
       assert.match(s, /^(?:GRANT|REVOKE) .* (?:TO|FROM) atlas_backup$/, s);
     assert.equal(
@@ -922,6 +923,17 @@ test("nightly backup of every live document as the atlas_backup role against act
       "catalog_source_descriptors.format",
       "catalog_source_descriptors.role",
       "catalog_source_descriptors.vendor",
+      "chart_conversions.block_id",
+      "chart_conversions.changed_from_publication",
+      "chart_conversions.chart_id",
+      "chart_conversions.chart_revision_id",
+      "chart_conversions.created_at",
+      "chart_conversions.document_id",
+      "chart_conversions.occurrence",
+      "chart_conversions.source_hash",
+      "chart_conversions.source_name",
+      "chart_conversions.source_revision_id",
+      "chart_conversions.source_title",
       "comment_entries.author_id",
       "comment_entries.body",
       "comment_entries.created_at",
@@ -1223,6 +1235,9 @@ test("nightly backup of every live document as the atlas_backup role against act
       "revision_catalog_sources.source_revision_id",
       "revision_catalog_sources.source_target_document_id",
       "revision_catalog_sources.vendor",
+      "revision_conversions.authored_revision_id",
+      "revision_conversions.document_id",
+      "revision_conversions.revision_id",
       "revision_dependencies.content_hash",
       "revision_dependencies.dependency_revision_id",
       "revision_dependencies.document_id",
@@ -1354,6 +1369,10 @@ test("nightly backup of every live document as the atlas_backup role against act
       // only these columns: no reader list, no transaction mark, no writes.
       "SELECT reader_ids FROM folder_publications LIMIT 1",
       "SELECT creation_xid FROM revisions LIMIT 1",
+      // DG-557: what the conversion of older charts recorded is read-only.
+      "UPDATE revision_conversions SET authored_revision_id=NULL",
+      "SELECT saved_at FROM revision_conversions LIMIT 1",
+      "DELETE FROM chart_conversions",
       // DG-572: the review history and the content details are read-only too.
       "UPDATE design_defaults SET kind=kind",
       "DELETE FROM hosted_catalog_history",

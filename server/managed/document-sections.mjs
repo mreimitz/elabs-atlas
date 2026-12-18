@@ -37,18 +37,21 @@ import {
  * hidden name, when it has a valid one, and otherwise by its place among the
  * block's charts (`index`, from 1, counting every chart of the block).
  *
- * Figures. A `::diagram`, `::story` or `::element` directive with a `ws/`
- * reference is an embedded figure (src/interaction/document-targets.ts
- * `FIGURE_DIRECTIVES`), named by that reference.
+ * Figures. A `::diagram`, `::story`, `::element` or `::chart-asset` directive
+ * with a `ws/` reference is an embedded figure
+ * (src/interaction/document-targets.ts `FIGURE_DIRECTIVES`), named by that
+ * reference. DG-557: a `::chart-asset` is a placed chart, whose series and
+ * categories a comment can name too; they are the chart's, not this text's.
  *
  * Exports
  * - `FIGURE_DIRECTIVES` the directive names of an embedded figure.
  * - `OPENING_BLOCK_ID` the block id of the text before the first heading.
  * - `normalizeQuote(text)` the words of a text, as above.
  * - `documentAnchorsOf(text)` a `Map` from each block id to `{ words,
- *   charts: [{ id, index, series: Set, categories: Set }], figures: Set }`
- *   (a chart without a CSV header left out; `words` the
- *   section's normalized text, `figures` the `ref`s written in it).
+ *   charts: [{ id, index, start, series: Set, categories: Set }], figures:
+ *   Set, placedCharts: Set }` (a chart without a CSV header left out, `start`
+ *   its offset in the text; `words` the section's normalized text, `figures`
+ *   the `ref`s written in it, `placedCharts` those of its placed charts).
  * - `quoteInWords(words, quote)` whether a quote is in a section's words.
  * - `locatePlainQuote(text, anchor)` where a text anchor's quote is written
  *   as plain words in the source (`{ start, end }` offsets), or null.
@@ -68,7 +71,13 @@ import {
  * the Markdown punctuation that would turn it into markup is escaped, so it
  * reads exactly as typed.
  */
-export const FIGURE_DIRECTIVES = Object.freeze(["diagram", "story", "element"]);
+const PLACED_CHART = "chart-asset";
+export const FIGURE_DIRECTIVES = Object.freeze([
+  "diagram",
+  "story",
+  "element",
+  PLACED_CHART,
+]);
 export const OPENING_BLOCK_ID = "_opening";
 
 export function normalizeQuote(text) {
@@ -162,6 +171,7 @@ export function documentAnchorsOf(text) {
   for (const section of sectionsOf(text)) {
     const charts = [];
     const figures = new Set();
+    const placedCharts = new Set();
     let index = 0;
     for (const directive of section.directives) {
       if (directive.name === "chart") index++;
@@ -173,12 +183,15 @@ export function documentAnchorsOf(text) {
             id:
               typeof id === "string" && HEADING_ID_PATTERN.test(id) ? id : null,
             index,
+            start: directive.range[0],
             ...parts,
           });
       }
       const ref = directive.attributes?.ref;
       if (FIGURE_DIRECTIVES.includes(directive.name) && typeof ref === "string")
         figures.add(decodeDirectiveValue(ref));
+      if (directive.name === PLACED_CHART && typeof ref === "string")
+        placedCharts.add(decodeDirectiveValue(ref));
     }
     let words = "";
     let at = section.start;
@@ -188,7 +201,12 @@ export function documentAnchorsOf(text) {
       at = Math.max(at, to);
     }
     if (section.end > at) words += text.slice(at, section.end);
-    const block = { words: normalizeQuote(words), charts, figures };
+    const block = {
+      words: normalizeQuote(words),
+      charts,
+      figures,
+      placedCharts,
+    };
     // The opening text is a block only while it holds something.
     if (
       section.id === OPENING_BLOCK_ID &&

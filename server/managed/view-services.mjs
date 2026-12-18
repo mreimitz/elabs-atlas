@@ -176,6 +176,8 @@ export const RECENT_CANDIDATES_SQL = `WITH RECURSIVE
     SELECT rd.document_id, e.at, e.kind FROM rd CROSS JOIN LATERAL (
       SELECT r.created_at AS at, r.revision_kind AS kind FROM public.revisions r
        WHERE r.actor_id=$1 AND r.document_id=rd.document_id
+         AND NOT EXISTS (SELECT 1 FROM public.revision_conversions c
+           WHERE c.document_id=r.document_id AND c.saved_at=r.created_at)
        ORDER BY r.created_at DESC LIMIT 1) e
      WHERE rd.document_id IS NOT NULL
   ),
@@ -205,15 +207,19 @@ export const RECENT_CANDIDATES_SQL = `WITH RECURSIVE
   )
 SELECT p.document_id, p.kind, p.title, p.owner_id, o.display_name AS owner_name,
        p.action, floor(extract(epoch FROM p.at)*1000000)::bigint::text AS us,
-       p.seen_at, h.content_hash AS head_hash, p.publication_id,
+       p.seen_at, coalesce(ha.content_hash, h.content_hash) AS head_hash, p.publication_id,
        pub.created_at AS published_at, pub.author_id AS published_by,
-       pub.approver_id AS approved_by, pr.content_hash AS published_hash,
+       pub.approver_id AS approved_by, coalesce(pa.content_hash, pr.content_hash) AS published_hash,
        md.status AS published_title_status, md.title AS published_title
   FROM picked p
   JOIN public.subjects o ON o.id=p.owner_id
   JOIN public.revisions h ON h.id=p.head_revision_id
+  LEFT JOIN public.revision_conversions hc ON hc.revision_id=h.id
+  LEFT JOIN public.revisions ha ON ha.id=hc.authored_revision_id
   LEFT JOIN public.publications pub ON pub.id=p.publication_id
   LEFT JOIN public.revisions pr ON pr.id=pub.revision_id
+  LEFT JOIN public.revision_conversions pc ON pc.revision_id=pr.id
+  LEFT JOIN public.revisions pa ON pa.id=pc.authored_revision_id
   LEFT JOIN public.publication_display_metadata md ON md.publication_id=pub.id
  ORDER BY p.at DESC, p.document_id DESC`;
 

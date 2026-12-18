@@ -42,6 +42,7 @@ const PROBED = [
   "folder_publication_items",
   "editing_locks",
   "design_packages",
+  "chart_conversions",
 ];
 function lockServices(
   facts,

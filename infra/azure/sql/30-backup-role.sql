@@ -231,6 +231,10 @@ GRANT SELECT (document_id, source_document_id, source_publication_id, source_rev
 GRANT SELECT (id, document_id, root, parent_id, name) ON public.document_folders TO atlas_backup;
 GRANT SELECT (id, document_id, root, folder_id, kind, name, asset_id) ON public.document_media_items TO atlas_backup;
 GRANT SELECT (document_id, file_name, media_type, asset_id) ON public.document_import_sources TO atlas_backup;
+-- What the conversion of older charts recorded (DG-557): which versions it
+-- wrote and from which, and which older chart a converted chart was.
+GRANT SELECT (revision_id, document_id, authored_revision_id) ON public.revision_conversions TO atlas_backup;
+GRANT SELECT (chart_id, chart_revision_id, document_id, source_revision_id, block_id, source_name, source_title, source_hash, occurrence, changed_from_publication, created_at) ON public.chart_conversions TO atlas_backup;
 -- What belongs to the organization (DG-572): every choice of a default
 -- design, the catalog's own images, and every earlier state of the catalog
 -- sources with who changed it.

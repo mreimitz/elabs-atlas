@@ -5,7 +5,9 @@ import {
   REFUSALS,
   TYPE_FORMS,
   convertOldChart,
+  diagnosticsAfter,
   inventoryCharts,
+  matchCharts,
   placeholderChartId,
   summarizeInventories,
 } from "../../server/managed/chart-conversion.mjs";
@@ -1052,9 +1054,149 @@ test("other kinds hold no old chart", () => {
   for (const kind of ["diagram", "chart", "whiteboard", "project"])
     assert.deepEqual(
       inventoryCharts({ kind, text: ":::chart{type=bar}\na,b\nx,1\n:::\n" }),
-      { kind, charts: [], rewritten: null, problems: [] },
+      { kind, charts: [], rewritten: null, changes: [], problems: [] },
     );
   assert.throws(() => inventoryCharts({ kind: "doc", text: null }), TypeError);
+});
+
+const PIE = ":::chart{type=pie}\nPart,Share\nA,1\nB,2\n:::";
+
+test("a chart's source tells it apart, whatever a comment wrote into its line", () => {
+  const named = PIE.replace("type=pie", 'type=pie title="Shares" id=c-1');
+  const { charts } = one(
+    doc([PIE, "", named, "", PIE, "", ":::chart{type=pie", ""].join("\n")),
+  );
+  const [first, second, third] = charts.map((c) => c.source);
+  assert.deepEqual(
+    [first.name, first.title, first.occurrence],
+    [null, null, 0],
+  );
+  assert.deepEqual([second.name, second.title], ["c-1", "Shares"]);
+  assert.equal(third.hash, first.hash);
+  assert.equal(third.occurrence, 1);
+  assert.match(first.hash, /^sha256:[0-9a-f]{64}$/);
+  // The id a comment adds is no change of the chart.
+  const commented = one(doc(PIE.replace("type=pie", "type=pie id=c-9")));
+  assert.equal(commented.charts[0].source.hash, first.hash);
+  assert.equal(commented.charts[0].source.name, "c-9");
+});
+
+test("the placements name the ids the caller gives; changes hold each replacement", () => {
+  const text = doc([PIE, "", "Text", "", PIE, ""].join("\n"));
+  const ids = [BLOCK_ID, OTHER_BLOCK];
+  const { rewritten, changes } = one(text, { chartId: (n) => ids[n - 1] });
+  assert.deepEqual(
+    changes.map((c) => c.text),
+    ids.map((id) => `::chart-asset{ref="ws/${id}"}`),
+  );
+  assert.ok(changes[0].range[1] <= changes[1].range[0]);
+  let built = "",
+    at = 0;
+  for (const { range, text: placement } of changes) {
+    built += text.slice(at, range[0]) + placement;
+    at = range[1];
+  }
+  assert.equal(built + text.slice(at), rewritten);
+});
+
+test("charts of two versions are matched by block, name, content, then an only title", () => {
+  const item = (label, source, blockId = null) => ({
+    label,
+    blockId,
+    source: source && {
+      name: null,
+      title: null,
+      hash: label,
+      occurrence: 0,
+      ...source,
+    },
+  });
+  const pairs = (charts, others) =>
+    [...matchCharts(charts, others)].map(([a, b]) => [a.label, b.label]);
+  assert.deepEqual(
+    pairs(
+      [
+        item("edited block", {}, BLOCK_ID),
+        item("edited named", { name: "rev" }),
+        item("moved", { hash: "same", occurrence: 0 }),
+        item("retitled data", { title: "Costs" }),
+        item("broken", null),
+        item("new", { title: "Nobody has this" }),
+      ],
+      [
+        item("Costs", { title: "Costs" }),
+        item("moved in original", { hash: "same", occurrence: 3 }),
+        item("named", { name: "rev" }),
+        item("block", {}, BLOCK_ID),
+        item("broken there", null),
+      ],
+    ),
+    [
+      ["edited block", "block"],
+      ["edited named", "named"],
+      ["moved", "moved in original"],
+      ["retitled data", "Costs"],
+    ],
+  );
+  // Equal charts pair by their place; each is taken once.
+  const equal = (label, occurrence) => item(label, { hash: "h", occurrence });
+  assert.deepEqual(
+    pairs(
+      [equal("b", 1), equal("a", 0), equal("c", 2)],
+      [equal("A", 0), equal("B", 1)],
+    ).sort(),
+    [
+      ["a", "A"],
+      ["b", "B"],
+    ],
+  );
+  // A title two charts share says nothing.
+  assert.deepEqual(
+    pairs(
+      [item("x", { title: "T" }), item("y", { title: "T" })],
+      [item("z", { title: "T" })],
+    ),
+    [],
+  );
+});
+
+test("stored diagnostics move with the text; one inside a replaced chart goes with it", () => {
+  const changes = [
+    { range: [10, 30], text: "12345" },
+    { range: [50, 60], text: "x".repeat(20) },
+  ];
+  const at = (severity, ...range) => ({ severity, code: severity, range });
+  const warning = { severity: "warning", code: "whole" };
+  assert.deepEqual(
+    diagnosticsAfter(
+      [
+        at("warning", 2, 4),
+        at("error", 12, 20),
+        at("warning", 40, 42),
+        at("warning", 70, 71),
+        warning,
+      ],
+      false,
+      changes,
+    ),
+    {
+      diagnostics: [
+        at("warning", 2, 4),
+        at("warning", 25, 27),
+        at("warning", 65, 66),
+        warning,
+      ],
+      valid: true,
+    },
+  );
+  // Another error keeps the revision invalid, and so does one nothing names.
+  assert.equal(
+    diagnosticsAfter([at("error", 12, 20), at("error", 70, 71)], false, changes)
+      .valid,
+    false,
+  );
+  assert.equal(diagnosticsAfter([], false, changes).valid, false);
+  assert.equal(diagnosticsAfter([], true, changes).valid, true);
 });
 
 test("totals count charts by form, type, new form, unknown key and reason", () => {

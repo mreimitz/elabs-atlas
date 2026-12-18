@@ -996,6 +996,127 @@ test("the read view draws each embedded figure's own threads beside the figure, 
   }
 });
 
+// ── DG-557: a chart placed in the text is a chart of the text, with its bars ──
+
+const PLACED_TEXT = [
+  "# Numbers {#data}",
+  "",
+  `::chart-asset{ref="ws/${FIGURE_ID}"}`,
+  "",
+  "The words under the chart.",
+  "",
+  "## Other {#other}",
+  "",
+  `::chart-asset{ref="ws/${FIGURE_ID}"}`,
+  "",
+].join("\n");
+
+/** The placed chart's drawing: its headline, and two bars that say what they stand for. */
+function drawPlacedBars(group) {
+  group.insertAdjacentHTML(
+    "beforeend",
+    '<h2 data-part="chart-headline">Beta leads</h2><svg><g></g><g class="bar-series-u0"><rect></rect><rect></rect></g></svg>',
+  );
+  group.querySelector("g").setAttribute(
+    "data-chart-parts",
+    JSON.stringify({
+      categories: ["North", "South"],
+      series: [{ name: "Beta", gaps: [] }],
+    }),
+  );
+  return group.querySelectorAll("rect");
+}
+
+test("DG-557: a right-click on a placed chart comments on the chart, on its bar where it hits one", async () => {
+  bind();
+  m.comments.store.set({ ...m.comments.store.get(), threads: [] });
+  const overlay = React.createElement(m.PreviewCommentOverlay, {
+    text: PLACED_TEXT,
+  });
+  const { prose, unmount } = await mount(PLACED_TEXT, overlay);
+  installLayout(prose);
+  const commentOn = async (element) => {
+    assert.equal(await rightClickAt(element), true);
+    // A chart of the text, not a figure with comments of its own.
+    assert.deepEqual(contextEntries(), ["add-document-comment"]);
+    const header = contextHeader();
+    await chooseEntry("add-document-comment");
+    const { composer } = m.comments.store.get();
+    m.comments.store.set({ ...m.comments.store.get(), composer: null });
+    return { header, anchor: composer.anchor };
+  };
+  try {
+    await wait(20);
+    const group = prose.querySelector(
+      '[data-slot="document-embed"][data-embed-directive="chart-asset"]',
+    );
+    assert.ok(group, "the placed chart is drawn");
+    const bars = drawPlacedBars(group);
+    const ref = `ws/${FIGURE_ID}`;
+    assert.deepEqual(await commentOn(bars[1]), {
+      header: "Chart · South",
+      anchor: {
+        kind: "embed",
+        blockId: "data",
+        ref,
+        series: "Beta",
+        category: "South",
+      },
+    });
+    assert.deepEqual(await commentOn(group.querySelector("h2")), {
+      header: "Chart · Beta leads",
+      anchor: { kind: "embed", blockId: "data", ref },
+    });
+  } finally {
+    removeLayout();
+    await unmount();
+  }
+});
+
+test("DG-557: a placed chart's threads are marked on its bar, or on the chart where the bar is gone, in their own section", async () => {
+  const { scroller, prose, unmount } = await mount(PLACED_TEXT);
+  installLayout(prose);
+  const base = window.HTMLElement.prototype.getBoundingClientRect;
+  try {
+    const groups = prose.querySelectorAll(
+      '[data-slot="document-embed"][data-embed-directive="chart-asset"]',
+    );
+    assert.equal(groups.length, 2);
+    const bars = drawPlacedBars(groups[0]);
+    bars.forEach((bar, i) => {
+      bar.getBoundingClientRect = () =>
+        new window.DOMRect(100 + i * 50, 45, 30, 20);
+    });
+    const ref = `ws/${FIGURE_ID}`;
+    const embed = (id, blockId, part = {}) =>
+      summary(id, { kind: "embed", blockId, ref, ...part });
+    const { targets } = m.measurePreview(prose, PLACED_TEXT, scroller, [
+      embed("bar", "data", { series: "Beta", category: "South" }),
+      embed("gone", "data", { series: "Beta", category: "West" }),
+      embed("whole", "data"),
+      embed("other", "other", { series: "Beta", category: "South" }),
+    ]);
+    const chart = (group) => {
+      const { x, y, width, height } = group.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    assert.deepEqual(
+      targets.map(({ thread, kind, box }) => [thread.id, kind, box]),
+      [
+        ["bar", "arrow", { x: 150, y: 45, width: 30, height: 20 }],
+        ["gone", "bracket", chart(groups[0])],
+        ["whole", "bracket", chart(groups[0])],
+        ["other", "bracket", chart(groups[1])],
+      ],
+    );
+    assert.notDeepEqual(chart(groups[0]), chart(groups[1]));
+  } finally {
+    window.HTMLElement.prototype.getBoundingClientRect = base;
+    removeLayout();
+    await unmount();
+  }
+});
+
 // ── DG-268: two charts in one section, each comment on its own chart ──
 
 const TWO_CHARTS_TEXT = [

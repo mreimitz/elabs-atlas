@@ -53,7 +53,7 @@ RUN node scripts/build-managed.mjs --stage-runtime /runtime
 # the migrations, the database grant files and the production closure of
 # the same runtime packages. Built only for `--target ops`.
 FROM build AS ops-build
-COPY scripts/admin-managed.mjs scripts/backup-managed.mjs scripts/backup-nightly.mjs scripts/db-roles-managed.mjs ./scripts/
+COPY scripts/admin-managed.mjs scripts/backup-managed.mjs scripts/backup-nightly.mjs scripts/convert-charts-managed.mjs scripts/db-roles-managed.mjs ./scripts/
 COPY scripts/export-managed.mjs scripts/import-managed.mjs scripts/managed-output.mjs scripts/migrate-managed.mjs ./scripts/
 COPY scripts/restore-job.mjs scripts/restore-managed.mjs scripts/restore-test.mjs ./scripts/
 COPY infra/azure/sql/ ./infra/azure/sql/
@@ -114,7 +114,7 @@ COPY scripts/kind-baseline.mjs scripts/layout-baseline.mjs scripts/layout-qualit
 COPY scripts/curate-pack-catalog.mjs scripts/pack-curation.mjs ./scripts/
 COPY server/catalog-fs.mjs ./server/
 COPY schema/arch-diagram.v2.schema.json schema/story-template.v1.json ./schema/
-COPY scripts/admin-managed.mjs scripts/backup-managed.mjs scripts/backup-nightly.mjs scripts/db-roles-managed.mjs ./scripts/
+COPY scripts/admin-managed.mjs scripts/backup-managed.mjs scripts/backup-nightly.mjs scripts/convert-charts-managed.mjs scripts/db-roles-managed.mjs ./scripts/
 COPY scripts/export-managed.mjs scripts/import-managed.mjs scripts/managed-output.mjs scripts/migrate-managed.mjs ./scripts/
 COPY scripts/restore-job.mjs scripts/restore-managed.mjs scripts/restore-test.mjs ./scripts/
 COPY infra/azure/sql/ ./infra/azure/sql/

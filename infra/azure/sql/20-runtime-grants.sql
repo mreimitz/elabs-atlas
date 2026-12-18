@@ -144,6 +144,10 @@ GRANT SELECT, INSERT ON public.revision_digests TO atlas_runtime;
 GRANT SELECT, INSERT ON public.revision_summary_edits TO atlas_runtime;
 GRANT SELECT, INSERT ON public.revision_assets TO atlas_runtime;
 GRANT SELECT, INSERT ON public.copy_origins TO atlas_runtime;
+-- DG-557 (schema 140): which revisions and charts the conversion of older
+-- charts made.
+GRANT SELECT, INSERT ON public.revision_conversions TO atlas_runtime;
+GRANT SELECT, INSERT ON public.chart_conversions TO atlas_runtime;
 GRANT SELECT, INSERT ON public.asset_objects TO atlas_runtime;
 GRANT SELECT, INSERT ON public.publications TO atlas_runtime;
 GRANT SELECT, INSERT ON public.publication_dependencies TO atlas_runtime;

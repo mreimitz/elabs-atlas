@@ -50,6 +50,7 @@ import {
   sectionLabel,
   type LocatedAnchor,
 } from "../document-editor/engine/comment-marks";
+import { directiveNameOf } from "../document-editor/block-names";
 import { registerContextAction } from "../interaction/context-actions";
 import type {
   ContextTarget,
@@ -59,6 +60,8 @@ import {
   chartModelOf,
   chartPartMarks,
   chartValueLabel,
+  PLACED_CHART,
+  placedChartMarks,
   pressedSelection,
   selectionLabel,
 } from "../interaction/document-targets";
@@ -455,6 +458,13 @@ function nodeTarget(
   const node = view.state.doc.nodeAt(located.pos);
   const block = elementBox(dom, scroller);
   if (!block || !node) return null;
+  if (dom instanceof Element && directiveNameOf(node) === PLACED_CHART)
+    return (
+      placedChartTarget(dom, located, scroller) ?? {
+        kind: "bracket",
+        box: block,
+      }
+    );
   const model = chartModelOf(node);
   const chart =
     dom instanceof Element
@@ -478,29 +488,40 @@ function nodeTarget(
         ...(series !== undefined ? { series } : {}),
         ...(category !== undefined ? { category } : {}),
       });
-      const bars = union(
-        marks.flatMap((mark) => {
-          const box = elementBox(mark, scroller);
-          return box ? [box] : [];
-        }),
-      );
-      if (bars) return chartPartTarget(bars, marks, located, scroller);
+      const target = chartPartTarget(marks, located, scroller);
+      if (target) return target;
     }
   }
   return { kind: "bracket", box: block };
+}
+
+/** DG-557: the mark on a placed chart's part, or null where `figure` does not draw it. */
+export function placedChartTarget(
+  figure: Element,
+  part: { series?: string; category?: string },
+  scroller: HTMLElement,
+) {
+  return chartPartTarget(placedChartMarks(figure, part), part, scroller);
 }
 
 /**
  * A chart part's mark (the marker prototype's scene 3): one value a circle on its value label,
  * or an arrow to its bar when the series shows no labels; a category a bracket under its bars;
  * a series a bracket beside them. Every one's chip hangs below the axis (the bars' bottom).
+ * Null when none of the marks is drawn.
  */
 export function chartPartTarget(
-  bars: Box,
   marks: readonly Element[],
   located: { series?: string; category?: string },
   scroller: HTMLElement,
-): Pick<MarkTarget, "kind" | "box" | "axis"> {
+): Pick<MarkTarget, "kind" | "box" | "axis"> | null {
+  const bars = union(
+    marks.flatMap((mark) => {
+      const box = elementBox(mark, scroller);
+      return box ? [box] : [];
+    }),
+  );
+  if (!bars) return null;
   const axis = bars.y + bars.height;
   if (located.series !== undefined && located.category !== undefined) {
     const label = marks[0] ? chartValueLabel(marks[0]) : null;

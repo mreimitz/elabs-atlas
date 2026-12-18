@@ -100085,7 +100085,8 @@ async function ownedChartWalk(origin, people) {
 /**
  * DG-554: a saved chart placed in a document with `::chart-asset` draws its pinned revision with
  * the caption; a newer chart revision shows the stale-pin notice, and Update pins draws the new
- * one (scripts/tests/helpers/chart-place-walk.mjs).
+ * one. DG-557: a comment on one bar of the placed chart stays in the document and on its bar
+ * (scripts/tests/helpers/chart-place-walk.mjs).
  */
 async function chartPlaceWalk(origin, people) {
   await runChartPlaceWalk(origin, {
@@ -100095,6 +100096,7 @@ async function chartPlaceWalk(origin, people) {
     verify,
     shot,
     personalRootId,
+    openDocumentEditor,
   });
 }
 

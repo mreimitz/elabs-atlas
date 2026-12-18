@@ -91,11 +91,12 @@ import {
 } from "@elabs-ai/components-charts";
 import { LocaleProvider } from "@elabs-ai/components-ui";
 import { chartLocale, chartWords, sayChart } from "../spec/chart-language.mjs";
-import { markKinds } from "../spec/chart-values.mjs";
+import { markKinds, plainName } from "../spec/chart-values.mjs";
 import {
   LIBRARY_CONTEXT_VARIABLE,
   LIBRARY_EMPHASIS_VARIABLE,
 } from "./chart-encoding.mjs";
+import { CHART_PARTS, writeChartParts } from "./chart-parts";
 import {
   notePlace,
   pixelOfValue,
@@ -1283,6 +1284,34 @@ function AmountAxis({
   );
 }
 
+/** DG-557: writes into the drawing what its bars stand for (`chart-parts.ts`). */
+function BarParts({
+  series,
+  nameOf,
+}: {
+  series: readonly ChartSeriesSpec[];
+  /** The name a comment knows an x value by; undefined where it has none. */
+  nameOf: (x: unknown) => string | undefined;
+}) {
+  // The rows as they stand: sorted, and between the groups' own rows.
+  const { data } = useChartStable();
+  const parts = useMemo(
+    () =>
+      writeChartParts({
+        categories: data.map((row) => nameOf(row.x)),
+        series: series.map(({ key, label }) => ({
+          name: label ?? key,
+          values: data.map((row) => {
+            const value = row[key];
+            return typeof value === "number" ? value : null;
+          }),
+        })),
+      }),
+    [data, series, nameOf],
+  );
+  return parts === null ? null : <g {...{ [CHART_PARTS]: parts }} />;
+}
+
 /** Tells the bars how many pixels long their value axis is, which only the drawing knows. */
 function AxisLength({
   lying,
@@ -1329,6 +1358,7 @@ function Bars({
   selectionStates,
   onDatapointClick,
   atOnce,
+  nameOf,
 }: {
   spec: ChartSpec;
   lying: boolean;
@@ -1349,6 +1379,8 @@ function Bars({
   onDatapointClick?: ComponentProps<typeof BarChart>["onDatapointClick"];
   /** The bars stand there at once. */
   atOnce: boolean;
+  /** DG-557: the name a comment knows an x value by; null where its bars take none. */
+  nameOf: ((x: unknown) => string | undefined) | null;
 }) {
   // Standing bars share the width, which only the place the chart stands in knows.
   const box = useRef<HTMLDivElement>(null);
@@ -1500,6 +1532,7 @@ function Bars({
           />
         )}
         {lying && range ? <LyingRange domain={range} /> : null}
+        {nameOf ? <BarParts series={series} nameOf={nameOf} /> : null}
         {stack && placement ? (
           <AxisLength lying={lying} onLength={setAxisLength} />
         ) : null}
@@ -1702,6 +1735,23 @@ function AutoDrawing({
       : plot.x.type === "date"
         ? new Date(linkedValue)
         : linkedValue;
+  // DG-557: a comment names a bar by the text in the chart's data, not as the axis writes it. Two
+  // rows of one name are two bars of which neither is meant, as are the panels of a split chart.
+  const nameOf = useMemo(() => {
+    if (plot.split) return null;
+    const names = plot.x.values.map((x) => plainName(String(x)));
+    return (x: unknown) => {
+      const name =
+        names[
+          xTexts
+            ? xTexts.indexOf(String(x))
+            : sheetXIndex(plot, x as ChartHoverCategory)
+        ];
+      return name && names.indexOf(name) === names.lastIndexOf(name)
+        ? name
+        : undefined;
+    };
+  }, [plot, xTexts]);
   const selectionStates = useCallback(
     (category: unknown, _series?: string, row?: Record<string, unknown>) => {
       const x = row?.x ?? category;
@@ -1831,6 +1881,7 @@ function AutoDrawing({
           }
           selectionStates={linksBars ? selectionStates : undefined}
           onDatapointClick={pick}
+          nameOf={nameOf}
         />
       ) : (
         <AutoChart

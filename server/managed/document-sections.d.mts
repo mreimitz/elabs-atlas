@@ -13,10 +13,14 @@ export function documentAnchorsOf(text: unknown): Map<
       id: string | null;
       /** DG-268: its place among the block's charts, from 1. */
       index: number;
+      /** DG-557: its offset in the text. */
+      start: number;
       series: Set<string>;
       categories: Set<string>;
     }[];
     figures: Set<string>;
+    /** DG-557: the figures that are placed charts (`::chart-asset`). */
+    placedCharts: Set<string>;
   }
 >;
 

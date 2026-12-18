@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.95.0",
+    "version": "1.96.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -28721,7 +28721,7 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["kind", "blockId", "ref"],
-            "description": "The placement of an embedded figure (a diagram, story or element directive) in a document block.",
+            "description": "The placement of an embedded figure (a diagram, story, element or chart-asset directive) in a document block. DG-557: on a placed chart (chart-asset) also a part of it: a series, a category, or one value (both), by the names the chart shows. The names are not checked against the chart, which is an asset of its own; a part the chart no longer has is shown on the whole chart.",
             "properties": {
               "kind": { "const": "embed" },
               "blockId": {
@@ -28733,7 +28733,9 @@
                 "type": "string",
                 "pattern": "^ws/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
                 "description": "The figure's ws/ reference as the directive writes it."
-              }
+              },
+              "series": { "type": "string", "minLength": 1, "maxLength": 200 },
+              "category": { "type": "string", "minLength": 1, "maxLength": 200 }
             }
           },
           {
@@ -35063,6 +35065,10 @@
           "canEditSummary": {
             "type": "boolean",
             "description": "DG-213: whether the caller may edit this entry's summary now, by the rule `editRevisionSummary` enforces (the revision's author, the document owner or a folder owner). A hint for the client; the route stays the authority. Optional and additive."
+          },
+          "converted": {
+            "type": "boolean",
+            "description": "DG-557: true when Atlas wrote this revision itself while it moved older charts into chart assets. `author` then names the author of the version it converted, who did not save it, and the filter `mine` leaves it out. Absent on every other revision. Optional and additive."
           }
         },
         "required": [
@@ -55058,7 +55064,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.74.0"
+      "version": "4.75.0"
     },
     "limits": {
       "bodyBytes": 4259840,

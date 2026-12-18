@@ -699,6 +699,46 @@ test("a highlight draws one stroke per line it runs over, the same strokes after
   assert.ok(Math.min(...ys) > 160, "below the bars");
 });
 
+test("DG-557: a placed chart's thread is on the chart, with the part it names; the chart is no figure of its own", async () => {
+  const ref = "ws/0b9a6e1c-1d2e-4f00-9a00-000000000557";
+  const { view, unmount } = await mount(
+    `::chart-asset{ref="${ref}"}\n\n# Data {#data}\n\n::chart-asset{ref="${ref}"}\n`,
+  );
+  const doc = view.state.doc;
+  assert.deepEqual(
+    m.documentSections(doc).map(({ id }) => id),
+    ["_opening", "data"],
+    "a chart alone before the first heading is an opening section",
+  );
+  assert.deepEqual(m.documentFigures(doc), []);
+  const part = { series: "Beta", category: "South" };
+  const anchor = { kind: "embed", blockId: "data", ref };
+  const whole = m.locateDocumentAnchor(doc, anchor);
+  assert.equal(whole.kind, "node");
+  assert.deepEqual(m.locateDocumentAnchor(doc, { ...anchor, ...part }), {
+    ...whole,
+    ...part,
+  });
+  const range = {
+    from: whole.pos,
+    to: whole.pos + doc.nodeAt(whole.pos).nodeSize,
+  };
+  assert.deepEqual(
+    m.anchorOfDocumentTarget(doc, {
+      kind: "chart-part",
+      label: "Chart · South, Beta",
+      range,
+      ...part,
+    }),
+    { anchor: { ...anchor, ...part }, label: "Chart · South, Beta" },
+  );
+  assert.deepEqual(
+    m.anchorOfDocumentTarget(doc, { kind: "block", label: "Chart", range }),
+    { anchor, label: "Chart" },
+  );
+  await unmount();
+});
+
 test("a range's rectangles become one box per line; empty ones are left out", () => {
   assert.deepEqual(
     m.lineBoxes([
@@ -898,7 +938,6 @@ test("a chart value with a label is circled, without one it gets an arrow; a cat
   assert.equal(m.chartValueLabel(plain), null);
 
   const one = m.chartPartTarget(
-    { x: 100, y: 120, width: 30, height: 80 },
     [bar],
     { series: "2024", category: "North" },
     scroller,
@@ -920,14 +959,12 @@ test("a chart value with a label is circled, without one it gets an arrow; a cat
   );
 
   const arrow = m.chartPartTarget(
-    { x: 140, y: 150, width: 30, height: 50 },
     [plain],
     { series: "2024", category: "South" },
     scroller,
   );
   assert.equal(arrow.kind, "arrow");
   const category = m.chartPartTarget(
-    { x: 100, y: 120, width: 70, height: 80 },
     [bar, plain],
     { category: "North" },
     scroller,

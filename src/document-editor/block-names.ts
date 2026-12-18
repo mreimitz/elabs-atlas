@@ -27,6 +27,7 @@ export const BLOCK_NAME_LABELS = {
   diagram: "Diagram",
   story: "Story",
   element: "Element",
+  chart: "Chart",
   catalog: "Catalog",
   include: "Included document",
   part: "Part",
@@ -48,6 +49,8 @@ const DIRECTIVE_NAMES: Record<string, string> = {
   diagram: L.diagram,
   story: L.story,
   element: L.element,
+  // DG-557: a saved chart reads like one written in the text.
+  "chart-asset": L.chart,
   catalog: L.catalog,
   include: L.include,
   part: L.part,

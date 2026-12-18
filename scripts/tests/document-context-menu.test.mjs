@@ -388,6 +388,61 @@ test("a chart and an embedded figure are named by kind and title", async () => {
   await unmount();
 });
 
+test("DG-557: a placed chart is a chart of the document; its bar is named where one is hit", async () => {
+  const { host, view, unmount } = await mount(
+    '# Data {#data}\n\n::chart-asset{ref="ws/0b9a6e1c-1d2e-4f00-9a00-000000000557"}\n',
+  );
+  const leaf = host.querySelector(
+    '[data-slot="atlas-directive-leaf"][data-directive="chart-asset"]',
+  );
+  assert.ok(leaf, "the placed chart is drawn");
+  const at = (element) => {
+    const { kind, label, series, category } = m.resolveDocumentTarget(view(), {
+      element,
+      pos: null,
+    });
+    return { kind, label, series, category };
+  };
+  assert.deepEqual(at(leaf), {
+    kind: "block",
+    label: "Chart",
+    series: undefined,
+    category: undefined,
+  });
+  const drawing = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  drawing.innerHTML =
+    '<g></g><g class="bar-series-u0"><rect></rect></g><g class="bar-series-u1"><rect></rect></g>';
+  drawing.firstChild.setAttribute(
+    "data-chart-parts",
+    JSON.stringify({
+      categories: ["North", null],
+      series: [
+        { name: "2024", gaps: [1] },
+        { name: "2025", gaps: [0] },
+      ],
+    }),
+  );
+  const parts = [];
+  const read = (element) => {
+    const found = m.placedChartPartAt(leaf, [element]);
+    parts.push(found && [found.label, found.category]);
+  };
+  leaf.append(drawing);
+  const [north, unnamed] = drawing.querySelectorAll("rect");
+  read(north);
+  // Two rows of one name: the series alone.
+  read(unnamed);
+  // A series hidden in the key: the bars cannot be told apart any more.
+  unnamed.parentElement.remove();
+  read(north);
+  assert.deepEqual(parts, [
+    ["Chart · North, 2024", "North"],
+    ["Chart · 2025", undefined],
+    null,
+  ]);
+  await unmount();
+});
+
 /** A chart figure drawn as brand-ui draws bars: one group per series, one mark per number. */
 function barFigure(seriesMarks) {
   const figure = document.createElement("figure");

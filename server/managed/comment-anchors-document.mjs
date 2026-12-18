@@ -10,6 +10,10 @@ import {
   HEADING_ID_PATTERN,
 } from "./document-references.mjs";
 import {
+  convertedAnchorFinder,
+  placedBlock,
+} from "./chart-comment-anchors.mjs";
+import {
   normalizeQuote,
   OPENING_BLOCK_ID,
   quoteInWords,
@@ -34,8 +38,13 @@ import {
  *          chart without one; at most one of the two. An anchor with
  *          neither (written before DG-268) is on any chart of the block
  *          that has the part
- *   embed  { blockId, ref }  an embedded figure's placement in the block, by
- *          its `ws/` reference ("Comment on its placement here")
+ *   embed  { blockId, ref, series?, category? }  an embedded figure's
+ *          placement in the block, by its `ws/` reference ("Comment on its
+ *          placement here"). DG-557: on a placed chart (`::chart-asset`) also
+ *          a part of it, as a `chart` anchor's: a series by the name the
+ *          chart shows it with, a category by its x value. The chart's data
+ *          is another asset's, so the names are not checked; a part the chart
+ *          no longer has is shown on the whole chart
  *
  * The anchor is user data: stored and returned, never interpreted as
  * instructions.
@@ -52,6 +61,9 @@ import {
  * chart has one. A chart is only ever found in the anchor's own block, so a
  * reader's copy of the anchor (DG-238 `followPublicationAnchors`) never names
  * a chart, or a block, the published text does not have there.
+ * DG-557: an anchor on a placed chart follows it to the block that places it
+ * now. A `chart` anchor whose chart the conversion made a chart of its own goes
+ * to that chart (chart-comment-anchors.mjs).
  * Resolved threads that are not orphaned are left as they are, as element
  * threads are. "Restore as new draft" appends a revision, so it re-anchors.
  */
@@ -229,19 +241,40 @@ function placeChart(source, anchor) {
 const embed = {
   kind: "embed",
   validate(anchor) {
-    exactKeys(anchor, ["kind", "blockId", "ref"]);
+    exactKeys(anchor, ["kind", "blockId", "ref"], ["series", "category"]);
     if (
       typeof anchor.ref !== "string" ||
       documentReferenceOf(anchor.ref)?.form !== "ws"
     )
       throw new StoreError("invalid-input");
-    return { kind: "embed", blockId: blockId(anchor.blockId), ref: anchor.ref };
+    const normalized = {
+      kind: "embed",
+      blockId: blockId(anchor.blockId),
+      ref: anchor.ref,
+    };
+    if (anchor.series !== undefined)
+      normalized.series = partName(anchor.series);
+    if (anchor.category !== undefined)
+      normalized.category = partName(anchor.category);
+    return normalized;
   },
   exists(source, anchor) {
     const found = blockOf(source, anchor);
-    return found !== null && found.figures.has(anchor.ref);
+    if (found === null) return false;
+    // Only a placed chart has parts.
+    return anchor.series === undefined && anchor.category === undefined
+      ? found.figures.has(anchor.ref)
+      : found.placedCharts.has(anchor.ref);
   },
 };
+
+/** Where an embed anchor stands in `source` now, as `placeChart`. */
+function placeEmbed(source, anchor) {
+  if (embed.exists(source, anchor)) return anchor;
+  if (source.kind !== "doc") return null;
+  const block = placedBlock(source, anchor.ref);
+  return block === null ? null : { ...anchor, blockId: block };
+}
 
 for (const strategy of [text, block, chart, embed])
   registerAnchorStrategy(strategy);
@@ -255,8 +288,11 @@ export function reanchorDocumentThread(source, thread) {
   const { anchor, status, orphaned } = thread;
   if (!DOCUMENT_ANCHOR_KINDS.includes(anchor?.kind)) return null;
   if (!orphaned && status !== "open") return null;
-  if (anchor.kind === "chart") {
-    const placed = placeChart(source, anchor);
+  if (anchor.kind === "chart" || anchor.kind === "embed") {
+    const placed = (anchor.kind === "chart" ? placeChart : placeEmbed)(
+      source,
+      anchor,
+    );
     if (placed === null) return orphaned ? null : { anchor, orphaned: true };
     if (placed === anchor && !orphaned) return null;
     return { anchor: placed, orphaned: false };
@@ -268,11 +304,6 @@ export function reanchorDocumentThread(source, thread) {
       anchor: { kind: "block", blockId: anchor.blockId, quote: anchor.quote },
       orphaned: false,
     };
-  if (anchor.kind === "embed") {
-    if (embed.exists(source, anchor))
-      return orphaned ? { anchor, orphaned: false } : null;
-    return orphaned ? null : { anchor, orphaned: true };
-  }
   return orphaned ? { anchor, orphaned: false } : null;
 }
 
@@ -282,8 +313,19 @@ async function reanchorDocument(tx, event) {
   if (threads.length === 0) return;
   const source = await readSource(event.kind, event.sourceBytes);
   const changes = [];
+  const convertedAnchor = convertedAnchorFinder(tx, {
+    documentId: event.documentId,
+    source,
+  });
   for (const thread of threads) {
-    const next = reanchorDocumentThread(source, thread);
+    let next = reanchorDocumentThread(source, thread);
+    if (thread.anchor.kind === "chart" && (next?.orphaned ?? thread.orphaned)) {
+      const anchor = await convertedAnchor(thread.anchor, [
+        event.parentRevisionId,
+        thread.revisionId,
+      ]);
+      if (anchor) next = { anchor, orphaned: false };
+    }
     if (next) changes.push({ threadId: thread.id, ...next });
   }
   if (changes.length === 0) return;

@@ -978,6 +978,27 @@ test("every managed write transaction site is gated or a reviewed identity exemp
         exempted.push("daily job ledger day record");
         continue;
       }
+      // DG-557: the operator command that converts a document's older charts
+      // (scripts/convert-charts-managed.mjs, run as atlas_runtime), like the
+      // DG-245 search backfill. There is no gate because there is no person
+      // or session: the operator runs it on the server, so there is nothing
+      // to authenticate or revoke. The operator's run is recorded by every
+      // write's audit row, the command's own audit action
+      // document.convert-charts, in the name of the author of the version it
+      // converts, so an auditor tells a conversion from a person's save. It
+      // changes no rights, publishes nothing and notifies nobody; it appends
+      // one revision that places the same charts as assets, and skips a
+      // document being edited or with an open proposal. Matched by its exact
+      // body.
+      if (
+        file === "chart-conversion-services.mjs" &&
+        /^\s*\(tx\)\s*=>\s*convertIn\(tx, documentId, `chart-conversion:\$\{randomUUID\(\)\}`\),?\s*$/.test(
+          args,
+        )
+      ) {
+        exempted.push("operator chart conversion");
+        continue;
+      }
       // DG-401: the setup wizard before any person exists. No person,
       // session or identity exists yet, so there is nothing for the gate to
       // authenticate or revoke: every write first checks, in the same
@@ -1178,9 +1199,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     "component-services.mjs": 1,
     // Create/save/copy plus document rename, (DG-574) a chart's move to the
     // library, (DG-548) a new theme package with its first designs, and
-    // (DG-551) a new design inside an open package draft (each gates directly
+    // (DG-551) a new design inside an open package draft, and (DG-542) a
+    // whole-board copy into the person's Personal area (each gates directly
     // with c.authenticate(tx)).
-    "content-services.mjs": 6,
+    "content-services.mjs": 7,
     // DG-551: one import writes a theme package and its designs, or nothing.
     "design-bundle-services.mjs": 1,
     // DG-552: the documents a design is tried out on; gates directly with c.authenticate(tx).
@@ -1238,6 +1260,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     "release-announcement.mjs": 1,
     // DG-403: the database job ledger's day record (reviewed exemption above).
     "daily-jobs.mjs": 1,
+    // DG-557: the operator's chart conversion, one document per transaction
+    // (reviewed exemption above); its preview is a read.
+    "chart-conversion-services.mjs": 1,
     // DG-401: the setup token's issue and exchange, the organization step
     // and its settings write, each behind the open-setup check (reviewed
     // exemption above). Slice B added seven: the test sign-in's failure
@@ -1401,7 +1426,7 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   // DG-399 sign-in settings two more: the test sign-in return's probe spend
   // and result record, which no session reaches. DG-521 one more: the
   // daily request answer pruning.
-  assert.equal(exempted.length, 56);
+  assert.equal(exempted.length, 57);
 });
 
 test("evidence time is taken before the first directory request", async () => {

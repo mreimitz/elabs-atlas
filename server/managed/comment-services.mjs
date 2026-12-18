@@ -13,6 +13,7 @@ import {
 } from "./comment-anchors.mjs";
 // Registers the document anchors (DG-208): text, block, chart and embed.
 import { DOCUMENT_ANCHOR_LIMITS } from "./comment-anchors-document.mjs";
+import { convertedAnchorFinder } from "./chart-comment-anchors.mjs";
 import { applySuggestion, locatePlainQuote } from "./document-sections.mjs";
 import { aggregateEtag } from "./preconditions.mjs";
 import {
@@ -274,6 +275,20 @@ export function createCommentServices(config) {
     if (note && notifier) await notifier.deliver(note);
     return result;
   }
+  /**
+   * DG-557: the place in document `d`'s draft of a chart anchor made on its
+   * version `revisionId`, when the draft shows that chart as one of its own;
+   * null when the draft still has the chart in its text, or has it no more.
+   */
+  async function convertedAnchorOf(tx, d, anchor, revisionId) {
+    const bytes = await tx.comments.revisionSource(d.id, d.headRevisionId);
+    if (bytes === null) return null;
+    const source = await readSource(d.kind, bytes);
+    if (anchorExists(source, anchor)) return null;
+    const find = convertedAnchorFinder(tx, { documentId: d.id, source });
+    return find(anchor, [revisionId]);
+  }
+
   /**
    * DG-339: one `comment.changed` change notice per document and write
    * transaction (IDs only: the document, never a thread or its text). The
@@ -538,9 +553,18 @@ export function createCommentServices(config) {
           (d.kind !== "doc" || !locatePlainQuote(sourceText(bytes), patch))
         )
           throw new StoreError("invalid-input");
+        // DG-557: a chart of the published text may be a chart of its own in
+        // the draft by now; there the comment is on that one.
+        const moved =
+          publication &&
+          anchor.kind === "chart" &&
+          revisionId !== d.headRevisionId
+            ? await convertedAnchorOf(tx, d, anchor, revisionId)
+            : null;
         const threadId = await tx.comments.createThread({
           documentId,
-          anchor: placeAnchor(source, anchor),
+          anchor: moved ?? placeAnchor(source, anchor),
+          publishedAnchor: moved ? anchor : null,
           anchorLabel,
           revisionId,
           publicationId: publication?.id ?? null,

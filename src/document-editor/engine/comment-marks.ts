@@ -16,8 +16,9 @@
  * - A chart anchor names its chart by the chart's hidden name, its `id` (DG-268, owner decision
  *   2026-11-02), or for a chart without one by its place among the section's charts, and a
  *   chart part by its CSV names (`anchoredChart`); an anchor written before DG-268 is on the
- *   first chart in the section that has the part. An embed anchor names a figure by its `ws/`
- *   reference.
+ *   first chart in the section that has the part. An embed anchor names a figure or a placed
+ *   chart (`::chart-asset`, DG-557) by its `ws/` reference, the chart's part by the names it
+ *   shows.
  * - `commentMarksPlugin` reports the editor's view on every change (so the page measures the
  *   marks again) and binds Cmd/Ctrl+Alt+M on a text selection (`isCommentKey`), in Edit and
  *   View mode alike (owner decision 2026-10-27; it replaces Shift+C for documents).
@@ -43,6 +44,7 @@ import {
   chartModelOf,
   DOCUMENT_TARGET_LABELS,
   FIGURE_DIRECTIVES,
+  PLACED_CHART,
   shortText,
 } from "../../interaction/document-targets";
 import { directiveNameOf } from "../block-names";
@@ -70,7 +72,7 @@ function holdsContent(doc: ProseNode, from: number, to: number): boolean {
   let found = false;
   doc.nodesBetween(from, to, (node) => {
     if (found) return false;
-    if (chartModelOf(node) || figureRefOf(node) !== null) found = true;
+    if (chartModelOf(node) || embedRefOf(node) !== null) found = true;
     return !found;
   });
   return found;
@@ -284,12 +286,29 @@ export function sectionLabel(section: DocumentSection): string {
   return text ? `Section${DOCUMENT_TARGET_LABELS.separator}${text}` : "Section";
 }
 
-function figureRefOf(node: ProseNode): string | null {
+function refOf(
+  node: ProseNode,
+  embeds: (directive: string) => boolean,
+): string | null {
   const name = directiveNameOf(node);
-  if (name === null || !FIGURE_DIRECTIVES.has(name)) return null;
+  if (name === null || !embeds(name)) return null;
   const ref = (node.attrs.attributes as Record<string, unknown> | undefined)
     ?.ref;
   return typeof ref === "string" ? ref : null;
+}
+
+const figureRefOf = (node: ProseNode) =>
+  refOf(node, (name) => FIGURE_DIRECTIVES.has(name));
+
+/** The reference of what an embed anchor can be on: a figure or a placed chart. */
+const embedRefOf = (node: ProseNode) =>
+  refOf(node, (name) => name === PLACED_CHART || FIGURE_DIRECTIVES.has(name));
+
+/** The `ws/` reference of the saved chart placed at `pos`, or null when none is there. */
+function placedChartAt(doc: ProseNode, pos: number): string | null {
+  const node = doc.nodeAt(pos);
+  const ref = node && refOf(node, (name) => name === PLACED_CHART);
+  return ref && documentReferenceOf(ref)?.form === "ws" ? ref : null;
 }
 
 /** The `ws/` figure reference a document target names, or null (a catalog part, no figure). */
@@ -315,6 +334,18 @@ export function anchorOfDocumentTarget(
   }
   const section = sectionAt(doc, target.range.from);
   if (!section) return null;
+  const part = {
+    ...(target.series ? { series: target.series } : {}),
+    ...(target.category !== undefined ? { category: target.category } : {}),
+  };
+  if (target.kind === "chart-part" || target.kind === "block") {
+    const ref = placedChartAt(doc, target.range.from);
+    if (ref !== null)
+      return {
+        anchor: { kind: "embed", blockId: section.id, ref, ...part },
+        label: target.label,
+      };
+  }
   if (target.kind === "chart-part") {
     const naming = chartNamingAt(doc, section, target.range.from);
     if (!naming) return null;
@@ -323,8 +354,7 @@ export function anchorOfDocumentTarget(
         kind: "chart",
         blockId: section.id,
         ...naming,
-        ...(target.series ? { series: target.series } : {}),
-        ...(target.category !== undefined ? { category: target.category } : {}),
+        ...part,
       },
       label: target.label,
     };
@@ -392,6 +422,14 @@ export function locateDocumentAnchor(
 ): LocatedAnchor | null {
   const section = sectionOf(doc, anchor.blockId);
   if (!section) return null;
+  const part = {
+    ...("series" in anchor && anchor.series !== undefined
+      ? { series: anchor.series }
+      : {}),
+    ...("category" in anchor && anchor.category !== undefined
+      ? { category: anchor.category }
+      : {}),
+  };
   if (anchor.kind === "text") {
     const found = locateQuote(doc, section, anchor);
     return found
@@ -405,23 +443,14 @@ export function locateDocumentAnchor(
     const pos = anchoredChart(charts, anchor, (at) =>
       chartModelOf(doc.nodeAt(at)!)!,
     );
-    return pos === undefined
-      ? null
-      : {
-          kind: "node",
-          pos,
-          ...(anchor.series !== undefined ? { series: anchor.series } : {}),
-          ...(anchor.category !== undefined
-            ? { category: anchor.category }
-            : {}),
-        };
+    return pos === undefined ? null : { kind: "node", pos, ...part };
   }
   const [pos] = nodesIn(
     doc,
     section,
-    (node) => figureRefOf(node) === anchor.ref,
+    (node) => embedRefOf(node) === anchor.ref,
   );
-  return pos === undefined ? null : { kind: "node", pos };
+  return pos === undefined ? null : { kind: "node", pos, ...part };
 }
 
 /** The embedded `ws/` figures of a document: each one's position, reference and asset id. */

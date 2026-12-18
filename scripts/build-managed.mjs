@@ -1555,6 +1555,8 @@ export const OPS_SCRIPTS = Object.freeze([
   "scripts/admin-managed.mjs",
   "scripts/backup-managed.mjs",
   "scripts/backup-nightly.mjs",
+  // DG-557: started by hand; no job runs it yet.
+  "scripts/convert-charts-managed.mjs",
   "scripts/db-roles-managed.mjs",
   "scripts/export-managed.mjs",
   "scripts/import-managed.mjs",
@@ -1678,6 +1680,9 @@ export function opsImportAllowed(file) {
       "src/spec/chart-shares.mjs",
       // DG-559: the languages a chart's numbers and dates can be written in.
       "src/spec/chart-language.mjs",
+      // DG-557: the conversion of older charts, which the comment services find a converted
+      // chart's new place with, and the drawing options it writes (imports two files above).
+      "src/chart/chart-design-options.mjs",
     ].includes(file)
   );
 }

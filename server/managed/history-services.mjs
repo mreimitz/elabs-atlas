@@ -7,6 +7,7 @@ import {
 import { requireUuid, closedInput } from "./facts.mjs";
 import { StoreError } from "./store-errors.mjs";
 import { historySchema } from "./repositories/common.mjs";
+import { savedByPersonSql } from "./repositories/chart-conversions.mjs";
 import {
   createSourceSelection,
   requireAuthoring,
@@ -311,9 +312,14 @@ export function createHistoryServices(config) {
         const summary = schema.summaryEdits
           ? "COALESCE((SELECT e.summary FROM revision_summary_edits e WHERE e.revision_id=r.id ORDER BY e.created_at DESC,e.id DESC LIMIT 1),r.summary)"
           : "r.summary";
+        // What the chart conversion wrote names the author of the version it
+        // converted, who did not save it.
+        const mine = schema.chartConversions
+          ? `r.actor_id=$6::uuid AND ${savedByPersonSql("r")}`
+          : "r.actor_id=$6::uuid";
         const rows = (
           await tx.query(
-            `SELECT r.id,to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS position_time FROM revisions r WHERE r.document_id=$1 AND ($2::timestamptz IS NULL OR (r.created_at,r.id)<($2::timestamptz,$3::uuid)) AND ($5::text='all' OR ($5='published' AND EXISTS(SELECT 1 FROM publications p WHERE p.document_id=r.document_id AND p.revision_id=r.id)) OR ($5='comments' AND ${resolvedThread}) OR ($5='mine' AND r.actor_id=$6::uuid)) AND ($7::text IS NULL OR ${summary} ILIKE $7 ESCAPE '\\') ORDER BY r.created_at DESC,r.id DESC LIMIT $4`,
+            `SELECT r.id,to_char(r.created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS position_time FROM revisions r WHERE r.document_id=$1 AND ($2::timestamptz IS NULL OR (r.created_at,r.id)<($2::timestamptz,$3::uuid)) AND ($5::text='all' OR ($5='published' AND EXISTS(SELECT 1 FROM publications p WHERE p.document_id=r.document_id AND p.revision_id=r.id)) OR ($5='comments' AND ${resolvedThread}) OR ($5='mine' AND ${mine})) AND ($7::text IS NULL OR ${summary} ILIKE $7 ESCAPE '\\') ORDER BY r.created_at DESC,r.id DESC LIMIT $4`,
             [
               documentId,
               position?.createdAt ?? null,
@@ -562,6 +568,7 @@ async function entryFacts(tx, documentId, ids) {
     publications: new Map(),
     resolved: new Map(),
     orphaned: new Map(),
+    converted: (await tx.chartConversions?.authored(ids)) ?? new Map(),
   };
   if (!ids.length) return facts;
   // A schema before migration 042 stores no kind (every entry reads `edit`),
@@ -749,6 +756,7 @@ function historyEntry(r, facts, { author, canEditSummary }) {
     orphanedThreadCount: facts.orphaned.get(r.id) ?? 0,
     author,
     canEditSummary,
+    ...(facts.converted.has(r.id) ? { converted: true } : {}),
   };
 }
 

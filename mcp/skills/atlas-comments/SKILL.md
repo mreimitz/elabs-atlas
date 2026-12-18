@@ -70,6 +70,7 @@ Supported anchors must come from the real target:
 | Document block             | `{kind:"block", blockId}`                                                     |
 | Document chart             | `{kind:"chart", blockId, series?, category?}` using real CSV names            |
 | Embedded figure placement  | `{kind:"embed", blockId, ref}` using the actual `ws/` reference               |
+| Placed chart               | `{kind:"embed", blockId, ref, series?, category?}` using the names it shows   |
 
 The document's opening block is `_opening`. Do not invent an asset-wide anchor or reuse an anchor from another revision. For general feedback, select an appropriate real block or ask for the intended location. Suggestions with patches are created in the browser only; `comment_create` cannot make a `mode: "suggestion"` thread. Accepting or rejecting one is workflow G.
 

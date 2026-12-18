@@ -40,7 +40,8 @@ export type WhiteboardAnchor =
  * DG-208: the anchors of a Markdown document (`server/managed/comment-anchors-document.mjs`).
  * `blockId` is a heading's `{#id}`, naming the heading's section; `quote` the selected text,
  * `prefix` and `suffix` the text right around it; a chart part by its CSV names; an embedded
- * figure's placement by its `ws/` reference.
+ * figure's placement by its `ws/` reference, on a placed chart (`::chart-asset`, DG-557) with a
+ * part of it by the names the chart shows.
  */
 export type DocumentAnchor =
   | {
@@ -60,7 +61,13 @@ export type DocumentAnchor =
       series?: string;
       category?: string;
     }
-  | { kind: "embed"; blockId: string; ref: string };
+  | {
+      kind: "embed";
+      blockId: string;
+      ref: string;
+      series?: string;
+      category?: string;
+    };
 
 /** The kinds a document's page draws (DG-208). */
 export const DOCUMENT_ANCHOR_KINDS: readonly DocumentAnchor["kind"][] = [
@@ -319,7 +326,15 @@ function parseDocumentAnchor(anchor: Json): DocumentAnchor {
       ...(place !== undefined ? { chartIndex: place as number } : {}),
     };
   }
-  return { kind: "embed", blockId, ref: str(anchor.ref, "figure reference") };
+  return {
+    kind: "embed",
+    blockId,
+    ref: str(anchor.ref, "figure reference"),
+    ...pick({
+      series: optionalStr(anchor.series, "series"),
+      category: optionalStr(anchor.category, "category"),
+    }),
+  };
 }
 
 type ChartAnchor = Extract<DocumentAnchor, { kind: "chart" }>;
@@ -799,12 +814,11 @@ export function anchorWords(
   if (anchor.kind === "entry") return anchor.key;
   if (anchor.kind === "text" || anchor.kind === "block")
     return anchor.quote ?? anchor.blockId;
-  if (anchor.kind === "chart")
+  if (anchor.kind === "chart" || anchor.kind === "embed")
     return (
       [anchor.category, anchor.series].filter(Boolean).join(", ") ||
-      anchor.blockId
+      (anchor.kind === "chart" ? anchor.blockId : anchor.ref)
     );
-  if (anchor.kind === "embed") return anchor.ref;
   if (anchor.kind === "whiteboard" && !("rect" in anchor))
     return "frame" in anchor ? anchor.frame : anchor.object;
   return "Area";

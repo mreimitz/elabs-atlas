@@ -101,6 +101,12 @@ export const PURGE_FOREIGN_KEYS = Object.freeze({
   "documents.document_head_fk": "owner",
   "documents.document_publication_fk": "owner",
   "documents.documents_published_as_fkey": "reference",
+  // DG-557: the conversion's record of a chart goes with the chart or with
+  // the document it was written in, whichever is purged first.
+  "chart_conversions.chart_conversions_chart_fk": "cascade",
+  "chart_conversions.chart_conversions_source_fk": "cascade",
+  "revision_conversions.revision_conversions_revision_fk": "owner",
+  "revision_conversions.revision_conversions_authored_fk": "owner",
   // Folder-scoped rows.
   "folder_grants.folder_grants_folder_id_fkey": "owner",
   "folder_owners.folder_owners_folder_id_fkey": "owner",

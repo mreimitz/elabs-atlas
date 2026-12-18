@@ -137,6 +137,9 @@ test("document anchors: exact shapes, everything else refused", () => {
     { kind: "chart", blockId: "data", series: "" },
     { kind: "chart", blockId: "data", category: "c".repeat(201) },
     { kind: "chart", directiveId: "c" },
+    { kind: "embed", blockId: "data", ref: FIGURE, series: "" },
+    { kind: "embed", blockId: "data", ref: FIGURE, category: 1 },
+    { kind: "embed", blockId: "data", ref: FIGURE, chartId: "c" },
     { kind: "embed", blockId: "data" },
     { kind: "embed", blockId: "data", ref: "catalog/aws/s3" },
     { kind: "embed", blockId: "data", ref: `${FIGURE}#x` },
@@ -561,5 +564,54 @@ test("DG-268: a chart is found only in the anchor's own block (no chart or block
       blockId: "data",
       chartId: "chart-east",
     }),
+  );
+});
+
+test("DG-557: a comment on a placed chart may name a part, and follows the chart to another section", async () => {
+  const open = (anchor, orphaned = false) => ({
+    anchor,
+    status: "open",
+    orphaned,
+  });
+  const placed = { kind: "embed", blockId: "data", ref: FIGURE };
+  const value = { ...placed, series: "Sales", category: "North" };
+  assert.deepEqual(validateAnchor(value), value);
+  const text = (blockId, name = "chart-asset") =>
+    source(
+      [
+        "# Numbers {#data}",
+        "",
+        ...(blockId === "data" ? [`::${name}{ref=${FIGURE}}`, ""] : []),
+        "# Notes {#notes}",
+        "",
+        ...(blockId === "notes" ? [`::${name}{ref=${FIGURE}}`, ""] : []),
+      ].join("\n"),
+    );
+  const doc = await text("data");
+  assert.ok(anchorExists(doc, placed));
+  assert.ok(anchorExists(doc, value));
+  assert.equal(reanchorDocumentThread(doc, open(value)), null);
+  const moved = await text("notes");
+  assert.deepEqual(reanchorDocumentThread(moved, open(value)), {
+    anchor: { ...value, blockId: "notes" },
+    orphaned: false,
+  });
+  // Gone: orphaned; back: restored.
+  const gone = await text("nowhere");
+  assert.deepEqual(reanchorDocumentThread(gone, open(value)), {
+    anchor: value,
+    orphaned: true,
+  });
+  assert.deepEqual(reanchorDocumentThread(doc, open(value, true)), {
+    anchor: value,
+    orphaned: false,
+  });
+  // A diagram has no series, and a comment on its placement stays with its section.
+  const diagram = await text("data", "diagram");
+  assert.ok(anchorExists(diagram, placed));
+  assert.ok(!anchorExists(diagram, value));
+  assert.deepEqual(
+    reanchorDocumentThread(await text("notes", "diagram"), open(placed)),
+    { anchor: placed, orphaned: true },
   );
 });

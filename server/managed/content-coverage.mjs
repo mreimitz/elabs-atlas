@@ -434,6 +434,19 @@ export const TABLE_COVERAGE = Object.freeze({
     backup: "carried",
     restore: "restored",
   },
+  revision_conversions: {
+    backup: "carried",
+    restore: "open",
+    reason:
+      "which versions the conversion of older charts wrote, and from which (DG-557); without it a restored version counts as a person's edit (DG-572)",
+    omits: { "the time of the version it names": ["saved_at"] },
+  },
+  chart_conversions: {
+    backup: "carried",
+    restore: "open",
+    reason:
+      "which older chart a converted chart was (DG-557); it links the charts of a private copy to the original's (DG-572)",
+  },
   revision_override_bases: {
     backup: "carried",
     restore: "restored",

@@ -51,7 +51,7 @@ import {
   folderProposalPlaceable,
   ownSlotRefusal,
 } from "./asset-kinds.mjs";
-import { mayOwnCharts, ownedBy } from "./owned-charts.mjs";
+import { MAX_TOGETHER, mayOwnCharts, ownedBy } from "./owned-charts.mjs";
 import {
   placementIndex,
   rewritePlacements,
@@ -83,6 +83,7 @@ import {
   approvedCopyPlan,
   assertRewriteOnly,
   copyHeadingIds,
+  emptyPlan,
   keptBasisRevisions,
   pinFields,
   publicRevision,
@@ -233,7 +234,6 @@ const COPIED_ALONG = new Set(["doc", "diagram", "component", "image"]);
  */
 const storedPastBound = (kind, r) =>
   yamlBoundsDiagnostics(kind, Buffer.from(r.sourceBytes).toString("utf8"));
-const MAX_TOGETHER = 50;
 /**
  * DG-574: what fails the save of an owned chart in Public when its parent
  * cannot be published again (`publishSavedOwned`): someone else is editing
@@ -289,15 +289,6 @@ export function draftsFirst(pending) {
   return ordered;
 }
 const authorityOf = (pin) => pin?.authority?.type ?? "direct";
-// `waitsOn` (GitHub #25): the documents a run is publishing now whose
-// publication a pin of this plan waits for (`draftPlan`). `own` (DG-574): the
-// charts to create in the document an approval creates (`planOwned`).
-const emptyPlan = () => ({
-  ids: new Map(),
-  pins: new Map(),
-  waitsOn: new Set(),
-  own: new Map(),
-});
 const planned = (plan) => plan !== null && (plan.ids.size || plan.pins.size);
 /**
  * DG-238: every publication insert. In the same transaction, the reader
@@ -2993,7 +2984,8 @@ export function createReviewServices(config) {
    * person. It is left as it is when it shows that content already, or when
    * the copy's chart has not changed since it was last published this way
    * (`receivedRevisionId`): a proposal about something else never takes back
-   * what another person did to the chart since.
+   * what another person did to the chart since. So is one the conversion
+   * (DG-557) made from a chart the copy had not changed.
    *
    * Returns the publication `parentId` pins. Null when there is none: the
    * chart is not `sourceId`'s, the revision is not valid, or the linked chart
@@ -3035,9 +3027,11 @@ export function createReviewServices(config) {
       if (
         linked.deletedAt ||
         !(inLibrary || ownedBy(linked, parentId)) ||
-        !linked.publicationId
+        (inLibrary && !linked.publicationId)
       )
         return null;
+      if (!linked.publicationId)
+        return firstOwned(tx, actor, state, run, { linked, r, parentId });
       const current = await tx.publications.get(linked.publicationId),
         hashes = [
           (await tx.revisions.get(current.revisionId)).contentHash,
@@ -3046,6 +3040,12 @@ export function createReviewServices(config) {
             : [(await tx.revisions.get(receivedRevisionId)).contentHash]),
         ];
       if (hashes.includes(r.contentHash)) return current;
+      const converted = await tx.chartConversions?.chart(chart.id);
+      if (
+        converted?.chartRevisionId === r.id &&
+        !converted.changedFromPublication
+      )
+        return current;
       // Moved to the library since: it is changed there, by its own writers.
       if (inLibrary)
         throw Object.assign(new StoreError("owned-chart-refused"), {
@@ -3076,6 +3076,28 @@ export function createReviewServices(config) {
     });
     if (!pub) throw new StoreError("unavailable");
     if (draft) await appendAgain(tx, actor, state, linked.id, draft, audit);
+    return pub;
+  }
+  /**
+   * DG-557: publishes chart revision `r` as chart `linked` of `parentId`,
+   * which the conversion made and linked before either was published. When it
+   * made both from the same text, `linked` is published as it was made, else
+   * with `r`'s content as its next revision. Returns the publication.
+   */
+  async function firstOwned(tx, actor, state, run, { linked, r, parentId }) {
+    const made = await tx.chartConversions?.chart(linked.id);
+    if (
+      !made ||
+      (await tx.revisions.get(made.chartRevisionId)).contentHash !==
+        r.contentHash
+    )
+      return nextOwned(tx, actor, state, run, { linked, r, parentId });
+    const pub = await publishOwnedIn(tx, actor, state, run, {
+      chartId: linked.id,
+      revisionId: made.chartRevisionId,
+      parentId,
+    });
+    if (!pub) throw new StoreError("unavailable");
     return pub;
   }
   /**
@@ -3118,18 +3140,23 @@ export function createReviewServices(config) {
         });
       else {
         const linked = await tx.documents.get(publicId);
-        if (
-          linked.deletedAt ||
-          !ownedBy(linked, parentId) ||
-          !linked.publicationId
-        )
+        if (linked.deletedAt || !ownedBy(linked, parentId))
           throw new StoreError("conflict");
-        const current = await tx.publications.get(linked.publicationId);
-        pub =
-          (await tx.revisions.get(current.revisionId)).contentHash ===
-          r.contentHash
-            ? current
-            : await nextOwned(tx, actor, state, run, { linked, r, parentId });
+        const current = linked.publicationId
+          ? await tx.publications.get(linked.publicationId)
+          : null;
+        if (current === null)
+          pub = await firstOwned(tx, actor, state, run, {
+            linked,
+            r,
+            parentId,
+          });
+        else
+          pub =
+            (await tx.revisions.get(current.revisionId)).contentHash ===
+            r.contentHash
+              ? current
+              : await nextOwned(tx, actor, state, run, { linked, r, parentId });
       }
       return {
         publicDocumentId: pub.documentId,
@@ -3142,16 +3169,31 @@ export function createReviewServices(config) {
   }
   /**
    * DG-574: the head of document row `d` when it is a draft, saved after `d`
-   * was last published; else null.
+   * was last published; else null. DG-557: a head the conversion wrote is a
+   * draft only when what it was made from is one; a chart whose record is gone
+   * (purged with the document it was written in, or not restored) counts as
+   * one, because a draft must never be passed over in silence.
    */
   async function draftAbove(tx, d) {
-    const head = await tx.revisions.get(d.headRevisionId);
-    if (!d.publicationId) return head;
-    const current = await tx.publications.get(d.publicationId);
-    return current.revisionId !== head.id &&
-      Date.parse(head.createdAt) > Date.parse(current.createdAt)
-      ? head
-      : null;
+    const head = await tx.revisions.get(d.headRevisionId),
+      current = d.publicationId
+        ? await tx.publications.get(d.publicationId)
+        : null,
+      since = (r) =>
+        current === null ||
+        (current.revisionId !== r.id &&
+          Date.parse(r.createdAt) > Date.parse(current.createdAt));
+    if (!since(head)) return null;
+    const authored = (await tx.chartConversions?.authored([head.id]))?.get(
+      head.id,
+    );
+    if (authored === undefined) return head;
+    const made =
+      authored === null
+        ? (await tx.chartConversions.chart(d.id))?.changedFromPublication !==
+          false
+        : since(await tx.revisions.get(authored));
+    return made ? head : null;
   }
   /**
    * DG-574: an approval that wrote the approved text into document

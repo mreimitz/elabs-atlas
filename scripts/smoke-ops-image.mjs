@@ -488,6 +488,22 @@ try {
       /^\{"admin":"failed","code":"database-config-required"\}$/,
     ],
     [
+      "chart conversion usage",
+      ["scripts/convert-charts-managed.mjs", "--all"],
+      {},
+      2,
+      /\{"chartConversion":"failed","code":"usage"\}$/,
+    ],
+    [
+      "chart conversion refuses to convert",
+      ["scripts/convert-charts-managed.mjs", "--apply"],
+      {
+        ATLAS_CHART_CONVERSION_DATABASE_URL: `postgresql://atlas_runtime:${sentinel}@db.invalid/atlas`,
+      },
+      1,
+      /\{"chartConversion":"failed","code":"restore-not-ready"\}$/,
+    ],
+    [
       "import usage",
       ["scripts/import-managed.mjs"],
       {},

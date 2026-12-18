@@ -22,8 +22,10 @@ import {
  *
  * - `content-details/documents/<document id>.json`: what one live document was
  *   copied from, the document its approval created, its media folders and
- *   pictures, the file it was imported from, and its place in a theme package.
- *   Only documents that have any of these get a file.
+ *   pictures, the file it was imported from, its place in a theme package, and
+ *   what the conversion of older charts (DG-557) recorded about its current
+ *   version and, for a chart, about where it came from. Only documents that
+ *   have any of these get a file.
  * - `content-details/files/<sha256>.<extension>`: those pictures and files.
  * - `content-details/design-defaults.json`: every choice of a default design.
  * - `content-details/catalog/`: the catalog's own images, and every earlier
@@ -36,6 +38,7 @@ export const BACKUP_CONTENT_DETAILS_SCOPE = Object.freeze({
   importedFiles: "live-documents",
   copyOrigins: "live-documents",
   designPackages: "live-documents",
+  chartConversions: "live-documents",
   designDefaults: "every-choice",
   catalogImages: "current",
   catalogHistory: "every-change",
@@ -92,6 +95,8 @@ export async function readContentDetails(tx, { documents, tenantId }) {
         importedFrom: null,
         memberOfPackage: null,
         packageDraftMembers: [],
+        headConversion: null,
+        convertedFrom: null,
       });
     return byDocument.get(id);
   };
@@ -204,6 +209,43 @@ export async function readContentDetails(tx, { documents, tenantId }) {
         draftDocumentId: asId(r.member_draft_document_id),
         createdAt: iso(r.created_at),
       });
+    },
+  );
+
+  // A current version the conversion of older charts wrote (DG-557), and the
+  // version a person saved that it was made from; null for a chart's first.
+  await readPages(
+    tx,
+    "SELECT h.revision_id, h.document_id, h.authored_revision_id FROM revision_conversions h JOIN documents d ON d.id=h.document_id AND d.head_revision_id=h.revision_id AND d.deleted_at IS NULL WHERE ($1::uuid IS NULL OR h.revision_id>$1) ORDER BY h.revision_id LIMIT $2",
+    (r) => [r?.revision_id ?? null],
+    (r) => {
+      keep();
+      detailsOf(r.document_id).headConversion = {
+        authoredRevisionId: asIdOrNull(r.authored_revision_id),
+      };
+    },
+  );
+  // Where a converted chart was written before: the document, the version and
+  // its place there. Only the ID of that version is kept, not its text.
+  await readPages(
+    tx,
+    "SELECT x.chart_id, x.chart_revision_id, x.document_id, x.source_revision_id, x.block_id, x.source_name, x.source_title, x.source_hash, x.occurrence, x.changed_from_publication, x.created_at FROM chart_conversions x JOIN documents d ON d.id=x.chart_id AND d.deleted_at IS NULL WHERE ($1::uuid IS NULL OR x.chart_id>$1) ORDER BY x.chart_id LIMIT $2",
+    (r) => [r?.chart_id ?? null],
+    (r) => {
+      if (typeof r.changed_from_publication !== "boolean") throw inconsistent();
+      keep(r.source_name, r.source_title);
+      detailsOf(r.chart_id).convertedFrom = {
+        documentId: asId(r.document_id),
+        sourceRevisionId: asId(r.source_revision_id),
+        chartRevisionId: asId(r.chart_revision_id),
+        blockId: asIdOrNull(r.block_id),
+        sourceName: textOrNull(r.source_name),
+        sourceTitle: textOrNull(r.source_title),
+        sourceHash: asHash(r.source_hash),
+        occurrence: asCount(r.occurrence),
+        changedFromPublication: r.changed_from_publication,
+        createdAt: iso(r.created_at),
+      };
     },
   );
 

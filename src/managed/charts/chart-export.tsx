@@ -10,6 +10,7 @@
  */
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@elabs-ai/components-tokens";
+import { CHART_PARTS } from "../../chart/chart-parts";
 import { ChartSheet } from "../../chart/chart-sheet";
 import {
   SHEET_WIDTHS,
@@ -172,6 +173,9 @@ export function chartPicture(chart: Chart, look: ChartLook): Promise<Picture> {
   return withDrawnChart(chart, look, ({ drawing, width, height }) =>
     pictureOfStage(chart.title, () => {
       const stage = drawing.cloneNode(true) as HTMLElement;
+      // What a comment on a bar needs (DG-557) is nothing the picture shows.
+      for (const parts of stage.querySelectorAll(`[${CHART_PARTS}]`))
+        parts.removeAttribute(CHART_PARTS);
       Object.assign(stage.style, {
         width: `${width}px`,
         height: `${height}px`,

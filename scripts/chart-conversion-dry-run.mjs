@@ -97,21 +97,6 @@ WHERE d.kind = ANY($1::text[]) AND ($2::uuid IS NULL OR d.id > $2::uuid)
 ORDER BY d.id
 LIMIT $3`;
 
-/**
- * The chart blocks of these documents: each block's head revision, and the block revision the
- * document's head revision pins. A deleted block counts only while the head still pins it.
- */
-const BLOCKS = `SELECT b.document_id,b.id,b.title,b.deleted_at,h.number AS head_number,h.definition_yaml,
-  pinned.number AS pinned_number
-FROM document_blocks b
-JOIN documents d ON d.id=b.document_id
-JOIN document_block_revisions h ON h.document_id=b.document_id AND h.block_id=b.id AND h.id=b.head_revision_id
-LEFT JOIN revision_block_pins rp ON rp.revision_id=d.head_revision_id AND rp.block_id=b.id
-LEFT JOIN document_block_revisions pinned ON pinned.id=rp.block_revision_id
-WHERE b.kind='chart' AND b.document_id = ANY($1::uuid[])
-  AND (b.deleted_at IS NULL OR rp.block_id IS NOT NULL)
-ORDER BY b.document_id,b.created_at,b.id`;
-
 /** Open comment threads anchored to a chart, by document. */
 const COMMENTS = `SELECT document_id,count(*)::int AS threads
 FROM comment_threads
@@ -135,12 +120,7 @@ export async function collectChartInventory(store, { pageSize = PAGE } = {}) {
       if (page.length === 0) break;
       after = page.at(-1).id;
       const ids = page.map((row) => row.id);
-      const blocks = new Map();
-      for (const row of (await tx.query(BLOCKS, [ids])).rows) {
-        const list = blocks.get(row.document_id) ?? [];
-        list.push(row);
-        blocks.set(row.document_id, list);
-      }
+      const blocks = await tx.chartConversions.blocks(ids);
       const comments = new Map(
         (await tx.query(COMMENTS, [ids])).rows.map((row) => [
           row.document_id,
@@ -161,13 +141,9 @@ export async function collectChartInventory(store, { pageSize = PAGE } = {}) {
             row.published_revision_id != null &&
             row.published_revision_id !== row.head_revision_id,
           openChartComments: comments.get(row.id) ?? 0,
-          blocks: (blocks.get(row.id) ?? []).map((block) => ({
-            id: block.id,
-            title: block.title,
-            deleted: block.deleted_at !== null,
-            headNumber: block.head_number,
-            pinnedNumber: block.pinned_number ?? null,
-          })),
+          blocks: (blocks.get(row.id) ?? []).map(
+            ({ definition: _, ...block }) => block,
+          ),
         };
         let text;
         try {
@@ -193,14 +169,7 @@ export async function collectChartInventory(store, { pageSize = PAGE } = {}) {
           kind: row.kind,
           text,
           documentTitle: row.title,
-          blocks:
-            row.kind === "doc"
-              ? (blocks.get(row.id) ?? []).map((block) => ({
-                  id: block.id,
-                  title: block.title,
-                  definition: block.definition_yaml,
-                }))
-              : [],
+          blocks: row.kind === "doc" ? (blocks.get(row.id) ?? []) : [],
         });
         found.push({ ...entry, inventory });
       }

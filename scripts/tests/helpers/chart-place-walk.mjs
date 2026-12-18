@@ -73,6 +73,132 @@ export function labelsThatMeet(panels) {
   });
 }
 
+/**
+ * DG-557: a right-click on one bar of the placed chart comments on that bar. The thread stays in
+ * the document, names the bar as the chart writes it, and its arrow sits on the bar in the reading
+ * view, after a reload, and in the editor.
+ */
+async function commentOnBar(
+  author,
+  {
+    who,
+    stamp,
+    docId,
+    chartId,
+    figure,
+    api,
+    check,
+    verify,
+    shot,
+    openDocumentEditor,
+  },
+) {
+  const name = `Depot ${ROWS}`;
+  /** The centre of the longest bar, the last depot's, once it has stopped growing. */
+  const barCentre = async () => {
+    await figure
+      .getByText(name, { exact: true })
+      .last()
+      .scrollIntoViewIfNeeded();
+    let last = null;
+    await expect
+      .poll(
+        async () => {
+          const before = JSON.stringify(last);
+          last = await figure.evaluate((root) => {
+            const box = [
+              ...root.querySelectorAll('g[class*="bar-series-"] rect'),
+            ]
+              .filter((rect) => !rect.closest("defs"))
+              .map((rect) => rect.getBoundingClientRect())
+              .filter((rect) => rect.width > 0 && rect.height > 0)
+              .sort((a, b) => a.width - b.width)
+              .at(-1);
+            return box
+              ? { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+              : null;
+          });
+          return last !== null && JSON.stringify(last) === before;
+        },
+        { timeout: 20000, intervals: [400] },
+      )
+      .toBe(true);
+    return last;
+  };
+  const at = await barCentre();
+  await author.mouse.click(at.x, at.y, { button: "right" });
+  const entry = author.locator(
+    '[data-slot="document-context-menu"] [data-menu-entry="add-document-comment"]',
+  );
+  await verify(
+    `${who}: a right-click on a bar of the placed chart offers Add comment`,
+    () => expect(entry).toHaveText("Add comment", { timeout: 10000 }),
+  );
+  await entry.click();
+  const body = `On the last depot ${stamp}`;
+  const composer = author
+    .locator(
+      '[data-slot="comment-floating-composer"] textarea, [data-slot="comments-new"] textarea',
+    )
+    .first();
+  await expect(composer).toBeVisible({ timeout: 10000 });
+  await composer.fill(body);
+  await composer.press("Control+Enter");
+  let thread = null;
+  await expect
+    .poll(
+      async () => {
+        const read = await api(
+          author,
+          "GET",
+          `/api/v1/documents/${docId}/comments?status=all`,
+        );
+        thread =
+          (read.body?.threads ?? []).find((t) => t.firstEntry?.body === body) ??
+          null;
+        return thread !== null;
+      },
+      { timeout: 15000 },
+    )
+    .toBe(true);
+  check(
+    `${who}: the thread is stored in the document, on the placed chart and its bar`,
+    thread?.anchor?.kind === "embed" &&
+      thread.anchor.ref === `ws/${chartId}` &&
+      thread.anchor.category === name,
+    JSON.stringify(thread?.anchor ?? null),
+  );
+  const mark = author
+    .locator(`[data-comment-mark][data-thread="${thread?.id}"]`)
+    .first();
+  /** The thread's arrow, at the height of its bar. */
+  const marked = async () => {
+    await expect(mark).toHaveAttribute("data-mark-kind", "arrow", {
+      timeout: 30000,
+    });
+    const { y } = await barCentre();
+    const box = await mark.boundingBox();
+    expect(box.y - 8).toBeLessThanOrEqual(y);
+    expect(box.y + box.height + 8).toBeGreaterThanOrEqual(y);
+  };
+  await verify(
+    `${who}: the thread's arrow sits on the bar in the reading view`,
+    marked,
+  );
+  await shot(author, "chart-place-comment-on-bar");
+  await author.reload({ waitUntil: "domcontentloaded" });
+  await verify(`${who}: after a reload the arrow is on the bar again`, marked);
+  await openDocumentEditor(author);
+  await verify(`${who}: in the editor the thread's arrow is drawn too`, () =>
+    expect(
+      author
+        .locator('[data-slot="markdown-visual"]')
+        .locator(`[data-comment-mark][data-thread="${thread?.id}"]`),
+    ).toHaveAttribute("data-mark-kind", "arrow", { timeout: 60000 }),
+  );
+  await shot(author, "chart-place-comment-editor");
+}
+
 export async function runChartPlaceWalk(
   origin,
   {
@@ -83,6 +209,7 @@ export async function runChartPlaceWalk(
     verify,
     shot,
     personalRootId,
+    openDocumentEditor,
   },
 ) {
   const who = authorName.split(" ")[0];
@@ -366,6 +493,19 @@ export async function runChartPlaceWalk(
     },
   );
   await shot(author, "chart-place-long-bars");
+
+  await commentOnBar(author, {
+    who,
+    stamp,
+    docId: list.body?.id,
+    chartId: long.body?.id,
+    figure,
+    api,
+    check,
+    verify,
+    shot,
+    openDocumentEditor,
+  });
 
   // DG-558: on a phone the dates stand apart, and a target on the axis has its label above it.
   const small = await api(author, "POST", "/api/v1/documents", {

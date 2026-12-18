@@ -50,6 +50,8 @@ export declare function markKinds(form: string): ChartMark["kind"][];
 export declare function chartXValues(chart: Chart): (string | number)[];
 /** DG-557: whether the form draws two rows of one name as two things. */
 export declare function drawsNamesAgain(form: string): boolean;
+/** DG-557: a name as it is written, without what `distinctNames` added to tell it apart. */
+export declare function plainName(name: string): string;
 /** DG-557: the chart with two rows of one name told apart, for drawing only. */
 export declare function distinctNames(chart: Chart): Chart;
 /** What an x value is ordered by: a date or a number itself, text its place in `values`. */

@@ -22,6 +22,7 @@ import {
   type EditorState,
 } from "@milkdown/kit/prose/state";
 import type { EditorView } from "@milkdown/kit/prose/view";
+import { drawnChartParts, type ChartParts } from "../chart/chart-parts";
 import { blockName, directiveNameOf } from "../document-editor/block-names";
 import { copyAnchorOf } from "../document-editor/block-host";
 import {
@@ -319,10 +320,11 @@ export function chartModelOf(node: ProseNode): ChartModel | null {
   return model.kind === "chart" ? model : null;
 }
 
+const BAR_GROUP = 'g[class*="bar-series-"]';
 /** A chart's series groups in drawing order: brand-ui's bar series, or Atlas's own drawing. */
-const SERIES_GROUP = 'g[class*="bar-series-"], g[data-series]';
+const SERIES_GROUP = `${BAR_GROUP}, g[data-series]`;
 /** The marks a series group draws, one per value that has a number. */
-const MARK = "rect, circle";
+const MARK = 'rect, circle, path[data-slot="bar-negative"]';
 
 function seriesIndexOf(figure: Element, group: Element): number | null {
   const own = group.getAttribute("data-series");
@@ -331,7 +333,7 @@ function seriesIndexOf(figure: Element, group: Element): number | null {
     const index = Number(own);
     return Number.isInteger(index) && own.trim() !== "" ? index : null;
   }
-  const groups = Array.from(figure.querySelectorAll('g[class*="bar-series-"]'));
+  const groups = Array.from(figure.querySelectorAll(BAR_GROUP));
   const index = groups.indexOf(group);
   return index >= 0 ? index : null;
 }
@@ -345,7 +347,7 @@ function seriesIndexOf(figure: Element, group: Element): number | null {
 export function chartPartAt(
   figure: Element,
   elements: readonly Element[],
-  model: Pick<ChartModel, "categories" | "series">,
+  model: ChartParts,
 ): { series: number; category: number | null } | null {
   for (const element of elements) {
     if (!figure.contains(element)) continue;
@@ -375,7 +377,7 @@ export function chartPartAt(
  */
 export function chartPartMarks(
   figure: Element,
-  model: Pick<ChartModel, "categories" | "series">,
+  model: ChartParts,
   part: { series?: number; category?: number },
 ): Element[] {
   const found: Element[] = [];
@@ -416,7 +418,7 @@ export function chartValueLabel(mark: Element): Element | null {
 
 /** The header of a chart part: `Chart · <category>, <series>` (one series: its category). */
 export function chartPartLabel(
-  model: Pick<ChartModel, "categories" | "series">,
+  model: ChartParts,
   part: { series: number; category: number | null },
 ): { label: string; series: string; category?: string } {
   const series = model.series[part.series]?.name ?? "";
@@ -435,13 +437,67 @@ export function chartPartLabel(
   };
 }
 
+/** DG-557: the directive that places a saved chart, a chart whose data is an asset of its own. */
+export const PLACED_CHART = "chart-asset";
+
+/** The bar drawings of a placed chart whose marks can be named: one mark group per series. */
+const namedDrawings = (figure: Element) =>
+  drawnChartParts(figure).filter(
+    ({ drawing, parts }) =>
+      drawing.querySelectorAll(BAR_GROUP).length === parts.series.length,
+  );
+
+/**
+ * DG-557: the part of a placed chart among `elements`, as `chartPartLabel` names it; null for the
+ * chart as a whole (no bar there, or one whose series shares its name with another).
+ */
+export function placedChartPartAt(
+  figure: Element,
+  elements: readonly Element[],
+): ReturnType<typeof chartPartLabel> | null {
+  const drawings = namedDrawings(figure);
+  const names = drawings.flatMap(({ parts }) => parts.series);
+  for (const { drawing, parts } of drawings) {
+    const part = chartPartAt(drawing, elements, parts);
+    if (!part) continue;
+    const { name } = parts.series[part.series]!;
+    return names.filter((series) => series.name === name).length === 1
+      ? chartPartLabel(parts, part)
+      : null;
+  }
+  return null;
+}
+
+/** DG-557: the drawn marks of a placed chart's part, by its names; none where it is not drawn. */
+export function placedChartMarks(
+  figure: Element,
+  part: { series?: string; category?: string },
+): Element[] {
+  if (part.series === undefined && part.category === undefined) return [];
+  return namedDrawings(figure).flatMap(({ drawing, parts }) => {
+    const series = parts.series.findIndex(({ name }) => name === part.series);
+    const category =
+      part.category === undefined
+        ? undefined
+        : parts.categories.indexOf(part.category);
+    if (category === -1 || (part.series !== undefined && series === -1))
+      return [];
+    return chartPartMarks(drawing, parts, {
+      ...(part.series === undefined ? {} : { series }),
+      ...(category === undefined ? {} : { category }),
+    });
+  });
+}
+
+/** Where an embed draws its title: the placement's own, a placed chart's headline, a caption. */
+export const DRAWN_TITLE =
+  'figcaption, [data-slot$="-title"], [data-part="chart-headline"]';
+
 /** A figure's header: its kind and the title it is drawn with (or its written title). */
 function figureLabel(node: ProseNode, element: Element | null): string {
   const name = blockName(node) ?? node.type.name;
   const attributes = attributesOf(node);
-  const drawn = element
-    ?.querySelector("figcaption, [data-slot$='-title']")
-    ?.textContent?.trim();
+  const drawn = element?.querySelector(DRAWN_TITLE)?.textContent?.trim();
   const title = drawn || attributes.title || attributes.caption || "";
   return title ? `${name}${L.separator}${shortText(title)}` : name;
 }
@@ -470,6 +526,18 @@ function blockTarget(
       range,
       section: range,
       ...(ref ? { ref } : {}),
+      surface,
+    };
+  }
+  if (directive === PLACED_CHART) {
+    const part = element ? placedChartPartAt(element, elements) : null;
+    const { label, ...names } = part ?? { label: figureLabel(node, element) };
+    return {
+      kind: part ? "chart-part" : "block",
+      label,
+      ...names,
+      range,
+      section: range,
       surface,
     };
   }

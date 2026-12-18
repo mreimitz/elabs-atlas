@@ -531,6 +531,23 @@ test("DG-213: an entry shows its publication, resolved and orphaned threads and 
   assert.doesNotMatch(html, /Pending/, "a plain timeline item has no status");
 });
 
+test("DG-557: a version Atlas wrote itself names Atlas, not the person it is saved as", () => {
+  const saved = rev(1, { kind: "edit", summary: "Charts moved" });
+  const owner = { id: saved.actorId, displayName: "Ann", markerColor: 2 };
+  const entry = { ...saved, author: owner };
+  const converted = { ...entry, converted: true };
+  const document = { ownerId: owner.id, owner };
+  assert.equal(ui.entryAuthor(entry, null, document), "Ann");
+  assert.equal(ui.entryAuthor(entry, owner.id, document), "You");
+  for (const reader of [null, owner.id])
+    assert.equal(ui.entryAuthor(converted, reader, document), "Atlas");
+  assert.match(entryHtml(converted), />Atlas</);
+  assert.doesNotMatch(entryHtml(converted), />(Ann|You)</);
+  assert.equal(ui.parseHistoryEntry(converted).converted, true);
+  assert.equal("converted" in ui.parseHistoryEntry(entry), false);
+  assert.throws(() => ui.parseHistoryEntry({ ...entry, converted: "yes" }));
+});
+
 test("DG-213: only a caller who may edit a summary sees the edit control", () => {
   const entry = rev(1, { kind: "edit", summary: "Checkout flow" });
   assert.match(entryHtml(entry), /data-slot="history-summary-edit"/);

@@ -200,6 +200,10 @@ export function commentRepositories(tx) {
           [assetId, documentId, uploadedBy],
         );
       },
+      /**
+       * `publishedAnchor`: the reader copy of a publication thread whose place
+       * in the draft is another one (DG-557); else it is `anchor`.
+       */
       async createThread(input) {
         tx.write();
         const id = randomUUID();
@@ -209,7 +213,7 @@ export function commentRepositories(tx) {
               proposal_id, mode, created_by, published_anchor, published_anchor_label,
               patch)
            VALUES($1,$2,$3::jsonb,$4,$5,$6,$7,$8,$9,
-                  CASE WHEN $6::uuid IS NULL THEN NULL ELSE $3::jsonb END,
+                  CASE WHEN $6::uuid IS NULL THEN NULL ELSE COALESCE($11::jsonb, $3::jsonb) END,
                   CASE WHEN $6::uuid IS NULL THEN NULL ELSE $4 END,
                   $10::jsonb)`,
           [
@@ -223,6 +227,9 @@ export function commentRepositories(tx) {
             input.mode,
             input.createdBy,
             input.patch ? JSON.stringify(input.patch) : null,
+            input.publishedAnchor
+              ? JSON.stringify(input.publishedAnchor)
+              : null,
           ],
         );
         return id;
@@ -563,17 +570,34 @@ export function commentRepositories(tx) {
       /**
        * DG-208: the threads of one document anchored in its Markdown (text,
        * block, chart and embed anchors), open or orphaned, for the re-anchor
-       * hook (comment-anchors-document.mjs): `{ id, anchor, status, orphaned }`.
+       * hook (comment-anchors-document.mjs): `{ id, anchor, status, orphaned,
+       * revisionId }`, `revisionId` the version it was made on (DG-557).
        * DG-541: or, with `kinds`, the threads of those anchor kinds.
        */
       async documentAnchorThreads(documentId, kinds = DOCUMENT_ANCHOR_KINDS) {
         if (!(await commentTables())) return [];
         const { rows } = await tx.query(
-          `SELECT id, anchor, status, orphaned FROM public.comment_threads
+          `SELECT id, anchor, status, orphaned, revision_id AS "revisionId"
+             FROM public.comment_threads
             WHERE document_id=$1 AND anchor->>'kind' = ANY($2::text[])
               AND (status='open' OR orphaned)
             ORDER BY created_at, id`,
           [documentId, kinds],
+        );
+        return rows;
+      },
+      /**
+       * DG-557: every thread of the document on a chart written in its text,
+       * resolved ones too, for the conversion that moves them with their
+       * chart: `{ id, anchor, orphaned }`.
+       */
+      async chartAnchorThreads(documentId) {
+        if (!(await commentTables())) return [];
+        const { rows } = await tx.query(
+          `SELECT id, anchor, orphaned FROM public.comment_threads
+            WHERE document_id=$1 AND anchor->>'kind'='chart'
+            ORDER BY created_at, id`,
+          [documentId],
         );
         return rows;
       },

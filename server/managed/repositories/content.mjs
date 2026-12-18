@@ -370,12 +370,13 @@ export function contentRepositories(tx) {
     if (!doc.publishedAs) throw new StoreError("invalid-input");
     // DG-574: a chart of a copy has no proposal of its own; it is published
     // with its parent as the linked chart of the original, whose current
-    // publication is its base.
+    // publication is its base. DG-557: two charts the conversion made are
+    // linked before either is published; then there is no base yet.
     if ((doc.parentDocumentId ?? null) !== null)
       return requireRow(
         (
           await tx.query(
-            "SELECT publication_id AS id FROM documents WHERE id=$1 AND publication_id IS NOT NULL",
+            "SELECT publication_id AS id FROM documents WHERE id=$1",
             [doc.publishedAs],
           )
         ).rows[0],

@@ -66,6 +66,7 @@ const ENTRY = {
     publications: { type: "array", items: { type: "object" } },
     author: { type: ["object", "null"] },
     canEditSummary: { type: "boolean" },
+    converted: { type: "boolean" },
   },
   required: ["id", "documentId", "summary", "summaryEdited"],
 };
@@ -95,7 +96,7 @@ export function historyFacade({ historyTimeline, maxBodyBytes }) {
     verbs: {
       list: {
         hint: "read",
-        summary: `One page of the timeline, newest first, each a HistoryEntry (id, kind, createdAt, author, summary, summaryEdited, digest, publications, thread counts, canEditSummary). filter: all (default), published (revisions this document published), comments (revisions that resolved a thread), mine (your own). q matches the summary, case-insensitive, at most ${HISTORY_QUERY_CHARS} characters. Follow nextCursor (null on the last page) with the same filter and q.`,
+        summary: `One page of the timeline, newest first, each a HistoryEntry (id, kind, createdAt, author, summary, summaryEdited, digest, publications, thread counts, canEditSummary, and converted: true when Atlas wrote the revision itself, so its author did not save it). filter: all (default), published (revisions this document published), comments (revisions that resolved a thread), mine (your own). q matches the summary, case-insensitive, at most ${HISTORY_QUERY_CHARS} characters. Follow nextCursor (null on the last page) with the same filter and q.`,
         properties: {
           documentId: DOCUMENT,
           filter: {

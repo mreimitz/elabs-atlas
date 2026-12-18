@@ -104,7 +104,8 @@ const LATER_KINDS = [
  * presentation pin by its name after 078, `story`); 130 and 132 their kinds
  * to the reference index; 134 (DG-554) the chart pin to the dependency
  * checks and the `chart-asset` part to the export part names; 144 (DG-539)
- * the whiteboard pin to the dependency checks; 135 (DG-537)
+ * the whiteboard pin to the dependency checks; 146 (DG-539) the `whiteboard`
+ * part to the export part names; 135 (DG-537)
  * every other stored kind to the reference index (a whiteboard places any),
  * and so 138 the design-package kind.
  */
@@ -130,7 +131,7 @@ const LATER_ADDS = {
     "document-design",
     "design-package",
   ],
-  export_parts_name_check: ["product", "chart-asset"],
+  export_parts_name_check: ["product", "chart-asset", "whiteboard"],
 };
 /** Every kind check 048 widens: table, column, constraint, values before. */
 const STORED = former(

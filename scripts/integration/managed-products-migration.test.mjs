@@ -116,7 +116,8 @@ const LATER_EDGES = [
  * What 134 (DG-554) adds: the chart pin to the dependency checks, the
  * reference index triggers and reference_edges_of(), and the `chart-asset`
  * part to the export part names; and what 144 (DG-539) adds: the whiteboard
- * pin to the same checks, triggers and function.
+ * pin to the same checks, triggers and function, and 146 (DG-539) the
+ * `whiteboard` part to the export part names.
  */
 const LATER_PINS = ["chart", "whiteboard"];
 const STORED = former(
@@ -177,7 +178,7 @@ const KIND_CHECKS = [
     "name",
     "export_parts_name_check",
     PARTS,
-    [...PARTS, "product", "chart-asset"],
+    [...PARTS, "product", "chart-asset", "whiteboard"],
   ],
 ];
 const PROBED = [

@@ -176,6 +176,7 @@ function adapterFor(scene, extra = {}) {
         entry,
         linkInfo: extra.linkInfo ?? (async () => ({ status: "failed" })),
         frameTimeoutMs: extra.frameTimeoutMs,
+        ...(extra.still ? { still: true } : {}),
         signals: { continue: extra.onContinue ?? (() => {}) },
       });
     case "video":
@@ -424,6 +425,71 @@ test("leaving a demo removes its frame; Leave demo goes on like Continue", async
   assert.equal(adapter.view(), "poster");
   adapter.dispose();
   assert.equal(el.children.length, 0);
+});
+
+test("Present: the audience follows the presenter's Start demo and checks the site itself (DG-291 milestone 3)", async () => {
+  const refused = (asked) => async (url) => {
+    asked.push(url);
+    return { status: "ready", info: { frameable: false } };
+  };
+  const presenterAsked = [];
+  const audienceAsked = [];
+  const presenter = await mounted("demo-refused", {
+    linkInfo: refused(presenterAsked),
+  });
+  const audience = await mounted("demo-refused", {
+    linkInfo: refused(audienceAsked),
+  });
+  const live = presenter.adapter.live;
+  assert.ok(live, "a demo on the stage is followed live");
+  assert.deepEqual(live.read(), { frame: null, card: null, started: false });
+  let heard = 0;
+  const stop = live.subscribe(() => heard++);
+
+  await act(async () => audience.adapter.live.apply(live.read()));
+  await settle();
+  assert.equal(audience.adapter.view(), "poster", "not started: nothing asked");
+  assert.deepEqual(audienceAsked, []);
+
+  await click(presenter.el.querySelector('[data-slot="demo-start"]'));
+  await settle();
+  assert.equal(presenter.adapter.view(), "fallback");
+  assert.ok(heard > 0, "Start tells the Present session");
+  assert.equal(live.read().started, true);
+
+  await act(async () => audience.adapter.live.apply(live.read()));
+  await settle();
+  assert.deepEqual(
+    audienceAsked,
+    [entries["demo-refused"].ref],
+    "the audience asks the link check itself",
+  );
+  assert.equal(audience.adapter.view(), "fallback");
+  assert.equal(audience.el.querySelector("iframe"), null);
+  assert.match(audience.el.textContent, new RegExp(L.demoCannotShow));
+  assert.match(
+    audience.el.textContent,
+    /The partner portal lists open requests\./,
+  );
+
+  await act(async () => audience.adapter.live.apply(live.read()));
+  await settle();
+  assert.equal(audienceAsked.length, 1, "a repeat does not start it again");
+
+  await act(async () => presenter.adapter.pause());
+  assert.equal(live.read().started, false);
+  await act(async () => audience.adapter.live.apply(live.read()));
+  assert.equal(audience.adapter.view(), "poster");
+  assert.ok(audience.el.querySelector('[data-slot="demo-start"]'));
+
+  stop();
+  presenter.adapter.dispose();
+  audience.adapter.dispose();
+  assert.equal(live.read(), null, "a disposed demo has nothing to send");
+
+  const preview = adapterFor(sceneOf("demo"), { still: true });
+  assert.equal(preview.live, undefined, "a still preview is not followed");
+  preview.dispose();
 });
 
 // ── Criterion 8: video ────────────────────────────────────────────────────────────────────

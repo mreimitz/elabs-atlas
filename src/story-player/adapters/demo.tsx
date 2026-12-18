@@ -48,6 +48,7 @@ import {
   type AdapterScene,
   type SceneAdapter,
   type SceneEntryState,
+  type SceneLive,
   type SceneSignals,
   type StaticFallback,
 } from "../adapter";
@@ -143,6 +144,9 @@ function createLiveDemoAdapter(
   /** Bumped on every Start and every leave: a late answer or timer of an old run is ignored. */
   let run = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
+  /** The presenter's Present session watching whether the demo was started (DG-291). */
+  const watchers = new Set<() => void>();
+  const notify = () => watchers.forEach((listener) => listener());
 
   const fallback = (): StaticFallback | null => fallbackOf(scene, poster);
 
@@ -162,6 +166,7 @@ function createLiveDemoAdapter(
     view = next;
     draw();
     if (hadFocus && next !== "live") stage()?.focus({ preventScroll: true });
+    notify();
   };
 
   const start = async () => {
@@ -185,6 +190,40 @@ function createLiveDemoAdapter(
   };
 
   const loaded = () => stopTimer();
+
+  const leave = () => {
+    // Leaving removes the frame at once (study 7 result 12) and forgets the run.
+    run++;
+    stopTimer();
+    if (view !== "poster") {
+      view = "poster";
+      draw();
+      notify();
+    }
+  };
+
+  /**
+   * Present (DG-291 milestone 3): the audience window follows the presenter's Start demo. Only
+   * whether the demo was started crosses the channel, never the address; each window then asks
+   * the link check itself and shows the page, or the authored fallback when the site refuses.
+   * A still card (a preview) has nothing to start and is not followed.
+   */
+  const live: SceneLive | undefined = options.still
+    ? undefined
+    : {
+        read: () =>
+          mount
+            ? { frame: null, card: null, started: view !== "poster" }
+            : null,
+        apply(next) {
+          if (next.started === true && view === "poster") void start();
+          else if (next.started === false) leave();
+        },
+        subscribe(listener) {
+          watchers.add(listener);
+          return () => void watchers.delete(listener);
+        },
+      };
 
   const openLink = () =>
     href ? (
@@ -336,6 +375,7 @@ function createLiveDemoAdapter(
   return {
     capabilities: SCENE_CAPABILITIES.demo,
     view: () => view,
+    ...(live ? { live } : {}),
 
     async load() {
       // Nothing to fetch before Start: the poster is an image and the page is never preloaded.
@@ -351,18 +391,13 @@ function createLiveDemoAdapter(
     },
 
     pause() {
-      // Leaving removes the frame at once (study 7 result 12) and forgets the run.
-      run++;
-      stopTimer();
-      if (view !== "poster") {
-        view = "poster";
-        draw();
-      }
+      leave();
     },
 
     dispose() {
       run++;
       stopTimer();
+      watchers.clear();
       mount?.unmount();
       mount = null;
     },

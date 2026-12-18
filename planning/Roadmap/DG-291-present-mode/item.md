@@ -23,10 +23,10 @@ Journey 3 of the storytelling brief and owner decision S5: live presenting belon
 
 ## Milestones
 
-- [ ] Presenter view and audience window synchronized through the navigation controller in the browser (two windows, native state only, per S17).
-- [ ] Interruption cases: Explore detour and return, Go-to and Back over actual history, deep link into the middle without fabricated history (browser test).
-- [ ] Failure cases: revoked scene, unavailable demo, missing video each show the authored fallback and the story continues (browser test).
-- [ ] Performance within the RS-26 study 8 budgets on the representative story; keyboard, light/dark, reduced motion and phone-as-presenter-remote states recorded.
+- [x] Presenter view and audience window synchronized through the navigation controller in the browser (two windows, native state only, per S17).
+- [x] Interruption cases: Explore detour and return, Go-to and Back over actual history, deep link into the middle without fabricated history (browser test).
+- [x] Failure cases: revoked scene, unavailable demo, missing video each show the authored fallback and the story continues (browser test).
+- [ ] Performance within the RS-26 study 8 budgets on the representative story; keyboard, light/dark, reduced motion and phone-width presenter view (on that device only, owner decision 2026-11-06) states recorded.
 
 ## Linked research
 

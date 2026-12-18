@@ -644,6 +644,51 @@ test("a diagram's live view (frame and open card) reaches the audience: ids and 
   }
 });
 
+test("a demo's Start reaches the audience as one boolean, never the address (DG-291 milestone 3)", async () => {
+  const w = world();
+  const p = createPresenterLink("demo-story", SESSION, w.env("presenter"));
+  const a = createAudienceLink("demo-story", SESSION, w.env("audience"));
+  const views = [];
+  a.onView((m) => views.push(m));
+  try {
+    p.publish(frame("s-demo"));
+    await w.tick();
+    p.view({ frame: null, card: null, started: false });
+    await w.tick();
+    p.view({ frame: null, card: null, started: true });
+    await w.tick();
+    assert.deepEqual(
+      views.map((m) => m.started),
+      [false, true],
+    );
+    const packet = views.at(-1);
+    assert.equal(packet.sceneId, "s-demo");
+    assert.equal(packet.frame, null);
+    assert.equal(packet.card, null);
+    assert.equal(
+      parsePresentMessage({ ...packet, viewSeq: packet.viewSeq + 1 })?.started,
+      true,
+    );
+    for (const invalid of [
+      { ...packet, started: "yes" },
+      { ...packet, started: 1 },
+      { ...packet, started: null },
+      { ...packet, url: "https://demo.example.test/" },
+    ])
+      assert.equal(parsePresentMessage(invalid), null);
+    p.view({ frame: null, card: null });
+    await w.tick();
+    assert.equal(
+      "started" in views.at(-1),
+      false,
+      "a scene that is not a demo sends no started key",
+    );
+  } finally {
+    p.close();
+    a.close();
+  }
+});
+
 test("independent presentations of one story isolate frames, controls, pointer and End", async () => {
   const w = world();
   const second = "22222222-2222-4222-8222-222222222222";

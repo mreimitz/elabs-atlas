@@ -18,10 +18,11 @@
  *   normalized slide coordinates and a validated hex color, or null to clear. Only the current
  *   presenter/frame/scene and increasing pointer sequence are accepted. Never replayed on hello;
  *   held pointers renew every 200 ms and expire after a 900 ms lease (checked every 300 ms).
- * - `{ type: "view", storyId, sessionId, presenter, sceneId, frameSeq, viewSeq, frame, card }`: what a
- *   diagram or illustration scene shows live (owner report 2026-11-15): `frame` the area in drawing
- *   units (`x`, `y`, `width`, `height`, or null), `card` the node id whose details card is open (or
- *   null). Sent at most once per animation frame while the camera moves or the card changes; only
+ * - `{ type: "view", storyId, sessionId, presenter, sceneId, frameSeq, viewSeq, frame, card, started? }`:
+ *   what a diagram or illustration scene shows live (owner report 2026-11-15): `frame` the area in
+ *   drawing units (`x`, `y`, `width`, `height`, or null), `card` the node id whose details card is
+ *   open (or null); `started`, a demo scene only, whether the presenter started the demo (DG-291:
+ *   the audience then starts its own copy, which checks the site itself; never the address). Sent at most once per animation frame while the camera moves or the card changes; only
  *   the current presenter/frame/scene and an increasing view sequence are accepted. The latest is
  *   sent again after the frame that answers a `hello`.
  * - `{ type: "end", storyId, sessionId, presenter, reason: "ended" | "unavailable" }`: End story (the
@@ -152,6 +153,8 @@ export interface ViewMessage {
   readonly viewSeq: number;
   readonly frame: SceneFrame | null;
   readonly card: string | null;
+  /** A demo scene only: whether the presenter started it. */
+  readonly started?: boolean;
 }
 
 export type EndReason = "ended" | "unavailable";
@@ -282,6 +285,7 @@ const SHAPES: Readonly<Record<PresentMessage["type"], readonly string[]>> = {
     "viewSeq",
     "frame",
     "card",
+    "started",
   ],
   end: ["type", "storyId", "sessionId", "presenter", "reason"],
   claim: ["type", "storyId", "sessionId", "presenter", "at"],
@@ -409,7 +413,8 @@ export function parsePresentMessage(data: unknown): PresentMessage | null {
         isCount(m.frameSeq) &&
         isCount(m.viewSeq) &&
         (m.frame === null || isSceneFrame(m.frame)) &&
-        (m.card === null || isId(m.card))
+        (m.card === null || isId(m.card)) &&
+        (m.started === undefined || typeof m.started === "boolean")
         ? (m as unknown as ViewMessage)
         : null;
     case "end":
@@ -703,6 +708,7 @@ export function createPresenterLink(
         viewSeq: ++viewSeq,
         frame: frame ? { ...frame } : null,
         card,
+        ...(typeof next.started === "boolean" ? { started: next.started } : {}),
       };
       send(view);
     },
@@ -748,7 +754,12 @@ export type Connection = "waiting" | "connected" | "reconnecting";
 
 /** The same frame of the same scene shows the same area and card. */
 function sameView(a: ViewMessage, b: ViewMessage): boolean {
-  if (a.frameSeq !== b.frameSeq || a.sceneId !== b.sceneId || a.card !== b.card)
+  if (
+    a.frameSeq !== b.frameSeq ||
+    a.sceneId !== b.sceneId ||
+    a.card !== b.card ||
+    a.started !== b.started
+  )
     return false;
   if (a.frame === null || b.frame === null) return a.frame === b.frame;
   return (

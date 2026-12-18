@@ -202,6 +202,11 @@ export interface SceneFrame {
 export interface SceneLiveView {
   readonly frame: SceneFrame | null;
   readonly card: string | null;
+  /**
+   * A demo scene: whether the presenter started it (DG-291 milestone 3). Absent for every other
+   * scene. The audience starts its own copy, which checks the site itself.
+   */
+  readonly started?: boolean;
 }
 
 /**

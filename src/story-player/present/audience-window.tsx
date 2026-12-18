@@ -365,7 +365,11 @@ export function createAudienceFollower(
       return;
     const live = runtime.adapterOf(view.sceneId)?.live;
     if (!live) return;
-    live.apply({ frame: view.frame, card: view.card });
+    live.apply({
+      frame: view.frame,
+      card: view.card,
+      ...(view.started === undefined ? {} : { started: view.started }),
+    });
     if (view.frame) liveAspect = view.frame.width / view.frame.height;
   };
 

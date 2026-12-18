@@ -90916,6 +90916,578 @@ story:
 }
 
 /**
+ * DG-291 milestone 2 (acceptance 3 and 4): the interruptions a presenter meets, on the hosted
+ * server, with the audience window open. A story whose main route is two slides, a diagram of four
+ * walkthrough steps with an Explore detour, and two more slides, opened by a deep link into the
+ * middle of the route (the diagram). The deep link has no fabricated history: no previous-scene
+ * preview, and Back runs along the route (DG-412) until the route's start, where it is disabled.
+ * At the diagram's third step, with the camera panned, the presenter takes the detour and returns:
+ * both windows come back to the same step, and each window's camera to where it was. Find a scene
+ * then goes to the route's last scene, and Back leads to where the presenter actually was (the
+ * diagram), not the route's previous stop. After every move the audience shows the presenter's
+ * scene and beat.
+ */
+async function presentInterruptionsWalk(origin, { admin }) {
+  const tag = Date.now();
+  const folderId = await personalRootId(admin);
+  const walkthrough = readFileSync(
+    join(root, "tests/fixtures/stories/scene-walkthrough.yaml"),
+    "utf8",
+  );
+  const diagram = await api(admin, "POST", "/api/v1/documents", {
+    folderId,
+    title: `Present interruptions ${tag}`,
+    kind: "diagram",
+    yaml: walkthrough,
+    schemaVersion: walkthrough.includes('diagram: "2"') ? "2" : "1",
+    dependencySelections: [],
+  });
+  const source = `---
+kind: customer-pitch
+template: corporate
+title: Present interruptions ${tag}
+customer: Interruption proof
+story:
+  scenes:
+    - { id: s-open, type: slide }
+    - { id: s-before, type: slide }
+    - type: diagram
+      id: sc-diagram
+      title: Two paths into the engine
+      ref: ws/${diagram.body?.id}
+      lens: technical
+    - { id: s-detail, type: slide }
+    - { id: s-after, type: slide }
+    - { id: s-end, type: slide }
+  routes:
+    - id: rt-main
+      title: Main
+      default: true
+      stops: [s-open, s-before, sc-diagram, s-after, s-end]
+  connections:
+    - id: cn-detail
+      from: sc-diagram
+      to: s-detail
+      meaning: explore
+      label: "The detail"
+---
+
+--- {#s-open layout=cover}
+# Interruptions ${tag}
+
+--- {#s-before layout=cover}
+# Before the drawing
+
+--- {#s-detail layout=cover}
+# The detail
+
+--- {#s-after layout=cover}
+# After the drawing
+
+--- {#s-end layout=cover}
+# Thank you
+`;
+  const created = diagram.body?.id
+    ? await api(admin, "POST", "/api/v1/stories", {
+        folderId,
+        title: `Present interruptions ${tag}`,
+        yaml: source,
+      })
+    : { status: 0, body: null };
+  const id = created.body?.id;
+  const manifest = id
+    ? await api(
+        admin,
+        "GET",
+        `/api/v1/stories/${id}/manifest?view=revision-live&mode=present`,
+      )
+    : { status: 0, body: null };
+  const titleOf = (key) =>
+    (manifest.body?.scenes ?? []).find((s) => s.id === key)?.title ?? key;
+  check(
+    "Interruptions setup: a story whose main route runs through a diagram of four walkthrough steps with an Explore detour",
+    diagram.status === 201 &&
+      created.status === 201 &&
+      manifest.status === 200 &&
+      // The player counts the drawing's walkthrough steps (the manifest has no beats for a
+      // diagram scene); the walk below proves the four beats in the presenter view.
+      (manifest.body?.scenes ?? []).find((s) => s.id === "sc-diagram")
+        ?.status === "ok",
+    `diagram ${diagram.status}, story ${created.status} ${JSON.stringify(created.body?.error ?? "")}, manifest ${manifest.status} ${JSON.stringify((manifest.body?.scenes ?? []).map((s) => [s.id, s.status, s.beats]))}`,
+  );
+  if (!id || manifest.status !== 200) return;
+
+  const presenter = await admin.context().newPage();
+  const errors = [];
+  const onError = (error) => errors.push(String(error));
+  presenter.on("pageerror", onError);
+  let audience = null;
+  const view = presenter.locator('[data-slot="presenter-view"]');
+  const back = presenter.locator('[data-present-control="back"]');
+  const SCENE =
+    '[data-story-stage]:not([hidden]):not([data-stage-layer="leave"]):not([inert]) [data-slot="canvas-scene"][data-scene="sc-diagram"]';
+  // The drawing's camera in one window (the viewport transform of the scene's canvas).
+  const camera = (page) =>
+    page.evaluate((selector) => {
+      const port = document.querySelector(`${selector} .react-flow__viewport`);
+      if (!port) return null;
+      const m = new DOMMatrix(getComputedStyle(port).transform);
+      return { x: m.e, y: m.f, zoom: m.a };
+    }, SCENE);
+  const near = (a, b) =>
+    Boolean(a && b) &&
+    Math.abs(a.x - b.x) <= 2 &&
+    Math.abs(a.y - b.y) <= 2 &&
+    Math.abs(a.zoom - b.zoom) <= 0.01;
+  const at = async (scene, beat) => {
+    await expect(view).toHaveAttribute("data-scene", scene, { timeout: 30000 });
+    if (beat !== undefined)
+      await expect(view).toHaveAttribute("data-beat", String(beat));
+  };
+  try {
+    await presenter.setViewportSize(VIEWPORT);
+    await presenter.goto(`${origin}/#story/${id}/sc-diagram&present`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(view).toBeVisible({ timeout: 60000 });
+    await at("sc-diagram", 0);
+    [audience] = await Promise.all([
+      presenter.context().waitForEvent("page", { timeout: 30000 }),
+      presenter.locator('[data-present-control="open-audience"]').click(),
+    ]);
+    audience.on("pageerror", onError);
+    const shown = audience.locator('[data-slot="audience-window"]');
+    const follows = async (what) => {
+      const scene = await view.getAttribute("data-scene");
+      const beat = await view.getAttribute("data-beat");
+      await expect(shown).toHaveAttribute("data-scene", scene, {
+        timeout: 15000,
+      });
+      await expect(shown).toHaveAttribute("data-beat", beat, {
+        timeout: 15000,
+      });
+      check(
+        `Interruptions, ${what}: the audience window shows scene ${scene} at beat ${beat}`,
+        true,
+      );
+    };
+    await follows("deep link into the middle of the route");
+
+    // A deep link fabricates no history: no previous-scene preview, and Back runs along the
+    // route (DG-412: the previous press at its last build) until the route's start.
+    check(
+      "Interruptions: a deep link into the middle of the route shows no previous-scene preview",
+      (await presenter
+        .locator('[data-slot="present-preview-previous"]')
+        .count()) === 0,
+    );
+    await expect(back).toHaveAccessibleName(`Back: ${titleOf("s-before")}`);
+    check(
+      "Interruptions: with no history, Back after a deep link names the route's previous stop",
+      (await back.getAttribute("aria-label")) ===
+        `Back: ${titleOf("s-before")}`,
+      await back.getAttribute("aria-label"),
+    );
+    await back.click();
+    await at("s-before");
+    await follows("Back along the route from a deep link");
+    await back.click();
+    await at("s-open");
+    await follows("Back to the route's start");
+    await expect(back).toBeDisabled();
+    check(
+      "Interruptions: at the route's start after a deep link Back is disabled; nothing before the link was made up",
+      await back.isDisabled(),
+    );
+
+    // Explore and Return: the diagram's step and camera come back in both windows.
+    await continueToNextScene(presenter, view);
+    await continueToNextScene(presenter, view);
+    await at("sc-diagram", 0);
+    for (const beat of [1, 2]) {
+      await presenter.locator('[data-present-control="continue"]').click();
+      await at("sc-diagram", beat);
+    }
+    await follows("the diagram's third step");
+    for (const page of [presenter, audience])
+      await expect(
+        page.locator(SCENE).first().locator(".react-flow__node").first(),
+      ).toBeVisible({ timeout: 60000 });
+    await presenter.waitForTimeout(700); // the step camera's fit tween
+    const pane = presenter.locator(SCENE).first().locator(".react-flow__pane");
+    const box = await pane.boundingBox();
+    await presenter.mouse.move(box.x + 40, box.y + 40);
+    await presenter.mouse.down();
+    await presenter.mouse.move(box.x + 140, box.y + 90, { steps: 5 });
+    await presenter.mouse.up();
+    await presenter.waitForTimeout(700); // the audience fits the presenter's area
+    const left = {
+      presenter: await camera(presenter),
+      audience: await camera(audience),
+    };
+    await view
+      .locator('[data-present-control="explore"][data-edge="cn-detail"]')
+      .click();
+    await at("s-detail");
+    await follows("Explore detour");
+    await presenter.locator('[data-present-control="return"]').click();
+    await at("sc-diagram", 2);
+    await follows("Return from the detour");
+    for (const name of ["presenter", "audience"])
+      await expect
+        .poll(
+          async () =>
+            near(
+              left[name],
+              await camera(name === "presenter" ? presenter : audience),
+            ),
+          { timeout: 10000 },
+        )
+        .toBe(true)
+        .catch(() => {});
+    const returned = {
+      presenter: await camera(presenter),
+      audience: await camera(audience),
+    };
+    check(
+      "Interruptions: Return from the detour restores the diagram's step and its panned camera in the presenter and the audience window",
+      near(left.presenter, returned.presenter) &&
+        near(left.audience, returned.audience),
+      JSON.stringify({ left, returned }),
+    );
+
+    // Go-to and Back over actual history: Back leads where the presenter was, not to the route's
+    // previous stop.
+    await presenter.locator('[data-present-control="search"]').click();
+    await presenter.locator('[data-scene-choice="s-end"]').click();
+    await presenter.locator('[data-slot="present-show"]').click();
+    await at("s-end");
+    await follows("Find a scene");
+    await expect(back).toHaveAccessibleName(`Back: ${titleOf("sc-diagram")}`);
+    check(
+      "Interruptions: after Find a scene, Back names the scene the presenter came from, not the route's previous stop",
+      (await back.getAttribute("aria-label")) ===
+        `Back: ${titleOf("sc-diagram")}`,
+      await back.getAttribute("aria-label"),
+    );
+    await back.click();
+    await at("sc-diagram");
+    await follows("Back over actual history");
+    await shot(presenter, "present-interruptions-back");
+    check(
+      "Interruptions: no page error in the presenter or the audience window",
+      errors.length === 0,
+      errors.join(" | ").slice(0, 600),
+    );
+  } catch (error) {
+    await shot(presenter, "failure-present-interruptions");
+    throw error;
+  } finally {
+    await audience?.close();
+    await presenter.close();
+  }
+}
+
+/**
+ * DG-291 milestone 3 (acceptance 6 and 7): the failures a presenter meets, on the hosted server,
+ * with the audience window open. The reader presents their own story whose main route has a
+ * colleague's diagram (shared with them, then unshared while they present), a demo on a site that
+ * refuses frames, and a video at a plain `http:` address. The revoked diagram shows the neutral
+ * placeholder and the author's fallback in both windows and the presenter's notice says access
+ * was removed; the presenter's Start demo reaches the audience, and each window shows the
+ * demo's authored fallback, never a frame; the video shows its fallback in both windows, no player.
+ * Continue goes on past every failure to the route's end, the audience following.
+ */
+async function presentFallbacksWalk(origin, { admin, reader, readerName }) {
+  const stamp = Date.now();
+  const unreadable = "The plan is shared in the meeting.";
+  const adminRoot = await personalRootId(admin);
+  const principalOf = async (displayName) => {
+    const found = await principalSearch(admin, adminRoot, displayName);
+    const hit = found.body?.items?.find((p) => p.displayName === displayName);
+    return (
+      hit && { type: "user", tenantId: hit.tenantId, objectId: hit.objectId }
+    );
+  };
+  const owner = await principalOf(
+    (await sessionStatus(admin)).body?.subject?.displayName,
+  );
+  const author = await principalOf(readerName);
+  const sharedFolder = await api(admin, "POST", "/api/v1/folders", {
+    parentId: null,
+    name: `Present fallbacks shared ${stamp}`,
+    accessMode: "restricted",
+    owners: [owner],
+    grants: [
+      { principal: owner, role: "folder-owner" },
+      { principal: author, role: "contributor" },
+    ],
+  });
+  const shared = await api(admin, "POST", "/api/v1/documents", {
+    folderId: sharedFolder.body?.id,
+    title: `Present fallbacks plan ${stamp}`,
+    kind: "diagram",
+    yaml: `diagram: "1"\ntitle: Present fallbacks plan ${stamp}\nnodes:\n  - { id: plan, title: Plan node ${stamp} }\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  const yaml = [
+    "---",
+    "kind: customer-pitch",
+    "template: corporate",
+    `title: "Present fallbacks ${stamp}"`,
+    'customer: ""',
+    "story:",
+    "  scenes:",
+    "    - { id: s-open, type: slide }",
+    "    - type: diagram",
+    "      id: sc-locked",
+    `      title: "Locked plan ${stamp}"`,
+    `      ref: ws/${shared.body?.id}`,
+    `      fallback: "${unreadable}"`,
+    "    - type: demo",
+    "      id: sc-demo",
+    '      title: "The live app"',
+    "      ref: https://refuse.example.test/app",
+    '      fallback: "A screenshot of the sales app."',
+    "    - type: video",
+    "      id: sc-vid",
+    '      title: "Checkout walkthrough"',
+    "      src: http://example.invalid/walkthrough.mp4",
+    '      fallback: "The walkthrough shows the checkout in three steps."',
+    "  routes:",
+    "    - id: rt-main",
+    "      title: Main",
+    "      default: true",
+    "      stops: [s-open, sc-locked, sc-demo, sc-vid, s-end]",
+    "---",
+    "",
+    "--- {#s-open layout=cover}",
+    `# Present fallbacks ${stamp}`,
+    "",
+    "--- {#s-end layout=end}",
+    "::slot{name=cta}",
+    "Thank you",
+    "",
+  ].join("\n");
+  const readerRoot = await personalRootId(reader);
+  const created = await api(reader, "POST", "/api/v1/stories", {
+    folderId: readerRoot,
+    title: `Present fallbacks ${stamp}`,
+    yaml,
+  });
+  const id = created.body?.id;
+  const before = id
+    ? await api(
+        reader,
+        "GET",
+        `/api/v1/stories/${id}/manifest?view=revision-live&mode=present`,
+      )
+    : { status: 0, body: null };
+  const lockedBefore = before.body?.scenes?.find(
+    (s) => s.id === "sc-locked",
+  )?.status;
+  check(
+    `Present fallbacks setup: ${readerName}'s story presents a colleague's shared diagram, a refused demo and an http video`,
+    sharedFolder.status === 201 &&
+      shared.status === 201 &&
+      created.status === 201 &&
+      before.status === 200 &&
+      Boolean(lockedBefore) &&
+      lockedBefore !== "restricted",
+    `folder ${sharedFolder.status} diagram ${shared.status} story ${created.status} ${JSON.stringify(created.body?.error ?? "")} manifest ${before.status} locked ${lockedBefore}`,
+  );
+  if (!id || before.status !== 200) return;
+
+  // The demo's site never reaches the internet: the link check says it refuses frames, and any
+  // request to the site itself is counted (none may happen). Both windows share the context.
+  const outsideAsked = [];
+  const outsideSite = async (route) => {
+    outsideAsked.push(route.request().url());
+    return route.fulfill({ status: 200, contentType: "text/html", body: "" });
+  };
+  const linkInfo = async (route) => {
+    const url = new URL(route.request().url()).searchParams.get("url") ?? "";
+    if (!url.startsWith("https://refuse.example.test/"))
+      return route.continue();
+    return route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        url,
+        domain: "refuse.example.test",
+        title: null,
+        description: null,
+        image: null,
+        siteName: null,
+        frameable: false,
+      }),
+    });
+  };
+  const context = reader.context();
+  await context.route("https://refuse.example.test/**", outsideSite);
+  await context.route("**/api/v1/link-info?**", linkInfo);
+  const presenter = await context.newPage();
+  const errors = [];
+  const onError = (error) => errors.push(String(error));
+  presenter.on("pageerror", onError);
+  let audience = null;
+  const view = presenter.locator('[data-slot="presenter-view"]');
+  const LIVE = (scene) =>
+    `[data-story-stage][data-scene="${scene}"]:not([hidden]):not([data-stage-layer="leave"]):not([inert])`;
+  const live = (page, scene) => page.locator(LIVE(scene)).first();
+  try {
+    await presenter.setViewportSize(VIEWPORT);
+    await presenter.goto(`${origin}/#story/${id}/s-open&present`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(view).toBeVisible({ timeout: 60000 });
+    [audience] = await Promise.all([
+      context.waitForEvent("page", { timeout: 30000 }),
+      presenter.locator('[data-present-control="open-audience"]').click(),
+    ]);
+    audience.on("pageerror", onError);
+    const shown = audience.locator('[data-slot="audience-window"]');
+    await expect(shown).toHaveAttribute("data-scene", "s-open", {
+      timeout: 60000,
+    });
+    const windows = () => [
+      ["presenter", presenter],
+      ["audience", audience],
+    ];
+    const next = async (scene) => {
+      await presenter.locator('[data-present-control="continue"]').click();
+      await expect(view).toHaveAttribute("data-scene", scene, {
+        timeout: 30000,
+      });
+      await expect(shown).toHaveAttribute("data-scene", scene, {
+        timeout: 15000,
+      });
+    };
+
+    // Revoked while presenting: the colleague unshares the folder; the next scene is the diagram.
+    const sharing = await api(
+      admin,
+      "GET",
+      `/api/v1/folders/${sharedFolder.body?.id}/grants`,
+    );
+    const unshared = await api(
+      admin,
+      "PUT",
+      `/api/v1/folders/${sharedFolder.body?.id}/grants`,
+      {
+        accessMode: "restricted",
+        owners: [owner],
+        grants: [{ principal: owner, role: "folder-owner" }],
+        acknowledgeLockout: true,
+      },
+      { "If-Match": sharing.etag },
+    );
+    check(
+      "Present fallbacks: the colleague unshares the diagram's folder while the story is presented",
+      unshared.status === 200,
+      `unshare ${unshared.status} ${JSON.stringify(unshared.body?.error ?? "")}`,
+    );
+    await next("sc-locked");
+    const notice = presenter.locator('[data-slot="present-notice"]');
+    await expect(notice).toContainText("was removed", { timeout: 30000 });
+    const revoked = {};
+    for (const [name, page] of windows()) {
+      const stage = live(page, "sc-locked");
+      await expect(
+        stage.locator('[data-slot="story-stage-placeholder"]'),
+      ).toBeVisible({ timeout: 30000 });
+      await expect(stage).toContainText(unreadable);
+      revoked[name] = {
+        unavailable: (await stage.innerText()).includes("Content unavailable"),
+        node: await stage.getByText(`Plan node ${stamp}`).count(),
+      };
+    }
+    const noticeText = (await notice.innerText()).trim();
+    const audienceText = await shown.innerText();
+    await shot(presenter, "present-fallbacks-revoked");
+    check(
+      "Present fallbacks: a scene revoked mid-session shows Content unavailable and the author's fallback in both windows, and the presenter's notice says access was removed",
+      revoked.presenter.unavailable &&
+        revoked.audience.unavailable &&
+        revoked.presenter.node === 0 &&
+        revoked.audience.node === 0 &&
+        /^Access to .+ was removed$/.test(noticeText) &&
+        !audienceText.includes(`Locked plan ${stamp}`) &&
+        !audienceText.includes("was removed"),
+      JSON.stringify({ revoked, noticeText }),
+    );
+
+    // A demo whose site refuses frames: the presenter's Start reaches the audience; each window
+    // shows the authored fallback and no frame.
+    await next("sc-demo");
+    for (const [, page] of windows())
+      await expect(
+        live(page, "sc-demo").locator('[data-slot="demo-poster"]'),
+      ).toBeVisible({ timeout: 30000 });
+    await live(presenter, "sc-demo")
+      .locator('[data-slot="demo-start"]')
+      .click();
+    const demo = {};
+    for (const [name, page] of windows()) {
+      const stage = live(page, "sc-demo");
+      await expect(
+        stage.getByText("A screenshot of the sales app."),
+      ).toBeVisible({ timeout: 30000 });
+      demo[name] = {
+        frames: await stage.locator("iframe").count(),
+        poster: await stage.locator('[data-slot="demo-poster"]').count(),
+      };
+    }
+    await shot(audience, "present-fallbacks-demo-audience");
+    check(
+      "Present fallbacks: the presenter's Start demo reaches the audience; a site that refuses frames shows the authored fallback in both windows, no frame, never contacted",
+      demo.presenter.frames === 0 &&
+        demo.audience.frames === 0 &&
+        demo.audience.poster === 0 &&
+        outsideAsked.length === 0,
+      JSON.stringify({ demo, outsideAsked }),
+    );
+
+    // A video at a plain http address: no player, its fallback in both windows.
+    await next("sc-vid");
+    const video = {};
+    for (const [name, page] of windows()) {
+      const stage = live(page, "sc-vid");
+      await expect(
+        stage.getByText("The walkthrough shows the checkout in three steps."),
+      ).toBeVisible({ timeout: 30000 });
+      video[name] = await stage.locator("video").count();
+    }
+    check(
+      "Present fallbacks: a video that cannot play shows its fallback in both windows, no player",
+      video.presenter === 0 && video.audience === 0,
+      JSON.stringify(video),
+    );
+
+    // The story goes on past every failure to the route's end.
+    await next("s-end");
+    check(
+      "Present fallbacks: Continue goes on past every failure to the route's end, the audience following",
+      true,
+    );
+    check(
+      "Present fallbacks: no page error in the presenter or the audience window",
+      errors.length === 0,
+      errors.join(" | ").slice(0, 600),
+    );
+  } catch (error) {
+    await shot(presenter, "failure-present-fallbacks");
+    throw error;
+  } finally {
+    await audience?.close();
+    await presenter.close();
+    await context.unroute("**/api/v1/link-info?**", linkInfo);
+    await context.unroute("https://refuse.example.test/**", outsideSite);
+  }
+}
+
+/**
  * DG-290 (hosted proof of the native scene adapters, `storyScenesWalk`): a story on the hosted
  * server with a diagram scene and an illustration scene that each carry four walkthrough steps
  * (the RS-26 study 5 fixtures), and two demo scenes, presented by its author.
@@ -103470,6 +104042,18 @@ function walkSteps(origin) {
     // DG-290: a diagram's and an illustration's walkthrough steps as beats, and two demos, in Present.
     admin(storyScenesWalk, starter),
     admin(storySessionIsolationWalk, starter),
+    // DG-291 milestone 2: a deep link into the middle, Explore and Return with the step and camera,
+    // and Find a scene then Back over actual history, the audience window following.
+    admin(presentInterruptionsWalk, starter),
+    // DG-291 milestone 3: a scene revoked mid-session, a refused demo started by the presenter and
+    // an unplayable video, each with its fallback in both windows; Chris presents.
+    step(presentFallbacksWalk, async (w) => {
+      await starter(w);
+      return presentFallbacksWalk(origin, {
+        ...(await w.admin()),
+        ...(await chris(w)),
+      });
+    }),
     // exploreWalk also opens a Public story as Chris (a reader who may not edit it).
     step(exploreWalk, async (w) => {
       await starter(w);

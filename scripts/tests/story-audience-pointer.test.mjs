@@ -109,3 +109,62 @@ test("access refresh preserves a valid frame after unrelated revocation and inva
     );
   }
 });
+
+test("the audience hands a demo's started to its scene, and only that (DG-291 milestone 3)", async (t) => {
+  const dom = new JSDOM("<!doctype html><body></body>");
+  const port = { onmessage: null, postMessage() {}, close() {} };
+  const applied = [];
+  const adapter = () => ({
+    capabilities: NO_CAPABILITIES,
+    async load() {},
+    render() {},
+    focus() {},
+    pause() {},
+    dispose() {},
+    staticFallback: () => null,
+    accessibleDescription: () => "scene",
+    live: {
+      read: () => null,
+      apply: (view) => applied.push(view),
+      subscribe: () => () => {},
+    },
+  });
+  const follower = createAudienceFollower({
+    storyId: manifest.story,
+    sessionId: SESSION,
+    manifest,
+    document: dom.window.document,
+    adapterFor: adapter,
+    placeholderFor: adapter,
+    refetch: async () => manifest,
+    channel: {
+      open: () => port,
+      setInterval: () => 0,
+      clearInterval() {},
+      id: () => "audience",
+    },
+  });
+  t.after(() => {
+    follower.dispose();
+    dom.window.close();
+  });
+  const head = {
+    storyId: manifest.story,
+    sessionId: SESSION,
+    presenter: "presenter",
+    sceneId: "s-open",
+  };
+  port.onmessage({
+    data: { ...head, type: "state", seq: 1, beat: 0, blank: false },
+  });
+  await follower.idle();
+  const view = { ...head, type: "view", frameSeq: 1, frame: null, card: null };
+  port.onmessage({ data: { ...view, viewSeq: 1, started: true } });
+  await follower.idle();
+  port.onmessage({ data: { ...view, viewSeq: 2 } });
+  await follower.idle();
+  assert.deepEqual(applied, [
+    { frame: null, card: null, started: true },
+    { frame: null, card: null },
+  ]);
+});

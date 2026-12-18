@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Writing formulas: IntelliSense in the elabs code editor"
 description: "Concept for writing Atlas formulas (DG-596) in every asset: one formula editor on the elabs CodeEditor (Monaco) with completion of names and functions, parameter help, hover, problems with quick fixes, a live result and a function list; context per asset, words, accessibility, the phone, library gaps, and what the prototype proves."
 tags: ["research", "output", "RS-45"]
-timestamp: "2026-12-18T10:30:00Z"
+timestamp: "2026-12-18T18:46:52Z"
 status: "review"
 ---
 
@@ -83,6 +83,6 @@ Following the library's rule that a missing look is fixed generically:
 
 # Citations
 
-- [DG-596](/Roadmap/DG-596-formula-language/item.md), [engine research](2026-12-18-formula-engines.md)
+- [DG-596](/Roadmap/completed/DG-596-formula-language/item.md), [engine research](2026-12-18-formula-engines.md)
 - `@elabs-ai/components-editor` 6.0.0: `CodeEditor` props (`language`, `options`, `onMount`, `ariaLabel`, `ariaInvalid`) and the `calc` hooks of `MarkdownEditor`, read from the package's type definitions in this repository's `node_modules`
 - Atlas's Monaco use today: `src/editor/language-service.ts`, `src/compat/monaco-environment.ts`

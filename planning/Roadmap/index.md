@@ -68,7 +68,6 @@
 * [Tables in documents, stories and charts](DG-593-table-in-other-assets/) - Browse tables in documents, stories and charts.
 * [Table history, restore and erasure](DG-594-table-history-and-erasure/) - Browse table history, restore and erasure.
 * [User tables launch acceptance](DG-595-table-launch-acceptance/) - Browse user tables launch acceptance.
-* [One formula language for all Atlas assets](DG-596-formula-language/) - Browse one formula language for all atlas assets.
 * [Test time: parallel DB suites, a fair gate queue and walk timing](DG-597-test-time-parallel-db-fair-queue/) - Browse test time: parallel db suites, a fair gate queue and walk timing.
 * [A dragged closing zone stays inside the closing band](DG-598-a-dragged-closing-zone/) - Browse a dragged closing zone stays inside the closing band.
 * [The visual lens follows a content theme's diagram roles](DG-599-visual-lens-follows-theme/) - Browse the visual lens follows a content theme's diagram roles.

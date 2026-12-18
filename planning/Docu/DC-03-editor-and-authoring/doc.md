@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Editor and authoring"
 description: "YAML editing: editor integration, inspector write-back, undo, share and files, and the language service."
 tags: ["documentation", "DC-03"]
-timestamp: "2026-12-18T07:51:34Z"
+timestamp: "2026-12-18T18:46:51Z"
 status: "current"
 ---
 
@@ -1164,6 +1164,25 @@ Completed 2026-12-18. Roadmap item: [DG-577](/Roadmap/completed/DG-577-source-ed
 **Where the code lives:**
 
 - `patches/monaco-editor@0.55.1.patch`
+
+### DG-596 — One formula language for all Atlas assets
+
+Completed 2026-12-18. Roadmap item: [DG-596](/Roadmap/completed/DG-596-formula-language/item.md).
+
+**Shipped:** One formula language (Excel syntax, keys in braces, Atlas grammar and checker, functions from formula.js behind one adapter) used by chart computed columns, :value and :calc in documents and story slides, and named values and :calc on whiteboards; the formula editor with names, functions, parameter help, hover, fixes, a live result and a function list, a plain field on phones; an operator command in the operations image converts stored chart formulas with a per-chart proof; MCP guide topic formulas, warnings and chart rules (tool contract 5.0.0, API 1.99.0) and the served skill's formulas reference.
+
+**Planned vs delivered:** No engine passed all six measurements; the fallback was taken: the Atlas grammar with the functions of formula.js (finding 2026-12-18-formula-engine-choice).; Old stored chart formulas draw with the DG-559 language until the conversion rewrites them; the conversion leaves a chart it cannot reproduce unchanged and lists it.; Over MCP a whole-chart write holding an old formula is saved with an old-formula-syntax warning instead of refused; addColumn and setColumn refuse it, with a suggestion only when the converted formula passes the chart's rules. Formula problems in documents, stories and whiteboards reach assistants as warnings only.; The editor refuses to save a formula that uses itself; the dash is for a cycle that appears later.; The prototype's editor scenarios 1 to 9 run in the document calculation card, since table columns are DG-583.; The two generic editor additions for the shared component library were not proposed: that library is another repository; Atlas sets the Monaco options itself.
+
+**Known gaps:** The conformance workbook's cached values were written by Atlas, not saved by Microsoft Excel; the Excel save and re-run are in DG-456.; The chart formula conversion has not run on a production copy or live; no cloud job runs it (DG-456).; A fresh assistant session over MCP, and dark mode, phone width, paged view and PDF in a browser, are not proven (DG-456).
+
+**Where the code lives:**
+
+- `src/spec/formula`
+- `src/editor/formula`
+- `src/spec/chart-formula.mjs`
+- `src/spec/document-formulas.mjs`
+- `scripts/convert-chart-formulas.mjs`
+- `docs/formula-language.md`
 
 ### DG-93 — Marketecture kind and lane-grid layout family
 

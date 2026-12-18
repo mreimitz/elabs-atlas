@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-18T18:02:10Z"
+timestamp: "2026-12-18T18:46:52Z"
 status: "active"
 ---
 
@@ -103,7 +103,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-593-table-in-other-assets](DG-593-table-in-other-assets/item.md) — Tables in documents, stories and charts · `planned`
 * [DG-594-table-history-and-erasure](DG-594-table-history-and-erasure/item.md) — Table history, restore and erasure · `planned`
 * [DG-595-table-launch-acceptance](DG-595-table-launch-acceptance/item.md) — User tables launch acceptance · `planned`
-* [DG-596-formula-language](DG-596-formula-language/item.md) — One formula language for all Atlas assets · `planned`
 * [DG-597-test-time-parallel-db-fair-queue](DG-597-test-time-parallel-db-fair-queue/item.md) — Test time: parallel DB suites, a fair gate queue and walk timing · `planned`
 * [DG-598-a-dragged-closing-zone](DG-598-a-dragged-closing-zone/item.md) — A dragged closing zone stays inside the closing band · `planned`
 * [DG-599-visual-lens-follows-theme](DG-599-visual-lens-follows-theme/item.md) — The visual lens follows a content theme's diagram roles · `planned`
@@ -590,6 +589,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-580-create-window-the-live](completed/DG-580-create-window-the-live/item.md) — Create window: the live sheet · `done`
 * [DG-581-closing-band-artwork](completed/DG-581-closing-band-artwork/item.md) — A document design decorates the closing band · `done`
 * [DG-582-sharing-changes-turn-under-load](completed/DG-582-sharing-changes-turn-under-load/item.md) — Sharing changes get their turn under load · `done`
+* [DG-596-formula-language](completed/DG-596-formula-language/item.md) — One formula language for all Atlas assets · `done`
 * [DG-60-dialect-compatibility](completed/DG-60-dialect-compatibility/item.md) — YAML and API compatibility, migrations, and frozen corpus · `done`
 * [DG-61-product-ci](completed/DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `done`
 * [DG-64-security-hardening](completed/DG-64-security-hardening/item.md) — Managed threat model and cross-surface security hardening · `done`

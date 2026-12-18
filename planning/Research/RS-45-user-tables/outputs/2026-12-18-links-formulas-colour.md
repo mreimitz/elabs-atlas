@@ -3,7 +3,7 @@ type: "Research Output"
 title: "User tables: several links, formulas and colour"
 description: "The three additions decided for version one: several links in one cell, formulas with conditions, dates and text in the charts' language, and colour by condition from the theme."
 tags: ["research", "output", "RS-45"]
-timestamp: "2026-12-18T03:00:00Z"
+timestamp: "2026-12-18T18:46:52Z"
 status: "review"
 ---
 
@@ -56,7 +56,7 @@ Speed with several links over large tables (not measured), formulas across table
 
 | # | Question | Decision |
 | --- | --- | --- |
-| 34 | Formula language | Decided 2026-12-18, then revised the same day: Excel syntax and functions, one language and engine for all Atlas assets ([DG-596](/Roadmap/DG-596-formula-language/item.md)) |
+| 34 | Formula language | Decided 2026-12-18, then revised the same day: Excel syntax and functions, one language and engine for all Atlas assets ([DG-596](/Roadmap/completed/DG-596-formula-language/item.md)) |
 | 35 | Row-order functions in tables | Decided 2026-12-18: Not in tables |
 | 36 | Colours | Decided 2026-12-18: Four meanings from the theme plus a palette of the theme's chart colours; no free colours |
 

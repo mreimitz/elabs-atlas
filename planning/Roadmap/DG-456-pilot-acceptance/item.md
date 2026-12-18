@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-12-18T10:30:00Z"
+timestamp: "2026-12-18T19:20:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -56,6 +56,8 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The owner reviews the named frames of the spike subject, the line compute store figure model (the assembly at a quarter, a half and three quarters and the hero in its click state, from `illustration_preview` with that model as `figure`); the unit tests prove them deterministic and correctly ordered, no person has looked at them (from DG-472)
 - [ ] The owner approves the look of the Design area's read screens and of the story and document design and theme pickers against the approved prototype, from the screenshot sets of `designAreaWalk` and `designPickerWalk`; no design-critic PASS was logged after the last correction of either item (from DG-325, DG-329)
 - [ ] On a physical tablet with its pen, the owner draws 10 strokes and erases 10 on `wb-representative` with the palm resting: no stray marks, frame intervals within the stylus target by camera count, the pen feels right, and Smart assist fits strokes drawn by hand; recorded in a finding (from DG-535)
+- [ ] The owner opens and saves the formula conformance workbook once in Microsoft Excel, so its cached values are Excel's own; then the cached-value reader is written and the conformance test re-runs against them (98 % or more, every difference listed) (from DG-596)
+- [ ] The owner reads the chart formula conversion report from a copy of production before the conversion runs in production (from DG-596)
 
 ### G-IDENTITY (real Entra, groups, sign-in)
 
@@ -141,6 +143,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The owner confirms the lead decision of 2026-11-30 that daily jobs on several replicas need no lease (per-day ledger plus the rollup's advisory lock), or asks for a lease (from DG-81)
 - [ ] The owner names who may read the audit record; an administrator grants each named person's own database login the read-only `atlas_audit_reader` role and they export once with the runbook's `\copy` recipe on the live server ("Read the audit record" in `docs/managed-runbooks.md`; from DG-81)
 - [ ] The owner reviews the line figures' contact sheet (both themes and schemes, plate widths 320 and 960 px, 4 times crops of every junction, in RS-15 outputs) and the known limit that 0.5 px lines read lighter than their targets on an ordinary-resolution screen (from DG-471)
+- [ ] The chart formula conversion (`scripts/convert-chart-formulas.mjs`, in the operations image) runs on a copy of production with its proof, then live with `--apply` as `atlas_runtime`; no cloud job runs it, an operator runs it by hand per the runbook (from DG-596)
 
 ### Production readings (measurements on the live server)
 
@@ -166,6 +169,8 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] On a real phone, a whiteboard's review by touch: hold for the place menu, "Add comment here" and "Copy link here", the menu clear of the screen edge, touch targets of the menu and the pins large enough, and no keyboard hint shown (from DG-541)
 - [ ] On a real screen, a whiteboard place link's highlight and its reduced-motion form, the comment pins' tooltips and focus rings, and the contrast of a removed target's pin and of the Light highlight in both themes (from DG-541; the craft review judged stills only)
 - [ ] On a real phone, a whiteboard walkthrough in the board reader and in a Story: swipe to change steps, pinch and pan into Explore, "Back to step", and the caption's "More" (from DG-539; the walk used an emulated 390 px touch screen)
+- [ ] A fresh assistant session with only the hosted MCP and the served skill writes a chart's share-of-month column with `ALLROWS`, a document with `:value` and `:calc`, a whiteboard sum over named stickies, and fixes a misspelt name from the warnings (from DG-596)
+- [ ] In a browser, the formula editor, the document calculation card and the whiteboard calculation card in dark mode and at phone width, and the paged view and PDF of a document with calculations; the walks proved light mode at desktop width, the paged view and PDF by unit tests of the shared renderer (from DG-596)
 
 ## Linked research
 

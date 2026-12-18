@@ -82,6 +82,7 @@ document.documentElement.dataset.harness = "ready";
 
 Object.assign(window, {
   presentHarness: {
+    sessionId: session.sessionId,
     idle: () => session.idle(),
     snapshot: () => {
       const s = session.snapshot();

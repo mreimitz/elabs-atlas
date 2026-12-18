@@ -22,6 +22,7 @@
  * written.
  */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -98,7 +99,9 @@ const INIT = () => {
   };
   addEventListener("keydown", () => rec.keys.push(at()), { capture: true });
   if (location.pathname.endsWith("/audience.html")) {
-    const ear = new BroadcastChannel("atlas.story.present:concept");
+    // The channel belongs to one presentation session: the one the audience URL names.
+    const session = new URLSearchParams(location.search).get("session");
+    const ear = new BroadcastChannel(`atlas.story.present:concept:${session}`);
     ear.onmessage = (event) => {
       if (event.data?.type === "state")
         rec.heard.push({ at: at(), seq: event.data.seq });
@@ -135,9 +138,16 @@ async function presenterPage(ctx, q = {}, hash = "#story/concept") {
   await idle(page);
   return page;
 }
-async function audiencePage(ctx, q = {}) {
+/**
+ * An audience window joins one presentation session (a UUID; any other id is refused): the
+ * presenter's own, read from its harness, or, with no presenter, a new one nobody presents.
+ */
+async function audiencePage(ctx, q = {}, presenter = null) {
+  const session = presenter
+    ? await presenter.evaluate(() => window.presentHarness.sessionId)
+    : randomUUID();
   const page = await ctx.newPage();
-  await page.goto(`${base}audience.html?${query(q)}`);
+  await page.goto(`${base}audience.html?${query({ ...q, session })}`);
   await page.waitForSelector('html[data-harness="ready"]', { timeout: 60000 });
   return page;
 }
@@ -321,7 +331,7 @@ try {
       0,
       "the note is in the controls, not on the stage",
     );
-    const heldAudience = await audiencePage(ctx, { unfinished: "1" });
+    const heldAudience = await audiencePage(ctx, { unfinished: "1" }, held);
     assert.doesNotMatch(
       await heldAudience.locator("body").innerText(),
       /is empty|not finished/i,
@@ -395,37 +405,26 @@ try {
       "1: the audience window opens (noopener, same origin) and follows Continue, without notes",
     );
 
-    // 2. Explore into the diagram, step it, move its camera; a second detour; Return restores both.
+    // 2. Explore into the diagram and step it; Return comes back to the route on both. Since
+    //    DG-412 the presenter offers detours only at their route scene, never from inside a
+    //    detour, so there is no second, nested detour here. A diagram on the route keeping its
+    //    step and panned camera over a detour is the walk step presentInterruptionsWalk
+    //    (scripts/tests/managed-e2e-browser.mjs), on a real drawing in both windows.
     await act(
       presenter,
       audience,
       () => presenter.locator('[data-edge="cn-arch"]').click(),
       "s-arch",
     );
+    assert.equal(
+      await presenter.locator('[data-present-control="explore"]').count(),
+      0,
+      "no detour is offered from inside a detour",
+    );
     await act(presenter, audience, "continue", "s-arch", 1);
-    const camera = { x: 40, y: -20, zoom: 1.5 };
-    await presenter.evaluate(
-      (c) => window.presentHarness.pan("s-arch", c),
-      camera,
-    );
-    await act(
-      presenter,
-      audience,
-      () => presenter.locator('[data-edge="cn-security"]').click(),
-      "s-security",
-    );
-    await act(presenter, audience, "return", "s-arch", 1);
-    for (const page of [presenter, audience]) {
-      const s = await stand(page, "s-arch");
-      assert.deepEqual(
-        [s.beat, s.camera],
-        [1, camera],
-        "the diagram's step and camera are restored",
-      );
-    }
     await act(presenter, audience, "return", "s-overview");
     note(
-      "2: Explore enters the detour on both; Return restores the diagram's step and camera on both",
+      "2: Explore enters the detour on both, no detour is offered inside it; Return comes back to the route on both",
     );
 
     // 3 and 10. PageDown/PageUp step beats; Go-to records history and Back undoes it.
@@ -437,7 +436,9 @@ try {
       "s-value",
       1,
     );
-    // Back is the story's history (scenes, not beats): PageUp leaves the beats to the scene before.
+    // Since DG-412 Back (Left, PageUp) first steps back through the scene's builds, then
+    // through the story's history: PageUp goes to the first build, PageUp again to the scene before.
+    await act(presenter, audience, () => press(presenter, "PageUp"), "s-value");
     await act(
       presenter,
       audience,
@@ -450,7 +451,8 @@ try {
       () => press(presenter, "PageDown"),
       "s-value",
     );
-    await act(presenter, audience, "goto", "s-query");
+    // Since DG-412 a go-to is the scene's link: the pad's link button or J.
+    await act(presenter, audience, () => press(presenter, "j"), "s-query");
     await act(presenter, audience, "back", "s-value");
     note(
       "3, 10: Go-to and Back on both windows; PageDown steps the beats, PageUp goes back",
@@ -671,14 +673,15 @@ try {
       {},
       "#story/concept/s-value&present",
     );
-    const audience = await audiencePage(ctx);
+    const audience = await audiencePage(ctx, {}, presenter);
     await both(presenter, audience, "s-value");
-    assert.equal(
-      await control(presenter, "back").count(),
-      0,
-      "no Back on a deep link",
+    // Since DG-412 the pad always shows Back, and with no history Back goes along the route to
+    // the scene before: a deep link starts with no history, so Back leads there, on both windows.
+    await act(presenter, audience, "back", "s-overview");
+    await act(presenter, audience, "continue", "s-value");
+    note(
+      "3: a deep link with &present starts mid-story with no history; Back goes along the route",
     );
-    note("3: a deep link with &present starts mid-story without Back");
 
     await presenter.evaluate(() =>
       localStorage.setItem(
@@ -713,10 +716,14 @@ try {
     );
 
     // The presenter loses the story: both windows say so.
+    // A second presenter page starts a session of its own (a copied URL never joins one), so
+    // its audience is the one it opens.
     const lost = await presenterPage(ctx, { lost: "1" });
+    const lostAudience = await audiencePage(ctx, {}, lost);
+    await both(lost, lostAudience, "s-open");
     await control(lost, "continue").click();
     await lost.getByText("This story is no longer available to you").waitFor();
-    await audience
+    await lostAudience
       .getByText("This story is no longer available to you")
       .waitFor();
     note("the presenter losing the story ends it on both windows");
@@ -753,7 +760,7 @@ try {
       {},
       "#story/concept/s-overview&present",
     );
-    const audience = await audiencePage(ctx);
+    const audience = await audiencePage(ctx, {}, presenter);
     await both(presenter, audience, "s-overview");
     await audience.evaluate(() => {
       window.__applied = [];
@@ -790,6 +797,9 @@ try {
       await measure("PageDown", "s-value", 0, scene);
       await measure("PageDown", "s-value", 1, beat);
       await measure("PageDown", "s-value", 2, beat);
+      // Since DG-412 Back (PageUp) steps back through the scene's builds before the history.
+      await measure("PageUp", "s-value", 1, beat);
+      await measure("PageUp", "s-value", 0, beat);
       await measure("PageUp", "s-overview", 0, scene);
     }
     const posts = await presenter.evaluate(() =>
@@ -894,7 +904,7 @@ try {
         });
         // The ending is the same card.
         const presenter = await presenterPage(ctx, { theme });
-        const audience = await audiencePage(ctx, { theme });
+        const audience = await audiencePage(ctx, { theme }, presenter);
         await both(presenter, audience, "s-open");
         await control(presenter, "end").click();
         await audience.waitForSelector('[data-slot="audience-ending"]');
@@ -1000,7 +1010,7 @@ try {
       const { ctx, log } = await context({ width: 390, height: 844 });
       const at = `${theme} 390`;
       const presenter = await presenterPage(ctx, { theme, long: "1" });
-      const audience = await audiencePage(ctx, { theme, long: "1" });
+      const audience = await audiencePage(ctx, { theme, long: "1" }, presenter);
       await both(presenter, audience, "s-open");
       let t = await thumb(presenter);
       assert.ok(t.frame, `${at}: the phone shows the scene thumbnail`);
@@ -1067,7 +1077,7 @@ try {
         const { ctx, log } = await context({ width, height });
         const q = { theme, long: "1", many: "1", close: "1" };
         const presenter = await presenterPage(ctx, q, "#story/concept/s-next");
-        const audience = await audiencePage(ctx, q);
+        const audience = await audiencePage(ctx, q, presenter);
         await both(presenter, audience, "s-next");
         await control(presenter, "end").click();
         await presenter.waitForSelector(
@@ -1179,7 +1189,7 @@ try {
         const { ctx, log } = await context({ width, height });
         const q = { theme, long: "1", many: "1" };
         const presenter = await presenterPage(ctx, q);
-        const audience = await audiencePage(ctx, q);
+        const audience = await audiencePage(ctx, q, presenter);
         await both(presenter, audience, "s-open");
         const shoot = async (page, name) => {
           const problems = await layoutProblems(page);

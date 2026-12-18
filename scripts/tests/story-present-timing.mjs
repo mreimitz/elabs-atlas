@@ -20,8 +20,8 @@
  *
  * Every time is `performance.timeOrigin + performance.now()` in its own page; both pages run in
  * one browser, so they share the clock. Seven runs, each in a fresh browser context: the route
- * part (PageDown to "Business value", two PageDown beats, PageUp back over history) is walked
- * once to mount its scenes (warm), then timed. Worst-run rule as in study 8: each category's
+ * part (PageDown to "Business value", two PageDown beats, PageUp back over both builds and the
+ * history) is walked once to mount its scenes (warm), then timed. Worst-run rule as in study 8: each category's
  * worst sample is checked against its budget, the medians are printed beside it. The 1-minute
  * load average is read before each context opens and written with the samples to the evidence
  * folder (default `.local/review/story/DG-291-timing/`, ATLAS_EVIDENCE). Study 8 measured under a load
@@ -223,8 +223,12 @@ try {
     await presenter.waitForSelector('html[data-harness="ready"]', {
       timeout: 60000,
     });
-    const audience = await ctx.newPage();
-    await audience.goto(`${base}audience.html?theme=light&many=1`);
+    // The audience window joins the presenter's own presentation session (its id is in the
+    // URL the presenter opens), so it is opened the way a presenter opens it.
+    const [audience] = await Promise.all([
+      ctx.waitForEvent("page"),
+      presenter.locator('[data-present-control="open-audience"]').click(),
+    ]);
     await audience.waitForSelector('html[data-harness="ready"]', {
       timeout: 60000,
     });
@@ -250,6 +254,9 @@ try {
       ["PageDown", "s-value", 0, "scene"],
       ["PageDown", "s-value", 1, "beat"],
       ["PageDown", "s-value", 2, "beat"],
+      // Since DG-412 Back (PageUp) steps back through the scene's builds before the history.
+      ["PageUp", "s-value", 1, "beat"],
+      ["PageUp", "s-value", 0, "beat"],
       ["PageUp", "s-overview", 0, "scene"],
     ];
     // Warm: every scene of the route mounted once in this context.

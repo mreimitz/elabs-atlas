@@ -24439,6 +24439,117 @@ const AUTHORING_PNG_BASE64 =
  * reader's upload is refused with 404 on both the older assets route and the Media route, and
  * the reader's page has no source editor. Saved text is read through the API.
  */
+/**
+ * DG-577: typing over a line selected backwards (Shift+Home) keeps every typed character, the
+ * first one included, in the document Source editor and the diagram YAML editor. Both run Monaco
+ * with its textarea input (`editContext: false`, for assistive tech); Monaco 0.55.1 wrote a
+ * backward selection into that textarea reversed and dropped the first character typed over it
+ * (`patches/monaco-editor@0.55.1.patch`). Shift+ArrowLeft across the whole line is the same case.
+ */
+async function sourceTypeOverWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: typing over a backward selection`;
+  const errorsBefore = admin.errors.length;
+  const runTag = randomUUID().slice(0, 8);
+  const personal = await api(admin, "GET", "/api/v1/personal?limit=50");
+  const folder = (slot) =>
+    (personal.body?.children?.items ?? []).find((one) => one.slot === slot)?.id;
+  const createIn = (slot, title, kind, yaml) =>
+    api(admin, "POST", "/api/v1/documents", {
+      folderId: folder(slot),
+      title,
+      kind,
+      yaml,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+  const docTitle = `Type over ${runTag}`;
+  const diagramTitle = `Type over diagram ${runTag}`;
+  const doc = await createIn(
+    "personal-documents",
+    docTitle,
+    "doc",
+    `# ${docTitle}\n`,
+  );
+  const diagram = await createIn(
+    "personal-diagrams",
+    diagramTitle,
+    "diagram",
+    referencedYaml(diagramTitle),
+  );
+  const ids = [doc.body?.id, diagram.body?.id];
+  check(
+    `Setup: ${adminName} makes a document and a diagram in Personal`,
+    personal.status === 200 && doc.status === 201 && diagram.status === 201,
+    `${personal.status} ${doc.status} ${diagram.status}`,
+  );
+  const openInEdit = async (id) => {
+    await admin.goto(`${origin}/#m/doc/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    const edit = admin.locator('[data-slot="managed-document-edit"]');
+    await expect(edit).toBeVisible({ timeout: 60000 });
+    // The toggle is named Edit in View and Done in Edit.
+    const inEdit = await expect(edit)
+      .toHaveAccessibleName("Done", { timeout: 3000 })
+      .then(() => true)
+      .catch(() => false);
+    if (!inEdit) await edit.click();
+    await expect(edit).toHaveAccessibleName("Done", { timeout: 30000 });
+  };
+  // Types `first`, selects the line backwards, types `second` over it.
+  const typeOver = async (first, select, second) => {
+    await typeAtEnd(admin, first);
+    if (select === "Shift+Home") await admin.keyboard.press("Shift+Home");
+    else
+      for (let i = 0; i < first.trim().length; i++)
+        await admin.keyboard.press("Shift+ArrowLeft");
+    await admin.keyboard.type(second);
+  };
+  try {
+    // 1. The document Source editor: a heading typed over another keeps its `#`.
+    await openInEdit(ids[0]);
+    await chooseSourceEditor(admin);
+    await expect(admin.locator(".monaco-editor textarea").first()).toBeAttached(
+      { timeout: 60000 },
+    );
+    await typeOver("\n\n# first", "Shift+Home", "# second");
+    await typeOver("\n\n- one", "Shift+ArrowLeft", "- two");
+    await verify(
+      `${who}: in the document Source, "# second" typed over "# first" after Shift+Home keeps its "#", and "- two" over "- one" after Shift+ArrowLeft keeps its "-"`,
+      () =>
+        expect
+          .poll(async () => (await headOf(admin, ids[0])).yaml ?? "", {
+            timeout: 60000,
+          })
+          // DG-408: the saved heading carries its id, `# second {#s-…}`.
+          .toMatch(/\n# second(?: \{#[^}\s]+\})?\n+- two\s*$/),
+    );
+    // 2. The diagram YAML editor: a comment line typed over another keeps its `#`.
+    await openInEdit(ids[1]);
+    await expect(admin.locator(".monaco-editor textarea").first()).toBeAttached(
+      { timeout: 60000 },
+    );
+    await typeOver("\n# first", "Shift+Home", "# second");
+    await verify(
+      `${who}: in the diagram YAML, "# second" typed over "# first" after Shift+Home keeps its "#"`,
+      () =>
+        expect
+          .poll(async () => (await headOf(admin, ids[1])).yaml ?? "", {
+            timeout: 60000,
+          })
+          .toMatch(/\n# second\s*$/),
+    );
+    check(
+      `${who}: no page errors`,
+      admin.errors.length === errorsBefore,
+      admin.errors.slice(errorsBefore).join(" | "),
+    );
+  } finally {
+    await deleteDocuments(admin, ids);
+  }
+}
+
 async function documentAuthoringWalk(
   origin,
   { admin, adminName, reader, readerName },
@@ -103393,6 +103504,8 @@ function walkSteps(origin) {
     admin(documentFiguresWalk),
     // Step 21k (DG-139): authoring aids, a pasted image, a reader who cannot upload.
     adminAndReader(documentAuthoringWalk),
+    // DG-577: typing over a line selected with Shift+Home keeps the first typed character.
+    admin(sourceTypeOverWalk),
     // Step 21l (DG-143): a part's uses, and its users' owners hear when it is published again.
     adminAndReader(documentChangeAwarenessWalk),
     // Step 21m (DG-142): a document includes another whole and one of its sections, with provenance on hover.

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-18T07:47:08Z"
+timestamp: "2026-12-18T07:51:10Z"
 status: "active"
 ---
 
@@ -92,7 +92,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-567-whiteboard-stale-proposal-combine](DG-567-whiteboard-stale-proposal-combine/item.md) — Combine a stale whiteboard proposal · `planned`
 * [DG-570-approved-design-drafts-leave](DG-570-approved-design-drafts-leave/item.md) — Approved design drafts leave the Personal list · `planned`
 * [DG-572-backup-restore-covers-every](DG-572-backup-restore-covers-every/item.md) — Backup restore covers every content kind · `active`
-* [DG-577-source-editor-first-character](DG-577-source-editor-first-character/item.md) — Source editor keeps the first typed character · `planned`
+* [DG-577-source-editor-first-character](DG-577-source-editor-first-character/item.md) — Source editor keeps the first typed character · `active`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `planned`
 * [DG-581-closing-band-artwork](DG-581-closing-band-artwork/item.md) — A document design decorates the closing band · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`

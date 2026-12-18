@@ -18,7 +18,7 @@ patchedDependencies:
     hash: 2nkf7mcj7ca7ycaztbao4uppja
     path: patches/@xyflow__react@12.11.1.patch
   monaco-editor@0.55.1:
-    hash: okmr7oliosjf6g2t36kqfla52q
+    hash: gwlkbelj7y3sqqquu3gr2izr6u
     path: patches/monaco-editor@0.55.1.patch
 
 importers:
@@ -45,7 +45,7 @@ importers:
         version: 6.0.0(@elabs-ai/components-icons@6.0.0(react@19.3.0))(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@elabs-ai/components-ui@6.0.0(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(motion@12.43.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
       '@elabs-ai/components-editor':
         specifier: 6.0.0
-        version: 6.0.0(patch_hash=bxdah36hul4fksxcyxwc3hleca)(@codemirror/language@6.12.4)(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@elabs-ai/components-ui@6.0.0(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(motion@12.43.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(monaco-editor@0.55.1(patch_hash=okmr7oliosjf6g2t36kqfla52q))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)
+        version: 6.0.0(patch_hash=bxdah36hul4fksxcyxwc3hleca)(@codemirror/language@6.12.4)(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@elabs-ai/components-ui@6.0.0(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(motion@12.43.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(monaco-editor@0.55.1(patch_hash=gwlkbelj7y3sqqquu3gr2izr6u))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)
       '@elabs-ai/components-flow':
         specifier: 6.0.0
         version: 6.0.0(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@elabs-ai/components-ui@6.0.0(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(motion@12.43.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(@xyflow/react@12.11.1(patch_hash=2nkf7mcj7ca7ycaztbao4uppja)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(elkjs@0.12.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -108,7 +108,7 @@ importers:
         version: 4.7.0
       monaco-editor:
         specifier: 0.55.1
-        version: 0.55.1(patch_hash=okmr7oliosjf6g2t36kqfla52q)
+        version: 0.55.1(patch_hash=gwlkbelj7y3sqqquu3gr2izr6u)
       nodemailer:
         specifier: 10.6.1
         version: 10.6.1
@@ -5366,7 +5366,7 @@ snapshots:
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
 
-  '@elabs-ai/components-editor@6.0.0(patch_hash=bxdah36hul4fksxcyxwc3hleca)(@codemirror/language@6.12.4)(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@elabs-ai/components-ui@6.0.0(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(motion@12.43.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(monaco-editor@0.55.1(patch_hash=okmr7oliosjf6g2t36kqfla52q))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)':
+  '@elabs-ai/components-editor@6.0.0(patch_hash=bxdah36hul4fksxcyxwc3hleca)(@codemirror/language@6.12.4)(@codemirror/state@6.7.6)(@codemirror/view@6.43.13)(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@elabs-ai/components-ui@6.0.0(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(motion@12.43.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(monaco-editor@0.55.1(patch_hash=gwlkbelj7y3sqqquu3gr2izr6u))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(typescript@5.9.3)':
     dependencies:
       '@elabs-ai/components-tokens': 6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3)
       '@elabs-ai/components-ui': 6.0.0(@elabs-ai/components-tokens@6.0.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tailwindcss@4.3.3))(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(motion@12.43.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -5380,7 +5380,7 @@ snapshots:
       mdast-util-directive: 3.1.0
       mermaid: 11.17.2
       micromark-extension-directive: 4.0.0
-      monaco-editor: 0.55.1(patch_hash=okmr7oliosjf6g2t36kqfla52q)
+      monaco-editor: 0.55.1(patch_hash=gwlkbelj7y3sqqquu3gr2izr6u)
       react: 19.3.0
       react-dom: 19.3.0(react@19.3.0)
       remark-directive: 4.0.0
@@ -9644,7 +9644,7 @@ snapshots:
 
   modern-screenshot@4.7.0: {}
 
-  monaco-editor@0.55.1(patch_hash=okmr7oliosjf6g2t36kqfla52q):
+  monaco-editor@0.55.1(patch_hash=gwlkbelj7y3sqqquu3gr2izr6u):
     dependencies:
       dompurify: 3.2.7
       marked: 14.0.0

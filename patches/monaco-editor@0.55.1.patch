@@ -1,3 +1,29 @@
+diff --git a/esm/vs/editor/browser/controller/editContext/screenReaderUtils.js b/esm/vs/editor/browser/controller/editContext/screenReaderUtils.js
+index df5c41a9d9d723d804a5930a43d08c12892374c9..45852be634234226861651ee299454b9b8ec3a72 100644
+--- a/esm/vs/editor/browser/controller/editContext/screenReaderUtils.js
++++ b/esm/vs/editor/browser/controller/editContext/screenReaderUtils.js
+@@ -52,16 +52,11 @@ class SimplePagedScreenReaderStrategy {
+         if (trimLongText && text.length > 2 * LIMIT_CHARS) {
+             text = text.substring(0, LIMIT_CHARS) + String.fromCharCode(8230) + text.substring(text.length - LIMIT_CHARS, text.length);
+         }
+-        let selectionStart;
+-        let selectionEnd;
+-        if (selection.getDirection() === 0 /* SelectionDirection.LTR */) {
+-            selectionStart = pretext.length;
+-            selectionEnd = pretext.length + text.length;
+-        }
+-        else {
+-            selectionEnd = pretext.length;
+-            selectionStart = pretext.length + text.length;
+-        }
++        // Always forward. A backward selection used to give selectionStart > selectionEnd:
++        // textarea.setSelectionRange(end-of-line, 0) collapses to 0, and deduceInput takes
++        // selectionStart as the common prefix, so the first typed character was lost.
++        const selectionStart = pretext.length;
++        const selectionEnd = pretext.length + text.length;
+         return {
+             value: pretext + text + posttext,
+             selection: selection,
 diff --git a/esm/vs/editor/standalone/browser/standaloneCodeEditor.js b/esm/vs/editor/standalone/browser/standaloneCodeEditor.js
 index a9b149568285c24ee534af2214f8b6a5a3e17638..3351aad9a0cefe3ea35f35e296e84da6ab478fbf 100644
 --- a/esm/vs/editor/standalone/browser/standaloneCodeEditor.js

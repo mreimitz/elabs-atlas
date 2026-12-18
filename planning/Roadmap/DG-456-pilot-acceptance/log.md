@@ -2,6 +2,7 @@
 
 ## 2026-12-18
 
+* **Added from DG-577 (source editor keeps the first typed character)**: one step in "Other": typing over a backward selection in real Firefox and Safari. DG-577 proved Chromium in the walk and read the other two from the code; this machine has no matching Firefox or WebKit build (lead decision 2026-12-18).
 * **Added from DG-539 (whiteboard walkthrough and Story scene)**: one step in "Other": playing a walkthrough by touch on a real phone, in the board reader and in a Story. The walk used an emulated phone screen.
 * **Added from DG-541 (whiteboard review and recovery)**: two steps in "Other": the touch review on a real phone, and the highlight, motion, focus and measured contrast on a real screen. The craft review judged still captures only.
 

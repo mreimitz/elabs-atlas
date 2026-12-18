@@ -276,6 +276,13 @@ the text. While an image could not be added and nothing is selected, `Tab` goes 
 "Remove" buttons first and from there to the first object; `Esc`, and `Shift` `Tab` on the first
 button, go back to the canvas.
 
+`Mod` `C`, or "Copy" in an object's menu (DG-542), copies the selection to paste on this board or
+another one. `Mod` `V` on a board then places the copies as one undo step, at the pointer or in the
+middle, with new IDs; connectors between copied objects stay connected. A reference the person
+pasting cannot open, and a picture that could not be copied, stay out; a note over the board says
+how many things were not copied, and "Details" says what. On a board that is only viewed, the paste
+is refused in words and nothing is written.
+
 | Keys                          | Second binding | What it does                                                                                                                                  |
 | ----------------------------- | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
 | `V`                           |                | The Select tool                                                                                                                               |
@@ -304,6 +311,7 @@ button, go back to the canvas.
 | `Shift` `Enter`               |                | On an Outline entry, add the object to the selection or take it out (Shift+click does too)                                                    |
 | `Esc`                         |                | Cancel a drag, then go back to the Select tool, then clear the selection                                                                      |
 | `Mod` `D`                     |                | Duplicate the selection, 16 units to the side                                                                                                 |
+| `Mod` `C`                     |                | Copy the selection, to paste on this board or another                                                                                         |
 | `Mod` `V`                     |                | Place an image or text from the clipboard at the pointer, else in the middle                                                                  |
 | `Mod` `Shift` `V`             |                | Preview the clipboard's text as sticky notes (Enter places them, Esc cancels)                                                                 |
 | `Delete`                      | `Backspace`    | Delete the selection                                                                                                                          |

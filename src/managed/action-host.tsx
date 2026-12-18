@@ -32,7 +32,7 @@ import { forgetExternalDocument } from "../state/external-documents";
 import { managedPath } from "../state/managed-path";
 import { AccessDialog, type AccessTarget } from "./access-dialog";
 import { managedErrorMessage } from "./client";
-import { makeCopy } from "./copy-document";
+import { makeCopy, type CopySource } from "./copy-document";
 import { DeleteDocumentDialog, type DeleteTarget } from "./delete-document";
 import {
   maybePackagedDraft,
@@ -171,7 +171,7 @@ export type ActionRequest = (
    */
   | {
       kind: "copy";
-      document: Pick<ManagedDocument, "publicationId" | "title">;
+      document: CopySource;
       suggest?: boolean;
     }
 ) & {

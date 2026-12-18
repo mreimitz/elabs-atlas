@@ -2368,6 +2368,109 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
     },
   );
 
+  await t.test(
+    "DG-542 C2/C3: a whiteboard's own copy clones the board's charts, and no chart its copier may not read",
+    async () => {
+      const SECRET = "Umbrafinch ledger";
+      const closed = await folder("Closed");
+      const hidden = await create(dana, closed, SECRET, "chart", chartText(70));
+      const board = await create(
+        bob,
+        team,
+        "Copy board",
+        "whiteboard",
+        boardText(),
+      );
+      const chart = ok(await make(bob, board, "Board chart", 71), 201).id;
+      const text = boardText(chart).replace(
+        "\nareas:\n",
+        () =>
+          `\n  - { id: p-hidden, type: placement, asset: ${hidden}, resolution: live, box: { x: 400, y: 600, w: 300, h: 200 } }\nareas:\n`,
+      );
+      // Dana reads both charts; Carol, who copies, reads only the board's own.
+      const head = await save(dana, board, text);
+      const before = { board: await row(board), chart: await row(chart) };
+      const copyOf = (who, body = {}) =>
+        http(who, "POST", `/api/v1/documents/${board}/copy`, { body });
+      const made = await copyOf(carol);
+      assert.equal(made.status, 201, made.body);
+      assert.doesNotMatch(made.body, new RegExp(SECRET));
+      const copy = made.json.id;
+      assert.equal(made.json.title, "Copy board (copy)");
+      const copied = await row(copy);
+      assert.equal(copied.visibility, "private");
+      assert.equal(copied.owner_id, carol.actor.id);
+      assert.equal(copied.parent_document_id, null);
+      // One clone: the board's own chart, under a new ID, as saved, in the copy.
+      const clones = await chartsOf(copy);
+      assert.equal(clones.length, 1);
+      const [clone] = clones;
+      assert.notEqual(clone, chart);
+      const cloned = await row(clone);
+      assert.equal(cloned.kind, "chart");
+      assert.equal(cloned.folder_id, copied.folder_id);
+      assert.equal(cloned.visibility, "private");
+      assert.equal(cloned.owner_id, carol.actor.id);
+      assert.equal(
+        await textOf(cloned.head_revision_id),
+        await textOf(before.chart.head_revision_id),
+      );
+      // The copy's text names the clone in place of the board's chart, and the hidden chart as
+      // it was, and nothing else differs.
+      assert.equal(
+        await textOf(copied.head_revision_id),
+        (await textOf(head)).replace(chart, clone),
+      );
+      assert.equal(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM documents WHERE title=$1",
+            [SECRET],
+          )
+        ).rows[0].n,
+        1,
+      );
+      // The copy shows its own chart and keeps the hidden one hidden from Carol.
+      const placements = ok(await get(carol, `documents/${copy}/placements`));
+      const shown = Object.fromEntries(
+        placements.placements.map((x) => [x.id, x]),
+      );
+      assert.equal(shown["p-chart"].access, "ok");
+      assert.equal(
+        shown["p-chart"].resolvedRevisionId,
+        cloned.head_revision_id,
+      );
+      assert.equal(shown["p-hidden"].access, "restricted");
+      assert.doesNotMatch(JSON.stringify(placements), new RegExp(SECRET));
+      // The board and its chart are as they were.
+      assert.deepEqual(await row(board), before.board);
+      assert.deepEqual(await row(chart), before.chart);
+      assert.deepEqual(await chartsOf(board), [chart]);
+      // Dana, who reads the hidden chart too, still gets only the board's own one cloned.
+      const hers = ok(await copyOf(dana), 201).id;
+      assert.equal((await chartsOf(hers)).length, 1);
+      // Over MCP the same.
+      const viaTool = await toolOk(carol, "whiteboard", {
+        verb: "copy",
+        documentId: board,
+        title: "Mine",
+      });
+      assert.equal(viaTool.verb, "copy");
+      assert.equal(viaTool.document.title, "Mine");
+      assert.equal((await chartsOf(viaTool.document.id)).length, 1);
+      assert.doesNotMatch(JSON.stringify(viaTool), new RegExp(SECRET));
+      // Zoe reads nothing of the board: the answer of an unknown board.
+      const refused = await copyOf(zoe);
+      assert.equal(refused.status, 404, refused.body);
+      await toolRefused(
+        zoe,
+        "whiteboard",
+        { verb: "copy", documentId: board },
+        "not-found",
+      );
+    },
+  );
+
   await t.test("the purge removes the charts with the document", async () => {
     await fixture("UPDATE subjects SET atlas_administrator=true WHERE id=$1", [
       erin.actor.id,

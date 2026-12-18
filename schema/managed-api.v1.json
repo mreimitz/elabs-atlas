@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.93.0",
+    "version": "1.94.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -7932,6 +7932,106 @@
           "503": { "$ref": "#/components/responses/Error503" }
         },
         "description": "Make a new chart that belongs to parentDocumentId (a document, story or whiteboard) with this chart's title and exactly the text of its revision revisionId. The caller may read that revision (document.read) and change the parent (document.write); otherwise 404. The copy is a chart of its own: later changes to either never reach the other. It is not placed: the parent's next save names it. 400 when this document is no chart or the parent's kind owns none; 409 conflict when the parent already owns 200 charts; 422 when the text does not pass today's chart checks. Audited as document.create. A refusal writes nothing."
+      }
+    },
+    "/api/v1/documents/{documentId}/copy": {
+      "post": {
+        "operationId": "copyWhiteboard",
+        "summary": "copy a whiteboard into the caller's Personal area",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "copy.create",
+        "x-work-item": "DG-542",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyWhiteboard"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Document"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "DG-542 (1.94.0): whoever may read this whiteboard copies the version they read (its head as GET /documents/{documentId} answers it, else its current publication) into the root of their own Personal area. The copy is private and has no origin, so no proposal leads back to the board. Every picture the board shows is filed into the copy's own Media. The charts the board owns and the caller may read are cloned with new IDs, and the copy's placements name the clones; a chart the caller may not read is not cloned and its placement keeps naming the original. Every other placement names the same document as before; nothing of it is copied. Comments, history and publications stay with the board. The same copy rules as POST /copies decide (copy.create): the caller reads every picture and pin of the copied version, and the destination is their own. 400 when the document is not a whiteboard; 404 when the caller may not read it; 409 precondition-failed when the board or one of its charts changed while it was copied, try again. A refusal writes nothing."
       }
     },
     "/api/v1/documents/{documentId}/move-to-library": {
@@ -33734,6 +33834,19 @@
         "additionalProperties": false,
         "description": "The document's new name, validated like Document.title. It changes what Atlas shows, never the YAML title."
       },
+      "CopyWhiteboard": {
+        "type": "object",
+        "description": "DG-542 (1.94.0): the copy's title, else the board's title followed by (copy).",
+        "properties": {
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+          }
+        },
+        "additionalProperties": false
+      },
       "MakeLocalCopy": {
         "type": "object",
         "description": "DG-574: the document, story or whiteboard that gets the copy, and the chart revision whose text it takes.",
@@ -54945,7 +55058,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.72.0"
+      "version": "4.73.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -55764,7 +55877,8 @@
           "saveRevision",
           "getWhiteboardPlacements",
           "getStoryManifest",
-          "listMedia"
+          "listMedia",
+          "copyWhiteboard"
         ],
         "actions": [
           "mcp.connect",
@@ -55772,9 +55886,10 @@
           "history.read",
           "publication.read",
           "document.create",
-          "document.write"
+          "document.write",
+          "copy.create"
         ],
-        "authorization": "DG-533 facade (contract 4.35.0), opt-in group whiteboards. Each verb calls the same services as the hosted document routes, as the key's person, with the same checks. contract: static, no read. read: getDocument and getRevision for a person who reads the board, else getPublishedDocument (the current publication's revision, source publication, no etag); any other kind and an unreadable board are not-found; a scope resolves through the whiteboard scope resolver under the same document read rule (a scope naming nothing answers target-missing); each placement carries its access by the rule of getWhiteboardPlacements (contract 4.46.0): one whose document the person may not read, or that does not exist, answers only {id, box, access: restricted}. Writes nothing. create: createDocument (kind whiteboard) under document.create in folderId (default the caller's Personal top), with the Public guard (DG-315); the optional idempotencyKey is the content create's. validate: with documentId and operations, getDocument, getRevision and saveRevision as a dry run (document.write); nothing is saved. write: getDocument, getRevision and saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId; a stale one is precondition-failed or conflict naming the current revision; operations apply to expectedRevisionId's text, a refused operation refuses the call; the Public guard applies; revision kind mcp; the generic idempotencyKey replays the first answer's ids. A document that operation place, or insert of a placement, names is first read by the same rule: unreadable and unknown are the same not-found; a part must be a scene of the story (getStoryManifest). With resolution approved (4.48.0; place, insert of a placement, or an update of asset, part or resolution that leaves the placement approved after the last operation) the same read must find the document's current publication, and a part is a scene of that publication: a document without one is invalid-request for a person who reads its head, and a publication the person may not read is the same not-found. Operation image (DG-536, 4.47.0) reads the picture's name with listMedia as the person; whether the board may show the picture is saveRevision's decision, so a picture the person may not use here and an unknown one are the same validation-failed. reviewBasePublicationId goes to saveRevision, which decides publication.read on it, at the commit too."
+        "authorization": "DG-533 facade (contract 4.35.0), opt-in group whiteboards. Each verb calls the same services as the hosted document routes, as the key's person, with the same checks. contract: static, no read. read: getDocument and getRevision for a person who reads the board, else getPublishedDocument (the current publication's revision, source publication, no etag); any other kind and an unreadable board are not-found; a scope resolves through the whiteboard scope resolver under the same document read rule (a scope naming nothing answers target-missing); each placement carries its access by the rule of getWhiteboardPlacements (contract 4.46.0): one whose document the person may not read, or that does not exist, answers only {id, box, access: restricted}. Writes nothing. create: createDocument (kind whiteboard) under document.create in folderId (default the caller's Personal top), with the Public guard (DG-315); the optional idempotencyKey is the content create's. validate: with documentId and operations, getDocument, getRevision and saveRevision as a dry run (document.write); nothing is saved. write: getDocument, getRevision and saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId; a stale one is precondition-failed or conflict naming the current revision; operations apply to expectedRevisionId's text, a refused operation refuses the call; the Public guard applies; revision kind mcp; the generic idempotencyKey replays the first answer's ids. A document that operation place, or insert of a placement, names is first read by the same rule: unreadable and unknown are the same not-found; a part must be a scene of the story (getStoryManifest). With resolution approved (4.48.0; place, insert of a placement, or an update of asset, part or resolution that leaves the placement approved after the last operation) the same read must find the document's current publication, and a part is a scene of that publication: a document without one is invalid-request for a person who reads its head, and a publication the person may not read is the same not-found. Operation image (DG-536, 4.47.0) reads the picture's name with listMedia as the person; whether the board may show the picture is saveRevision's decision, so a picture the person may not use here and an unknown one are the same validation-failed. reviewBasePublicationId goes to saveRevision, which decides publication.read on it, at the commit too. copy (DG-542, 4.73.0): copyWhiteboard under copy.create, as the hosted route: the version the person reads (the head by the document read rule, else the current publication) into the top of their Personal area, private and without origin; the pictures into the copy's own Media, the board's own charts the person may read cloned with new IDs that the copy's placements name; each call makes another copy."
       },
       {
         "name": "chart",

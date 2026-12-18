@@ -2,7 +2,7 @@ import {
   designDraftText,
   SHIPPED_DESIGN_HEADERS,
 } from "./design-draft-text.mjs";
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
 import { keepsStoredTitle, shownTitle } from "./shown-title.mjs";
 import { SECTION_CODES } from "./story-diagnostics.mjs";
@@ -67,7 +67,9 @@ import {
 } from "./source-selection.mjs";
 import { canonicalMetadata } from "./content-compatibility.mjs";
 import { MAX_OWNED_CHARTS, OWNED_KIND, mayOwnCharts } from "./owned-charts.mjs";
-import { lockDocument } from "./owned-chart-cascade.mjs";
+import { lockDocument, ownedChartsOf } from "./owned-chart-cascade.mjs";
+import { readChecks } from "./used-in-services.mjs";
+import { rebindAssets } from "../../src/spec/whiteboard-remap.mjs";
 import { catalogLookup } from "./document-flatten.mjs";
 import { editComponentLink } from "./component-edit.mjs";
 import { ensurePersonalRoot } from "./folder-services.mjs";
@@ -3030,6 +3032,190 @@ export function createContentServices(config) {
     });
   }
   /**
+   * DG-542 (product decision 2026-12-18): a whiteboard's own copy, POST
+   * /api/v1/documents/{id}/copy. Whoever reads the board copies the version they
+   * read (its head as GET /documents/{id} answers it, else its current publication)
+   * into their own Personal area: private, with no origin, so no proposal leads
+   * back. Its pictures are filed into the copy's own Media. The charts the board
+   * owns and the copier may read are cloned with new IDs, and the copy's
+   * placements name the clones; a chart the copier may not read is not cloned, so
+   * its placement keeps naming the original and stays restricted for them. Nothing
+   * else a placement names is copied: the copy names the same documents.
+   */
+  async function copyWhiteboard({ actor, documentId, input, requestId }) {
+    requireUuid(documentId);
+    const { title } = validateRequest("CopyWhiteboard", input ?? {});
+    commandAudit(actor, "copy.create", requestId);
+    const checks = readChecks(c),
+      // Each source on a budget of its own, as the placements of a board are read.
+      ownChecks = readChecks({
+        ...c,
+        load: (tx, a, state, ...rest) =>
+          c.load(
+            tx,
+            a,
+            { ...state, readBudget: { ...state.readBudget } },
+            ...rest,
+          ),
+      });
+    const sourceOf = (read) =>
+      read.source === "head"
+        ? { kind: "document", id: read.d.id, revisionId: read.d.headRevisionId }
+        : { kind: "publication", id: read.d.publicationId };
+    /** The board and the charts the caller reads, each with the revision they read. */
+    async function readSources(tx, state) {
+      const board = await checks.readAccess(tx, actor, state, documentId);
+      if (assetKind(board.d.kind)?.format !== "whiteboard")
+        throw new StoreError("invalid-input");
+      if (!board.revision) throw new StoreError("store-unavailable");
+      const charts = [];
+      for (const id of [...(await ownedChartsOf(tx, board.d))].sort()) {
+        try {
+          const read = await ownChecks.readAccess(tx, actor, state, id);
+          if (read.revision && read.d.kind === OWNED_KIND) charts.push(read);
+        } catch (error) {
+          if (error?.code !== "not-found") throw error;
+        }
+      }
+      return { board, charts };
+    }
+    const same = (a, b) =>
+      a.board.source === b.board.source &&
+      a.board.revision.id === b.board.revision.id &&
+      a.board.d.folderId === b.board.d.folderId &&
+      a.charts.length === b.charts.length &&
+      a.charts.every(
+        (x, i) =>
+          x.d.id === b.charts[i].d.id &&
+          x.source === b.charts[i].source &&
+          x.revision.id === b.charts[i].revision.id,
+      );
+    const initial = await c.store.read(async (tx) =>
+      readSources(tx, await c.authenticate(tx, actor)),
+    );
+    exactSource(initial.board.revision.yaml);
+    const destinationFolderId = (
+      await ensurePersonalRoot(c, { actor, requestId })
+    ).value.id;
+    return c.store.transaction(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      await lock(
+        tx,
+        [documentId, ...initial.charts.map((x) => x.d.id)],
+        actor,
+        state,
+      );
+      const f = await authorized(
+        tx,
+        actor,
+        state,
+        "copy.create",
+        sourceOf(initial.board),
+        { authorId: actor.id, destinationFolderId },
+      );
+      const now = await readSources(tx, state);
+      if (!same(initial, now)) throw new StoreError("precondition-failed");
+      const { board, charts } = now,
+        r = board.revision;
+      await requireKindsPlaceable(
+        tx,
+        c,
+        state,
+        destinationFolderId,
+        [board.d.kind],
+        {
+          outsidePublic: !mayBePublic(f, destinationFolderId),
+        },
+      );
+      await profilesPlaceable(tx, c, state, destinationFolderId, [
+        board.d.kind,
+      ]);
+      // Each clone a new ID, named in the copy's text in place of the original's, at the
+      // same length; a text that cannot be rebound exactly keeps every original.
+      const ids = Object.fromEntries(charts.map((x) => [x.d.id, randomUUID()]));
+      const rebound = rebindAssets(r.yaml, ids);
+      const cloned = rebound === null ? [] : charts,
+        text = rebound?.text ?? r.yaml;
+      const d = await tx.documents.createWithRevision({
+        folderId: destinationFolderId,
+        ownerId: actor.id,
+        title: title ?? `${shownTitle(board.d.title).slice(0, 493)} (copy)`,
+        kind: board.d.kind,
+        visibility: "private",
+        catalogSource: null,
+        revision: {
+          sourceBytes: text === r.yaml ? r.sourceBytes : exactSource(text),
+          actorId: actor.id,
+          schemaVersion: r.schemaVersion,
+          rendererVersion: r.rendererVersion,
+          summary: "",
+          valid: r.valid,
+          diagnostics: r.diagnostics,
+          reviewBasePublicationId: null,
+          dependencies: r.dependencies,
+          overrideBases: [],
+          manifest: r.manifest?.version === 2 ? r.manifest : undefined,
+          assetIds: r.assetIds,
+        },
+        audit: commandAudit(actor, "copy.create", requestId),
+      });
+      if (r.assetIds.length) {
+        const named = await sourceMediaNames(tx, c, actor, state, {
+          documentId,
+          revisionId: r.id,
+        });
+        await fileIntoMedia(tx, {
+          documentId: d.id,
+          revisionId: d.headRevisionId,
+          pictures: r.assetIds.map((assetId) => ({
+            assetId,
+            name: named.get(assetId) ?? null,
+          })),
+          createdBy: actor.id,
+          createdAt: new Date(state.now).toISOString(),
+        });
+      }
+      for (const chart of cloned) {
+        const cr = chart.revision;
+        await tx.documents.createWithRevision({
+          id: ids[chart.d.id],
+          folderId: destinationFolderId,
+          ownerId: actor.id,
+          title: chart.d.title,
+          kind: OWNED_KIND,
+          visibility: "private",
+          parentDocumentId: d.id,
+          catalogSource: null,
+          revision: {
+            sourceBytes: cr.sourceBytes,
+            actorId: actor.id,
+            schemaVersion: cr.schemaVersion,
+            rendererVersion: cr.rendererVersion,
+            summary: "",
+            valid: cr.valid,
+            diagnostics: cr.diagnostics,
+            reviewBasePublicationId: null,
+            dependencies: cr.dependencies,
+            overrideBases: [],
+            manifest: cr.manifest?.version === 2 ? cr.manifest : undefined,
+            assetIds: cr.assetIds,
+          },
+          audit: commandAudit(actor, "copy.create", requestId),
+        });
+      }
+      const result = await prove(tx, actor, state, d);
+      return {
+        value: documentDto(await withOwner(tx, c.settings.tenantId, result.d)),
+        etag: tags.aggregateEtag({
+          tenantId: c.settings.tenantId,
+          kind: "document",
+          id: d.id,
+          version: String(result.d.version),
+        }),
+      };
+    });
+  }
+  /**
    * The reads of `copyPublication` (who may, the source, the Personal root), answering
    * `commit(tx, state)`, which makes the copy in a write transaction whose `state` its caller
    * authenticated there. DG-551: a bundle import commits several copies in one transaction;
@@ -3480,6 +3666,10 @@ export function createContentServices(config) {
       return placeProjectFile(tx, args);
     },
     copy,
+    copyWhiteboard(args) {
+      closedInput(args, ["actor", "documentId", "input", "requestId"]);
+      return copyWhiteboard(args);
+    },
     rename,
     async linkComponent(args) {
       closedInput(args, ["actor", "input", "ifMatch", "requestId"]);

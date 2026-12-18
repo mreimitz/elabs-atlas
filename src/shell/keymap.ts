@@ -308,6 +308,12 @@ export const SHORTCUTS: readonly Shortcut[] = [
     keys: ["Mod", "D"],
     label: "Whiteboard: duplicate the selection, 16 units to the side",
   },
+  // The browser's own copy, heard as an event; nothing binds the key.
+  {
+    id: "whiteboard-copy",
+    keys: ["Mod", "C"],
+    label: "Whiteboard: copy the selection, to paste on this board or another",
+  },
   // The browser's own paste, heard as an event; nothing binds the key.
   {
     id: "whiteboard-paste",

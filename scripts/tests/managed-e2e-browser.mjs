@@ -464,6 +464,7 @@ import { runChartOnChartWalk } from "./helpers/chart-on-chart-walk.mjs";
 import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
 import { runWhiteboardStoryWalk } from "./helpers/whiteboard-story-walk.mjs";
 import { runWhiteboardEmbedWalk } from "./helpers/whiteboard-embed-walk.mjs";
+import { runWhiteboardCopyExportWalk } from "./helpers/whiteboard-copy-export-walk.mjs";
 import { runWhiteboardWalkthroughWalk } from "./helpers/whiteboard-walkthrough-walk.mjs";
 import { runChartExportWalk } from "./helpers/chart-export-walk.mjs";
 import { releaseDesignText } from "./helpers/release-design.mjs";
@@ -100254,6 +100255,25 @@ async function whiteboardEmbedWalk(origin, people) {
 }
 
 /**
+ * DG-542: a whole board's own copy (More / Copy to Personal), a frame copied with ⌘C and pasted with ⌘V
+ * on another board under new IDs, the notice for what stayed behind, and a paste refused on a
+ * board that is read (scripts/tests/helpers/whiteboard-copy-export-walk.mjs).
+ */
+async function whiteboardCopyExportWalk(origin, people) {
+  await runWhiteboardCopyExportWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    folderPrincipal,
+    ownPrincipal,
+    personalRootId,
+    headOf,
+  });
+}
+
+/**
  * DG-560: a chart's Export menu. A reader takes the chart as PNG, SVG, PDF, CSV and as one
  * offline page, each but the CSV recorded for the revision on screen; Edit offers no Export. The
  * offline page opens from disk without a network in both themes, on a desktop and a phone, with
@@ -104662,6 +104682,7 @@ function walkSteps(origin) {
     admin(whiteboardWalkthroughWalk),
     // DG-540: a board placed in a document, its scope, lightbox and paper.
     admin(whiteboardEmbedWalk),
+    adminAndReader(whiteboardCopyExportWalk),
     step(chartExportWalk, async (w) =>
       chartExportWalk(origin, {
         browser,

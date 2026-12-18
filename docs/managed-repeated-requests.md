@@ -273,6 +273,7 @@ Records only the caller sees:
 
 - `createDesignDraft`: a second draft of the design; a new theme's taken name is refused.
 - `createPrivateCopy`: a second private copy.
+- `copyWhiteboard`: a second private copy of the board, with its own pictures and charts.
 - `createSharedArrangementFolder`: a second folder in Shared with me.
 - `createApiKey`: a second key, up to five.
 - `createExportRecord`: a second export record.

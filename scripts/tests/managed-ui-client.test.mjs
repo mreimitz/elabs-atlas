@@ -1267,6 +1267,11 @@ test("Make a copy is offered for published documents the session may copy", asyn
   assert.equal(canMakeCopy(allowed, { publicationId: null }), false);
   assert.equal(canMakeCopy(denied, { publicationId: uuid() }), false);
   assert.equal(canMakeCopy(null, { publicationId: uuid() }), false);
+  // DG-542: a whiteboard is copied as its copier reads it, published or not.
+  const board = { id: uuid(), kind: "whiteboard", publicationId: null };
+  assert.equal(canMakeCopy(allowed, board), true);
+  assert.equal(canMakeCopy(denied, board), false);
+  assert.equal(canMakeCopy(allowed, { ...board, kind: "diagram" }), false);
   for (const status of [401, 503])
     assert.equal(copyUnavailable(new ManagedApiError(status, "x", "x")), true);
   // 404 on a current server: the source is gone, not the route.

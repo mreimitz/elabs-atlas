@@ -562,6 +562,9 @@ export function domainWriteAdapter({
         requestId,
         ...(revisionKind === undefined ? {} : { revisionKind }),
       }),
+    // DG-542: a whiteboard copied into its reader's Personal area.
+    copyWhiteboard: ({ actor, documentId, input, requestId }) =>
+      contentServices.copyWhiteboard({ actor, documentId, input, requestId }),
     moveToLibrary: ({ actor, documentId, input, ifMatch, requestId }) =>
       contentServices.moveToLibrary({
         actor,

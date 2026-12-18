@@ -1159,7 +1159,7 @@ test("folder grants list carries the folder ETag only when it is stable", async 
   assertError(await get(), 503, "service-unavailable");
 });
 
-test("the write adapter exposes only the twenty delegating operations", async () => {
+test("the write adapter exposes only the twenty-one delegating operations", async () => {
   const seen = [];
   const service = (name) =>
     new Proxy(
@@ -1177,6 +1177,7 @@ test("the write adapter exposes only the twenty delegating operations", async ()
   });
   assert.ok(Object.isFrozen(adapter));
   assert.deepEqual(Object.keys(adapter).sort(), [
+    "copyWhiteboard",
     "createDocument",
     "createFolder",
     "createStory",
@@ -1272,7 +1273,7 @@ test("the write adapter exposes only the twenty delegating operations", async ()
     requestId: "r",
     extra: true,
   });
-  for (const name of ["makeLocalCopy", "moveToLibrary"])
+  for (const name of ["copyWhiteboard", "makeLocalCopy", "moveToLibrary"])
     await adapter[name]({
       actor,
       documentId: id,
@@ -1357,6 +1358,11 @@ test("the write adapter exposes only the twenty delegating operations", async ()
       "content",
       "rename",
       { actor, documentId: id, input, ifMatch: ETAG, requestId: "r" },
+    ],
+    [
+      "content",
+      "copyWhiteboard",
+      { actor, documentId: id, input, requestId: "r" },
     ],
     ["content", "localCopy", { actor, documentId: id, input, requestId: "r" }],
     [

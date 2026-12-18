@@ -45,8 +45,10 @@ import { BoardPageContext, type BoardPage } from "../board-page";
 import { partUsesReader } from "../part-uses";
 import { WhiteboardView } from "../whiteboard-view";
 import { NOTE, NOTES } from "./board-note";
+import { readClip } from "./board-clip";
 import { EDITOR_LABELS } from "./editor-labels";
 import { managedBoardAssets } from "./managed-board-assets";
+import { managedBoardClips } from "./managed-board-clips";
 import { managedBoardImages } from "./managed-board-images";
 import { WhiteboardEditor } from "./whiteboard-editor";
 
@@ -125,11 +127,51 @@ function useBoardPageValue(
   );
 }
 
+/**
+ * DG-542: objects copied from a board and pasted on the read-only view are refused in words, and
+ * nothing is written: an author is pointed to Edit, anyone else told the board is view only.
+ */
+function useViewPasteRefusal(active: boolean, canEdit: boolean): string | null {
+  const [refused, setRefused] = useState<string | null>(null);
+  useEffect(() => {
+    if (!active) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const onPaste = (event: ClipboardEvent) => {
+      const focused = document.activeElement;
+      if (
+        event.defaultPrevented ||
+        focused?.matches("input, textarea, [contenteditable]") ||
+        !(
+          focused === null ||
+          focused === document.body ||
+          focused.closest('[data-slot="whiteboard-page"]')
+        ) ||
+        !readClip(event.clipboardData)
+      )
+        return;
+      event.preventDefault();
+      setRefused(canEdit ? EDITOR_LABELS.viewMode : EDITOR_LABELS.viewOnly);
+      clearTimeout(timer);
+      timer = setTimeout(() => setRefused(null), REFUSAL_MS);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("paste", onPaste);
+    };
+  }, [active, canEdit]);
+  return active ? refused : null;
+}
+
+/** How long the refusal of a paste on the view stays. */
+const REFUSAL_MS = 6000;
+
 export function ManagedWhiteboard({
   path,
   savedText,
   highestRetiredIds,
   editing,
+  canEdit = false,
   title,
   onRetry,
   scope,
@@ -144,6 +186,8 @@ export function ManagedWhiteboard({
   highestRetiredIds?: readonly string[];
   /** Edit mode on a board this person may write. */
   editing: boolean;
+  /** DG-542: this person could edit the board here (Edit would open the editor). */
+  canEdit?: boolean;
   title?: string;
   onRetry?: () => void;
   /** DG-541: the spot on the board the address names. */
@@ -173,6 +217,12 @@ export function ManagedWhiteboard({
     const id = managedDocumentId(path);
     return id ? managedBoardImages(id) : undefined;
   }, [path]);
+  const boardId = managedDocumentId(path) ?? undefined;
+  // DG-542: a paste of copied objects is checked with the server, pictures go into this Media.
+  const clips = useMemo(
+    () => (boardId ? managedBoardClips(boardId, images) : undefined),
+    [boardId, images],
+  );
   const edits = editing && held && !stopped;
   // The images that were on their way when the editor went without asking (the access is gone, the
   // window is too narrow to edit): read in the render that takes it away, while it still knows
@@ -185,6 +235,7 @@ export function ManagedWhiteboard({
       images: lost.path === path && !edits ? uploadCount(path) : 0,
     });
   useUploadsLeaveGuard(path, edits);
+  const refused = useViewPasteRefusal(!edits, canEdit);
   if (edits)
     return (
       <BoardPageContext.Provider value={places ? boardPage : null}>
@@ -197,6 +248,8 @@ export function ManagedWhiteboard({
           savedText={savedText}
           assets={assets}
           images={images}
+          boardId={boardId}
+          clips={clips}
         />
       </BoardPageContext.Provider>
     );
@@ -207,11 +260,22 @@ export function ManagedWhiteboard({
         onRetry={onRetry}
         cameraKey={path}
       />
-      {lost.images > 0 ? (
+      {lost.images > 0 || refused ? (
         <div className={NOTES}>
-          <p data-slot="whiteboard-images-lost" role="alert" className={NOTE}>
-            {EDITOR_LABELS.imagesLost(lost.images)}
-          </p>
+          {lost.images > 0 ? (
+            <p data-slot="whiteboard-images-lost" role="alert" className={NOTE}>
+              {EDITOR_LABELS.imagesLost(lost.images)}
+            </p>
+          ) : null}
+          {refused ? (
+            <p
+              data-slot="whiteboard-paste-refused"
+              role="status"
+              className={NOTE}
+            >
+              {refused}
+            </p>
+          ) : null}
         </div>
       ) : null}
     </BoardPageContext.Provider>

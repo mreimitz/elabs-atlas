@@ -1167,6 +1167,14 @@ export interface ManagedClient {
     input: { parentDocumentId: string; revisionId: string },
   ): Promise<ManagedDocument>;
   /**
+   * DG-542 `POST /api/v1/documents/{id}/copy`: a private copy of the whiteboard the caller reads,
+   * in the top of their Personal area, with its pictures and its own charts, tied to nothing.
+   */
+  copyWhiteboard(
+    documentId: string,
+    input?: { title?: string },
+  ): Promise<ManagedDocument>;
+  /**
    * DG-574 `POST /api/v1/documents/{id}/move-to-library` under the chart's `If-Match`: the same
    * chart, from then on an asset of its folder.
    */
@@ -3049,6 +3057,13 @@ export function createManagedClient(
     makeLocalCopy: async (chartId, input) =>
       json(
         await command("POST", `${V1}/documents/${id(chartId)}/local-copy`, {
+          body: input,
+        }),
+        parseDocument,
+      ),
+    copyWhiteboard: async (documentId, input = {}) =>
+      json(
+        await command("POST", `${V1}/documents/${id(documentId)}/copy`, {
           body: input,
         }),
         parseDocument,

@@ -483,6 +483,14 @@ A chart can belong to one document, story or whiteboard, its parent. `Document.p
 - **Who can open it after the move.** The folder's rules alone. A person who saw the chart only because the document itself was shared with them sees it no longer, in the document either; share the chart, too.
 - **Over MCP** the `chart` tool does all three: `create` with `parentDocumentId`, `local-copy` and `move-to-library`. In a Public document each of them, and a `write` of such a chart, needs `editLive: true`; there is no private copy of the chart alone. To suggest the change instead, copy the document, make a local copy of the chart in that copy, change it, name it in the copy's text and propose the copy.
 
+## Copying a whiteboard (DG-542)
+
+A whiteboard has its own copy (`copyWhiteboard`, `POST /api/v1/documents/{documentId}/copy`, body `{title?}`, 201 `Document`; API contract 1.94.0, MCP `whiteboard` verb `copy` at 4.73.0). Every other kind keeps the publication copy (`createPrivateCopy`).
+
+- **Who.** Whoever reads the board copies the version they read: its head as `GET /documents/{documentId}` answers it, else its current publication. The decision is `copy.create`, the same as for a publication copy: the caller reads every picture and pin of that version, and the copy lands at the root of their own Personal area.
+- **What.** The copy is private and has no origin, so no proposal leads back to the board. Its title is the board's with "(copy)", or `title`. Every picture the board shows is filed into the copy's own Media. The charts the board owns and the caller may read are cloned with new IDs, and the copy's placements name the clones; a chart the caller may not read is not cloned, and its placement keeps naming the original, so it stays restricted for them. Every other placement names the same document as before. Comments, history and publications stay with the board.
+- **Refusals.** 400 when the document is not a whiteboard, 404 when the caller may not read it, 409 `precondition-failed` when the board or one of its charts changed during the copy. A refusal writes nothing.
+
 ## Publishing with a document's own charts (DG-574)
 
 A chart that belongs to a document, story or whiteboard is published only together with it. The requests and responses of saving, proposing and approving are unchanged.

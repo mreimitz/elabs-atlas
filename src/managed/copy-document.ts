@@ -48,12 +48,33 @@ export interface CopyOpening {
   suggest?: boolean;
 }
 
-/** Whether the menu offers a copy: a published document and a session that may copy. */
+/**
+ * What a copy is made of: a document's publication, or (DG-542) a whiteboard itself, when its
+ * `id` and `kind` are known.
+ */
+export type CopySource = Pick<ManagedDocument, "publicationId" | "title"> &
+  Partial<Pick<ManagedDocument, "id" | "kind">>;
+
+/** DG-542: a whiteboard gets a copy of its own, of the version its copier reads. */
+function ownCopy(
+  document: CopySource,
+): document is CopySource & { id: string } {
+  return document.kind === "whiteboard" && typeof document.id === "string";
+}
+
+/**
+ * Whether the menu offers a copy: a session that may copy, and a published document or
+ * (DG-542) a whiteboard, which is copied as its copier reads it.
+ */
 export function canMakeCopy(
   session: ManagedSession | null,
-  document: Pick<ManagedDocument, "publicationId">,
+  document: Pick<ManagedDocument, "publicationId"> &
+    Partial<Pick<ManagedDocument, "id" | "kind">>,
 ): boolean {
-  return document.publicationId !== null && offered(session, "copy.create");
+  return (
+    (document.publicationId !== null || ownCopy({ ...document, title: "" })) &&
+    offered(session, "copy.create")
+  );
 }
 
 type DocsByFolder = Parameters<typeof allDocuments>[0];
@@ -70,7 +91,11 @@ export function templateCopySource(
 ): Pick<ManagedDocument, "publicationId" | "title"> | null {
   if (!session) return null;
   const document = allDocuments(documents).find((d) => d.id === documentId);
-  return document && canMakeCopy(session, document) ? document : null;
+  return document &&
+    document.publicationId !== null &&
+    canMakeCopy(session, document)
+    ? document
+    : null;
 }
 
 /** Server answers that mean "this server has no copy route" (an old server refuses with 401). */
@@ -83,15 +108,30 @@ export function copySourceGone(error: unknown): boolean {
   return isManagedApiError(error) && error.status === 404;
 }
 
+/**
+ * Make the copy and open it. A whiteboard's plain copy (DG-542) is its own, tied to nothing; a
+ * copy to edit or to suggest a change from stays a copy of the publication, which a proposal
+ * goes back to.
+ */
 export async function makeCopy(
-  document: Pick<ManagedDocument, "publicationId" | "title">,
+  document: CopySource,
   opening: CopyOpening = {},
 ): Promise<boolean> {
-  if (document.publicationId === null) return false;
+  const own = !opening.edit && !opening.suggest && ownCopy(document);
+  const publicationId = document.publicationId;
+  if (!own && publicationId === null) return false;
   try {
-    const copy = await managedClient().createCopy({
-      sourcePublicationId: document.publicationId,
-    });
+    const copy =
+      own || publicationId === null
+        ? await managedClient()
+            .copyWhiteboard(String(document.id))
+            .then((made) => ({ documentId: made.id, title: made.title }))
+        : await managedClient()
+            .createCopy({ sourcePublicationId: publicationId })
+            .then((made) => ({
+              documentId: made.documentId,
+              title: `${document.title} (copy)`,
+            }));
     void managedNavActions.refreshAll();
     const open = () =>
       navigate({ kind: "managed", view: "document", id: copy.documentId });
@@ -101,10 +141,10 @@ export async function makeCopy(
     else open();
     if (opening.suggest)
       toast.success(COPY_LABELS.readerCopy, {
-        description: COPY_LABELS.made(`${document.title} (copy)`),
+        description: COPY_LABELS.made(copy.title),
       });
     else
-      toast.success(COPY_LABELS.made(`${document.title} (copy)`), {
+      toast.success(COPY_LABELS.made(copy.title), {
         description: COPY_LABELS.madeWhere,
         ...(opening.edit
           ? {}

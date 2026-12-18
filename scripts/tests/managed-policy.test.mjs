@@ -1940,3 +1940,69 @@ test("DG-573: a decided proposal's base counts by the document its record names"
   f.facts.proposals.q8.expectedPublicationDocumentId = "component";
   denied(read(f));
 });
+
+/**
+ * DG-542 C2: a whiteboard's own copy is decided on the board's head, which its copier must read
+ * directly, with the destination rules of a publication copy and the same read check of
+ * everything the head pins.
+ */
+test("copy.create of a whiteboard: the head its copier reads, into their own Personal area", () => {
+  const board = () => {
+    const f = fixture();
+    f.facts.documents.shared.kind = "whiteboard";
+    // Alice writes in the team folder, so she reads its shared drafts.
+    f.facts.grants.team = f.facts.grants.team.map((g) =>
+      g.principal.objectId === "entra-alice"
+        ? f.grant("alice", "contributor")
+        : g,
+    );
+    return f;
+  };
+  const head = { kind: "document", id: "shared", revisionId: "draft" };
+  const into = (destinationFolderId = "alice-personal", extra = {}) => ({
+    authorId: "alice",
+    destinationFolderId,
+    ...extra,
+  });
+  allowed(run(board(), "copy.create", head, "alice", into()));
+  allowed(run(board(), "copy.create", head, "alice", into("alice-projects")));
+  // Only the head, and only of a whiteboard.
+  denied(
+    run(board(), "copy.create", d("shared", "r8"), "alice", into()),
+    "invalid-scope",
+  );
+  const diagram = board();
+  diagram.facts.documents.shared.kind = "diagram";
+  denied(run(diagram, "copy.create", head, "alice", into()), "invalid-scope");
+  // The copier's own Personal area, as the copier, never a design draft.
+  denied(run(board(), "copy.create", head, "alice", into("team")), "forbidden");
+  denied(
+    run(board(), "copy.create", head, "alice", { ...into(), authorId: "bob" }),
+    "forbidden",
+  );
+  denied(
+    run(
+      board(),
+      "copy.create",
+      head,
+      "alice",
+      into(undefined, { designDraft: true }),
+    ),
+    "forbidden",
+  );
+  // A reader of the publication alone does not read the head: she copies the publication.
+  const reader = board();
+  reader.facts.grants.team = fixture().facts.grants.team;
+  denied(run(reader, "copy.create", head, "alice", into()), "forbidden");
+  // Bob writes in the team folder but has no Personal area of his own here.
+  denied(
+    run(board(), "copy.create", head, "bob", { ...into(), authorId: "bob" }),
+    "forbidden",
+  );
+  // Whatever the head pins and its copier may not read refuses the copy.
+  const pinned = board();
+  pinned.facts.revisions.draft.dependencies = [pinned.pin("component", "c1")];
+  allowed(run(pinned, "copy.create", head, "alice", into()));
+  pinned.facts.documents.component.folderId = "restricted";
+  denied(run(pinned, "copy.create", head, "alice", into()));
+});

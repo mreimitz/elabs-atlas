@@ -4,7 +4,7 @@ title: "Whiteboard copy and scoped export"
 description: "Authors make an independent copy of a board, copy a frame or selection across boards with internal links kept, and export a frame or selection as PNG or chosen frames and steps as an ordered PDF with a preview; AI clients get the same exports as short-lived links under the same checks."
 tags: ["roadmap", "DG-542"]
 timestamp: "2026-12-18T07:30:37Z"
-status: "planned"
+status: "active"
 depends_on: ["DG-539"]
 mcp: "in-item"
 ---
@@ -157,3 +157,19 @@ No mock exists for this item.
 
 - [RS-40](/Research/RS-40-atlas-whiteboards/topic.md)
 - RS-40 outputs: [Whiteboard concept](/Research/RS-40-atlas-whiteboards/outputs/2026-12-04-whiteboard-concept.md), [MCP concept](/Research/RS-40-atlas-whiteboards/outputs/2026-12-05-whiteboard-mcp.md)
+
+## Log
+
+- 2026-12-18: Plan approved by the lead (elabs-atlas, "Roadmap work packages planning"): slice A (copy and paste) lands first, slice B (export) after it; the item stays active between them.
+- 2026-12-18: Product decision (Whiteboards product owner, accepted by the lead): a board gets a copy of its own. A reader copies the version they read into their own Personal area, private, with no proposal link back to the original. The pictures go into the copy's own Media, and the board's own charts are cloned under the copy. Every other kind keeps the copy of its publication. For whiteboards this replaces the DG-574 rule that a copy does not duplicate its charts. Three conditions, all met by slice A:
+  1. The server checks read rights on the board and on every chart it clones; a chart the copier cannot open is left out, and a placement of a source the copier cannot read stays a restricted reference whose title and text appear neither in the answer nor in the copy.
+  2. A setting that forbids copying is honoured too. None exists today for an area, a publication or a design; the board copy goes through the same `copy.create` permission as every other copy, so a future one applies to both.
+  3. Recorded here.
+- 2026-12-18: How the whole-board copy works. A new operation `POST /api/v1/documents/{documentId}/copy` (API 1.94.0, MCP 4.73.0, `whiteboard` verb `copy`) copies the head for a person who reads the board's authoring view, otherwise its publication. Only the copier's own Personal area is a destination. A reader with no access beyond the publication copies the publication; a person who may read neither gets not-found. Each cloned chart gets a new ID, written into the copy's text in place of the old one at the same length; a text that cannot be rebound exactly (a chart ID written in upper case, an escaped scalar) keeps the original IDs and clones nothing. Comments and history are not copied.
+- 2026-12-18: Smaller calls made while building slice A.
+  - The copy is named "{title} (copy)", as every other kind's copy is, not the proposed "Copy of {title}"; the notice is the existing "Copy made: {title}" with "Open copy".
+  - The board menu's plain "Make a copy" makes the board's own copy. A reader's copy made to edit or to suggest a change stays a copy of the publication, because a proposal goes back to that publication.
+  - The remapping module lives in `src/spec/whiteboard-remap.mjs`, not `src/whiteboard/remap.ts`, because the server runs it and `src/spec/` is the React-free core the server image already carries.
+  - Pasting always gives new IDs. The clip travels inside the copied HTML, so a paste into another tab or browser window works; pictures are uploaded again into the target board's Media. When a group loses all but one member, the survivor takes the group's place.
+  - Copy is offered on selected objects only, not on an empty selection. The notice of what was left out sits in the bottom row of the editor. A paste in view mode is refused with "You can only view this whiteboard." and writes nothing.
+  - A reader of the board reads its publication, so a reader's copy is of the published version; before the board is published a reader gets not-found, like an outsider (DB suite `managed-whiteboard-media`).

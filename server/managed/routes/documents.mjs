@@ -197,6 +197,24 @@ const makeLocalCopy = protectedWrite(
 );
 
 /**
+ * POST /api/v1/documents/{documentId}/copy: copyWhiteboard (DG-542), the
+ * board copied into the caller's Personal area with its own pictures and
+ * charts. 201 Document, no ETag, as the other copies. Audited as `copy.create`.
+ */
+const copyWhiteboard = protectedWrite(
+  { status: 201 },
+  async ({ actor, params, body, requestId, writes }) => {
+    const { value } = await writes.copyWhiteboard({
+      actor,
+      documentId: params.documentId,
+      input: body,
+      requestId,
+    });
+    return { body: value };
+  },
+);
+
+/**
  * POST /api/v1/documents/{documentId}/move-to-library: moveToLibrary (DG-574)
  * under the chart's If-Match, 200 Document with its new ETag. Audited as
  * `document.library.move`; advances the policy epoch.
@@ -302,6 +320,13 @@ export const documentRoutes = defineRoutes([
     path: "/api/v1/documents/{documentId}/local-copy",
     maxBodyBytes: OWNED_CHART_BODY_BYTES,
     handler: makeLocalCopy,
+  },
+  {
+    name: "documents-copy",
+    method: "POST",
+    path: "/api/v1/documents/{documentId}/copy",
+    maxBodyBytes: OWNED_CHART_BODY_BYTES,
+    handler: copyWhiteboard,
   },
   {
     name: "documents-move-to-library",

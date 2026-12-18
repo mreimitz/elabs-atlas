@@ -61,7 +61,7 @@ export function atlasLinks(
 }
 
 /** Runs `task` once no gesture is in progress and no text is being typed. */
-function whenFree(
+export function whenFree(
   controller: EditorController,
   signal: AbortSignal,
   task: () => void,

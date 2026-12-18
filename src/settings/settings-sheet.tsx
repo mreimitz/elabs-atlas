@@ -174,6 +174,7 @@ export const SHORTCUT_GROUPS: Record<
     "whiteboard-outline-add",
     "whiteboard-escape",
     "whiteboard-duplicate",
+    "whiteboard-copy",
     "whiteboard-paste",
     "whiteboard-paste-stickies",
     "whiteboard-delete",

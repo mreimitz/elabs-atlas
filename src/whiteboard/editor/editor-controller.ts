@@ -319,6 +319,8 @@ export interface EditorHost {
   readonly askImageLink?: (at: Point | null) => void;
   /** DG-536: pastes what the clipboard holds at board point `at` (null: the view's centre). */
   paste?(request: { at: Point | null; stickies: boolean }): void;
+  /** DG-542: puts the objects `ids` on the clipboard, to paste on this board or another. */
+  copy?(ids: readonly string[]): void;
 }
 
 /** The menu's entries that make something new where it was opened: on empty canvas only. */
@@ -475,6 +477,7 @@ export type BoardMenuCommand =
   | "crop"
   | "choose-scene"
   | VersionCommand
+  | "copy"
   | "duplicate"
   | "delete"
   | "group"
@@ -3015,6 +3018,8 @@ export class EditorController {
     if (target.locked) return command === "unlock";
     if (command === "paste" || command === "paste-stickies")
       return !!this.host.paste;
+    if (command === "copy")
+      return target.kind !== "board-canvas" && !!this.host.copy;
     if (INSERTS.test(command))
       return (
         target.kind === "board-canvas" &&
@@ -3126,6 +3131,9 @@ export class EditorController {
         return this.create("text", target.point, null) !== null;
       case "add-frame":
         return this.create("frame", target.point, null) !== null;
+      case "copy":
+        this.host.copy?.(this.store.getSelection());
+        return true;
       case "paste":
       case "paste-stickies":
         this.host.paste?.({

@@ -6,10 +6,25 @@
  *
  * The clipboard is read only on the person's own command, and only its picture or plain words are
  * used (`pastedOnBoard`).
+ *
+ * DG-542: objects copied from a board come first. Their clip (`board-clip.ts`) is checked with the
+ * server, then placed as one edit at the pointer or in the middle of the view; what stayed out is
+ * told in the notice above the canvas.
  */
 import type { Point } from "../../spec/whiteboard-source.mjs";
 import { isAssetContentType } from "../../managed/document-assets";
-import { pasteOnBoard } from "./atlas-links";
+import type { RemapNote } from "../../spec/whiteboard-remap.mjs";
+import { pasteOnBoard, whenFree } from "./atlas-links";
+import {
+  noticeOf,
+  placeClip,
+  readClip,
+  takingOf,
+  type ClipEnvelope,
+  type ClipNotice,
+  type ClipServer,
+  type ClipTaking,
+} from "./board-clip";
 import type { EditorController } from "./editor-controller";
 import { EDITOR_LABELS } from "./editor-labels";
 import { pastedOnBoard } from "./file-drop";
@@ -60,6 +75,10 @@ export class BoardPaste {
     private ask: (request: PasteRequest) => void,
     private clipboard: () => Pick<Clipboard, "read"> | undefined = () =>
       navigator.clipboard,
+    /** DG-542: the server a pasted clip is checked with; none: placements and pictures stay out. */
+    private clips: () => ClipServer | undefined = () => undefined,
+    /** DG-542: tells what a pasted clip left out (null: nothing). */
+    private notice: (notice: ClipNotice | null) => void = () => undefined,
   ) {}
 
   open(): void {
@@ -106,6 +125,11 @@ export class BoardPaste {
   ): boolean {
     const signal = this.session?.signal;
     if (!signal) return false;
+    const envelope = stickies ? null : readClip(pasted);
+    if (envelope) {
+      void this.placeClip(envelope, at, signal);
+      return true;
+    }
     const { files, text } = pastedOnBoard(pasted);
     if (stickies) {
       if (text === "") return false;
@@ -124,4 +148,59 @@ export class BoardPaste {
     });
     return true;
   }
+
+  /** Puts a copied clip on the board at `at` (null: the view's centre), once the server is asked. */
+  private async placeClip(
+    envelope: ClipEnvelope,
+    at: Point | null,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const { controller } = this;
+    // Where the paste was made, also when the board is moved meanwhile.
+    const point = at ?? controller.viewCentre();
+    let taking: ClipTaking;
+    try {
+      taking = await takingOf(envelope, this.clips() ?? NO_SERVER, signal);
+    } catch {
+      return;
+    }
+    if (signal.aborted) return;
+    whenFree(controller, signal, () => {
+      const result = placeClip(
+        controller.store.text,
+        envelope,
+        taking,
+        point,
+        controller.options(),
+      );
+      if (!result.ok) {
+        // Everything stayed out: the status says so, and the notice what.
+        controller.store.setStatus(result.detail);
+        const left = Object.entries(taking.leaveOut).map(
+          ([id, reason]): RemapNote => ({
+            code: "left-out",
+            id,
+            reason,
+            message: "",
+          }),
+        );
+        this.notice(noticeOf([...envelope.notes, ...left]));
+        return;
+      }
+      if (!controller.run(EDITOR_LABELS.pasteObjects, result, result.ids))
+        return;
+      controller.store.setStatus(
+        EDITOR_LABELS.objectsPasted(result.ids?.length ?? 0),
+        TOLD_MS,
+      );
+      this.notice(noticeOf([...envelope.notes, ...result.notes]));
+    });
+  }
 }
+
+/** Without a server nothing can be checked: every placement and picture stays out. */
+const NO_SERVER: ClipServer = {
+  board: null,
+  states: () => Promise.reject(new Error("no server")),
+  picture: () => Promise.reject(new Error("no server")),
+};

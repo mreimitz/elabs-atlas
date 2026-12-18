@@ -201,6 +201,7 @@ async function choose(id) {
 
 const OBJECT_ENTRIES = [
   "board-edit-text",
+  "board-copy",
   "board-duplicate",
   "board-delete",
   "board-forward",
@@ -270,6 +271,7 @@ test("a selection, a group, a locked object and empty canvas each offer their ow
   assert.equal(menu().getAttribute("data-target-kind"), "board-selection");
   assert.equal(header(), "2 selected");
   assert.deepEqual(entries(), [
+    "board-copy",
     "board-duplicate",
     "board-delete",
     "board-group",
@@ -352,10 +354,11 @@ test("board entries reach only board targets; diagram and document entries never
 test("each keyed entry runs the key's command: the same text, one history step", async () => {
   const keyed = m.BOARD_MENU.filter(
     // These write nothing (DG-537: "open-asset" is tested with the Atlas assets; DG-536: the two
-    // pastes are tested in whiteboard-paste-menu).
+    // pastes are tested in whiteboard-paste-menu; DG-542: copy in whiteboard-copy-paste).
     (e) =>
       e.keys &&
       ![
+        "copy",
         "edit-text",
         "open-asset",
         "select-all",

@@ -1452,6 +1452,66 @@ test("DG-536: a whiteboard owns its uploaded pictures on PostgreSQL", async (t) 
   );
 
   await t.test(
+    "DG-542 C2: a whiteboard's own copy files the pictures of the version its copier reads in the copy's Media",
+    async () => {
+      const id = await create();
+      const file = png();
+      const { assetId } = await uploaded(author, id, { file });
+      const head = await saved(author, id, board(image(assetId)));
+      const copyOf = (who, body = {}) =>
+        postJson(who, `/api/v1/documents/${id}/copy`, body);
+      const before = await row(id);
+      // A writer of the board copies the version saved last.
+      const made = await copyOf(second, { title: "My board" });
+      assert.equal(made.status, 201, made.body);
+      validateManagedModel("Document", made.json);
+      assert.equal(made.json.title, "My board");
+      assert.equal(made.json.kind, "whiteboard");
+      assert.equal(made.json.visibility, "private");
+      const copy = made.json.id;
+      const copyHead = (await row(copy)).head_revision_id;
+      assert.notEqual(copy, id);
+      assert.deepEqual(await links(copyHead), [assetId]);
+      assert.deepEqual(await mediaOf(copy), {
+        [assetId]: [null, "Picture", second.actor.id],
+      });
+      const shown = await bytesOf(second, assetId, copyHead);
+      assert.equal(shown.status, 200, shown.body);
+      assert.deepEqual(shown.bytes, file);
+      // One version, no history of the board's; the board is as it was.
+      assert.equal(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM revisions WHERE document_id=$1",
+            [copy],
+          )
+        ).rows[0].n,
+        1,
+      );
+      assert.deepEqual(await row(id), before);
+      assert.equal(before.head_revision_id, head);
+      // Sent again, it is a second copy, titled after the board.
+      const again = await copyOf(second);
+      assert.equal(again.status, 201, again.body);
+      assert.notEqual(again.json.id, copy);
+      assert.equal(again.json.title, "Ingest review (copy)");
+      // A reader of the publication alone copies nothing before it is published, and then the
+      // publication; an outsider gets the not-found of an unknown board.
+      assertError(await copyOf(reader), 404, "not-found");
+      assertError(await copyOf(outsider), 404, "not-found");
+      await publish(id, id, null);
+      const theirs = await copyOf(reader);
+      assert.equal(theirs.status, 201, theirs.body);
+      const theirHead = (await row(theirs.json.id)).head_revision_id;
+      assert.deepEqual(await links(theirHead), [assetId]);
+      assert.deepEqual(await mediaOf(theirs.json.id), {
+        [assetId]: [null, "Picture", reader.actor.id],
+      });
+      assertError(await copyOf(outsider), 404, "not-found");
+    },
+  );
+
+  await t.test(
     "over MCP a copy shows the picture its original gained only with reviewBasePublicationId",
     async () => {
       const id = await create();

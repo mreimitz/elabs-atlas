@@ -143,18 +143,29 @@ import {
   type PenSample,
 } from "../ink/ink-session";
 import { atlasPayload } from "./atlas-drop";
+import {
+  copyEnvelope,
+  envelopeOf,
+  writeClip,
+  type ClipServer,
+} from "./board-clip";
 import { BoardPaste, type PasteRequest } from "./board-paste";
 import type { BoardAssets } from "./board-assets";
 import { createBoardDrop } from "./board-drop";
 import type { BoardImages } from "./board-images";
 import { NOTE, NOTES } from "./board-note";
+import {
+  ClipNoticeView,
+  createClipNoticeBox,
+  type ClipNoticeBox,
+} from "./clip-notice";
 import { DropOutline } from "./drop-outline";
 import type { CellRef } from "./editor-layouts";
 import { filePayload } from "./file-drop";
 import { ImageLinkDialog } from "./image-link-dialog";
 import { PasteDialog } from "./paste-dialog";
 import { PENDING_BAR, PendingBar, PendingLayer } from "./pending-content";
-import { ImageUploads } from "./image-uploads";
+import { ImageUploads, TOLD_MS } from "./image-uploads";
 import {
   CELL_ADD,
   LayoutOverlay,
@@ -191,6 +202,10 @@ export interface WhiteboardEditorProps {
   readonly assets?: BoardAssets;
   /** DG-536: stores image files with the board; without it the board takes none. */
   readonly images?: BoardImages;
+  /** DG-542: the board's document ID, which a copy carries; absent for a board not stored. */
+  readonly boardId?: string;
+  /** DG-542: the server a paste of copied objects is checked with; without it they stay out. */
+  readonly clips?: ClipServer;
   /** Test seam: the controller, once created. */
   readonly onReady?: (controller: EditorController) => void;
 }
@@ -211,10 +226,21 @@ export function WhiteboardEditor({
   cameraKey,
   assets,
   images,
+  boardId,
+  clips,
   onReady,
 }: WhiteboardEditorProps) {
   const tiles = useBoardTiles();
-  const host = { onChange, retiredIds, cameraKey, assets, tiles, images };
+  const host = {
+    onChange,
+    retiredIds,
+    cameraKey,
+    assets,
+    tiles,
+    images,
+    boardId,
+    clips,
+  };
   const latest = useRef(host);
   latest.current = host;
   const canvas = useRef<HTMLDivElement | null>(null);
@@ -310,6 +336,22 @@ export function WhiteboardEditor({
           : undefined;
       },
       paste: (request) => void paster.current?.read(request),
+      copy: (ids) => {
+        const envelope = envelopeOf(
+          made.store.text,
+          ids,
+          latest.current.boardId ?? null,
+        );
+        if (!envelope) return;
+        void copyEnvelope(envelope).then((copied) =>
+          made.store.setStatus(
+            copied
+              ? EDITOR_LABELS.copied(envelope.clip.objects.length)
+              : EDITOR_LABELS.copyFailed,
+            TOLD_MS,
+          ),
+        );
+      },
     };
     const made = new EditorController(
       new EditorStore(),
@@ -325,8 +367,17 @@ export function WhiteboardEditor({
   /** The open "Add image from link" dialog, and where its image goes. */
   const [linking, setLinking] = useState<{ at: Point | null } | null>(null);
   const [pasting, setPasting] = useState<PasteRequest | null>(null);
+  const [notices] = useState(createClipNoticeBox);
   const [paste] = useState(
-    () => new BoardPaste(controller, uploads, setPasting),
+    () =>
+      new BoardPaste(
+        controller,
+        uploads,
+        setPasting,
+        undefined,
+        () => latest.current.clips,
+        notices.set,
+      ),
   );
   /** DG-539: the walkthrough plays over the editor. */
   const [previewing, setPreviewing] = useState(false);
@@ -469,6 +520,8 @@ export function WhiteboardEditor({
             setCellMenu={setCellMenu}
             uploads={uploads}
             paste={paste}
+            notices={notices}
+            boardId={boardId}
           />
           <EditorPlaces controller={controller} canvas={canvas} />
         </div>
@@ -887,7 +940,7 @@ export function cursorOf(tool: ToolSnapshot, picking = false): string {
 /** Inside the text field and on a button over the board, pointer and key events are their own. */
 const inField = (target: EventTarget | null) =>
   !!(target as Element | null)?.closest?.(
-    `[data-slot="whiteboard-text-field"], [data-slot="whiteboard-precision-control"], [data-slot="whiteboard-ink-bar"], [data-slot="${PENDING_BAR}"], [data-slot="${SCENE_BUTTON}"], [data-slot="${UPLOAD_ACTION}"], [data-slot="${CELL_ADD}"]`,
+    `[data-slot="whiteboard-text-field"], [data-slot="whiteboard-precision-control"], [data-slot="whiteboard-ink-bar"], [data-slot="${PENDING_BAR}"], [data-slot="${SCENE_BUTTON}"], [data-slot="${UPLOAD_ACTION}"], [data-slot="${CELL_ADD}"], [data-slot="whiteboard-clip-notice"]`,
   );
 
 /** On a button of a placed asset's tile. */
@@ -917,6 +970,8 @@ const EditorCanvas = memo(function EditorCanvas({
   setCellMenu,
   uploads,
   paste,
+  notices,
+  boardId,
 }: {
   controller: EditorController;
   title?: string;
@@ -931,6 +986,8 @@ const EditorCanvas = memo(function EditorCanvas({
   setCellMenu: (cell: CellRef | null) => void;
   uploads: ImageUploads;
   paste: BoardPaste;
+  notices: ClipNoticeBox;
+  boardId?: string;
 }) {
   const { store } = controller;
   const host = canvas;
@@ -1136,6 +1193,39 @@ const EditorCanvas = memo(function EditorCanvas({
       document.removeEventListener("paste", onPaste);
     };
   }, [paste, stickyKey, pastePoint, host]);
+
+  // DG-542: Mod+C with objects selected puts them on the clipboard, for this board or another.
+  const latestBoard = useRef(boardId);
+  latestBoard.current = boardId;
+  useEffect(() => {
+    const onCopy = (event: ClipboardEvent) => {
+      const element = host.current;
+      const active = document.activeElement;
+      if (
+        !element ||
+        !event.clipboardData ||
+        event.defaultPrevented ||
+        !element.contains(active) ||
+        active?.matches("input, textarea, [contenteditable]") ||
+        store.getEditing()
+      )
+        return;
+      const envelope = envelopeOf(
+        store.text,
+        store.getSelection(),
+        latestBoard.current ?? null,
+      );
+      if (!envelope) return;
+      writeClip(event.clipboardData, envelope);
+      event.preventDefault();
+      store.setStatus(
+        EDITOR_LABELS.copied(envelope.clip.objects.length),
+        TOLD_MS,
+      );
+    };
+    document.addEventListener("copy", onCopy);
+    return () => document.removeEventListener("copy", onCopy);
+  }, [store, host]);
 
   // Created once: the canvas's props never change per tool or per gesture.
   const [handlers] = useState(() => {
@@ -1462,6 +1552,7 @@ const EditorCanvas = memo(function EditorCanvas({
       <DropOutline store={store} />
       {/* What is selected, then what just happened; right of the ruler. */}
       <div className={`${NOTES} ml-6`}>
+        <ClipNoticeView box={notices} focusCanvas={focusCanvas} />
         <InkOffer ink={controller.ink} />
         <SelectionCount store={store} />
         <UploadsWaiting uploads={uploads} className={NOTE} />

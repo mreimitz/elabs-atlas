@@ -2800,6 +2800,41 @@ export function evaluatePolicy({
         return;
       }
       case "copy.create": {
+        if (resource?.kind === "document") {
+          // DG-542: a whiteboard's own copy, of the head its copier reads directly (a reader of
+          // the publication alone copies that publication). The same destination rules.
+          kind("document");
+          const doc = document(ctx, resource.id);
+          requireFact(
+            assetKind(doc.kind)?.format === "whiteboard" &&
+              resource.revisionId === doc.headRevisionId,
+            "invalid-scope",
+          );
+          requireFact(operation.authorId === actor.id, "forbidden");
+          requireFact(operation.designDraft !== true, "forbidden");
+          requireFact(
+            personalArea(ctx, operation.destinationFolderId) === actor.id,
+            "forbidden",
+          );
+          access(ctx, operation.destinationFolderId, "folder-owner");
+          readScope(ctx, resource);
+          // The head only for whoever reads it as GET /documents/{id} does: its authoring view.
+          const authority = documentAccess(ctx, doc);
+          requireFact(
+            draftAccess(
+              {
+                allowed: true,
+                role: authority.role,
+                personalDrafts: readsDrafts(ctx, authority),
+              },
+              doc,
+              actor.id,
+            ) !== null,
+            "not-found",
+          );
+          notOwned(doc, operation);
+          return;
+        }
         kind("publication");
         const source = publication(ctx, resource.id);
         requireFact(operation.authorId === actor.id, "forbidden");

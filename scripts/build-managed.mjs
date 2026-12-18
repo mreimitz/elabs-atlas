@@ -320,6 +320,10 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   "src/spec/whiteboard-edit.mjs",
   "src/spec/whiteboard-geometry.mjs",
   "src/spec/whiteboard-steps.mjs",
+  // DG-542: copying a scope of a board, and a whole-board copy's placements of its own cloned
+  // charts (server/managed/content-services.mjs); imports the edit commands, the geometry, the
+  // whiteboard source and the runtime dependency yaml only.
+  "src/spec/whiteboard-remap.mjs",
   // DG-540: the scope of a document's ::whiteboard, which server/managed/document-references.mjs
   // reads and the reference index stores (imports nothing).
   "src/spec/whiteboard-embed-scope.mjs",
@@ -1227,6 +1231,10 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/spec/whiteboard-edit.mjs",
   "src/spec/whiteboard-geometry.mjs",
   "src/spec/whiteboard-steps.mjs",
+  // DG-542: copying a scope of a board, and a whole-board copy's placements of its own cloned
+  // charts (server/managed/content-services.mjs); imports the edit commands, the geometry, the
+  // whiteboard source and the runtime dependency yaml only.
+  "src/spec/whiteboard-remap.mjs",
   // DG-540: the scope of a document's ::whiteboard, which server/managed/document-references.mjs
   // reads and the reference index stores (imports nothing).
   "src/spec/whiteboard-embed-scope.mjs",
@@ -1653,6 +1661,8 @@ export function opsImportAllowed(file) {
       "src/spec/whiteboard-embed-scope.mjs",
       // DG-535: the ink reach the edit commands measure strokes with (imports nothing).
       "src/spec/whiteboard-ink.mjs",
+      // DG-542: the remap a whiteboard copy rebinds its own charts with (yaml only).
+      "src/spec/whiteboard-remap.mjs",
       // DG-554: the chart source format server/managed/content-compatibility.mjs checks every
       // chart save with, and the constants it imports (and the runtime dependency yaml only),
       // with the key-figure card reader and constants it reaches in turn (DG-562).

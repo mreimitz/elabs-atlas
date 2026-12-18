@@ -104,6 +104,24 @@ export const EDITOR_LABELS = Object.freeze({
   },
   pasteEmpty: "There is nothing to paste here.",
   textPlaced: "Text placed",
+  /** DG-542: copy and paste of board objects, on this board or another. */
+  copy: "Copy",
+  copied: (n: number) => (n === 1 ? "1 object copied" : `${n} objects copied`),
+  copyFailed: "The objects could not be put on the clipboard.",
+  pasteObjects: "Paste objects",
+  objectsPasted: (n: number) =>
+    n === 1 ? "1 object pasted" : `${n} objects pasted`,
+  clipNotice: {
+    count: (n: number) =>
+      n === 1 ? "1 item was not copied." : `${n} items were not copied.`,
+    details: "Details",
+    restricted: "A reference you cannot open",
+    picture: "A picture that could not be copied",
+    connector: "A connector to something outside the selection",
+    close: "Close",
+  },
+  viewOnly: "You can only view this whiteboard.",
+  viewMode: "Choose Edit to paste on this whiteboard.",
   imagesPlaced: (n: number) =>
     n === 1 ? "1 image placed" : `${n} images placed`,
   pasteTooLong:
@@ -326,6 +344,13 @@ export const BOARD_MENU: readonly {
   { command: "use-approved", group: "edit", label: EDITOR_LABELS.useApproved },
   { command: "use-latest", group: "edit", label: EDITOR_LABELS.useLatest },
   { command: "crop", group: "edit", label: EDITOR_LABELS.crop.name },
+  {
+    command: "copy",
+    group: "edit",
+    label: EDITOR_LABELS.copy,
+    keys: ["Mod", "C"],
+    keymap: "whiteboard-copy",
+  },
   {
     command: "duplicate",
     group: "edit",

@@ -1487,6 +1487,12 @@ export function ManagedDocumentPage({
                     !published &&
                     !phone
                   }
+                  canEdit={
+                    Boolean(permissions?.edit) &&
+                    readOnlyReason === null &&
+                    !published &&
+                    !phone
+                  }
                   title={document?.title}
                   onRetry={() => setAttempt((n) => n + 1)}
                   scope={scope}

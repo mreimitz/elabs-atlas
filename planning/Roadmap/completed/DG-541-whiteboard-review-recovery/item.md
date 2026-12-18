@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard review and recovery"
 description: "Reviewers share or comment at a specific place on a board; authors check where a board's frames, layouts and steps are used before changing them, recover unsaved edits after a failed save, compare revisions visually and restore a deleted object or group without undoing newer work."
 tags: ["roadmap", "DG-541"]
-timestamp: "2026-12-17T20:16:00Z"
-status: "active"
+timestamp: "2026-12-18T07:24:15Z"
+status: "done"
 depends_on: ["DG-534"]
 mcp: "in-item"
 ---
@@ -21,13 +21,13 @@ Boards change while documents and Stories depend on them. Scoped review, impact 
 
 ## Milestones
 
-- [ ] Copy link here and Add comment here for objects, frames and areas; links focus the view; effective audience access shown before sharing; scoped links available on a phone
-- [ ] Anchored comments follow object IDs or area coordinates; a removed target keeps its thread discoverable with its last location
-- [ ] Used in and readiness list consumers of a board and of one frame, layout or step from part-level reference edges; consumers the viewer cannot read are counted, not named; proven here with seeded edges
-- [ ] Durable recovery: unsaved edits survive reload, crash and a closed tab on the same device, reopen only for the same signed-in author, and are compared with the current head
-- [ ] Visual revision compare and selective restore of a deleted object or group with its internal connectors, keeping later changes; original IDs reused where possible
-- [ ] MCP: scoped links with effective access, anchored threads, Used in scopes, selective restore with dependency diagnostics; share-email sending stays UI-only
-- [ ] Craft review: a named reviewer checks comment markers, the recovery prompt, compare and restore in Light and Dark, on desktop and phone, before READY (no mock exists; the reviewer's captures become the reference)
+- [x] Copy link here and Add comment here for objects, frames and areas; links focus the view; effective audience shown before sharing in the existing Access dialog, headed "Who can open this" (decision 2026-12-17); scoped links available on a phone
+- [x] Anchored comments follow object IDs or area coordinates; a removed target keeps its thread discoverable with its last location
+- [x] Used in and readiness list consumers of a board and of one frame or layout from part-level reference edges (a step's list comes with DG-539's step list, decision 2026-12-17); consumers the viewer cannot read are counted, not named; proven here with seeded edges
+- [x] Durable recovery: unsaved edits survive reload, crash and a closed tab on the same device, reopen only for the same signed-in author, and are compared with the current head
+- [x] Visual revision compare and selective restore of a deleted object or group with its internal connectors, keeping later changes; original IDs reused where possible
+- [x] MCP: scoped links with effective access, anchored threads, Used in scopes, selective restore with dependency diagnostics; share-email sending stays UI-only
+- [x] Craft review: a named reviewer checks comment markers, the recovery prompt, compare and restore in Light and Dark, on desktop and phone, before READY (no mock exists; the reviewer's captures become the reference)
 
 ## Scope
 

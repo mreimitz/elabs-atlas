@@ -1,5 +1,9 @@
 # Pilot acceptance: the steps only the owner or a live system can do Update Log
 
+## 2026-12-18
+
+* **Added from DG-541 (whiteboard review and recovery)**: two steps in "Other": the touch review on a real phone, and the highlight, motion, focus and measured contrast on a real screen. The craft review judged still captures only.
+
 ## 2026-12-08
 
 * **Added from DG-535 (whiteboard ink)**: the device session on a physical tablet with its pen, in "Owner review and judgement". DG-535 shipped with synthetic pen events and generated strokes only.

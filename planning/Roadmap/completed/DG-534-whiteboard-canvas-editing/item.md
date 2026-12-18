@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard canvas editing: objects, selection, undo and saves"
 description: "Authors on desktop and tablet edit a board in the hosted editor: text, stickies, shapes, connectors, groups and named frames; universal resize; click, marquee and keyboard selection; undo and redo; and saves that survive failure, a stale revision, a lost acknowledgement and revoked access without losing or duplicating an edit. Precision, line styles and arrange commands follow in DG-545."
 tags: ["roadmap", "DG-534"]
-timestamp: "2026-12-17T20:07:08Z"
+timestamp: "2026-12-18T07:24:16Z"
 status: "done"
 depends_on: ["DG-532", "DG-533"]
 mcp: "in-item"
@@ -47,8 +47,8 @@ This is the core of the first-release editor. The launch criteria make speed, pl
 | Lost acknowledgement: the save reached the server, the answer did not arrive | this item | **Missing.** `send` in `src/managed/editing/managed-editing.ts` sends If-Match but no retry key, so the retry gets 412 and looks like someone else saved. This item adds the key |
 | Access revoked while a save is in flight | this item | `readOnly` label "Editing stopped." |
 | The session ends cleanly with unsaved edits (navigate away, sign-out) | this item, reusing `src/managed/editing/kept-edits.ts` (session storage, written at session end only) | exists for other kinds |
-| Reload, crash or closed tab with unsaved edits; pending edits found on the next open; same-author check | [DG-541](/Roadmap/DG-541-whiteboard-review-recovery/item.md) | **Missing.** No durable pending-edit store exists |
-| Object-level compare with the head and selective restore of objects | [DG-541](/Roadmap/DG-541-whiteboard-review-recovery/item.md) | **Missing.** Restore is whole-revision only |
+| Reload, crash or closed tab with unsaved edits; pending edits found on the next open; same-author check | [DG-541](/Roadmap/completed/DG-541-whiteboard-review-recovery/item.md) | **Missing.** No durable pending-edit store exists |
+| Object-level compare with the head and selective restore of objects | [DG-541](/Roadmap/completed/DG-541-whiteboard-review-recovery/item.md) | **Missing.** Restore is whole-revision only |
 
 ## Dependencies
 

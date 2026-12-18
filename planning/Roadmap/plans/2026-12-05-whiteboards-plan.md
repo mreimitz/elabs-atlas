@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Whiteboards: delivery order, dependencies and launch gates"
 description: "Delivery order of DG-532 to DG-545 (editor study, the whiteboard kind, canvas editing, precision and line styles, ink, media and clipboard, asset placement, layouts, review and recovery, walkthrough and Story, Document embeds, copy and export, launch acceptance, merge), the reasons for the order, shared fixtures and cast, the MCP budget, the risk register, launch gates traced to fixtures and budgets, and the settled, proposed and open decisions."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-17T20:07:08Z"
+timestamp: "2026-12-18T07:24:16Z"
 status: "planned"
 ---
 
@@ -27,7 +27,7 @@ Research: [RS-40](../../Research/RS-40-atlas-whiteboards/topic.md), in particula
 | 3 | [DG-536](../completed/DG-536-whiteboard-media-clipboard-quick-actions/item.md) Images, clipboard and quick actions | DG-534 | Board-owned media, drops, paste, Paste as stickies, public image link import, quick actions. | in-item |
 | 3 | [DG-537](../completed/DG-537-whiteboard-asset-placement/item.md) Governed asset placement | DG-534 | Picker, Explorer drops, readable tiles, live and approved, placeholders, placement edges. | in-item |
 | 3 | [DG-538](../completed/DG-538-whiteboard-layouts/item.md) Layout containers | DG-534 | Grid, Bento, Card, Card grid on one geometry model. | in-item |
-| 3 | [DG-541](../DG-541-whiteboard-review-recovery/item.md) Review and recovery | DG-534 | Scoped links, anchored comments, Used in for board scopes, durable recovery, compare, selective restore. | in-item |
+| 3 | [DG-541](../completed/DG-541-whiteboard-review-recovery/item.md) Review and recovery | DG-534 | Scoped links, anchored comments, Used in for board scopes, durable recovery, compare, selective restore. | in-item |
 | 4 | [DG-539](../DG-539-whiteboard-walkthrough-story/item.md) Walkthrough and Story scene | DG-537, DG-538 | One walkthrough per board, native Story scene, thumbnails, Story PDF. | in-item |
 | 5 | [DG-540](../DG-540-whiteboard-document-embeds/item.md) Scoped references in Documents | DG-539, DG-541 | Whole board, step, excerpt or area embeds with live and pinned reads; the real-consumer proof of Used in. | in-item |
 | 5 | [DG-542](../DG-542-whiteboard-copy-export/item.md) Copy and scoped export | DG-539 | Board and frame copy, the shared remapping, scoped PNG and ordered PDF, the Whiteboard export exception over MCP. | in-item |

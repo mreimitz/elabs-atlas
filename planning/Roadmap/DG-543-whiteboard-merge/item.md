@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard merge and consolidation"
 description: "An authorized author merges one board into another in Atlas: a preview of transferred content and affected references, transfer with remapped IDs, updates of every active reference, and retirement of the source only when a transaction-time check finds no blocker; the process is resumable after partial completion."
 tags: ["roadmap", "DG-543"]
-timestamp: "2026-12-07T14:15:06Z"
+timestamp: "2026-12-18T07:24:15Z"
 status: "planned"
 depends_on: ["DG-541", "DG-542"]
 mcp: "excluded: board consolidation runs only in Atlas, from preview through source retirement (owner 2026-12-04)"
@@ -37,7 +37,7 @@ Teams duplicate boards; consolidating them must not break documents, Stories, co
 
 ## Dependencies
 
-- [DG-541](/Roadmap/DG-541-whiteboard-review-recovery/item.md)
+- [DG-541](/Roadmap/completed/DG-541-whiteboard-review-recovery/item.md)
 - [DG-542](/Roadmap/DG-542-whiteboard-copy-export/item.md)
 
 ## Affected interfaces
@@ -45,7 +45,7 @@ Teams duplicate boards; consolidating them must not break documents, Stories, co
 Read on 2026-12-05.
 
 - **Remapping:** `src/whiteboard/remap.ts` from [DG-542](/Roadmap/DG-542-whiteboard-copy-export/item.md); the merge keeps its ID map.
-- **Consumers:** `createUsedIn` in `server/managed/used-in-services.mjs` with part scopes and the unreadable count from [DG-541](/Roadmap/DG-541-whiteboard-review-recovery/item.md); Story consumers through `getStoryConsumers`.
+- **Consumers:** `createUsedIn` in `server/managed/used-in-services.mjs` with part scopes and the unreadable count from [DG-541](/Roadmap/completed/DG-541-whiteboard-review-recovery/item.md); Story consumers through `getStoryConsumers`.
 - **Consumer rewrites:** Document embed directives (DG-540) and Story scene references (DG-539) are rewritten through each consumer's ordinary save, so approvals, history and conflicts behave as for a hand edit. Pinned embeds keep their source revision and are not rewritten; the source's revisions stay readable after retirement for exactly those pins.
 - **Approvals and history:** the approval and revision services in `server/managed/`; a consumer with a held approval is a blocker until it is decided.
 - **New server parts:** a merge record table (a migration), merge routes for preview, start, resume and status, and forwarding of a retired board's scoped links through the ID map in the board read route.

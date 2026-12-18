@@ -1,5 +1,24 @@
 # Whiteboard review and recovery Update Log
 
+## 2026-12-18
+
+* **Craft review**: A visual reviewer read the 15 captures of `whiteboardReviewWalk` and `whiteboardDurableRecoveryWalk` in both themes (the walks run once as written and once with Light and Dark swapped, both green), and judged FIX. Fixed in the craft commit:
+  * The "Used in" list of a frame opened upward over the Properties fields, its button clipped at the panel's foot. It now opens beside the panel, over the canvas, kept 8 px inside the window, and its button carries a chevron that points there.
+  * "You no longer have access to this whiteboard." read as a neutral note while Post stayed lit. It is now an alert (red edge and tint, warning icon, `role="alert"`), and Post stays off while it stands; any other refusal keeps the plain note. This applies to every kind of asset, because one Comments panel serves them all. Proof: `comments-store.test.mjs` test 21 fails with the check returning false and passes with it; the walk now asserts the alert and the disabled Post.
+  * The recovery offer had no order among its buttons. "Restore my changes" (or "Download a copy" without edit access) is now the primary button, Compare an outline, Discard red; the offer carries a warning icon on a warning tint at body size, and says "The board below is the saved version." (product call: the board on screen is not the unsaved one, so the offer says so).
+  * The Access dialog called a whiteboard a diagram. For a whiteboard it now says "whiteboard" in its description, its folder sentence and its owner line; every other kind keeps its wording.
+  * "Restore selected (n)" looked disabled; it is the primary button now.
+  * The pin of a removed target was faint; its dashed edge is now 2 px in the text colour at 70 %.
+* **Not changed, with the reason**:
+  * Compare showing every object as changed (capture 05) is the walk's data: it selects all and moves it with the arrow keys.
+  * The recovery compare's preview size, the Light highlight colour (the board's selection colour, the same as every other selection) and the Access dialog's General access section (the one section every kind shows; a place adds only its heading and note) stay as they are.
+  * "Comment on an area" in the phone menu, the phone menu at the screen edge, small touch targets, the "Ctrl+Enter posts" hint on a phone and the small kind icons of the removal question are nits for the phone pass of DG-456.
+  * The reviewer could not judge the highlight's pulse, reduced motion, tooltips, focus rings, keyboard order, hover or measured contrast from stills; the walks assert the keyboard-only restore (R12) and the highlight's two seconds (R1); the rest goes to DG-456.
+* **Fail-without-fix proofs (◆)**: R3: reading the part's facts in `scanPage` without `authorizeTarget` makes `managed-whiteboard-comments` fail ("expected 404, actual 200"), and it runs 8/8 restored. R7: dropping the unreadable count in `used-in-services.mjs` makes `managed-whiteboard-used-in` fail (count 0, expected 1), and it runs 10/10 restored. R9, R10, R11 (`whiteboard-pending-edits` tests 1 to 4, 6, 7 and 9) and R16 (`comments-store` test 20) were proven at READY.
+* **Evidence at retirement**: database suites whiteboard-placement 16/16, whiteboard-comments 8/8, whiteboard-used-in 10/10, mcp 36/36, backup 2/2, restore 1/1, restore-details 1/1 (object, orphaned-frame and area comments come back complete), better-auth 22/22, managed-repeated-requests 4/4; both walks green in both themes before the craft fixes and green again after them (206 s), with the alert and the disabled Post now asserted after them.
+* **Milestones closed by decision**: a step's "Used in" moved to DG-539's step list (2026-12-17); "effective audience access shown before sharing" is the existing Access dialog headed "Who can open this" (2026-12-17).
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-10. 7 milestone(s) ticked. (task board waived)
+
 ## 2026-12-17
 
 * **Plan**: Built stacked on DG-536 in this order: comment anchor on the server, Used in for a part, selective restore command, MCP, then in the browser scoped links, comments on the board, Used in with the delete warning, durable recovery, compare and selective restore, then walks, database suites and the craft review. Passes when R1 to R16 of the acceptance table pass as written, the ◆ rows each have their fail-without-fix proof, and a backup with a comment on the new anchor comes back complete. Fails if a deleted target loses its thread, if an outsider's answer differs from that for a board that does not exist, if another account sees any trace of unsaved edits, or if a restore changes an object it was not asked for.

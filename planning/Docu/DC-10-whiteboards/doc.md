@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Whiteboards"
 description: "Hosted whiteboards: the whiteboard source format, the whiteboard asset kind with its scopes, search, create and board view, its MCP tools, and the later drawing, collaboration and placement work of the Whiteboards track."
 tags: ["documentation", "DC-10"]
-timestamp: "2026-12-17T20:07:08Z"
+timestamp: "2026-12-18T07:24:15Z"
 status: "current"
 ---
 
@@ -131,6 +131,22 @@ Completed 2026-12-17. Roadmap item: [DG-538](/Roadmap/completed/DG-538-whiteboar
 - `src/spec/whiteboard-layout.mjs`
 - `src/spec/whiteboard-layout-edit.mjs`
 - `server/managed/whiteboard-operations.mjs`
+
+### DG-541 — Whiteboard review and recovery
+
+Completed 2026-12-18. Roadmap item: [DG-541](/Roadmap/completed/DG-541-whiteboard-review-recovery/item.md).
+
+**Shipped:** Whiteboards can be reviewed and recovered: links and comments for one object, frame or area (a removed target keeps its thread under a dashed pin), Used in for a board and for one frame or layout with unreadable consumers counted, unsaved edits kept on the device and offered again to the same account only, a visual compare of two versions with Restore selected, and the same over MCP (link, anchored threads, Used in part, restore). Evidence: commit 21a0403aeb (migration 142, API 1.86.0, MCP 4.66.0) and craft commit dfdb876b20; both walks green in both themes; DB suites whiteboard-placement 16/16, whiteboard-comments 8/8, whiteboard-used-in 10/10, mcp 36/36, backup, restore and restore-details green; fail-without-fix proofs for R3, R7, R9, R10, R11 and R16 in the log.
+
+**Planned vs delivered:** A step's Used in line moved to DG-539's step list, and the share panel is the existing Access dialog headed Who can open this (decisions 2026-12-17).; The MCP restore verb takes dryRun and idempotencyKey instead of the plan's validate and retryKey.; The craft review (verdict FIX) led to a second commit: alert for lost comment access with Post off for every kind, a clearer recovery offer, the Access dialog naming a whiteboard, Used in opening beside the panel.
+
+**Known gaps:** Touch on a real phone and the highlight's motion, focus rings and measured contrast are judged in DG-456; the craft review saw stills only.; The Access dialog still says diagram for documents, stories and charts; only a whiteboard is named as such.
+
+**Where the code lives:**
+
+- `src/whiteboard/`
+- `src/comments/`
+- `server/managed/`
 
 ### DG-545 — Whiteboard precision, line styles and arrange commands
 

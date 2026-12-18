@@ -45,7 +45,6 @@
 * [Whiteboard editor study and foundation decision](DG-532-whiteboard-editor-study/) - Browse whiteboard editor study and foundation decision.
 * [Whiteboard walkthrough and Story scene](DG-539-whiteboard-walkthrough-story/) - Browse whiteboard walkthrough and story scene.
 * [Whiteboard scoped references in Documents](DG-540-whiteboard-document-embeds/) - Browse whiteboard scoped references in documents.
-* [Whiteboard review and recovery](DG-541-whiteboard-review-recovery/) - Browse whiteboard review and recovery.
 * [Whiteboard copy and scoped export](DG-542-whiteboard-copy-export/) - Browse whiteboard copy and scoped export.
 * [Whiteboard merge and consolidation](DG-543-whiteboard-merge/) - Browse whiteboard merge and consolidation.
 * [Whiteboard launch acceptance](DG-544-whiteboard-launch-acceptance/) - Browse whiteboard launch acceptance.

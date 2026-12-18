@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard governed asset placement"
 description: "Authors place Atlas assets on a board from the shared asset picker, an Explorer drag or a pasted Atlas link; each placement shows readable content (diagram, illustration, document excerpt, image, Story cover, or a typed card) with an Open asset action, resolves live or approved revisions, and shows a placeholder to a reader without source access."
 tags: ["roadmap", "DG-537"]
-timestamp: "2026-12-17T16:52:41Z"
+timestamp: "2026-12-18T07:24:16Z"
 status: "done"
 depends_on: ["DG-534"]
 mcp: "in-item"
@@ -50,7 +50,7 @@ Read on 2026-12-05.
 - **Previews:** `useFragments` and `PickPreview` in `src/managed/reference-picker/pick-preview.tsx`; the embed views `live`, `pinned`, `approved` in `src/managed/document-embeds.ts`. Board tiles fetch each source through the source's own read route, so the source's policy decides, not the board's.
 - **Explorer drag:** `MANAGED_DRAG_TYPE`, `encodeDrag`, `decodeDrag` in `src/managed/drop-move.ts`. Today the only drop targets are folders (`navigation.tsx`, `folder-drop.ts`, `projects-board.tsx`); nothing drops onto an editor. The canvas becomes a new drop target that reads the same payload; `dropAllowed` and `decideDrop` (folder rules) are not reused and not changed. `explorerWalk` and `remoteMoveWalk` must stay green.
 - **Pasted Atlas link:** parsed with the client grammar in `src/routes/use-hash.ts`; a link that does not resolve for the author is pasted as text. A paste is placed only when every line of it, at most 20, is an Atlas link of this page's own address; otherwise all of it is text. Links are read for at most 10 seconds.
-- **Reference edges:** written in the save transaction beside `indexPublication` (`server/managed/search-text.mjs`); the table and its kind check are widened in DG-533. `SOURCE_KINDS` in `server/managed/used-in-services.mjs` gains the whiteboard in [DG-541](/Roadmap/DG-541-whiteboard-review-recovery/item.md), not here.
+- **Reference edges:** written in the save transaction beside `indexPublication` (`server/managed/search-text.mjs`); the table and its kind check are widened in DG-533. `SOURCE_KINDS` in `server/managed/used-in-services.mjs` gains the whiteboard in [DG-541](/Roadmap/completed/DG-541-whiteboard-review-recovery/item.md), not here.
 - **Server read:** the board read answers, per placement, `access: "ok" | "restricted" | "missing"` computed with the reader's policy, and never the source's title or text (invariant 6 of DG-533 keeps them out of the source too).
 - **Search:** `src/spec/search-fields.ts` for whiteboards must not index anything derived from a placed asset.
 - **MCP:** `place` in `server/managed/mcp/whiteboard-tools.mjs`.

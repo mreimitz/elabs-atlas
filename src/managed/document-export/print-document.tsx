@@ -63,6 +63,7 @@ import {
 } from "./cover-fields";
 import type { DocumentDesign } from "./designs";
 import { loadPrintDesign } from "./load-print-design";
+import type { ApprovalSource } from "./designs/zones";
 import { designOverrides } from "../../catalog/design-overrides";
 import { insertChapterArt, insertClosingArt } from "./designs/page-art";
 import { layoutPages } from "./paged-layout";
@@ -104,6 +105,11 @@ export interface PrintDocumentInput {
   apart?: boolean;
   /** DG-552: the design to lay it out in, such as one not published yet; absent: its own. */
   design?: DocumentDesign;
+  /**
+   * DG-326: where the document's approval record is read, so an approved document draws the
+   * major it was approved on (`loadDocumentDesign`); absent: none (a document never approved).
+   */
+  approval?: ApprovalSource | null;
   /**
    * DG-141 step 7: runs once the print is laid out, before the print dialog opens (the export
    * record is written here). A rejection opens no dialog and rejects `printDocument` with it.
@@ -218,9 +224,10 @@ async function tenantDefaultDesign(): Promise<string | null> {
 async function publishedDocumentDesign(
   name: string,
   frontMatter: Record<string, unknown> | null,
+  approval: ApprovalSource | null,
 ): Promise<DocumentDesign> {
   const { managedClient } = await import("../store");
-  return loadPrintDesign(managedClient(), name, frontMatter);
+  return loadPrintDesign(managedClient(), name, frontMatter, approval);
 }
 
 /** The design `frontMatter` chooses, read within what is `left` of the print's time. */
@@ -228,6 +235,7 @@ async function readDesign(
   frontMatter: Record<string, unknown> | null,
   left: () => number,
   signal: AbortSignal | undefined,
+  approval: ApprovalSource | null,
 ): Promise<DocumentDesign> {
   // DG-329: a document that chooses none takes the tenant's default.
   const tenantDefault = documentChosenDesign(frontMatter)
@@ -238,6 +246,7 @@ async function readDesign(
     publishedDocumentDesign(
       designOf(frontMatter, tenantDefault?.value ?? null),
       frontMatter,
+      approval,
     ),
     left(),
     signal,
@@ -286,7 +295,9 @@ export async function layoutPrintDocument(
   // published document design's zones; the frozen DG-178 layout only without one.
   await within(designOverrides.ready(), left(), signal);
   aborted(signal);
-  const design = input.design ?? (await readDesign(frontMatter, left, signal));
+  const design =
+    input.design ??
+    (await readDesign(frontMatter, left, signal, input.approval ?? null));
 
   const run = String((runs += 1));
   const surface = document.createElement("div");

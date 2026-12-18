@@ -117,14 +117,18 @@ test("a document's design is read through its package by the pages and by the ed
   const text = (file) => scanned.find((s) => s.file === file).text;
   assert.match(
     text("src/managed/document-export/load-print-design.ts"),
-    /loadDocumentDesign\(client, name, frontMatter\)/,
+    /loadDocumentDesign\(client, name, frontMatter, approval\)/,
   );
   const editor = text("src/managed/retired-artwork.ts");
-  assert.match(editor, /\.loadDocumentDesign\(client, name, frontMatter\)/);
-  // The editor reads again when either pin changes.
+  assert.match(
+    editor,
+    /\.loadDocumentDesign\(client, name, frontMatter, approval\)/,
+  );
+  // The editor reads again when either pin or the approval it reads (DG-326) changes.
   const key = editor.match(/const key = active\s*\?([\s\S]*?): null;/)[1];
   for (const pin of ["design-version", "package-version"])
     assert.ok(key.includes(`frontMatter?.["${pin}"]`), pin);
+  assert.ok(key.includes("approvalKey"), "approval");
   // `loadPublishedDocumentDesign` and `loadDocumentTheme` know the design's own version only.
   assert.deepEqual(
     scanned

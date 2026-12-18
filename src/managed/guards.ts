@@ -2750,6 +2750,41 @@ export interface Publication {
   members?: PackageReleaseMember[];
   /** DG-547: the theme package version that first held this design publication. */
   package?: PublicationPackage;
+  /** DG-326: on a document publication, the design and package versions its approval recorded. */
+  approved?: PublicationApproved;
+}
+
+/** DG-326 `PublicationApprovedRecord`. */
+export interface PublicationApprovedRecord {
+  name: string;
+  version: string;
+}
+/** DG-326 `PublicationApproved`. */
+export interface PublicationApproved {
+  design: PublicationApprovedRecord | null;
+  package: PublicationApprovedRecord | null;
+}
+
+function parsePublicationApproved(
+  value: unknown,
+  where: string,
+): PublicationApproved {
+  const v = shape(value, where, ["design", "package"]);
+  const record = (
+    item: unknown,
+    at: string,
+  ): PublicationApprovedRecord | null => {
+    if (item === null) return null;
+    const r = shape(item, at, ["name", "version"]);
+    return {
+      name: templateName(r.name, `${at}.name`),
+      version: templateVersion(r.version, `${at}.version`),
+    };
+  };
+  return {
+    design: record(v.design, `${where}.design`),
+    package: record(v.package, `${where}.package`),
+  };
 }
 
 /** DG-547 `PackageReleaseMember`: a design at the publication a package version froze. */
@@ -2829,7 +2864,13 @@ export function parsePublication(
     ],
     // The approve answer's reports. A story design's `migrationReport` is read by its inbox
     // entries (DG-228), so nothing here draws it; a major approval still has to parse.
-    ["migrationReport", "designMigrationReport", "members", "package"],
+    [
+      "migrationReport",
+      "designMigrationReport",
+      "members",
+      "package",
+      "approved",
+    ],
   );
   const out: Publication = {
     id: shortUuid(v.id, `${where}.id`),
@@ -2874,6 +2915,8 @@ export function parsePublication(
     );
   if (v.package !== undefined)
     out.package = parsePublicationPackage(v.package, `${where}.package`);
+  if (v.approved !== undefined)
+    out.approved = parsePublicationApproved(v.approved, `${where}.approved`);
   return out;
 }
 

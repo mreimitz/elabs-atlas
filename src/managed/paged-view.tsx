@@ -29,6 +29,7 @@
  * of the page around it shows the picture, `usePresentPicture`).
  */
 import { StatePanel, cn } from "@elabs-ai/components-ui";
+import type { ApprovalSource } from "./document-export/designs/zones";
 import {
   useCallback,
   useEffect,
@@ -147,6 +148,8 @@ export interface PagedViewInput {
   publicationNumber?: number | null;
   /** DG-178: the document's text path for the edit layer's decoration edits; null when read-only. */
   edit?: DecorationTextEdit | null;
+  /** DG-326: where the document's approval record is read (`PrintDocumentInput.approval`). */
+  approval?: ApprovalSource | null;
   /** DG-284: whose reading place the pages keep (`reading-anchor.ts`); absent: none is kept. */
   reading?: {
     documentId: string;
@@ -266,6 +269,7 @@ export function PagedView({
             images: input.images,
             ownerName: input.ownerName,
             publicationNumber: input.publicationNumber,
+            approval: input.approval ?? null,
             signal: controller.signal,
           });
           if (!live) {

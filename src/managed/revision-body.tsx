@@ -144,12 +144,19 @@ function SourceText({ label, text }: { label: string; text: string }) {
  */
 export function RevisionFrameDefault({
   text,
+  documentId = null,
   children,
 }: {
   text: string;
+  /** DG-326: the revision's document, whose current approval record holds its design's major. */
+  documentId?: string | null;
   children: ReactNode;
 }) {
-  const art = useDocumentDesignArt(text, true);
+  const art = useDocumentDesignArt(
+    text,
+    true,
+    documentId ? { documentId } : null,
+  );
   const diagramFrame = art?.diagramFrame ?? null;
   return (
     <DiagramFrameDefaultContext.Provider value={diagramFrame}>

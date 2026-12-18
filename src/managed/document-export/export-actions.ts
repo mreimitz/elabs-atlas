@@ -663,6 +663,11 @@ export function liveExportDeps(env: LiveExportEnv): DocumentExportDeps {
         exportDate,
         signal,
         beforePrint,
+        // DG-326: the exported publication's approval record, else the document's current one.
+        approval:
+          "publicationId" in env.view
+            ? { publicationId: env.view.publicationId }
+            : { documentId: env.documentId },
       });
     },
   };

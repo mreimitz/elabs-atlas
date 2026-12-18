@@ -41,6 +41,13 @@
  *    package version that froze it, else the latest release), and only the design publication
  *    that version froze is read. `loadDesignTheme` then resolves the theme as the document, so
  *    the theme is that package version's too. A design in no package is part 2, unchanged.
+ *
+ *    DG-326: given where the document's approval record is read (`ApprovalSource`: its current
+ *    publication, or the one publication being shown or exported), the records that still apply
+ *    to its links go to the resolver as `approved`, as the server's `subjectApproved` does: the
+ *    package version recorded holds that package major, else a document design version recorded
+ *    before packages holds that design major. So an approved document keeps drawing the major it
+ *    was approved on after its package's next major, in the editor, its print and its files.
  */
 import { parse } from "yaml";
 import {
@@ -55,7 +62,11 @@ import {
   type PackageRecord,
 } from "../../../spec/theme-resolution.mjs";
 import { isManagedApiError, type ManagedClient } from "../../client";
-import type { DesignAreaPackage, PackageReleaseMember } from "../../guards";
+import type {
+  DesignAreaPackage,
+  PackageReleaseMember,
+  PublicationApproved,
+} from "../../guards";
 import {
   coverLogoArt,
   type DocumentCoverMark,
@@ -195,8 +206,25 @@ export interface PackageThrough {
   entries: PackageRecord[];
   /** The design publication that version froze. */
   design: DesignRecord;
+  /** DG-326: the approval records the choice was made with (`ApprovalSource`). */
+  approved: ResolverApproved;
   /** The theme publication that version froze; null when it holds no theme. */
   themePublicationId: string | null;
+}
+
+/**
+ * DG-326: where a document's approval record is read: the document's current publication (the
+ * editor and its print, which draw the draft as the server resolves it), or one publication (a
+ * publication shown or exported).
+ */
+export type ApprovalSource = { documentId: string } | { publicationId: string };
+
+/** DG-326: the records a document's links take, as the resolver's `approved`. */
+export interface ResolverApproved {
+  /** The document design version recorded, while the document names that design. */
+  design: string | null;
+  /** The theme package version recorded. */
+  package: { name: string; version: string } | null;
 }
 
 /** The publication reads the loader uses (no draft read among them). */
@@ -375,6 +403,7 @@ async function readDesign(
   name: string,
   pin: string | null,
   sectionRead: Promise<DocumentDesignsSection | null>,
+  approved: string | null,
 ): Promise<PublishedDocumentDesign | null> {
   const section = await sectionRead;
   if (!section) return null;
@@ -386,7 +415,7 @@ async function readDesign(
     .map(({ read }) => read);
   if (!named.length) return null;
   let candidates: Candidate[];
-  if (pin === null) {
+  if (pin === null && approved === null) {
     // Each document's current publication is its highest version (a design approval must step
     // the version up, server/managed/design-versions.mjs).
     candidates = named.flatMap((read) => {
@@ -409,7 +438,7 @@ async function readDesign(
       return one && one.manifest.design === name ? [one] : [];
     });
   }
-  const chosen = selectPublication(candidates, { pin }).publication;
+  const chosen = selectPublication(candidates, { pin, approved }).publication;
   return chosen ? publishedDesign(name, chosen) : null;
 }
 
@@ -432,17 +461,22 @@ const kept = new WeakMap<
 
 /**
  * The published document design `name` (pinned to `pin` when the document names a
- * `design-version:`), or null when there is none the reader may read: the Design area not
- * opened, no design of that name, no publication of the pinned version. A read that fails
- * rejects, and is not kept.
+ * `design-version:`; else, DG-326, held to the major of the `approved` version an approval
+ * recorded), or null when there is none the reader may read: the Design area not opened, no
+ * design of that name, no publication of the pinned version. A read that fails rejects, and is
+ * not kept.
  */
 export function loadPublishedDocumentDesign(
   client: DocumentDesignReader,
   name: string,
   pin: string | null = null,
+  approved: string | null = null,
 ): Promise<PublishedDocumentDesign | null> {
-  return keep(client, kept, `${name}\u0000${pin ?? ""}`, (section) =>
-    readDesign(client, name, pin, section),
+  return keep(
+    client,
+    kept,
+    `${name}\u0000${pin ?? ""}\u0000${approved ?? ""}`,
+    (section) => readDesign(client, name, pin, section, approved),
   );
 }
 
@@ -558,24 +592,24 @@ async function packageHistory(
 
 /**
  * The package versions the design `link` names resolves among; none: it is in no package. A
- * following document, or one pinned to the current version, needs only that one (the highest
- * release, or no release yet). Its entry has no `firstMajor`: that only holds content back by an
- * approval record, and these reads carry none. A design its package no longer holds keeps that package's older versions, as on
- * the server.
+ * following document with no approval record (`recorded` false), or one pinned to the current
+ * version, needs only that one (the highest release, or no release yet). Its entry has no
+ * `firstMajor`: that only holds content back by an approval record. A record (DG-326) needs
+ * every version, so an older major can be chosen. A design its package no longer holds keeps
+ * that package's older versions, as on the server.
  */
 async function packageEntriesOf(
   client: DocumentDesignReader,
   section: DocumentDesignsSection,
   { name, pin, packagePin }: Link,
+  recorded: boolean,
 ): Promise<PackageRecord[]> {
   const holds = (member: PackageReleaseMember) =>
     member.kind === DESIGN_KIND && member.name === name;
   const held = section.packages.find((one) => one.members.some(holds));
-  if (
-    held &&
-    (packagePin ?? (pin === null ? held.version : null)) === held.version
-  )
-    return [held];
+  const wanted =
+    packagePin ?? (pin === null && !recorded ? held?.version : null);
+  if (held && wanted === held.version) return [held];
   if (held) return packageHistory(client, held.documentId, held.name);
   const { current } = await section.designs();
   const left = current.find(({ manifest }) => manifest.design === name)?.read
@@ -591,22 +625,68 @@ async function packageEntriesOf(
   }
 }
 
+/**
+ * DG-326: the approval record `source` names (`approved` on its publication): null when there is
+ * none, the document has no publication, or this person may not read it (the server then resolves
+ * nothing from it for them either).
+ */
+async function approvalOf(
+  client: DocumentDesignReader,
+  source: ApprovalSource,
+): Promise<PublicationApproved | null> {
+  try {
+    const read =
+      "publicationId" in source
+        ? await client.getPublicationSnapshot(source.publicationId)
+        : await client.getPublishedDocument(source.documentId);
+    return read.publication.approved ?? null;
+  } catch (error) {
+    if (isManagedApiError(error) && [403, 404].includes(error.status))
+      return null;
+    throw error;
+  }
+}
+
+/** The records of `record` the design link named `name` takes (the server's `subjectApproved`). */
+const resolverApproved = (
+  record: PublicationApproved | null,
+  name: string,
+): ResolverApproved => ({
+  design:
+    record?.design && record.design.name === name
+      ? record.design.version
+      : null,
+  package: record?.package ?? null,
+});
+
 async function readDocumentDesign(
   client: DocumentDesignReader,
   name: string,
   data: Record<string, unknown>,
   ownPin: string | null,
   sectionRead: Promise<DocumentDesignsSection | null>,
+  source: ApprovalSource | null,
 ): Promise<PublishedDocumentDesign | null> {
   const section = await sectionRead;
   if (!section) return null;
   const link = contentLinks("document", data).design!;
-  const entries = await packageEntriesOf(client, section, link);
+  const approved = resolverApproved(
+    source ? await approvalOf(client, source) : null,
+    link.name,
+  );
+  const entries = await packageEntriesOf(
+    client,
+    section,
+    link,
+    approved.design !== null || approved.package !== null,
+  );
   const step = selectPackageVersion(
     createDesignIndex({ packages: entries }),
     link,
+    approved,
   );
-  if (!step) return loadPublishedDocumentDesign(client, name, ownPin);
+  if (!step)
+    return loadPublishedDocumentDesign(client, name, ownPin, approved.design);
   // A pinned package version that does not exist: no published version, as an unknown
   // `design-version:`, never the latest.
   if ("missing" in step || !step.member) return null;
@@ -620,6 +700,7 @@ async function readDocumentDesign(
       data,
       entries,
       design: chosen,
+      approved,
       themePublicationId:
         step.members.find((member) => member.kind === "theme")?.publicationId ??
         null,
@@ -632,21 +713,31 @@ const keptForDocuments: typeof kept = new WeakMap();
 /**
  * The published document design `name` as a document with `frontMatter` draws it: through the
  * design's theme package when it is in one, else `loadPublishedDocumentDesign` with the
- * document's `design-version:`. Null and rejections as there; kept as there, per pin.
+ * document's `design-version:`. DG-326: with `source`, as the approval record it names holds
+ * the document (`ApprovalSource`). Null and rejections as there; kept as there, per pin and
+ * source.
  */
 export function loadDocumentDesign(
   client: DocumentDesignReader,
   name: string,
   frontMatter: Record<string, unknown> | null,
+  source: ApprovalSource | null = null,
 ): Promise<PublishedDocumentDesign | null> {
   const data = documentData(name, frontMatter);
   const own = contentLinks("document", frontMatter).design;
   const ownPin = own?.name === name ? own.pin : null;
-  const key = [name, data["design-version"], data["package-version"], ownPin]
+  const key = [
+    name,
+    data["design-version"],
+    data["package-version"],
+    ownPin,
+    source && "publicationId" in source ? `p:${source.publicationId}` : null,
+    source && "documentId" in source ? `d:${source.documentId}` : null,
+  ]
     .map((part) => String(part ?? ""))
     .join("\u0000");
   return keep(client, keptForDocuments, key, (section) =>
-    readDocumentDesign(client, name, data, ownPin, section),
+    readDocumentDesign(client, name, data, ownPin, section, source),
   );
 }
 
@@ -675,7 +766,7 @@ export async function loadDesignTheme(
   }
   const resolve = (themes: DesignRecord[], defaultTheme: string | null) =>
     resolveTheme(
-      { kind: "document", data: through.data },
+      { kind: "document", data: through.data, approved: through.approved },
       createDesignIndex({
         themes,
         documentDesigns: [through.design],

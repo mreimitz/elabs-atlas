@@ -253,7 +253,10 @@ function MarkdownRevisionPreview({
       >
         <PreviewBoundary>
           {/* DG-569: the pictures (and diagram frame) of this revision's own design. */}
-          <RevisionFrameDefault text={revision.yaml}>
+          <RevisionFrameDefault
+            text={revision.yaml}
+            documentId={revision.documentId}
+          >
             <DocumentationMarkdown
               text={body}
               extensions={extensions}
@@ -285,7 +288,10 @@ function MarkdownRevisionPreview({
       >
         <PreviewBoundary>
           {/* DG-569: the pictures (and diagram frame) of this revision's own design. */}
-          <RevisionFrameDefault text={revision.yaml}>
+          <RevisionFrameDefault
+            text={revision.yaml}
+            documentId={revision.documentId}
+          >
             <DocumentationMarkdown
               text={body}
               extensions={extensions}

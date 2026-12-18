@@ -791,7 +791,7 @@ test("print path: the paged view and the PDF place art by the published design t
   assert.match(source, /publishedDocumentDesign\(\s*designOf\(frontMatter/);
   assert.match(
     source,
-    /loadPrintDesign\(managedClient\(\), name, frontMatter\)/,
+    /loadPrintDesign\(managedClient\(\), name, frontMatter, approval\)/,
   );
   const loader = readFileSync(
     `${root}/src/managed/document-export/load-print-design.ts`,
@@ -803,5 +803,8 @@ test("print path: the paged view and the PDF place art by the published design t
     /zonePlacements\(design\.manifest\.zones, theme\?\.logos\)/,
   );
   assert.match(loader, /return printDesignOf\(name, published, theme\);/);
-  assert.match(loader, /loadDocumentDesign\(client, name, frontMatter\)/);
+  assert.match(
+    loader,
+    /loadDocumentDesign\(client, name, frontMatter, approval\)/,
+  );
 });

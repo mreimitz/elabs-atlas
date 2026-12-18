@@ -22,6 +22,7 @@ import { previewViewStore } from "./preview-view-store";
 import type { DocumentReferences } from "./document-embeds";
 import type { AssetSource } from "./document-assets";
 import type { PrintLayout } from "./document-export/print-document";
+import type { ApprovalSource } from "./document-export/designs/zones";
 
 /** How many tabs' pages are kept at most; more open tabs lay the oldest out again. */
 export const REMEMBERED_PAGES_LIMIT = 12;
@@ -45,6 +46,7 @@ export function pagedInputsOf(
     images: AssetSource | null;
     ownerName?: string | null;
     publicationNumber?: number | null;
+    approval?: ApprovalSource | null;
   },
   designVersion: number,
 ): PagedInputs {
@@ -56,6 +58,8 @@ export function pagedInputsOf(
       input.ownerName ?? null,
       input.publicationNumber ?? null,
       designVersion,
+      // DG-326: another approval record may hold the design on another major.
+      input.approval ?? null,
     ]),
   };
 }

@@ -1163,6 +1163,27 @@ export function createManagedReadServices(config) {
     const designs = dtos.filter((dto) =>
       PACKAGE_MEMBER_KINDS.includes(dto.kind),
     );
+    const documents = dtos.filter((dto) => dto.kind === "doc");
+    // DG-326: the document design and theme package version a document's approval recorded, so
+    // the browser draws an approved document on the major the server resolves it to.
+    if (
+      documents.length &&
+      typeof tx.designRecords?.approvedRecords === "function"
+    ) {
+      const records = await tx.designRecords.approvedRecords(
+        documents.map((dto) => dto.id),
+      );
+      for (const dto of documents) {
+        const held = records.get(dto.id);
+        const named = (record) =>
+          record ? { name: record.name, version: record.version } : null;
+        if (held?.design || held?.package)
+          dto.approved = {
+            design: named(held.design),
+            package: named(held.package),
+          };
+      }
+    }
     if (packages.length) {
       const rows = await tx.designRecords.packageReleaseMembers(
         packages.map((dto) => dto.id),

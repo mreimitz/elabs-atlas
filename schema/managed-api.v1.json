@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.97.0",
+    "version": "1.98.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -40736,6 +40736,7 @@
             "items": { "$ref": "#/components/schemas/PackageReleaseMember" }
           },
           "package": { "$ref": "#/components/schemas/PublicationPackage" },
+          "approved": { "$ref": "#/components/schemas/PublicationApproved" },
           "displayMetadataStatus": {
             "type": "string",
             "enum": ["recorded", "unavailable"],
@@ -40837,6 +40838,9 @@
                 "items": { "$ref": "#/components/schemas/PackageReleaseMember" }
               },
               "package": { "$ref": "#/components/schemas/PublicationPackage" },
+              "approved": {
+                "$ref": "#/components/schemas/PublicationApproved"
+              },
               "displayMetadataStatus": {
                 "const": "recorded"
               }
@@ -40933,6 +40937,9 @@
                 "items": { "$ref": "#/components/schemas/PackageReleaseMember" }
               },
               "package": { "$ref": "#/components/schemas/PublicationPackage" },
+              "approved": {
+                "$ref": "#/components/schemas/PublicationApproved"
+              },
               "displayMetadataStatus": {
                 "const": "unavailable"
               }
@@ -41102,6 +41109,45 @@
           }
         },
         "required": ["documentId", "name", "version", "publicationId"],
+        "additionalProperties": false
+      },
+      "PublicationApproved": {
+        "type": "object",
+        "description": "DG-326 (1.98.0): on a document publication, the document design and theme package versions its approval recorded. The server resolves the document's look from them, so an approved document keeps its major across a package major. Absent when the approval recorded neither.",
+        "properties": {
+          "design": {
+            "oneOf": [
+              { "$ref": "#/components/schemas/PublicationApprovedRecord" },
+              { "type": "null" }
+            ]
+          },
+          "package": {
+            "oneOf": [
+              { "$ref": "#/components/schemas/PublicationApprovedRecord" },
+              { "type": "null" }
+            ]
+          }
+        },
+        "required": ["design", "package"],
+        "additionalProperties": false
+      },
+      "PublicationApprovedRecord": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z][a-z0-9-]*$"
+          },
+          "version": {
+            "type": "string",
+            "minLength": 5,
+            "maxLength": 64,
+            "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+          }
+        },
+        "required": ["name", "version"],
         "additionalProperties": false
       },
       "ReviewProposal": {
@@ -55266,7 +55312,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.78.0"
+      "version": "4.79.0"
     },
     "limits": {
       "bodyBytes": 4259840,

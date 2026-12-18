@@ -862,6 +862,49 @@ test("a theme major reaches content through a package major, and approved conten
   assert.deepEqual(await d.versions(legacy), old);
 });
 
+test("DG-326: a document approved on package 1.x reads that record after package 2.0.0", async (t) => {
+  const d = await packageWorld(t);
+  const { w, erin, paula } = d;
+  await w.grant(w.brand, erin, "reader");
+  await d.backfill();
+  const paper = await d.paper("Approved");
+  const story = await d.story("Story");
+  const { p } = await d.propose(
+    paula,
+    { theme: themeText("2.0.0", ACCENT) },
+    "2.0.0",
+  );
+  d.published(await w.approve(erin, p));
+  const fresh = await d.paper("Fresh");
+
+  // Both reads of a document's publication name the design and package version its approval
+  // recorded: the old major for the paper approved before 2.0.0, the new one after it.
+  const record = async (id) => {
+    const published = await w.get(erin, `/api/v1/documents/${id}/published`);
+    assert.equal(published.status, 200, published.body);
+    validateManagedModel("PublishedDocument", published.json);
+    const read = await w.get(
+      erin,
+      `/api/v1/publications/${published.json.publication.id}`,
+    );
+    assert.equal(read.status, 200, read.body);
+    validateManagedModel("PublicPublication", read.json);
+    assert.deepEqual(read.json.approved, published.json.publication.approved);
+    return read.json.approved;
+  };
+  const approved = await record(paper);
+  assert.deepEqual(approved.package, { name: "corporate", version: "1.0.0" });
+  assert.equal(approved.design.name, "whitepaper");
+  assert.deepEqual((await record(fresh)).package, {
+    name: "corporate",
+    version: "2.0.0",
+  });
+  // Only a document carries the record.
+  const storyRead = await w.get(erin, `/api/v1/documents/${story}/published`);
+  assert.equal(storyRead.status, 200, storyRead.body);
+  assert.equal("approved" in storyRead.json.publication, false);
+});
+
 test("drafts and refusals: one package draft, no member alone, a new snapshot per proposal", async (t) => {
   const d = await packageWorld(t);
   const { w, erin, paula, theo, nick, ids } = d;

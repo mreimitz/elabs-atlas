@@ -32,6 +32,7 @@ import {
 import { catalogSession } from "../catalog/catalog-source";
 import type { DesignPlacement } from "./document-export/designs/types";
 import type {
+  ApprovalSource,
   DocumentDesignReader,
   loadDesignTheme,
 } from "./document-export/designs/zones";
@@ -190,11 +191,13 @@ const designThemes = new WeakMap<object, ReturnType<typeof loadDesignTheme>>();
  * version's zones (its theme package's version or the pinned one, `loadDocumentDesign`), else its
  * frozen layout or code placements (`designPlacementsOf`). The reads are the print view's own,
  * kept for a minute per client, name and pin, so the two share them. A failed design read places
- * as though there were no published design, as the print view does.
+ * as though there were no published design, as the print view does. DG-326: `approval` names where
+ * the document's approval record is read, so an approved document draws its approved major.
  */
 export async function loadDocumentDesignArt(
   text: string,
   client: DocumentDesignArtReader,
+  approval: ApprovalSource | null = null,
 ): Promise<DocumentDesignArt> {
   const read = readFrontMatter(text);
   const frontMatter = read.ok ? read.value : null;
@@ -212,7 +215,7 @@ export async function loadDocumentDesignArt(
   // plain one.
   const name = cover.designOf(frontMatter, tenantDefault);
   const published = await zones
-    .loadDocumentDesign(client, name, frontMatter)
+    .loadDocumentDesign(client, name, frontMatter, approval)
     .catch(() => null);
   const chosen = designs.resolvedDocumentDesign(
     name,
@@ -250,12 +253,14 @@ export async function loadDocumentDesignArt(
 
 /**
  * `loadDocumentDesignArt` for the text being edited, only with a session and while `active`; null
- * until read. It reads again when the front matter's design or pin changes.
+ * until read. It reads again when the front matter's design or pin changes, or `approval` does.
  */
 export function useDocumentDesignArt(
   text: string,
   active: boolean,
+  approval: ApprovalSource | null = null,
 ): DocumentDesignArt | null {
+  const approvalKey = approvalSourceKey(approval);
   const read = readFrontMatter(text);
   const frontMatter = read.ok ? read.value : null;
   const own = documentChosenDesign(frontMatter);
@@ -266,6 +271,7 @@ export function useDocumentDesignArt(
         link?.name,
         frontMatter?.["design-version"],
         frontMatter?.["package-version"],
+        approvalKey,
       ]
         .map((part) => String(part ?? ""))
         .join("\u0000")
@@ -278,7 +284,9 @@ export function useDocumentDesignArt(
     if (key === null || !catalogSession()) return;
     let live = true;
     void import("./store")
-      .then(({ managedClient }) => loadDocumentDesignArt(text, managedClient()))
+      .then(({ managedClient }) =>
+        loadDocumentDesignArt(text, managedClient(), approval),
+      )
       .then((next) => {
         if (live) setArt({ key, art: next });
       })
@@ -290,4 +298,28 @@ export function useDocumentDesignArt(
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `key` holds what the read uses
   }, [key]);
   return art && art.key === key ? art.art : null;
+}
+
+/**
+ * DG-326: where a shown document's approval record is read: the publication shown to a reader,
+ * else the document's current publication (the head is drawn as that approval holds it).
+ */
+export function approvalSourceOf(
+  shown: {
+    document: { id: string };
+    publication: { id: string } | null;
+  } | null,
+): ApprovalSource | null {
+  if (!shown) return null;
+  return shown.publication
+    ? { publicationId: shown.publication.id }
+    : { documentId: shown.document.id };
+}
+
+/** A stable key of `approval`, for effects and memos. */
+export function approvalSourceKey(approval: ApprovalSource | null): string {
+  if (!approval) return "";
+  return "publicationId" in approval
+    ? `p:${approval.publicationId}`
+    : `d:${approval.documentId}`;
 }

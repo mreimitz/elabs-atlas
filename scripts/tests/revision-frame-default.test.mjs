@@ -48,8 +48,9 @@ test("DG-467: the revision preview provides its own design's frame default, not 
   const source = readFileSync(`${root}src/managed/revision-body.tsx`, "utf8");
   assert.match(
     source,
-    // DG-569: one read of the revision's design gives both its frame default and its artwork.
-    /const art = useDocumentDesignArt\(text, true\);\s*const diagramFrame = art\?\.diagramFrame \?\? null;/,
+    // DG-569: one read of the revision's design gives both its frame default and its artwork;
+    // DG-326: on the major the document's approval recorded.
+    /const art = useDocumentDesignArt\(\s*text,\s*true,\s*documentId \? \{ documentId \} : null,?\s*\);\s*const diagramFrame = art\?\.diagramFrame \?\? null;/,
   );
   assert.match(
     source,

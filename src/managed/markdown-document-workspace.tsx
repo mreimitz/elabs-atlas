@@ -122,6 +122,7 @@ import {
   useContentArtwork,
 } from "../catalog/content-artwork";
 import {
+  approvalSourceOf,
   designArtIssues,
   retiredSlugs,
   useDocumentDesignArt,
@@ -144,6 +145,7 @@ import {
   exportViewOf,
   publishExportView,
 } from "./document-export/export-actions";
+import type { ApprovalSource } from "./document-export/designs/zones";
 import {
   markdownTextActions,
   markdownTextStore,
@@ -886,8 +888,9 @@ function PublishedProblems({
   const text = useMarkdownText();
   // DG-178: an administrator's added or retired piece changes the decorations' problems.
   const designVersion = useDesignOverrides().version;
-  // DG-328 E1: the design's art, to flag a retired piece it places.
-  const designArt = useDocumentDesignArt(text, !descriptor && !story);
+  // DG-328 E1: the design's art, to flag a retired piece it places (DG-326: as its approval holds it).
+  const approval = approvalSourceOf(useShownManagedDocument(path));
+  const designArt = useDocumentDesignArt(text, !descriptor && !story, approval);
   const rules = useStoryKindRules(text, story);
   const refusal = useManagedEditing((s) =>
     story &&
@@ -962,7 +965,11 @@ function SourcePane({
   const shown = useShownManagedDocument(path);
   const story = shown?.document.kind === "story";
   const storyRules = useStoryKindRules(text, story);
-  const designArt = useDocumentDesignArt(text, !image && !story);
+  const designArt = useDocumentDesignArt(
+    text,
+    !image && !story,
+    approvalSourceOf(shown),
+  );
   const issues = useMemo(
     () =>
       documentProblems(
@@ -1234,7 +1241,8 @@ export function LivePreview({
   // DG-467: the document design's default frame for diagram embeds without their own, as the
   // Pages view and the PDF read it (`print-document.tsx`); null until read, or none chosen.
   const diagramFrame =
-    useDocumentDesignArt(shown, paged !== null)?.diagramFrame ?? null;
+    useDocumentDesignArt(shown, paged !== null, paged?.approval ?? null)
+      ?.diagramFrame ?? null;
   // DG-373: what the masthead's trust strip says, from the page's document and references.
   const masthead = useMastheadFacts(
     web ? paged?.path : null,
@@ -1626,6 +1634,11 @@ export const PagedInputContext = createContext<{
   shownPublication?: number | null;
   /** The page's document path: a hosted tab's pages are kept across a tab switch. */
   path?: string;
+  /**
+   * DG-326: where the shown document's approval record is read, so its design is drawn on the
+   * major it was approved on (`loadDocumentDesign`).
+   */
+  approval?: ApprovalSource | null;
 } | null>(null);
 
 /** The paged view over the edited text and the page's references. */
@@ -1657,6 +1670,7 @@ function PagedInputBridge({
         : null,
       ownerName: paged?.ownerName,
       publicationNumber: paged?.publicationNumber,
+      approval: paged?.approval ?? null,
       // DG-178: the page view moves and removes the document's own decorations through the
       // same path as typing, so the edit saves and the editor follows.
       edit: paged?.editable
@@ -2206,7 +2220,8 @@ function DocumentArtworkProvider({
   children: ReactNode;
 }) {
   const text = useMarkdownText();
-  const artwork = useDocumentDesignArt(text, active)?.artwork ?? null;
+  const approval = useContext(PagedInputContext)?.approval ?? null;
+  const artwork = useDocumentDesignArt(text, active, approval)?.artwork ?? null;
   return (
     <ContentArtworkContext.Provider value={active ? artwork : null}>
       {children}
@@ -2386,6 +2401,7 @@ export function MarkdownDocumentWorkspace({
       // Edit mode; a reader never sees the control.
       editable: editable && editing,
       path,
+      approval: approvalSourceOf(shownDocument),
     };
   }, [shownDocument, subject, editable, editing, path]);
   const [ownPlace, setOwnPlace] = useState<BundlePlace>({});
@@ -2402,6 +2418,7 @@ export function MarkdownDocumentWorkspace({
   const savedArtwork = useDocumentDesignArt(
     savedText,
     picture === null && profile === null,
+    approvalSourceOf(shownDocument),
   )?.artwork;
   const saved = useMemo(
     () => serverIssues(diagnostics, savedText, savedArtwork),

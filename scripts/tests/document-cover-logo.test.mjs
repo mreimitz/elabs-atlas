@@ -883,21 +883,21 @@ test("print path: the paged view and the PDF pass the published cover logo to th
   const printDocument = read("print-document.tsx");
   assert.match(
     printDocument,
-    /publishedDocumentDesign\(\s*designOf\(frontMatter, tenantDefault\?\.value \?\? null\),\s*frontMatter,?\s*\)/,
+    /publishedDocumentDesign\(\s*designOf\(frontMatter, tenantDefault\?\.value \?\? null\),\s*frontMatter,\s*approval,?\s*\)/,
   );
   assert.match(
     printDocument,
-    /loadPrintDesign\(managedClient\(\), name, frontMatter\)/,
+    /loadPrintDesign\(managedClient\(\), name, frontMatter, approval\)/,
   );
   // DG-552: a design handed in (one not published yet) is drawn instead of the document's own.
   assert.match(
     printDocument,
-    /const design = input\.design \?\? \(await readDesign\(frontMatter, left, signal\)\);/,
+    /const design =\s*input\.design \?\?\s*\(await readDesign\(frontMatter, left, signal, input\.approval \?\? null\)\);/,
   );
   const loader = read("load-print-design.ts");
   assert.match(
     loader,
-    /loadDocumentDesign\(\s*client,\s*name,\s*frontMatter,?\s*\)/,
+    /loadDocumentDesign\(\s*client,\s*name,\s*frontMatter,\s*approval,?\s*\)/,
   );
   assert.match(loader, /loadDesignTheme\(client, published\)/);
   assert.match(loader, /return printDesignOf\(name, published, theme\);/);

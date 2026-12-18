@@ -3396,7 +3396,7 @@ export function createManagedTools({
       example: { documentId: "00000000-0000-4000-8000-000000000002" },
       title: "Read published diagram",
       description:
-        'A document\'s current publication with its published YAML snapshot; works for people who may read but not edit it. A document of kind "doc" carries its published Markdown in snapshot.root.yaml. A theme package lists its members, a design its package.',
+        'A document\'s current publication with its published YAML snapshot; works for people who may read but not edit it. A document of kind "doc" carries its published Markdown in snapshot.root.yaml. A theme package lists its members, a design its package, a document the design and package versions its approval recorded (approved).',
       properties: { documentId: ids.document },
       required: ["documentId"],
       run: ({ actor, args }) =>
@@ -3411,7 +3411,7 @@ export function createManagedTools({
       example: { publicationId: "00000000-0000-4000-8000-000000000007" },
       title: "Read publication",
       description:
-        'One publication, current or historical, with its YAML snapshot (Markdown for a document of kind "doc"), and the members of a theme package or the package of a design.',
+        'One publication, current or historical, with its YAML snapshot (Markdown for a document of kind "doc"), the members of a theme package or the package of a design, and on a document the design and package versions its approval recorded (approved).',
       properties: { publicationId: ids.publication },
       required: ["publicationId"],
       run: ({ actor, args }) =>

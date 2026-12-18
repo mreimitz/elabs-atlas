@@ -429,3 +429,157 @@ test("without a package, or before its first release, the pages are as before pa
     [],
   );
 });
+
+// ── DG-326: a document approved on an old major keeps drawing it ────────────────────────────
+
+/** Package 2.0.0 is a major: it holds design 2.0.0 and theme 2.0.0. */
+const major = (extra = {}) => ({
+  designs: [design("1.0.0"), design("2.0.0")],
+  themes: [theme("1.0.0", "#111111"), theme("2.0.0", "#999999")],
+  releases: [
+    ["1.0.0", "1.0.0", "1.0.0"],
+    ["2.0.0", "2.0.0", "2.0.0"],
+  ],
+  ...extra,
+});
+
+/**
+ * `client` with the document `doc`, whose current publication `doc-1` carries `approved` (absent
+ * when undefined); `published` false: the document has no publication yet.
+ */
+function approvedDocument(client, approved, { published = true } = {}) {
+  const publication = {
+    id: "doc-1",
+    documentId: "doc",
+    number: 1,
+    createdAt: "2026-12-10T00:00:00Z",
+    kind: "doc",
+    ...(approved === undefined ? {} : { approved }),
+  };
+  const answer = {
+    document: { id: "doc" },
+    publication,
+    snapshot: { root: { yaml: `---\ndesign: ${NAME}\n---\n` } },
+  };
+  const { getPublishedDocument, getPublicationSnapshot } = client;
+  client.getPublishedDocument = async (id) => {
+    if (id !== "doc") return getPublishedDocument(id);
+    client.calls.push("published:doc");
+    if (!published) throw new E.ManagedApiError(404, "not-found", "Not found");
+    return answer;
+  };
+  client.getPublicationSnapshot = async (id) =>
+    id === "doc-1" && published ? answer : getPublicationSnapshot(id);
+  return client;
+}
+
+const onPackage = (version) => ({
+  design: { name: NAME, version: "1.0.0" },
+  package: { name: "house-package", version },
+});
+
+test("a document approved on package 1.x draws 1.x after package 2.0.0, in its print and editor", async () => {
+  const old = look("#111111", "1.0.0", "1.0.0");
+  for (const approval of [{ documentId: "doc" }, { publicationId: "doc-1" }]) {
+    const client = approvedDocument(world(major()), onPackage("1.0.0"));
+    assert.deepEqual(
+      shown(await E.loadPrintDesign(client, NAME, { design: NAME }, approval)),
+      old,
+      JSON.stringify(approval),
+    );
+    const art = await E.loadDocumentDesignArt(
+      `---\ndesign: ${NAME}\n---\n\nText\n`,
+      client,
+      approval,
+    );
+    assert.equal(art.placements[0].art, old.art, JSON.stringify(approval));
+  }
+  // Read without its record (a document never approved), it follows the new major.
+  assert.deepEqual(
+    shown(await print(approvedDocument(world(major()), onPackage("1.0.0")))),
+    look("#999999", "2.0.0", "2.0.0"),
+  );
+});
+
+test("a document approved before packages holds its design's major through the package", async () => {
+  const client = approvedDocument(world(major()), {
+    design: { name: NAME, version: "1.0.0" },
+    package: null,
+  });
+  assert.deepEqual(
+    shown(
+      await E.loadPrintDesign(
+        client,
+        NAME,
+        { design: NAME },
+        { documentId: "doc" },
+      ),
+    ),
+    look("#111111", "1.0.0", "1.0.0"),
+  );
+});
+
+test("a design in no package holds the design major its approval recorded", async () => {
+  const client = approvedDocument(world(major({ current: null })), {
+    design: { name: NAME, version: "1.0.0" },
+    package: null,
+  });
+  const read = await E.loadDocumentDesign(
+    client,
+    NAME,
+    { design: NAME },
+    { documentId: "doc" },
+  );
+  assert.equal(read.version, "1.0.0");
+  assert.equal(read.through, undefined);
+  // Without the record: the latest.
+  assert.equal(
+    (await E.loadDocumentDesign(client, NAME, { design: NAME })).version,
+    "2.0.0",
+  );
+});
+
+test("records that do not apply leave a document following the latest", async () => {
+  const latest = look("#999999", "2.0.0", "2.0.0");
+  for (const [what, client] of [
+    ["no record", approvedDocument(world(major()), undefined)],
+    [
+      "never published",
+      approvedDocument(world(major()), onPackage("1.0.0"), {
+        published: false,
+      }),
+    ],
+    [
+      "another design's record, another package's",
+      approvedDocument(world(major()), {
+        design: { name: "other", version: "1.0.0" },
+        package: { name: "other-package", version: "1.0.0" },
+      }),
+    ],
+  ])
+    assert.deepEqual(
+      shown(
+        await E.loadPrintDesign(
+          client,
+          NAME,
+          { design: NAME },
+          { documentId: "doc" },
+        ),
+      ),
+      latest,
+      what,
+    );
+  // A package pin wins over the record, as on the server.
+  const pinned = approvedDocument(world(major()), onPackage("1.0.0"));
+  assert.deepEqual(
+    shown(
+      await E.loadPrintDesign(
+        pinned,
+        NAME,
+        { design: NAME, "package-version": "2.0.0" },
+        { documentId: "doc" },
+      ),
+    ),
+    latest,
+  );
+});

@@ -8,6 +8,7 @@ import {
   coverLogoOf,
   DEFAULT_COVER_LOGO,
   zonePlacements,
+  type ApprovalSource,
   type DocumentDesignReader,
   type PublishedDocumentDesign,
 } from "./designs/zones";
@@ -46,16 +47,20 @@ export function printDesignOf(
   };
 }
 
-/** Preserve the built-in print fallback, but never silently replace a custom design. */
+/**
+ * Preserve the built-in print fallback, but never silently replace a custom design. DG-326:
+ * `approval` names where the document's approval record is read (`loadDocumentDesign`).
+ */
 export async function loadPrintDesign(
   client: DocumentDesignReader,
   name: string,
   frontMatter: Record<string, unknown> | null,
+  approval: ApprovalSource | null = null,
 ): Promise<DocumentDesign> {
   const legacy = name === "plain" || name === "whitepaper";
   let published: Awaited<ReturnType<typeof loadDocumentDesign>> = null;
   try {
-    published = await loadDocumentDesign(client, name, frontMatter);
+    published = await loadDocumentDesign(client, name, frontMatter, approval);
   } catch (cause) {
     if (!legacy)
       throw new Error(`The document design “${name}” could not be loaded.`, {

@@ -86,6 +86,7 @@ export const DB_SUITES = [
   "scripts/integration/managed-import.test.mjs",
   "scripts/integration/managed-operator-export.test.mjs",
   "scripts/integration/managed-import-history.test.mjs",
+  "scripts/integration/managed-import-linked.test.mjs",
   "scripts/integration/managed-administration.test.mjs",
   "scripts/integration/managed-admin-mounted.test.mjs",
   "scripts/integration/managed-invitations.test.mjs",

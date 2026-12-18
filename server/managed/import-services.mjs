@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { StoreError } from "./store-errors.mjs";
 // DG-212: registers the `history.digest` revision hook.
 import "./revision-digest.mjs";
@@ -24,7 +24,19 @@ import { canonicalMetadata } from "./content-compatibility.mjs";
 import { ASSET_KINDS, assetKind } from "./asset-kinds.mjs";
 import { kindsPlaceable, requireKindsPlaceable } from "./catalog-documents.mjs";
 import { aggregateEtag } from "./preconditions.mjs";
+import { wsDocumentId } from "./profile-checks.mjs";
 import { yamlBoundsDiagnostics } from "./safe-yaml.mjs";
+import { declaredIds } from "./whiteboard-ids.mjs";
+import {
+  exportedFacts,
+  exportedParents,
+  importUnits,
+  namedAsInFile,
+  namedIds,
+  ownedChartRefusal,
+  relinked,
+  writingOrder,
+} from "./import-references.mjs";
 
 /**
  * B7 dry-run-first import of local YAML documents into one managed folder.
@@ -103,16 +115,18 @@ export function normalizeImportPath(path) {
   const segments = path.split("/");
   if (segments.some((s) => s === "" || s === "." || s === ".."))
     return { ok: false, reason: "invalid-path" };
-  // DG-145, DG-221: the export roots of the kinds the generic create refuses
-  // (images/, stories/, story-templates/) hold files an import
-  // never creates: an Image asset's image object is not in its descriptor,
-  // and a story or story template has its own create. Such a file is
-  // not a diagram or a Markdown document either, whatever its extension.
+  // DG-145, DG-221: the export roots of the kinds an import never creates
+  // (images/, story-templates/ and the designs): an Image asset's image
+  // object is not in its descriptor, and a design has its own create. Such a
+  // file is not a diagram or a Markdown document either, whatever its
+  // extension.
   if (segments.length > 1 && UNIMPORTABLE_ROOTS.has(segments[0]))
     return { ok: false, reason: "not-a-document" };
   // DG-136: a Markdown document is imported only from documents/, where an
   // operator export writes it; everywhere else only YAML is a document.
-  if (!/\.ya?ml$/.test(path) && !isDocumentPath(segments))
+  if (importedRootKind(segments)?.markdown) {
+    if (!path.endsWith(".md")) return { ok: false, reason: "not-a-document" };
+  } else if (!/\.ya?ml$/.test(path) && !isDocumentPath(segments))
     return { ok: false, reason: "not-yaml" };
   const base = segments.at(-1);
   if (base === "atlas.config.yaml" || base === "atlas.config.yml")
@@ -120,18 +134,29 @@ export function normalizeImportPath(path) {
   return { ok: true, path };
 }
 /**
- * Export roots of the kinds only their own create makes (`references:
+ * DG-572: the kinds an import recognizes by the folder an operator export
+ * writes them to: stories/, whiteboards/ and charts/.
+ */
+const ROOT_KINDS = new Map(
+  ASSET_KINDS.filter((kind) =>
+    ["story", "whiteboard", "chart"].includes(kind.format),
+  ).map((kind) => [
+    kind.exportRoot,
+    { kind: kind.id, markdown: kind.format === "story" },
+  ]),
+);
+const importedRootKind = (segments) =>
+  segments.length > 1 ? ROOT_KINDS.get(segments[0]) : undefined;
+/**
+ * Export roots of the other kinds only their own create makes (`references:
  * "none"`), and of the profile kinds (DG-260): a project file is made only by
  * createProject, which also makes its folder and the owner's grant.
  */
 const UNIMPORTABLE_ROOTS = new Set(
   ASSET_KINDS.filter(
-    // DG-288: a story follows its references now, and is still made only
-    // by its own create.
     (kind) =>
-      kind.references === "none" ||
-      kind.format === "profile-descriptor" ||
-      kind.format === "story",
+      !ROOT_KINDS.has(kind.exportRoot) &&
+      (kind.references === "none" || kind.format === "profile-descriptor"),
   ).map((kind) => kind.exportRoot),
 );
 const isDocumentPath = (segments) =>
@@ -141,11 +166,14 @@ const isDocumentPath = (segments) =>
 /**
  * A file under components/ is a component by location; a
  * `.md` file under documents/ is a Markdown document (DG-136), the path an
- * operator export gives one. Anything else is a diagram.
+ * operator export gives one; stories/, whiteboards/ and charts/ hold those
+ * kinds (DG-572). Anything else is a diagram.
  */
 export function kindForPath(path) {
   const segments = path.split("/");
   if (isDocumentPath(segments)) return "doc";
+  const root = importedRootKind(segments);
+  if (root) return root.kind;
   return segments[0] === "components" ? "component" : "diagram";
 }
 /**
@@ -425,7 +453,9 @@ export function historyDigestOf(entries) {
 /**
  * Pure per-item decision. receipt is the earliest import receipt for the key in
  * this folder; inspection is null when local checks already rejected the item.
- * historyDigest is set only when history was requested.
+ * historyDigest is set only when history was requested. `refusal` is why a file that
+ * belongs with others cannot be imported, and `draft` says that one of the files it is
+ * imported together with does not check, so that all of them become drafts (DG-572).
  */
 export function planItem({
   local,
@@ -435,6 +465,8 @@ export function planItem({
   owner,
   historyDigest = null,
   placeable = true,
+  refusal = null,
+  draft = false,
 }) {
   if (!local.ok) return { action: "rejected", reason: local.reason };
   // DG-136: the target folder is (below) a fixed folder refusing the kind.
@@ -454,7 +486,8 @@ export function planItem({
   }
   // Shared documents and private drafts both need contributor create authority.
   if (!canCreate) return { action: "denied", reason: "create-not-authorized" };
-  if (inspection.valid) {
+  if (refusal) return { action: "rejected", reason: refusal };
+  if (inspection.valid && !draft) {
     return {
       action: "create",
       disposition: "shared",
@@ -505,6 +538,8 @@ export function planDigest({
           disposition: i.disposition ?? null,
           owner: i.ownerSelection ?? null,
           existingDocumentId: i.existing?.documentId ?? null,
+          // DG-572: only a file of an operator export has it.
+          ...(i.exported ? { exported: i.exported } : {}),
         })),
       }),
     )
@@ -518,6 +553,8 @@ const PROPAGATED = new Set([
 ]);
 /** DG-137: a kind whose pins the server derives from its references (a Markdown document). */
 const follows = (kind) => assetKind(kind)?.references === "follow";
+/** DG-572: a diagram or component; every other kind is checked against a capture of its own. */
+const isDialect = (kind) => assetKind(kind)?.format === "atlas-dialect";
 /** DG-408: the hash and length of the text an import stores, which its receipts verify. */
 const storedFacts = (text) => {
   const bytes = Buffer.from(text, "utf8");
@@ -536,6 +573,8 @@ const safeVersion = (v) =>
  * on its own, with no parent pins (DG-137): an import has no stored parent, and a pin carried
  * from one version's derivation into the next would be written without the commit's recheck.
  * Other kinds inspect each version against `captured`; the current file reuses `currentHandle`.
+ * With `own`, they are derived as well (DG-572). `relink` writes each version's text to name
+ * the copies this import makes; heading ids are matched before it.
  */
 export async function planChain(
   sources,
@@ -544,6 +583,7 @@ export async function planChain(
   currentHandle,
   currentValid,
   derive,
+  { own = false, relink = (text) => text } = {},
 ) {
   const all = [
     ...l.history.versions,
@@ -576,19 +616,20 @@ export async function planChain(
         : null;
     if (refused) a.refused = refused;
     else if (decoded.ok && (current || !v.bytes.includes(0))) {
-      const { text } = storedHeadingIds(l.kind, decoded.text, head);
-      head = text;
-      const handle = follows(l.kind)
-          ? await sources.inspect(await derive(l.kind, text), {
-              kind: l.kind,
-              yamlText: text,
-            })
-          : current
-            ? currentHandle
-            : await sources.inspect(captured, {
+      head = storedHeadingIds(l.kind, decoded.text, head).text;
+      const text = relink(head);
+      const handle =
+          follows(l.kind) || own
+            ? await sources.inspect(await derive(l.kind, text), {
                 kind: l.kind,
                 yamlText: text,
-              }),
+              })
+            : current
+              ? currentHandle
+              : await sources.inspect(captured, {
+                  kind: l.kind,
+                  yamlText: text,
+                }),
         data = sources.get(handle);
       Object.assign(a, {
         handle,
@@ -624,6 +665,18 @@ export function createImportServices(config) {
     sources = createSourceSelection({ ...config, context: c }),
     content = config.contentServices ?? createContentServices(config),
     folders = config.folderServices ?? null;
+  // DG-572: the content engine's `ws/` reference rewrite, loaded when a file names another.
+  let engine;
+  const contentEngine = () =>
+    (engine ??= Promise.resolve()
+      .then(
+        config.loadEngine ??
+          (() => import("../../.managed/content-engine.mjs")),
+      )
+      .catch((cause) => {
+        engine = undefined;
+        throw new StoreError("unavailable", { cause });
+      }));
 
   // Each foreign receipt check gets its own copy of the read budget and hides every
   // policy/fact failure, so all non-visible receipts look identical. Only identity
@@ -673,6 +726,200 @@ export function createImportServices(config) {
     }
     return out;
   }
+  /** The part of a read budget one check may use: each of a unit's checks gets the whole. */
+  const fresh = (state) => ({
+    ...state,
+    readBudget: structuredClone(state.readBudget),
+  });
+  /** The pins of a diagram on those of its targets that `links` names, as a client would send them. */
+  const linkedSelections = async (
+    tx,
+    { actor, state, text, links, excludePrivate },
+  ) =>
+    (
+      await sources.diagramSelections(tx, {
+        actor,
+        state,
+        yamlText: text,
+        excludePrivate,
+      })
+    ).filter(({ reference }) => links.has(wsDocumentId(reference)));
+  /**
+   * What `text` is inspected against, as the importing actor and as a create would find it.
+   *
+   * DG-137: a kind whose pins follow its references (a Markdown document, a story) derives
+   * them from each text: never from a shared capture, whose empty `selections` would leave
+   * every reference unpinned. An import has no stored parent, so no version keeps a pin: a
+   * target the importer cannot read is ref-missing, and every pin a written revision holds is
+   * one the commit rechecks.
+   *
+   * DG-572: `peers` are the documents this import makes that are not stored yet, by ID, and
+   * `draft` says that the text is for a private draft, which may name private drafts.
+   */
+  const captureText = (actor, folderId, run, text, { peers, draft }) =>
+    c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor),
+        { kind } = run.local;
+      if (peers.size) sources.restoring(state, { planned: peers });
+      const captured = await sources.capture(tx, {
+        actor,
+        state,
+        selections: isDialect(kind)
+          ? await linkedSelections(tx, {
+              actor,
+              state,
+              text,
+              links: run.links,
+              excludePrivate: !draft,
+            })
+          : [],
+        completion: { kind, yamlText: text },
+        overlay: () => sources.ownArea(tx, actor, state, folderId),
+        ...(follows(kind)
+          ? {
+              references: {
+                documentId: run.documentId,
+                excludePrivate: !draft,
+                parentPins: [],
+              },
+            }
+          : {}),
+      });
+      return content.preparedCommands.createDiagnostics(tx, {
+        actor,
+        state,
+        captured,
+        kind,
+        text,
+        embeds: !captured.dependencies.some((pin) => peers.has(pin.documentId)),
+      });
+    });
+  /** Inspects the current text of `run`, and all its versions once `history` is asked for. */
+  async function inspectRun(actor, folderId, run, context) {
+    const l = run.local,
+      own = !isDialect(l.kind) || run.links.size > 0,
+      derive = async (_, text) => {
+        try {
+          return await captureText(actor, folderId, run, text, context);
+        } catch (error) {
+          // A diagram whose references cannot be completed is checked without them, as a
+          // file that names nothing of this import: its own diagnostics say what is missing.
+          if (
+            !isDialect(l.kind) ||
+            !(error instanceof StoreError) ||
+            PROPAGATED.has(error.code)
+          )
+            throw error;
+          return run.captured;
+        }
+      };
+    if (!context.history) {
+      run.handle = await sources.inspect(
+        own ? await derive(l.kind, l.text) : run.captured,
+        { kind: l.kind, yamlText: l.text },
+      );
+      const data = sources.get(run.handle);
+      run.inputs = data.inputs;
+      run.inspection = {
+        valid: data.valid === true,
+        diagnostics: data.diagnostics,
+        dialectVersion: data.inspection.dialectVersion ?? null,
+        title: data.inspection.spec?.title,
+      };
+      return;
+    }
+    run.chain = await planChain(
+      sources,
+      run.captured,
+      l,
+      run.handle,
+      run.inspection.valid && !context.draft,
+      derive,
+      { own, relink: run.relink },
+    );
+  }
+  /** A document this import is about to make, in the shape `sources` reads stored ones. */
+  const offered = (folderId, actor, run, draft) => {
+    const last = run.chain?.revisions.at(-1),
+      text = last?.text ?? run.local.text;
+    return {
+      d: {
+        id: run.documentId,
+        kind: run.local.kind,
+        title: run.title ?? "",
+        headRevisionId: run.revisionId,
+        publicationId: null,
+        visibility: draft ? "private" : "shared",
+        folderId,
+        ownerId: actor.id,
+        parentDocumentId: run.parent?.documentId ?? null,
+        deletedAt: null,
+        catalogSource: null,
+      },
+      r: {
+        id: run.revisionId,
+        documentId: run.documentId,
+        yaml: text,
+        contentHash: contentHashOf(Buffer.from(text, "utf8")),
+        valid: run.inspection?.valid ?? true,
+        dependencies: [],
+        catalogSnapshots: [],
+        manifest: null,
+        planned: { inputs: run.inputs ?? [], svg: false },
+      },
+    };
+  };
+  /**
+   * DG-572: checks the files of one unit against each other, as they would be written, and
+   * against `known`, the documents of earlier units that are not stored yet. Files that belong
+   * together are shared together: when one does not check, all of them become private drafts,
+   * and are checked again as such, since a draft may name a draft. `unit` is in writing order.
+   * Sets each run's `draft`, and returns the unit's documents by ID.
+   */
+  async function inspectUnit({ actor, folderId, unit, ring, known }) {
+    const together = unit.length > 1;
+    const attempt = async (draft) => {
+      const peers = new Map(known),
+        offer = () => {
+          for (const run of unit)
+            if (together)
+              peers.set(
+                run.documentId,
+                offered(folderId, actor, run, draft || !run.creates),
+              );
+        };
+      const each = async (history) => {
+        // What is named comes first; a ring needs a round more for each of its files.
+        for (const run of [...unit].reverse()) {
+          if (history && !run.local.history) continue;
+          offer();
+          await inspectRun(actor, folderId, run, { peers, draft, history });
+        }
+      };
+      for (const run of unit)
+        Object.assign(run, { inspection: null, inputs: null, chain: null });
+      for (let round = 0; round <= (ring ? unit.length : 0); round++) {
+        const before = canonicalMetadata(unit.map((run) => run.inputs ?? []));
+        await each(false);
+        if (before === canonicalMetadata(unit.map((run) => run.inputs ?? [])))
+          break;
+      }
+      await each(true);
+      offer();
+      return peers;
+    };
+    let peers = await attempt(false);
+    const draft = together && unit.some((run) => !run.inspection.valid);
+    if (draft && !unit.some((run) => run.owner)) peers = await attempt(true);
+    for (const run of unit) run.draft = draft;
+    return new Map(
+      unit.map((run) => [
+        run.documentId,
+        peers.get(run.documentId) ??
+          offered(folderId, actor, run, !run.inspection.valid),
+      ]),
+    );
+  }
   async function plan(args, keys) {
     closedInput(args, keys);
     const { actor, folderId, items, requestId } = args;
@@ -695,7 +942,8 @@ export function createImportServices(config) {
       listedVersions = 0;
     const seen = new Set(),
       local = items.map((item) => {
-        closedInput(item, ["path", "bytes", "history"]);
+        closedInput(item, ["path", "bytes", "history", "exported"]);
+        const exported = exportedFacts(item.exported);
         const history = validateHistoryInput(item.history, includeHistory);
         if (history) {
           listedVersions += history.versions.length;
@@ -716,6 +964,7 @@ export function createImportServices(config) {
           importKey: p.ok ? item.path : null,
           contentHash: bytes ? contentHashOf(bytes) : null,
           byteLength: bytes ? bytes.byteLength : null,
+          exported,
         };
         if (!p.ok) return { ...base, ok: false, reason: p.reason };
         if (!decoded.ok) return { ...base, ok: false, reason: decoded.reason };
@@ -749,6 +998,7 @@ export function createImportServices(config) {
     );
     if (owners.size && !folders?.ownerAssignments)
       throw new StoreError("unavailable");
+    const parents = exportedParents(local);
     const keysToFind = local.filter((l) => l.ok).map((l) => l.importKey);
     const read = await c.store.read(async (tx) => {
       const state = await c.authenticate(tx, actor),
@@ -809,139 +1059,223 @@ export function createImportServices(config) {
             },
       );
     }
-    // DG-137: a kind whose pins follow its references (a Markdown document) derives them from
-    // each text as the importing actor, through the same capture as a create: never from the
-    // shared capture above, whose empty `selections` would leave every reference unpinned.
-    // An import has no stored parent, so no version keeps a pin: a target the importer cannot
-    // read is ref-missing, and every pin a written revision holds is one the commit rechecks.
-    const derive = (kind, yamlText) =>
-      c.store.read(async (tx) => {
-        const state = await c.authenticate(tx, actor);
-        return sources.capture(tx, {
-          actor,
-          state,
-          selections: [],
-          completion: { kind, yamlText },
-          overlay: () => sources.ownArea(tx, actor, state, folderId),
-          references: {
-            documentId: null,
-            excludePrivate: true,
-            parentPins: [],
-          },
+    // DG-572: what is known of each file before its text is checked: whether it makes a
+    // document, under which ID, and what it names of this import.
+    const runs = local.map((l, position) => ({
+      position,
+      local: l,
+      receipt: l.ok ? (receipts.get(l.importKey) ?? null) : null,
+      owner: l.ok ? (owners.get(l.sourcePath) ?? null) : null,
+      captured: read.captured,
+      documentId: null,
+      revisionId: null,
+      parent: null,
+      links: new Set(),
+      ids: new Map(),
+      relink: (text) => text,
+      inspection: null,
+      handle: null,
+      chain: null,
+      draft: false,
+      refusal: null,
+    }));
+    const placeable = (run) =>
+      // An owned chart goes where its document goes.
+      Boolean(run.local.exported?.parentDocumentId) ||
+      read.placeable.get(run.local.kind) !== false;
+    for (const run of runs)
+      run.creates =
+        run.local.ok && !run.receipt && read.canCreate && placeable(run);
+    for (const run of runs) {
+      const parent = runs[parents[run.position]] ?? null;
+      run.refusal = ownedChartRefusal({ ...run, parent });
+      if (run.refusal) run.creates = false;
+      else if (run.creates) run.parent = parent;
+    }
+    const byExportedId = new Map();
+    for (const run of runs) {
+      if (!run.local.exported) continue;
+      byExportedId.set(run.local.exported.documentId, run);
+      if (run.creates)
+        Object.assign(run, {
+          documentId: randomUUID(),
+          revisionId: randomUUID(),
         });
-      });
-    const planned = [];
-    for (const l of local) {
-      let inspection = null,
-        handle = null,
-        chain = null;
-      if (l.ok) {
-        handle = await sources.inspect(
-          follows(l.kind) ? await derive(l.kind, l.text) : read.captured,
-          { kind: l.kind, yamlText: l.text },
-        );
-        const data = sources.get(handle);
-        inspection = {
-          valid: data.valid === true,
-          diagnostics: data.diagnostics,
-          dialectVersion: data.inspection.dialectVersion ?? null,
-          title: data.inspection.spec?.title,
-        };
-        if (l.history)
-          chain = await planChain(
-            sources,
-            read.captured,
-            l,
-            handle,
-            inspection.valid,
-            derive,
-          );
+      else if (
+        run.receipt &&
+        !run.receipt.opaque &&
+        run.receipt.deletedAt === null
+      )
+        run.documentId = run.receipt.documentId;
+    }
+    const texts = (l) => [
+      l.text,
+      ...(l.history?.versions ?? []).flatMap((v) => {
+        const decoded = v.bytes ? decodeImportBytes(v.bytes) : { ok: false };
+        return decoded.ok && !importBoundsRefusal(l.kind, decoded.text)
+          ? [decoded.text]
+          : [];
+      }),
+    ];
+    for (const run of runs)
+      run.names =
+        run.local.ok && byExportedId.size
+          ? namedIds(run.local.kind, texts(run.local)).flatMap(
+              (id) => byExportedId.get(id)?.position ?? [],
+            )
+          : [];
+    const graph = runs.map((run) => ({
+      creates: run.creates,
+      names: run.names,
+      parent: run.parent?.position ?? null,
+    }));
+    /** Writes the text of `run` to name the copies that exist, or will when it is written. */
+    const relinkRun = async (run, unit) => {
+      for (const position of run.names) {
+        const target = runs[position];
+        if (
+          target.documentId !== null &&
+          (!target.creates || target.decided || unit.includes(position))
+        )
+          run.ids.set(target.local.exported.documentId, target.documentId);
       }
-      const receipt = l.ok ? (receipts.get(l.importKey) ?? null) : null,
-        owner = l.ok ? (owners.get(l.sourcePath) ?? null) : null,
+      if (!run.ids.size) return;
+      const loaded = await contentEngine(),
+        l = run.local;
+      run.links = new Set(run.ids.values());
+      run.relink = (text) => relinked(loaded, l.kind, text, run.ids);
+      const text = run.relink(l.text);
+      run.local = { ...l, text, ...storedFacts(text) };
+    };
+    const known = new Map(),
+      units = [];
+    for (const positions of importUnits(graph)) {
+      const { order, ring } = writingOrder(positions, graph),
+        unit = order
+          .map((position) => runs[position])
+          .filter((r) => r.local.ok);
+      if (!unit.length) continue;
+      for (const run of unit) await relinkRun(run, positions);
+      const made = await inspectUnit({ actor, folderId, unit, ring, known });
+      // Each version of a file names the newest one of the others, which a ring of files
+      // cannot have before its own first version is written.
+      if (ring && unit.some((run) => (run.chain?.revisions.length ?? 1) > 1))
+        for (const run of unit) run.refusal = "history-of-linked-files";
+      else if (unit.length > 1 && unit[0].draft && unit.some((r) => r.owner))
+        for (const run of unit)
+          run.refusal = "owner-mapping-requires-valid-content";
+      for (const run of unit)
+        if (
+          run.creates &&
+          !run.refusal &&
+          !(run.owner && !run.inspection.valid)
+        ) {
+          run.decided = true;
+          if (run.documentId !== null)
+            known.set(run.documentId, made.get(run.documentId));
+        }
+      units.push({ runs: unit, ring });
+    }
+    for (const run of runs) {
+      const { local: l, inspection, chain, receipt, owner } = run,
         decision = planItem({
           local: l,
           inspection,
           receipt,
           canCreate: read.canCreate,
-          placeable: l.ok ? read.placeable.get(l.kind) !== false : true,
+          placeable: l.ok ? placeable(run) : true,
           owner,
           historyDigest: chain?.digest ?? null,
+          refusal: run.refusal,
+          draft: run.draft,
         });
-      planned.push({
-        report: {
-          sourcePath: l.sourcePath,
-          importKey: l.importKey,
-          kind: l.ok ? l.kind : null,
-          title: l.ok ? proposeTitle(inspection.title, l.sourcePath) : null,
-          contentHash: l.contentHash,
-          byteLength: l.byteLength,
-          valid: inspection ? inspection.valid : null,
-          schemaVersion: inspection
-            ? safeVersion(
-                assetKind(l.kind)?.schemaVersion ?? inspection.dialectVersion,
-              )
-            : null,
-          diagnosticCount: inspection
-            ? inspection.diagnostics.length
-            : (l.diagnostics?.length ?? 0),
-          // DG-408: positioned in the file the operator sent. DG-440: a refusal past the
-          // YAML bounds carries its one diagnostic, positioned in that file already.
-          diagnostics: inspection
-            ? diagnosticsInSent(
+      run.report = {
+        sourcePath: l.sourcePath,
+        importKey: l.importKey,
+        kind: l.ok ? l.kind : null,
+        // DG-572: an export records the title, which is not in every kind's text.
+        title: l.ok
+          ? proposeTitle(l.exported?.title ?? inspection.title, l.sourcePath)
+          : null,
+        contentHash: l.contentHash,
+        byteLength: l.byteLength,
+        valid: inspection ? inspection.valid : null,
+        schemaVersion: inspection
+          ? safeVersion(
+              assetKind(l.kind)?.schemaVersion ?? inspection.dialectVersion,
+            )
+          : null,
+        diagnosticCount: inspection
+          ? inspection.diagnostics.length
+          : (l.diagnostics?.length ?? 0),
+        // DG-408: positioned in the file the operator sent. DG-440: a refusal past the
+        // YAML bounds carries its one diagnostic, positioned in that file already.
+        diagnostics: inspection
+          ? diagnosticsInSent(
+              namedAsInFile(
                 inspection.diagnostics.slice(
                   0,
                   IMPORT_LIMITS.maxReportedDiagnostics,
                 ),
-                l.insertions,
-              )
-            : (l.diagnostics ?? []),
-          action: decision.action,
-          ...(decision.disposition
-            ? { disposition: decision.disposition }
-            : {}),
-          ...(decision.owner ? { owner: decision.owner } : {}),
-          ...(owner ? { ownerSelection: owner } : {}),
-          ...(decision.reason ? { reason: decision.reason } : {}),
-          ...(receipt
-            ? {
-                existing: receipt.opaque
-                  ? { documentId: receipt.documentId }
-                  : {
-                      documentId: receipt.documentId,
-                      revisionId: receipt.revisionId,
-                    },
-              }
-            : {}),
-          ...(chain
-            ? {
-                history: {
-                  source: l.history.source,
-                  status: l.history.status,
-                  importedVersions: chain.entries.filter(
-                    (e) => e.action === "import",
-                  ).length,
-                  skippedVersions: chain.entries.filter(
-                    (e) => e.action === "skip",
-                  ).length,
-                  historyDigest: chain.digest,
-                  versions: chain.entries,
-                },
-              }
-            : {}),
-        },
-        local: l,
-        handle,
-        owner,
-        chain,
-      });
+                run.ids,
+              ),
+              l.insertions,
+            )
+          : (l.diagnostics ?? []),
+        action: decision.action,
+        ...(decision.disposition ? { disposition: decision.disposition } : {}),
+        ...(decision.owner ? { owner: decision.owner } : {}),
+        ...(owner ? { ownerSelection: owner } : {}),
+        ...(decision.reason ? { reason: decision.reason } : {}),
+        ...(l.exported
+          ? {
+              exported: {
+                documentId: l.exported.documentId,
+                parentDocumentId: l.exported.parentDocumentId,
+              },
+              // The other files of this import its text now names.
+              linkedFiles: [...run.ids.keys()]
+                .map((id) => byExportedId.get(id))
+                .filter((target) => target !== run)
+                .map((target) => target.local.sourcePath),
+              ...(run.parent ? { belongsTo: run.parent.local.sourcePath } : {}),
+            }
+          : {}),
+        ...(receipt
+          ? {
+              existing: receipt.opaque
+                ? { documentId: receipt.documentId }
+                : {
+                    documentId: receipt.documentId,
+                    revisionId: receipt.revisionId,
+                  },
+            }
+          : {}),
+        ...(chain
+          ? {
+              history: {
+                source: l.history.source,
+                status: l.history.status,
+                importedVersions: chain.entries.filter(
+                  (e) => e.action === "import",
+                ).length,
+                skippedVersions: chain.entries.filter(
+                  (e) => e.action === "skip",
+                ).length,
+                historyDigest: chain.digest,
+                versions: chain.entries,
+              },
+            }
+          : {}),
+      };
     }
-    const reportItems = planned.map((p) => p.report);
+    const reportItems = runs.map((run) => run.report);
     const summary = {};
     for (const i of reportItems)
       summary[i.action] = (summary[i.action] ?? 0) + 1;
     return {
-      planned,
+      runs,
+      units,
       gitCommit,
       includeHistory,
       report: {
@@ -1011,6 +1345,8 @@ export function createImportServices(config) {
       history = null,
       // DG-408: what the head must hold, the text as stored (a chain's: its last revision's).
       expected = item.local,
+      // DG-572: a text that checks is a private draft too when what it belongs with does not.
+      valid = disposition === "shared",
     },
   ) {
     const stored = await tx.imports.revisionFacts({ documentId, revisionId });
@@ -1035,7 +1371,7 @@ export function createImportServices(config) {
         revisionId,
         disposition,
         ownerId,
-        valid: disposition === "shared",
+        valid,
         ...(history ?? { history: "not-imported" }),
       },
     });
@@ -1079,13 +1415,17 @@ export function createImportServices(config) {
   }
   /**
    * DG-137: before a document's derived pins are rechecked and written, their documents are
-   * locked as a content create or save locks them. Other kinds import without pins.
+   * locked as a content create or save locks them. Other kinds import without pins, unless they
+   * name a file of the same import (DG-572).
    */
-  async function lockPins(tx, actor, state, kind, data) {
-    if (follows(kind) && data.documentIds.length)
+  async function lockPins(tx, actor, state, item, data) {
+    if (
+      (follows(item.local.kind) || item.links.size) &&
+      data.documentIds.length
+    )
       await lockSourceDocuments(c, tx, data.documentIds, actor, state);
   }
-  const revisionInput = (actor, revision, data) => ({
+  const revisionInput = (actor, revision, data, kind) => ({
     sourceBytes: exactSource(revision.text),
     actorId: actor.id,
     schemaVersion: revision.schemaVersion,
@@ -1101,6 +1441,37 @@ export function createImportServices(config) {
     overrideBases: data.overrideBases ?? [],
     manifest: data.manifest.version === 2 ? data.manifest : undefined,
     assetIds: [],
+    // DG-572: an earlier version may hold a board element a version in between does not: in
+    // this history it came back, it was not given to something else.
+    ...(assetKind(kind)?.format === "whiteboard"
+      ? { returnedWhiteboardIds: [...declaredIds(revision.text)] }
+      : {}),
+  });
+  /** What a shared file's create is asked for, beside its text: see `prepareCreate`. */
+  const createInput = async (actor, folderId, item, text, schemaVersion) => ({
+    folderId,
+    title: item.report.title,
+    kind: item.report.kind,
+    yaml: text,
+    schemaVersion,
+    dependencySelections:
+      isDialect(item.local.kind) && item.links.size
+        ? await c.store.read(async (tx) =>
+            linkedSelections(tx, {
+              actor,
+              state: await c.authenticate(tx, actor),
+              text,
+              links: item.links,
+              excludePrivate: true,
+            }),
+          )
+        : [],
+  });
+  const createOptions = (item) => ({
+    // DG-212: the first revision of every import is an import too.
+    revisionKind: "import",
+    ...(assetKind(item.local.kind)?.format === "story" ? { story: true } : {}),
+    ...(item.documentId ? { documentId: item.documentId } : {}),
   });
   /**
    * includeHistory: the whole chain of one document (create with the oldest
@@ -1121,18 +1492,16 @@ export function createImportServices(config) {
       ? await content.preparedCommands.prepareCreate(
           {
             actor,
-            input: {
+            input: await createInput(
+              actor,
               folderId,
-              title: r.title,
-              kind: r.kind,
-              yaml: first.text,
-              schemaVersion: first.schemaVersion,
-              dependencySelections: [],
-            },
+              item,
+              first.text,
+              first.schemaVersion,
+            ),
             requestId,
           },
-          // DG-212: the shared chain's first revision is an import too.
-          { revisionKind: "import" },
+          createOptions(item),
         )
       : null;
     const assignment = item.owner
@@ -1148,7 +1517,7 @@ export function createImportServices(config) {
         if (existing) return existing;
         const state = await c.authenticate(tx, actor);
         // DG-137: every revision's derived pins, locked once before the rechecks below.
-        await lockPins(tx, actor, state, r.kind, {
+        await lockPins(tx, actor, state, item, {
           documentIds: chain.flatMap((v) => sources.get(v.handle).documentIds),
         });
         let documentId, d;
@@ -1173,12 +1542,13 @@ export function createImportServices(config) {
           const data = sources.get(first.handle);
           documentId = (
             await tx.documents.createWithRevision({
+              ...(item.documentId ? { id: item.documentId } : {}),
               folderId,
               ownerId: actor.id,
               title: r.title,
               kind: r.kind,
               visibility: "private",
-              revision: revisionInput(actor, first, data),
+              revision: revisionInput(actor, first, data, r.kind),
               audit: commandAudit(actor, "document.create", requestId),
             })
           ).id;
@@ -1208,7 +1578,7 @@ export function createImportServices(config) {
             documentId,
             expectedHeadRevisionId: d.headRevisionId,
             expectedVersion: d.version,
-            revision: revisionInput(actor, revision, data),
+            revision: revisionInput(actor, revision, data, r.kind),
             audit: commandAudit(actor, "document.write", requestId),
           });
           await revisionReceipt(tx, {
@@ -1288,18 +1658,16 @@ export function createImportServices(config) {
     const handle = await content.preparedCommands.prepareCreate(
       {
         actor,
-        input: {
+        input: await createInput(
+          actor,
           folderId,
-          title: r.title,
-          kind: r.kind,
-          yaml: item.local.text,
-          schemaVersion: r.schemaVersion,
-          dependencySelections: [],
-        },
+          item,
+          item.local.text,
+          r.schemaVersion,
+        ),
         requestId,
       },
-      // DG-212: a shared import's revision records the import kind.
-      { revisionKind: "import" },
+      createOptions(item),
     );
     const assignment = item.owner
       ? await folders.ownerAssignments.prepare({
@@ -1374,10 +1742,11 @@ export function createImportServices(config) {
       );
       await requireKindsPlaceable(tx, c, state, folderId, [r.kind]);
       const data = sources.get(item.handle);
-      await lockPins(tx, actor, state, r.kind, data);
+      await lockPins(tx, actor, state, item, data);
       await sources.recheck(tx, { actor, state, prepared: item.handle });
       if (data.valid) throw new StoreError("precondition-failed");
       const d = await tx.documents.createWithRevision({
+        ...(item.documentId ? { id: item.documentId } : {}),
         folderId,
         ownerId: actor.id,
         title: r.title,
@@ -1426,6 +1795,277 @@ export function createImportServices(config) {
       };
     });
   }
+  /**
+   * DG-572: writes the files of one unit, a document with its charts or files that name each
+   * other, in one transaction: all of them or none. Each document is created with its first
+   * version; the files it names are written while that version waits for its pins.
+   */
+  async function applyUnit({
+    actor,
+    folderId,
+    items,
+    peers,
+    gitCommit,
+    requestIdOf,
+  }) {
+    const shared = items[0].report.disposition === "shared",
+      own = new Set(items.map((item) => item.documentId)),
+      versions = new Map(
+        items.map((item) => [
+          item,
+          item.chain?.revisions ?? [
+            {
+              handle: item.handle,
+              text: item.local.text,
+              schemaVersion: item.report.schemaVersion,
+            },
+          ],
+        ]),
+      );
+    for (const item of items)
+      if (
+        item.chain &&
+        item.chain.revisions.at(-1)?.contentHash !== item.local.contentHash
+      )
+        throw new StoreError("precondition-failed");
+    const assignments = new Map();
+    for (const item of items)
+      if (item.owner)
+        assignments.set(
+          item,
+          await folders.ownerAssignments.prepare({
+            actor,
+            folderId,
+            owner: item.owner,
+          }),
+        );
+    return c.store.transaction(
+      async (tx) => {
+        const existing = new Map();
+        for (const item of [...items].sort((a, b) =>
+          a.local.importKey < b.local.importKey ? -1 : 1,
+        )) {
+          const found = await guard(tx, folderId, item, actor);
+          if (found) existing.set(item, found);
+        }
+        if (existing.size) {
+          // Another import made some of them meanwhile: what belongs together is not split.
+          if (
+            existing.size !== items.length ||
+            [...existing.values()].some((e) => e.result === "conflict")
+          )
+            throw new StoreError("conflict");
+          return existing;
+        }
+        const state = await c.authenticate(tx, actor);
+        await sources.load(
+          tx,
+          actor,
+          state,
+          "document.create",
+          { kind: "folder", id: folderId },
+          { contentValidated: true },
+        );
+        await requireKindsPlaceable(tx, c, state, folderId, [
+          ...new Set(
+            items.filter((i) => !i.parent).map((item) => item.local.kind),
+          ),
+        ]);
+        const foreign = items
+          .flatMap((item) => versions.get(item))
+          .flatMap((v) => sources.get(v.handle).documentIds)
+          .filter((id) => !own.has(id));
+        if (foreign.length)
+          await lockSourceDocuments(c, tx, foreign, actor, state);
+        for (const item of items)
+          for (const version of versions.get(item)) {
+            const checked = fresh(state);
+            sources.restoring(checked, { planned: peers });
+            await sources.recheck(tx, {
+              actor,
+              state: checked,
+              prepared: version.handle,
+            });
+            if (shared && sources.get(version.handle).valid !== true)
+              throw new StoreError("precondition-failed");
+          }
+        const write = async (position) => {
+          const item = items[position];
+          if (!item) return;
+          const l = item.local,
+            requestId = requestIdOf(item),
+            all = versions.get(item),
+            input = (version, index) => ({
+              ...revisionInput(
+                actor,
+                version,
+                sources.get(version.handle),
+                l.kind,
+              ),
+              // What names this document pins its last version.
+              ...(index === all.length - 1 ? { id: item.revisionId } : {}),
+            });
+          let d;
+          for (const [index, version] of all.entries()) {
+            const revision = input(version, index);
+            if (index === 0) {
+              const { dependencies } = revision;
+              d = await tx.documents.createWithRevision({
+                id: item.documentId,
+                folderId,
+                ownerId: actor.id,
+                title: item.report.title,
+                kind: l.kind,
+                visibility: shared ? "shared" : "private",
+                parentDocumentId: item.parent?.documentId ?? null,
+                revision: {
+                  ...revision,
+                  dependencies: async () => {
+                    await write(position + 1);
+                    return dependencies;
+                  },
+                },
+                audit: commandAudit(actor, "document.create", requestId),
+              });
+            } else
+              d = await tx.documents.append({
+                documentId: item.documentId,
+                expectedHeadRevisionId: d.headRevisionId,
+                expectedVersion: d.version,
+                revision,
+                audit: commandAudit(actor, "document.write", requestId),
+              });
+            if (item.chain)
+              await revisionReceipt(tx, {
+                actor,
+                folderId,
+                item,
+                revision: version,
+                index,
+                documentId: item.documentId,
+                d,
+                requestId,
+              });
+          }
+        };
+        await write(0);
+        // Prove every finished document under ordinary authoring policy.
+        for (const item of items)
+          await sources.load(tx, actor, fresh(state), "document.write", {
+            kind: "document",
+            id: item.documentId,
+            revisionId: item.revisionId,
+          });
+        // An owned chart's owner follows its document.
+        for (const [item, prepared] of assignments)
+          await folders.ownerAssignments.apply(tx, {
+            actor,
+            documentId: item.documentId,
+            prepared,
+            ifMatch: aggregateEtag({
+              tenantId: c.settings.tenantId,
+              kind: "document",
+              id: item.documentId,
+              version: String(
+                (await tx.documents.get(item.documentId)).version,
+              ),
+            }),
+            requestId: requestIdOf(item),
+          });
+        const outcomes = new Map();
+        for (const item of items) {
+          const d = await tx.documents.get(item.documentId),
+            last = versions.get(item).at(-1);
+          await receipt(tx, {
+            actor,
+            folderId,
+            item,
+            gitCommit,
+            documentId: d.id,
+            revisionId: d.headRevisionId,
+            version: String(d.version),
+            disposition: shared ? "shared" : "private-draft",
+            ownerId: d.ownerId,
+            requestId: requestIdOf(item),
+            valid: sources.get(last.handle).valid === true,
+            ...(item.chain
+              ? {
+                  expected: last,
+                  history: {
+                    history: "imported",
+                    historySource: item.report.history.source,
+                    historyDigest: item.chain.digest,
+                    revisionCount: item.chain.revisions.length,
+                  },
+                }
+              : {}),
+          });
+          outcomes.set(item, {
+            result: "created",
+            documentId: d.id,
+            revisionId: d.headRevisionId,
+            ...(item.chain
+              ? { revisionCount: item.chain.revisions.length }
+              : {}),
+            visibility: shared ? "shared" : "private",
+            ownerId: d.ownerId,
+          });
+        }
+        return outcomes;
+      },
+      { policyMutation: assignments.size > 0 },
+    );
+  }
+  /**
+   * DG-572: what the plan decided about a unit was decided against documents that were not
+   * stored yet. They are now: the unit is checked again, and must come out the same.
+   */
+  async function checkAgain({ actor, folderId, unit, items }) {
+    const decided = items.map((item) => item.chain?.digest ?? null);
+    const peers = await inspectUnit({
+      actor,
+      folderId,
+      unit: items,
+      ring: unit.ring,
+      known: new Map(),
+    });
+    items.forEach((item, i) => {
+      if (
+        (item.inspection.valid && !item.draft) !==
+          (item.report.disposition === "shared") ||
+        (item.chain?.digest ?? null) !== decided[i]
+      )
+        throw new StoreError("precondition-failed");
+    });
+    return peers;
+  }
+  /** Writes one unit of a plan. `written` holds, by position, the documents made so far. */
+  async function writeUnit({ runs, unit, items, written, ...rest }) {
+    for (const item of items)
+      for (const position of item.names) {
+        const target = runs[position];
+        if (
+          !items.includes(target) &&
+          target.creates &&
+          item.ids.has(target.local.exported.documentId) &&
+          written.get(position) !== target.documentId
+        )
+          throw new StoreError("precondition-failed");
+      }
+    const linked = items.length > 1 || items[0].links.size > 0,
+      peers = linked ? await checkAgain({ ...rest, unit, items }) : null;
+    if (items.length > 1) return applyUnit({ ...rest, items, peers });
+    const [item] = items,
+      { requestIdOf, ...one } = rest;
+    const outcome = await (
+      item.chain
+        ? applyChain
+        : item.report.disposition === "shared"
+          ? applyShared
+          : applyDraft
+    )({ ...one, item, requestId: requestIdOf(item) });
+    return new Map([[item, outcome]]);
+  }
   const KEYS = [
     "actor",
     "folderId",
@@ -1443,42 +2083,45 @@ export function createImportServices(config) {
     /** Executes a fresh plan; expectedPlanDigest optionally pins it to a reviewed preview. */
     async apply(args) {
       const { expectedPlanDigest, ...rest } = args ?? {};
-      const { planned, gitCommit, report } = await plan(rest, KEYS);
+      const { runs, units, gitCommit, report } = await plan(rest, KEYS);
       if (
         expectedPlanDigest !== undefined &&
         expectedPlanDigest !== report.planDigest
       )
         throw new StoreError("precondition-failed");
-      const results = [];
-      for (const [index, item] of planned.entries()) {
-        if (item.report.action !== "create") {
-          results.push({ ...item.report, result: "not-applied" });
-          continue;
-        }
-        const requestId = `${rest.requestId.slice(0, 120)}/${index}`;
+      const results = runs.map((run) => ({
+          ...run.report,
+          result: "not-applied",
+        })),
+        written = new Map();
+      for (const unit of units) {
+        const items = unit.runs.filter((run) => run.report.action === "create");
+        if (!items.length) continue;
         try {
-          const outcome = await (
-            item.chain
-              ? applyChain
-              : item.report.disposition === "shared"
-                ? applyShared
-                : applyDraft
-          )({
+          const outcomes = await writeUnit({
+            runs,
+            unit,
+            items,
+            written,
             actor: rest.actor,
             folderId: rest.folderId,
-            item,
             gitCommit,
-            requestId,
+            requestIdOf: (item) =>
+              `${rest.requestId.slice(0, 120)}/${item.position}`,
           });
-          results.push({ ...item.report, ...outcome });
+          for (const [item, outcome] of outcomes) {
+            results[item.position] = { ...item.report, ...outcome };
+            written.set(item.position, outcome.documentId);
+          }
         } catch (error) {
           // Authentication loss stops the run; other failures are per item and retryable.
           if (error?.code === "authentication-required") throw error;
-          results.push({
-            ...item.report,
-            result: "failed",
-            code: error instanceof StoreError ? error.code : "unavailable",
-          });
+          for (const item of items)
+            results[item.position] = {
+              ...item.report,
+              result: "failed",
+              code: error instanceof StoreError ? error.code : "unavailable",
+            };
         }
       }
       const summary = {};

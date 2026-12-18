@@ -122,6 +122,7 @@ test("no server or app module imports the Git history reader", () => {
 // a database-credential CLI, never an HTTP route or MCP tool. Only the CLI
 // (scripts/restore-managed.mjs) and tests load the restore service, and only the
 // service reads through the restore repository.
+const IMPORT = "server/managed/import-services.mjs";
 const RESTORE_ONLY = "server/managed/restore-services.mjs";
 // What belongs to a restored document beside its text: part of the same service.
 const RESTORE_DETAILS = "server/managed/restore-details.mjs";
@@ -165,15 +166,18 @@ test("only the operator restore service uses the restore repository", () => {
 });
 
 // DG-572: `restoring` lets a selection pin documents without asking who may
-// read them. Only the restore service, which decides that itself, may use it.
-test("only the operator restore service pins what it does not ask the reader for", () => {
+// read them. Only the restore service, which decides that itself, may use it,
+// and the import service, for the documents the same run makes (`planned`):
+// the importer owns those. An import never uses `trusted`.
+test("only the operator restore and import pin what they do not ask the reader for", () => {
   const callers = [
     ...sources(join(root, "server")),
     ...sources(join(root, "src")),
   ]
     .filter((file) => /\.restoring\(/.test(readFileSync(file, "utf8")))
     .map((file) => relative(root, file).split("\\").join("/"));
-  assert.deepEqual(callers, [RESTORE_ONLY]);
+  assert.deepEqual(callers.sort(), [IMPORT, RESTORE_ONLY].sort());
+  assert.doesNotMatch(readFileSync(join(root, IMPORT), "utf8"), /\btrusted\b/);
 });
 
 test("only the operator restore tool writes what belongs to a restored document", () => {

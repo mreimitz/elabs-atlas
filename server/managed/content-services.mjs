@@ -355,6 +355,7 @@ export function createContentServices(config) {
     documentId,
     kind,
     text,
+    { embeds = true } = {},
   ) {
     // DG-328: a theme, created or saved (every save passes here once), names
     // only artwork pictures the tenant holds (its theme artwork store, or a
@@ -387,14 +388,15 @@ export function createContentServices(config) {
       assetKind(kind)?.format !== "markdown"
     )
       return captured;
-    captured.referenceDiagnostics.push(
-      ...(await resolution.saveDiagnostics(tx, actor, state, {
-        documentId,
-        text,
-        pins: captured.dependencies,
-        existing: captured.referenceDiagnostics,
-      })),
-    );
+    if (embeds)
+      captured.referenceDiagnostics.push(
+        ...(await resolution.saveDiagnostics(tx, actor, state, {
+          documentId,
+          text,
+          pins: captured.dependencies,
+          existing: captured.referenceDiagnostics,
+        })),
+      );
     // DG-139 step 5: a new document has no staged or earlier images, so
     // each image it names is refused (a save derives them: prepareSave).
     if (documentId === null)
@@ -3545,6 +3547,14 @@ export function createContentServices(config) {
       prepareCreateTemplate,
       prepareSave,
       execute,
+      /**
+       * DG-572: adds to `captured` what a create of this text would find beside its references
+       * (pictures it names, the size of what it shows), so that an import plans as a create
+       * decides. `embeds` false leaves out the part that reads the pinned documents, which are
+       * not stored yet when the same import makes them.
+       */
+      createDiagnostics: (tx, { actor, state, captured, kind, text, embeds }) =>
+        withBudgets(tx, actor, state, captured, null, kind, text, { embeds }),
       requiresPolicyMutation(handle) {
         const p = prepared.get(handle);
         if (!p) throw new StoreError("invalid-input");

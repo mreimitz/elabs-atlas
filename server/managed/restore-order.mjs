@@ -1,6 +1,6 @@
 /**
  * DG-572: in which order an operator restore writes the documents of a backup, and which of them
- * it writes together. Pure; read by restore-services.mjs only.
+ * it writes together. An import orders its files the same way (import-references.mjs). Pure.
  */
 import { placementIndex } from "./whiteboard-placement-index.mjs";
 

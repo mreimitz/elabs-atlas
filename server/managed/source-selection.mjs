@@ -2798,12 +2798,13 @@ export function createSourceSelection(config) {
     recheck,
     selected,
     /**
-     * DG-572, the operator restore only (restore-services.mjs; managed-boundary.test.mjs keeps
-     * every other caller out): what `state` may pin beyond the actor's own rights.
+     * DG-572, the operator restore and import only (restore-services.mjs, import-services.mjs;
+     * managed-boundary.test.mjs keeps every other caller out): what `state` may pin beyond the
+     * actor's own rights. An import passes `planned` only.
      * - `trusted`: the ids of stored documents whose only reader is also the only reader of the
      *   text being restored, or that belong to the document it is the text of. Their head is
      *   pinned without the operator's rights; nobody reads more through it.
-     * - `planned`: by document id, the documents the same restore writes with this one, each
+     * - `planned`: by document id, the documents the same run writes with this one, each
      *   `{ d, r }` shaped as the facts a stored one has (`r.planned`: its compiler `inputs` and,
      *   for an image, `svg`).
      * The writing transaction's `recheck` reads the same, so it needs the same call.

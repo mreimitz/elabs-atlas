@@ -803,9 +803,13 @@ export function contentRepositories(tx) {
       }) {
         tx.write();
         if (!expectedHeadRevisionId) throw new StoreError("invalid-input");
+        // DG-572: an import allocates the id of a document's last version up front: what is
+        // imported with it pins that version.
+        if (input?.id !== undefined) requireUuid(input.id);
         const doc = await document(documentId, true);
         precondition(doc, expectedVersion, expectedHeadRevisionId);
         const id = await insertRevision(doc, input, {
+          id: input?.id,
           parentRevisionId: doc.headRevisionId,
           audit,
         });

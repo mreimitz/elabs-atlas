@@ -1833,13 +1833,30 @@ test("operator import reads documents/**.md as a doc and refuses .md elsewhere",
     ok: true,
     path: "diagrams/images/a.yaml",
   });
-  // DG-221: an import never creates a Presentation or a brand template; the
-  // files an export writes under stories/ (.md) and
-  // story-templates/ (.yaml) are not documents, so neither becomes a
-  // diagram or a Markdown document.
+  // DG-572: the folders an export writes stories, whiteboards and charts to
+  // name their kind; only a story is Markdown.
+  for (const [path, kind] of [
+    ["stories/a.md", "story"],
+    ["stories/Team/Deck.md", "story"],
+    ["whiteboards/Team/Plan.yaml", "whiteboard"],
+    ["charts/a.yaml", "chart"],
+    ["charts/a.yml", "chart"],
+  ]) {
+    assert.deepEqual(normalizeImportPath(path), { ok: true, path }, path);
+    assert.equal(kindForPath(path), kind, path);
+  }
+  for (const [path, reason] of [
+    ["stories/a.yaml", "not-a-document"],
+    ["whiteboards/a.md", "not-yaml"],
+    ["charts/a.md", "not-yaml"],
+  ])
+    assert.deepEqual(normalizeImportPath(path), { ok: false, reason }, path);
+  for (const path of ["charts.yaml", "diagrams/whiteboards/a.yaml"])
+    assert.equal(kindForPath(path), "diagram", path);
+  // DG-221: an import never creates a brand template; the files an export
+  // writes under story-templates/ (.yaml) are not documents, so none
+  // becomes a diagram.
   for (const path of [
-    "stories/a.md",
-    "stories/Team/Deck.md",
     "story-templates/a.yaml",
     "story-templates/Brand/Template.yml",
   ])

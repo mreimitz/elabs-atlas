@@ -267,7 +267,8 @@ test("every import path that refuses a placement names its rule (requireKindsPla
   // The count of named placement checks per import path, so a refusal
   // path added or dropped is noticed.
   const expected = {
-    "import-services.mjs": 2,
+    // Shared document, private draft and (DG-572) files that belong together.
+    "import-services.mjs": 3,
     "markdown-import-services.mjs": 2,
     "file-import-services.mjs": 1,
   };

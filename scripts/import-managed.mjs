@@ -34,8 +34,12 @@ import { validateIdentityConfig } from "../server/managed/identity-config.mjs";
  * database and identity configuration. --root is mandatory: import keys and kinds
  * are root-relative, so they must not depend on the working directory.
  *
+ * When --root holds an operator export's manifest, the named files it lists keep
+ * what they were to each other there (DG-572): a chart that belonged to a document
+ * is imported with it, and files that name each other name the imported copies.
+ *
  *   node scripts/import-managed.mjs --folder <uuid> --actor <subject uuid> \
- *     --root <dir> [--git-commit <sha>] [--include-history] [--json] <file.yaml...>
+ *     --root <dir> [--git-commit <sha>] [--include-history] [--json] <file...>
  *   node scripts/import-managed.mjs ... --apply --expect-plan <sha256:...> ...
  *
  * --include-history imports each file's past versions as successive revisions,
@@ -53,7 +57,7 @@ export class ImportCliError extends Error {
 }
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const USAGE =
-  "Usage: node scripts/import-managed.mjs --folder <uuid> --actor <uuid> --root <dir> [--git-commit <sha>] [--include-history] [--apply --expect-plan <digest>] [--json] <file.yaml...>";
+  "Usage: node scripts/import-managed.mjs --folder <uuid> --actor <uuid> --root <dir> [--git-commit <sha>] [--include-history] [--apply --expect-plan <digest>] [--json] <file...>";
 
 export function parseImportArgs(argv) {
   const out = {
@@ -107,7 +111,7 @@ export function parseImportArgs(argv) {
       `--root is required; import keys are relative to it. ${USAGE}`,
     );
   if (!out.paths.length)
-    throw new ImportCliError("usage", `Name at least one YAML file. ${USAGE}`);
+    throw new ImportCliError("usage", `Name at least one file. ${USAGE}`);
   if (out.expectPlan !== null && !out.apply)
     throw new ImportCliError("usage", "--expect-plan requires --apply.");
   if (out.apply && out.expectPlan === null)
@@ -294,23 +298,29 @@ const manifestInvalid = () =>
     "history-manifest-invalid",
     `${OPERATOR_EXPORT_MANIFEST_NAME} under --root is not a valid history export manifest.`,
   );
+const exportManifestInvalid = () =>
+  new ImportCliError(
+    "export-manifest-invalid",
+    `${OPERATOR_EXPORT_MANIFEST_NAME} under --root is not a valid export manifest.`,
+  );
 
 /**
  * Reads an operator export manifest at the top of --root, if there is one.
- * It must be a regular file (never a symlink) and a version 2 manifest with
- * history; anything else with that name is refused rather than ignored.
- * Returns null when there is no manifest.
+ * It must be a regular file (never a symlink) and a manifest of version 1 (no
+ * history) or 2 (with history); anything else with that name is refused rather
+ * than ignored. Returns null when there is no manifest, otherwise each file's
+ * document, owner and title there, and with history its `revisions`.
  */
-export async function readHistoryManifest(rootReal) {
+export async function readExportManifest(rootReal) {
   const path = join(rootReal, OPERATOR_EXPORT_MANIFEST_NAME);
   let info;
   try {
     info = await lstat(path);
   } catch (error) {
     if (error?.code === "ENOENT") return null;
-    throw manifestInvalid();
+    throw exportManifestInvalid();
   }
-  if (!info.isFile()) throw manifestInvalid();
+  if (!info.isFile()) throw exportManifestInvalid();
   let manifest;
   try {
     const bytes = await readBoundedFile(
@@ -323,33 +333,38 @@ export async function readHistoryManifest(rootReal) {
       new TextDecoder("utf-8", { fatal: true }).decode(bytes),
     );
   } catch {
-    throw manifestInvalid();
+    throw exportManifestInvalid();
   }
   const isUuid = (v) => typeof v === "string" && uuid.test(v);
+  const history = manifest?.scope?.history === "exported";
   if (
     !manifest ||
-    manifest.manifestVersion !== 2 ||
-    manifest.scope?.history !== "exported" ||
+    manifest.manifestVersion !== (history ? 2 : 1) ||
     !isUuid(manifest.exportId) ||
     !Array.isArray(manifest.items)
   )
-    throw manifestInvalid();
-  const byPath = new Map();
+    throw exportManifestInvalid();
+  const byPath = new Map(),
+    documentIds = new Set();
   for (const item of manifest.items) {
     if (
       !item ||
       !validHistoryPath(item.path) ||
       !isUuid(item.documentId) ||
-      !Array.isArray(item.revisions) ||
-      byPath.has(item.path)
+      !(item.parentDocumentId === undefined || isUuid(item.parentDocumentId)) ||
+      !(item.title === undefined || typeof item.title === "string") ||
+      (history && !Array.isArray(item.revisions)) ||
+      byPath.has(item.path) ||
+      documentIds.has(item.documentId)
     )
-      throw manifestInvalid();
+      throw exportManifestInvalid();
+    documentIds.add(item.documentId);
     const prefix = `history/${item.documentId}/`;
     // Each revision ID and file may appear once per item: a repeated one
     // would replay the same bytes or a forged ID into the imported chain.
     const ids = new Set(),
       files = new Set();
-    item.revisions.forEach((r, index) => {
+    for (const [index, r] of (history ? item.revisions : []).entries()) {
       if (
         !r ||
         r.index !== index ||
@@ -367,16 +382,29 @@ export async function readHistoryManifest(rootReal) {
         !validHistoryPath(r.path) ||
         !r.path.startsWith(prefix)
       )
-        throw manifestInvalid();
+        throw exportManifestInvalid();
       ids.add(r.revisionId);
       files.add(r.path);
-    });
+    }
     byPath.set(item.path, {
       documentId: item.documentId,
-      revisions: item.revisions,
+      parentDocumentId: item.parentDocumentId ?? null,
+      title: item.title ?? null,
+      revisions: history ? item.revisions : null,
     });
   }
-  return { exportId: manifest.exportId, byPath };
+  return { exportId: manifest.exportId, history, byPath };
+}
+/** The manifest under --root as the source of past versions: one without history is refused. */
+export async function readHistoryManifest(rootReal) {
+  let manifest;
+  try {
+    manifest = await readExportManifest(rootReal);
+  } catch {
+    throw manifestInvalid();
+  }
+  if (manifest && !manifest.history) throw manifestInvalid();
+  return manifest;
 }
 
 const sha256Of = (bytes) =>
@@ -544,6 +572,19 @@ function historyLines(history) {
   return lines;
 }
 
+// DG-572: what the operator can do about a file that belongs with others.
+const REASON_TEXT = {
+  "parent-missing":
+    "This chart belongs to a document of the export. Name that document's file too.",
+  "parent-not-imported":
+    "The document this chart belongs to cannot be imported, so the chart is not either.",
+  "parent-already-imported":
+    "The document this chart belongs to was imported before. A chart is imported together with its document.",
+  "owner-follows-parent":
+    "This chart has the owner of its document. Name an owner for the document only.",
+  "history-of-linked-files":
+    "These files name each other, so their past versions cannot be imported. Import them without --include-history.",
+};
 export function formatReport(report) {
   const lines = [
     `Atlas import ${report.mode} for folder ${report.folderId}`,
@@ -562,6 +603,13 @@ export function formatReport(report) {
     lines.push(
       `  ${item.action}${outcome}  ${item.sourcePath ?? "(invalid path)"}${item.title ? `  "${item.title}"` : ""}${detail ? `  (${detail})` : ""}`,
     );
+    if (item.belongsTo) lines.push(`    Belongs to ${item.belongsTo}.`);
+    if (item.linkedFiles?.length)
+      lines.push(
+        `    Names the imported copy of: ${item.linkedFiles.join(", ")}`,
+      );
+    if (Object.hasOwn(REASON_TEXT, item.reason ?? ""))
+      lines.push(`    ${REASON_TEXT[item.reason]}`);
     if (item.history) {
       lines.push(...historyLines(item.history));
       // Imported past versions of a shared document are shared with it.
@@ -599,12 +647,26 @@ export async function runImportCli({
       "Owner mapping needs managed directory composition, which this CLI does not have yet. Import as the operator, or use the import service with folder services.",
     );
   const files = await resolveImportPaths(args.root, args.paths, cwd);
+  const exported = await readExportManifest(
+    await realpath(resolve(cwd, args.root)),
+  );
   const items = [];
-  for (const f of files)
+  for (const f of files) {
+    const known = exported?.byPath.get(f.path);
     items.push({
       path: f.path,
       bytes: await readBoundedFile(f.absolute, f.display),
+      ...(known
+        ? {
+            exported: {
+              documentId: known.documentId,
+              parentDocumentId: known.parentDocumentId,
+              title: known.title,
+            },
+          }
+        : {}),
     });
+  }
   if (args.includeHistory) {
     const histories = await collectHistory({
       root: args.root,

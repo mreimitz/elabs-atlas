@@ -1313,8 +1313,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // its audit row and the key's result), each gating directly with
     // c.authenticate(tx) first.
     "image-asset-services.mjs": 4,
-    // History-chain apply (DG-74), shared-document apply, private-draft apply.
-    "import-services.mjs": 3,
+    // History-chain apply (DG-74), shared-document apply, private-draft apply,
+    // and (DG-572) the apply of files that belong together, gated by guard(tx).
+    "import-services.mjs": 4,
     // DG-201 Markdown folder import: shared create and update (gated by the
     // content service's execute, after guard(tx), which takes the key's
     // advisory lock and then gates with c.authenticate(tx) before reading

@@ -11,6 +11,9 @@ const PACK_MODULES = new Set([
 ]);
 
 const VITE_WRAPPER = "atlas-pack:vite?real=";
+// gate-plan: names-start. Folders and names this loader compares against, not files it loads:
+// without the markers every test importing the loader would depend on each file below them
+// (scripts/gate-plan.mjs, DG-597). The gate maps `@atlas/pack-test-kit` to test-kit/ itself.
 export const PACK_TEST_KIT = "@atlas/pack-test-kit";
 const PACK_TEST_KIT_URL = new URL("../test-kit/index.mjs", import.meta.url)
   .href;
@@ -27,6 +30,7 @@ const TEST_DIRECTORIES = [
 ].map((directory) => new URL(`../${directory}`, import.meta.url).href);
 /** A pack's own checks (`pack/<id>/checks/`) are test code too. */
 const PACK_DIRECTORY = new URL("../pack/", import.meta.url).href;
+// gate-plan: names-end
 const PACK_CHECKS = /^[^/]+\/checks\//;
 const INLINE_SCRIPT = /^file:\/\/.*\/\[eval\d*\]$/;
 const isTestCode = (parent) =>

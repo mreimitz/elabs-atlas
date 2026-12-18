@@ -78,8 +78,31 @@ const stripTypeImports = (text) =>
       "",
     );
 
+// What code names but never loads (DG-597), cut before the scan:
+// - a region between `gate-plan: names-start` and `gate-plan: names-end` comments: names a
+//   loader compares against (the CSS test loader's test folders made every UI test depend on
+//   everything under scripts/integration/ and scripts/tests/);
+// - an error message, a first argument with a space (`throw Error("Run only via scripts/test-managed-db.mjs")`, in 167 DB
+//   suites, made each of them depend on the DB runner and all it imports);
+// - outside tests, a string with a space in it: prose ("see docs/x.md", "run `node a.mjs`"),
+//   not a path. A test keeps them: its tables of import pairs ("a.ts > b.ts") name what it checks.
+const NAMES_REGION = /gate-plan: names-start[\s\S]*?gate-plan: names-end/g;
+const ERROR_MESSAGE = /\b(\w*Error)\(\s*(["'`])(?:(?!\2)[^\\\n]|\\.)*\2/g;
+// Every literal, left to right, so `"a", "b"` is two literals and never the one `", "`.
+const LITERAL = /"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`/g;
+// Bare specifiers the test loader resolves to a repository file (scripts/css-test-loader.mjs).
+const ALIASES = new Map([["@atlas/pack-test-kit", "test-kit/index.mjs"]]);
 function referencesOf(code, test) {
-  const text = stripTypeImports(stripComments(code));
+  let text = stripTypeImports(
+    stripComments(code.replace(NAMES_REGION, "")),
+  ).replace(ERROR_MESSAGE, (call, name) =>
+    // A message has words; `new UploadError("server", true)` passes a value.
+    /\s/.test(call.slice(call.indexOf("(") + 1).trim()) ? `${name}(` : call,
+  );
+  if (!test)
+    text = text.replace(LITERAL, (literal) =>
+      literal[0] !== "`" && /\s/.test(literal) ? '""' : literal,
+    );
   const out = new Set();
   // Consecutive literals in one call, `join(root, "src", "x.ts")`, name one path.
   const chain = /(["'])([\w@./-]+)\1(?:\s*,\s*(["'])[\w@./-]+\3)+/g;
@@ -106,7 +129,7 @@ function referencesOf(code, test) {
     if (text[match.index - 1] === "~") continue;
     if (/^[./]*$/.test(token)) continue;
     if (!token.includes("/") && !TARGET.test(token)) continue;
-    out.add(token);
+    out.add(ALIASES.get(token) ?? token);
   }
   return out;
 }

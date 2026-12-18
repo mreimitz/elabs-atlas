@@ -108,6 +108,60 @@ test("dynamic imports, CSS, globs, joined paths and fixture folders count; prose
   assert.deepEqual(files([".claude/hooks/h.mjs"]), []);
 });
 
+test("DG-597: error messages, prose and a loader's folder list are names, not loads", () => {
+  const files = {
+    "scripts/run-db.mjs": 'import "./db-helper.mjs";\n',
+    "scripts/db-helper.mjs": "export const helper = 1;\n",
+    // Every DB suite says how to run it; only the second one loads the runner's helper.
+    "scripts/integration/one.test.mjs":
+      'if (!process.env.DB) throw Error("Run only via scripts/run-db.mjs");\n',
+    "scripts/integration/two.test.mjs":
+      'throw new TypeError(`Run only via scripts/run-db.mjs`);\nimport "../db-helper.mjs";\n',
+    // An error class given a path, not a message, still names it.
+    "scripts/tests/upload.test.mjs":
+      'reject(new UploadError("scripts/db-helper.mjs"));\n',
+    // A loader comparing against test folders, and the bare name it maps to the kit.
+    "scripts/loader.mjs":
+      '// gate-plan: names-start\nconst KIT = "@kit/x";\nconst KIT_URL = new URL("../kit/index.mjs", import.meta.url);\nconst DIRS = ["scripts/tests/", "scripts/integration/"];\n// gate-plan: names-end\nexport const resolve = () => KIT_URL;\n',
+    "kit/index.mjs": "export const kit = 1;\n",
+    "scripts/tests/helper.mjs": "export const helper = 1;\n",
+    "scripts/tests/ui.test.mjs": 'import "../loader.mjs";\n',
+    "scripts/tests/kit.test.mjs":
+      'import { kit } from "@atlas/pack-test-kit";\n',
+    "test-kit/index.mjs": "export const kit = 1;\n",
+    // Prose outside a test names a file; two literals side by side still join into a path.
+    "scripts/reads.mjs":
+      'export const hint = "see src/data.json, or run node scripts/run-db.mjs";\nexport const read = () => fs.readFileSync(path.join(HERE, "..", "src", "data.json"));\n',
+    "src/data.json": "{}",
+    "scripts/tests/reads.test.mjs": 'import "../reads.mjs";\n',
+    // A test's own sentences still count: its tables name what it checks.
+    "scripts/tests/pairs.test.mjs":
+      'const pairs = ["scripts/run-db.mjs > x"];\n',
+  };
+  const g = buildGraph(Object.keys(files), (file) => files[file]);
+  const p = (changed) => planGate({ graph: g, changed, deleted: [] });
+  assert.deepEqual(p(["scripts/run-db.mjs"]).db, []);
+  assert.deepEqual(p(["scripts/run-db.mjs"]).unit.files, [
+    "scripts/tests/pairs.test.mjs",
+  ]);
+  assert.deepEqual(p(["scripts/db-helper.mjs"]).db, [
+    "scripts/integration/two.test.mjs",
+  ]);
+  // The runner imports the helper, and the pairs test names the runner.
+  assert.deepEqual(p(["scripts/db-helper.mjs"]).unit.files, [
+    "scripts/tests/pairs.test.mjs",
+    "scripts/tests/upload.test.mjs",
+  ]);
+  assert.deepEqual(p(["scripts/tests/helper.mjs"]).unit.files, []);
+  assert.deepEqual(p(["kit/index.mjs"]).unit.files, []);
+  assert.deepEqual(p(["test-kit/index.mjs"]).unit.files, [
+    "scripts/tests/kit.test.mjs",
+  ]);
+  assert.deepEqual(p(["src/data.json"]).unit.files, [
+    "scripts/tests/reads.test.mjs",
+  ]);
+});
+
 test("toolchain files, deleted code and wide changes run the whole suite", () => {
   assert.equal(plan(["package.json"]).unit.mode, "full");
   assert.equal(plan(["patches/x.patch"]).unit.mode, "full");
@@ -339,6 +393,22 @@ test("a leaf change in this repository selects a small share of the suite", () =
     p.unit.files.length < p.unit.total / 2,
     `${p.unit.files.length} of ${p.unit.total} selected`,
   );
+  // DG-597: the DB runner's helpers and a DB test helper reach a few tests, not every DB
+  // suite (their "Run only via" message) or every UI test (the CSS loader's folder list).
+  const runner = planGate({
+    graph: real,
+    changed: ["scripts/db-suite-plan.mjs"],
+    deleted: [],
+  });
+  assert.equal(runner.dbReached, null);
+  assert.ok(runner.db.length <= 8, runner.db.join(", "));
+  assert.ok(runner.unit.files.length < 60, `${runner.unit.files.length}`);
+  const helper = planGate({
+    graph: real,
+    changed: ["scripts/integration/statement-trace.mjs"],
+    deleted: [],
+  });
+  assert.ok(helper.unit.files.length < 60, `${helper.unit.files.length}`);
 });
 
 function scratch() {

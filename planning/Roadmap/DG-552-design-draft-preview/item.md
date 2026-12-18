@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Preview real content against a draft design"
 description: "Before publishing, a design owner and their AI session render chosen real stories, documents, diagrams and illustrations against a draft package in light and dark, as page images or PDF, and see the version the change needs."
 tags: ["roadmap", "DG-552"]
-timestamp: "2026-12-17T20:45:00Z"
+timestamp: "2026-12-18T12:00:00Z"
 status: "active"
 depends_on: ["DG-547"]
 mcp: "in-item"
@@ -53,7 +53,7 @@ Read on 2026-12-05.
 | V1 | Preview three stories, three documents and two diagrams against a draft, light and dark | Images and PDFs show the draft; published views unchanged | Walk and DB suite |
 | V2 ◆ | Server PDF of a document on a draft design | Succeeds (the 2027 case reproduced first) | DB suite |
 | V3 | Breaking change in the draft | Dry run says a major release is needed | Unit and DB suite |
-| V4 | Design owner's key | Preview over MCP | Same images as the browser | DB suite |
+| V4 | Design owner's key: preview over MCP | Same images as the browser, opened with the key (owner yes 2026-12-18) | Unit (route, MCP) and DB suite |
 | V5 | Reader without access to a sample | Sample skipped and named as unreadable | DB suite |
 
 ## MCP slice

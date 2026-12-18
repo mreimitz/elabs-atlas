@@ -1,8 +1,8 @@
 /**
  * DG-552 part C: the two addresses that serve a design draft's sample drawn in a proposed
- * design, one PNG page or the whole PDF. As mounted (DESIGN_PICTURE_KEYS off) they take the
- * session cookie only and refuse a personal API key; built with keys on (V4, the owner's call)
- * they take exactly one credential and decide every open again as the key's person. A fake
+ * design, one PNG page or the whole PDF. As mounted (DESIGN_PICTURE_KEYS on, V4, owner decision
+ * 2026-12-18) they take exactly one credential, the session cookie or a personal API key, and
+ * decide every open again as the key's person; built with keys off they take the session only. A fake
  * export service stands in for story-exports.mjs `designPicture` (its own tests:
  * managed-design-picture-exports.test.mjs); the server, route table and limiter are real.
  */
@@ -242,8 +242,8 @@ async function direct(handler, dependencies, path, headers = {}) {
   }
 }
 
-test("the switch ships off: the mounted addresses take the session cookie only", () => {
-  assert.equal(DESIGN_PICTURE_KEYS, false);
+test("the switch is on (owner decision 2026-12-18): the mounted addresses take a key", () => {
+  assert.equal(DESIGN_PICTURE_KEYS, true);
 });
 
 test("a session opens one page or the whole PDF of a sample", async (t) => {
@@ -302,16 +302,37 @@ test("a session opens one page or the whole PDF of a sample", async (t) => {
   assert.equal(Object.hasOwn(w.asks[3], "width"), false);
 });
 
-test("the mounted addresses refuse a personal API key, alone or with a session", async (t) => {
+test("the mounted addresses open for a personal API key as its person; a key with a session is 400", async (t) => {
   const w = world();
-  w.join("ann");
+  const ann = w.join("ann");
   const port = await startServer(t, w.dependencies);
   for (const path of [pagePath(ASK), pdfPath(ASK)]) {
     const key = await call(port, path, bearer("ann"));
-    assert.equal(key.status, 401);
-    assert.equal(key.headers["www-authenticate"], 'Bearer realm="atlas"');
+    assert.equal(key.status, 200);
+    const ask = w.asks.at(-1);
+    assert.equal(ask.actor.id, ann.key.id);
+    assert.equal(ask.apiKey, true);
+    const asked = w.asks.length;
     const both = await call(port, path, { ...bearer("ann"), ...cookie("ann") });
-    assert.equal(both.status, 401);
+    assert.equal(both.status, 400);
+    assert.equal(w.asks.length, asked, "both credentials reach no read");
+  }
+});
+
+test("keys off: the addresses refuse a personal API key, alone or with a session", async () => {
+  const w = world();
+  w.join("ann");
+  for (const kind of ["png", "pdf"]) {
+    const handler = designPictureHandler({ kind, keys: false });
+    const path = kind === "png" ? pagePath(ASK) : pdfPath(ASK);
+    const key = await direct(handler, w.dependencies, path, bearer("ann"));
+    assert.equal(key.status, 401, kind);
+    assert.equal(key.headers["www-authenticate"], 'Bearer realm="atlas"');
+    const both = await direct(handler, w.dependencies, path, {
+      ...bearer("ann"),
+      ...cookie("ann"),
+    });
+    assert.equal(both.status, 401, kind);
   }
   assert.equal(w.asks.length, 0, "a refused key reaches no read");
 });

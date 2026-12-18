@@ -99,7 +99,7 @@ import { contractField, paging, uuid } from "./schemas.mjs";
  * version it needs and the samples it is drawn on, for whoever may change the draft. The resolved
  * themes, manifests and story contracts the browser draws with are left out (read gives a text).
  * Its pictures are the routes getDesignDraftPicture and getDesignDraftPdf: their addresses are
- * listed only while design-picture-keys.mjs lets an API key open them (V4, the owner's call).
+ * listed while design-picture-keys.mjs lets an API key open them (V4: on, owner 2026-12-18).
  * With proposalId instead, `preview` -> getDesignPreview (`GET /api/v1/proposals/{id}/design-preview`):
  * a submitted proposal as its approvers see it; its pictures open on the review page only.
  * `samples` -> setDesignSamples (`PUT /api/v1/design-drafts/{id}/samples`): the documents a
@@ -806,7 +806,7 @@ export function designFacade({
       preview: {
         hint: "read",
         summary:
-          "What designs look like on real work: with documentId your draft of a theme, story design, document design or theme package before anybody proposes it (a design in a package answers for its whole package draft); with proposalId instead, a submitted proposal to one before anybody approves it, as its approvers see it (a decided proposal is conflict). Give exactly one of them. Returns {documentId or proposalId, package, advice (whether it can be published as it is and the version it needs), designs [{kind, name, documentId, change, version, previousVersion, samples}], omitted, chosenSamples, maySetSamples, pictures, next}. samples are the stories, documents and diagrams each design is drawn on: the chosen ones you may read, in order, else up to three Atlas picks per kind. chosenSamples lists the whole chosen set; one you may not read is only its id with readable false. pictures: the address of each design of a draft on each sample in scheme and format, while an API key may open them; null while the pictures open in Atlas only, and always for a proposal. A draft for whoever may change it, a proposal for whoever may read it; anyone else is not-found.",
+          "What designs look like on real work: with documentId your draft of a theme, story design, document design or theme package before anybody proposes it (a design in a package answers for its whole package draft); with proposalId instead, a submitted proposal to one before anybody approves it, as its approvers see it (a decided proposal is conflict). Give exactly one of them. Returns {documentId or proposalId, package, advice (whether it can be published as it is and the version it needs), designs [{kind, name, documentId, change, version, previousVersion, samples}], omitted, chosenSamples, maySetSamples, pictures, next}. samples are the stories, documents and diagrams each design is drawn on: the chosen ones you may read, in order, else up to three Atlas picks per kind. chosenSamples lists the whole chosen set; one you may not read is only its id with readable false. pictures: the address of each design of a draft on each sample in scheme and format, which a script opens with your API key (Authorization: Bearer) as you, rights checked on every open; null for a proposal, whose pictures open on its review page. A draft for whoever may change it, a proposal for whoever may read it; anyone else is not-found.",
         properties: {
           documentId: THEME,
           proposalId: PROPOSAL,

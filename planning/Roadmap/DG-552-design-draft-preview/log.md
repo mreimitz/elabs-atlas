@@ -2,6 +2,7 @@
 
 ## 2026-12-18
 
+* **Decision, V4**: owner 2026-12-18, "Yes, with checks": a personal API key may open its own design draft's preview pictures and PDF, its rights checked on every request as in the browser, nothing kept past the five-minute picture cache. The switch is on; `design` verb `preview` lists the addresses. API contract 1.90.0, MCP contract 4.69.0. V4 is met.
 * **Finding**: in the full walk, a theme package's page did not show a design just added to it. A page shown again from memory checks once for a newer version, but it set itself up twice and the second time skipped the check that the first had started. The check now stays owed until it finishes. The walk stays on the new design a moment before going back, which failed every time before the fix.
 * **Finding**: the walk's read of the author's approved proposals stopped at the first 100; it now reads every page.
 * **Version**: rebased after DG-541, so part 1 is API contract 1.87.0 (it was 1.86.0 above). It changes no MCP tool.

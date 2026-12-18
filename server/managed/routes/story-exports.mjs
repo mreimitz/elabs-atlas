@@ -74,8 +74,9 @@ import { DESIGN_PICTURE_KEYS } from "../design-picture-keys.mjs";
  *   preview drawn in one of its designs (story-exports.mjs `designPicture`), and
  *   `GET /api/v1/design-drafts/{documentId}/preview/pdf?design=<id>&sample=<id>&scheme=<s>`
  *   (getDesignDraftPdf) → 200 `application/pdf`, the whole sample as an attachment, never kept
- *   and never recorded. Session cookie only while DESIGN_PICTURE_KEYS is off (V4 open): an
- *   Authorization header is 401 with the /mcp challenge. A page past the last is 404.
+ *   and never recorded. Exactly one credential, the session cookie or a personal API key, while
+ *   DESIGN_PICTURE_KEYS is on (V4, owner decision 2026-12-18); off, an Authorization header
+ *   would be 401 with the /mcp challenge. A page past the last is 404.
  *
  * All six answer `Cache-Control: no-store`. Without the render service
  * (`dependencies.storyExports` absent or unconfigured, so no
@@ -509,7 +510,7 @@ const getChartRenderImage = renderImageHandler({
   serve: (service, input) => service.serve(input),
 });
 
-// DG-552 (V4 open, the owner decides): design-picture-keys.mjs holds the one switch.
+// DG-552 V4 (on, owner decision 2026-12-18): design-picture-keys.mjs holds the one switch.
 export { DESIGN_PICTURE_KEYS };
 
 const pictureWidth = (value) => {

@@ -5,7 +5,7 @@
  * and there is no threshold to raise.
  *
  *   node scripts/tests/theme-parity-probe.mjs capture <folder>   # in each checkout, own ATLAS_PARITY_PORT
- *   node scripts/tests/theme-parity-probe.mjs compare <before> <after> <folder>
+ *   node scripts/tests/theme-parity-probe.mjs compare <before> <after> <folder> <before-sha> <after-sha>
  *
  * `compare` writes `<subject>-<view>-<light|dark>-{before,after,diff}.png` and `summary.md`, and
  * exits 1 on any difference. The PDF is rasterised with CoreGraphics (macOS). Needs no database and
@@ -296,7 +296,7 @@ async function diffInPage(a, b) {
   };
 }
 
-async function compare(beforeDir, afterDir, folder) {
+async function compare(beforeDir, afterDir, folder, beforeSha, afterSha) {
   await mkdir(folder, { recursive: true });
   const browser = await chromium.launch();
   const page = await browser.newPage();
@@ -329,7 +329,7 @@ async function compare(beforeDir, afterDir, folder) {
     [
       "# DG-324 pixel parity",
       "",
-      "Before: base commit fa19e6ada. After: the DG-324 head. Exact comparison of every byte of every pixel, no threshold.",
+      `Before: ${beforeSha}. After: ${afterSha}. Exact comparison of every byte of every pixel, no threshold.`,
       "",
       "| Subject | View | Scheme | Size (px) | Differing pixels |",
       "| --- | --- | --- | --- | --- |",
@@ -349,11 +349,11 @@ async function compare(beforeDir, afterDir, folder) {
 
 const [command, ...args] = process.argv.slice(2);
 if (command === "capture" && args.length === 1) await capture(args[0]);
-else if (command === "compare" && args.length === 3)
-  await compare(args[0], args[1], args[2]);
+else if (command === "compare" && args.length === 5)
+  await compare(args[0], args[1], args[2], args[3], args[4]);
 else {
   console.error(
-    "Usage: theme-parity-probe.mjs capture <folder> | compare <before> <after> <folder>",
+    "Usage: theme-parity-probe.mjs capture <folder> | compare <before> <after> <folder> <before-sha> <after-sha>",
   );
   process.exitCode = 2;
 }

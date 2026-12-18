@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-18T15:21:13Z"
+timestamp: "2026-12-18T17:06:13Z"
 status: "current"
 ---
 
@@ -457,6 +457,25 @@ Completed 2026-11-19. Roadmap item: [DG-323](/Roadmap/completed/DG-323-migrate-t
 **Where the code lives:**
 
 - Not recorded.
+
+### DG-324 — Diagrams and illustrations read their theme
+
+Completed 2026-12-18. Roadmap item: [DG-324](/Roadmap/completed/DG-324-diagrams-illustrations-read-theme/item.md).
+
+**Shipped:** Diagram style profiles and illustrations take every brand colour from their theme: an embedded one from its story's or document's theme (including a slide's live canvas), a standalone one from its own theme or the tenant default, on the canvas, in the Pages view and PDF and in the published viewer (commits 66892ad7b and c4d8e444c, on the render work the neutral repository started with); on the corporate theme all 16 parity pairs show 0 differing pixels (theme-parity-probe, aa6a70cc0 against c4d8e444c, 2026-12-18).
+
+**Planned vs delivered:** Milestone 4: the owner trusted the machine parity result without before/after pictures (owner decision 2026-12-18), as for DG-323.; Role fill contrast was closed by DG-415 (useFillInk reads the nearest content theme scope); DG-324 added the rendered test with revert proof.; A slide's live canvas is not yet mounted by product code; it carries the story's theme when it is (unit test with revert proof), so no walk proves it.
+
+**Known gaps:** The architecture visual lens in its theme-following profile paints application tokens only and reads no content theme departure; follow-up DG-599 (lead's ruling 2026-12-18).; The render half's pre-change parity baseline (fa19e6ada) is not in this repository; the parity run against aa6a70cc0 proves milestones 2 and 3 only.
+
+**Where the code lives:**
+
+- `src/style/`
+- `src/illustration/`
+- `src/themes/`
+- `src/managed/figures/`
+- `src/managed/standalone-theme.tsx`
+- `src/managed/document-export/`
 
 ### DG-325 — Design area: navigation, overview and read screens
 

@@ -21,7 +21,6 @@
 * [Story readiness and recovery: readiness check before presenting, failures during authoring and presenting](DG-295-story-readiness-and-recovery/) - Browse story readiness and recovery: readiness check before presenting, failures during authoring and presenting.
 * [Versioned standalone illustration authoring toolkit](DG-305-atlas-illustration-toolkit/) - Browse versioned standalone illustration authoring toolkit.
 * [Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording](DG-32-present-mode-v2/) - Browse present mode v2: full-screen, presenter window with speaker notes, story links, per-step png/svg, webm recording.
-* [Diagrams and illustrations read their theme](DG-324-diagrams-illustrations-read-theme/) - Browse diagrams and illustrations read their theme.
 * [Drafts, review and impact report for themes and designs](DG-326-design-review-impact/) - Browse drafts, review and impact report for themes and designs.
 * [Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries](DG-33-live-ops-layer/) - Browse live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries.
 * [Hosted events for the rest and read safety nets retired](DG-339-hosted-events-and-safety-nets/) - Browse hosted events for the rest and read safety nets retired.

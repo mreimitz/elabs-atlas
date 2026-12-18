@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Line look profile for object figures"
 description: "An author builds a still object figure in a fine line look: every face filled with the ground, one 1 px outline, a 0.5 px crease ring, four line tones, one hero part drawn as an accent line by default, fitted to a 5:4 plate. It is a valid illustration asset everywhere Atlas shows one, and no existing asset changes."
 tags: ["roadmap", "DG-471"]
-timestamp: "2026-11-30T02:44:49Z"
+timestamp: "2026-12-18T17:06:13Z"
 status: "done"
 depends_on: ["DG-470"]
 mcp: "in-item"
@@ -63,7 +63,7 @@ Owner decisions 2026-11-29 (milestone 5 stop): the 0.5 px lines keep their width
 ## Boundaries
 
 - A saved asset under an existing profile is byte-identical before and after. The shaded profiles still refuse 0.5 px and still have no crease.
-- Theme roles land in step with [DG-324](../../DG-324-diagrams-illustrations-read-theme/item.md), which owns how illustrations read their theme; if it has changed the role mechanism, follow it.
+- Theme roles land in step with [DG-324](../DG-324-diagrams-illustrations-read-theme/item.md), which owns how illustrations read their theme; if it has changed the role mechanism, follow it.
 - No validator or audit rule is loosened for an existing profile; no byte or element cap is raised.
 
 ## Stop conditions

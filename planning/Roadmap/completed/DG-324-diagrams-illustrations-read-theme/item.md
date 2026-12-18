@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Diagrams and illustrations read their theme"
 description: "Diagram style profiles and illustrations take every brand colour from their theme: embedded ones from the host story or document, standalone ones from their own theme or the tenant default, on screen, in print and in the published viewer."
 tags: ["roadmap", "DG-324"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "active"
+timestamp: "2026-12-18T17:06:13Z"
+status: "done"
 depends_on: ["DG-321", "DG-323"]
 effort: "M (3 days)"
-priority: "P1"
 mcp: "n/a: rendering reads the theme, no new capability"
+priority: "P1"
 ---
 
 # Diagrams and illustrations read their theme
@@ -26,7 +26,7 @@ H9 and H10: diagrams and illustrations are derived from the theme now, not later
 - [x] Marketecture profile and illustration tokens read theme roles; no colour literals left
 - [x] Host-theme rule for embedded diagrams and illustrations; theme front matter for standalone
 - [x] Published viewer and PDF embed the resolved values
-- [ ] Parity screenshots light and dark pixel-identical
+- [x] Parity screenshots light and dark pixel-identical
 
 ## Linked research
 
@@ -34,7 +34,7 @@ H9 and H10: diagrams and illustrations are derived from the theme now, not later
 
 ## Concept
 
-[RS-27 design home concept](../../Research/RS-27-design-home/outputs/2026-11-07-design-home-concept.md) (item table §10, quality bar §6). Owner decisions H1–H10 in [the decisions note](../../Research/RS-27-design-home/notes/2026-11-07-owner-decisions.md).
+[RS-27 design home concept](../../../Research/RS-27-design-home/outputs/2026-11-07-design-home-concept.md) (item table §10, quality bar §6). Owner decisions H1–H10 in [the decisions note](../../../Research/RS-27-design-home/notes/2026-11-07-owner-decisions.md).
 
 ## Scope
 

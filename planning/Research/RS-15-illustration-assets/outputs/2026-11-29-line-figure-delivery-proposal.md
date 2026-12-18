@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Line figures and live figures: proposed item split and order"
 description: "Proposed work packages for the owner's line-figure direction of 2026-11-29, both halves: spikes first, then the kit camera and curves, the line look profile, the figure model with its hosted build, the live engine, the skill, story integration and the styles; dependencies, MCP disposition, acceptance evidence, links to open roadmap items and the decisions the owner must take before intake."
 tags: ["research", "RS-15", "output"]
-timestamp: "2026-12-06T19:29:17Z"
+timestamp: "2026-12-18T17:06:13Z"
 status: "review"
 ---
 
@@ -68,7 +68,7 @@ Details and pass conditions are in the [engine concept](2026-11-29-live-figure-e
 - **Contract.** The token list grows by two; the stroke weights grow by one, for this profile only; a new profile identifier. Old assets unchanged.
 - **MCP.** In-item: the profile is advertised by `authoring_capabilities` and accepted by the build tools; the theme-profile enum and the contract version change.
 - **Depends on.** A.
-- **Touches open items.** [Theme reading](../../../Roadmap/DG-324-diagrams-illustrations-read-theme/item.md) owns how illustrations take colours from a theme: the two new roles must land in step with it, not beside it. [Toolkit](../../../Roadmap/DG-305-atlas-illustration-toolkit/item.md) owns the portable toolkit's versioning.
+- **Touches open items.** [Theme reading](../../../Roadmap/completed/DG-324-diagrams-illustrations-read-theme/item.md) owns how illustrations take colours from a theme: the two new roles must land in step with it, not beside it. [Toolkit](../../../Roadmap/DG-305-atlas-illustration-toolkit/item.md) owns the portable toolkit's versioning.
 
 ### C. Figure model
 

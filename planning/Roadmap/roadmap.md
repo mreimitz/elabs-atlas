@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-18T16:50:51Z"
+timestamp: "2026-12-18T17:06:13Z"
 status: "active"
 ---
 
@@ -56,7 +56,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-295-story-readiness-and-recovery](DG-295-story-readiness-and-recovery/item.md) — Story readiness and recovery: readiness check before presenting, failures during authoring and presenting · `active`
 * [DG-305-atlas-illustration-toolkit](DG-305-atlas-illustration-toolkit/item.md) — Versioned standalone illustration authoring toolkit · `active`
 * [DG-32-present-mode-v2](DG-32-present-mode-v2/item.md) — Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording · `planned`
-* [DG-324-diagrams-illustrations-read-theme](DG-324-diagrams-illustrations-read-theme/item.md) — Diagrams and illustrations read their theme · `active`
 * [DG-326-design-review-impact](DG-326-design-review-impact/item.md) — Drafts, review and impact report for themes and designs · `active`
 * [DG-33-live-ops-layer](DG-33-live-ops-layer/item.md) — Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries · `planned`
 * [DG-339-hosted-events-and-safety-nets](DG-339-hosted-events-and-safety-nets/item.md) — Hosted events for the rest and read safety nets retired · `active`
@@ -351,6 +350,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-321-theme-resolution-versions](completed/DG-321-theme-resolution-versions/item.md) — Theme resolution, light and dark, versions across content · `done`
 * [DG-322-design-area-prototype](completed/DG-322-design-area-prototype/item.md) — Design area high-fidelity prototype · `done`
 * [DG-323-migrate-to-themes](completed/DG-323-migrate-to-themes/item.md) — Migrate the template, artwork and document designs onto the corporate theme · `done`
+* [DG-324-diagrams-illustrations-read-theme](completed/DG-324-diagrams-illustrations-read-theme/item.md) — Diagrams and illustrations read their theme · `done`
 * [DG-325-design-area-screens](completed/DG-325-design-area-screens/item.md) — Design area: navigation, overview and read screens · `done`
 * [DG-327-theme-story-design-editor](completed/DG-327-theme-story-design-editor/item.md) — Visual editor I: theme editor and story design master and layouts · `done`
 * [DG-328-document-design-artwork-editor](completed/DG-328-document-design-artwork-editor/item.md) — Visual editor II: document design settings and artwork · `done`

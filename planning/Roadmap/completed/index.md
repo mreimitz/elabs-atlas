@@ -240,6 +240,7 @@
 * [Theme resolution, light and dark, versions across content](DG-321-theme-resolution-versions/) - Browse theme resolution, light and dark, versions across content.
 * [Design area high-fidelity prototype](DG-322-design-area-prototype/) - Browse design area high-fidelity prototype.
 * [Migrate the template, artwork and document designs onto the corporate theme](DG-323-migrate-to-themes/) - Browse migrate the template, artwork and document designs onto the corporate theme.
+* [Diagrams and illustrations read their theme](DG-324-diagrams-illustrations-read-theme/) - Browse diagrams and illustrations read their theme.
 * [Design area: navigation, overview and read screens](DG-325-design-area-screens/) - Browse design area: navigation, overview and read screens.
 * [Visual editor I: theme editor and story design master and layouts](DG-327-theme-story-design-editor/) - Browse visual editor i: theme editor and story design master and layouts.
 * [Visual editor II: document design settings and artwork](DG-328-document-design-artwork-editor/) - Browse visual editor ii: document design settings and artwork.

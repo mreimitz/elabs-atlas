@@ -469,6 +469,7 @@
 * [Charts owned by a document, story or whiteboard](DG-574-chart-owned-by-parent/) - Browse charts owned by a document, story or whiteboard.
 * [Story PDF draws what is placed on a slide](DG-575-story-pdf-slide-embeds/) - Browse story pdf draws what is placed on a slide.
 * [Percent area charts in documents](DG-576-percent-area-charts/) - Browse percent area charts in documents.
+* [Source editor keeps the first typed character](DG-577-source-editor-first-character/) - Browse source editor keeps the first typed character.
 * [How to build with Atlas](DG-579-how-to-build-with/) - Browse how to build with atlas.
 * [Authenticated published diagrams and ungoverned downloads](DG-58-hosted-publishing/) - Browse authenticated published diagrams and ungoverned downloads.
 * [Create window: the live sheet](DG-580-create-window-the-live/) - Browse create window: the live sheet.

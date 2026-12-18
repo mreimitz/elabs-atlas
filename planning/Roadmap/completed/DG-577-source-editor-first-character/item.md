@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Source editor keeps the first typed character"
 description: "Typing over selected text in a document's Source editor keeps every typed character, the first one included."
 tags: ["roadmap", "DG-577"]
-timestamp: "2026-12-18T00:30:00Z"
-status: "active"
+timestamp: "2026-12-18T07:51:34Z"
+status: "done"
 mcp: "n/a: a fault in the browser's text editor"
 ---
 

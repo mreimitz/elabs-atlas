@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Editor and authoring"
 description: "YAML editing: editor integration, inspector write-back, undo, share and files, and the language service."
 tags: ["documentation", "DC-03"]
-timestamp: "2026-12-07T21:34:14Z"
+timestamp: "2026-12-18T07:51:34Z"
 status: "current"
 ---
 
@@ -1150,6 +1150,20 @@ Completed 2026-12-07. Roadmap item: [DG-576](/Roadmap/completed/DG-576-percent-a
 - `src/chart/chart-shares.mjs`
 - `src/document-editor/`
 - `server/managed/document-references.mjs`
+
+### DG-577 — Source editor keeps the first typed character
+
+Completed 2026-12-18. Roadmap item: [DG-577](/Roadmap/completed/DG-577-source-editor-first-character/item.md).
+
+**Shipped:** Typing over a line selected backwards (Shift+Home or Shift+ArrowLeft) in a document's Source editor, the diagram YAML editor and the documentation editor keeps every typed character, the first one included: the Monaco patch writes every selection into the editor's text input left to right. Evidence: c312a1c2b8; walk sourceTypeOverWalk 9/9 (2026-12-18, load 6.4); unit monaco-backward-selection 3/3, two of them failing with the base's patch and lockfile reinstalled; eslint, prettier, words, planning clean.
+
+**Planned vs delivered:** Firefox and Safari were not reproduced: no matching browser build may be installed on this machine. The cause was read from the code instead (the collapsed selection is the HTML rule, the input reading is browser-independent), and the check in those real browsers moved to DG-456 (lead decision 2026-12-18).; The documentation editor has no browser step of its own; it runs the same patched Monaco with the same editContext false setting, and the unit test drives Monaco's own modules.
+
+**Known gaps:** The check in real Firefox and Safari, now a pilot step in DG-456.
+
+**Where the code lives:**
+
+- `patches/monaco-editor@0.55.1.patch`
 
 ### DG-93 — Marketecture kind and lane-grid layout family
 

@@ -14,6 +14,7 @@
 - Milestone 3 met: `sourceTypeOverWalk` green.
 - Milestone 1 stays open for Firefox and Safari. This machine's Firefox (1522) and WebKit (2287) builds do not match Playwright 1.63 (it expects 1543 and 2359), and no other browser build may be installed or swapped in. The cause is shown in Chromium and in Monaco's code; the remaining check needs a decision.
 - Decision (lead, 2026-12-18): milestone 1 is reworded and ticked for Chromium plus the code reading. `textarea.setSelectionRange(end, start)` collapsing is the HTML rule in every browser, and `TextAreaState.deduceInput` does not depend on the browser, so the same loss follows in Firefox and Safari. The check in those real browsers moved to DG-456 (pilot acceptance), since no matching build may be installed here.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-03. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-12-07
 

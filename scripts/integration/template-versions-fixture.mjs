@@ -383,7 +383,8 @@ export async function templateWorld(t, { seams = {} } = {}) {
             requestId: randomUUID(),
           })
         ).value;
-  const save = async (who, documentId, yaml) => {
+  /** `extra` adds to the save's input, as `returnedFromRevisionIds` for a board's returned IDs. */
+  const save = async (who, documentId, yaml, extra = {}) => {
     const d = await record(documentId);
     // A draft published as a copy is reviewed against that copy.
     const target = d.publishedAs ? await record(d.publishedAs) : d;
@@ -396,6 +397,7 @@ export async function templateWorld(t, { seams = {} } = {}) {
         schemaVersion: "1",
         summary: "Next version",
         reviewBasePublicationId: target.publicationId ?? null,
+        ...extra,
       },
       ifMatch: docEtag(d),
       requestId: randomUUID(),

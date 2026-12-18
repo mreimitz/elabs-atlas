@@ -166,10 +166,13 @@ export function CommentCluster({
   width,
   height,
   focused,
+  gone,
   onOpenMany,
   onFocus,
 }: Omit<ChipProps, "now" | "onOpen"> & {
   threads: readonly MarkThread[];
+  /** DG-541: why the pin stands alone (its target was removed): a dashed, quiet pin. */
+  gone?: string;
   onOpenMany(threadIds: readonly string[]): void;
 }) {
   const first = threads[0]!;
@@ -181,15 +184,18 @@ export function CommentCluster({
       data-comment-chip=""
       data-comment-cluster=""
       data-focused={focused || undefined}
-      aria-label={
+      data-gone={gone ? "" : undefined}
+      aria-label={[
         threads.length === 1
           ? CHIP_LABELS.chip(first)
-          : CHIP_LABELS.cluster(threads)
-      }
+          : CHIP_LABELS.cluster(threads),
+        ...(gone ? [gone] : []),
+      ].join(". ")}
       className={cn(
         CHIP_FRAME,
         "flex items-center rounded-full ps-1",
         focused && CHIP_FOCUSED,
+        gone && "border-dashed border-muted-foreground bg-surface-muted",
       )}
       style={{ left: x, top: y, width, height }}
       onClick={() => onOpenMany(threads.map((thread) => thread.id))}

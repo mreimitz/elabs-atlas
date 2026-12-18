@@ -191,6 +191,8 @@ export type AccessTarget =
         ManagedDocument,
         "id" | "title" | "folderId" | "visibility" | "ownerId" | "owner"
       >;
+      /** DG-541: a link to one place on this whiteboard is what is shared. */
+      place?: boolean;
     };
 
 /** DG-301: whether a folder is a Catalog folder or below one (no single-asset grants there). */
@@ -238,6 +240,9 @@ export const ACCESS_LABELS = {
   restricted:
     "Restricted folder: access to the folders above it does not reach in here.",
   people: "People with access",
+  /** DG-541: the same list when a link to a place on a whiteboard is about to be sent. */
+  placePeople: "Who can open this",
+  placeNote: "People without access to this whiteboard will not see it.",
   onlyYou: "Only you have access.",
   you: "You",
   group: "Group",
@@ -1601,9 +1606,7 @@ export function AccessDialog({
           <AccessFacts target={shownTarget} load={ready} selfId={self} />
           {changeOwner}
           <section aria-labelledby={peopleId} className="flex flex-col gap-2">
-            <h3 id={peopleId} className="font-medium">
-              {ACCESS_LABELS.people}
-            </h3>
+            <PeopleHeading id={peopleId} target={shownTarget} />
             <ul className="flex flex-col gap-2">
               {ready.inPublic ? (
                 <LockedRows hidden={ready.hidden !== undefined} />
@@ -1847,6 +1850,24 @@ function OwnerFact({
   );
 }
 
+const isPlace = (target: AccessTarget) =>
+  target.kind === "document" && target.place === true;
+
+function PeopleHeading({ id, target }: { id: string; target: AccessTarget }) {
+  return (
+    <>
+      <h3 id={id} className="font-medium">
+        {isPlace(target) ? ACCESS_LABELS.placePeople : ACCESS_LABELS.people}
+      </h3>
+      {isPlace(target) ? (
+        <Text tone="muted" data-slot="access-place-note">
+          {ACCESS_LABELS.placeNote}
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
 /** The facts about a diagram and its folder that stand above the people list. */
 function AccessFacts({
   target,
@@ -1936,9 +1957,7 @@ export function AccessBody({
       ) : null}
       {load.grants !== null || inPublic ? (
         <section aria-labelledby={peopleId} className="flex flex-col gap-2">
-          <h3 id={peopleId} className="font-medium">
-            {ACCESS_LABELS.people}
-          </h3>
+          <PeopleHeading id={peopleId} target={target} />
           {!inPublic && listedRows.length === 0 && inherited.length === 0 ? (
             <Text tone="muted">{ACCESS_LABELS.onlyYou}</Text>
           ) : (
@@ -1972,6 +1991,9 @@ export function AccessBody({
       ) : null}
       {load.grants === null ? (
         <>
+          {isPlace(target) && !inPublic ? (
+            <PeopleHeading id={peopleId} target={target} />
+          ) : null}
           <Text tone="muted">{ACCESS_LABELS.ownersOnly}</Text>
           {load.folder.ownerDisplay ? (
             <Text variant="meta" tone="muted">

@@ -26,12 +26,8 @@ import {
 } from "react";
 import { cn } from "@elabs-ai/components-ui";
 import { AREA_LABEL } from "../interaction/context-targets";
-import {
-  CommentMarksProvider,
-  canComment,
-  setCommentMode,
-  useCommentMode,
-} from "./diagram-comments";
+import { canComment, setCommentMode, useCommentMode } from "./comment-mode";
+import { CommentMarksProvider } from "./diagram-comments";
 import {
   WHOLE_PICTURE,
   boxBetween,

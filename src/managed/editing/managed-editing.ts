@@ -769,7 +769,17 @@ export interface ManagedEditing {
    * DG-278: the open document's unsaved text, to keep when the session ends. Null when nothing
    * is unsaved; undefined when a document is held but not shown, so its text cannot be read.
    */
-  unsaved(): KeptEdit | null | undefined;
+  unsaved(options?: {
+    /** DG-541: false reads the text as it stands, without ending a text being typed. */
+    flush?: boolean;
+  }): KeptEdit | null | undefined;
+  /**
+   * DG-541: puts `edit` into the open document as its unsaved text: edits a closed tab left on
+   * this device, or a board with deleted objects brought back. Made on another head, it becomes
+   * the ordinary conflict and nothing is sent until the person decides. False, and nothing
+   * changes, while this document is not the one shown, has unsaved text of its own or is saving.
+   */
+  recover(edit: KeptEdit): boolean;
   /** DG-136: the text store holding the open document (the Markdown one for a `doc`). */
   heldText(): EditedText;
   /**
@@ -1565,11 +1575,29 @@ export function createManagedEditing({
       store.set({ savedText: status.theirs.yaml, status: SETTLED });
     },
     dirty,
-    unsaved() {
+    recover(edit) {
+      const { documentId, loaded } = store.get();
+      if (!loaded || documentId !== edit.documentId || !active()) return false;
+      if (inFlight || !held.flush() || dirty()) return false;
+      if (edit.text === loaded.head.yaml) return true;
+      cancel();
+      sentFor = null;
+      returns.reset([
+        ...(edit.returnedFromRevisionIds ?? []),
+        edit.baseRevisionId,
+      ]);
+      returns.head(loaded.head.id, loaded.head.yaml);
+      const moved = edit.conflict || edit.baseRevisionId !== loaded.head.id;
+      if (moved) setStatus({ kind: "conflict", theirs: loaded.head });
+      held.replace(edit.text);
+      if (!moved) onTextChange();
+      return true;
+    },
+    unsaved({ flush = true } = {}) {
       const { documentId, loaded, status } = store.get();
       if (documentId === null || !loaded) return null;
       if (!active()) return undefined;
-      held.flush();
+      if (flush) held.flush();
       if (!dirty()) return null;
       const current = held.get().text;
       const returned =

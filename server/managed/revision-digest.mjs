@@ -1,6 +1,7 @@
 import { registerRevisionHook } from "./revision-hooks.mjs";
 import { safeYaml, yamlWriteProblem } from "./safe-yaml.mjs";
 import { historySchema } from "./repositories/common.mjs";
+import { whiteboardChanges } from "../../src/spec/whiteboard-changes.mjs";
 
 /**
  * DG-212: what a revision changed against its parent.
@@ -670,6 +671,8 @@ export async function changesFor(kind, before, after) {
   if (kind === "doc") return documentChanges(before, after);
   if (kind === "diagram" || kind === "component")
     return diagramChanges(await digestEngine(), before, after);
+  // DG-541: compared, but not stored as a digest (`DIGEST_KINDS`).
+  if (kind === "whiteboard") return whiteboardChanges(before, after);
   return null;
 }
 

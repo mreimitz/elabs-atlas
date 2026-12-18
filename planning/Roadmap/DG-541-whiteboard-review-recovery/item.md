@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard review and recovery"
 description: "Reviewers share or comment at a specific place on a board; authors check where a board's frames, layouts and steps are used before changing them, recover unsaved edits after a failed save, compare revisions visually and restore a deleted object or group without undoing newer work."
 tags: ["roadmap", "DG-541"]
-timestamp: "2026-12-07T22:43:28Z"
-status: "planned"
+timestamp: "2026-12-17T20:16:00Z"
+status: "active"
 depends_on: ["DG-534"]
 mcp: "in-item"
 ---

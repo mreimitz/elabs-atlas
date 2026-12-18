@@ -25,7 +25,8 @@
  * Hooks run in registration order. Registration is by unique `name`;
  * registering the same name again with the same functions is a no-op (a
  * module loaded twice), with different functions an error. DG-203 registers
- * `comments.element-anchors` (comment-anchors.mjs), DG-245 `search.text`
+ * `comments.element-anchors` (comment-anchors.mjs), DG-541
+ * `comments.whiteboard-anchors` (comment-anchors-whiteboard.mjs), DG-245 `search.text`
  * (search-text.mjs, the search index's head row); DG-212 registers its
  * digest the same way:
  *

@@ -89,3 +89,12 @@ export function documentExports(
 ): boolean {
   return kind === "doc";
 }
+
+/**
+ * DG-218, DG-272: whether the bar draws the Comments toggle (and the compact bar's menu its
+ * item) for a document that is no diagram: an Image asset, a Markdown document and (DG-541) a
+ * whiteboard, whose read view has no other way to open its comment list after a reload.
+ */
+export function barComments(kind: DocumentKind | null | undefined): boolean {
+  return kind === "image" || kind === "doc" || kind === "whiteboard";
+}

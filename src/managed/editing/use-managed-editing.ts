@@ -48,6 +48,11 @@ import {
 import { undoneInEditor, writeBack } from "./editor-write-back";
 import { currentStorageAccount, currentSubjectId } from "../account-storage";
 import { registerSessionEndKeeper } from "../session-end";
+import { pendingEdits } from "../../whiteboard/pending-edits";
+import {
+  createPendingRecovery,
+  type PendingRecovery,
+} from "../../whiteboard/pending-recovery";
 import {
   clearKeptEdit,
   keepEdit,
@@ -328,6 +333,8 @@ export function keepForSignIn(editing: ManagedEditing): boolean {
 /** How long typing pauses before a draft is saved (plan V6). */
 export const AUTOSAVE_DELAY_MS = 800;
 
+let recovery: PendingRecovery | null = null;
+
 /** Created on first use. */
 export function managedEditing(): ManagedEditing {
   if (session) return session;
@@ -387,7 +394,24 @@ export function managedEditing(): ManagedEditing {
   mirrorIntoShell(editing);
   bindReferenceCheck(editing);
   registerSessionEndKeeper(() => keepForSignIn(editing));
+  // DG-541: a whiteboard's unsaved edits also survive a reload, a crash and a closed tab.
+  const pending = pendingEdits();
+  if (pending) {
+    recovery = createPendingRecovery({
+      editing,
+      pending,
+      account: currentStorageAccount,
+      subscribeText: markdownTextStore.subscribe,
+    });
+    globalThis.addEventListener?.("pagehide", () => pending.flush());
+  }
   return editing;
+}
+
+/** DG-541: the unsaved edits earlier pages left, or null where this browser keeps none. */
+export function whiteboardRecovery(): PendingRecovery | null {
+  managedEditing();
+  return recovery;
 }
 
 /** DG-136: the open document's text as its editor shows it (Markdown or YAML). */

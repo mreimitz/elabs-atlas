@@ -444,6 +444,8 @@ import { runTrashSearchWalk } from "./managed-trash-search-walk.mjs";
 import { createWindow } from "./helpers/create-window.mjs";
 import { runWhiteboardCreateWalk } from "./helpers/whiteboard-create-walk.mjs";
 import { runWhiteboardRecoveryWalk } from "./helpers/whiteboard-recovery-walk.mjs";
+import { runWhiteboardDurableRecoveryWalk } from "./helpers/whiteboard-durable-recovery-walk.mjs";
+import { runWhiteboardReviewWalk } from "./helpers/whiteboard-review-walk.mjs";
 import { whiteboardEditWalk } from "./helpers/whiteboard-edit-walk.mjs";
 import { whiteboardPlacementWalk } from "./helpers/whiteboard-placement-walk.mjs";
 import { whiteboardLayoutWalk } from "./helpers/whiteboard-layout-walk.mjs";
@@ -99199,6 +99201,45 @@ async function whiteboardRecoveryWalk(origin, people) {
   });
 }
 
+/** DG-541 R9 to R11: a whiteboard's unsaved edits outlive the page and are offered once more. */
+async function whiteboardDurableRecoveryWalk(origin, people) {
+  await runWhiteboardDurableRecoveryWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    wearTheme,
+    folderPrincipal,
+    ownPrincipal,
+    headOf,
+    personalRootId,
+    light: LIGHT,
+    dark: DARK,
+    routedFailureHeader: ROUTED_FAILURE_HEADER,
+  });
+}
+
+/** DG-541 R1 to R5, R8, R12, R16: links and comments on places of a board, and restoring objects. */
+async function whiteboardReviewWalk(origin, people) {
+  await runWhiteboardReviewWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    wearTheme,
+    folderPrincipal,
+    ownPrincipal,
+    headOf,
+    personalRootId,
+    light: LIGHT,
+    dark: DARK,
+    phone: PHONE,
+    routedFailureHeader: ROUTED_FAILURE_HEADER,
+  });
+}
+
 /**
  * DG-554, DG-555: an author creates a chart from the Create dialog's chart step (questions, form
  * cards, search, arrangements, pasted data with Fits your data) into an empty folder; it opens
@@ -103640,6 +103681,35 @@ function walkSteps(origin) {
           personalRootId,
           light: LIGHT,
           dark: DARK,
+        });
+      } finally {
+        await giveBack();
+      }
+    }),
+    // DG-541: unsaved edits that outlive the page, then links, comments and restored objects.
+    step(whiteboardDurableRecoveryWalk, async (w) => {
+      const people = await w.admin();
+      const giveBack = await withoutAdministrator(people.admin, PEOPLE.dana);
+      try {
+        await whiteboardDurableRecoveryWalk(origin, {
+          ...people,
+          ...(await author(w)),
+          second: await w.page("dana"),
+          secondName: PEOPLE.dana,
+        });
+      } finally {
+        await giveBack();
+      }
+    }),
+    step(whiteboardReviewWalk, async (w) => {
+      const people = await w.admin();
+      const giveBack = await withoutAdministrator(people.admin, PEOPLE.dana);
+      try {
+        await whiteboardReviewWalk(origin, {
+          ...people,
+          ...(await author(w)),
+          reader: await w.page("dana"),
+          readerName: PEOPLE.dana,
         });
       } finally {
         await giveBack();

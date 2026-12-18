@@ -3772,9 +3772,9 @@ export interface UsedInEntry {
   documentId: string;
   /**
    * DG-256: `product` for a product whose defaults or children pin the document; DG-554: `story`
-   * for a story whose slides pin it.
+   * for a story whose slides pin it; DG-541: `whiteboard` for a board that places it.
    */
-  kind: "diagram" | "component" | "doc" | "product" | "story";
+  kind: "diagram" | "component" | "doc" | "product" | "story" | "whiteboard";
   title: string;
   latest: boolean;
   published: boolean;
@@ -3798,6 +3798,7 @@ function parseUsedInEntry(value: unknown, where: string): UsedInEntry {
       "doc",
       "product",
       "story",
+      "whiteboard",
     ]),
     title: string(v.title, `${where}.title`, {
       min: 1,
@@ -3809,7 +3810,34 @@ function parseUsedInEntry(value: unknown, where: string): UsedInEntry {
   };
 }
 
-export const parseUsedInPage = pageOf("UsedInPage", parseUsedInEntry, 100, 1);
+/** A page of uses; for a whiteboard (DG-541) also how many it passed that the reader may not open. */
+export interface UsedInPage extends Page<UsedInEntry> {
+  unreadableCount?: number;
+}
+
+const parseUsedInItems = pageOf("UsedInPage", parseUsedInEntry, 100, 1);
+
+export function parseUsedInPage(value: unknown): UsedInPage {
+  const { unreadableCount, ...page } = shape(
+    value,
+    "UsedInPage",
+    ["items", "nextCursor"],
+    ["unreadableCount"],
+  );
+  return {
+    ...parseUsedInItems(page),
+    ...(unreadableCount === undefined
+      ? {}
+      : {
+          unreadableCount: integer(
+            unreadableCount,
+            "UsedInPage.unreadableCount",
+            0,
+            Number.MAX_SAFE_INTEGER,
+          ),
+        }),
+  };
+}
 
 /** What happened to a part that one of the owner's documents uses (DG-143 inbox). */
 export const INBOX_PART_EVENTS = [

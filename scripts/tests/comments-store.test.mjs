@@ -320,71 +320,73 @@ test("polling runs every 30 s (the shared cadence) while marks show or the panel
   assert.equal(timers.live.size, 0);
 });
 
-test("DG-339: while the stream is up a comment.changed event for the bound document reads the comments; another document's does not", async () => {
-  const fake = fakeClient([summary({ id: "a" })]);
-  const waits = [];
-  const timers = {
-    ...fakeTimers(),
-    setTimeout: (run) => (waits.push(run), waits.length),
-    clearTimeout() {},
-  };
-  const cadence = fakeCadence(timers);
-  const status = new Set();
-  const listeners = new Set();
-  cadence.follow({
-    up: () => true,
-    onStatus: (l) => (status.add(l), () => status.delete(l)),
-    on: (type, l) => {
-      assert.equal(type, "comment.changed");
-      listeners.add(l);
-      return () => listeners.delete(l);
-    },
+for (const type of ["comment.changed", "document.changed"])
+  test(`DG-339, DG-541: while the stream is up a ${type} event for the bound document reads the comments; another document's does not`, async () => {
+    const fake = fakeClient([summary({ id: "a" })]);
+    const waits = [];
+    const timers = {
+      ...fakeTimers(),
+      setTimeout: (run) => (waits.push(run), waits.length),
+      clearTimeout() {},
+    };
+    const cadence = fakeCadence(timers);
+    const status = new Set();
+    const listeners = new Set();
+    cadence.follow({
+      up: () => true,
+      onStatus: (l) => (status.add(l), () => status.delete(l)),
+      on: (heard, l) => {
+        assert.ok(["comment.changed", "document.changed"].includes(heard));
+        if (heard !== type) return () => {};
+        listeners.add(l);
+        return () => listeners.delete(l);
+      },
+    });
+    const emit = (resourceId) => {
+      for (const l of [...listeners])
+        l({
+          type,
+          resourceId,
+          id: "",
+          occurredAt: "",
+          requestId: "",
+        });
+    };
+    const controller = createCommentsController({
+      client: () => fake.client,
+      storage: () => memoryStorage(),
+      cadence,
+    });
+    controller.bind({
+      documentId: DOC,
+      subjectId: BEN,
+      moderate: false,
+      shownPublication: null,
+      assetHash: `#m/doc/${DOC}`,
+    });
+    await settle();
+    assert.equal(controller.store.get().load, "ready");
+    assert.equal(listeners.size, 1, "the comments listen while they poll");
+    assert.equal(
+      [...timers.live.values()][0].ms,
+      STREAM_FALLBACK_POLL_MS,
+      "the stream is up: the timer is the 60 s fallback",
+    );
+    const before = fake.calls.length;
+    emit(OTHER_DOC);
+    assert.equal(waits.length, 0, "another document's comments wake nothing");
+    emit(DOC);
+    assert.equal(waits.length, 1);
+    waits.shift()();
+    await settle();
+    assert.deepEqual(
+      fake.calls.slice(before).map((c) => c[0]),
+      ["list"],
+      "one read of this document's comments",
+    );
+    controller.unbind(DOC);
+    assert.equal(listeners.size, 0, "unbinding stops listening");
   });
-  const emit = (resourceId) => {
-    for (const l of [...listeners])
-      l({
-        type: "comment.changed",
-        resourceId,
-        id: "",
-        occurredAt: "",
-        requestId: "",
-      });
-  };
-  const controller = createCommentsController({
-    client: () => fake.client,
-    storage: () => memoryStorage(),
-    cadence,
-  });
-  controller.bind({
-    documentId: DOC,
-    subjectId: BEN,
-    moderate: false,
-    shownPublication: null,
-    assetHash: `#m/doc/${DOC}`,
-  });
-  await settle();
-  assert.equal(controller.store.get().load, "ready");
-  assert.equal(listeners.size, 1, "the comments listen while they poll");
-  assert.equal(
-    [...timers.live.values()][0].ms,
-    STREAM_FALLBACK_POLL_MS,
-    "the stream is up: the timer is the 60 s fallback",
-  );
-  const before = fake.calls.length;
-  emit(OTHER_DOC);
-  assert.equal(waits.length, 0, "another document's comments wake nothing");
-  emit(DOC);
-  assert.equal(waits.length, 1);
-  waits.shift()();
-  await settle();
-  assert.deepEqual(
-    fake.calls.slice(before).map((c) => c[0]),
-    ["list"],
-    "one read of this document's comments",
-  );
-  controller.unbind(DOC);
-  assert.equal(listeners.size, 0, "unbinding stops listening");
-});
 
 test("opening a resolved thread under the Open filter switches the filter to it", async () => {
   const { controller, get, calls } = setup([
@@ -825,4 +827,27 @@ test("DG-209: Accept saves pending edits first, then tells the page; Reject send
     ["reject", "s", "Not now."],
   );
   assert.equal(rejecting.get().view.data.thread.status, "resolved");
+});
+
+test("DG-541: a new comment on an asset that may not be read any more says so and keeps the composer", async () => {
+  const { controller, client, get } = setup([summary()]);
+  await settle();
+  const denied = "You no longer have access to this whiteboard.";
+  controller.bind({ ...get().host, denied });
+  const refuse = (code) => {
+    client.create = async () => {
+      throw Object.assign(new Error(code), { name: "CommentError", code });
+    };
+  };
+  const anchor = { kind: "whiteboard", object: "n1" };
+  controller.startComposer(anchor, "Latency budget");
+  refuse("not-found");
+  assert.equal(await controller.post({ body: "Why?", mode: "comment" }), null);
+  assert.equal(get().notice, denied);
+  assert.deepEqual(get().composer?.anchor, anchor);
+  assert.equal(get().busy, false);
+  // Any other refusal keeps its own sentence.
+  refuse("session-read-only");
+  assert.equal(await controller.post({ body: "Why?", mode: "comment" }), null);
+  assert.match(get().notice, /read-only for a moment/);
 });

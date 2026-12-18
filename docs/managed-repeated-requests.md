@@ -121,7 +121,9 @@ an HTTP key reused by one of these tools, or the reverse, is `conflict` (409
 A whiteboard (DG-533, 4.35.0) follows the same two rules: `whiteboard` verb `create` keys the
 content create by its own arguments under `content.create`, and verb `write` takes the generic
 MCP key, so a `write` repeated after a dropped answer with the same key makes one revision and
-answers the first call's ids and etag with `replayed: true`.
+answers the first call's ids and etag with `replayed: true`. Verb `restore` (DG-541) takes the
+generic MCP key too: a repeat with the same key makes no second revision and brings nothing back
+twice. Without a key the repeat is refused, because the first call moved the board's head.
 
 A chart (DG-554, 4.36.0) follows them too: `chart` verb `create` keys the content create by its
 own arguments under `content.create`, and verb `write` takes the generic MCP key, so a `write`

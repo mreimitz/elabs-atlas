@@ -251,7 +251,8 @@ export function protectedRead(
  * transaction evaluated; `pagination.page` discards the page with
  * `invalid-cursor` when that differs from the cursor's bound version, and
  * binds it into the next cursor. The cursor only carries a position: the
- * service reauthorizes every page.
+ * service reauthorizes every page. A service's `unreadableCount` (a
+ * whiteboard's Used in, DG-541) rides along on the page as it came.
  */
 export async function paginate({
   actor,
@@ -271,16 +272,17 @@ export async function paginate({
     cursor: query.cursor,
     limit: query.limit,
   });
-  const { policyVersion, ...result } = await list({
+  const { policyVersion, unreadableCount, ...result } = await list({
     position: request.position,
     limit: request.limit,
   });
-  return pagination.page({
+  const page = pagination.page({
     request,
     context: { ...context, policyVersion },
     filters,
     result,
   });
+  return unreadableCount === undefined ? page : { ...page, unreadableCount };
 }
 
 /** DG-132: the one sentence a mover or folder manager is told (owner decision 2026-10-27). */

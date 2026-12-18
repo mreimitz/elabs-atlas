@@ -25,7 +25,7 @@ import { CompareHeader } from "./compare-header";
 import { StructuredTab } from "./structured-tab";
 import { SummaryTiles } from "./summary-tiles";
 import { TextTab } from "./text-tab";
-import { VisualTab } from "./visual-tab";
+import { VisualTab, type ObjectRestore } from "./visual-tab";
 
 export const COMPARE_BODY_LABELS = {
   loading: "Comparing the two versions…",
@@ -172,6 +172,7 @@ export function CompareReviewBody({
   busy,
   onSwap,
   onRestore,
+  restoreObjects,
 }: {
   state: CompareReviewState;
   document: Pick<ManagedDocument, "id" | "kind" | "headRevisionId">;
@@ -180,6 +181,8 @@ export function CompareReviewBody({
   busy: boolean;
   onSwap: () => void;
   onRestore: (side: "left" | "right") => void;
+  /** DG-541: a whiteboard's removed objects can be brought back one by one. */
+  restoreObjects?: ObjectRestore;
 }) {
   const { result, tab, setTab, filter, setFilter, current, items, body } =
     state;
@@ -246,6 +249,7 @@ export function CompareReviewBody({
                 marks={ready.compare.visual.marks}
                 current={current}
                 onCurrent={state.select}
+                restoreObjects={restoreObjects}
               />
             </TabsContent>
             <TabsContent value="structured">

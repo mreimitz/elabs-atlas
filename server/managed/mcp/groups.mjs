@@ -60,7 +60,7 @@ export const GROUP_PURPOSES = Object.freeze({
   stories:
     "Stories: the story contract, read, create, building one from a document, write, validate, render, a story's readiness and importing a PowerPoint template (story).",
   whiteboards:
-    "Whiteboards: the board format, read (an overview, then objects in pages), create, validate and write (whiteboard).",
+    "Whiteboards: the board format, read (an overview, then objects in pages), link, create, validate, write and restore (whiteboard).",
   charts:
     "Charts: the chart format, read, create, validate, write and list (chart).",
 });

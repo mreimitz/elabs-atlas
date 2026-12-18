@@ -4507,7 +4507,7 @@ export function createManagedTools({
     tools.push(
       ...storyTools({ tool, reads, writes, stories, flow, personalRootId }),
     );
-  // DG-533: the whiteboard facade (contract, read, create, validate, write).
+  // DG-533: the whiteboard facade (contract, read, link, create, validate, write, restore).
   tools.push(
     ...whiteboardTools({
       reads,
@@ -4518,6 +4518,7 @@ export function createManagedTools({
       // DG-536: the name of a picture the operation image adds.
       media,
       personalRootId,
+      appOrigin,
     }),
   );
   // DG-554: the chart facade (contract, read, render, create, validate, write, list).

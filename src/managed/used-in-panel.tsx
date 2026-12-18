@@ -5,7 +5,7 @@
  * longer in a sheet of its own; a page that has not answered after 8 seconds shows "Could not
  * load" with Retry.
  */
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button, StatePanel, Text } from "@elabs-ai/components-ui";
 import type { UsedInEntry } from "./guards";
 import { createPager, usePager } from "./pager";
@@ -54,6 +54,7 @@ export function UsedInBody<T extends UsedInEntry = UsedInEntry>({
   status,
   error,
   emptyContinuation = false,
+  hidden = 0,
   onRetry,
   onMore,
 }: {
@@ -65,6 +66,8 @@ export function UsedInBody<T extends UsedInEntry = UsedInEntry>({
   error: string | null;
   /** The last page was empty but continues: the server's scan budget stopped it. */
   emptyContinuation?: boolean;
+  /** Uses found so far that the person may not open: only their number is known. */
+  hidden?: number;
   onRetry: () => void;
   onMore: () => void;
 }) {
@@ -74,11 +77,21 @@ export function UsedInBody<T extends UsedInEntry = UsedInEntry>({
         <LoadFailure message={error} onRetry={onRetry} />
       ) : items.length === 0 && status !== "ready" ? (
         <StatePanel kind="loading" title={USED_IN_LABELS.loading} />
-      ) : items.length === 0 && !cursor ? (
+      ) : items.length === 0 && !cursor && hidden === 0 ? (
         <Text tone="muted">{USED_IN_LABELS.empty}</Text>
       ) : items.length === 0 ? null : (
         <UsedInList rows={items.map(toRow)} label={USED_IN_LABELS.menu} />
       )}
+      {hidden > 0 && status !== "error" ? (
+        <Text
+          variant="meta"
+          tone="muted"
+          data-slot="managed-used-in-hidden"
+          className={items.length > 0 ? "mt-2" : undefined}
+        >
+          {USED_IN_LABELS.hidden(hidden, items.length)}
+        </Text>
+      ) : null}
       {items.length > 0 && status === "error" ? (
         <LoadFailureLine message={error} onRetry={onRetry} />
       ) : null}
@@ -112,15 +125,23 @@ export function UsedInSection({
   open: boolean;
   documentId: string;
 }) {
+  const [hidden, setHidden] = useState(0);
   const pager = useMemo(
     () =>
       createPager<UsedInEntry>(
-        (cursor, signal) =>
-          managedClient().usedIn(documentId, {
+        async (cursor, signal) => {
+          const page = await managedClient().usedIn(documentId, {
             cursor,
             limit: USED_IN_PAGE_LIMIT,
             signal,
-          }),
+          });
+          if (!signal.aborted)
+            setHidden(
+              (before) =>
+                (cursor === null ? 0 : before) + (page.unreadableCount ?? 0),
+            );
+          return page;
+        },
         { timeoutMs: LOADER_TIMEOUT_MS },
       ),
     [documentId],
@@ -144,6 +165,7 @@ export function UsedInSection({
         status={status}
         error={error}
         emptyContinuation={emptyContinuation}
+        hidden={hidden}
         onRetry={() => void pager.retry()}
         onMore={() => void pager.load(true)}
       />

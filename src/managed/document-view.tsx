@@ -148,6 +148,8 @@ import { HistoryLinkHost } from "../history/history-link";
 import { MoveDialog } from "./move-dialog";
 import { onManagedDocumentRenamed } from "./rename-effects";
 import { AccessDialog } from "./access-dialog";
+import type { AccessTarget } from "./access-dialog";
+import { openAction } from "./action-host";
 import { DetailsPanel, takeAccessReturn } from "./details-panel";
 import { bindExclusivePanels } from "./exclusive-panels";
 import {
@@ -168,6 +170,7 @@ import {
   type OpenFailure,
 } from "./open-failure";
 import { SourceUpdateNotice } from "./source-update";
+import { WhiteboardRecovery } from "../whiteboard/whiteboard-recovery";
 import { pageVisit } from "./reader-marks";
 import { useEmbedViews } from "./embed-views";
 import { useReaderVisit, WhatChangedNotice } from "./reader-marks-view";
@@ -222,12 +225,13 @@ import { TileProvider } from "../whiteboard/tiles/tile-provider"; // DG-537
 import { WHITEBOARD_LABELS } from "../whiteboard/labels";
 import { ChartAssetView } from "./charts/chart-asset-view"; // DG-554
 /** DG-207: the kinds a person comments on in the canvas; DG-218: and an Image asset, on its
- * picture; DG-208: and a Markdown document, in its visual editor. */
+ * picture; DG-208: and a Markdown document, in its visual editor; DG-541: and a whiteboard. */
 const commentable = (kind: DocumentKind) =>
   kind === "diagram" ||
   kind === "component" ||
   kind === "image" ||
-  kind === "doc";
+  kind === "doc" ||
+  kind === "whiteboard";
 
 export { DOCUMENT_LABELS, MARKDOWN_DOCUMENT_LABELS, documentLabels };
 
@@ -371,6 +375,14 @@ export function ManagedDocumentPage({
   }, [editStoryAsked, path]);
   const into =
     route.kind === "doc" && route.path === path ? route.into : undefined;
+  // DG-541: the spot on this whiteboard the address names; sharing it says who can open it.
+  const scope =
+    route.kind === "doc" && route.path === path ? route.scope : undefined;
+  const accessTarget = (shared: ManagedDocument): AccessTarget => ({
+    kind: "document",
+    document: shared,
+    ...(scope ? { place: true } : {}),
+  });
   // DG-146: the research bundle part and chapter the address names (the page's own route only).
   const { part: placePart, section: placeSection } = bundlePlaceOf(route, path);
   const place = useMemo<BundlePlace>(
@@ -1218,18 +1230,17 @@ export function ManagedDocumentPage({
   // DG-205: the embedded assets of a page really shown count as viewed (source embed:<page>).
   useEmbedViews(references, shownHere && !canvasOnly);
   useSaveShortcut(shownHere && !canvasOnly && Boolean(permissions?.edit));
-  // DG-208: a comment on a document's draft saves its pending edits first.
-  const savesBeforeComment =
-    shownHere &&
-    !canvasOnly &&
-    !published &&
-    Boolean(permissions?.edit) &&
-    ready?.document.kind === "doc";
+  // DG-208: a comment on a document's draft saves its pending edits first; DG-541: so does one on
+  // a whiteboard, whose object the server may not know yet.
+  const commentsOnDraft =
+    shownHere && !canvasOnly && !published && Boolean(permissions?.edit);
+  const draftKind = commentsOnDraft ? ready?.document.kind : undefined;
+  const savesFirst = draftKind === "doc" || draftKind === "whiteboard";
   useEffect(
-    () =>
-      savesBeforeComment ? comments.beforePost(saveBeforeComment) : undefined,
-    [savesBeforeComment],
+    () => (savesFirst ? comments.beforePost(saveBeforeComment) : undefined),
+    [savesFirst],
   );
+  const savesBeforeComment = draftKind === "doc";
   // A comment under a heading written without its id: the ids the next save gives it first.
   useEffect(
     () =>
@@ -1412,6 +1423,23 @@ export function ManagedDocumentPage({
       {shownHere && document && !presentation && !canvasOnly ? (
         <WhatChangedNotice documentId={document.id} />
       ) : null}
+      {shownHere &&
+      document?.kind === "whiteboard" &&
+      head &&
+      !published &&
+      !presentation &&
+      !canvasOnly &&
+      !phone ? (
+        // DG-541: edits an earlier page of this person left unsaved.
+        <WhiteboardRecovery
+          documentId={id}
+          title={document.title}
+          headText={head.yaml}
+          headId={head.id}
+          canEdit={Boolean(permissions?.edit) && readOnlyReason === null}
+          editing={mode === "edit"}
+        />
+      ) : null}
       <div className="relative flex min-h-0 min-w-0 flex-1">
         {document?.kind === "story" && storyRoute && shownHere ? (
           <StoryRoute
@@ -1452,6 +1480,15 @@ export function ManagedDocumentPage({
                   }
                   title={document?.title}
                   onRetry={() => setAttempt((n) => n + 1)}
+                  scope={scope}
+                  places={!presentation && !canvasOnly}
+                  onShare={() => {
+                    if (document)
+                      openAction({
+                        kind: "access",
+                        target: { kind: "document", document, place: true },
+                      });
+                  }}
                 />
               </TileProvider>
             ) : state.kind === "error" && state.failure === "failed" ? (
@@ -1592,11 +1629,18 @@ export function ManagedDocumentPage({
                 (!published && permissions.edit),
               shownPublication: published?.number ?? null,
               assetHash: toHash({ kind: "doc", path }),
+              denied: `${labels.denied}.`,
             }}
             overlay={phone}
             panel={!presentation && !canvasOnly}
             readOnly={presentation}
-            surface={document.kind === "doc" ? "document" : "canvas"}
+            surface={
+              document.kind === "doc"
+                ? "document"
+                : document.kind === "whiteboard"
+                  ? "board"
+                  : "canvas"
+            }
           />
         ) : null}
       </div>
@@ -1636,7 +1680,7 @@ export function ManagedDocumentPage({
         // uses are in the Details panel).
         <>
           <AccessDialog
-            target={dialog === "access" ? { kind: "document", document } : null}
+            target={dialog === "access" ? accessTarget(document) : null}
             onOpenChange={closeToFileMenu}
             onCloseAutoFocus={accessCloseFocus}
           />
@@ -1701,7 +1745,7 @@ export function ManagedDocumentPage({
             }}
           />
           <AccessDialog
-            target={dialog === "access" ? { kind: "document", document } : null}
+            target={dialog === "access" ? accessTarget(document) : null}
             onOpenChange={closeToFileMenu}
             onCloseAutoFocus={accessCloseFocus}
           />

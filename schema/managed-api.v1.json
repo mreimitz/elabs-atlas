@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.85.0",
+    "version": "1.86.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -23166,6 +23166,16 @@
           },
           {
             "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "name": "part",
+            "in": "query",
+            "required": false,
+            "description": "DG-541: keeps the uses of one part of a whiteboard, `<type>:<id>`; 400 on a document of another kind.",
+            "schema": {
+              "type": "string",
+              "pattern": "^(frame|layout|step|object):([A-Za-z][A-Za-z0-9_-]{0,63})$"
+            }
           }
         ],
         "responses": {
@@ -27716,7 +27726,7 @@
         }
       },
       "CommentAnchor": {
-        "description": "Where a thread sits. DG-218 adds the entry anchor (one entry of a catalog file); DG-208 adds the document anchors text, block, chart and embed.",
+        "description": "Where a thread sits. DG-218 adds the entry anchor (one entry of a catalog file); DG-208 adds the document anchors text, block, chart and embed; DG-541 adds the whiteboard anchor.",
         "oneOf": [
           {
             "type": "object",
@@ -27860,6 +27870,78 @@
                 "description": "The figure's ws/ reference as the directive writes it."
               }
             }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind"],
+            "description": "DG-541: a place on a whiteboard, exactly one of object, frame and rect. An object or frame is followed by its ID on every revision: it moves with its target and is orphaned when the target is gone, with the last box kept. An area never moves.",
+            "properties": {
+              "kind": { "const": "whiteboard" },
+              "object": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                "description": "The ID of any object of the board."
+              },
+              "frame": {
+                "type": "string",
+                "pattern": "^[A-Za-z][A-Za-z0-9_-]{0,63}$",
+                "description": "The ID of a frame of the board."
+              },
+              "rect": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["x", "y", "w", "h"],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  },
+                  "w": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1000000000
+                  },
+                  "h": { "type": "number", "minimum": 0, "maximum": 1000000000 }
+                },
+                "description": "An area in board units; width and height above 0."
+              },
+              "box": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["x", "y", "w", "h"],
+                "properties": {
+                  "x": {
+                    "type": "number",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  },
+                  "y": {
+                    "type": "number",
+                    "minimum": -1000000000,
+                    "maximum": 1000000000
+                  },
+                  "w": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1000000000
+                  },
+                  "h": { "type": "number", "minimum": 0, "maximum": 1000000000 }
+                },
+                "description": "Where the object or frame was last, in board units. The server writes it from the revision (for a reader, from the publication) and ignores a caller's. Absent when the object has no drawn extent."
+              }
+            },
+            "oneOf": [
+              { "properties": { "object": true }, "required": ["object"] },
+              { "properties": { "frame": true }, "required": ["frame"] },
+              { "properties": { "rect": true }, "required": ["rect"] }
+            ]
           }
         ]
       },
@@ -48999,6 +49081,11 @@
                 "type": "null"
               }
             ]
+          },
+          "unreadableCount": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "DG-541: only for a whiteboard: how many uses this page passed that the caller may not open. Add up the pages. Never named."
           }
         },
         "required": ["items", "nextCursor"],
@@ -49055,7 +49142,14 @@
           },
           "kind": {
             "type": "string",
-            "enum": ["diagram", "component", "doc", "product", "story"]
+            "enum": [
+              "diagram",
+              "component",
+              "doc",
+              "product",
+              "story",
+              "whiteboard"
+            ]
           },
           "title": {
             "type": "string",
@@ -53604,7 +53698,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.65.0"
+      "version": "4.66.0"
     },
     "limits": {
       "bodyBytes": 4259840,

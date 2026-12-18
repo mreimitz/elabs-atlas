@@ -6,16 +6,31 @@
  * own pictures from the thumbnail service), its added, changed and removed scenes marked the
  * same way and stepped through with J and K (`history/story-scene-tiles.tsx`). DG-387: a click or
  * Enter on a changed scene opens its two versions at full size (`history/story-scene-lightbox.tsx`).
+ * DG-541: a whiteboard draws both boards under one camera, and where `onRestoreObjects` is given
+ * its removed objects can be picked and brought back (`whiteboard/compare/board-compare.tsx`).
  */
-import { Badge, Text } from "@elabs-ai/components-ui";
+import { lazy, Suspense } from "react";
+import { Badge, StatePanel, Text } from "@elabs-ai/components-ui";
 import { RevisionPreview } from "../../managed/revision-preview";
 import type { DocumentKind, ManagedRevision } from "../../managed/guards";
+import { formatWhen } from "../../managed/session";
 import type { ChangeKind, CompareMark } from "./compare-data";
 import { COMPARE_BADGE } from "./compare-marks";
 import { marksForSide } from "./compare-model";
 import { StoryCompareScenes } from "../story-scene-tiles";
 
+const BoardCompare = lazy(
+  () => import("../../whiteboard/compare/board-compare"),
+);
+
+/** Brings objects of the left version back onto the board as it is now (DG-541). */
+export interface ObjectRestore {
+  busy: boolean;
+  run: (ids: string[]) => void;
+}
+
 export const VISUAL_LABELS = {
+  loading: "Loading the whiteboards…",
   left: "Left",
   right: "Right",
   legend: "Marked changes",
@@ -33,6 +48,7 @@ export function VisualTab({
   marks,
   current,
   onCurrent,
+  restoreObjects,
 }: {
   documentId: string;
   kind: DocumentKind;
@@ -43,7 +59,34 @@ export function VisualTab({
   current: number;
   /** A story's full-size view stepped to another changed scene (DG-387). */
   onCurrent?: (index: number) => void;
+  /** A whiteboard's "Restore selected"; absent: nothing can be picked. */
+  restoreObjects?: ObjectRestore;
 }) {
+  if (kind === "whiteboard")
+    return (
+      <div data-slot="compare-visual">
+        <Suspense
+          fallback={<StatePanel kind="loading" title={VISUAL_LABELS.loading} />}
+        >
+          <BoardCompare
+            boardId={documentId}
+            left={{
+              text: before.yaml,
+              name: VISUAL_LABELS.left,
+              when: formatWhen(before.createdAt),
+            }}
+            right={{
+              text: after.yaml,
+              name: VISUAL_LABELS.right,
+              when: formatWhen(after.createdAt),
+            }}
+            current={current}
+            busy={restoreObjects?.busy}
+            onRestore={restoreObjects?.run}
+          />
+        </Suspense>
+      </div>
+    );
   if (kind === "story")
     return (
       <div data-slot="compare-visual" className="flex flex-col gap-4">

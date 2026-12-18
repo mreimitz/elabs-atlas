@@ -1,5 +1,6 @@
 import { defineRoutes } from "./table.mjs";
-import { paginate, protectedRead, queryValue } from "./domain.mjs";
+import { invalid, paginate, protectedRead, queryValue } from "./domain.mjs";
+import { USED_IN_PART } from "../used-in-services.mjs";
 
 /**
  * DG-143 "Used in" route: the documents whose head revision or current
@@ -10,8 +11,10 @@ import { paginate, protectedRead, queryValue } from "./domain.mjs";
  * by the composition. The target is authorized as reading the document (its
  * head or its current publication); an unknown, trashed or unreadable target
  * is 404 `not-found`. Sources the caller may not read are neither listed nor
- * counted. Sealed cursor pages (`cursor`, `limit` only; any other key is
- * 400). Reads only, so no CSRF, If-Match or audit; no ETag.
+ * counted; a whiteboard's answer counts them (`unreadableCount`, DG-541) and
+ * takes `part`, one frame, layout, step or object of it (`frame:<id>`).
+ * Sealed cursor pages (`cursor`, `limit`, `part` only; any other key is
+ * 400, and `part` on another kind too). Reads only, so no CSRF, If-Match or audit; no ETag.
  */
 const ADAPTER_METHODS = Object.freeze(["usedIn"]);
 
@@ -37,10 +40,16 @@ export function usedInAdapter({ usedIn, pagination, tenantId } = {}) {
   return Object.freeze({
     tenantId,
     pagination,
-    usedIn: ({ actor, documentId, position, limit }) =>
-      usedIn.usedIn({ actor, documentId, position, limit }),
+    usedIn: ({ actor, documentId, part, position, limit }) =>
+      usedIn.usedIn({ actor, documentId, part, position, limit }),
   });
 }
+
+/** What a Used in page is about, bound into its cursor (the MCP read shares it). */
+export const usedInFilters = (documentId, part) => ({
+  documentId,
+  ...(part === undefined ? {} : { part }),
+});
 
 /** Presents `dependencies.usedIn` as the read service. */
 function withUsedIn(handler) {
@@ -66,9 +75,18 @@ function withUsedIn(handler) {
  */
 const getDocumentUsedIn = withUsedIn(
   protectedRead(
-    { query: { cursor: queryValue.cursor, limit: queryValue.limit } },
+    {
+      query: {
+        cursor: queryValue.cursor,
+        limit: queryValue.limit,
+        part: (value) => {
+          if (!USED_IN_PART.test(value)) throw invalid();
+          return value;
+        },
+      },
+    },
     async ({ actor, params, query, reads }) => {
-      const filters = { documentId: params.documentId };
+      const filters = usedInFilters(params.documentId, query.part);
       return {
         body: await paginate({
           actor,
@@ -79,7 +97,7 @@ const getDocumentUsedIn = withUsedIn(
           list: ({ position, limit }) =>
             reads.usedIn({
               actor,
-              documentId: filters.documentId,
+              ...filters,
               position,
               limit,
             }),

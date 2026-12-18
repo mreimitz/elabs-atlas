@@ -251,6 +251,11 @@ test("the Used in tab shows rows, the empty state, loading, an error and Load mo
   assert.doesNotMatch(body({ items }), /Load more/);
   assert.match(body({}), /Not used in any diagram or document you can see\./);
   assert.doesNotMatch(body({ status: "loading" }), /Not used in any/);
+  // DG-541: a whiteboard's uses that may not be opened are counted, never named.
+  assert.match(body({ items, hidden: 2 }), /2 more that you cannot open/);
+  const onlyHidden = body({ hidden: 1 });
+  assert.match(onlyHidden, /Used in 1 place that you cannot open/);
+  assert.doesNotMatch(onlyHidden, /Not used in any/);
   assert.match(body({ status: "loading" }), /Loading uses/);
   const failed = body({ status: "error", error: "Server said no" });
   // DG-190: every loader in the Details panel fails as "Could not load" with Retry.

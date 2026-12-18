@@ -118,6 +118,12 @@ export const CONTEXT_ACTION_ICONS: Record<string, LucideIcon> = {
   "board-add-frame": Frame,
   "board-select-all": SquareDashedMousePointer,
   "board-fit": Maximize,
+  // DG-541: a place on the board: its link (`board-page.ts`) and its comments
+  // (`board-comments.tsx`).
+  "board-copy-link": Link,
+  "board-comment": MessageSquarePlus,
+  "board-comment-area": SquareDashed,
+  "board-reattach-comment": MessageSquareShare,
 };
 
 /** The actions of a group as the rows they are drawn in: one row for each submenu. */

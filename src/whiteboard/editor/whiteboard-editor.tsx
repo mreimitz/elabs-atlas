@@ -26,8 +26,9 @@
  * long-presses, palm rejection). The board's context menu opens on a right-click, on a
  * long-press and on Shift+F10 or the Menu key, at the target the controller resolves; its entries
  * are registered here with `board: true` (`src/interaction/context-actions.ts`) and run the
- * controller's own commands. Only the editor draws the menu: the read-only view has none. On a
- * touch screen the handles' hit areas grow to 44 px (`data-touch` on the canvas).
+ * controller's own commands. A page that can copy a link to a spot or take a comment on it adds
+ * those entries (`useBoardPage`, DG-541); the read-only view's menu has only them. On a touch
+ * screen the handles' hit areas grow to 44 px (`data-touch` on the canvas).
  *
  * Drops (DG-537): the canvas takes Atlas documents dragged from the Explorer. What a drop may be
  * is the payload list in `EditorCanvas` (`board-drop.ts`); the outline of what it would place is a
@@ -66,15 +67,22 @@ import {
   PointContextMenu,
   type PointMenuHandle,
 } from "../../interaction/context-menu-entries";
-import type { ContextTarget } from "../../interaction/context-targets";
+import type {
+  BoardPlace,
+  ContextTarget,
+} from "../../interaction/context-targets";
 import {
   HANDLES,
   topmostAt,
   type ResizeHandle,
 } from "../../spec/whiteboard-geometry.mjs";
 import { thingId } from "../../spec/whiteboard-ids.mjs";
+import { placeOf, useBoardPage } from "../board-page";
+import { BoardPlaces } from "../board-places";
+import { visibleRect } from "../board-scope";
 import { thingsOf } from "../returned-things";
 import { labelBox } from "../board-text";
+import { removalUses } from "../part-uses";
 import { removeCommand } from "./editor-commands";
 import type { Point, Rect } from "../../spec/whiteboard-source.mjs";
 import { sceneOf, type SceneItem } from "../scene";
@@ -100,6 +108,7 @@ import {
   screen as screenBox,
 } from "./editor-selection-tools";
 import { EditorProperties } from "./editor-properties";
+import { RemoveUsedDialog, type RemovalQuestion } from "./part-uses-view";
 import { ZoomControl, zoomPercent } from "../zoom-control";
 import { glideMs } from "../board-style";
 import {
@@ -217,6 +226,7 @@ export function WhiteboardEditor({
   const [layoutMenu, setLayoutMenu] = useState(false);
   const [cellMenu, setCellMenu] = useState<CellRef | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [usedRemoval, setUsedRemoval] = useState<RemovalQuestion | null>(null);
   const fileInput = useRef<HTMLInputElement | null>(null);
   const paster = useRef<BoardPaste | null>(null);
   /** The board point the files being chosen go to. */
@@ -268,6 +278,15 @@ export function WhiteboardEditor({
       openLayoutMenu: () => setLayoutMenu(true),
       openCellMenu: setCellMenu,
       askRemoveLayout: setRemoving,
+      beforeRemoval: (parts, remove) => {
+        const uses = latestPage.current?.uses;
+        if (!uses) return remove();
+        removalUses(uses, parts).then(
+          (found) =>
+            found ? setUsedRemoval({ uses: found, remove }) : remove(),
+          () => undefined,
+        );
+      },
       openPicker: setPicking,
       get assets() {
         return latest.current.assets;
@@ -328,15 +347,33 @@ export function WhiteboardEditor({
     if (!element || !menu.current || controller.pending.get()) return;
     const target = controller.menuTargetAt(point);
     const at = screen ?? controller.menuAnchor(target);
+    const visible = visibleCanvas(element);
     const rect = element.getBoundingClientRect();
     menu.current.openAt(
-      boardTarget(controller, target, (run) => {
-        pending.current = run;
-      }),
+      boardTarget(
+        controller,
+        target,
+        (run) => {
+          pending.current = run;
+        },
+        placeOf(
+          latestPage.current,
+          controller.store.board,
+          target,
+          visibleRect(
+            controller.store.getCamera(),
+            visible.width,
+            visible.height,
+          ),
+        ),
+      ),
       rect.left + at.x,
       rect.top + at.y,
     );
   }
+  const page = useBoardPage();
+  const latestPage = useRef(page);
+  latestPage.current = page;
   const [onMenu] = useState(() => ({
     open: openMenu,
     closed: (event: Event) => {
@@ -416,6 +453,7 @@ export function WhiteboardEditor({
           uploads={uploads}
           paste={paste}
         />
+        <EditorPlaces controller={controller} canvas={canvas} />
       </div>
       <input
         ref={fileInput}
@@ -458,6 +496,11 @@ export function WhiteboardEditor({
         onClose={() => setRemoving(null)}
         focusCanvas={focusCanvas}
       />
+      <RemoveUsedDialog
+        question={usedRemoval}
+        onClose={() => setUsedRemoval(null)}
+        focusCanvas={focusCanvas}
+      />
       <PasteDialog
         paste={paste}
         request={pasting}
@@ -475,6 +518,33 @@ export function WhiteboardEditor({
     </div>
   );
 }
+
+/** DG-541: the linked spot and the comments over the canvas; they read the board and the camera. */
+const EditorPlaces = memo(function EditorPlaces({
+  controller,
+  canvas,
+}: {
+  controller: EditorController;
+  canvas: { current: HTMLDivElement | null };
+}) {
+  const { store } = controller;
+  const board = useSyncExternalStore(store.subscribeBoard, store.getBoard);
+  const camera = useSyncExternalStore(store.subscribeCamera, store.getCamera);
+  return (
+    <BoardPlaces
+      board={board}
+      camera={camera}
+      canvas={canvas}
+      moveTo={(target) => controller.glideTo(target)}
+      reveal={(rect) => controller.showRect(rect)}
+      pick={() => ({
+        ids: store.getSelection(),
+        point: controller.viewCentre(),
+      })}
+      commentKey={false}
+    />
+  );
+});
 
 /**
  * D2c-2: the editor's Outline panel. It reads the committed board and the selection only, so a
@@ -658,11 +728,13 @@ function boardTarget(
   controller: EditorController,
   target: BoardMenuTarget,
   later: (run: () => void) => void,
+  place: BoardPlace | undefined,
 ): ContextTarget {
   return {
     kind: target.kind,
     label: controller.menuLabel(target),
     board: {
+      place,
       applies: (command) =>
         controller.menuApplies(command as BoardMenuCommand, target),
       run: (command) => {

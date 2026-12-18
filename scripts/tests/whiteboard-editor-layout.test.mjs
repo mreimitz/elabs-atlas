@@ -376,6 +376,38 @@ test("removing a layout asks about its content and keeps or removes it", () => {
   );
 });
 
+test("a removal that takes a layout or a frame with it waits for the host (DG-541)", () => {
+  const asked = [];
+  const { store, controller } = editor(GRID, {
+    beforeRemoval: (parts, remove) => asked.push({ parts, remove }),
+    askRemoveLayout: (id) => asked.push(id),
+  });
+  controller.select(["l1"]);
+  key(controller, "Delete");
+  assert.deepEqual(asked[0].parts, [{ type: "layout", id: "l1" }]);
+  assert.equal(asked.length, 1, "the content is asked about afterwards");
+  asked[0].remove();
+  assert.equal(asked[1], "l1");
+  assert.equal(store.text, GRID, "nothing is removed before the answers");
+
+  // Deleted together with another object: one question, then one step.
+  controller.select(["l1", "s3"]);
+  key(controller, "Delete");
+  assert.deepEqual(asked[2].parts, [{ type: "layout", id: "l1" }]);
+  assert.equal(store.text, GRID);
+  asked[2].remove();
+  assert.deepEqual(store.board.objects, []);
+  assert.deepEqual(store.getSelection(), []);
+  oneStep(store, controller, GRID);
+
+  // What no other document can name is removed at once.
+  controller.undo();
+  controller.select(["s3"]);
+  key(controller, "Delete");
+  assert.equal(asked.length, 3);
+  assert.equal(object(store, "s3"), undefined);
+});
+
 test("a locked layout shows no track lines and takes nothing in", () => {
   const { store, controller } = editor(
     GRID.replace("    layout: grid\n", "    layout: grid\n    locked: true\n"),

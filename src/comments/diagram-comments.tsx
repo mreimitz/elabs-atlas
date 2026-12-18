@@ -12,13 +12,7 @@
  * - opens the thread a `&comment=<id>` link names, once, then drops that part of the address;
  * - keeps the Comments panel, the Inspector and the Details panel exclusive (DG-190's rule).
  */
-import {
-  useEffect,
-  useMemo,
-  useState,
-  useSyncExternalStore,
-  type ReactNode,
-} from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import {
   detailsPanelActions,
   detailsPanelStore,
@@ -38,9 +32,15 @@ import {
 import { lookupElement } from "../interaction/element-lookup";
 import { useCommentKeys, type CommentKeys } from "../shell/keymap";
 import { useLayer } from "../shell/layer-stack";
-import { createStore } from "../state/create-store";
 import { diagramStore, editActions } from "../state/diagram-store";
 import { storyStore, useStory } from "../story/story-store";
+import {
+  COMMENT_ACTION_LABELS,
+  canComment,
+  commentModeOn,
+  setCommentMode,
+  useCommentMode,
+} from "./comment-mode";
 import { CommentsPanel } from "./comments-panel";
 import { commentFromHash, withoutComment } from "./deep-link";
 import { CommentMarksContext, type CommentMarksValue } from "./marks-seam";
@@ -48,13 +48,6 @@ import { PICTURE_SELECTOR, WHOLE_PICTURE } from "./image-anchor";
 import { rectAnchorOf, type CommentAnchor, type SheetBox } from "./model";
 import { comments, drawnThreads, type CommentsHost } from "./store";
 import { useComments } from "./use-comments";
-
-export const COMMENT_ACTION_LABELS = {
-  add: "Add comment",
-  step: "Comment on this step",
-  reattach: "Attach comment here",
-  stepLabel: (index: number) => `Story step ${index + 1}`,
-} as const;
 
 /**
  * The drawing's extent in sheet (flow) coordinates: the union of every drawn node's box, the
@@ -103,12 +96,6 @@ export function anchorOfTarget(
   return null;
 }
 
-/** A new comment may start here: a bound host, and no orphaned thread waiting to re-attach. */
-export function canComment(): boolean {
-  const state = comments.store.get();
-  return state.host !== null && state.reattaching === null;
-}
-
 /** Opens the composer on `target`; false when it cannot hold a comment. */
 function commentOn(target: ContextTarget): boolean {
   const place = canComment() ? anchorOfTarget(target) : null;
@@ -132,25 +119,6 @@ function elementTarget(
   }
   const target = resolveDiagramTarget(hit, lookupElement);
   return target.id === undefined ? null : target;
-}
-
-/** C's comment mode: on until a comment opens, Escape, or C again. */
-const commentModeStore = createStore<{ on: boolean }>({ on: false });
-
-/** The document root carries the mode, for the crosshair cursor and the browser proof. */
-export function setCommentMode(on: boolean): void {
-  if (commentModeStore.get().on === on) return;
-  commentModeStore.set({ on });
-  if (on) document.documentElement.dataset.commentMode = "on";
-  else delete document.documentElement.dataset.commentMode;
-}
-
-/** C's comment mode, for a surface that is not a canvas (DG-218: an Image asset's picture). */
-export function useCommentMode(): boolean {
-  return useSyncExternalStore(
-    commentModeStore.subscribe,
-    () => commentModeStore.get().on,
-  );
 }
 
 /**
@@ -177,7 +145,7 @@ function commentOnElement(source: Element | null): void {
 }
 
 const COMMENT_KEYS: CommentKeys = {
-  toggleMode: () => setCommentMode(!commentModeStore.get().on && canComment()),
+  toggleMode: () => setCommentMode(!commentModeOn() && canComment()),
   commentOn: commentOnElement,
 };
 
@@ -219,7 +187,7 @@ function bindCommentMode(): () => void {
   };
   const down = (event: PointerEvent) => {
     dragged = false;
-    if (!commentModeStore.get().on || event.button !== 0) return;
+    if (!commentModeOn() || event.button !== 0) return;
     if (event.pointerType === "touch") return;
     const viewport = sheetViewport(
       event.target instanceof Element ? event.target : null,
@@ -274,13 +242,13 @@ function bindCommentMode(): () => void {
       event.stopPropagation();
       return;
     }
-    if (!commentModeStore.get().on || event.button !== 0) return;
+    if (!commentModeOn() || event.button !== 0) return;
     const element = event.target instanceof Element ? event.target : null;
     if (!element?.closest("[data-lens-pane]")) return;
     open(event, elementTarget(element, { x: event.clientX, y: event.clientY }));
   };
   const key = (event: KeyboardEvent) => {
-    if (!commentModeStore.get().on || event.key !== "Enter") return;
+    if (!commentModeOn() || event.key !== "Enter") return;
     const element = event.target instanceof Element ? event.target : null;
     if (!element?.closest("[data-lens-pane]")) return;
     open(event, elementTarget(element));
@@ -420,8 +388,9 @@ export interface DiagramCommentsProps {
    * DG-208: where the asset's comments are written. "canvas" (a diagram, a component, an
    * image): the canvas's Add comment, comment mode, C and Shift+C. "document" (a Markdown
    * document): none of those; its visual editor brings its own (`document-comments.tsx`).
+   * "board" (DG-541, a whiteboard): none of those either; `board-comments.tsx` brings them.
    */
-  surface?: "canvas" | "document";
+  surface?: "canvas" | "document" | "board";
 }
 
 export function DiagramComments({
@@ -431,7 +400,14 @@ export function DiagramComments({
   readOnly = false,
   surface = "canvas",
 }: DiagramCommentsProps) {
-  const { documentId, subjectId, moderate, shownPublication, assetHash } = host;
+  const {
+    documentId,
+    subjectId,
+    moderate,
+    shownPublication,
+    assetHash,
+    denied,
+  } = host;
 
   useEffect(() => {
     comments.bind({
@@ -440,8 +416,9 @@ export function DiagramComments({
       moderate,
       shownPublication,
       assetHash,
+      denied,
     });
-  }, [documentId, subjectId, moderate, shownPublication, assetHash]);
+  }, [documentId, subjectId, moderate, shownPublication, assetHash, denied]);
   useEffect(() => () => comments.unbind(documentId), [documentId]);
   useEffect(() => bindCommentsExclusive(documentId), [documentId]);
   const canvasWrites = !readOnly && surface === "canvas";

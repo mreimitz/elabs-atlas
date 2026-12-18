@@ -67,6 +67,8 @@ export interface CommentsHost {
    * (an `entry` anchor with this key) are listed, counted and opened. Absent: every thread.
    */
   entryKey?: string | null;
+  /** DG-541: what a new comment says when its asset may not be read any more. */
+  denied?: string;
 }
 
 /** Whether a thread belongs to what the host shows (one catalog entry, or the whole asset). */
@@ -288,6 +290,22 @@ export function drawnThreads(
   );
 }
 
+/**
+ * DG-541: the threads a whiteboard draws. One whose object is gone is among them: the board shows
+ * it where the object last was (`anchorPlace`), as the panel lists it under "Orphaned".
+ */
+export function boardThreads(state: CommentsState): MarkThreadData[] {
+  if (!state.visible || state.host === null) return [];
+  return markThreads(
+    state.threads
+      .filter((thread) => thread.anchor.kind === "whiteboard")
+      .map((thread) => ({ ...thread, orphaned: false })),
+    state.filter.status,
+    null,
+    threadNumbers(state.threads),
+  );
+}
+
 export function openCount(state: CommentsState): number {
   return state.threads.filter((t) => t.status === "open" && !t.orphaned).length;
 }
@@ -397,14 +415,16 @@ export function createCommentsController(
   function syncPolling() {
     const { host: bound, visible, panelOpen } = store.get();
     const want = bound !== null && (visible || panelOpen);
-    // DG-339: a `comment.changed` event naming this document reads the comments at once.
+    // DG-339: a `comment.changed` event naming this document reads the comments at once. DG-541:
+    // so does its `document.changed`: a save that removes a commented object or section re-anchors
+    // or orphans threads and announces only that (server/managed/comment-services.mjs).
+    const ours = (event: { resourceId: string | null }) =>
+      event.resourceId === host()?.documentId;
     if (want && poll === null)
       poll = deps.cadence.register(tick, {
         wake: [
-          {
-            type: "comment.changed",
-            when: (event) => event.resourceId === host()?.documentId,
-          },
+          { type: "comment.changed", when: ours },
+          { type: "document.changed", when: ours },
         ],
       });
     else if (!want && poll !== null) {
@@ -507,7 +527,10 @@ export function createCommentsController(
   }
 
   /** Runs one command; a refusal sets `notice` and answers `null`. A conflict reloads. */
-  async function command<T>(run: () => Promise<T>): Promise<T | null> {
+  async function command<T>(
+    run: () => Promise<T>,
+    refusal: (error: unknown) => string = commentErrorMessage,
+  ): Promise<T | null> {
     const mine = generation;
     set({ busy: true, notice: null });
     try {
@@ -516,7 +539,7 @@ export function createCommentsController(
       return result;
     } catch (error) {
       if (mine !== generation) return null;
-      set({ busy: false, notice: commentErrorMessage(error) });
+      set({ busy: false, notice: refusal(error) });
       if (isCommentError(error) && error.code === "conflict") {
         const open = store.get().openThreadId;
         if (open) void loadThread(open, false);
@@ -545,7 +568,8 @@ export function createCommentsController(
           state.host.subjectId !== next.subjectId ||
           state.host.moderate !== next.moderate ||
           state.host.shownPublication !== next.shownPublication ||
-          state.host.assetHash !== next.assetHash
+          state.host.assetHash !== next.assetHash ||
+          state.host.denied !== next.denied
         )
           set({ host: next });
         return;
@@ -713,12 +737,21 @@ export function createCommentsController(
         ))
       )
         return null;
-      const view = await command(() =>
-        deps.client().create(composer.documentId ?? bound.documentId, {
-          anchor: composer.anchor,
-          anchorLabel: composer.label,
-          ...input,
-        }),
+      const view = await command(
+        () =>
+          deps.client().create(composer.documentId ?? bound.documentId, {
+            anchor: composer.anchor,
+            anchorLabel: composer.label,
+            ...input,
+          }),
+        // There is no thread yet, so what was not found is the asset itself.
+        (error) =>
+          bound.denied &&
+          composer.documentId === undefined &&
+          isCommentError(error) &&
+          error.code === "not-found"
+            ? bound.denied
+            : commentErrorMessage(error),
       );
       if (!view) return null;
       // DG-208: a thread on another asset is not this one's: the list and its marks stay as

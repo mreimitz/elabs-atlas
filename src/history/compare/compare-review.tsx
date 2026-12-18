@@ -9,7 +9,12 @@
  * address (`&compare=<from>..<to>`).
  */
 import { useRef, useState } from "react";
-import { ConfirmDialog, Dialog, toast } from "@elabs-ai/components-ui";
+import {
+  ConfirmDialog,
+  Dialog,
+  toast,
+  useIsMobile,
+} from "@elabs-ai/components-ui";
 import { Link2 } from "lucide-react";
 import { copyLink } from "../../io/document-controls";
 import { managedErrorMessage } from "../../managed/client";
@@ -18,6 +23,7 @@ import { formatWhen } from "../../managed/session";
 import { managedClient } from "../../managed/store";
 import { DialogShell } from "../../shell/dialog-shell";
 import { useNestedDialogEscape } from "../../shell/layer-stack";
+import { restoreBoardObjects } from "../../whiteboard/compare/object-restore";
 import { compareUrl, swapPair, type ComparePair } from "./compare-link";
 import { stepForKey } from "./compare-model";
 import {
@@ -122,6 +128,23 @@ export function CompareReview({
     }
   };
 
+  // DG-541: a phone reads a board and compares its versions; it changes neither.
+  const phone = useIsMobile();
+  const pickable = document.kind === "whiteboard" && canRestore && !phone;
+  const restoreObjects = async (ids: string[]) => {
+    if (result.kind !== "ready") return;
+    setBusy(true);
+    const { id, yaml } = result.before;
+    const done = await restoreBoardObjects({
+      documentId,
+      from: { revisionId: id, text: yaml },
+      ids,
+      onChanged: onRestored,
+    });
+    setBusy(false);
+    if (done) onOpenChange(false);
+  };
+
   const copy = async () => {
     if (!pair) return;
     try {
@@ -188,6 +211,11 @@ export function CompareReview({
           busy={busy}
           onSwap={() => pair && onPairChange(swapPair(pair))}
           onRestore={setRestoring}
+          restoreObjects={
+            pickable
+              ? { busy, run: (ids) => void restoreObjects(ids) }
+              : undefined
+          }
         />
       </DialogShell>
       <CompareRestoreConfirm

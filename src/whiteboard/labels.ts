@@ -46,3 +46,33 @@ export const WHITEBOARD_LABELS = Object.freeze({
     "decision-board": "Decision board",
   }),
 });
+
+const RECOVERY_TIME = new Intl.DateTimeFormat(undefined, {
+  timeStyle: "short",
+});
+const RECOVERY_DAY = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
+
+/** When the unsaved edits were made: the time alone for today, with the day before that. */
+function recoveryTime(at: number): string {
+  const day = (time: number) => new Date(time).toDateString();
+  return (day(at) === day(Date.now()) ? RECOVERY_TIME : RECOVERY_DAY).format(
+    at,
+  );
+}
+
+/** DG-541: the offer to bring back edits an earlier page left unsaved. */
+export const RECOVERY_LABELS = Object.freeze({
+  offer: (at: number) => `You have unsaved changes from ${recoveryTime(at)}.`,
+  moved: "This whiteboard has changed since then.",
+  noAccess: "You can no longer edit this whiteboard.",
+  restore: "Restore my changes",
+  compare: "Compare",
+  download: "Download a copy",
+  discard: "Discard",
+  discardTitle: "Discard your unsaved changes?",
+  discardText: "This cannot be undone.",
+  keep: "Keep them",
+});

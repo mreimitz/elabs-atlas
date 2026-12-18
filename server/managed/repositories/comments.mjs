@@ -7,6 +7,7 @@ import { LAST_CHECK, NOT_INELIGIBLE } from "./subject-eligibility.mjs";
 // repositories are attached, which is every managed write transaction.
 import "../comment-anchors.mjs";
 import { DOCUMENT_ANCHOR_KINDS } from "../comment-anchors-document.mjs";
+import "../comment-anchors-whiteboard.mjs";
 
 /**
  * DG-203 comments (threads, entries, participants, pictures). Every statement
@@ -441,8 +442,9 @@ export function commentRepositories(tx) {
       },
       /**
        * Re-attaching sets the draft anchor and its orphan state; `published`
-       * (`{ label }`, or null to keep it) moves the reader copy of a
-       * publication thread to the same anchor with that label. The services
+       * (`{ anchor, label }`, or null to keep it) moves the reader copy of a
+       * publication thread to that anchor (the same target as the publication
+       * places it) with that label. The services
        * decide when it may move.
        */
       async reattach({
@@ -458,7 +460,7 @@ export function commentRepositories(tx) {
               SET anchor=$2::jsonb, anchor_label=$3,
                   orphaned=($4::uuid IS NOT NULL), orphaned_revision_id=$4,
                   published_anchor=CASE WHEN $5 AND publication_id IS NOT NULL
-                                        THEN $2::jsonb ELSE published_anchor END,
+                                        THEN $7::jsonb ELSE published_anchor END,
                   published_anchor_label=CASE WHEN $5 AND publication_id IS NOT NULL
                                               THEN $6 ELSE published_anchor_label END
             WHERE id=$1`,
@@ -469,6 +471,7 @@ export function commentRepositories(tx) {
             orphanedRevisionId ?? null,
             published !== null && published !== undefined,
             published?.label ?? null,
+            published ? JSON.stringify(published.anchor) : null,
           ],
         );
       },
@@ -561,15 +564,16 @@ export function commentRepositories(tx) {
        * DG-208: the threads of one document anchored in its Markdown (text,
        * block, chart and embed anchors), open or orphaned, for the re-anchor
        * hook (comment-anchors-document.mjs): `{ id, anchor, status, orphaned }`.
+       * DG-541: or, with `kinds`, the threads of those anchor kinds.
        */
-      async documentAnchorThreads(documentId) {
+      async documentAnchorThreads(documentId, kinds = DOCUMENT_ANCHOR_KINDS) {
         if (!(await commentTables())) return [];
         const { rows } = await tx.query(
           `SELECT id, anchor, status, orphaned FROM public.comment_threads
             WHERE document_id=$1 AND anchor->>'kind' = ANY($2::text[])
               AND (status='open' OR orphaned)
             ORDER BY created_at, id`,
-          [documentId, DOCUMENT_ANCHOR_KINDS],
+          [documentId, kinds],
         );
         return rows;
       },
@@ -617,8 +621,9 @@ export function commentRepositories(tx) {
       },
       /**
        * DG-238: the reader copy of each publication thread whose current
-       * anchor is one of `anchors` (checked against the new publication by
-       * the caller) takes that anchor, and its reader label becomes the
+       * anchor is the `anchor` of one of `anchors` (checked against the new
+       * publication by the caller) takes its `published` form, the anchor as
+       * that publication places it, and its reader label becomes the
        * empty string, as on a draft-access re-attach: the editor's label
        * may name or describe a draft. The match is on the row as updated,
        * so a re-attach committed meanwhile to another anchor is never
@@ -628,11 +633,12 @@ export function commentRepositories(tx) {
         if (!anchors.length) return;
         tx.write();
         await tx.query(
-          `UPDATE public.comment_threads
-              SET published_anchor=anchor, published_anchor_label=''
-            WHERE document_id=$1 AND publication_id IS NOT NULL
-              AND anchor IN (SELECT jsonb_array_elements($2::jsonb))
-              AND published_anchor IS DISTINCT FROM anchor`,
+          `UPDATE public.comment_threads AS t
+              SET published_anchor=c.published, published_anchor_label=''
+             FROM jsonb_to_recordset($2::jsonb) AS c(anchor jsonb, published jsonb)
+            WHERE t.document_id=$1 AND t.publication_id IS NOT NULL
+              AND t.anchor=c.anchor
+              AND t.published_anchor IS DISTINCT FROM c.published`,
           [documentId, JSON.stringify(anchors)],
         );
       },

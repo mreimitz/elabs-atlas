@@ -35,7 +35,14 @@ import { boundEntryReferences } from "./product-catalog.mjs";
  *   `published` when a `publication` edge exists and the caller may read the
  *   source's current publication (`publication.read`). A source with
  *   neither is skipped silently: it is not listed, counted or reflected in
- *   the response.
+ *   the response. DG-541: except for a whiteboard, whose answer carries
+ *   `unreadableCount`, how many such sources this page passed (add up the
+ *   pages): a number only, never an ID, a title or a kind.
+ * - Part (DG-541): `part` (`<type>:<id>`, a frame, layout, step or object)
+ *   keeps the uses of that one part of a whiteboard; a use of the whole board
+ *   or of another part is neither listed nor counted. The ID is not checked
+ *   against the board: a removed part still has its consumers. On a document
+ *   of another kind it is `invalid-input`.
  * - Title: the head's title for a `latest` source, otherwise the
  *   publication's recorded display title (as document-resolution `title`).
  * - Order: lower(left(title, 512)), then id, of the source document row
@@ -57,12 +64,17 @@ const SOURCE_KINDS = Object.freeze(["diagram", "component", "doc"]);
 // product's `defaults` and `children`, migration 057). Product uses
 // (`productCandidates`) and project uses keep SOURCE_KINDS: a parent product
 // is not a use of its sub-product. DG-554: and the stories whose slides pin it
-// (a chart, an image or a diagram placed on a slide).
+// (a chart, an image or a diagram placed on a slide). DG-541: and the
+// whiteboards that place it.
 const USED_IN_SOURCE_KINDS = Object.freeze([
   ...SOURCE_KINDS,
   "product",
   "story",
+  "whiteboard",
 ]);
+/** DG-541: one part of a whiteboard a use may name, `<type>:<id>`. */
+export const USED_IN_PART =
+  /^(frame|layout|step|object):([A-Za-z][A-Za-z0-9_-]{0,63})$/;
 const BATCH = 100;
 // Denials a list skips silently, exactly as the live list scan; any other
 // denial (unavailable policy, lost session) fails the page.
@@ -345,6 +357,7 @@ export function createUsedIn(config) {
           AND d.deleted_at IS NULL
           AND d.kind=ANY($2::text[])
           AND ($3::text IS NULL OR (lower(left(d.title, 512)), d.id) > (lower($3::text), $4::uuid))
+          AND ($7::text IS NULL OR (e.target_scope=$7::text AND e.target_scope_ref=$8::text))
         GROUP BY d.id
         ORDER BY lower(left(d.title, 512)), d.id
         LIMIT $5`,
@@ -355,6 +368,8 @@ export function createUsedIn(config) {
         after?.id ?? null,
         limit + 1,
         project,
+        target.part?.type ?? null,
+        target.part?.id ?? null,
       ],
     );
     return {
@@ -513,10 +528,18 @@ export function createUsedIn(config) {
   return Object.freeze({
     /**
      * GET /api/v1/documents/{documentId}/used-in: one internal page
-     * `{items, nextPosition, exhausted, policyVersion}`.
+     * `{items, nextPosition, exhausted, policyVersion}`, for a whiteboard
+     * also `unreadableCount`; `part` keeps the uses of one part of it.
      */
-    usedIn({ actor, documentId, position = null, limit = 50 }) {
-      return scanPage({ actor, documentId, position, limit, project: false });
+    usedIn({ actor, documentId, part, position = null, limit = 50 }) {
+      return scanPage({
+        actor,
+        documentId,
+        part,
+        position,
+        limit,
+        project: false,
+      });
     },
     /**
      * DG-260 GET /api/v1/projects/{documentId}/uses (RS-22 listProductUses
@@ -684,11 +707,15 @@ export function createUsedIn(config) {
    * the end (`exhausted`) or the examine/read budget (`budget`). `next` is
    * the row a continuation starts after: the last returned (`more`) or the
    * last examined (`budget`), null when a budget stop examined nothing.
+   * `unreadable` counts the live uses before `next` the caller may not read
+   * (a source whose edges are all of an older revision is no use).
    */
   async function collect({ fetch, after, limit, examine }) {
     const items = [];
     let examined = 0,
       lastReturned = null,
+      unreadable = 0,
+      unreadableAtLast = 0,
       outcome = null;
     scanning: while (outcome === null) {
       if (examined >= bound) {
@@ -709,7 +736,10 @@ export function createUsedIn(config) {
         }
         examined++;
         after = row;
-        if (item === undefined) continue;
+        if (item === undefined) {
+          if (row.head || row.publication) unreadable++;
+          continue;
+        }
         if (items.length === limit) {
           // Look-ahead found another readable source: not returned.
           outcome = "more";
@@ -717,6 +747,7 @@ export function createUsedIn(config) {
         }
         items.push(item);
         lastReturned = row;
+        unreadableAtLast = unreadable;
       }
       if (page.exhausted && outcome === null) outcome = "exhausted";
     }
@@ -724,12 +755,18 @@ export function createUsedIn(config) {
       items,
       outcome,
       next: outcome === "more" ? lastReturned : examined ? after : null,
+      unreadable: outcome === "more" ? unreadableAtLast : unreadable,
     };
   }
 
   /** One internal page of `usedIn` or `projectUses`. */
-  function scanPage({ actor, documentId, position, limit, project }) {
+  function scanPage({ actor, documentId, part, position, limit, project }) {
     requireUuid(documentId);
+    const named =
+      part === undefined
+        ? null
+        : typeof part === "string" && USED_IN_PART.exec(part);
+    if (part !== undefined && !named) throw new StoreError("invalid-input");
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
       throw new StoreError("invalid-input");
     const start = decodePosition(position);
@@ -738,23 +775,34 @@ export function createUsedIn(config) {
         const state = await c.authenticate(tx, actor);
         const d = await authorizeTarget(tx, actor, state, documentId);
         if (project && d.kind !== "project") throw new StoreError("not-found");
+        const board = !project && d.kind === "whiteboard";
+        if (named && !board) throw new StoreError("invalid-input");
         const target = project
           ? { projectFolderId: d.folderId }
-          : { documentId };
-        const { items, outcome, next } = await collect({
+          : {
+              documentId,
+              part: named ? { type: named[1], id: named[2] } : null,
+            };
+        const { items, outcome, next, unreadable } = await collect({
           fetch: (after, n) => candidates(tx, target, after, n),
           after: start,
           limit,
           examine: (row) => entry(tx, actor, state, row),
         });
         const policyVersion = String(tx.policyEpoch);
-        validateManagedModel("DocumentUsedIn", { items, nextCursor: null });
+        const counted = board ? { unreadableCount: unreadable } : {};
+        validateManagedModel("DocumentUsedIn", {
+          items,
+          nextCursor: null,
+          ...counted,
+        });
         if (outcome === "exhausted")
           return {
             items,
             nextPosition: null,
             exhausted: true,
             policyVersion,
+            ...counted,
           };
         // A budget stop before any source was examined cannot progress.
         if (next === null) throw new StoreError("capacity-exceeded");
@@ -763,6 +811,7 @@ export function createUsedIn(config) {
           nextPosition: encodePosition(next),
           exhausted: false,
           policyVersion,
+          ...counted,
         };
       })
       .catch((e) => {

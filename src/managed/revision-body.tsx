@@ -2,8 +2,9 @@
  * A revision or pinned snapshot drawn through the shared read-only picture (`LiveCanvas`) and
  * shown as its exact text: the review page's submitted and published snapshots (DG-76).
  */
-import { useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useMemo, useState, type ReactNode } from "react";
 import {
+  StatePanel,
   Tabs,
   TabsContent,
   TabsList,
@@ -28,9 +29,13 @@ import { MarkdownPreview } from "./markdown-document-workspace";
 import { markdownBody } from "./markdown-source";
 import { useDocumentDesignArt } from "./retired-artwork";
 
+const BoardPicture = lazy(() => import("../whiteboard/compare/board-picture"));
+
 export const REVISION_LABELS = {
   views: "Show",
   picture: "Diagram",
+  board: "Whiteboard",
+  boardLoading: "Loading the whiteboard…",
   source: "YAML",
   sourceLabel: (title: string) => `YAML source of ${title}`,
   markdownSourceLabel: (title: string) => `Markdown source of ${title}`,
@@ -80,6 +85,8 @@ export function RevisionBody({
         </div>
       </div>
     );
+  if (kind === "whiteboard")
+    return <BoardBody title={title} revision={revision} />;
   return kind === "doc" ? (
     <MarkdownBody title={title} revision={revision} images={images} />
   ) : (
@@ -203,6 +210,49 @@ function MarkdownBody({
       <TabsContent value="source" className="mt-2 min-h-0 flex-1 px-4 pb-4">
         <SourceText
           label={REVISION_LABELS.markdownSourceLabel(title)}
+          text={revision.yaml}
+        />
+      </TabsContent>
+    </Tabs>
+  );
+}
+
+/** DG-541: a whiteboard revision: the board its text draws, and that text. */
+function BoardBody({
+  title,
+  revision,
+}: {
+  title: string;
+  revision: Pick<ManagedRevision, "yaml" | "diagnostics">;
+}) {
+  const [tab, setTab] = useState("picture");
+  return (
+    <Tabs
+      value={tab}
+      onValueChange={setTab}
+      data-slot="revision-body"
+      data-preview="whiteboard"
+      className="flex min-h-0 min-w-0 flex-1 flex-col"
+    >
+      <div className="flex items-center gap-2 px-4 pt-2">
+        <TabsList aria-label={REVISION_LABELS.views}>
+          <TabsTrigger value="picture">{REVISION_LABELS.board}</TabsTrigger>
+          <TabsTrigger value="source">{REVISION_LABELS.source}</TabsTrigger>
+        </TabsList>
+      </div>
+      <ProblemList diagnostics={revision.diagnostics} />
+      <TabsContent value="picture" className="mt-2 min-h-0 flex-1">
+        <Suspense
+          fallback={
+            <StatePanel kind="loading" title={REVISION_LABELS.boardLoading} />
+          }
+        >
+          <BoardPicture text={revision.yaml} label={title} />
+        </Suspense>
+      </TabsContent>
+      <TabsContent value="source" className="mt-2 min-h-0 flex-1 px-4 pb-4">
+        <SourceText
+          label={REVISION_LABELS.sourceLabel(title)}
           text={revision.yaml}
         />
       </TabsContent>

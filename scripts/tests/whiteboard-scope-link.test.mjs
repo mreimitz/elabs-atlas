@@ -12,6 +12,10 @@ import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
 import { ID_PATTERN } from "../../src/spec/whiteboard-source.mjs";
 import * as searchQuery from "../../server/managed/search-query.mjs";
+import {
+  readScopeInput,
+  whiteboardScopeParam,
+} from "../../server/managed/whiteboard-scope.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const {
@@ -215,3 +219,22 @@ test("the search's whiteboard part links read back as the scope they name", () =
       false,
     );
   }));
+
+test("DG-541: the server writes a scope's address part as the browser does", () => {
+  for (const scope of [
+    { type: "frame", id: "f1" },
+    { type: "object", id: "n-2" },
+    { type: "layout", id: "l1" },
+    { type: "step", id: "s1" },
+    { type: "area", name: "Q3 & Q4 / plan, ä" },
+    { type: "rect", rect: { x: -0, y: -12.25, w: 300, h: 0.5 } },
+    { type: "rect", rect: { x: 1e-9, y: 0, w: 10, h: 10 } },
+  ]) {
+    assert.equal(
+      whiteboardScopeParam(readScopeInput(scope)),
+      writeWhiteboardScope(scope),
+      JSON.stringify(scope),
+    );
+  }
+  assert.equal(whiteboardScopeParam({ type: "board" }), "");
+});

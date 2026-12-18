@@ -7,6 +7,7 @@ import { validateImageUpload } from "./asset-validation.mjs";
 import { newObjectKey } from "./byte-store.mjs";
 import {
   anchorExists,
+  placeAnchor,
   readSource,
   validateAnchor,
 } from "./comment-anchors.mjs";
@@ -91,7 +92,10 @@ const MODES = new Set(["comment", "question", "suggestion"]);
 export const acceptedSummary = (name) =>
   `Accepted suggestion by ${name || "someone"}`;
 // The anchor kinds a draft-access re-attach may move a reader copy to.
-const READER_COPY_KINDS = Object.freeze(["element", "story"]);
+const READER_COPY_KINDS = Object.freeze(["element", "story", "whiteboard"]);
+// DG-541: a board's area is always placeable, as a rect is.
+const movesReaderCopy = (anchor) =>
+  READER_COPY_KINDS.includes(anchor.kind) && !anchor.rect;
 const STATUSES = new Set(["open", "resolved", "all"]);
 const GROUPS = new Set(["administrators", "owners"]);
 const VIA = new Set([null, "mcp"]);
@@ -536,7 +540,7 @@ export function createCommentServices(config) {
           throw new StoreError("invalid-input");
         const threadId = await tx.comments.createThread({
           documentId,
-          anchor,
+          anchor: placeAnchor(source, anchor),
           anchorLabel,
           revisionId,
           publicationId: publication?.id ?? null,
@@ -706,6 +710,8 @@ export function createCommentServices(config) {
               );
             return anchorExists(sources.get(revisionId), anchor);
           };
+          const placedIn = (revisionId) =>
+            placeAnchor(sources.get(revisionId), anchor);
           const head = a.document.headRevisionId;
           const inPublication =
             t.publicationId !== null &&
@@ -715,8 +721,8 @@ export function createCommentServices(config) {
             throw new StoreError("invalid-input");
           // The reader copy of a publication thread. A reader-author sees
           // only the publication, so their anchor and text move it. A
-          // draft-access caller moves it only to an element or story step the
-          // publication has (an allow-list, DG-208: every other kind keeps
+          // draft-access caller moves it only to an element, story step or board
+          // object the publication has (an allow-list, DG-208: every other kind keeps
           // the reader copy where it is, a rect because it is always
           // placeable, so placing it proves nothing about the publication),
           // and never with their text (it may name the draft): the reader
@@ -725,15 +731,19 @@ export function createCommentServices(config) {
             ? null
             : !a.draft
               ? { label: anchorLabel }
-              : READER_COPY_KINDS.includes(anchor.kind)
+              : movesReaderCopy(anchor)
                 ? { label: "" }
                 : null;
+          const inHead = a.draft || (await existsIn(head));
           await tx.comments.reattach({
             threadId: t.id,
-            anchor,
+            anchor: placedIn(inHead ? head : a.publication.revisionId),
             anchorLabel,
-            orphanedRevisionId: a.draft || (await existsIn(head)) ? null : head,
-            published,
+            orphanedRevisionId: inHead ? null : head,
+            published: published && {
+              ...published,
+              anchor: placedIn(a.publication.revisionId),
+            },
           });
         } else if (input.status === "resolved") {
           if (t.status === "resolved") throw new StoreError("conflict");

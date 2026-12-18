@@ -134,6 +134,23 @@ const KIND_WORD: Record<string, string> = {
   block: "Block",
 };
 
+/** DG-541: a whiteboard's things, whose names say what they are ("Rectangle r3"). */
+const BOARD_KINDS = new Set([
+  "sticky",
+  "text",
+  "shape",
+  "connector",
+  "ink",
+  "image",
+  "placement",
+  "frame",
+  "group",
+  "layout",
+  "area",
+  "step",
+  "guide",
+]);
+
 function valueText(before: string | null, after: string | null): string {
   if (before === null) return `set to ${after ?? ""}`;
   if (after === null) return `removed (was ${before})`;
@@ -150,6 +167,7 @@ export function structuredLines(entry: StructuredChange): string[] {
   if (entry.change !== "changed" || entry.fields.length === 0)
     return [entry.label];
   const word = KIND_WORD[entry.kind] ?? "Element";
+  const onBoard = BOARD_KINDS.has(entry.kind);
   return entry.fields.map((field) => {
     const value = valueText(field.before, field.after);
     const reference = /^ref(erence)?$/i.test(field.name);
@@ -159,7 +177,9 @@ export function structuredLines(entry: StructuredChange): string[] {
         ? `Setting ${entry.name}`
         : entry.kind === "flow" || entry.kind === "edge"
           ? `${word} ${field.name}`
-          : `${word} ${entry.name} ${field.name}`;
+          : onBoard
+            ? `${entry.name} ${field.name}`
+            : `${word} ${entry.name} ${field.name}`;
     return `${subject} changed: ${value}`;
   });
 }

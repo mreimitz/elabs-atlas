@@ -403,6 +403,41 @@ test("A diagram's owner is marked in the list", () => {
   assert.match(ownerRow, /access-owner-mark/);
 });
 
+test("DG-541 A link to a place on a whiteboard asks who can open it", () => {
+  const f = folder({ ownerIds: [SUBJECT] });
+  const bea = grant({ role: "reader" }, { displayName: "Bea Author" });
+  const document = documentBody({ folderId: f.id, ownerId: SUBJECT });
+  const body = (place, grants) =>
+    renderToStaticMarkup(
+      h(dialog.AccessBody, {
+        target: { kind: "document", document, ...(place ? { place } : {}) },
+        load: {
+          kind: "ready",
+          folder: f,
+          grants,
+          editable: false,
+          inPublic: false,
+        },
+        selfId: SUBJECT,
+        onRetry: () => {},
+      }),
+    );
+  const note = /People without access to this whiteboard will not see it\./;
+  const shared = body(true, [bea]);
+  assert.match(shared, /<h3[^>]*>Who can open this<\/h3>/);
+  assert.match(shared, note);
+  assert.match(shared, /Bea Author/);
+  assert.doesNotMatch(shared, /People with access/);
+  // Someone who may not see the list still reads who decides.
+  const reader = body(true, null);
+  assert.match(reader, /Who can open this/);
+  assert.match(reader, note);
+  assert.match(reader, /Only the folder.s owners can see who has access/);
+  const whole = body(false, [bea]);
+  assert.match(whole, /People with access/);
+  assert.doesNotMatch(whole, note);
+});
+
 test("DG-506 Choosing away from a saved Everyone signed in asks first, as removing its row did", () => {
   assert.equal(dialog.choiceAsksFirst("everyone", "listed", true), true);
   assert.equal(dialog.choiceAsksFirst("everyone", "parent", true), true);

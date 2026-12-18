@@ -7,6 +7,7 @@ import { personInk } from "../comments/marks/ink";
 import { SessionUnavailableNote } from "./session-unavailable";
 import {
   clearAccountStorage,
+  currentStorageAccount,
   setStorageAccount,
 } from "../managed/account-storage";
 import { pauseSessionEnd } from "../managed/session-end";
@@ -14,6 +15,7 @@ import {
   clearAllKeptEdits,
   keptEditStorage,
 } from "../managed/editing/kept-edits";
+import { pendingEdits } from "../whiteboard/pending-edits";
 import type {
   AtlasSession,
   ManagedCapability,
@@ -149,10 +151,13 @@ async function signOutAndForget() {
     throw error;
   }
   // No account any more: nothing written until the reload can bring the data back.
+  const account = currentStorageAccount();
   setStorageAccount(null);
   clearAccountStorage();
   const kept = keptEditStorage();
   if (kept) clearAllKeptEdits(kept);
+  // DG-541: the unsaved whiteboard edits of this account leave the device too.
+  await pendingEdits()?.forget(account);
 }
 
 function SignOutControl({

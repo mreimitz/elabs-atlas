@@ -61,9 +61,10 @@ import { inputObject } from "./schemas.mjs";
 // 4.61.0: DG-557 (chart design orientation, diverging and axes.y.zero; text only, no argument).
 // 4.62.0: DG-548 (a design starts empty or as a copy: newStoryDesign, newPackage, asNew).
 // 4.63.0: DG-557 (the chart form scale and its starter; waterfall direction and order, missing values of lines).
+// 4.66.0: DG-541 (whiteboard verbs restore and link with fromRevisionId and ids; part on activity used-in).
 // 4.65.0: DG-551 (design verbs upload-links, bundle-import and bundle-export; packageDraftId on draft; JPEG and WebP artwork with a kind).
 // 4.64.0: DG-536 (whiteboard operation stickies, crop on image; 60 MB of pictures on a board).
-export const MCP_CONTRACT_VERSION = "4.65.0";
+export const MCP_CONTRACT_VERSION = "4.66.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

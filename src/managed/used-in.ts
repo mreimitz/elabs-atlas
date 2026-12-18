@@ -21,6 +21,11 @@ export const USED_IN_LABELS = {
   budgetStop:
     "Atlas stopped looking before finding more items. Load more to continue.",
   cardHeading: "Used in",
+  /** Uses a person may know the number of, but not the names (a whiteboard's, DG-541). */
+  hidden: (count: number, named: number) =>
+    named > 0
+      ? `${count} more that you cannot open`
+      : `Used in ${count === 1 ? "1 place" : `${count} places`} that you cannot open`,
 } as const;
 
 const KIND_LABEL: Record<UsedInEntry["kind"], string> = {
@@ -29,6 +34,7 @@ const KIND_LABEL: Record<UsedInEntry["kind"], string> = {
   doc: "Document",
   product: "Product",
   story: "Story",
+  whiteboard: "Whiteboard",
 };
 
 export interface UsedInRow {

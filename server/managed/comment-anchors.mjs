@@ -7,20 +7,24 @@ import {
 import { registerRevisionHook } from "./revision-hooks.mjs";
 import { elementIdsOf } from "./document-pins.mjs";
 import { documentAnchorsOf } from "./document-sections.mjs";
+import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
 
 /**
  * DG-203: where a comment thread sits. An anchor is a small JSON object whose
  * `kind` names its strategy. A strategy is
  *
- *   { kind, validate(anchor) -> normalized anchor, exists(source, anchor) -> boolean }
+ *   { kind, validate(anchor) -> normalized anchor, exists(source, anchor) -> boolean,
+ *     place?(source, anchor) -> anchor }
  *
  * `validate` is pure and refuses (`invalid-input`) anything but the exact
  * shape; `exists` answers whether the anchor's target is in a revision's
  * parsed source (`{ kind, value }`, `value` the parsed YAML or null for
- * Markdown and unparsable text). DG-203 registers `element`, `rect` and
+ * Markdown and unparsable text). `place`, where a strategy has one, completes an
+ * anchor that exists with what its revision says (DG-541). DG-203 registers `element`, `rect` and
  * `story`; DG-218 adds `entry` (one entry of a catalog file); DG-208 adds
  * `text`, `block`, `chart` and `embed` (comment-anchors-document.mjs) with
- * `registerAnchorStrategy`. A kind the migration allows but no strategy
+ * `registerAnchorStrategy`; DG-541 adds `whiteboard`
+ * (comment-anchors-whiteboard.mjs). A kind the migration allows but no strategy
  * handles is refused.
  *
  * The anchor and its label are user data: stored and returned, never
@@ -57,20 +61,26 @@ const fraction = (value) =>
   value <= 1;
 
 export function registerAnchorStrategy(strategy) {
-  const { kind, validate, exists } = strategy ?? {};
+  const { kind, validate, exists, place } = strategy ?? {};
   if (
     typeof kind !== "string" ||
     !/^[a-z][a-z-]{0,31}$/.test(kind) ||
     typeof validate !== "function" ||
-    typeof exists !== "function"
+    typeof exists !== "function" ||
+    (place !== undefined && typeof place !== "function")
   )
     throw new TypeError("Invalid anchor strategy.");
   const existing = strategies.get(kind);
   if (existing) {
-    if (existing.validate === validate && existing.exists === exists) return;
+    if (
+      existing.validate === validate &&
+      existing.exists === exists &&
+      existing.place === place
+    )
+      return;
     throw new Error(`Anchor strategy ${kind} is already registered.`);
   }
-  strategies.set(kind, Object.freeze({ kind, validate, exists }));
+  strategies.set(kind, Object.freeze({ kind, validate, exists, place }));
 }
 
 export const anchorKinds = () => [...strategies.keys()];
@@ -90,6 +100,11 @@ export function validateAnchor(anchor) {
 /** Whether the anchor's target is in this source (see `readSource`). */
 export function anchorExists(source, anchor) {
   return strategies.get(anchor.kind)?.exists(source, anchor) === true;
+}
+
+/** DG-541: the anchor as this source places it; itself for a kind without a place of its own. */
+export function placeAnchor(source, anchor) {
+  return strategies.get(anchor.kind)?.place?.(source, anchor) ?? anchor;
 }
 
 /**
@@ -171,7 +186,8 @@ function boundedElementIds(engine, text) {
  * parse (`value`); diagrams and components also carry their element ids
  * (`elementIdsFrom`, null when unknown). Markdown and the rest stay null; a
  * Markdown document (`doc`) also carries `blocks`, its comment targets by
- * block id (DG-208, document-sections.mjs `documentAnchorsOf`).
+ * block id (DG-208, document-sections.mjs `documentAnchorsOf`), and a
+ * whiteboard its `board` (DG-541; null when the text is not a valid board).
  *
  * DG-443: a YAML text past its kind's write bounds (safe-yaml.mjs
  * `yamlBoundsDiagnostics`: a catalog file's take no alias) is never parsed:
@@ -185,6 +201,13 @@ export async function readSource(kind, sourceBytes) {
       value: null,
       elementIds: null,
       blocks: documentAnchorsOf(Buffer.from(sourceBytes).toString("utf8")),
+    };
+  if (kind === "whiteboard")
+    return {
+      kind,
+      value: null,
+      elementIds: null,
+      board: loadWhiteboard(Buffer.from(sourceBytes).toString("utf8")).board,
     };
   if (!["diagram", "component", "catalog-entry"].includes(kind))
     return { kind, value: null, elementIds: null };
@@ -341,9 +364,11 @@ registerRevisionHook({
  * test), and its reader label (`published_anchor_label`) becomes the empty
  * string. The rule is the one a draft-access re-attach follows
  * (comment-services.mjs): an element or a story step the publication has,
- * never a rect, which is always placeable and so proves nothing about the
+ * never a rect (a board's area likewise), which is always placeable and so proves nothing about the
  * publication, and never the editor's label, which may name or describe a
- * draft. Every other thread keeps its reader copy; draft threads (no
+ * draft. The copy is placed on the published revision
+ * (`placeAnchor`): a whiteboard thread's box is the publication's, not the
+ * draft's, and it moves with each publication. Every other thread keeps its reader copy; draft threads (no
  * publication) have none and stay as they are. A published revision that
  * is not found changes nothing.
  */
@@ -352,7 +377,9 @@ export async function followPublicationAnchors(
   { documentId, kind, revisionDocumentId, revisionId },
 ) {
   const behind = await tx.comments.readerAnchorsBehind(documentId);
-  const candidates = behind.filter((anchor) => anchor.kind !== "rect");
+  const candidates = behind.filter(
+    (anchor) => anchor.kind !== "rect" && !anchor.rect,
+  );
   if (!candidates.length) return;
   const bytes = await tx.comments.revisionSource(
     revisionDocumentId,
@@ -362,6 +389,8 @@ export async function followPublicationAnchors(
   const source = await readSource(kind, bytes);
   await tx.comments.followPublication({
     documentId,
-    anchors: candidates.filter((anchor) => anchorExists(source, anchor)),
+    anchors: candidates
+      .filter((anchor) => anchorExists(source, anchor))
+      .map((anchor) => ({ anchor, published: placeAnchor(source, anchor) })),
   });
 }

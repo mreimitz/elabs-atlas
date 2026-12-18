@@ -141,9 +141,12 @@ const CREATE_TOOLS = Object.freeze({
  */
 const FACADE_VERBS = Object.freeze({
   // DG-533: a board save or create in Public, as a story's.
+  // DG-541: what a restore brings back is in this board's own history, which a
+  // Personal copy does not have: a change with no copy.
   whiteboard: Object.freeze({
     write: { kind: "save" },
     create: { kind: "create", field: "folderId" },
+    restore: { kind: "live", documents: (args) => [args.documentId] },
   }),
   // DG-554: a chart save or create in Public, as a board's. DG-574: a chart
   // made in a Public document, or moved out of it, is a change with no copy.

@@ -12,6 +12,9 @@
  * diagram's or a document's menu never shows a board entry and the other way round.
  */
 
+import type { WhiteboardAnchor } from "../comments/model";
+import type { WhiteboardScope } from "../routes/use-hash";
+
 export type DiagramTargetKind =
   "node" | "flow" | "zone" | "lane" | "message" | "step";
 
@@ -60,6 +63,19 @@ export interface DocumentSurface {
 export interface BoardSurface {
   applies(command: string): boolean;
   run(command: string): void;
+  /** DG-541: the place this target is, for a link and a comment; only on the board's own page. */
+  place?: BoardPlace;
+}
+
+/** DG-541: a place on a whiteboard: what a link to it names and what a comment there hangs on. */
+export interface BoardPlace {
+  path: string;
+  title?: string;
+  scope: WhiteboardScope;
+  anchor: WhiteboardAnchor;
+  label: string;
+  /** Shows who can open a link to this place. */
+  onShare?: () => void;
 }
 
 const BOARD_KINDS: ReadonlySet<string> = new Set([

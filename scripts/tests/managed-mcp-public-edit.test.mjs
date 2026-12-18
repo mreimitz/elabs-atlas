@@ -624,6 +624,86 @@ test("DG-574: a stale save of a Public chart, story or whiteboard answers as an 
   assert.equal(w.copies.length, 0);
 });
 
+test("DG-541: bringing back a Public board's objects needs editLive and an author, and makes no copy", async () => {
+  // What comes back is in the Public board's own history, which a Personal copy does not have.
+  const w = world();
+  Object.assign(w.documents.get(PUBLIC_DOC), { kind: "whiteboard" });
+  const sticky = (id) =>
+    `  - { id: ${id}, type: sticky, box: { x: 0, y: 0, w: 160, h: 160 } }\n`;
+  const EARLIER = ID(77);
+  const texts = new Map([
+    [HEAD, `whiteboard: 1\ntitle: Platform\nobjects:\n${sticky("kept")}`],
+    [
+      EARLIER,
+      `whiteboard: 1\ntitle: Platform\nobjects:\n${sticky("kept")}${sticky("gone")}`,
+    ],
+  ]);
+  const saves = [];
+  const stub = {};
+  const tools = createManagedTools({
+    reads: {
+      ...w.reads,
+      getRevision: async ({ documentId, revisionId }) => ({
+        id: revisionId,
+        documentId,
+        yaml: texts.get(revisionId),
+        schemaVersion: "1",
+      }),
+    },
+    writes: {
+      async saveRevision({ documentId, input }) {
+        saves.push({ documentId, input });
+        return {
+          value: { id: ID(501), documentId, yaml: input.yaml },
+          etag: '"saved"',
+        };
+      },
+    },
+    copies: w.copyAdapter,
+    proposals: w.proposals,
+    history: stub,
+    deletions: stub,
+    personal: stub,
+    moves: stub,
+  });
+  const whiteboard = tools.find(({ name }) => name === "whiteboard");
+  const ask = (actor, extra = {}) =>
+    context(actor, {
+      verb: "restore",
+      documentId: PUBLIC_DOC,
+      fromRevisionId: EARLIER,
+      ids: ["gone"],
+      etag: AS_AUTHOR.etag,
+      expectedRevisionId: HEAD,
+      ...extra,
+    });
+  const code = async (ctx) => {
+    const error = await whiteboard.run(ctx).then(
+      () => assert.fail("expected a refusal"),
+      (e) => e,
+    );
+    return [
+      toolFailure(error, whiteboard.mapErrorFor(ctx.state)).code,
+      whiteboard.errorExtra(ctx.state).reason,
+    ];
+  };
+  assert.deepEqual(await code(ask(OWNER)), [
+    "conflict",
+    PUBLIC_EDIT_REASONS.required,
+  ]);
+  assert.equal((await code(ask(READER, { editLive: true })))[0], "forbidden");
+  assert.deepEqual([saves.length, w.copies.length], [0, 0]);
+
+  const live = await whiteboard.run(ask(OWNER, { editLive: true }));
+  assert.equal(live.live, true);
+  assert.deepEqual(live.restored, { gone: "gone" });
+  assert.equal(saves.length, 1);
+  assert.equal(saves[0].documentId, PUBLIC_DOC);
+  assert.deepEqual(saves[0].input.returnedFromRevisionIds, [EARLIER]);
+  assert.match(saves[0].input.yaml, /id: gone/);
+  assert.equal(w.copies.length, 0);
+});
+
 test("document_copy and the guard are wired into the tool list", () => {
   const stub = {};
   const offered = (copies) =>

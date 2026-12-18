@@ -111,7 +111,22 @@ async function whiteboardWorld({ readerId } = {}) {
       };
     },
   };
+  // DG-541: what getAssetGrants answers or throws for an author; a reader may not see it.
+  const access = {
+    value: {
+      items: [{ principalId: "p-1", role: "viewer" }],
+      inherited: [],
+      generalAccess: { scope: "restricted" },
+    },
+    fault: null,
+  };
   const writes = {
+    getAssetGrants: async ({ actor, documentId }) => {
+      if (!readable(actor, documentId)) throw notFound();
+      if (actor.id !== author.id) throw new StoreError("forbidden");
+      if (access.fault) throw access.fault;
+      return { value: structuredClone(access.value), etag: "grants" };
+    },
     saveRevision: async ({ actor, documentId, input, ifMatch, dryRun }) => {
       if (!readable(actor, documentId)) throw notFound();
       if (actor.id !== author.id) throw notFound();
@@ -213,6 +228,7 @@ async function whiteboardWorld({ readerId } = {}) {
   const listings = { count: 0, fault: null };
   const stub = {};
   const tools = createManagedTools({
+    appOrigin: "https://atlas.test",
     reads,
     writes,
     history: stub,
@@ -323,6 +339,7 @@ async function whiteboardWorld({ readerId } = {}) {
     pictures,
     listings,
     inputs,
+    access,
   };
 }
 
@@ -2346,4 +2363,138 @@ test("DG-538: a reader cannot make, fill, change or remove a layout, or preview 
       assert.equal(Object.hasOwn(answer.value, "layouts"), false);
     }
   assert.equal(saves.length, 0);
+});
+
+test("DG-541: link answers the address of a board or of a place on it, and who can open it", async () => {
+  const readerId = ID(101);
+  const reader = actorFor(readerId);
+  const { call, board, access } = await whiteboardWorld({ readerId });
+  const url = `https://atlas.test/#m/doc/${board}`;
+  const whole = await call({ verb: "link", documentId: board });
+  assert.equal(whole.ok, true, JSON.stringify(whole.value));
+  assert.equal(whole.value.url, url);
+  assert.deepEqual(whole.value.scope, { type: "board" });
+  assert.deepEqual(whole.value.audience, {
+    grants: [{ principalId: "p-1", role: "viewer" }],
+    inherited: [],
+    generalAccess: { scope: "restricted" },
+  });
+  for (const [scope, part] of [
+    [{ type: "object", id: "n5" }, "object=n5"],
+    [
+      { type: "rect", rect: { x: -10.5, y: 0, w: 300, h: 200 } },
+      "rect=-10.5,0,300,200",
+    ],
+  ]) {
+    const { value } = await call({ verb: "link", documentId: board, scope });
+    assert.equal(value.url, `${url}&${part}`);
+    assert.deepEqual(value.scope, scope);
+  }
+  const missing = await call({
+    verb: "link",
+    documentId: board,
+    scope: { type: "frame", id: "f-none" },
+  });
+  assert.equal(missing.ok, true);
+  assert.equal(missing.value.url, undefined, "no address for nothing");
+  assert.equal(missing.value.target.code, "target-missing");
+  const long = await call({
+    verb: "link",
+    documentId: board,
+    scope: { type: "rect", rect: { x: 1e-20, y: 0, w: 1, h: 1 } },
+  });
+  assert.equal(long.value.code, "invalid-request");
+  // A reader may share the address, and learns nothing about who has access.
+  const read = await call({ verb: "link", documentId: board }, reader);
+  assert.equal(read.value.url, url);
+  assert.equal(read.value.audience, null);
+  // In a library the board has no access of its own.
+  access.fault = Object.assign(new StoreError("asset-grants-refused"), {
+    reason: "public-library",
+  });
+  const library = await call({ verb: "link", documentId: board });
+  assert.deepEqual(library.value.audience, { library: "public-library" });
+  const refused = await call(
+    { verb: "link", documentId: board },
+    actorFor(ID(999)),
+  );
+  assert.equal(refused.value.code, "not-found");
+  assert.doesNotMatch(JSON.stringify(refused.value), /Release board/);
+});
+
+test("DG-541: restore brings deleted objects back as one new revision; dryRun lists collisions and rebinding first", async () => {
+  const readerId = ID(101);
+  const reader = actorFor(readerId);
+  const { call, board, append, saves, inputs, retired, tag, docs } =
+    await whiteboardWorld({ readerId });
+  const item = (id, x, rest = "type: sticky") =>
+    `  - { id: ${id}, ${rest}, box: { x: ${x}, y: 0, w: 100, h: 100 } }`;
+  const yaml = (...lines) =>
+    ["title: Release board", "whiteboard: 1", "objects:", ...lines, ""].join(
+      "\n",
+    );
+  const arrow =
+    "  - { id: c1, type: connector, from: { object: a, anchor: right }, to: { object: b, anchor: left } }";
+  const from = append(
+    board,
+    yaml(item("a", 0), item("b", 300), item("keep", 600), arrow),
+  );
+  // Since then: both stickies and the connector deleted, and "b" drawn anew as another thing.
+  const head = append(
+    board,
+    yaml(item("keep", 600), item("b", 900, "type: shape, shape: rect")),
+  );
+  retired.set(head, ["a", "c1"]);
+  const args = {
+    verb: "restore",
+    documentId: board,
+    fromRevisionId: from,
+    ids: ["a", "b", "c1"],
+    etag: tag(head),
+    expectedRevisionId: head,
+  };
+  const planned = await call({ ...args, dryRun: true });
+  assert.equal(planned.ok, true, JSON.stringify(planned.value));
+  assert.equal(planned.value.dryRun, true);
+  assert.equal(saves.length, 0, "nothing was written");
+  assert.equal(docs.get(board).headRevisionId, head);
+  const codes = planned.value.notes.map(({ code, id }) => `${code} ${id}`);
+  const { restored } = planned.value;
+  assert.deepEqual(Object.keys(restored).sort(), ["a", "b", "c1"]);
+  assert.equal(restored.a, "a");
+  assert.notEqual(restored.b, "b", "the ID is taken by another object");
+  assert.ok(codes.includes("id-in-use b"), codes.join());
+  assert.ok(codes.includes("rebound c1"), codes.join());
+
+  const key = "11111111-2222-4333-8444-555555555555";
+  const done = await call({ ...args, idempotencyKey: key });
+  assert.equal(done.ok, true, JSON.stringify(done.value));
+  assert.deepEqual(done.value.restored, restored, "as the dry run said");
+  assert.deepEqual(inputs.at(-1).returnedFromRevisionIds, [from]);
+  assert.match(saves[0], /id: keep\b/);
+  assert.match(saves[0], new RegExp(`object: ${restored.b}\\b`));
+  assert.equal(docs.get(board).headRevisionId, done.value.revision.id);
+  await call({ ...args, idempotencyKey: key });
+  assert.equal(saves.length, 1, "a retry writes no second revision");
+
+  const stale = await call(args);
+  assert.equal(stale.value.code, "precondition-failed");
+  const now = {
+    ...args,
+    etag: done.value.etag,
+    expectedRevisionId: done.value.revision.id,
+  };
+  const again = await call({ ...now, ids: ["a"] });
+  assert.equal(again.ok, false, "it is on the board");
+  assert.equal(again.value.code, "invalid-request");
+  assert.equal(
+    (await call({ ...now, ids: ["nope"] })).value.code,
+    "invalid-request",
+  );
+  assert.equal(
+    (await call({ ...now, fromRevisionId: ID(1234) })).value.code,
+    "invalid-request",
+  );
+  assert.equal((await call({ ...now }, reader)).ok, false);
+  assert.equal(saves.length, 1);
 });

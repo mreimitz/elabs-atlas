@@ -102,8 +102,8 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
     const thread = async (d, by, entries, extra = {}) => {
       const id = randomUUID();
       await client.query(
-        `INSERT INTO comment_threads(id,document_id,anchor,anchor_label,revision_id,mode,created_by,created_at,status,resolved_by,resolved_at,resolved_note,resolved_revision_id)
-         VALUES($1,$2,'{"kind":"block","blockId":"report"}','Report',$3,'comment',$4,$5,$6,$7,$8,$9,$10)`,
+        `INSERT INTO comment_threads(id,document_id,anchor,anchor_label,revision_id,mode,created_by,created_at,status,resolved_by,resolved_at,resolved_note,resolved_revision_id,orphaned,orphaned_revision_id)
+         VALUES($1,$2,$11,$12,$3,'comment',$4,$5,$6,$7,$8,$9,$10,$13,$14)`,
         [
           id,
           d.id,
@@ -115,6 +115,10 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
           extra.resolvedBy ? "2026-11-25T08:00:00.000Z" : null,
           extra.resolvedBy ? "Fixed" : null,
           extra.resolvedBy ? d.headRevisionId : null,
+          extra.anchor ?? { kind: "block", blockId: "report" },
+          extra.label ?? "Report",
+          extra.orphaned ?? false,
+          extra.orphaned ? d.headRevisionId : null,
         ],
       );
       for (const [n, e] of entries.entries()) {
@@ -170,7 +174,8 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
         actorId: bob.id,
         createdAt: AT,
       });
-    const reportText = `# Report\n\n${picture(shown)}\n::block{ref="blk/${chart}"}\n\n::block{ref="blk/${table}"}\n\n::block{ref="blk/${hero}"}\n`;
+    // Its section {#report} holds the comments; the later edit drops it, the restore brings it back.
+    const reportText = `# Report {#report}\n\n${picture(shown)}\n::block{ref="blk/${chart}"}\n\n::block{ref="blk/${table}"}\n\n::block{ref="blk/${hero}"}\n`;
     const report = await create(bob, platform, "Report", reportText, {
       id: reportId,
       kind: "doc",
@@ -291,6 +296,28 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
       ),
       { kind: "whiteboard", assetIds: [photo] },
     );
+    // Comments on an object, on a frame that is gone since, and on an area of the board (DG-541).
+    await thread(board, carol, [{ by: carol, body: "On the API" }], {
+      anchor: {
+        kind: "whiteboard",
+        object: "s-api",
+        box: { x: 80, y: 40, w: 200, h: 120 },
+      },
+      label: "API",
+    });
+    await thread(board, bob, [{ by: bob, body: "On a frame, now gone" }], {
+      anchor: {
+        kind: "whiteboard",
+        frame: "f-gone",
+        box: { x: 0, y: 900, w: 400, h: 300 },
+      },
+      label: "Old frame",
+      orphaned: true,
+    });
+    await thread(board, bob, [{ by: bob, body: "On this area" }], {
+      anchor: { kind: "whiteboard", rect: { x: 10, y: 20, w: 300, h: 120 } },
+      label: "Area",
+    });
     const themeValue = parse(
         await read("../../tests/fixtures/design/corporate.theme.yaml"),
       ),
@@ -360,7 +387,7 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
           "SELECT s.file_name,s.media_type,o.content_hash FROM document_import_sources s JOIN asset_objects o ON o.id=s.asset_id WHERE s.document_id=$1",
         ),
         comments: await rows(
-          "SELECT t.status,t.resolved_by,t.resolved_note,t.created_by,t.anchor,e.author_id,e.body,e.mentions,e.via,e.created_at,o.content_hash FROM comment_threads t JOIN comment_entries e ON e.thread_id=t.id LEFT JOIN asset_objects o ON o.id=e.picture_id WHERE t.document_id=$1 ORDER BY e.body",
+          "SELECT t.status,t.resolved_by,t.resolved_note,t.created_by,t.anchor,t.anchor_label,t.orphaned,e.author_id,e.body,e.mentions,e.via,e.created_at,o.content_hash FROM comment_threads t JOIN comment_entries e ON e.thread_id=t.id LEFT JOIN asset_objects o ON o.id=e.picture_id WHERE t.document_id=$1 ORDER BY e.body",
         ),
       };
     };
@@ -455,6 +482,19 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
       backup,
     );
     assert.deepEqual(applied.results, { created: all.length });
+    assert.deepEqual(
+      (await state(board.id)).comments.map((c) => [
+        c.body,
+        c.anchor.object ?? c.anchor.frame ?? c.anchor.rect,
+        c.orphaned,
+      ]),
+      [
+        ["On a frame, now gone", "f-gone", true],
+        ["On the API", "s-api", false],
+        ["On this area", { x: 10, y: 20, w: 300, h: 120 }, false],
+      ],
+      "the board's comments are where they were",
+    );
 
     const knownOnly = (s) => ({
       ...s,

@@ -93,6 +93,7 @@ import {
 } from "../../spec/whiteboard-stickies.mjs";
 import { fieldBreaks, labelBox } from "../board-text";
 import { createHistory, type History } from "../history";
+import { pickLabel } from "../pick-label";
 import { noteThings } from "../returned-things";
 import {
   fitTransform,
@@ -286,6 +287,14 @@ export interface EditorHost {
   openCellMenu?(cell: CellRef): void;
   /** DG-538: whether to keep the content of layout `id`, which is to be removed. */
   askRemoveLayout?(id: string): void;
+  /**
+   * DG-541: `remove` would take these frames and layouts away. The host runs it, after a question
+   * when other documents show one of them.
+   */
+  beforeRemoval?(
+    parts: readonly { type: "frame" | "layout"; id: string }[],
+    remove: () => void,
+  ): void;
   /** DG-535: Smart assist made a shape of a stroke; `keepStroke` gives the stroke back. */
   strokeFitted?(kind: "line" | "shape"): void;
   /** The board changed after that: the offer to keep the stroke ends. */
@@ -826,12 +835,13 @@ export class EditorController {
     this.show(board, unit);
   }
 
-  /** Glides the camera to `unit`; no move when the visible canvas shows it already. */
+  /** Brings `unit` into view; no move when the visible canvas shows it already. */
   private show(board: WhiteboardBoard, unit: string): void {
     this.showRect(unitBounds(this.store.view ?? board, unit));
   }
 
-  private showRect(bounds: Rect | null): void {
+  /** Brings a rectangle of the board into view; no move when it is. */
+  showRect(bounds: Rect | null): void {
     const size = this.host.viewport?.();
     if (!bounds || !size || size.width <= 0 || size.height <= 0) return;
     const camera = this.store.getCamera();
@@ -840,7 +850,7 @@ export class EditorController {
   }
 
   /** A camera move a person asked for, gliding over `--t-slow` (instant without frames). */
-  private glideTo(target: ViewTransform): void {
+  glideTo(target: ViewTransform): void {
     const ms = this.host.fitMs?.() ?? 0;
     const frame = this.host.frame;
     if (ms <= 0 || !frame) {
@@ -1884,12 +1894,40 @@ export class EditorController {
   askRemoveLayout(id: string): void {
     const layout = soleLayout(this.store.board, [id]);
     if (!layout || this.busy) return;
-    if (layout.cells.some((cell) => cell.members.length > 0))
-      if (this.host.askRemoveLayout) {
-        this.host.askRemoveLayout(id);
-        return;
-      }
-    this.removeLayout(id, true);
+    const ask = this.host.askRemoveLayout;
+    const full = layout.cells.some((cell) => cell.members.length > 0);
+    this.beforeRemoval([id], () => {
+      if (full && ask) ask(id);
+      else this.removeLayout(id, true);
+    });
+  }
+
+  /** Deletes `units`; what was in a cell leaves that cell selected. */
+  private removeUnits(units: readonly string[], cell?: CellRef): void {
+    this.beforeRemoval(units, (result) => {
+      const select = cell ? undefined : [];
+      this.run(EDITOR_LABELS.remove(units.length), result, select);
+      if (cell) this.enterCell(cell);
+    });
+  }
+
+  /** Runs `remove`, through the host when it takes a frame or a layout with it (DG-541). */
+  private beforeRemoval(
+    units: readonly string[],
+    remove: (result: EditResult) => void,
+  ): void {
+    const removal = () => removeCommand(this.store.text, units, this.options());
+    const result = removal();
+    const gone = new Set(result.ok ? result.ids : []);
+    const parts = (this.store.board?.objects ?? []).flatMap(({ id, type }) =>
+      gone.has(id) && (type === "frame" || type === "layout")
+        ? [{ type, id }]
+        : [],
+    );
+    if (parts.length > 0 && this.host.beforeRemoval)
+      // The board may have changed before the answer.
+      this.host.beforeRemoval(parts, () => remove(removal()));
+    else remove(result);
   }
 
   /** Removes a layout, with or without what is in its cells. */
@@ -1945,11 +1983,7 @@ export class EditorController {
     }
     if (key === "Delete" || key === "Backspace") {
       if (content.length > 0) {
-        this.run(
-          EDITOR_LABELS.remove(content.length),
-          removeCommand(this.store.text, content, this.options()),
-        );
-        this.enterCell(ref);
+        this.removeUnits(content, ref);
       }
       return true;
     }
@@ -2929,22 +2963,7 @@ export class EditorController {
 
   /** The header of the menu: the object's words or kind, the count, or the board. */
   menuLabel(target: BoardMenuTarget): string {
-    if (target.kind === "board-canvas") return EDITOR_LABELS.menuCanvas;
-    if (target.kind === "board-selection")
-      return EDITOR_LABELS.selected(target.ids.length);
-    const object = this.store.board?.objects.find(
-      (o) => o.id === target.ids[0],
-    );
-    const field = textFieldOf(object);
-    const words = field
-      ? String((object as Record<string, unknown>)[field] ?? "").trim()
-      : "";
-    const first = words.split("\n")[0]!;
-    if (!first && object?.type === "layout")
-      return EDITOR_LABELS.layouts[object.layout];
-    if (first)
-      return first.length > 40 ? `${first.slice(0, 39).trimEnd()}…` : first;
-    return EDITOR_LABELS.kinds[object?.type ?? ""] ?? EDITOR_LABELS.menuCanvas;
+    return pickLabel(this.store.board, target.ids);
   }
 
   /** Whether `command` is offered for `target` (a locked object offers Unlock only). */
@@ -3241,8 +3260,7 @@ export class EditorController {
     }
     if (!mod && !alt && (key === "Delete" || key === "Backspace")) {
       if (selection.length === 0) return false;
-      const result = removeCommand(this.store.text, selection, this.options());
-      this.run(EDITOR_LABELS.remove(selection.length), result, []);
+      this.removeUnits(selection);
       return true;
     }
     if (!mod && !alt && key === "Tab") return this.step(shift ? -1 : 1);

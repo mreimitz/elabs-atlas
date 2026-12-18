@@ -15,7 +15,26 @@ export type CommentAnchor =
   | { kind: "story"; stepIndex: number }
   /** DG-218: one entry of a catalog file, by its slug (plan §2.6: panel only, never drawn). */
   | { kind: "entry"; key: string }
-  | DocumentAnchor;
+  | DocumentAnchor
+  | WhiteboardAnchor;
+
+/** A rectangle of a whiteboard, in board units. */
+export interface BoardRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * DG-541: a comment on a whiteboard (`server/managed/comment-anchors-whiteboard.mjs`): one object
+ * or frame, which it follows by ID, or an area. `box` is where the target was last, as the server
+ * writes it: a removed target still has a place to show.
+ */
+export type WhiteboardAnchor =
+  | { kind: "whiteboard"; object: string; box?: BoardRect }
+  | { kind: "whiteboard"; frame: string; box?: BoardRect }
+  | { kind: "whiteboard"; rect: BoardRect };
 
 /**
  * DG-208: the anchors of a Markdown document (`server/managed/comment-anchors-document.mjs`).
@@ -234,8 +253,26 @@ export function parseAnchor(value: unknown): CommentAnchor {
     anchor.kind === "embed"
   )
     return parseDocumentAnchor(anchor);
+  if (anchor.kind === "whiteboard") return parseWhiteboardAnchor(anchor);
   // A kind a later item adds: not drawable here.
   throw new CommentPayloadError("comment anchor kind");
+}
+
+function boardRectOf(value: unknown): BoardRect {
+  const rect = record(value, "board rect");
+  const { x, y, w, h } = rect;
+  if (![x, y, w, h].every((n) => typeof n === "number" && Number.isFinite(n)))
+    throw new CommentPayloadError("board rect");
+  return { x, y, w, h } as BoardRect;
+}
+
+function parseWhiteboardAnchor(anchor: Json): WhiteboardAnchor {
+  if (anchor.rect !== undefined)
+    return { kind: "whiteboard", rect: boardRectOf(anchor.rect) };
+  const box = anchor.box === undefined ? {} : { box: boardRectOf(anchor.box) };
+  return anchor.frame === undefined
+    ? { kind: "whiteboard", object: str(anchor.object, "object id"), ...box }
+    : { kind: "whiteboard", frame: str(anchor.frame, "frame id"), ...box };
 }
 
 const optionalStr = (value: unknown, what: string): string | undefined =>
@@ -507,6 +544,7 @@ export function parseThreadList(value: unknown): CommentThreadList {
           "rect",
           "story",
           "entry",
+          "whiteboard",
           ...DOCUMENT_ANCHOR_KINDS,
         ].includes(String(kind.kind))
       )
@@ -767,6 +805,8 @@ export function anchorWords(
       anchor.blockId
     );
   if (anchor.kind === "embed") return anchor.ref;
+  if (anchor.kind === "whiteboard" && !("rect" in anchor))
+    return "frame" in anchor ? anchor.frame : anchor.object;
   return "Area";
 }
 

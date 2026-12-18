@@ -16,10 +16,24 @@
  * another page asks first, in the page's leave dialog (`leave-dialog.tsx`). When the server stops the
  * editing, a note over the read-only board says that it was not added.
  */
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { armLeaveGuard } from "../../managed/block-form-guard";
-import { parseRoute, useRoute } from "../../routes/use-hash";
+import {
+  parseRoute,
+  readWhiteboardScope,
+  useRoute,
+  writeWhiteboardScope,
+  type WhiteboardScope,
+} from "../../routes/use-hash";
 import { modeActions } from "../../shell/mode-store";
+import { managedClient } from "../../managed/store";
+import { withDeadline } from "../../managed/timed-loader";
 import { uploadCount, uploadsPending } from "../../state/document-uploads";
 import { managedDocumentId, managedPath } from "../../state/managed-path";
 import {
@@ -27,6 +41,8 @@ import {
   markdownTextStore,
   useManagedEditing,
 } from "../../managed/editing/use-managed-editing";
+import { BoardPageContext, type BoardPage } from "../board-page";
+import { partUsesReader } from "../part-uses";
 import { WhiteboardView } from "../whiteboard-view";
 import { NOTE, NOTES } from "./board-note";
 import { EDITOR_LABELS } from "./editor-labels";
@@ -66,6 +82,49 @@ function useUploadsLeaveGuard(path: string, armed: boolean): void {
   }, [path, armed, route]);
 }
 
+/**
+ * DG-541: what the view and the editor need to link to a spot on this board and to comment on it.
+ * The linked spot is there until the board has moved to it; another link brings the next one.
+ */
+function useBoardPageValue(
+  path: string,
+  title: string | undefined,
+  scope: WhiteboardScope | undefined,
+  onShare: (() => void) | undefined,
+): BoardPage {
+  // The page gives a new function with every render.
+  const share = useRef(onShare);
+  useEffect(() => {
+    share.current = onShare;
+  });
+  const shares = onShare !== undefined;
+  const part = scope ? writeWhiteboardScope(scope) : null;
+  const [arrived, setArrived] = useState<string | null>(null);
+  if (part === null && arrived !== null) setArrived(null);
+  const uses = useMemo(() => {
+    const id = managedDocumentId(path);
+    if (!id) return undefined;
+    return partUsesReader((name, cursor) =>
+      withDeadline((signal) =>
+        managedClient().usedIn(id, { part: name, cursor, limit: 100, signal }),
+      ),
+    );
+  }, [path]);
+  return useMemo(
+    () => ({
+      path,
+      title,
+      // Read from its words: the route is a new object with every change of the address.
+      scope:
+        part === null || part === arrived ? null : readWhiteboardScope([part]),
+      onArrived: () => setArrived(part),
+      ...(shares ? { onShare: () => share.current?.() } : {}),
+      uses,
+    }),
+    [path, title, part, arrived, shares, uses],
+  );
+}
+
 export function ManagedWhiteboard({
   path,
   savedText,
@@ -73,6 +132,9 @@ export function ManagedWhiteboard({
   editing,
   title,
   onRetry,
+  scope,
+  places = true,
+  onShare,
 }: {
   /** The page's document path; the held text is used only while it is this board's. */
   path: string;
@@ -84,7 +146,14 @@ export function ManagedWhiteboard({
   editing: boolean;
   title?: string;
   onRetry?: () => void;
+  /** DG-541: the spot on the board the address names. */
+  scope?: WhiteboardScope;
+  /** Whether links and comments belong here (not in a presentation or a bare preview). */
+  places?: boolean;
+  /** Shows who can open a link to a place on this board. */
+  onShare?: () => void;
 }) {
+  const boardPage = useBoardPageValue(path, title, scope, onShare);
   const text = useSyncExternalStore(markdownTextStore.subscribe, heldText);
   const shown = useSyncExternalStore(markdownTextStore.subscribe, heldPath);
   // "Editing stopped." for this board: the server refused its save for good.
@@ -118,19 +187,21 @@ export function ManagedWhiteboard({
   useUploadsLeaveGuard(path, edits);
   if (edits)
     return (
-      <WhiteboardEditor
-        text={text}
-        onChange={setText}
-        title={title}
-        cameraKey={path}
-        retiredIds={highestRetiredIds}
-        savedText={savedText}
-        assets={assets}
-        images={images}
-      />
+      <BoardPageContext.Provider value={places ? boardPage : null}>
+        <WhiteboardEditor
+          text={text}
+          onChange={setText}
+          title={title}
+          cameraKey={path}
+          retiredIds={highestRetiredIds}
+          savedText={savedText}
+          assets={assets}
+          images={images}
+        />
+      </BoardPageContext.Provider>
     );
   return (
-    <>
+    <BoardPageContext.Provider value={places ? boardPage : null}>
       <WhiteboardView
         state={{ status: "ready", text: held ? text : savedText }}
         onRetry={onRetry}
@@ -143,6 +214,6 @@ export function ManagedWhiteboard({
           </p>
         </div>
       ) : null}
-    </>
+    </BoardPageContext.Provider>
   );
 }

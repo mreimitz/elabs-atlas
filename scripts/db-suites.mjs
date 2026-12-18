@@ -23,6 +23,9 @@ export const DB_SUITES = [
   "scripts/integration/managed-content-idempotency.test.mjs",
   "scripts/integration/managed-whiteboard.test.mjs",
   "scripts/integration/managed-whiteboard-placement.test.mjs",
+  // DG-541: each its own database (template-versions-fixture).
+  "scripts/integration/managed-whiteboard-comments.test.mjs",
+  "scripts/integration/managed-whiteboard-used-in.test.mjs",
   "scripts/integration/managed-chart.test.mjs",
   "scripts/integration/managed-mcp-assets.test.mjs",
   "scripts/integration/managed-document-kind.test.mjs",

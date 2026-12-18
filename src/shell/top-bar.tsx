@@ -9,7 +9,7 @@ import { allDocuments } from "../managed/library-collections";
 import { useDesignDraftPage } from "../managed/profile/design-draft-place";
 import { useManagedNav } from "../managed/store";
 import { useEditKeyOff } from "./keymap";
-import { barControls, documentExports } from "./bar-controls";
+import { barComments, barControls, documentExports } from "./bar-controls";
 import { FlowAnimationControl } from "../particles/animation-control";
 import { DrillBreadcrumb } from "../interaction/drill-breadcrumb";
 import { BrowserBreadcrumb } from "../home/browser-navigation";
@@ -1049,11 +1049,8 @@ export function TopBar() {
               />
             ) : null}
             {/* DG-218: an Image asset's comments toggle, where a diagram's sits; DG-272 (owner
-              2026-10-27): a Markdown document's too, right of Edit. */}
-            {onDoc &&
-            !bar.diagram &&
-            !compact &&
-            (documentKind === "image" || documentKind === "doc") ? (
+              2026-10-27): a Markdown document's too, right of Edit; DG-541: a whiteboard's. */}
+            {onDoc && !bar.diagram && !compact && barComments(documentKind) ? (
               <CommentsToggle />
             ) : null}
             {/* DG-411: no Export while a story is edited (the compact bar's menu keeps its item,
@@ -1138,9 +1135,7 @@ export function TopBar() {
                     viewChoices={viewChoices}
                     profileEditor={edit && profileKind}
                     phone={isMobile}
-                    comments={
-                      documentKind === "image" || documentKind === "doc"
-                    }
+                    comments={barComments(documentKind)}
                     chart={chartBar}
                     chartEditor={edit && chartEditorOpen}
                     chartReader={chartReaderOpen}

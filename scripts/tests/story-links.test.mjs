@@ -257,7 +257,8 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   // 1.83.0 (DG-548) designs and packages started empty or as a separate copy.
   // 1.84.0 (DG-536) a Media picture imported from a link.
   // 1.85.0 (DG-551) a theme package's files over a link, a new design in an open package draft.
-  assert.equal(contract.info.version, "1.85.0");
+  // 1.86.0 (DG-541) a whiteboard's comment anchors, Used in for one part, links to a place.
+  assert.equal(contract.info.version, "1.86.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

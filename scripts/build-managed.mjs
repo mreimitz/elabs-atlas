@@ -300,6 +300,12 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // DG-536: text as sticky notes, which the editor and the MCP whiteboard operations share
   // (imports nothing).
   "src/spec/whiteboard-stickies.mjs",
+  // DG-541: bringing back objects of an earlier revision, which the editor and the MCP
+  // whiteboard facade share.
+  "src/spec/whiteboard-restore.mjs",
+  // DG-541: what changed between two versions of a whiteboard, which the version comparison
+  // (server/managed/revision-digest.mjs) and the browser share.
+  "src/spec/whiteboard-changes.mjs",
   // DG-533: the board starters the hosted MCP whiteboard facade's verb create offers
   // (server/managed/mcp/whiteboard-tools.mjs; SHARED_SPEC_RUNTIME; imports nothing).
   "src/spec/whiteboard-starters.mjs",
@@ -1195,6 +1201,12 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // DG-536: text as sticky notes, which the editor and the MCP whiteboard operations share
   // (imports nothing).
   "src/spec/whiteboard-stickies.mjs",
+  // DG-541: bringing back objects of an earlier revision, which the editor and the MCP
+  // whiteboard facade share.
+  "src/spec/whiteboard-restore.mjs",
+  // DG-541: what changed between two versions of a whiteboard, which the version comparison
+  // (server/managed/revision-digest.mjs) and the browser share.
+  "src/spec/whiteboard-changes.mjs",
   // DG-533: the board starters the MCP whiteboard facade's verb create offers (imports nothing).
   "src/spec/whiteboard-starters.mjs",
   // DG-534: the browser editor's edit commands and selection rules the MCP whiteboard facade runs;
@@ -1608,8 +1620,13 @@ export function opsImportAllowed(file) {
       // commands, whose ID prefixes they use.
       "src/spec/whiteboard-ids.mjs",
       "src/spec/whiteboard-edit.mjs",
+      // DG-541: what two versions of a board differ in (the revision digest reads it).
+      "src/spec/whiteboard-changes.mjs",
       // DG-538: the cells the source checks a layout's tracks with (constants and arithmetic).
       "src/spec/whiteboard-layout.mjs",
+      // DG-541: where an object is, which a board's comments are placed by after every save
+      // (server/managed/comment-anchors-whiteboard.mjs); imports the cells and ink reach here.
+      "src/spec/whiteboard-geometry.mjs",
       // DG-535: the ink reach the edit commands measure strokes with (imports nothing).
       "src/spec/whiteboard-ink.mjs",
       // DG-554: the chart source format server/managed/content-compatibility.mjs checks every

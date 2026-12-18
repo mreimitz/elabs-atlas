@@ -6,6 +6,8 @@
  */
 import {
   Component,
+  lazy,
+  Suspense,
   useEffect,
   useMemo,
   useRef,
@@ -29,6 +31,8 @@ import { RevisionBody, RevisionFrameDefault } from "./revision-body";
 import { COMPARE_MARK_CLASS } from "../history/compare/compare-marks";
 import { formatWhen } from "./session";
 import { managedClient } from "./store";
+
+const BoardPicture = lazy(() => import("../whiteboard/compare/board-picture"));
 
 export const PREVIEW_LABELS = {
   loading: "Loading the saved dependencies…",
@@ -57,6 +61,9 @@ export const PREVIEW_LABELS = {
   design:
     "Shown as this version's exact design file. A design file reads as its text, never as a diagram.",
   designText: (name: string) => `${name}: the design file`,
+  board:
+    "Drawn from this version's exact text. Content placed on the board shows as it is today.",
+  boardLoading: "Loading the whiteboard…",
   region: (name: string, when: string) => `${name}: the version of ${when}`,
   /** The marks as text, for a reader who cannot see the outlines. */
   marked: (summary: string) => `Marked changes: ${summary}.`,
@@ -163,6 +170,16 @@ export function RevisionPreview({
         documentId={documentId}
         revision={revision}
         name={name}
+        bare={bare}
+      />
+    );
+  if (kind === "whiteboard")
+    return (
+      <BoardRevisionPreview
+        documentId={documentId}
+        revision={revision}
+        name={name}
+        tall={tall}
         bare={bare}
       />
     );
@@ -416,6 +433,72 @@ function ProjectRevisionPreview({
       >
         {revision.yaml}
       </pre>
+    </section>
+  );
+}
+
+/** DG-541: a whiteboard's revision: the board its exact text draws. */
+function BoardRevisionPreview({
+  documentId,
+  revision,
+  name,
+  tall,
+  bare,
+}: {
+  documentId: string;
+  revision: ManagedRevision;
+  name: string;
+  tall: boolean;
+  bare: boolean;
+}) {
+  const when = formatWhen(revision.createdAt);
+  const board = (
+    <PreviewBoundary>
+      <Suspense
+        fallback={
+          <StatePanel kind="loading" title={PREVIEW_LABELS.boardLoading} />
+        }
+      >
+        <BoardPicture boardId={documentId} text={revision.yaml} label={name} />
+      </Suspense>
+    </PreviewBoundary>
+  );
+  if (bare)
+    return (
+      <div
+        role="region"
+        data-slot="managed-revision-preview"
+        data-preview="whiteboard"
+        data-bare=""
+        aria-label={name}
+        className="h-full min-h-0 min-w-0"
+      >
+        {board}
+      </div>
+    );
+  return (
+    <section
+      data-slot="managed-revision-preview"
+      data-preview="whiteboard"
+      aria-label={PREVIEW_LABELS.region(name, when)}
+      className="flex min-w-0 flex-col gap-2"
+    >
+      <h4 className="font-medium">
+        {name}
+        <span className="ms-2 font-normal text-muted-foreground">{when}</span>
+      </h4>
+      <Text variant="meta" tone="muted" data-slot="preview-provenance">
+        {PREVIEW_LABELS.board}
+      </Text>
+      <div
+        data-slot="preview-frame"
+        className={cn(
+          "min-w-0 overflow-hidden rounded-md border border-border",
+          tall ? "h-[min(28rem,60dvh)]" : "h-80",
+        )}
+      >
+        {board}
+      </div>
     </section>
   );
 }

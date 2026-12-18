@@ -33,6 +33,9 @@ import { hasTracks } from "../../src/spec/whiteboard-layout.mjs";
  *   "publication".
  */
 
+/** One number as a link writes it: plain digits, no exponent. */
+const LINK_NUMBER = /^-?\d{1,15}(?:\.\d{1,15})?$/;
+
 /** The scope types `resolve` takes. */
 export const WHITEBOARD_SCOPE_TYPES = Object.freeze([
   "board",
@@ -103,6 +106,22 @@ export function readScopeInput(scope) {
   )
     throw bad();
   return { type, rect: { x: rect.x, y: rect.y, w: rect.w, h: rect.h } };
+}
+
+/**
+ * DG-541: the address part (without the `&`) that names `scope`, as the browser writes it
+ * (`src/routes/use-hash.ts` `writeWhiteboardScope`; a test keeps the two equal): empty for the
+ * whole board, null for a rectangle whose numbers no link can carry. `scope` is
+ * `readScopeInput`'s.
+ */
+export function whiteboardScopeParam(scope) {
+  if (scope.type === "board") return "";
+  if (scope.type === "area") return `area=${encodeURIComponent(scope.name)}`;
+  if (scope.type !== "rect") return `${scope.type}=${scope.id}`;
+  const numbers = RECT_KEYS.map((key) => String(scope.rect[key] + 0));
+  return numbers.every((text) => LINK_NUMBER.test(text))
+    ? `rect=${numbers.join(",")}`
+    : null;
 }
 
 const copyRect = (r) => ({ x: r.x, y: r.y, w: r.w, h: r.h });

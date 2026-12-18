@@ -111,7 +111,7 @@ import {
   type AssetViews,
   type DocumentChangedSinceVisit,
   type Publication,
-  type UsedInEntry,
+  type UsedInPage,
   type InboxEntry,
   type NotificationEvent,
   type WatchState,
@@ -987,7 +987,11 @@ export interface ManagedClient {
     signal?: AbortSignal,
   ): Promise<DocumentReferences>;
   /** `GET /documents/{id}/used-in`: the documents that use this one (DG-143). */
-  usedIn(documentId: string, options?: ListOptions): Promise<Page<UsedInEntry>>;
+  usedIn(
+    documentId: string,
+    /** `part` (DG-541): one part of a whiteboard, `frame:<id>`. */
+    options?: ListOptions & { part?: string },
+  ): Promise<UsedInPage>;
   /**
    * `POST /documents/{id}/visit` (DG-143 reader marks): records what the page shows (the
    * publication a reader reads, or the head revision) and returns the parts changed since this
@@ -2631,9 +2635,9 @@ export function createManagedClient(
         parseDocumentReferences,
         signal,
       ),
-    usedIn: async (documentId, { cursor, limit, signal } = {}) =>
+    usedIn: async (documentId, { cursor, limit, part, signal } = {}) =>
       get(
-        `${V1}/documents/${id(documentId)}/used-in${query({ cursor, limit })}`,
+        `${V1}/documents/${id(documentId)}/used-in${query({ cursor, limit, part })}`,
         parseUsedInPage,
         signal,
       ),

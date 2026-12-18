@@ -4,6 +4,8 @@ import {
   restoreDeletedFolderError,
 } from "../routes/deleted.mjs";
 import { VISIT_BODY_BYTES } from "../routes/reader-marks.mjs";
+import { usedInFilters } from "../routes/used-in.mjs";
+import { USED_IN_PART } from "../used-in-services.mjs";
 import { ASSET_KIND_IDS } from "../asset-kinds.mjs";
 import {
   BATCH_LIMIT,
@@ -186,8 +188,16 @@ export function activityFacade({
       "used-in": {
         hint: "read",
         summary:
-          "One page of the documents whose latest version or current publication uses this document, ordered by title, each with the version it uses; only those you may read are listed or counted. A page may hold fewer than limit entries, even none, while nextCursor is set; follow it (null on the last page). A document you may not read is not-found.",
-        properties: { documentId: DOCUMENT, ...paging() },
+          "One page of the documents whose latest version or current publication uses this document, ordered by title, each with the version it uses; only those you may read are listed or counted. For a whiteboard, part (frame:<id>, layout:<id>, step:<id> or object:<id>) keeps the uses of that part, and unreadableCount says how many uses this page passed that you may not open. A page may hold fewer than limit entries, even none, while nextCursor is set; follow it (null on the last page). A document you may not read is not-found.",
+        properties: {
+          documentId: DOCUMENT,
+          part: {
+            type: "string",
+            pattern: USED_IN_PART.source,
+            description: "One part of a whiteboard, e.g. frame:intro.",
+          },
+          ...paging(),
+        },
         required: ["documentId"],
         example: { documentId: SAMPLE_DOCUMENT, limit: 20 },
         errors: [
@@ -199,7 +209,7 @@ export function activityFacade({
         output: PAGE,
         cost: 2,
         run: ({ actor, args }) => {
-          const filters = { documentId: args.documentId };
+          const filters = usedInFilters(args.documentId, args.part);
           const list = method(usedIn, "usedIn");
           return paginate({
             actor,
@@ -208,12 +218,7 @@ export function activityFacade({
             filters,
             query: { cursor: args.cursor, limit: args.limit },
             list: ({ position, limit }) =>
-              list({
-                actor,
-                documentId: filters.documentId,
-                position,
-                limit,
-              }),
+              list({ actor, ...filters, position, limit }),
           });
         },
       },

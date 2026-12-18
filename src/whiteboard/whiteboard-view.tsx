@@ -21,11 +21,20 @@ import {
   useRef,
   useState,
   type KeyboardEvent,
+  type MouseEvent,
   type PointerEvent,
   type UIEvent,
 } from "react";
+import {
+  PointContextMenu,
+  type PointMenuHandle,
+} from "../interaction/context-menu-entries";
 import type { Point, Rect } from "../spec/whiteboard-source.mjs";
 import { unitBounds } from "../spec/whiteboard-geometry.mjs";
+import { pickAt } from "./board-comments";
+import { placeOf, useBoardPage } from "./board-page";
+import { BoardPlaces } from "./board-places";
+import { visibleRect, type BoardPick } from "./board-scope";
 import { BOARD_INK, glideMs } from "./board-style";
 import { inkOpacity, inkPath } from "./ink/ink-path";
 import {
@@ -59,7 +68,9 @@ import {
   paintGround,
   type GroundPainter,
 } from "../ground/ground-painter";
+import { LONG_PRESS_MS } from "./editor/editor-commands";
 import { WHITEBOARD_LABELS } from "./labels";
+import { pickLabel } from "./pick-label";
 import { recallCamera, rememberCamera } from "./camera-memory";
 import { sceneHaloRects } from "./scene-halo";
 import {
@@ -227,8 +238,11 @@ function WhiteboardCanvas({
 
   // Fit the board once its place has a size (and again when the board text changes), unless the
   // session remembers where this board's camera was (DG-534).
+  // A camera a link has moved already is not fitted over (DG-541).
   useEffect(() => {
-    fitted.current = recallCamera(cameraKey) !== null;
+    fitted.current =
+      recallCamera(cameraKey) !== null ||
+      (cameraKey !== undefined && moved.current);
     if (!fitted.current) fit();
     const element = host.current;
     if (!element || typeof ResizeObserver === "undefined") return;
@@ -260,40 +274,50 @@ function WhiteboardCanvas({
     () => (selected && scene.board ? unitBounds(scene.board, selected) : null),
     [selected, scene],
   );
+  const glideTo = useCallback(
+    (target: ViewTransform) => {
+      const ms = glideMs();
+      if (ms <= 0 || typeof requestAnimationFrame !== "function") {
+        move(target);
+        return;
+      }
+      const run = (glide.current += 1);
+      moved.current = true;
+      let from: ViewTransform | null = null;
+      let start: number | null = null;
+      const step = (now: number) => {
+        if (run !== glide.current) return;
+        // Read with the first frame: a board that has just opened was fitted after this call.
+        from ??= camera.current;
+        start ??= now;
+        const t = Math.min(1, (now - start) / ms);
+        setTransform(glideAt(from, target, t));
+        if (t < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    },
+    [move],
+  );
+  /** Brings a rectangle of the board into view; no move when it is. */
+  const revealRect = useCallback(
+    (bounds: Rect | null) => {
+      const element = host.current;
+      if (!element || !bounds) return;
+      const { width, height } = visibleCanvas(element);
+      if (width <= 0 || height <= 0) return;
+      const from = camera.current;
+      const target = revealTransform(from, bounds, width, height);
+      if (target !== from) glideTo(target);
+    },
+    [glideTo],
+  );
   const reveal = useCallback(
     (id: string) => {
       setSelected(id);
-      const element = host.current;
-      const bounds = scene.board ? unitBounds(scene.board, id) : null;
-      if (element && bounds) {
-        const { width, height } = visibleCanvas(element);
-        const from = camera.current;
-        const target =
-          width > 0 && height > 0
-            ? revealTransform(from, bounds, width, height)
-            : from;
-        const ms = glideMs();
-        if (target === from) {
-          // Already in view: no move.
-        } else if (ms <= 0 || typeof requestAnimationFrame !== "function")
-          move(target);
-        else {
-          const run = (glide.current += 1);
-          moved.current = true;
-          let start: number | null = null;
-          const step = (now: number) => {
-            if (run !== glide.current) return;
-            start ??= now;
-            const t = Math.min(1, (now - start) / ms);
-            setTransform(glideAt(from, target, t));
-            if (t < 1) requestAnimationFrame(step);
-          };
-          requestAnimationFrame(step);
-        }
-      }
-      element?.focus({ preventScroll: true });
+      revealRect(scene.board ? unitBounds(scene.board, id) : null);
+      host.current?.focus({ preventScroll: true });
     },
-    [scene, move],
+    [scene, revealRect],
   );
   const focusBoard = useCallback(
     () => host.current?.focus({ preventScroll: true }),
@@ -332,6 +356,76 @@ function WhiteboardCanvas({
     return () => element.removeEventListener("wheel", onWheel);
   }, [move]);
 
+  // DG-541: the menu of a place on the board (its link and its comments): a right-click, a long
+  // press and Shift+F10. A board drawn away from its page has none, and the browser's stays.
+  const page = useBoardPage();
+  const menu = useRef<PointMenuHandle | null>(null);
+  const press = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** When a finger last touched: the browser's own long-press `contextmenu` is then ignored. */
+  const touchedAt = useRef(-Infinity);
+  const endPress = () => {
+    if (press.current !== null) clearTimeout(press.current);
+    press.current = null;
+  };
+  useEffect(() => endPress, []);
+  /** The object a person selected, else the empty board at the middle of the view. */
+  const pick = useCallback((): BoardPick => {
+    const { x, y, k } = camera.current;
+    const { width, height } = host.current
+      ? visibleCanvas(host.current)
+      : { width: 0, height: 0 };
+    return {
+      ids: selection,
+      point: { x: (width / 2 - x) / k, y: (height / 2 - y) / k },
+    };
+  }, [selection]);
+  const openMenu = (at: Point | null) => {
+    const element = host.current;
+    const { board } = scene;
+    if (!element || !board) return;
+    // The press that opened the menu neither pans the board nor taps when it ends.
+    tap.current = null;
+    pointers.current.clear();
+    const { x, y, k } = camera.current;
+    const target = at
+      ? pickAt(board, { x: (at.x - x) / k, y: (at.y - y) / k })
+      : pick();
+    const [id] = target.ids;
+    if (id !== undefined) setSelected(id);
+    const size = visibleCanvas(element);
+    const below = id === undefined ? null : unitBounds(board, id);
+    const spot =
+      at ??
+      (below
+        ? { x: below.x * k + x, y: (below.y + below.h) * k + y }
+        : { x: size.width / 2, y: size.height / 2 });
+    const { left, top } = element.getBoundingClientRect();
+    menu.current?.openAt(
+      {
+        kind: id === undefined ? "board-canvas" : "board-object",
+        label: pickLabel(board, target.ids),
+        board: {
+          applies: () => false,
+          run: () => undefined,
+          place: placeOf(
+            page,
+            board,
+            target,
+            visibleRect(camera.current, size.width, size.height),
+          ),
+        },
+      },
+      left + spot.x,
+      top + spot.y,
+    );
+  };
+  const onContextMenu = (event: MouseEvent<HTMLDivElement>) => {
+    if (!page) return;
+    event.preventDefault();
+    if (performance.now() - touchedAt.current < 1500) return;
+    openMenu(local(event.currentTarget, event.clientX, event.clientY));
+  };
+
   const twoFingers = () => {
     const [a, b] = [...pointers.current.values()];
     return a && b ? { a, b } : null;
@@ -351,6 +445,15 @@ function WhiteboardCanvas({
       pointers.current.size === 1 && event.button === 0
         ? { x: event.clientX, y: event.clientY }
         : null;
+    endPress();
+    if (event.pointerType !== "touch") return;
+    touchedAt.current = performance.now();
+    if (!page || !tap.current) return;
+    const at = local(element, event.clientX, event.clientY);
+    press.current = setTimeout(() => {
+      press.current = null;
+      openMenu(at);
+    }, LONG_PRESS_MS);
   };
 
   /** A tap or a click selects the tile under it, which offers "Open asset"; beside one, none. */
@@ -374,6 +477,12 @@ function WhiteboardCanvas({
     const previous = pointers.current.get(event.pointerId);
     if (!element || !previous) return;
     const now = local(element, event.clientX, event.clientY);
+    const from = tap.current;
+    if (
+      !from ||
+      Math.hypot(event.clientX - from.x, event.clientY - from.y) > TAP_PX
+    )
+      endPress();
     pointers.current.set(event.pointerId, now);
     const pair = twoFingers();
     if (pair && gesture.current) {
@@ -386,6 +495,7 @@ function WhiteboardCanvas({
   };
 
   const onPointerEnd = (event: PointerEvent<HTMLDivElement>) => {
+    endPress();
     pointers.current.delete(event.pointerId);
     const pair = twoFingers();
     gesture.current = pair ? { start: transform, ...pair } : null;
@@ -408,6 +518,14 @@ function WhiteboardCanvas({
     };
     if (event.key === "Enter" && event.target === event.currentTarget) {
       if (openTile(selected)) event.preventDefault();
+      return;
+    }
+    if (
+      page &&
+      (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey))
+    ) {
+      event.preventDefault();
+      openMenu(null);
       return;
     }
     if (event.key === "Escape" && selected !== null) {
@@ -456,77 +574,89 @@ function WhiteboardCanvas({
       data-slot="whiteboard-view-pane"
       className="relative flex size-full min-h-0 flex-row"
     >
-      <div
-        ref={host}
-        data-slot="whiteboard-view"
-        data-state={empty ? "empty" : "ready"}
-        role="group"
-        aria-roledescription="whiteboard"
-        aria-label={scene.title || WHITEBOARD_LABELS.canvas}
-        tabIndex={0}
-        data-selected={selected ?? undefined}
-        className="relative isolate h-full min-w-0 flex-1 touch-none select-none overflow-hidden bg-canvas outline-none focus-visible:ring-2 focus-visible:ring-(--wb-selection) focus-visible:ring-inset"
-        style={{ ...BOARD_INK, touchAction: "none" }}
-        {...pressGuard}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerEnd}
-        onPointerOver={(event) => {
-          if (tiles && event.pointerType === "mouse")
-            setHovered(tileOf(event.target));
-        }}
-        onPointerLeave={() => setHovered(null)}
-        onDoubleClick={(event) =>
-          void openTile(tileAt(event.clientX, event.clientY))
-        }
-        onKeyDown={onKeyDown}
-        onScroll={onScroll}
-      >
-        <DotPaper ref={paper} gap={16} size={1.25} />
-        {empty ? (
-          <p
-            data-slot="whiteboard-empty"
-            className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground"
-          >
-            {WHITEBOARD_LABELS.empty}
-          </p>
-        ) : null}
-        <svg
-          data-slot="whiteboard-canvas"
-          className="absolute inset-0 size-full"
-          aria-hidden="true"
+      <div className="relative h-full min-w-0 flex-1">
+        <div
+          ref={host}
+          data-slot="whiteboard-view"
+          data-state={empty ? "empty" : "ready"}
+          role="group"
+          aria-roledescription="whiteboard"
+          aria-label={scene.title || WHITEBOARD_LABELS.canvas}
+          tabIndex={0}
+          data-selected={selected ?? undefined}
+          className="relative isolate size-full touch-none select-none overflow-hidden bg-canvas outline-none focus-visible:ring-2 focus-visible:ring-(--wb-selection) focus-visible:ring-inset"
+          style={{ ...BOARD_INK, touchAction: "none" }}
+          {...pressGuard}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerEnd}
+          onContextMenu={onContextMenu}
+          onPointerOver={(event) => {
+            if (tiles && event.pointerType === "mouse")
+              setHovered(tileOf(event.target));
+          }}
+          onPointerLeave={() => setHovered(null)}
+          onDoubleClick={(event) =>
+            void openTile(tileAt(event.clientX, event.clientY))
+          }
+          onKeyDown={onKeyDown}
+          onScroll={onScroll}
         >
-          <g
-            data-slot="whiteboard-camera"
-            data-transform={transformAttribute(transform)}
-            transform={transformAttribute(transform)}
-          >
-            {scene.items.map((item) => (
-              <ViewShape key={item.id} item={item} />
-            ))}
-          </g>
-        </svg>
-        {selectedBox ? (
-          <div
-            data-slot="whiteboard-view-selection"
+          <DotPaper ref={paper} gap={16} size={1.25} />
+          {empty ? (
+            <p
+              data-slot="whiteboard-empty"
+              className="pointer-events-none absolute inset-0 flex items-center justify-center p-6 text-center text-sm text-muted-foreground"
+            >
+              {WHITEBOARD_LABELS.empty}
+            </p>
+          ) : null}
+          <svg
+            data-slot="whiteboard-canvas"
+            className="absolute inset-0 size-full"
             aria-hidden="true"
-            className="pointer-events-none absolute rounded-sm border-2 border-(--wb-selection)"
-            style={{
-              left: transform.x + selectedBox.x * transform.k - SELECTION_GAP,
-              top: transform.y + selectedBox.y * transform.k - SELECTION_GAP,
-              width: selectedBox.w * transform.k + 2 * SELECTION_GAP,
-              height: selectedBox.h * transform.k + 2 * SELECTION_GAP,
-            }}
-          />
-        ) : null}
-        {tiles ? (
-          <TileOverlay
-            tiles={spots}
-            active={hovered ?? selected}
-            selected={selected === null ? undefined : [selected]}
-          />
-        ) : null}
+          >
+            <g
+              data-slot="whiteboard-camera"
+              data-transform={transformAttribute(transform)}
+              transform={transformAttribute(transform)}
+            >
+              {scene.items.map((item) => (
+                <ViewShape key={item.id} item={item} />
+              ))}
+            </g>
+          </svg>
+          {selectedBox ? (
+            <div
+              data-slot="whiteboard-view-selection"
+              aria-hidden="true"
+              className="pointer-events-none absolute rounded-sm border-2 border-(--wb-selection)"
+              style={{
+                left: transform.x + selectedBox.x * transform.k - SELECTION_GAP,
+                top: transform.y + selectedBox.y * transform.k - SELECTION_GAP,
+                width: selectedBox.w * transform.k + 2 * SELECTION_GAP,
+                height: selectedBox.h * transform.k + 2 * SELECTION_GAP,
+              }}
+            />
+          ) : null}
+          {tiles ? (
+            <TileOverlay
+              tiles={spots}
+              active={hovered ?? selected}
+              selected={selected === null ? undefined : [selected]}
+            />
+          ) : null}
+        </div>
+        <BoardPlaces
+          board={scene.board ?? null}
+          camera={transform}
+          canvas={host}
+          moveTo={glideTo}
+          reveal={revealRect}
+          pick={pick}
+          commentKey
+        />
       </div>
       <WhiteboardOutline
         board={scene.board ?? null}
@@ -543,6 +673,15 @@ function WhiteboardCanvas({
         keys={VIEW_ZOOM_KEYS}
       />
       <OutlineToggleSlot />
+      <PointContextMenu
+        handle={menu}
+        slot="whiteboard-context-menu"
+        headerSlot="whiteboard-context-header"
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          focusBoard();
+        }}
+      />
     </div>
   );
 }

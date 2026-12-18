@@ -10,6 +10,7 @@ import type {
 import { parseGeometryValue, type GeometryField } from "./editor-precision";
 import type { EditorController } from "./editor-controller";
 import { EDITOR_LABELS as labels } from "./editor-labels";
+import { PartUsedIn } from "./part-uses-view";
 import { StrokeControls } from "./editor-stroke-controls";
 
 const fields = ["x", "y", "w", "h"] as const;
@@ -156,6 +157,9 @@ export function EditorProperties({
           />
         ) : null}
       </div>
+      {layout || selected.type === "frame" ? (
+        <PartUsedIn part={`${selected.type}:${selected.id}`} />
+      ) : null}
       {layout ? (
         <Button
           type="button"

@@ -201,17 +201,21 @@ test("ink and free connector ends reach step boxes and the board bounds", () => 
     w: 112,
     h: 3000,
   });
+  // DG-539: a step's box is the shared walkthrough rule (`stepBox`), which
+  // widens ink by half the width its brush draws (here 2 on each side), so
+  // the reader, a Story scene and this read show the whole stroke; the
+  // object read above stays the stored geometry.
   assert.deepEqual(run({ type: "step", id: "st-ink" }).box, {
-    x: -200,
-    y: 380,
-    w: 112,
-    h: 3000,
+    x: -202,
+    y: 378,
+    w: 116,
+    h: 3004,
   });
   assert.deepEqual(run({ type: "step", id: "st-free" }).box, {
-    x: -200,
+    x: -202,
     y: -300.25,
-    w: 2200.5,
-    h: 3680.25,
+    w: 2202.5,
+    h: 3682.25,
   });
   assert.deepEqual(run({ type: "board" }).bounds, {
     x: -200,

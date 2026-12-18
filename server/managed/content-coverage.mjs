@@ -112,7 +112,8 @@ export const TABLE_COVERAGE = Object.freeze({
     restore: "restored",
     omits: {
       [LOCKING]: ["version", "creation_xid"],
-      [WHEN]: ["created_at", "updated_at"],
+      // created_at is carried (DG-572): a restore keeps the date a document was made.
+      [WHEN]: ["updated_at"],
       "Trash state; the backup holds live documents only": [
         "deleted_with_folder_id",
       ],

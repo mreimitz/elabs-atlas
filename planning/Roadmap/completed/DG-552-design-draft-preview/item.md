@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Preview real content against a draft design"
 description: "Before publishing, a design owner and their AI session render chosen real stories, documents, diagrams and illustrations against a draft package in light and dark, as page images or PDF, and see the version the change needs."
 tags: ["roadmap", "DG-552"]
-timestamp: "2026-12-18T12:00:00Z"
-status: "active"
+timestamp: "2026-12-18T08:54:43Z"
+status: "done"
 depends_on: ["DG-547"]
 mcp: "in-item"
 ---
@@ -21,9 +21,9 @@ Content renders with published designs only, so the 2027 update built throwaway 
 
 ## Milestones
 
-- [ ] Draft render of stories, documents, diagrams and illustrations, light and dark, browser and MCP
-- [ ] Owner-kept sample set used by preview and impact report
-- [ ] Version advice in the dry run; server PDF works for draft designs
+- [x] Draft render of stories, documents, diagrams and illustrations, light and dark, browser and MCP
+- [x] Owner-kept sample set used by preview and impact report
+- [x] Version advice in the dry run; server PDF works for draft designs
 
 ## Scope
 

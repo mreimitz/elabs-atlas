@@ -13,6 +13,7 @@
 
 * **Choice, MCP**: A, a verb of its own for each of the three new reads, would add three names to a tool that already has thirteen. B, one `preview` verb of the `design` tool, given either `documentId` (the person's own draft) or `proposalId` (a submitted proposal, as its approvers see it), plus `samples`, which sets the sample set, was built (MCP contract 4.67.0). Each calls the same service as its route, as the key's person, and maps failures with that route's mapper. The answer leaves out the resolved themes, manifests and story contracts the browser draws with; `read` gives a design's text.
 * **Decision, MCP pictures**: the pictures themselves never travel through MCP: they are bytes, as a theme's artwork is. `preview` lists their addresses only while the one switch that lets an API key open them is on (V4, the owner's call); while it is off it says the pictures open in Atlas. A proposal's preview never lists addresses: its pictures are drawn on the review page. The switch now lives in one module the routes and MCP share, so they cannot disagree.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05, DC-07, DC-08. 3 milestone(s) ticked. (task board waived)
 
 ## 2026-12-17
 

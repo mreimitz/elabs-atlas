@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-17T20:00:14Z"
+timestamp: "2026-12-18T08:54:43Z"
 status: "current"
 ---
 
@@ -756,6 +756,27 @@ Completed 2026-12-17. Roadmap item: [DG-551](/Roadmap/completed/DG-551-design-bu
 - `server/managed/design-transfer-services.mjs`
 - `server/managed/theme-artwork-services.mjs`
 - `src/design/artwork-editor.tsx`
+
+### DG-552 — Preview real content against a draft design
+
+Completed 2026-12-18. Roadmap item: [DG-552](/Roadmap/completed/DG-552-design-draft-preview/item.md).
+
+**Shipped:** Before a design is published, its author and a design owner try a draft on real stories, documents, diagrams and illustrations, light and dark, as page pictures and PDF, from a sample set the section keeps; approvers of a proposal see the same before deciding; the dry run names the version the change needs; over MCP the design tool's preview verb gives the same, and a personal API key opens the pictures (API contract 1.90.0, MCP contract 4.69.0; commits a2c7a9468, 179be04cc and the V4 commit on ecafd4e6c).
+
+**Planned vs delivered:** V2: the 2027 update's 422 render-failed was not reproduced as such; documents had no server PDF at all, so part 2 added one for drafts (getDesignDraftPdf), proven by unit tests with a stand-in render service; no database suite draws a real PDF.; V4 was the owner's call: answered yes on 2026-12-18 (rights checked on every request, nothing kept past the five-minute picture cache); the switch is on.; The backup leaves the sample set out; after a restore a design owner chooses the samples again.
+
+**Known gaps:** The design area's own browser test (scripts/tests/design-area-browser.mjs) has 25 failing checks of 78, older than this item; a follow-up item, opened by the lead, fixes them.
+
+**Where the code lives:**
+
+- `server/managed/design-preview.mjs`
+- `server/managed/design-samples.mjs`
+- `server/managed/story-exports.mjs`
+- `server/managed/routes/story-exports.mjs`
+- `server/managed/design-picture-keys.mjs`
+- `server/managed/mcp/design-area-tools.mjs`
+- `src/reviews/`
+- `src/managed/profile/design-draft-page.tsx`
 
 ### DG-554 — Chart asset kind
 

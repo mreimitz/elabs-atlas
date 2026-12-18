@@ -38,7 +38,6 @@
 * [Figure styles on screen and in print](DG-476-figure-styles-on-screen/) - Browse figure styles on screen and in print.
 * [Home for a new user: start here, examples and setup](DG-491-home-new-user/) - Browse home for a new user: start here, examples and setup.
 * [Search: faster permission check for a results page](DG-503-search-faster-permission-check/) - Browse search: faster permission check for a results page.
-* [Search highlights readable in the dark theme](DG-527-search-highlights-readable-in/) - Browse search highlights readable in the dark theme.
 * [Pack test kit covers the first edition's checks](DG-529-pack-test-kit-edition-checks/) - Browse pack test kit covers the first edition's checks.
 * [Real-time collaboration across Atlas assets](DG-530-real-time-asset-collaboration/) - Browse real-time collaboration across atlas assets.
 * [Upgrade a hosted server across many releases](DG-531-multi-release-upgrade/) - Browse upgrade a hosted server across many releases.

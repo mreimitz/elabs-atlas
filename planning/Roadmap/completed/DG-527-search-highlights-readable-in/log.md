@@ -5,6 +5,7 @@
 * **Moved onto `65d520e928`** (DG-539 on the DG-572 import work) without conflicts; the unit test passes there (pass 3, fail 0).
 * **Walk**: `pnpm gate --walk -- --only searchModalWalk,searchCommentsWalk`, 1-minute load 10.8: 92/92 checks, both steps green. Every mark in the search window (at least eight: the rows' matched words, titles and document evidence) reads at 4.5:1 or better from computed text over computed fill, in light and in dark; so do the comment snippet, the thread's text and the matched entry in the thread preview.
 * **All three milestones met.** Milestone 1 by the walk's measurements in both themes; milestone 2 by the unit test and its fail-without-fix proof (2026-12-06, repeated 2026-12-17); milestone 3 by the walk, with only the search-window mark's ink changed (the find bar, editor find highlights and sidebar and popover bold matches untouched, the latter pinned by the unit test). Ready to retire.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-04. 0 milestone(s) ticked. (task board waived)
 
 ## 2026-12-17
 

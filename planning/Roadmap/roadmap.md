@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-18T07:30:37Z"
+timestamp: "2026-12-18T07:47:08Z"
 status: "active"
 ---
 
@@ -72,7 +72,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-476-figure-styles-on-screen](DG-476-figure-styles-on-screen/item.md) — Figure styles on screen and in print · `planned`
 * [DG-491-home-new-user](DG-491-home-new-user/item.md) — Home for a new user: start here, examples and setup · `active`
 * [DG-503-search-faster-permission-check](DG-503-search-faster-permission-check/item.md) — Search: faster permission check for a results page · `active`
-* [DG-527-search-highlights-readable-in](DG-527-search-highlights-readable-in/item.md) — Search highlights readable in the dark theme · `planned`
 * [DG-529-pack-test-kit-edition-checks](DG-529-pack-test-kit-edition-checks/item.md) — Pack test kit covers the first edition's checks · `active`
 * [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `planned`
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `active`
@@ -536,6 +535,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-524-search-locked-identity-pickers](completed/DG-524-search-locked-identity-pickers/item.md) — Search modal: locked and identity reference pickers · `done`
 * [DG-525-legacy-over-long-titles](completed/DG-525-legacy-over-long-titles/item.md) — Legacy over-long titles: the four gaps left after DG-523 · `done`
 * [DG-526-add-node-chooser-target](completed/DG-526-add-node-chooser-target/item.md) — Element edit: Add node chooser leaves out the open diagram and its includers · `done`
+* [DG-527-search-highlights-readable-in](completed/DG-527-search-highlights-readable-in/item.md) — Search highlights readable in the dark theme · `done`
 * [DG-528-try-atlas-on-docker-desktop](completed/DG-528-try-atlas-on-docker-desktop/item.md) — Try Atlas on Docker Desktop from published images · `done`
 * [DG-533-whiteboard-asset-kind](completed/DG-533-whiteboard-asset-kind/item.md) — Whiteboard asset kind, source contract and lifecycle · `done`
 * [DG-534-whiteboard-canvas-editing](completed/DG-534-whiteboard-canvas-editing/item.md) — Whiteboard canvas editing: objects, selection, undo and saves · `done`

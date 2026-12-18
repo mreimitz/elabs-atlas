@@ -437,6 +437,7 @@
 * [Search modal: locked and identity reference pickers](DG-524-search-locked-identity-pickers/) - Browse search modal: locked and identity reference pickers.
 * [Legacy over-long titles: the four gaps left after DG-523](DG-525-legacy-over-long-titles/) - Browse legacy over-long titles: the four gaps left after dg-523.
 * [Element edit: Add node chooser leaves out the open diagram and its includers](DG-526-add-node-chooser-target/) - Browse element edit: add node chooser leaves out the open diagram and its includers.
+* [Search highlights readable in the dark theme](DG-527-search-highlights-readable-in/) - Browse search highlights readable in the dark theme.
 * [Try Atlas on Docker Desktop from published images](DG-528-try-atlas-on-docker-desktop/) - Browse try atlas on docker desktop from published images.
 * [Whiteboard asset kind, source contract and lifecycle](DG-533-whiteboard-asset-kind/) - Browse whiteboard asset kind, source contract and lifecycle.
 * [Whiteboard canvas editing: objects, selection, undo and saves](DG-534-whiteboard-canvas-editing/) - Browse whiteboard canvas editing: objects, selection, undo and saves.

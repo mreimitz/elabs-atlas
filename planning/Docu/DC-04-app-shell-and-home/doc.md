@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-12-08T08:53:09Z"
+timestamp: "2026-12-18T07:47:08Z"
 status: "current"
 ---
 
@@ -865,6 +865,20 @@ Completed 2026-12-02. Roadmap item: [DG-524](/Roadmap/completed/DG-524-search-lo
 
 - `src/managed/reference-picker/`
 - `src/interaction/element-edit-modal.tsx`
+
+### DG-527 — Search highlights readable in the dark theme
+
+Completed 2026-12-18. Roadmap item: [DG-527](/Roadmap/completed/DG-527-search-highlights-readable-in/item.md).
+
+**Shipped:** Every highlighted word in the search window (row titles, document evidence, comment snippets, the thread preview) draws its text in the highlight foreground token on the highlight fill, so it reads at 4.5:1 or better in light and dark. Evidence: 72a983a781 on wp/packages-2026-12; walk searchModalWalk and searchCommentsWalk 92/92 (2026-12-18, load 10.8); unit search-evidence-mark-ink 3/3 with fail-without-fix proof; lead's checks on landing: words, tsc, eslint, prettier, planning, audit-ui 0.
+
+**Planned vs delivered:** One class changed on the search-window mark (text-inherit to text-highlight-foreground); the find bar, editor find highlights and sidebar and popover bold matches were left as they were, as planned. The whole unit suite and full walk were not run for this item; the proof is the two walk steps, the unit test and the lead's static checks on the landed head.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/shell/search-evidence.tsx`
 
 ### DG-579 — How to build with Atlas
 

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Search highlights readable in the dark theme"
 description: "Every search-window highlight (document evidence, comment snippets, titles and the thread preview, all drawn by HighlightedText with ink mark) draws its text in the highlight foreground token on the highlight fill, as the RS-38 build spec token map row --mark already says, so a marked word reads clearly in light and dark."
 tags: ["roadmap", "DG-527"]
-timestamp: "2026-12-02T14:33:25Z"
-status: "planned"
+timestamp: "2026-12-18T07:47:08Z"
+status: "done"
 mcp: "n/a: visual change to the search window only, no hosted capability added or changed"
 ---
 

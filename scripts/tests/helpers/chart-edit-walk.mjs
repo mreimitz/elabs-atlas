@@ -5,7 +5,9 @@
  * a folder they share with a reader. On the chart's page Edit opens the chart editor in the
  * page's bar: views Chart, Data and Source in the middle, Undo, Redo and Done on the right. The
  * author changes the subheader in the inspector and one cell in the Data view; Undo takes the
- * cell back, Redo makes it again. Done saves: the head revision holds both changes, keeps the
+ * cell back, Redo makes it again. Between the two (DG-563 part E), the headline's value menu
+ * offers at most four headlines made from the data; taking one makes the sheet's headline read
+ * as the menu showed it, and Undo takes it back. Done saves: the head revision holds both changes, keeps the
  * author's comment and changes no other row. After a reload the page draws the saved revision.
  * The reader opens the same chart: it is drawn, the page says it is view only, no editor opens,
  * and a revision the reader sends is refused.
@@ -256,6 +258,57 @@ export async function runChartEditWalk(
     ),
   );
 
+  // DG-563: the headline's value menu offers whole headlines made from the data. One replaces
+  // the text and Undo takes it back, so the saved revision below changes only the two lines.
+  // Escape ends the subheader's selection first: its floating toolbar stands over the headline.
+  // The headline is read as drawn before the click: the click opens it for typing, as authored,
+  // with its placeholders, while the suggestion and Undo leave it drawn with the values.
+  await author.keyboard.press("Escape");
+  const sheetHeadline = editor.locator('[data-part="chart-headline"]');
+  const headlineBefore = ((await sheetHeadline.textContent()) ?? "").trim();
+  await editor.locator('[data-thing="headline"]').click();
+  // The inspector shows the headline's field above the subheader's, each with its own button:
+  // the first is the headline's, and only it offers suggested texts.
+  const insertValue = editor
+    .locator('[data-part="chart-inspector"] [data-insert-value]')
+    .first();
+  const suggestions = author.locator("[data-suggestion]");
+  await verify(
+    `${who}: the headline's menu offers headlines made from the data`,
+    async () => {
+      await expect(insertValue).toHaveAttribute(
+        "aria-label",
+        "Insert a value or a suggested text",
+        { timeout: 30000 },
+      );
+      await insertValue.click();
+      await expect(suggestions.first()).toBeVisible({ timeout: 30000 });
+      const count = await suggestions.count();
+      expect(count).toBeGreaterThan(0);
+      expect(count).toBeLessThanOrEqual(4);
+    },
+  );
+  // The first suggestion that reads differently from the headline now, so the change shows.
+  const offered = (await suggestions.allTextContents()).map((text) =>
+    text.trim(),
+  );
+  const pick = offered.findIndex((text) => text !== headlineBefore);
+  const reads = pick < 0 ? "" : offered[pick];
+  await suggestions.nth(Math.max(pick, 0)).click();
+  await verify(
+    `${who}: a suggested headline replaces the text and reads as offered`,
+    async () => {
+      expect(reads).not.toBe("");
+      expect(reads).not.toBe(headlineBefore);
+      await expect(sheetHeadline).toHaveText(reads);
+    },
+  );
+  await verify(`${who}: Undo takes the suggested headline back`, async () => {
+    await expect(undo).not.toHaveAttribute("aria-disabled", "true");
+    await undo.click();
+    await expect(sheetHeadline).toHaveText(headlineBefore);
+  });
+
   // A cell, in the Data view.
   await views.locator('[data-chart-view="data"]').click();
   const cell = editor.locator('[data-cell="r0c2"]');
@@ -381,6 +434,7 @@ export async function runChartEditWalk(
   await shot(reader, "chart-edit-reader");
 
   await runSettings(origin, { author, who, api, check, verify, shot, folder });
+  await runPanels(origin, { author, who, api, check, verify, shot, folder });
   await runUpload(origin, { author, who, api, check, verify, shot, folder });
   await runFrameTexts(origin, {
     author,
@@ -658,6 +712,133 @@ async function runSettings(
     }),
   );
   await shot(author, "chart-settings-saved");
+}
+
+const PANELS_COMMENT = "# Kept by the chart panels walk.";
+/** Three value columns: split by series, one becomes the grey baseline of the other two. */
+const PANELS_CHART = SETTINGS_CHART.replace(SETTINGS_COMMENT, PANELS_COMMENT)
+  .replace(
+    "    - { key: gain, label: Gain, type: number }\n",
+    "    - { key: gain, label: Gain, type: number }\n    - { key: tax, label: Tax, type: number }\n",
+  )
+  .replace("[Alder, AL-1, North, 3, 5]", "[Alder, AL-1, North, 3, 5, 1]")
+  .replace("[Birch, BI-2, North, 4, 2]", "[Birch, BI-2, North, 4, 2, 2]")
+  .replace("[Cedar, CE-3, South, 6, 7]", "[Cedar, CE-3, South, 6, 7, 3]")
+  .replace("[Dogwood, DO-4, South, 5, 4]", "[Dogwood, DO-4, South, 5, 4, 2]")
+  .replace("y: [cost, gain]", "y: [cost, gain, tax]");
+
+/**
+ * DG-563: small panels set in the inspector. "Each series" splits the bars into one panel per
+ * series; under More, Cost becomes the grey baseline behind the other two, and a panel title
+ * names each panel and its own largest value. Done saves all three in the chart's panels.
+ */
+async function runPanels(
+  origin,
+  { author, who, api, check, verify, shot, folder },
+) {
+  check(
+    "Setup: the panels chart has three value columns",
+    PANELS_CHART.includes("y: [cost, gain, tax]") &&
+      PANELS_CHART.includes("[Cedar, CE-3, South, 6, 7, 3]"),
+  );
+  const created = await api(author, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: `Chart panels ${randomUUID().slice(0, 8)}`,
+    kind: "chart",
+    yaml: PANELS_CHART,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${who} saves a bar chart of three series`,
+    created.status === 201 && typeof created.body?.id === "string",
+    `${created.status} ${created.body?.code ?? ""}`,
+  );
+  const chartId = created.body?.id;
+  const firstRevision = created.body?.headRevisionId;
+  await author.goto(`${origin}/#m/doc/${chartId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const toggle = author.locator('[data-slot="managed-document-edit"]');
+  await toggle.click();
+  const editor = author.locator(
+    '[data-slot="chart-asset-view"][data-state="edit"] [data-part="chart-editor"]',
+  );
+  const panelsSection = editor.locator(
+    '[data-part="chart-inspector"] [data-section="Panels"]',
+  );
+  await verify(
+    `${who}: the Panels section offers one small chart per series`,
+    async () => {
+      await expect(panelsSection.locator("[data-panels-by]")).toBeVisible({
+        timeout: 60000,
+      });
+    },
+  );
+  await panelsSection.locator("[data-panels-by]").click();
+  await author
+    .getByRole("option", { name: "Each series", exact: true })
+    .click();
+  const panels = editor.locator('[data-part="chart-panel"]');
+  await verify(`${who}: Each series draws three panels`, () =>
+    expect(panels).toHaveCount(3, { timeout: 30000 }),
+  );
+
+  await panelsSection.locator("[data-more]").click();
+  await panelsSection.locator("[data-panels-baseline]").click();
+  await author.getByRole("option", { name: "Cost", exact: true }).click();
+  await verify(
+    `${who}: Cost as the baseline leaves two panels and is named once above them`,
+    async () => {
+      await expect(panels).toHaveCount(2, { timeout: 30000 });
+      await expect(
+        editor.locator('[data-part="chart-panels-baseline"]'),
+      ).toContainText("Cost");
+    },
+  );
+
+  await panelsSection
+    .getByLabel("Panel title", { exact: true })
+    .fill("{panel.name} peaks at {largest.value}");
+  await verify(
+    `${who}: each panel title names its panel and its own largest value`,
+    async () => {
+      await expect(
+        editor.locator('[data-panel="gain"] [data-part="chart-panel-title"]'),
+      ).toHaveText("Gain peaks at 7", { timeout: 30000 });
+      await expect(
+        editor.locator('[data-panel="tax"] [data-part="chart-panel-title"]'),
+      ).toHaveText("Tax peaks at 3");
+    },
+  );
+  await shot(author, "chart-panels-edited");
+
+  await toggle.click();
+  await verify(`${who}: the head revision holds the panels`, async () => {
+    await expect
+      .poll(
+        async () => {
+          const head = await api(author, "GET", `/api/v1/documents/${chartId}`);
+          if (head.body?.headRevisionId === firstRevision) return null;
+          const revision = await api(
+            author,
+            "GET",
+            `/api/v1/documents/${chartId}/revisions/${head.body?.headRevisionId}`,
+          );
+          const saved = revision.body?.yaml ?? null;
+          if (typeof saved !== "string") return null;
+          const { chart } = loadChart(saved);
+          return (
+            chart?.panels?.by === null &&
+            chart?.panels?.baseline === "cost" &&
+            chart?.panels?.title === "{panel.name} peaks at {largest.value}" &&
+            saved.startsWith(PANELS_COMMENT)
+          );
+        },
+        { timeout: 30000 },
+      )
+      .toBe(true);
+  });
 }
 
 const UPLOAD_COMMENT = "# Kept by the chart upload walk.";

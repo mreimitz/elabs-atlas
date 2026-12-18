@@ -6,6 +6,7 @@
  * is typed while its edit is refused, and the row of a selected thing's own actions.
  */
 import {
+  Fragment,
   createContext,
   useContext,
   useEffect,
@@ -23,6 +24,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuTrigger,
   FieldRow,
   IconButton,
@@ -319,11 +321,17 @@ export interface TextValue {
   name: string;
   label: string;
   shown: string;
+  /** The heading the menu lists it under (DG-563). */
+  group?: string;
 }
 
-/** A text with value placeholders: typing "/" offers the values the chart computes. */
+/**
+ * A text with value placeholders: typing "/" offers the values the chart computes and, above
+ * them, whole texts to start from (DG-563, the headline suggestions).
+ */
 export function ValueTextField({
   values,
+  suggestions = [],
   label,
   value,
   commit,
@@ -331,6 +339,8 @@ export function ValueTextField({
 }: {
   /** The values the text may name, each with what it is now. */
   values: readonly TextValue[];
+  /** Whole texts with placeholders that replace the text, each with how it reads now. */
+  suggestions?: readonly { text: string; reads: string }[];
   label: string;
   value: string;
   commit: (text: string) => ChartDiagnostic[] | null;
@@ -355,12 +365,26 @@ export function ValueTextField({
       field.current?.setSelectionRange(at + token.length, at + token.length);
     }, 0);
   };
+  const replace = (text: string) => {
+    change(text);
+    caret.current = text.length;
+    window.setTimeout(() => {
+      field.current?.focus();
+      field.current?.setSelectionRange(text.length, text.length);
+    }, 0);
+  };
   const used = [...new Set(placeholdersIn(draft))];
+  // A chart's long list leaves out what has no value now; a card's short one shows everything.
+  const offered = values.filter((item) => !item.group || item.shown !== "");
   return (
     <div className="flex flex-col gap-2">
       <FieldRow
         label={label}
-        description="Type / in the text to insert a value from the data."
+        description={
+          suggestions.length > 0
+            ? "Type / in the text to insert a value from the data, or to start from a suggested text."
+            : "Type / in the text to insert a value from the data."
+        }
         error={error ?? undefined}
         className="min-w-0"
       >
@@ -386,7 +410,11 @@ export function ValueTextField({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Insert a value"
+            aria-label={
+              suggestions.length > 0
+                ? "Insert a value or a suggested text"
+                : "Insert a value"
+            }
             className="self-start"
             data-insert-value=""
           >
@@ -398,18 +426,34 @@ export function ValueTextField({
           className="max-h-72 overflow-y-auto"
           onCloseAutoFocus={(event) => event.preventDefault()}
         >
-          {values.map(({ name, label: words }) => (
+          {suggestions.length > 0 ? (
+            <DropdownMenuLabel>Replace the text with</DropdownMenuLabel>
+          ) : null}
+          {suggestions.map(({ text, reads }) => (
             <DropdownMenuItem
-              key={name}
-              data-placeholder={name}
-              onSelect={() => insert(name)}
-              className="justify-between gap-4"
+              key={text}
+              data-suggestion={text}
+              onSelect={() => replace(text)}
             >
-              <span>{words}</span>
-              <span className="text-muted-foreground tabular-nums">
-                {shown(name)}
-              </span>
+              {reads}
             </DropdownMenuItem>
+          ))}
+          {offered.map(({ name, label: words, group }, index) => (
+            <Fragment key={name}>
+              {group && group !== offered[index - 1]?.group ? (
+                <DropdownMenuLabel>{group}</DropdownMenuLabel>
+              ) : null}
+              <DropdownMenuItem
+                data-placeholder={name}
+                onSelect={() => insert(name)}
+                className="justify-between gap-4"
+              >
+                <span>{words}</span>
+                <span className="text-muted-foreground tabular-nums">
+                  {shown(name)}
+                </span>
+              </DropdownMenuItem>
+            </Fragment>
           ))}
         </DropdownMenuContent>
       </DropdownMenu>

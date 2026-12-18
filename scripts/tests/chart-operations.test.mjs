@@ -494,6 +494,72 @@ test("DG-556: the emphasis is set; what is left out stays", () => {
     refusal(CARDS, { op: "setEmphasis", emphasis: { mode: "off" } }).ok,
     false,
   );
+  // DG-563: one value set apart; an x value the data does not have is refused.
+  const picked = after(DRAWN, {
+    op: "setEmphasis",
+    emphasis: { mode: "pick", picks: [{ x: "2026-02" }] },
+  });
+  assert.deepEqual(picked.chart.emphasis.picks, [
+    { series: null, x: "2026-02" },
+  ]);
+  assert.match(picked.text, /picks:/);
+  assert.equal(
+    refusal(DRAWN, {
+      op: "setEmphasis",
+      emphasis: { mode: "pick", picks: [{ x: "2031-02" }] },
+    }).ok,
+    false,
+  );
+});
+
+test("DG-563: panels are set field by field and taken back with null", () => {
+  const panels = (value) => ({ op: "setPanels", panels: value });
+  const split = after(DRAWN, panels({ columns: 2, title: "{panel.name}" }));
+  assert.equal(split.chart.panels.columns, 2);
+  assert.equal(split.chart.panels.title, "{panel.name}");
+  assert.equal(
+    split.chart.panels.sharedScale,
+    true,
+    "the rest starts as the default",
+  );
+  assert.match(split.text, /^# Kept by every operation/);
+  const shared = after(split.text, panels({ sharedScale: false }));
+  assert.equal(shared.chart.panels.columns, 2, "what is left out stays");
+  assert.equal(shared.chart.panels.sharedScale, false);
+  assert.equal(after(shared.text, panels(null)).chart.panels ?? null, null);
+  assert.equal(refusal(DRAWN, panels({ rows: 2 })).reason, "bad-argument");
+  assert.equal(refusal(DRAWN, panels({ by: "gone" })).ok, false);
+  assert.equal(refusal(CARDS, panels({ columns: 2 })).ok, false);
+});
+
+test("DG-563: a target per row is added as a mark on a column the chart does not draw", () => {
+  const { chart } = after(
+    DRAWN,
+    { op: "addColumn", column: "plan", set: { label: "Plan" } },
+    {
+      op: "setData",
+      rows: [
+        ["2026-01", 10, 11],
+        ["2026-02", 12, 12],
+        ["2026-03", 15, 14],
+      ],
+    },
+    { op: "addMark", mark: { kind: "target", id: "plan", column: "plan" } },
+  );
+  assert.deepEqual(chart.marks.at(-1), {
+    id: "plan",
+    kind: "target",
+    column: "plan",
+    label: "",
+  });
+  assert.equal(
+    refusal(DRAWN, {
+      op: "addMark",
+      mark: { kind: "target", column: "orders" },
+    }).ok,
+    false,
+    "a column the chart draws is no target",
+  );
 });
 
 test("every operation is in the argument table", () => {
@@ -515,6 +581,7 @@ test("every operation is in the argument table", () => {
     "removeMark",
     "setEmphasis",
     "setWindow",
+    "setPanels",
     "setData",
     "addRows",
     "removeRow",

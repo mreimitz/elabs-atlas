@@ -48,7 +48,7 @@ key-figure card form, the question the card `asks`.
 
 What Atlas draws today: `line` is drawn by Atlas's own chart sheet with everything below (small
 panels, the emphasis colour, notes, hover). The other drawn forms are drawn by the general chart
-drawing. Notes and panels show on `line` only. Reference lines and ranges show on line, bar, column,
+drawing. Notes show on `line` only; panels on lines, areas, bars, columns and pies. Reference lines and ranges show on line, bar, column,
 area and scale forms, ranges along x also on `stream`; the emphasis colour and the `window` on line, bar,
 column, area and scatter forms. The headline, figures and steps work for every form. A `donut` is a
 `pie` with the total in its middle (a small or short one is a plain pie). A `key-figure` chart is one tile per row: the name from
@@ -59,10 +59,10 @@ it; twelve tiles at most. Each of the twelve card forms states one measure as a 
 
 1. Ask, or work out, the one question and its answer in a sentence. That sentence becomes the
    headline.
-2. `chart` verb `contract`: the forms, limits, placeholders and the starters, each with the
-   reader's question it answers (`starterGuide`). `{verb: "contract", part: "starter", starter}`
-   answers one starter's text without creating anything; `part: "schema"` answers the JSON
-   Schema to check a text locally.
+2. `chart` verb `contract`: the forms, limits, placeholders and the starters' IDs.
+   `{verb: "contract", part: "starter"}` answers the starters, each with the reader's question it
+   answers (`starterGuide`); with `starter` it answers that starter's text without creating
+   anything. `part: "schema"` answers the JSON Schema to check a text locally.
 3. Pick the starter closest to the question, or write the text from an example below. Keep the
    data small: only the rows and columns the answer needs.
 4. `validate` the text and fix every diagnostic by its `path` (see below).
@@ -81,6 +81,9 @@ it; twelve tiles at most. Each of the twelve card forms states one measure as a 
    To work with the numbers instead of the text (check a total, hand the data on), `read` with
    `as: "csv"`: the same revision's rows, computed columns included. To change data, use the
    operations; a CSV is never written back.
+   A text `read` also answers `headlineSuggestions`: up to four headlines `{text, reads}` that fit
+   the data now. `text` holds placeholders, so it stays true when the data changes; set it with
+   `setText`, or write a sharper one of your own.
    To see the saved chart, `render` it (`width` full, column or phone; `theme` light or dark). It
    answers `imageUrl`, a private link to the picture that works about 5 minutes. Fetch it with this
    connection's API key (`Authorization: Bearer`) or open it in a browser where the person is
@@ -173,16 +176,24 @@ Rules worth knowing:
 - `encoding`: `x` any column; `y` one number column, or a list of number columns when there is
   no `series`; `series` a text column whose values become the series. Two rows with one text in `x`
   are both drawn; two with one date or number need a `series`, or only the last is drawn.
-- `marks`: `reference-line` (`value`, `label?`, `shade?: off|below|above`), `range` (`from`,
-  `to`, `axis?: x|y`, `label?`) and `note` (`at: {x, series?}`, `text`: one sentence). At most 30.
+- `marks`: `reference-line` (`value`, `label?`, `shade?: off|below|above|good-above|good-below`),
+  `range` (`from`, `to`, `axis?: x|y`, `label?`) and `note` (`at: {x, series?}`, `text`: one
+  sentence). At most 30. `good-above` or `good-below` fills a line chart between its one (or
+  emphasised) line and the value: story colour on the good side, red on the other.
+  `target` (`column`, `label?`) draws a number column the encoding does not draw as one tick per
+  row, on lines and bars: a goal for every row. With a series column the ticks follow the one
+  (or emphasised) series.
   A note's text finds its own place; `textAt: {x, y}` fixes it, as a value of the x column and a
   number on the value axis. Set it only when the rendered picture shows the text in a bad place.
 - `window: {from?, to?}`: the x values the chart shows, both included, when the story is about a part
   of the data. Key figures, placeholders and the emphasis rule read that part only. Keep all rows in
   `data`; do not delete rows to shorten a chart.
 - `emphasis`: `{mode: "off"}`, `{mode: pick, pick: <series>}` or `{mode: rule, rule}` with
-  `furthest-below-reference` (needs a reference line), `highest-last` or `largest-change`.
-  Emphasise one thing; colour that does not answer the question is noise.
+  `furthest-below-reference` (needs a reference line), `highest-last` or `largest-change`; one
+  value: `largest`, `smallest`, `latest` (the last x value). `{mode: pick, picks: [...]}` instead
+  of `pick` sets apart single values: `{series, x}` one value, `{x}` all values at one x value
+  (a month, a bar), `{series}` a whole series. `{emphasis.value}` and `{emphasis.at}` say the one
+  value set apart. Emphasise one thing; colour that does not answer the question is noise.
 - Name the emphasised series in the `subheader`, written exactly as in the data: the name takes the
   series' colour there, and the reader needs no colour key.
 - `text`: `headline`, `subheader`, `note` (under the parts), `source` and `byline`, each
@@ -190,7 +201,11 @@ Rules worth knowing:
   `{show: true}` to switch it on. In a headline, a subheader and a note, placeholders such as
   `{below.count}`, `{lowest.name}`, `{highest.value}`, `{gain.name}` and `{emphasis.name}` (the
   full list is `contract`'s `placeholders`) keep the text right when the numbers change; prefer
-  them to typed numbers. Always give a `source` line.
+  them to typed numbers. `{latest.*}`, `{change.*}` and `{gap.*}` are about the emphasised series,
+  else the first. Write `{change.text}` ("rose by 7 pp") and `{gap.text}` ("6 pp below Target")
+  instead of typing "rose" or "below": they hold the unit and stay true when the data turns. With
+  one series, `{largest.name}`, `{smallest.name}` and `{contributor.name}` (what adds most to the
+  sum, `{contributor.share}` in percent) name a bar, slice or step. Always give a `source` line.
 - `text.description`: `{text}`, one or two sentences for readers who use a screen reader: what the
   chart shows and means. It is read out before the numbers and never drawn, so it has no `show`.
   It takes the same placeholders. Write one whenever the chart has no headline.
@@ -201,10 +216,11 @@ Rules worth knowing:
   without panels, drawn low unless a large chart stands beside it), `height: short|medium|tall` (a row is as tall as its tallest chart; leave it out
   for medium), `form: line|columns|bars` to draw it differently from the chart's own form, and
   `series: <series>` to draw that one series only;
-  `figure` parts show a computed value (`width: quarter|third|half`): `latest`, `change`, `peak` or
-  `total` of one series (`series: <series>`, the first without it; `total` only for numbers that
-  can be added), or `below-count`, `lowest-last`, `highest-last`, `average-last`, `largest-gain`
-  across the series (no `series`); `change` and `largest-gain` of percents are written in percentage
+  `figure` parts show a computed value (`width: quarter|third|half`): `latest`, `change`, `peak`,
+  `low`, `gap` (to the reference line) or `total` of one series (`series: <series>`, the first
+  without it; `total` only for numbers that can be added), or `below-count`, `lowest-last`,
+  `highest-last`, `average-last`, `largest-gain`, `contributor` (the largest part of the sum)
+  across the series (no `series`); `change`, `gap` and `largest-gain` of percents are written in percentage
   points; `text` parts hold a short authored
   note (`width: third|half|full`). `phone: hide` leaves a part out on a phone, `column: hide` in a
   text column; one chart part must stay.
@@ -224,8 +240,13 @@ Rules worth knowing:
 {from: 2026-03}}`. They narrow line, area, bar and scatter drawings; the value axis, the colours,
   the headline and the key figures stay those of the whole chart, so the steps can be compared.
   Without `period` a step shows the chart's `window`; name both ends to show more than that.
-- `panels: {by, order?, sharedScale?}` draws one small chart per value of a text column, which
-  helps when many series overlap. Marks, parts and steps share one set of IDs.
+- `panels: {by?, order?, sharedScale?, columns?, baseline?}` draws one small chart per value of a
+  text column, which helps when many series overlap. Without `by`, one per series (also one per
+  `y` column of wide data). `columns` (1 to 6) caps the panels side by side. `baseline` names a
+  series drawn grey behind every panel to compare against; it needs panels split by series and
+  shows on lines, areas and side-by-side bars, not on stacks or pies. `title` writes each panel's
+  title with value placeholders computed from that panel alone, plus `{panel.name}`:
+  `"{panel.name}: {latest.value}"`. Marks, parts and steps share one set of IDs.
 - `design` takes plain option values for the drawing library; it refuses markup and script text.
 - `design: {shares: true}` fills `stacked-area` and `stacked-bars` to 100 %, when the mix matters
   and not the size. Write the amounts in `data`, never percentages: Atlas works out the shares. The
@@ -419,8 +440,10 @@ the whole text:
   optional; what you leave out starts as in the editor. `setMark {id, set}`: its fields; `textAt:
 null` gives a note's text its automatic place back. `removeMark {id}` also takes it out of the
   steps.
-- `setEmphasis {emphasis}`: `{mode, pick?, rule?}`. `setWindow {window}`: `{from?, to?}`, or `null`
-  for all of the data. A card chart takes none of the operations on marks, emphasis and window.
+- `setEmphasis {emphasis}`: `{mode, pick?, picks?, rule?}`; `pick` and `picks` replace each other. `setWindow {window}`: `{from?, to?}`, or `null`
+  for all of the data. `setPanels {panels}`: `{by?, order?, sharedScale?, columns?, baseline?,
+title?}` (what you leave out stays), or `null` for one chart again. A card chart takes none of
+  the operations on marks, emphasis, window and panels.
 - In a card chart `addPart` and `movePart` take `index` (the place in the list) instead of `row`
   and `at`, and a step takes `title`, `narration` and `focus`.
 
@@ -488,28 +511,28 @@ Keep a chart far below them: a reader takes in a handful of series, not fifty.
 `{code, severity, path, message, line?}`, at most 50 with `diagnosticCount`. Fix by `path` and
 validate again before saving.
 
-| Code                       | Usual cause and fix                                                                                                                                 |
-| -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `yaml-syntax`              | Unreadable YAML: quote a text holding `: ` or starting with `{`, and every headline with placeholders.                                              |
-| `yaml-unsupported`         | An anchor, alias or tag: write the value out each time.                                                                                             |
-| `unknown-prop`             | A key the format does not have there; on a card form also `encoding`, `marks`, `emphasis`, or more than `focus` in a step's `state`.                |
-| `missing-prop`             | A required key: `chart`, `title`, `form`, `data`, `encoding` (drawn) or `measures` (card), `parts`; an empty `series` or `period` of a step.        |
-| `not-in-enum`              | A word outside the list: compare with `contract` (`markKinds`, `emphasisRules`, `figureValues`, widths).                                            |
-| `form-not-buildable`       | The form cannot be drawn yet: pick a `buildable` form from `contract` that answers the same question.                                               |
-| `bad-row`, `bad-cell`      | A row with the wrong number of cells, or a cell that does not fit its column (`"84%"` in a number column, `2026-13`).                               |
-| `unknown-column`           | `encoding`, `panels.by` or a measure names a column key the data does not have.                                                                     |
-| `bad-column-type`          | `y` or a measure's `series` is not a number column, `series` is not a text column, or a `unit` sits on a text column.                               |
-| `bad-formula`              | A `formula` that cannot be read, or that uses its own result: the message says where.                                                               |
-| `bad-encoding`             | A column used twice, or several `y` columns together with `series`.                                                                                 |
-| `bad-parts`                | No `chart` part (drawn), or no card (card form).                                                                                                    |
-| `unknown-reference`        | `emphasis.pick`, a note's `at` or a step's `marks`, `focus`, `series` or `period` names a series, x value, mark or part ID the chart does not have. |
-| `rule-needs-reference`     | `furthest-below-reference` without a `reference-line` mark: add one or use another rule.                                                            |
-| `unknown-placeholder`      | A placeholder name outside `contract`'s `placeholders`; write the number as text or use a listed name.                                              |
-| `missing-role`             | The card form needs something the measure lacks (a target baseline, a series, thresholds): add it or pick another form.                             |
-| `bad-unit`                 | `unit: currency` without `currency`, `unit: duration` without `duration`.                                                                           |
-| `bad-thresholds`           | `atRisk` on the wrong side of `onTrack` for the measure's `direction`.                                                                              |
-| `unknown-card-placeholder` | A card or chart text names a value the card cannot fill; on the chart's own texts write `{<measure id>.<value>}`.                                   |
-| `capacity-exceeded`        | Over a limit: cut rows, series or text.                                                                                                             |
+| Code                       | Usual cause and fix                                                                                                                                            |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `yaml-syntax`              | Unreadable YAML: quote a text holding `: ` or starting with `{`, and every headline with placeholders.                                                         |
+| `yaml-unsupported`         | An anchor, alias or tag: write the value out each time.                                                                                                        |
+| `unknown-prop`             | A key the format does not have there; on a card form also `encoding`, `marks`, `emphasis`, or more than `focus` in a step's `state`.                           |
+| `missing-prop`             | A required key: `chart`, `title`, `form`, `data`, `encoding` (drawn) or `measures` (card), `parts`; an empty `series` or `period` of a step.                   |
+| `not-in-enum`              | A word outside the list: compare with `contract` (`markKinds`, `emphasisRules`, `figureValues`, widths).                                                       |
+| `form-not-buildable`       | The form cannot be drawn yet: pick a `buildable` form from `contract` that answers the same question.                                                          |
+| `bad-row`, `bad-cell`      | A row with the wrong number of cells, or a cell that does not fit its column (`"84%"` in a number column, `2026-13`).                                          |
+| `unknown-column`           | `encoding`, `panels.by` or a measure names a column key the data does not have.                                                                                |
+| `bad-column-type`          | `y` or a measure's `series` is not a number column, `series` is not a text column, or a `unit` sits on a text column.                                          |
+| `bad-formula`              | A `formula` that cannot be read, or that uses its own result: the message says where.                                                                          |
+| `bad-encoding`             | A column used twice, or several `y` columns together with `series`.                                                                                            |
+| `bad-parts`                | No `chart` part (drawn), or no card (card form).                                                                                                               |
+| `unknown-reference`        | `emphasis.pick` or `picks`, a note's `at` or a step's `marks`, `focus`, `series` or `period` names a series, x value, mark or part ID the chart does not have. |
+| `rule-needs-reference`     | `furthest-below-reference` without a `reference-line` mark: add one or use another rule.                                                                       |
+| `unknown-placeholder`      | A placeholder name outside `contract`'s `placeholders`; write the number as text or use a listed name.                                                         |
+| `missing-role`             | The card form needs something the measure lacks (a target baseline, a series, thresholds): add it or pick another form.                                        |
+| `bad-unit`                 | `unit: currency` without `currency`, `unit: duration` without `duration`.                                                                                      |
+| `bad-thresholds`           | `atRisk` on the wrong side of `onTrack` for the measure's `direction`.                                                                                         |
+| `unknown-card-placeholder` | A card or chart text names a value the card cannot fill; on the chart's own texts write `{<measure id>.<value>}`.                                              |
+| `capacity-exceeded`        | Over a limit: cut rows, series or text.                                                                                                                        |
 
 ## Placing a chart
 

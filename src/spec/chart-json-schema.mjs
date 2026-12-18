@@ -29,6 +29,7 @@ import {
   ID_PATTERN,
   MARK_SHADES,
   FRAME_SWITCHES,
+  PANEL_COLUMNS_MAX,
   PANEL_ORDERS,
   PART_CHART_FORMS,
   PART_HEIGHTS,
@@ -68,18 +69,41 @@ const emphasis = record(
     mode: { enum: [...EMPHASIS_MODES] },
     rule: { enum: [...EMPHASIS_RULES] },
     pick: label,
+    picks: {
+      description:
+        "What an emphasis by pick sets apart, instead of `pick`: a whole series, every point at one x value, or one point (both).",
+      type: "array",
+      minItems: 1,
+      maxItems: CHART_LIMITS.picks,
+      items: {
+        type: "object",
+        minProperties: 1,
+        additionalProperties: false,
+        properties: {
+          series: label,
+          x: { type: ["string", "number"] },
+        },
+      },
+    },
   },
-  "Which series is drawn in colour.",
+  "Which series or marks are drawn in colour.",
 );
 
 const panels = record(
-  ["by"],
+  [],
   {
     by: ref("columnKey"),
     order: { enum: [...PANEL_ORDERS] },
     sharedScale: { type: "boolean" },
+    columns: { type: "integer", minimum: 1, maximum: PANEL_COLUMNS_MAX },
+    baseline: label,
+    title: {
+      ...label,
+      description:
+        "Each panel's title: value placeholders computed from that panel's data, and `{panel.name}`.",
+    },
   },
-  "One small chart per value of a text column.",
+  "One small chart per value of a text column, or per series without `by`.",
 );
 
 const mark = (kind, required, properties, description) =>
@@ -285,6 +309,12 @@ const drawnChart = {
               ),
             },
             "One sentence at a point.",
+          ),
+          mark(
+            "target",
+            ["column"],
+            { column: ref("columnKey"), label },
+            "A tick per row at its `column` value.",
           ),
         ],
       },

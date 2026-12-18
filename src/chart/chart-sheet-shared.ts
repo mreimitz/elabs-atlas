@@ -17,18 +17,43 @@ export type ChartSheetThing =
   | "panel"
   | "part"
   | "series"
+  | "value"
   | "axis";
 
 /**
  * One selected thing. `id` is the mark's or the part's id, the panel's value of the panel
- * column, the series' key (a value column's key, or a value of the series column), or the
- * axis (`value` or `category`); the frame texts (headline, subheader, source, note, byline, and
+ * column, the series' key (a value column's key, or a value of the series column), one value
+ * (`valueSelectionId`: its series and its x value, DG-563), or the axis (`value` or `category`); the frame texts (headline, subheader, source, note, byline, and
  * the data download and logo switches, DG-562) have none. A frame text that is switched off can
  * be selected too (from the sheet's "Hidden:" line), so its settings entry can switch it on.
  */
 export interface ChartSheetSelection {
   kind: ChartSheetThing;
   id?: string;
+}
+
+/** DG-563: the id of one selected value, a point or a bar: its series and its x value. */
+export const valueSelectionId = (series: string, x: string | number) =>
+  JSON.stringify([series, x]);
+
+/** The series and the x value a value's id names; null for an id that is not one. */
+export function readValueSelection(
+  id: string | undefined,
+): { series: string; x: string | number } | null {
+  if (id === undefined) return null;
+  try {
+    const value: unknown = JSON.parse(id);
+    if (
+      Array.isArray(value) &&
+      value.length === 2 &&
+      typeof value[0] === "string" &&
+      (typeof value[1] === "string" || typeof value[1] === "number")
+    )
+      return { series: value[0], x: value[1] };
+  } catch {
+    // Not a value's id.
+  }
+  return null;
 }
 
 /** Whether the selection is this thing. */

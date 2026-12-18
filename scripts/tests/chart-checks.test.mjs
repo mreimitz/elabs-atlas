@@ -131,6 +131,7 @@ test("every check has an id, a group, a severity from the list and words for the
       "too-many-series": "warning",
       "pie-too-many-slices": "warning",
       "scale-rows": "warning",
+      "emphasis-whole-series": "warning",
       "line-unordered-categories": "warning",
       "phone-categories": "warning",
       "phone-long-labels": "hint",
@@ -399,9 +400,17 @@ test("too-many-series: seven series are flagged; six, or seven lines in small ch
       "too-many-series",
     ),
   );
-  // Only a line chart draws its panels; on bars they split nothing.
+  // DG-563: bars draw their panels too; a stream's split nothing.
+  assert.ok(
+    !ids(seriesChart(names(7), { panels })).includes("too-many-series"),
+  );
+  assert.deepEqual(find(seriesChart(names(7), {}), "too-many-series")?.route, {
+    view: "chart",
+    section: "panels",
+  });
   assert.deepEqual(
-    find(seriesChart(names(7), { panels }), "too-many-series")?.route,
+    find(seriesChart(names(7), { form: "stream", panels }), "too-many-series")
+      ?.route,
     { view: "chart", section: "form" },
   );
 });
@@ -530,6 +539,56 @@ test("pie-too-many-slices: seven slices are flagged; six, or seven grouped as Ot
     view: "chart",
     setting: "slices-kept",
   });
+});
+
+test("emphasis-whole-series: single values on an area are flagged; on lines and bars, or whole series, they pass", () => {
+  const point = { mode: "pick", picks: [{ series: "North", x: "2026-02" }] };
+  const area = seriesChart(["North", "South"], {
+    form: "area",
+    emphasis: point,
+  });
+  const found = find(area, "emphasis-whole-series");
+  assert.equal(found?.severity, "warning");
+  assert.deepEqual(found.route, { view: "chart", section: "form" });
+  assert.match(found.message, /^Drawn as area, this chart/);
+  // A point rule sets single values apart too, also from a step.
+  assert.ok(
+    ids(
+      seriesChart(["North", "South"], {
+        form: "area",
+        emphasis: { mode: "rule", rule: "largest" },
+      }),
+    ).includes("emphasis-whole-series"),
+  );
+  assert.ok(
+    ids(
+      seriesChart(["North", "South"], {
+        form: "area",
+        steps: [
+          {
+            id: "one",
+            title: "One",
+            state: { emphasis: { mode: "pick", picks: [{ x: "2026-03" }] } },
+          },
+        ],
+      }),
+    ).includes("emphasis-whole-series"),
+  );
+  for (const form of ["line", "columns", "stacked-bars"])
+    assert.ok(
+      !ids(seriesChart(["North", "South"], { form, emphasis: point })).includes(
+        "emphasis-whole-series",
+      ),
+      form,
+    );
+  assert.ok(
+    !ids(
+      seriesChart(["North", "South"], {
+        form: "area",
+        emphasis: { mode: "pick", picks: [{ series: "North" }] },
+      }),
+    ).includes("emphasis-whole-series"),
+  );
 });
 
 test("line-unordered-categories: a line over names is flagged; over months or dates it passes", () => {

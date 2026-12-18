@@ -247,31 +247,51 @@ drawn. A ranking, a heat grid and a map also have one place for a name.
 
 ### panels
 
-`{ by, order?, sharedScale? }`: one small chart per value of the text column `by`.
+`{ by?, order?, sharedScale?, columns?, baseline?, title? }`: one small chart per value of the text column
+`by`. Without `by`, one per series: per value of the `series` column, or per `y` column of wide
+data, titled with that column's label (`panels: {}` is enough).
 
 - `order`: `data` (default, as in the rows), `lowest-last-first` or `highest-last-first` (by the
   last value of each panel; a panel that draws several series is ranked by their mean).
 - `sharedScale`: `true` (default) gives every panel the same value axis.
+- `columns`: the most panels side by side, a whole number from 1 to 6. Without it up to three; a
+  narrow chart always shows fewer.
+- `baseline`: a series drawn in grey behind every panel, to compare each one with it. It has no
+  panel of its own. Only on panels split by series (`by` left out or naming the `series`
+  column), and drawn on lines, areas and bars side by side; stacks and pies draw none. Lines
+  write its name at its end in the first panel; areas and bars name it once over the panels.
+- `title`: each panel's title, up to 200 characters. It may hold the
+  [value placeholders](#computed-values), computed from that panel's data alone (its rows, or its
+  one series, never the baseline), and `{panel.name}`, the name the panel has without a title:
+  `"{panel.name}: {latest.value} ({change.text})"`. With a title the panel shows no last value of
+  its own. `{panel.name}` anywhere else is `unknown-placeholder`.
+
+Lines, areas, bars and pies split into panels; other forms draw one chart and the check
+`too-many-series` names the panels setting only where it applies. Each panel keeps the colour its
+series has on the whole chart. A pie panel has no value axis. A panel's title shows its last value;
+for an area, bar or pie only when the x axis holds dates or numbers.
 
 ### marks
 
 Each mark has an `id` and a `kind`.
 
-| Kind             | Fields                                            | Meaning                                                                                                                                             |
-| ---------------- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `reference-line` | `value`, `label?`, `shade?: off\|below\|above`    | A target, limit or average to read against. `shade` tints the side named; default `off`.                                                            |
-| `range`          | `from`, `to`, `axis?: x\|y`, `label?`             | `y`: a band of values, two numbers, `from` below `to`. `x`: a period, two values of the x column. Default axis: `y` for two numbers, otherwise `x`. |
-| `note`           | `at: { x, series? }`, `text`, `textAt?: { x, y }` | One sentence at a point: `x` is a value of the x column, `series` one of the chart's series. `textAt` is where the middle of the text stands.       |
+| Kind             | Fields                                                                 | Meaning                                                                                                                                                                                                                                                                                                                             |
+| ---------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `reference-line` | `value`, `label?`, `shade?: off\|below\|above\|good-above\|good-below` | A target, limit or average to read against. `shade` tints the side named; default `off`. `good-above` and `good-below` fill a line chart between its line and this value: the story colour on the good side, red on the other. The fill follows a panel's one line, else its emphasised line, and is not drawn otherwise.           |
+| `range`          | `from`, `to`, `axis?: x\|y`, `label?`                                  | `y`: a band of values, two numbers, `from` below `to`. `x`: a period, two values of the x column. Default axis: `y` for two numbers, otherwise `x`.                                                                                                                                                                                 |
+| `note`           | `at: { x, series? }`, `text`, `textAt?: { x, y }`                      | One sentence at a point: `x` is a value of the x column, `series` one of the chart's series. `textAt` is where the middle of the text stands.                                                                                                                                                                                       |
+| `target`         | `column`, `label?`                                                     | A target per row: each row's value in `column`, a number column the encoding does not draw, as a tick at its x value. Without a series column the first row of each x value counts; with one, the ticks follow the series a panel draws, else its emphasised one, and are not drawn otherwise. Dragging a tick sets its row's cell. |
 
 What a form draws (`markKinds`, `src/spec/chart-values.mjs`):
 
-| Drawing                                      | Marks                          |
-| -------------------------------------------- | ------------------------------ |
-| `line`                                       | reference lines, ranges, notes |
-| every bar, column and area form but `stream` | reference lines and ranges     |
-| `stream`                                     | ranges along x                 |
-| `scale`                                      | reference lines and ranges     |
-| every other form                             | none                           |
+| Drawing                      | Marks                                   |
+| ---------------------------- | --------------------------------------- |
+| `line`                       | reference lines, ranges, notes, targets |
+| every bar and column form    | reference lines, ranges, targets        |
+| every area form but `stream` | reference lines and ranges              |
+| `stream`                     | ranges along x                          |
+| `scale`                      | reference lines and ranges              |
+| every other form             | none                                    |
 
 A mark of another kind is valid and kept, and not drawn.
 
@@ -287,16 +307,23 @@ at the end.
 
 ### emphasis
 
-`{ mode, rule?, pick? }`.
+`{ mode, rule?, pick?, picks? }`.
 
 - `mode: off`: every series is drawn alike.
 - `mode: pick` with `pick: <series>`: that series stays in colour, whatever the data says.
+- `mode: pick` with `picks` instead (DG-563): a list of up to 20 things set apart, each
+  `{ series }` (a whole series), `{ x }` (every value at that x value: a month, a category) or
+  `{ series, x }` (one value). `pick` and `picks` together are refused (`unknown-prop`), and so is
+  a series or x value the data does not have. A list of one whole series is written as `pick`.
 - `mode: rule` with `rule`:
   - `furthest-below-reference`: the series whose last value is lowest among those under the
     first reference line shown. No series under the line: none is emphasised. The chart must
     have a reference line.
   - `highest-last`: the series with the highest last value.
   - `largest-change`: the series whose last value differs most from its first, up or down.
+  - `largest`, `smallest` (DG-563): the one largest or smallest value drawn (the first of equal
+    ones); none when the value columns have different units.
+  - `latest`: the last x value of the data: every value there, or with one series its last value.
 
 The emphasised series keeps its colour and the others are grey, in line, area, bar and scatter
 drawings.
@@ -376,9 +403,9 @@ Lying bars (`bars`) are drawn taller than that when their rows need it: every ro
 its name and for a visible bar per series, up to 1200 pixels. A longer list shares that height and
 leaves out the names that have no room. Standing bars and lines keep the usual height.
 
-A figure's `value` is computed from the data, never typed. Five compare the series:
-`below-count`, `lowest-last`, `highest-last`, `average-last`, `largest-gain`. Four are about one
-series, named by `series` (the first series without it; an unknown one is `unknown-reference`):
+A figure's `value` is computed from the data, never typed. Six read the whole chart:
+`below-count`, `lowest-last`, `highest-last`, `average-last`, `largest-gain` and `contributor`
+(the [largest part](#computed-values) of the sum, in percent). Six are about one series, named by `series` (the first series without it; an unknown one is `unknown-reference`):
 
 | `value`  | Shows                                                |
 | -------- | ---------------------------------------------------- |
@@ -386,8 +413,10 @@ series, named by `series` (the first series without it; an unknown one is `unkno
 | `change` | the last value minus the first, with its sign        |
 | `peak`   | the highest value, and when                          |
 | `total`  | the sum of the values, for numbers that can be added |
+| `low`    | the lowest value, and when                           |
+| `gap`    | the last value minus the first reference line shown  |
 
-`change` and `largest-gain` are differences: for a column in percent they are written in percentage
+`change`, `gap` and `largest-gain` are differences: for a column in percent they are written in percentage
 points (`+7 pp`, in the chart's language).
 
 `series` on any other value is `unknown-prop`. A text part may hold value placeholders.
@@ -435,7 +464,7 @@ Nothing is written for this; it follows from the parts (`src/chart/chart-linked.
 **One colour per series.** The parts share their colours when the chart has 2 to 12 series and a
 reader has to find a series again in another part: at least two chart parts are coloured by series
 (line, area, stream, bar, scatter and radar drawings without a Colour by column), or one is and a
-`latest`, `change`, `peak` or `total` figure stands beside it. A series then has the theme's chart
+figure about one series stands beside it. A series then has the theme's chart
 colour of its place in the data, in every part. While one series is emphasised it has the emphasis
 colour in every part instead, and the others are grey: some of the theme's chart colours are greys
 themselves. Any other chart keeps the look of its form.
@@ -447,8 +476,8 @@ above it, with shared colours or without.
 
 **Shared pointing.** Pointing at an x value in one chart part marks the same x value in the others,
 and every key figure shows its value there, as if the data ended at that point. The part under the
-pointer alone shows the tooltip. On a text column the order says nothing, so `change`, `peak`,
-`total` and `largest-gain` stay as they are. Limits: bars report the pointer but not the keyboard;
+pointer alone shows the tooltip. On a text column the order says nothing, so only
+`latest` moves there; `contributor` never does. Limits: bars report the pointer but not the keyboard;
 sorted bars follow but do not lead; bars grouped by a column, and drawings other than line, area,
 stream and bar, do neither.
 
@@ -712,11 +741,12 @@ name when buildable, but version 1 defines no fields of its own for it.
 `computeChartValues(chart, { step? })` reads the data and the marks shown and returns, by rule
 and without any model: the number of series, the first reference line shown, the series whose
 last value is under that line, the series with the lowest and the highest last value, the mean of
-the last values, the series with the largest gain (last minus first), and the emphasised series.
+the last values, the series with the largest gain (last minus first), the emphasised series, and the values the two
+last tables below name.
 A series' last value is its last point in row order that is not a gap.
 
-A headline, a subheader, a note, the description and a text part may hold placeholders, written in
-braces. Only a dotted lower-case name in braces is a placeholder; any other brace is plain text.
+A headline, a subheader, a note, the description, a text part and a
+[panel title](#panels) may hold placeholders, written in braces. Only a dotted lower-case name in braces is a placeholder; any other brace is plain text.
 
 | Placeholder                         | Replaced by                                              |
 | ----------------------------------- | -------------------------------------------------------- |
@@ -729,6 +759,37 @@ braces. Only a dotted lower-case name in braces is a placeholder; any other brac
 | `{average.last}`                    | mean of the last values                                  |
 | `{gain.name}`, `{gain.value}`       | series with the largest gain, and the gain with its sign |
 | `{emphasis.name}`                   | the emphasised series                                    |
+| `{emphasis.value}`, `{emphasis.at}` | the one value set apart, and its x value                 |
+
+Single values, and what adds most to the sum:
+
+| Placeholder                                                        | Replaced by                                                          |
+| ------------------------------------------------------------------ | -------------------------------------------------------------------- |
+| `{largest.name}`, `{largest.value}`, `{largest.at}`                | the largest value drawn: its series, the value, its x value          |
+| `{smallest.name}`, `{smallest.value}`, `{smallest.at}`             | the smallest value drawn                                             |
+| `{contributor.name}`, `{contributor.value}`, `{contributor.share}` | what adds most to the sum, its amount, and its share in percent      |
+| `{values.count}`, `{values.below}`                                 | in a chart with one series: how many values, how many below the line |
+
+With one series, `name` is the x value (a bar, a slice, a waterfall step) instead of the series.
+The largest contributor is the series with the largest total or, with one series, the x value with
+the largest amount in either direction. It has no share when an amount is negative. Percents have
+no contributor unless the form shows a whole, and value columns with different units have neither a
+contributor nor a largest or smallest value.
+
+The last value of one series, the emphasised one or else the first:
+
+| Placeholder                                      | Replaced by                                                                      |
+| ------------------------------------------------ | -------------------------------------------------------------------------------- |
+| `{latest.name}`, `{latest.value}`, `{latest.at}` | the series, its last value, and when                                             |
+| `{change.text}`                                  | the change since the first value as a phrase: `rose by 7 pp`, `did not change`   |
+| `{change.value}`, `{change.percent}`             | the change with its sign; its size in percent of the first value, without a sign |
+| `{change.from}`                                  | the x value of the first value                                                   |
+| `{gap.text}`                                     | the distance to the reference line as a phrase: `6 pp below Target`, `on Target` |
+| `{gap.value}`                                    | that distance with its sign                                                      |
+
+The two phrases are in the chart's language and hold the unit, so a sentence built on them stays
+true when the data turns. Prefer them to a typed "rose" or "below". A percent has no
+`{change.percent}`: its change is counted in percentage points.
 
 Numbers are written with as many decimals as the most precise drawn value has, at most three,
 unless the column's [format](#formats-and-language) says otherwise, and without a unit. A value exactly on the reference line is not under it.
@@ -744,6 +805,17 @@ with the unit of the series it is about (a mean: the unit all `y` columns share)
 `chartPanels` returns the panel names in drawing order, `resolveChartState` the marks, emphasis,
 panels and focus of one step.
 
+`headlineSuggestions(chart)` (DG-563) offers at most `SUGGESTIONS_MAX` (4) headlines that fit the
+data now, each `{ text, reads }`: `text` with placeholders, so a chosen headline stays true when the
+data changes, and `reads` as it shows. They are written by rule, in the chart's language, in this
+order: what the emphasis sets apart, the change since the first value, the gap to the reference
+line at the end, how many end below it, the highest value, and the share of the largest part. The
+change and the gap need x values in order (dates or numbers); a share needs a form that shows a
+whole. A suggestion with a placeholder that has no value is left out. Only forms whose values are
+amounts of series get them (lines, areas, bars, columns, pies, donuts, treemaps and unit charts);
+a card chart and every other form get none. The editor lists them at the top of a headline's value
+menu, and MCP `chart` verb `read` answers them as `headlineSuggestions`.
+
 ## Limits
 
 | Limit (`CHART_LIMITS`) | Value     | Counts                                                   |
@@ -756,6 +828,7 @@ panels and focus of one step.
 | `cell`                 | 200       | characters of one text or date cell                      |
 | `series`               | 50        | series drawn                                             |
 | `marks`                | 30        | marks                                                    |
+| `picks`                | 20        | things an emphasis sets apart in `picks`                 |
 | `parts`                | 6         | parts                                                    |
 | `partRows`             | 3         | rows the parts fill (`partRows`)                         |
 | `steps`                | 30        | steps                                                    |
@@ -775,35 +848,35 @@ reported; a valid chart has none. A diagnostic is
 (`marks[2].value`, `""` for the whole source), `message` one plain sentence, `line` the 1-based
 line when it can be found. At most 200 are reported. The functions never throw on user input.
 
-| Code                   | Reported when                                                                                             |
-| ---------------------- | --------------------------------------------------------------------------------------------------------- |
-| `yaml-syntax`          | the text is not readable YAML                                                                             |
-| `yaml-duplicate-key`   | a key appears twice in one mapping                                                                        |
-| `yaml-unsupported`     | the source uses an anchor, an alias, an explicit tag or several documents                                 |
-| `not-a-chart`          | the source is not text, not a mapping, or has no `chart` key                                              |
-| `unsupported-version`  | `chart` is not `1`                                                                                        |
-| `unknown-prop`         | a key is not part of the format at that place                                                             |
-| `missing-prop`         | a required key is absent                                                                                  |
-| `wrong-type`           | a value has the wrong kind (text where a mapping is expected, and so on)                                  |
-| `not-in-enum`          | a word is not one of the allowed ones                                                                     |
-| `out-of-range`         | an empty required text, a number that is not finite, a band with `to` not above                           |
-| `bad-id`               | an ID or a column key has the wrong shape                                                                 |
-| `duplicate-id`         | an ID is used twice among marks, parts and steps                                                          |
-| `unknown-form`         | `form` is not in the catalogue                                                                            |
-| `form-not-buildable`   | `form` is in the catalogue and cannot be drawn yet                                                        |
-| `duplicate-column`     | a column key is used twice                                                                                |
-| `bad-row`              | a row is not a list with one cell per column without a `formula`                                          |
-| `bad-cell`             | a cell does not fit its column's type                                                                     |
-| `bad-formula`          | a `formula` cannot be read, or uses its own result                                                        |
-| `unknown-column`       | `encoding` or `panels.by` names a column the data does not have                                           |
-| `bad-column-type`      | a column has the wrong type for its role; a unit on a column that is no number; a format on a text column |
-| `bad-encoding`         | a column used twice, or several `y` columns together with a `series` column                               |
-| `bad-parts`            | no `chart` part                                                                                           |
-| `unknown-reference`    | a series, an x value, a mark ID or a part ID that the chart does not have                                 |
-| `rule-needs-reference` | the rule `furthest-below-reference` on a chart with no reference line                                     |
-| `unknown-placeholder`  | a placeholder name the chart cannot fill                                                                  |
-| `unsafe-design`        | markup, script text or a prototype key in `design`                                                        |
-| `capacity-exceeded`    | one over a limit                                                                                          |
+| Code                   | Reported when                                                                                                        |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `yaml-syntax`          | the text is not readable YAML                                                                                        |
+| `yaml-duplicate-key`   | a key appears twice in one mapping                                                                                   |
+| `yaml-unsupported`     | the source uses an anchor, an alias, an explicit tag or several documents                                            |
+| `not-a-chart`          | the source is not text, not a mapping, or has no `chart` key                                                         |
+| `unsupported-version`  | `chart` is not `1`                                                                                                   |
+| `unknown-prop`         | a key is not part of the format at that place                                                                        |
+| `missing-prop`         | a required key is absent                                                                                             |
+| `wrong-type`           | a value has the wrong kind (text where a mapping is expected, and so on)                                             |
+| `not-in-enum`          | a word is not one of the allowed ones                                                                                |
+| `out-of-range`         | an empty required text, a number that is not finite, a band with `to` not above                                      |
+| `bad-id`               | an ID or a column key has the wrong shape                                                                            |
+| `duplicate-id`         | an ID is used twice among marks, parts and steps                                                                     |
+| `unknown-form`         | `form` is not in the catalogue                                                                                       |
+| `form-not-buildable`   | `form` is in the catalogue and cannot be drawn yet                                                                   |
+| `duplicate-column`     | a column key is used twice                                                                                           |
+| `bad-row`              | a row is not a list with one cell per column without a `formula`                                                     |
+| `bad-cell`             | a cell does not fit its column's type                                                                                |
+| `bad-formula`          | a `formula` cannot be read, or uses its own result                                                                   |
+| `unknown-column`       | `encoding` or `panels.by` names a column the data does not have                                                      |
+| `bad-column-type`      | a column has the wrong type for its role; a unit on a column that is no number; a format on a text column            |
+| `bad-encoding`         | a column used twice, several `y` columns together with a `series` column, a `baseline` on panels not split by series |
+| `bad-parts`            | no `chart` part                                                                                                      |
+| `unknown-reference`    | a series, an x value, a mark ID or a part ID that the chart does not have                                            |
+| `rule-needs-reference` | the rule `furthest-below-reference` on a chart with no reference line                                                |
+| `unknown-placeholder`  | a placeholder name the chart cannot fill                                                                             |
+| `unsafe-design`        | markup, script text or a prototype key in `design`                                                                   |
+| `capacity-exceeded`    | one over a limit                                                                                                     |
 
 ## Reading and writing
 

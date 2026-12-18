@@ -114,6 +114,12 @@ export function valueAtPixel(geometry, px, fine = false) {
 const ranked = (type, value) =>
   type === "date" ? dayOf(value) : type === "number" ? Number(value) : NaN;
 
+/** DG-563: the x value of the data nearest a pixel, as the data writes it; null without one. */
+export function dataXAtPixel(geometry, px) {
+  const near = nearestIndex(geometry.positions, px);
+  return near < 0 ? null : geometry.values[near];
+}
+
 /** The x value under a pixel: any date or number between the ends, else the nearest name. */
 export function xAtPixel(geometry, px) {
   const { type, values, positions } = geometry;
@@ -236,6 +242,9 @@ export function rangeEdges(geometry, range) {
 export const standsUpright = (geometry, axis) =>
   (axis === "x") !== geometry.lying;
 
+/** DG-563: half the width of a target's tick that can be taken hold of, at least. */
+const TICK_REACH = 7;
+
 /** The box a mark takes in the plot; null when the drawing cannot place it. */
 export function markBox(geometry, mark) {
   const { width, height } = geometry;
@@ -245,6 +254,16 @@ export function markBox(geometry, mark) {
     return geometry.lying
       ? { left: at, right: at, top: 0, bottom: height }
       : { left: 0, right: width, top: at, bottom: at };
+  }
+  // DG-563: one tick of a target, as wide as the tick is drawn.
+  if (mark.kind === "target") {
+    const along = pixelOfX(geometry, mark.x);
+    const at = pixelOfValue(geometry, mark.value);
+    if (along === null || at === null) return null;
+    const half = Math.max(TICK_REACH, geometry.band / 4);
+    return geometry.lying
+      ? { left: at, right: at, top: along - half, bottom: along + half }
+      : { left: along - half, right: along + half, top: at, bottom: at };
   }
   if (mark.kind !== "range") return null;
   const edges = rangeEdges(geometry, mark);
@@ -278,13 +297,21 @@ export function rangeAt(geometry, ranges, point) {
 /**
  * What a drag writes: the fields of the mark after its `part` was moved so that it stands at
  * `point`, or null when that is no place for it. `part` is `value` (a reference line), `from` or
- * `to` (an edge of a range), `point` (what a note points at) or `text` (the middle of its text).
+ * `to` (an edge of a range), `point` (what a note points at), `text` (the middle of its text) or
+ * `tick` (one tick of a target: its row's cell).
  */
 export function dragPatch(geometry, mark, part, point) {
   const { along, value } = axesOf(geometry, point);
   if (part === "value") {
     const next = valueAtPixel(geometry, value);
     return next === null ? null : { value: next };
+  }
+  // DG-563: a target's tick moves along the value axis and sets its row's cell.
+  if (part === "tick") {
+    const next = valueAtPixel(geometry, value);
+    return next === null || mark.kind !== "target"
+      ? null
+      : { row: mark.row, value: next };
   }
   if (part === "text") {
     const x = xAtPixel(geometry, along);

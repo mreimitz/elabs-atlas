@@ -32,6 +32,7 @@ import {
   setEmphasis,
   setLanguage,
   setMark,
+  setPanels,
   setPart,
   setParts,
   setSizeRow,
@@ -94,9 +95,14 @@ import { markKinds } from "../../src/spec/chart-values.mjs";
  *   (`kind` required and one the form draws, `id` optional); what it leaves out starts as in the
  *   editor. `{op: "setMark", id, set}`: fields of a mark; `textAt` null gives a note's text back
  *   its automatic place. `{op: "removeMark", id}`.
- * - `{op: "setEmphasis", emphasis}`: `mode` and the fields it uses; what is left out stays.
+ * - `{op: "setEmphasis", emphasis}`: `mode` and the fields it uses; what is left out stays. With
+ *   mode `pick`, `pick` names one series and `picks` lists series, x values or single points
+ *   (DG-563); the one given replaces the other.
  * - `{op: "setWindow", window}`: the part of the data the chart shows, `from`, `to` or both; null
  *   for all of it.
+ * - `{op: "setPanels", panels}` (DG-563): small multiples, any of `by` (a column, null: by
+ *   series), `order`, `sharedScale`, `columns`, `baseline` and `title`; what is left out stays, or
+ *   starts as the format's default. null draws one chart again.
  *
  * DG-559, the data table; a column is named by its key, and a row holds one cell per column
  * without a formula, as in the text. A card chart has no roles, language or column formats: its
@@ -137,6 +143,7 @@ export const CHART_OPERATION_ARGUMENTS = Object.freeze({
   removeMark: ["id"],
   setEmphasis: ["emphasis"],
   setWindow: ["window"],
+  setPanels: ["panels"],
   setData: ["rows", "columns"],
   addRows: ["rows", "row"],
   removeRow: ["row"],
@@ -682,7 +689,7 @@ const OPERATIONS = {
     return done(
       setEmphasis(
         chart,
-        fields("emphasis", op.emphasis, ["mode", "rule", "pick"]),
+        fields("emphasis", op.emphasis, ["mode", "rule", "pick", "picks"]),
       ),
     );
   },
@@ -695,6 +702,24 @@ const OPERATIONS = {
       "to",
     ]);
     return done(setWindow(chart, { from, to }));
+  },
+
+  setPanels(chart, op) {
+    drawnOnly(chart, "has no panels.");
+    if (op.panels === null) return done(setPanels(chart, null));
+    return done(
+      setPanels(
+        chart,
+        fields("panels", op.panels, [
+          "by",
+          "order",
+          "sharedScale",
+          "columns",
+          "baseline",
+          "title",
+        ]),
+      ),
+    );
   },
 
   setData(chart, op) {

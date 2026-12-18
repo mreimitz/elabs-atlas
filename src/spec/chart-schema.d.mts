@@ -10,6 +10,7 @@ export interface ChartLimits {
   readonly formula: number;
   readonly series: number;
   readonly marks: number;
+  readonly picks: number;
   readonly parts: number;
   readonly partRows: number;
   readonly steps: number;
@@ -63,12 +64,17 @@ export type DateFormat = "day" | "month" | "quarter" | "year";
 /** DG-559: the languages a chart can be written in. */
 export type ChartLanguage = "en" | "de" | "fr" | "es" | "it" | "pt" | "nl";
 export type PanelOrder = "data" | "lowest-last-first" | "highest-last-first";
-export type MarkKind = "reference-line" | "range" | "note";
+export type MarkKind = "reference-line" | "range" | "note" | "target";
 export type RangeAxis = "x" | "y";
-export type MarkShade = "off" | "below" | "above";
+export type MarkShade = "off" | "below" | "above" | "good-above" | "good-below";
 export type EmphasisMode = "rule" | "pick" | "off";
 export type EmphasisRule =
-  "furthest-below-reference" | "highest-last" | "largest-change";
+  | "furthest-below-reference"
+  | "highest-last"
+  | "largest-change"
+  | "largest"
+  | "smallest"
+  | "latest";
 export type PartKind = "figure" | "chart" | "text";
 export type FigureWidth = "quarter" | "third" | "half";
 export type ChartPartWidth =
@@ -104,7 +110,10 @@ export type FigureValue =
   | "latest"
   | "change"
   | "peak"
-  | "total";
+  | "total"
+  | "low"
+  | "gap"
+  | "contributor";
 export type ChartPlaceholder =
   | "series.count"
   | "reference.value"
@@ -117,19 +126,46 @@ export type ChartPlaceholder =
   | "average.last"
   | "gain.name"
   | "gain.value"
-  | "emphasis.name";
+  | "emphasis.name"
+  | "emphasis.value"
+  | "emphasis.at"
+  | "largest.name"
+  | "largest.value"
+  | "largest.at"
+  | "smallest.name"
+  | "smallest.value"
+  | "smallest.at"
+  | "latest.name"
+  | "latest.value"
+  | "latest.at"
+  | "change.text"
+  | "change.value"
+  | "change.percent"
+  | "change.from"
+  | "gap.text"
+  | "gap.value"
+  | "contributor.name"
+  | "contributor.value"
+  | "contributor.share"
+  | "values.count"
+  | "values.below";
+/** DG-563: a panel title also names its panel. */
+export type PanelPlaceholder = ChartPlaceholder | "panel.name";
 
 export declare const COLUMN_TYPES: readonly ColumnType[];
 export declare const NUMBER_FORMATS: readonly NumberFormat[];
 export declare const DATE_FORMATS: readonly DateFormat[];
 export declare const FORMAT_DECIMALS: number;
 export declare const CHART_LANGUAGES: readonly ChartLanguage[];
+export declare const PANEL_COLUMNS_MAX: number;
 export declare const PANEL_ORDERS: readonly PanelOrder[];
 export declare const MARK_KINDS: readonly MarkKind[];
 export declare const RANGE_AXES: readonly RangeAxis[];
 export declare const MARK_SHADES: readonly MarkShade[];
 export declare const EMPHASIS_MODES: readonly EmphasisMode[];
 export declare const EMPHASIS_RULES: readonly EmphasisRule[];
+export declare const POINT_RULES: readonly EmphasisRule[];
+export declare const VALUE_DRAWS: readonly string[];
 export declare const PART_KINDS: readonly PartKind[];
 export declare const PART_WIDTHS: {
   readonly figure: readonly FigureWidth[];
@@ -166,6 +202,7 @@ export declare const FIGURE_VALUES: readonly FigureValue[];
 /** The figure values about one series, named in the figure's `series` (DG-562). */
 export declare const SERIES_FIGURE_VALUES: readonly FigureValue[];
 export declare const CHART_PLACEHOLDERS: readonly ChartPlaceholder[];
+export declare const PANEL_PLACEHOLDERS: readonly PanelPlaceholder[];
 export declare const PLACEHOLDER_PATTERN: RegExp;
 export declare function placeholdersIn(text: unknown): string[];
 
@@ -210,6 +247,11 @@ export declare const CHART_FORMS: readonly ChartForm[];
 /** The key-figure card forms, in catalogue order. */
 export declare const CHART_CARD_FORMS: readonly ChartForm[];
 export declare function chartForm(id: unknown): ChartForm | null;
+/** DG-563: whether a form's drawing sets one value apart, not only whole series. */
+export declare function setsValuesApart(id: unknown): boolean;
+export declare const PANEL_DRAWS: readonly string[];
+export declare function drawsPanels(id: unknown): boolean;
+export declare function drawsBaseline(id: unknown): boolean;
 export declare function formsForQuestion(
   questionId: ChartQuestionId,
 ): ChartForm[];

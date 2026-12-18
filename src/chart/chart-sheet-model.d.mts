@@ -175,6 +175,12 @@ export interface SheetSeries {
   unit: string | null;
   /** DG-559: the number format it is written in, where its column has one. */
   writing?: Pick<ChartWriting, "format">;
+  /**
+   * DG-563: the panels' baseline, drawn behind every panel in the context grey; `showName`: its
+   * name is written at its end (in the first panel only).
+   */
+  baseline?: true;
+  showName?: boolean;
   /** DG-557: of a share, the amount behind it in each `data` row, written; null for a gap. */
   amountTexts?: (string | null)[];
 }
@@ -188,6 +194,11 @@ export interface SheetReferenceLine {
   labelSide: "above" | "below";
   showLabel: boolean;
   shade: MarkShade;
+  /**
+   * DG-563: with a `good-above` or `good-below` shade, the data key of the line the two colours
+   * follow: the panel's one line, else its emphasised one; null when there is none.
+   */
+  follows: string | null;
 }
 export interface SheetRange {
   id: string;
@@ -206,6 +217,31 @@ export interface SheetNote {
   text: string;
   /** DG-556: where the author put the middle of the text; absent: the drawing finds a place. */
   textAt?: { x: string | number; y: number };
+}
+/** DG-563: one tick of a target: a row's value in the target's column. */
+export interface SheetTargetPoint {
+  x: string | number;
+  value: number;
+  /** The row of the chart's data it is read from; null where the whole chart has no such row. */
+  row: number | null;
+}
+/** DG-563: a target per row, as a panel draws it. */
+export interface SheetTarget {
+  id: string;
+  column: string;
+  label: string;
+  /** The label as drawn: the mark's label, else its column's. */
+  text: string;
+  showLabel: boolean;
+  /** With a series column, the data key of the series the ticks follow; else null. */
+  follows: string | null;
+  /** True: a series column and no one series to follow, so no tick is drawn. */
+  waiting: boolean;
+  /** Its column is worked out from a formula: its ticks cannot be dragged. */
+  computed: boolean;
+  points: SheetTargetPoint[];
+  /** Each tick's value, written with the chart's numbers and unit. */
+  texts: string[];
 }
 export interface SheetPanel {
   /** The panel's value of the `panels.by` column; `chart` when the chart is not split. */
@@ -227,6 +263,7 @@ export interface SheetPanel {
   marks: {
     referenceLines: SheetReferenceLine[];
     ranges: SheetRange[];
+    targets: SheetTarget[];
     notes: SheetNote[];
   };
   /** The text alternative: each series' name, first and last value, relation to the line. */
@@ -337,7 +374,15 @@ export interface ChartSheetModel {
     /** DG-559: the number format of the first value column, and the chart's language. */
     format?: ChartWriting["format"];
     language?: ChartWriting["language"];
-    emphasis: { mode: EmphasisMode; key: string | null };
+    emphasis: {
+      mode: EmphasisMode;
+      /** The first series drawn in colour; null when none is. */
+      key: string | null;
+      /** DG-563: every series drawn in colour. */
+      keys: string[];
+      /** DG-563: the single values set apart; `series` null: every value at that x. */
+      marks: { series: string | null; x: string | number }[];
+    };
     panels: SheetPanel[];
     /** DG-557: the drawing of a scale; absent for every other form. */
     scale?: ScaleDrawing;
@@ -355,7 +400,12 @@ export interface ChartSheetOptions {
   /** Internal: the model is one chart part's own chart (`partChart`), in the whole's colours. */
   part?: {
     linked: LinkedSeries[] | null;
-    emphasisKey: string | null;
+    emphasisKeys: string[];
+    emphasisMarks: {
+      series: string | null;
+      x: string | number;
+      value: number | null;
+    }[];
     title: string | null;
     /** DG-558: the x values of the step's period and their order; null for all. */
     period: {
@@ -364,6 +414,8 @@ export interface ChartSheetOptions {
     } | null;
     /** DG-556: the x values the value axis covers; null for all. */
     covered: Set<string | number> | null;
+    /** DG-563: the row of the whole chart that row `index` of the part's chart is; -1: none. */
+    rowAt?: (index: number) => number;
   };
 }
 /** The chart one chart part draws (DG-562); the chart itself when the part draws it as it is. */
@@ -411,6 +463,11 @@ export declare function sheetXIndex(
   plot: Pick<ChartSheetModel["plot"], "x">,
   category: unknown,
 ): number;
+export declare function sheetMarkState(
+  plot: Pick<ChartSheetModel["plot"], "x" | "emphasis">,
+  index: number,
+  seriesKey: string | null,
+): "associated" | "excluded" | undefined;
 export interface SheetFigureAt {
   value: string | null;
   label: string;

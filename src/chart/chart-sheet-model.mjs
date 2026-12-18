@@ -43,6 +43,8 @@ import {
   PART_COLUMNS,
   SMALL_CHART_WIDTHS,
   chartForm,
+  drawsBaseline,
+  drawsPanels,
   partRows,
   rowHeight,
 } from "../spec/chart-schema.mjs";
@@ -67,6 +69,7 @@ import {
   chartSeries,
   chartXValues,
   computeChartValues,
+  panelChartValues,
   decimalsOf,
   distinctNames,
   figureSeriesKey,
@@ -85,6 +88,7 @@ import {
 } from "../spec/chart-values.mjs";
 import { chartWords, hasWriting, sayChart } from "../spec/chart-language.mjs";
 import { sharesChart, standsFromMiddle } from "../spec/chart-shares.mjs";
+import { isComputed } from "../spec/chart-formula.mjs";
 
 export { niceScale };
 
@@ -331,15 +335,22 @@ function textSlot(slot, values, fill) {
 
 const withUnit = (text, unit) => (unit ? `${text} ${unit}` : text);
 
-/** How a series is drawn while `emphasisKey` is the emphasised one (`plain`: none is). */
-const toneOf = (key, emphasisKey) =>
-  emphasisKey === null ? "plain" : key === emphasisKey ? "emphasis" : "context";
+/**
+ * How a series is drawn while `emphasisKeys` are the emphasised ones (`plain`: none is). DG-563:
+ * a series that holds a value set apart is one of them.
+ */
+const toneOf = (key, emphasisKeys) =>
+  emphasisKeys.length === 0
+    ? "plain"
+    : emphasisKeys.includes(key)
+      ? "emphasis"
+      : "context";
 
 /**
  * DG-556: the series a text names, each with the colour and the tone it is drawn in, so the text
  * can stand for a legend. Only where the series are told apart by colour; else nothing.
  */
-function nameRuns(text, chart, emphasisKey, linked) {
+function nameRuns(text, chart, emphasisKeys, linked) {
   const part = chart.parts.find(
     (item) =>
       item.kind === "chart" &&
@@ -351,7 +362,7 @@ function nameRuns(text, chart, emphasisKey, linked) {
   if (series.length < 2) return {};
   // The sheet's own line drawing has one colour for every line until one is emphasised.
   const own = sheetDrawMode(part.form ?? chart.form) === "line";
-  if (own && emphasisKey === null && !linked) return {};
+  if (own && emphasisKeys.length === 0 && !linked) return {};
   const runs = seriesNameRuns(
     text,
     series.map((item) => item.name),
@@ -366,7 +377,7 @@ function nameRuns(text, chart, emphasisKey, linked) {
         series: item
           ? {
               key: item.key,
-              tone: toneOf(item.key, emphasisKey),
+              tone: toneOf(item.key, emphasisKeys),
               color:
                 linked?.find((other) => other.key === item.key)?.color ??
                 (own ? null : `var(--chart-${(index % LIBRARY_COLOURS) + 1})`),
@@ -378,11 +389,11 @@ function nameRuns(text, chart, emphasisKey, linked) {
 }
 
 /** The colour and the tone a key figure shows for its series; none when colours are not linked. */
-function figureInk(linked, emphasisKey, seriesKey) {
+function figureInk(linked, emphasisKeys, seriesKey) {
   const color = linked?.find((item) => item.key === seriesKey)?.color ?? null;
   return {
     color,
-    tone: color === null ? "plain" : toneOf(seriesKey, emphasisKey),
+    tone: color === null ? "plain" : toneOf(seriesKey, emphasisKeys),
   };
 }
 
@@ -413,10 +424,10 @@ function lowCharts(arranged) {
 /**
  * The parts as laid out at a width (chart-sizes.mjs): which are drawn, in which order, how many
  * columns each takes, and (`start`) which begin a row that could run into the one before. Figures
- * and texts read `claim`, the values of the chart as authored; `emphasisKey` is the series drawn
+ * and texts read `claim`, the values of the chart as authored; `emphasisKeys` are the series drawn
  * as the emphasised one now, `linked` the series with their shared colours (or null).
  */
-function layoutParts(chart, claim, emphasisKey, linked, width) {
+function layoutParts(chart, claim, emphasisKeys, linked, width) {
   const authored =
     chart.parts.length > 0
       ? chart.parts
@@ -447,8 +458,8 @@ function layoutParts(chart, claim, emphasisKey, linked, width) {
         label: figure.label,
         seriesKey,
         // The colour ties the figure to the series as it is drawn now.
-        emphasised: seriesKey !== null && seriesKey === emphasisKey,
-        ...figureInk(linked, emphasisKey, seriesKey),
+        emphasised: seriesKey !== null && emphasisKeys.includes(seriesKey),
+        ...figureInk(linked, emphasisKeys, seriesKey),
       });
     } else if (part.kind === "text")
       parts.push({
@@ -483,6 +494,7 @@ function amountsOf(chart) {
         marks: amounts.marks.filter(
           (mark) =>
             mark.kind !== "reference-line" &&
+            mark.kind !== "target" &&
             !(mark.kind === "range" && mark.axis === "y"),
         ),
       }
@@ -627,12 +639,12 @@ const LIBRARY_COLOURS = 12;
  * always have their range from here: the library makes that axis for the single values, not for
  * their sums, and cuts the stacks off at its top.
  */
-function heldRange(chart, series, marks, covered) {
+function heldRange(chart, series, marks, covered, always = false) {
   const design = designSpec(chart);
   const stacked = chart.form.startsWith("stacked-");
   if (
     !stacked &&
-    (!holdsStill(chart) ||
+    ((!always && !holdsStill(chart)) ||
       !["linear", undefined].includes(design.axes?.y?.scale))
   )
     return null;
@@ -730,13 +742,21 @@ function buildPanel({
   xValues,
   state,
   values,
-  emphasisKey,
+  emphasisKeys,
   linked,
   first,
   split,
+  order = null,
+  baseline = null,
+  titled = false,
+  rows = null,
+  rowAt = null,
 }) {
   const held = holdsStill(chart);
   const amounts = writtenAmounts(chart);
+  // DG-563: the baseline is drawn first, under the panel's own series, in the context grey.
+  const own = series;
+  series = baseline ? [baseline, ...own] : own;
   const onScale = show.covered
     ? series.map((item) => ({
         ...item,
@@ -745,13 +765,19 @@ function buildPanel({
     : series;
   // A library drawing numbers the colours of the series it is given. Each keeps its own number
   // when a step leaves some out, and when one is emphasised, so the others can be greyed.
+  // DG-563: so do panels, where a series keeps the colour it has in every other panel (`order`).
   const numbered =
     library &&
     !linked &&
     designSpec(chart).colorBy === undefined &&
-    (held || (stepShowsData(chart.form) && emphasises(chart)));
+    (split || held || (stepShowsData(chart.form) && emphasises(chart)));
+  const colourAt = (item, index) => {
+    const at = order ? order.indexOf(item.key) : -1;
+    return at < 0 ? index : at;
+  };
   const itemOf = (item, index) => {
-    const emphasised = emphasisKey !== null && item.key === emphasisKey;
+    const behind = item === baseline;
+    const emphasised = !behind && emphasisKeys.includes(item.key);
     const points = show.period
       ? item.points.filter((point) => show.period.shown.has(point.x))
       : item.points;
@@ -761,9 +787,10 @@ function buildPanel({
       dataKey: `s${index}`,
       emphasised,
       // `plain`: nothing is emphasised, every series is drawn alike.
-      tone: toneOf(item.key, emphasisKey),
+      tone: behind ? "context" : toneOf(item.key, emphasisKeys),
+      ...(behind ? { baseline: true, showName: !split || first } : {}),
       color: numbered
-        ? `var(--chart-${(index % LIBRARY_COLOURS) + 1})`
+        ? `var(--chart-${(colourAt(item, index) % LIBRARY_COLOURS) + 1})`
         : (linked?.find((other) => other.key === item.key)?.color ?? null),
       count: points.length,
       first: points[0] ?? null,
@@ -783,7 +810,8 @@ function buildPanel({
       points,
     };
   };
-  const shows = (item) => !show.series || show.series.includes(item.key);
+  const shows = (item) =>
+    item === baseline || !show.series || show.series.includes(item.key);
   const drawn = series.flatMap((item, index) =>
     shows(item) ? itemOf(item, index) : [],
   );
@@ -803,7 +831,8 @@ function buildPanel({
       row[item.dataKey] = byX[index].get(x) ?? null;
     return row;
   });
-  const lasts = drawn
+  const drawnOwn = drawn.filter((item) => !item.baseline);
+  const lasts = drawnOwn
     .filter((item) => item.last !== null)
     .map((item) => item.last.y);
   // The panel's last value: the mean of its series' last values, as `chartPanels` ranks it.
@@ -823,6 +852,15 @@ function buildPanel({
     );
 
   const lines = state.marks.filter((mark) => mark.kind === "reference-line");
+  // DG-563: the two colours of a `good-above` or `good-below` shade follow one line: the one
+  // the panel draws, else its emphasised one. Between several lines they would say nothing.
+  const emphasisedOwn = drawnOwn.filter((item) => item.emphasised);
+  const followed =
+    drawnOwn.length === 1
+      ? drawnOwn[0]
+      : emphasisedOwn.length === 1
+        ? emphasisedOwn[0]
+        : null;
   const referenceLines = lines.map((mark) => ({
     id: mark.id,
     value: mark.value,
@@ -834,7 +872,19 @@ function buildPanel({
     // Split into panels, the label is written once, in the first panel.
     showLabel: !split || first,
     shade: mark.shade,
+    follows: mark.shade.startsWith("good-")
+      ? (followed?.dataKey ?? null)
+      : null,
   }));
+  const targets = panelTargets(chart, state.marks, {
+    rows,
+    rowAt,
+    followed,
+    show,
+    number,
+    split,
+    first,
+  });
   const ranges = state.marks
     .filter((mark) => mark.kind === "range")
     .flatMap((mark) => shownRange(mark, show.period) ?? [])
@@ -870,7 +920,7 @@ function buildPanel({
     });
   }
 
-  const single = drawn.length === 1 ? drawn[0] : null;
+  const single = drawnOwn.length === 1 ? drawnOwn[0] : null;
   // DG-559: a chart that says how it writes dates is read out that way too.
   const writing = xWriting(chart);
   const xType = chart.data.columns.find(
@@ -880,29 +930,53 @@ function buildPanel({
     hasWriting(writing) ? formatChartX(x, xType, writing) : x;
   const sentences = describeSeries(drawn, values, lines, writeX);
   // A step that hides a mark moves the axis, unless the chart is one that holds it still.
-  const onAxis = (held ? chart.marks : state.marks).flatMap((mark) =>
-    mark.kind === "reference-line"
-      ? [mark.value]
-      : mark.kind === "range" && mark.axis === "y"
-        ? [mark.from, mark.to]
-        : [],
-  );
+  const heldTargets = held
+    ? panelTargets(chart, chart.marks, {
+        rows,
+        rowAt,
+        followed,
+        show: { ...show, period: null },
+        number,
+        split,
+        first,
+      })
+    : targets;
+  const onAxis = [
+    ...(held ? chart.marks : state.marks).flatMap((mark) =>
+      mark.kind === "reference-line"
+        ? [mark.value]
+        : mark.kind === "range" && mark.axis === "y"
+          ? [mark.from, mark.to]
+          : [],
+    ),
+    // DG-563: the axis holds every tick of a target.
+    ...heldTargets.flatMap((target) =>
+      target.points.map((point) => point.value),
+    ),
+  ];
   return {
     key,
     title,
-    lastText: single?.last
-      ? withUnit(
-          formatChartNumber(single.last.y, { ...values, ...single.writing }),
-          single.unit,
-        )
-      : null,
-    emphasised: drawn.some((item) => item.emphasised),
+    // DG-563: an authored panel title says what it wants to; the last value is not added to it.
+    lastText:
+      !titled && single?.last
+        ? withUnit(
+            formatChartNumber(single.last.y, { ...values, ...single.writing }),
+            single.unit,
+          )
+        : null,
+    emphasised: drawnOwn.some((item) => item.emphasised),
     series: drawn.map(({ points: _points, ...item }) => item),
     data,
     library: library ? libraryInput(chart, stacked, data) : null,
-    range: library ? heldRange(chart, onScale, onAxis, show.covered) : null,
-    named: series.length > 1,
-    marks: { referenceLines, ranges, notes },
+    // DG-563: panels of a library drawing are given their axis, so that it can be shared; a pie
+    // has none.
+    range:
+      library && chartForm(chart.form)?.draws !== "pie"
+        ? heldRange(chart, onScale, onAxis, show.covered, split)
+        : null,
+    named: own.length > 1,
+    marks: { referenceLines, ranges, notes, targets },
     description: [
       ...sentences,
       ...notes.map((note) =>
@@ -918,6 +992,65 @@ function buildPanel({
       ...(fillsWithZero ? [0] : []),
     ],
   };
+}
+
+/**
+ * DG-563: the targets a panel draws: each row's value in the target's column, at its x value.
+ * Without a series column a row is one x value (the first row of it counts); with one, the
+ * ticks follow the series the panel draws, else its one emphasised series, else none are drawn.
+ * `rows`: the indexes of the panel's rows (all when null); `rowAt` turns them into rows of the
+ * whole chart, so a dragged tick sets the right cell.
+ */
+function panelTargets(
+  chart,
+  marks,
+  { rows, rowAt, followed, show, number, split, first },
+) {
+  const { columns } = chart.data;
+  const indexOf = (key) => columns.findIndex((column) => column.key === key);
+  const xAt = indexOf(chart.encoding.x);
+  const seriesAt =
+    chart.encoding.series === null ? -1 : indexOf(chart.encoding.series);
+  const indexes = rows ?? chart.data.rows.map((_row, index) => index);
+  const targets = [];
+  for (const mark of marks) {
+    if (mark.kind !== "target") continue;
+    const at = indexOf(mark.column);
+    if (at < 0) continue;
+    const column = columns[at];
+    const follows = seriesAt < 0 ? null : (followed?.key ?? null);
+    const seen = new Set();
+    const points = [];
+    if (seriesAt < 0 || follows !== null)
+      for (const index of indexes) {
+        const row = chart.data.rows[index];
+        const x = row[xAt];
+        if (seen.has(x)) continue;
+        if (seriesAt >= 0 && String(row[seriesAt]) !== String(follows))
+          continue;
+        if (show.period && !show.period.shown.has(x)) continue;
+        seen.add(x);
+        const value = row[at];
+        if (typeof value !== "number") continue;
+        const whole = rowAt ? rowAt(index) : index;
+        points.push({ x, value, row: whole < 0 ? null : whole });
+      }
+    const label = mark.label || column.label || column.key;
+    targets.push({
+      id: mark.id,
+      column: mark.column,
+      label,
+      text: label,
+      showLabel: !split || first,
+      // With a series column: the series the ticks follow, null when there is none to follow.
+      follows: seriesAt < 0 ? null : (followed?.dataKey ?? null),
+      waiting: seriesAt >= 0 && follows === null,
+      computed: isComputed(column),
+      points,
+      texts: points.map((point) => number(point.value)),
+    });
+  }
+  return targets;
 }
 
 /**
@@ -968,15 +1101,29 @@ export function chartSheetModel(authoredChart, options = {}) {
     linked?.find(
       (item) => item.key === options.highlight && visible.has(item.key),
     )?.key ?? null;
-  const ruled = visible.has(values.emphasis.key) ? values.emphasis.key : null;
-  const emphasisKey =
-    options.part && linked ? options.part.emphasisKey : (highlight ?? ruled);
+  // DG-563: every series the emphasis sets apart, wholly or by one of its values.
+  const ruled = values.emphasis.keys.filter((key) => visible.has(key));
+  const emphasisKeys =
+    options.part && linked
+      ? options.part.emphasisKeys
+      : highlight !== null
+        ? [highlight]
+        : ruled;
+  // The single values set apart; a reader's highlight sets apart its whole series instead.
+  const emphasisMarks =
+    options.part && linked
+      ? options.part.emphasisMarks
+      : highlight !== null
+        ? []
+        : values.emphasis.marks.filter(
+            (mark) => mark.series === null || visible.has(mark.series),
+          );
   const coloured =
     linked !== null && partColouredBySeries(chart, { form: chart.form });
   const drawn = {
     state,
     values,
-    emphasisKey,
+    emphasisKeys,
     linked: coloured ? linked : null,
   };
   const title = options.part?.title ?? null;
@@ -998,7 +1145,7 @@ export function chartSheetModel(authoredChart, options = {}) {
     claim,
     true,
   );
-  const laid = layoutParts(chart, claim, emphasisKey, linked, width);
+  const laid = layoutParts(chart, claim, emphasisKeys, linked, width);
 
   const xColumn = chart.data.columns.find(
     (column) => column.key === chart.encoding.x,
@@ -1022,30 +1169,72 @@ export function chartSheetModel(authoredChart, options = {}) {
     ? allX.filter((x) => show.period.shown.has(x))
     : allX;
 
-  // Panels belong to the sheet's own drawing; the library's general drawing is one chart.
-  const names = mode === "line" ? chartPanels(chart, { step }) : [];
+  // Panels: the sheet's own lines, and the library's areas, bars and pies (DG-563).
+  const names =
+    mode === "line" || (mode === "auto" && drawsPanels(chart.form))
+      ? chartPanels(chart, { step })
+      : [];
+  const everySeries = chartSeries(chart);
+  const order = everySeries.map((item) => item.key);
   const split = names.length > 0;
+  // DG-563: without `by`, one panel per series.
   const by = split
     ? chart.data.columns.findIndex((column) => column.key === state.panels.by)
     : -1;
+  const baseline =
+    split && drawsBaseline(chart.form)
+      ? (everySeries.find((item) => item.key === state.panels.baseline) ?? null)
+      : null;
   const groups = names.map((name) => {
-    const series = chartSeries(
-      chart,
-      chart.data.rows.filter((row) => row[by] === name),
-    );
+    const series =
+      by < 0
+        ? everySeries.filter((item) => item.key === name)
+        : chartSeries(
+            chart,
+            chart.data.rows.filter((row) => row[by] === name),
+          );
     // DG-558: a panel without a series of this step is not drawn, but stays in the scale.
     const drawnHere = series.some(
       (item) => !show.series || show.series.includes(item.key),
     );
-    return { name, series, drawnHere };
+    // A series of wide data is named by its column's label.
+    const named = String(by < 0 ? (series[0]?.name ?? name) : name);
+    // DG-563: an authored title holds values of this panel's data alone; one that cannot be
+    // filled now stays as written, as every chart text does.
+    const filled = state.panels.title
+      ? fillChartText(
+          state.panels.title,
+          panelChartValues(chart, name, { step, name: named }),
+        )
+      : { text: named, unresolved: [] };
+    return {
+      name,
+      title: filled.text,
+      unresolved: filled.unresolved,
+      series,
+      drawnHere,
+      // DG-563: the rows of the panel, for its targets.
+      rows:
+        by < 0
+          ? null
+          : chart.data.rows.flatMap((row, index) =>
+              row[by] === name ? [index] : [],
+            ),
+    };
   });
+  const rowAt = options.part?.rowAt ?? null;
   const built = split
-    ? groups.map(({ name, series }, index) =>
+    ? groups.map(({ name, title: named, series, rows }, index) =>
         buildPanel({
+          rows,
+          rowAt,
           chart,
-          library: false,
+          library: mode === "auto",
+          order,
+          baseline,
           key: String(name),
-          title: String(name),
+          title: named,
+          titled: state.panels.title !== null,
           series,
           show,
           xValues,
@@ -1059,6 +1248,7 @@ export function chartSheetModel(authoredChart, options = {}) {
           chart,
           library: mode === "auto",
           key: "chart",
+          rowAt,
           title: title ?? chart.title,
           series: chartSeries(chart),
           show,
@@ -1079,11 +1269,18 @@ export function chartSheetModel(authoredChart, options = {}) {
   const shownPanels = split
     ? built.filter((_panel, index) => groups[index].drawnHere)
     : built;
+  // DG-563: library panels on one scale share the widest of their axes.
+  const ranges = shownPanels.flatMap((panel) => panel.range ?? []);
+  const libraryRange =
+    split && shared && ranges.length > 0
+      ? niceScale(Math.min(...ranges), Math.max(...ranges)).domain
+      : null;
   const panels = shownPanels.map(({ values: own, ...panel }) => {
     const span = shared ? null : spanOf(own);
     const scale = span ? niceScale(span[0], span[1]) : sharedScale;
     return {
       ...panel,
+      ...(panel.range && libraryRange ? { range: libraryRange } : {}),
       y: {
         domain: scale.domain,
         // A small panel names the two ends of its axis; one chart, every step.
@@ -1110,7 +1307,8 @@ export function chartSheetModel(authoredChart, options = {}) {
     ? Math.max(
         1,
         Math.min(
-          PANEL_MAX_COLUMNS,
+          // DG-563: the author's count is the most; a narrow width holds fewer.
+          state.panels.columns ?? PANEL_MAX_COLUMNS,
           panels.length,
           Math.floor(inner / PANEL_MIN_WIDTH),
         ),
@@ -1125,6 +1323,8 @@ export function chartSheetModel(authoredChart, options = {}) {
         note,
         description,
         ...laid.filter((part) => part.kind === "text"),
+        // DG-563: a panel title, filled per panel.
+        ...groups,
       ]
         .filter(Boolean)
         .flatMap((item) => item.unresolved),
@@ -1174,7 +1374,12 @@ export function chartSheetModel(authoredChart, options = {}) {
       decimals: values.decimals,
       ...(values.format ? { format: values.format } : {}),
       ...(values.language ? { language: values.language } : {}),
-      emphasis: { mode: values.emphasis.mode, key: emphasisKey },
+      emphasis: {
+        mode: values.emphasis.mode,
+        key: emphasisKeys[0] ?? null,
+        keys: emphasisKeys,
+        marks: emphasisMarks.map(({ series, x }) => ({ series, x })),
+      },
       panels,
       // DG-557: a scale is not drawn from the series: every row is a segment of its own.
       ...(scale ? { scale } : {}),
@@ -1183,6 +1388,7 @@ export function chartSheetModel(authoredChart, options = {}) {
   // DG-562: what each chart part draws. A part that draws the chart as it is shares the
   // sheet's drawing; one with its own form, series or a small width draws its own chart.
   const authored = new Map(chart.parts.map((part) => [part.id, part]));
+  const wholeRows = new Map(chart.data.rows.map((row, index) => [row, index]));
   const parts = laid.map((part) => {
     if (part.kind !== "chart") return part;
     const own = partChart(
@@ -1196,9 +1402,12 @@ export function chartSheetModel(authoredChart, options = {}) {
       width,
       part: {
         linked,
-        emphasisKey,
+        emphasisKeys,
+        emphasisMarks,
         period,
         covered: coveredXValues(chart),
+        // DG-563: a part's rows are rows of the whole chart; a target's tick sets the whole's.
+        rowAt: (index) => wholeRows.get(own.data.rows[index]) ?? -1,
         title:
           part.series === null
             ? null
@@ -1222,7 +1431,7 @@ export function chartSheetModel(authoredChart, options = {}) {
     headline,
     subheader: subheader && {
       ...subheader,
-      ...nameRuns(subheader.text, chart, emphasisKey, linked),
+      ...nameRuns(subheader.text, chart, emphasisKeys, linked),
     },
     note,
     source,
@@ -1240,7 +1449,7 @@ export function chartSheetModel(authoredChart, options = {}) {
         : {
             series: linked.map((item) => ({
               ...item,
-              tone: toneOf(item.key, emphasisKey),
+              tone: toneOf(item.key, emphasisKeys),
               shown: visible.has(item.key),
             })),
             highlight,
@@ -1394,6 +1603,34 @@ export function sheetXIndex(plot, category) {
 }
 
 /**
+ * DG-563: how a drawn mark stands while single values are set apart: `associated` for a mark
+ * that is set apart, wholly or as the value at its x, `excluded` for every other one, which the
+ * drawing greys. Undefined while no single value is set apart, so a series emphasis keeps its
+ * colours alone. `index` is the mark's x value in `plot.x.values`, `seriesKey` its series or
+ * null when the mark belongs to none.
+ */
+export function sheetMarkState(plot, index, seriesKey) {
+  const { keys, marks } = plot.emphasis;
+  if (marks.length === 0) return undefined;
+  // A series no single value names is set apart as a whole.
+  if (
+    seriesKey !== null &&
+    keys.includes(seriesKey) &&
+    !marks.some((mark) => mark.series === seriesKey)
+  )
+    return "associated";
+  const x = index < 0 ? undefined : plot.x.values[index];
+  return x !== undefined &&
+    marks.some(
+      (mark) =>
+        String(mark.x) === String(x) &&
+        (mark.series === null || mark.series === seriesKey),
+    )
+    ? "associated"
+    : "excluded";
+}
+
+/**
  * Every key figure of the sheet as it stands while the reader points at `x`, an x value of the
  * data: by the part's ID, the value, the label, and the colour of the series it is about there.
  */
@@ -1401,7 +1638,7 @@ export function sheetFiguresAt(authoredChart, model, x) {
   const chart = distinctNames(authoredChart);
   const claim = computeChartValues(chart);
   const authored = new Map(chart.parts.map((part) => [part.id, part]));
-  const key = model.plot.emphasis.key;
+  const keys = model.plot.emphasis.keys;
   return new Map(
     model.parts
       .filter((part) => part.kind === "figure")
@@ -1417,7 +1654,7 @@ export function sheetFiguresAt(authoredChart, model, x) {
           {
             ...chartFigure(chart, part.figure, about),
             seriesKey,
-            ...figureInk(model.linked?.series, key, seriesKey),
+            ...figureInk(model.linked?.series, keys, seriesKey),
           },
         ];
       }),

@@ -74,7 +74,8 @@ import { inputObject } from "./schemas.mjs";
 // 4.77.0: DG-542 (whiteboard verbs render and export: a PNG of a scope or an ordered PDF as a 5-minute private link).
 // 4.65.0: DG-551 (design verbs upload-links, bundle-import and bundle-export; packageDraftId on draft; JPEG and WebP artwork with a kind).
 // 4.64.0: DG-536 (whiteboard operation stickies, crop on image; 60 MB of pictures on a board).
-export const MCP_CONTRACT_VERSION = "4.77.0";
+// 4.78.0: DG-563 (chart panels, targets and two-colour fill; operation setPanels; headlineSuggestions on read).
+export const MCP_CONTRACT_VERSION = "4.78.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

@@ -217,19 +217,18 @@ test("the marks each form draws", () => {
     ),
     Object.fromEntries(
       [
-        ["line", [...both, "note"]],
+        ["line", [...both, "note", "target"]],
+        ...["area", "stacked-area", "area-against-threshold", "scale"].map(
+          (form) => [form, both],
+        ),
         ...[
-          "area",
-          "stacked-area",
-          "area-against-threshold",
           "columns",
           "bars",
           "ranked-bars",
           "grouped-bars",
           "stacked-bars",
           "bars-against-reference",
-          "scale",
-        ].map((form) => [form, both]),
+        ].map((form) => [form, [...both, "target"]]),
         ["stream", ["range"]],
       ].map(([form, kinds]) => [form, kinds.toSorted()]),
     ),

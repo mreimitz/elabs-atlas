@@ -5,7 +5,8 @@
  * description are typed in place. A double click on the plot adds a note, whose text goes on from
  * there; its pointing end and its text are dragged. A click on a line selects the series: the
  * matching settings open and the toolbar beside it makes it the story, which gives the two names in
- * the description their colours. The chart part's toolbar adds a range, resized by its edge, and a
+ * the description their colours. A second click on the line selects one month's value, which its
+ * toolbar makes the story, with a dot on it, and ends again (DG-563). The chart part's toolbar adds a range, resized by its edge, and a
  * reference line, which the Delete key removes. From the keyboard a mark is reached, moved by an
  * arrow key and its text by Shift and an arrow key. The bar under the chart sets the period, by
  * drag and by key, and one Undo takes a whole drag back. Done saves one revision that holds all of
@@ -178,6 +179,41 @@ export async function editOnTheChart(
     },
   );
   await shot(page, "chart-on-chart-story");
+
+  const dots = editor.locator('[data-part="chart-point-dots"] circle');
+  await verify(
+    `${who}: a second click selects one value, which its toolbar makes the story with a dot`,
+    async () => {
+      // DG-563: the series is selected, so a click on its line selects the month under it.
+      await page.mouse.click(await monthX(1), 2 * april.y - june.y);
+      await selected("value");
+      await expect(tool("Make this the story")).toHaveAttribute(
+        "aria-pressed",
+        "false",
+      );
+      await expect(dots).toHaveCount(0);
+      await tool("Make this the story").click();
+      await expect(tool("Make this the story")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await expect(dots).toHaveCount(1);
+      await expect(dots).toHaveAttribute("data-series", "north");
+      await expect(dots).toHaveAttribute("data-x", "2026-02");
+      // Pressed again it ends that story; the series becomes the story again from its own tools.
+      await tool("Make this the story").click();
+      await expect(dots).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await selected("chart");
+      await page.mouse.click(await monthX(1), 2 * april.y - june.y);
+      await selected("series");
+      await tool("Make this the story").click();
+      await expect(tool("Make this the story")).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+    },
+  );
 
   /** The chart part, by a click on the plot beside everything drawn in it. */
   const selectChart = async () => {

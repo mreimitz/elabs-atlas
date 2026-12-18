@@ -85,7 +85,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-550-theme-diagram-look](DG-550-theme-diagram-look/item.md) — The diagram look in the theme · `planned`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `active`
 * [DG-561-chart-checks](DG-561-chart-checks/item.md) — Chart checks · `active`
-* [DG-563-chart-devices](DG-563-chart-devices/item.md) — Chart devices: panels, reference marks, emphasis and computed text · `planned`
+* [DG-563-chart-devices](DG-563-chart-devices/item.md) — Chart devices: panels, reference marks, emphasis and computed text · `active`
 * [DG-564-chart-table-form](DG-564-chart-table-form/item.md) — Table charts: rows with small charts in cells · `planned`
 * [DG-565-chart-driver-tree](DG-565-chart-driver-tree/item.md) — Driver trees and hierarchy charts · `planned`
 * [DG-566-chart-map-form](DG-566-chart-map-form/item.md) — Map charts · `active`

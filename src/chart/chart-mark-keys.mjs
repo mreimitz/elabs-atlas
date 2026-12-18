@@ -103,5 +103,7 @@ export function markKeyPatch(chart, mark, key, shift = false) {
   if (mark.kind === "reference-line")
     return { value: stepped(mark.value, FORWARD[key], valueStep(chart)) };
   if (mark.kind === "range") return rangePatch(chart, mark, key, shift);
+  // DG-563: a target's ticks are cells of its column; the keys do not move them.
+  if (mark.kind === "target") return null;
   return shift ? null : notePatch(chart, mark, key);
 }

@@ -68,9 +68,19 @@ export interface ColumnFormat {
   decimals?: number;
 }
 export interface ChartPanels {
-  by: string;
+  /** The text column split by; `null`: one panel per series (DG-563). */
+  by: string | null;
   order: PanelOrder;
   sharedScale: boolean;
+  /** DG-563: the most panels side by side (1–6); `null`: as many as the width holds, at most 3. */
+  columns: number | null;
+  /** DG-563: a series drawn behind every panel, in the context grey; it has no panel of its own. */
+  baseline: string | null;
+  /**
+   * DG-563: each panel's title, with value placeholders computed from that panel's data and
+   * `{panel.name}`; `null`: the panel's name.
+   */
+  title: string | null;
 }
 export interface ReferenceLineMark {
   id: string;
@@ -98,11 +108,33 @@ export interface NoteMark {
    */
   textAt?: { x: string | number; y: number };
 }
-export type ChartMark = ReferenceLineMark | RangeMark | NoteMark;
+/**
+ * DG-563: a target per row. Every row's value in `column` is drawn as a tick at its x value; the
+ * column is a number column the encoding does not draw. With a series column, the ticks follow
+ * one series: the one a panel draws, else the emphasised one.
+ */
+export interface TargetMark {
+  id: string;
+  kind: "target";
+  column: string;
+  label: string;
+}
+export type ChartMark = ReferenceLineMark | RangeMark | NoteMark | TargetMark;
+/**
+ * DG-563: one thing chosen for the emphasis: a whole series (`x` null), every point at one x value
+ * (`series` null) or one point.
+ */
+export interface EmphasisPick {
+  series: string | null;
+  x: string | number | null;
+}
 export interface ChartEmphasis {
   mode: EmphasisMode;
   rule: EmphasisRule | null;
+  /** One whole series. */
   pick: string | null;
+  /** DG-563: several things, or points; null when `pick` names one series. */
+  picks?: EmphasisPick[] | null;
 }
 export interface ChartTextSlot {
   text: string;

@@ -10,6 +10,7 @@ import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
 import {
   BookOpen,
   EyeOff,
+  ListPlus,
   LocateFixed,
   MessageSquarePlus,
   Minus,
@@ -22,7 +23,8 @@ import {
 import { FloatingToolbar } from "../document-editor/toolbar/floating-toolbar";
 import type { ToolGroup, ToolSpec } from "../document-editor/toolbar/tools";
 import { isCardChart } from "../spec/chart-card-source.mjs";
-import type { Chart, ChartMark } from "../spec/chart-source.mjs";
+import { CHART_LIMITS, setsValuesApart } from "../spec/chart-schema.mjs";
+import type { Chart, ChartMark, EmphasisPick } from "../spec/chart-source.mjs";
 import {
   chartSeries,
   markKinds,
@@ -35,7 +37,10 @@ import {
 } from "./chart-design-options.mjs";
 import * as edits from "./chart-edit.mjs";
 import type { ApplyEdit } from "./chart-editor-inspector";
-import type { ChartSheetSelection } from "./chart-sheet-shared";
+import {
+  readValueSelection,
+  type ChartSheetSelection,
+} from "./chart-sheet-shared";
 
 export interface ChartToolbarContext {
   chart: Chart;
@@ -54,8 +59,13 @@ export interface ChartToolbarContext {
 }
 type Tool = ToolSpec<ChartToolbarContext>;
 
+// DG-563: a target per row has no tool on the chart; it is added from the inspector, which
+// asks for its column.
 const MARK_TOOLS: Readonly<
-  Record<ChartMark["kind"], { label: string; icon: LucideIcon }>
+  Record<
+    Exclude<ChartMark["kind"], "target">,
+    { label: string; icon: LucideIcon }
+  >
 > = {
   "reference-line": { label: "Add line", icon: Minus },
   range: { label: "Add range", icon: RectangleHorizontal },
@@ -74,7 +84,12 @@ const button = (
 const story = (key: string): Tool => {
   const isActive = ({ chart, stepId }: ChartToolbarContext) => {
     const { emphasis } = edits.shownState(chart, stepId);
-    return emphasis.mode === "pick" && emphasis.pick === key;
+    const [only, ...more] = emphasis.picks ?? [];
+    return (
+      emphasis.mode === "pick" &&
+      (emphasis.pick === key ||
+        (more.length === 0 && only?.series === key && only.x === null))
+    );
   };
   return {
     id: "story",
@@ -94,6 +109,71 @@ const story = (key: string): Tool => {
       ),
   };
 };
+
+/** DG-563: what the story sets apart now, as picks; none when it follows a rule or is off. */
+function storyPicks({ chart, stepId }: ChartToolbarContext): EmphasisPick[] {
+  const { emphasis } = edits.shownState(chart, stepId);
+  if (emphasis.mode !== "pick") return [];
+  return (
+    emphasis.picks ??
+    (emphasis.pick === null ? [] : [{ series: emphasis.pick, x: null }])
+  );
+}
+const samePick = (a: EmphasisPick, b: EmphasisPick) =>
+  a.series === b.series && String(a.x) === String(b.x);
+
+/**
+ * DG-563: one value as the story, or one more value in it. A chart of one series names the x
+ * value alone; the series is the only one there is.
+ */
+function valueStory(chart: Chart, series: string, x: string | number): Tool[] {
+  const pick: EmphasisPick = {
+    series: chartSeries(chart).length > 1 ? series : null,
+    x,
+  };
+  const set = (context: ChartToolbarContext, picks: EmphasisPick[]) =>
+    context.apply((now) =>
+      edits.showEmphasis(
+        now,
+        context.stepId,
+        picks.length === 0 ? { mode: "off" } : { mode: "pick", picks },
+      ),
+    );
+  const holds = (context: ChartToolbarContext) =>
+    storyPicks(context).some((item) => samePick(item, pick));
+  return [
+    {
+      id: "story",
+      label: "Make this the story",
+      icon: BookOpen,
+      kind: "toggle",
+      isActive: holds,
+      run: (context) =>
+        set(
+          context,
+          holds(context)
+            ? storyPicks(context).filter((item) => !samePick(item, pick))
+            : [pick],
+        ),
+    },
+    {
+      // Shown only while something else is the story: the toggle alone would replace it.
+      id: "story-add",
+      label: "Add to the story",
+      icon: ListPlus,
+      kind: "button",
+      isShown: (context) => {
+        const picks = storyPicks(context);
+        return (
+          picks.length > 0 &&
+          picks.length < CHART_LIMITS.picks &&
+          !picks.some((item) => samePick(item, pick))
+        );
+      },
+      run: (context) => set(context, [...storyPicks(context), pick]),
+    },
+  ];
+}
 
 const remove = (
   edit: (chart: Chart) => ReturnType<typeof edits.removeMark>,
@@ -182,6 +262,28 @@ export function chartTools(
         : []),
     ];
   }
+  if (kind === "value") {
+    const value = readValueSelection(id);
+    if (!value || !isSeries(chart, value.series)) return [];
+    return [
+      ...(!isCardChart(chart) && setsValuesApart(chart.form)
+        ? valueStory(chart, value.series, value.x)
+        : []),
+      ...(markKinds(chart.form).includes("note")
+        ? [
+            button(
+              "note",
+              MARK_TOOLS.note.label,
+              MARK_TOOLS.note.icon,
+              ({ onAddMark }) =>
+                onAddMark("note", {
+                  at: { x: value.x, series: value.series },
+                }),
+            ),
+          ]
+        : []),
+    ];
+  }
   if (kind === "panel")
     return hasStory(chart) && isSeries(chart, id) ? [story(id)] : [];
   if (kind === "axis")
@@ -212,13 +314,15 @@ export function chartTools(
     if (part.kind === "chart")
       return isCardChart(chart) || ("form" in part && part.form)
         ? []
-        : markKinds(chart.form).map((mark) =>
-            button(
-              `add-${mark}`,
-              MARK_TOOLS[mark].label,
-              MARK_TOOLS[mark].icon,
-              ({ onAddMark }) => onAddMark(mark),
-            ),
+        : markKinds(chart.form).flatMap((mark) =>
+            mark === "target"
+              ? []
+              : button(
+                  `add-${mark}`,
+                  MARK_TOOLS[mark].label,
+                  MARK_TOOLS[mark].icon,
+                  ({ onAddMark }) => onAddMark(mark),
+                ),
           );
     return [
       ...(part.kind === "text"
@@ -240,7 +344,12 @@ const hide = (slot: Parameters<typeof edits.setTextShown>[1]): Tool =>
 
 /** Where the selected thing stands on the sheet; a thing drawn in several panels: where clicked. */
 function anchorOf(root: Element, { kind }: ChartSheetSelection) {
-  if (kind === "mark" || kind === "series" || kind === "axis") {
+  if (
+    kind === "mark" ||
+    kind === "series" ||
+    kind === "value" ||
+    kind === "axis"
+  ) {
     const all = [
       ...root.querySelectorAll<HTMLElement>(
         '[data-part="chart-selection-anchor"]',

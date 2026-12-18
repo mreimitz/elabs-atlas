@@ -34,12 +34,19 @@
  *   format of a series (DG-559, chart-language.mjs).
  * - `fillChartText(text, values)` `{ text, unresolved }`: every placeholder replaced by its
  *   value; one that has no value now stays as written and is listed in `unresolved`.
+ *   DG-563: `largest` and `smallest` are single drawn values, `latest`, `change` and `gap` the last
+ *   value of one series (the emphasised one, else the first), `contributor` what adds most to the
+ *   sum. `change.text` and `gap.text` are whole phrases, so they stay true when a value turns.
+ * - `headlineSuggestions(chart, { step? })` DG-563: at most four headlines the data supports now,
+ *   `[{ text, reads }]`: the text with placeholders, so it stays true when the data changes, and
+ *   how it reads now. Each is offered only when every value in it has one.
  * - `decimalsOf(number)` the decimals a number has of its own, three at most.
  * - `formatChartNumber(number, values)` a number written with the chart's decimals, and in its
  *   format and language when `values` has them.
  */
 import {
   CHART_PLACEHOLDERS,
+  PANEL_PLACEHOLDERS,
   PLACEHOLDER_PATTERN,
   SERIES_FIGURE_VALUES,
   chartForm,
@@ -52,6 +59,7 @@ import {
   writeChartNumber,
   writtenDecimals,
 } from "./chart-language.mjs";
+import { isCardChart } from "./chart-card-source.mjs";
 import { sharesChart } from "./chart-shares.mjs";
 
 const MAX_DECIMALS = 3;
@@ -101,12 +109,12 @@ export const stepShowsData = (form) =>
 
 /**
  * DG-556: the kinds of mark the form draws. A stream has no value axis; a note is drawn on lines
- * only; every form not named here draws no mark.
+ * only, a target (DG-563) on lines and bars; every form not named here draws no mark.
  */
 const MARK_KINDS = {
-  line: ["reference-line", "range", "note"],
+  line: ["reference-line", "range", "note", "target"],
   area: ["reference-line", "range"],
-  bar: ["reference-line", "range"],
+  bar: ["reference-line", "range", "target"],
   stream: ["range"],
   scale: ["reference-line", "range"],
 };
@@ -307,6 +315,273 @@ export function seriesUnit(chart, key) {
 export const differenceUnit = (unit, language) =>
   unit?.trim() === "%" ? chartWords(language).percentagePoints : unit;
 
+/** A share or a rate in percent: whole numbers, one decimal under 10. */
+function writePercent(number, language) {
+  const rounded = Number(number.toFixed(number < 10 ? 1 : 0));
+  return writeChartNumber(rounded, {
+    ...(language ? { language } : {}),
+    decimals: decimalsOf(rounded),
+  });
+}
+
+const sumOf = (points) => points.reduce((sum, point) => sum + point.y, 0);
+
+/**
+ * DG-563: what adds most to the sum of the chart: the series with the largest total or, with one
+ * series, the x value (a step of a waterfall) with the largest amount in either direction.
+ * Percents add up only where the form shows a whole; a sum with negative parts has no shares.
+ */
+function largestContributor(whole, atText) {
+  // The shares of different periods do not add up; their amounts do.
+  const chart = whole.amounts ?? whole;
+  const series = chartSeries(chart).filter((item) => item.points.length > 0);
+  const unit = sharedUnit(chart);
+  if (
+    unit === undefined ||
+    (unit?.trim() === "%" &&
+      !chartForm(chart.form)?.questions.includes("whole"))
+  )
+    return null;
+  const parts =
+    chartSeries(chart).length > 1
+      ? series.map((item) => ({
+          key: item.key,
+          name: item.name,
+          value: sumOf(item.points),
+        }))
+      : (series[0]?.points ?? []).map((point) => ({
+          key: series[0].key,
+          name: atText(point.x),
+          value: point.y,
+        }));
+  const largest = extreme(parts, (part) => Math.abs(part.value), -1);
+  if (!largest) return null;
+  const total = parts.reduce((sum, part) => sum + part.value, 0);
+  return {
+    ...largest,
+    share:
+      total > 0 && parts.every((part) => part.value >= 0)
+        ? (largest.value / total) * 100
+        : null,
+    ...seriesFormat(chart, largest.key),
+  };
+}
+
+/** The unit all value columns share, null without one; undefined when they have different ones. */
+function sharedUnit(chart) {
+  const units = chart.encoding.y.map(
+    (key) =>
+      chart.data.columns.find((column) => column.key === key)?.unit ?? null,
+  );
+  return units.every((unit) => unit === units[0]) ? units[0] : undefined;
+}
+
+/**
+ * DG-563: what the text values say beside the series' last values: the largest and the smallest
+ * single value drawn, the last value, change and gap to the reference line of one series (the
+ * emphasised one, else the first), and the largest contributor. X values are kept as written.
+ */
+function textValues(
+  chart,
+  series,
+  { line, subjectKey, subjectPoint, decimals },
+) {
+  const { language } = chart;
+  const words = chartWords(language);
+  const type = xColumnOf(chart)?.type;
+  const atText = (x) => formatChartX(x, type, xWriting(chart));
+  const drawn = series.filter((item) => item.points.length > 0);
+  const single = series.length === 1;
+  const point = (item, at) => ({
+    key: item.key,
+    name: single ? atText(at.x) : item.name,
+    value: at.y,
+    at: atText(at.x),
+    ...seriesFormat(chart, item.key),
+  });
+  // Values of different units have no largest one among them.
+  const all =
+    sharedUnit(chart) === undefined
+      ? []
+      : drawn.flatMap((item) => item.points.map((at) => ({ item, at })));
+  const pointAt = (found) => (found ? point(found.item, found.at) : null);
+  const subject = drawn.find((item) => item.key === subjectKey) ?? drawn[0];
+  const first = subject?.points[0];
+  const last = subject?.points.at(-1);
+  const unit = subject ? seriesUnit(chart, subject.key) : null;
+  const format = subject ? seriesFormat(chart, subject.key) : {};
+  const writing = { decimals, ...(language ? { language } : {}), ...format };
+  const size = (number) =>
+    withUnit(formatChartNumber(Math.abs(number), writing), {
+      unit: differenceUnit(unit, language),
+    });
+  const changed =
+    subject && subject.points.length > 1 ? last.y - first.y : null;
+  // DG-563: with one point set apart, the gap is that point's.
+  const distance =
+    subject && line ? (subjectPoint?.value ?? last.y) - line.value : null;
+  return {
+    largest: pointAt(extreme(all, (item) => item.at.y, -1)),
+    smallest: pointAt(extreme(all, (item) => item.at.y)),
+    latest: subject ? { ...point(subject, last), name: subject.name } : null,
+    change:
+      changed === null
+        ? null
+        : {
+            key: subject.key,
+            value: changed,
+            // The change of a percent is counted in points, not in percent of a percent.
+            percent:
+              first.y === 0 || unit?.trim() === "%"
+                ? null
+                : (Math.abs(changed) / Math.abs(first.y)) * 100,
+            from: atText(first.x),
+            text: readsAsZero(changed, writing)
+              ? words.unchanged
+              : sayChart(changed > 0 ? words.rose : words.fell, {
+                  size: size(changed),
+                }),
+            ...format,
+          },
+    gap:
+      distance === null
+        ? null
+        : {
+            key: subject.key,
+            value: distance,
+            text: sayChart(
+              readsAsZero(distance, writing)
+                ? words.atLine
+                : distance > 0
+                  ? words.aboveLine
+                  : words.belowLine,
+              {
+                distance: size(distance),
+                line: line.label || words.referenceLine,
+              },
+            ),
+            ...format,
+          },
+    contributor: largestContributor(chart, atText),
+    // One series: its values are the things a reader counts.
+    points:
+      single && drawn.length > 0
+        ? {
+            count: drawn[0].points.length,
+            below: line
+              ? drawn[0].points.filter((at) => at.y < line.value).length
+              : null,
+          }
+        : null,
+  };
+}
+
+/**
+ * DG-563: what the emphasis sets apart. `keys` the series drawn in colour (data order), `marks`
+ * the single points `{ series, x, value }` (`series` null: every point at that x of a chart with
+ * more series), `point` the one point when exactly one is set apart, `at` its x as written.
+ */
+function emphasisMarks(chart, series, emphasis, { below, highest, measured }) {
+  const type = xColumnOf(chart)?.type;
+  const atText = (x) => formatChartX(x, type, xWriting(chart));
+  const single = series.length === 1;
+  const byKey = new Map(series.map((item) => [item.key, item]));
+  const valueAt = (item, x) =>
+    item?.points.find((at) => at.y !== null && at.x === x)?.y ?? null;
+  const whole = new Set();
+  const marks = [];
+  const add = (key, x) => {
+    if (key === null && single) key = series[0].key;
+    const value = key === null ? null : valueAt(byKey.get(key), x);
+    if (key === null) {
+      if (!series.some((item) => valueAt(item, x) !== null)) return;
+    } else if (value === null) return;
+    if (!marks.some((mark) => mark.series === key && mark.x === x))
+      marks.push({ series: key, x, value });
+  };
+  if (emphasis.mode === "pick" && emphasis.picks) {
+    for (const pick of emphasis.picks)
+      if (pick.x === null) {
+        if (byKey.has(pick.series)) whole.add(pick.series);
+      } else add(pick.series, pick.x);
+  } else if (emphasis.mode === "pick") {
+    if (byKey.has(emphasis.pick)) whole.add(emphasis.pick);
+  } else if (emphasis.mode === "rule") {
+    const rule = emphasis.rule;
+    const all =
+      sharedUnit(chart) === undefined
+        ? []
+        : series.flatMap((item) =>
+            item.points
+              .filter((at) => at.y !== null)
+              .map((at) => ({ key: item.key, at })),
+          );
+    if (rule === "largest" || rule === "smallest") {
+      const found = extreme(
+        all,
+        (item) => item.at.y,
+        rule === "largest" ? -1 : 1,
+      );
+      if (found) add(found.key, found.at.x);
+    } else if (rule === "latest") {
+      const order = new Map();
+      const xIndex = chart.data.columns.findIndex(
+        (column) => column.key === chart.encoding.x,
+      );
+      for (const [index, row] of chart.data.rows.entries())
+        order.set(row[xIndex], index);
+      const last = extreme(
+        series.flatMap((item) =>
+          item.points.filter((at) => at.y !== null).map((at) => at.x),
+        ),
+        (x) => order.get(x) ?? -1,
+        -1,
+      );
+      if (last !== null) add(null, last);
+    } else {
+      const item =
+        rule === "furthest-below-reference"
+          ? below
+            ? extreme(below, (entry) => entry.last)
+            : null
+          : rule === "highest-last"
+            ? highest
+            : extreme(
+                measured,
+                (entry) => Math.abs(entry.last - entry.first),
+                -1,
+              );
+      if (item) whole.add(item.key);
+    }
+  }
+  const held = new Set([
+    ...whole,
+    ...marks.map((mark) => mark.series).filter((key) => key !== null),
+  ]);
+  const keys = series.map((item) => item.key).filter((key) => held.has(key));
+  const one = whole.size === 0 && marks.length === 1 ? marks[0] : null;
+  const point =
+    one && one.series !== null
+      ? {
+          key: one.series,
+          name: single ? atText(one.x) : byKey.get(one.series).name,
+          value: one.value,
+          at: atText(one.x),
+          ...seriesFormat(chart, one.series),
+        }
+      : null;
+  const name = point
+    ? point.name
+    : one
+      ? atText(one.x)
+      : keys.length > 0
+        ? byKey.get(keys[0]).name
+        : marks.length > 0
+          ? atText(marks[0].x)
+          : null;
+  return { keys, marks, name, point, at: one ? atText(one.x) : null };
+}
+
 /** The values computed from the data of the chart's window and the marks shown. */
 export function computeChartValues(whole, options = {}) {
   const chart = windowChart(whole);
@@ -342,21 +617,12 @@ export function computeChartValues(whole, options = {}) {
   const gain = extreme(measured, (item) => item.last - item.first, -1);
   const below = line ? measured.filter((item) => item.last < line.value) : null;
 
-  let emphasised = null;
-  if (state.emphasis.mode === "pick")
-    emphasised =
-      series.find((item) => item.key === state.emphasis.pick) ?? null;
-  else if (state.emphasis.mode === "rule") {
-    if (state.emphasis.rule === "furthest-below-reference")
-      emphasised = below ? extreme(below, (item) => item.last) : null;
-    else if (state.emphasis.rule === "highest-last") emphasised = highest;
-    else
-      emphasised = extreme(
-        measured,
-        (item) => Math.abs(item.last - item.first),
-        -1,
-      );
-  }
+  const marked = emphasisMarks(chart, series, state.emphasis, {
+    below,
+    highest,
+    measured,
+  });
+  const emphasised = series.find((item) => item.key === marked.keys[0]) ?? null;
 
   return {
     decimals,
@@ -390,8 +656,18 @@ export function computeChartValues(whole, options = {}) {
     emphasis: {
       mode: state.emphasis.mode,
       key: emphasised?.key ?? null,
-      name: emphasised?.name ?? null,
+      keys: marked.keys,
+      marks: marked.marks,
+      name: marked.name,
+      point: marked.point,
+      at: marked.at,
     },
+    ...textValues(chart, series, {
+      line,
+      subjectKey: emphasised?.key,
+      subjectPoint: marked.point,
+      decimals,
+    }),
   };
 }
 
@@ -400,15 +676,25 @@ export function chartPanels(chart, options = {}) {
   const { rows } = windowChart(chart).data;
   const { panels } = resolveChartState(chart, options.step);
   if (!panels) return [];
+  // DG-563: without `by`, one panel per series; the baseline is drawn in all, a panel of none.
   const by = chart.data.columns.findIndex((column) => column.key === panels.by);
-  const names = [...new Set(chart.data.rows.map((row) => row[by]))];
+  const names = (
+    by < 0
+      ? chartSeries(chart).map((item) => item.key)
+      : [...new Set(chart.data.rows.map((row) => row[by]))]
+  ).filter((name) => name !== panels.baseline);
   if (panels.order === "data") return names;
+  const shown = by < 0 ? chartSeries(chart, rows) : [];
   // A panel's last value: the mean of the last values of the series drawn in it.
   const last = new Map(
     names.map((name) => {
-      const lasts = chartSeries(
-        chart,
-        rows.filter((row) => row[by] === name),
+      const lasts = (
+        by < 0
+          ? shown.filter((item) => item.key === name)
+          : chartSeries(
+              chart,
+              rows.filter((row) => row[by] === name),
+            )
       )
         .filter((item) => item.points.length > 0)
         .map((item) => item.points.at(-1).y);
@@ -430,6 +716,39 @@ export function chartPanels(chart, options = {}) {
         : sign * (a.value - b.value) || a.index - b.index,
     )
     .map((item) => item.name);
+}
+
+/**
+ * DG-563: the values of one panel, for its title: computed from that panel's data alone (its rows
+ * of the `by` column, or its one series), with `panel.name` the panel's name as its title writes it.
+ * The baseline drawn behind it is not part of them.
+ */
+export function panelChartValues(chart, panel, options = {}) {
+  const { panels } = resolveChartState(chart, options.step);
+  const index = (key) =>
+    chart.data.columns.findIndex((column) => column.key === key);
+  const by = panels ? index(panels.by) : -1;
+  const series = index(chart.encoding.series);
+  const at = by >= 0 ? by : series;
+  const own = {
+    ...chart,
+    data:
+      at >= 0
+        ? {
+            ...chart.data,
+            rows: chart.data.rows.filter((row) => row[at] === panel),
+          }
+        : chart.data,
+    // Wide data: the panel is one value column.
+    encoding:
+      at < 0 && chart.encoding.y.includes(panel)
+        ? { ...chart.encoding, y: [panel] }
+        : chart.encoding,
+  };
+  return {
+    ...computeChartValues(own, options),
+    panel: { name: options.name ?? String(panel) },
+  };
 }
 
 /** Whether a number reads as zero with the decimals it is written with. */
@@ -529,7 +848,7 @@ function chartAt(chart, at, running) {
   return { ...chart, data: { ...chart.data, rows } };
 }
 
-/** `latest`, `change`, `peak` or `total` of one series. */
+/** A figure about one series (`SERIES_FIGURE_VALUES`). */
 function seriesFigure(chart, name, values, key, at) {
   const series = namedSeries(chart, key);
   const words = chartWords(chart.language);
@@ -561,6 +880,29 @@ function seriesFigure(chart, name, values, key, at) {
       label: `${series.name}, ${x(last ? last.x : at)}`,
     };
   }
+  if (name === "gap") {
+    const line = values.reference;
+    const from = pointed
+      ? points.findLast((point) => point.x === at)
+      : series.points.at(-1);
+    return line
+      ? {
+          value: from
+            ? withUnit(
+                formatChartNumber(from.y - line.value, written, {
+                  signed: true,
+                }),
+                { unit: differenceUnit(unit, chart.language) },
+              )
+            : null,
+          label: sayChart(words.gap, {
+            name: called,
+            line: line.label || words.referenceLine,
+            value: number(line.value),
+          }),
+        }
+      : { value: null, label: words.noReferenceLine };
+  }
   const last = points.at(-1);
   // The reader points before the series' first value.
   if (!first) return { value: null, label: `${series.name}, ${x(at)}` };
@@ -586,14 +928,18 @@ function seriesFigure(chart, name, values, key, at) {
       value: number(points.reduce((sum, point) => sum + point.y, 0)),
       label: sayChart(words.total, { name: called, span: span(last.x) }),
     };
-  const peak = extreme(points, (point) => point.y, -1);
+  const low = name === "low";
+  const found = extreme(points, (point) => point.y, low ? 1 : -1);
+  const template = low
+    ? pointed
+      ? words.lowUntil
+      : words.low
+    : pointed
+      ? words.peakUntil
+      : words.peak;
   return {
-    value: number(peak.y),
-    label: sayChart(pointed ? words.peakUntil : words.peak, {
-      name: called,
-      at: x(at),
-      x: x(peak.x),
-    }),
+    value: number(found.y),
+    label: sayChart(template, { name: called, at: x(at), x: x(found.x) }),
   };
 }
 
@@ -689,6 +1035,22 @@ export function chartFigure(whole, name, options = {}) {
         ? `${pointed ? sayChart(words.largestGainUntil, { at: when }) : words.largestGain}: ${values.gain.name}`
         : words.noData,
     };
+  if (name === "contributor") {
+    // What made up most of the sum is a fact of all of the data, also while the reader points.
+    const { contributor } = resting;
+    return {
+      value: !contributor
+        ? null
+        : contributor.share === null
+          ? withUnit(writeNamed(contributor, resting, { signed: true }), {
+              unit: sharedUnit(chart.amounts ?? chart),
+            })
+          : `${writePercent(contributor.share, chart.language)} %`,
+      label: contributor
+        ? `${words.largestPart}: ${contributor.name}`
+        : words.noData,
+    };
+  }
   return { value: null, label: "" };
 }
 
@@ -700,6 +1062,12 @@ function placeholderText(name, values) {
       : formatChartNumber(value, values);
   const named = (item, options) =>
     item ? writeNamed(item, values, options) : null;
+  const percent = (value) =>
+    value === undefined || value === null
+      ? null
+      : writePercent(value, values.language);
+  // The member of `values` the placeholder reads: `largest` of `largest.name`.
+  const of = name.slice(0, name.indexOf("."));
   switch (name) {
     case "series.count":
       return String(values.series.count);
@@ -725,10 +1093,108 @@ function placeholderText(name, values) {
       return named(values.gain, { signed: true });
     case "emphasis.name":
       return values.emphasis.name;
+    case "emphasis.value":
+      return named(values.emphasis.point);
+    case "emphasis.at":
+      return values.emphasis.at;
+    case "largest.name":
+    case "smallest.name":
+    case "latest.name":
+    case "contributor.name":
+      return values[of]?.name || null;
+    case "largest.value":
+    case "smallest.value":
+    case "latest.value":
+    case "contributor.value":
+      return named(values[of]);
+    case "largest.at":
+    case "smallest.at":
+    case "latest.at":
+      return values[of]?.at || null;
+    case "change.value":
+    case "gap.value":
+      return named(values[of], { signed: true });
+    case "change.text":
+    case "gap.text":
+      return values[of]?.text ?? null;
+    case "change.percent":
+      return percent(values.change?.percent);
+    case "change.from":
+      return values.change?.from || null;
+    case "contributor.share":
+      return percent(values.contributor?.share);
+    case "values.count":
+      return values.points?.count.toString() ?? null;
+    case "values.below":
+      return values.points?.below?.toString() ?? null;
+    case "panel.name":
+      return values.panel?.name ?? null;
     default:
       return null;
   }
 }
+
+/**
+ * DG-563: headlines made by rule from the data and the emphasis, in the chart's language; no
+ * model is called. Each names its numbers by placeholder and says a change or a gap with the
+ * phrase that turns with the data ("rose by", "fell by"), so it is true for the data it is
+ * offered for and stays true when that changes. What the emphasis sets apart comes first; a
+ * change, a last value and the gap to the line only where the x values have an order (dates or
+ * numbers), since the last of a list of names is no result. Only forms whose values are amounts
+ * of series get them: a rank, a delta, a range, a distribution or a map says something else.
+ */
+export function headlineSuggestions(chart, options = {}) {
+  if (isCardChart(chart) || !SUGGESTING_FORMS.has(chart.form)) return [];
+  const values = computeChartValues(chart, options);
+  const words = chartWords(chart.language);
+  const x = chart.data.columns.find(
+    (column) => column.key === chart.encoding.x,
+  );
+  const ordered = x?.type === "date" || x?.type === "number";
+  const many = values.series.count > 1;
+  const reference = values.reference !== null;
+  const candidates = [
+    values.emphasis.point &&
+      (many ? words.suggestPoint : words.suggestPointOne),
+    ordered && words.suggestChange,
+    ordered && reference && words.suggestGap,
+    reference &&
+      (many
+        ? ordered && (values.below?.count ?? 0) > 0 && words.suggestBelow
+        : (values.points?.below ?? 0) > 0 && words.suggestBelowOne),
+    many ? words.suggestLargest : words.suggestLargestOne,
+    // A share of the total says something only where the form shows a whole.
+    chartForm(chart.form)?.questions.includes("whole") &&
+      values.contributor?.share != null &&
+      words.suggestContributor,
+  ];
+  const offered = [];
+  for (const text of candidates) {
+    if (!text || offered.length === SUGGESTIONS_MAX) continue;
+    const { text: reads, unresolved } = fillChartText(text, values);
+    if (unresolved.length === 0) offered.push({ text, reads });
+  }
+  return offered;
+}
+const SUGGESTING_FORMS = new Set([
+  "line",
+  "area",
+  "stacked-area",
+  "stream",
+  "area-against-threshold",
+  "columns",
+  "bars",
+  "ranked-bars",
+  "grouped-bars",
+  "stacked-bars",
+  "bars-against-reference",
+  "pie",
+  "donut",
+  "treemap",
+  "unit-chart",
+]);
+/** The most headlines `headlineSuggestions` offers. */
+export const SUGGESTIONS_MAX = 4;
 
 /**
  * Fills the value placeholders of a text. A placeholder with no value now (no reference line
@@ -737,12 +1203,12 @@ function placeholderText(name, values) {
  */
 export function fillChartText(text, values) {
   const unresolved = [];
+  // DG-563: the values of one panel also name it.
+  const known = values.panel ? PANEL_PLACEHOLDERS : CHART_PLACEHOLDERS;
   const filled = String(text ?? "").replace(
     PLACEHOLDER_PATTERN,
     (whole, name) => {
-      const value = CHART_PLACEHOLDERS.includes(name)
-        ? placeholderText(name, values)
-        : null;
+      const value = known.includes(name) ? placeholderText(name, values) : null;
       if (value !== null) return value;
       if (!unresolved.includes(name)) unresolved.push(name);
       return whole;

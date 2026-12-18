@@ -791,7 +791,7 @@ const EXCLUDED_MODULES = new Set([
 ]);
 
 const importPattern =
-  /(?:^|[;\s}])(?:import|export)\s[^;]*?\bfrom\s*["']([^"']+)["']|(?:^|[;\s}])import\s*["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/g;
+  /(?:^|[;\s}])(?:import|export)\s[^;]*?(?<![.\w$"'])from\s*["']([^"']+)["']|(?:^|[;\s}])import\s*["']([^"']+)["']|\bimport\(\s*["']([^"']+)["']\s*\)/g;
 
 /**
  * A whole-line comment: `//`, a JSDoc continuation `*`, or a `/*` that does not close on its

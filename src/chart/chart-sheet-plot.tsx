@@ -59,6 +59,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import {
+  AreaBand,
   AutoChart,
   Bar,
   BarChart,
@@ -91,6 +92,7 @@ import {
 } from "@elabs-ai/components-charts";
 import { LocaleProvider } from "@elabs-ai/components-ui";
 import { chartLocale, chartWords, sayChart } from "../spec/chart-language.mjs";
+import { VALUE_DRAWS } from "../spec/chart-schema.mjs";
 import { markKinds, plainName } from "../spec/chart-values.mjs";
 import {
   LIBRARY_CONTEXT_VARIABLE,
@@ -107,6 +109,7 @@ import {
   planProbes,
   PlotReportContext,
   PlotStage,
+  type PickedDatum,
   type PlotEditing,
 } from "./chart-plot-overlay";
 import {
@@ -119,6 +122,7 @@ import {
   shareText,
   sheetHover,
   sheetValueText,
+  sheetMarkState,
   sheetXIndex,
   sheetXTexts,
   sheetXTicks,
@@ -306,6 +310,12 @@ function useX(xType: MarksProps["xType"]) {
   return { at, band };
 }
 
+/** DG-563: the field of a bar row that holds a target's value. */
+const targetKey = (id: string) => `__target:${id}`;
+
+/** DG-563: how wide a target's tick is drawn on a line, in pixels. */
+const TARGET_TICK = 14;
+
 /** A click on a mark selects it, and not the panel under it. */
 function markHandlers(
   id: string,
@@ -336,7 +346,8 @@ function MarksUnder({
   return (
     <g data-part="chart-marks-under" style={{ fontFamily: "inherit" }}>
       {panel.marks.referenceLines.map((line) => {
-        if (line.shade === "off") return null;
+        // DG-563: two colours are drawn by `ThresholdFill`, under the lines.
+        if (line.shade !== "above" && line.shade !== "below") return null;
         const y = yScale(line.value) ?? 0;
         const top = line.shade === "below" ? y : 0;
         const height = line.shade === "below" ? innerHeight - y : y;
@@ -404,6 +415,111 @@ function MarksUnder({
                 {range.label}
               </HaloText>
             ) : null}
+          </g>
+        );
+      })}
+    </g>
+  );
+}
+
+/** The data key of a reference line's value in the rows a line chart is given. */
+const thresholdKey = (id: string) => `__threshold:${id}`;
+
+/**
+ * DG-563: the two colours of a `good-above` or `good-below` shade. The area between the followed
+ * line and the reference line is drawn once, then shown twice through the two halves of the plot
+ * the reference line makes: the good half in the story colour, the other in red. Both are cut to
+ * the runs of values the line has, so a gap stays empty, and the place, not the colour alone,
+ * says which side is which.
+ */
+function ThresholdFill({
+  panel,
+  xType,
+  zeros,
+  curve,
+  still,
+}: Pick<MarksProps, "panel" | "xType" | "still"> & {
+  zeros: boolean;
+  curve: ReturnType<typeof lineCurve>;
+}) {
+  const { atOnce } = useContext(PlotContext);
+  const { yScale, innerWidth, innerHeight } = useChart();
+  const { at, band } = useX(xType);
+  const base = `threshold${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
+  const lines = panel.marks.referenceLines.filter(
+    (line) => line.follows !== null,
+  );
+  if (lines.length === 0) return null;
+  return (
+    <g data-part="chart-threshold-fills" aria-hidden="true">
+      {lines.map((line, index) => {
+        const key = line.follows as string;
+        // The runs of x positions the followed line has a value at.
+        const runs: [number, number][] = [];
+        let open: [number, number] | null = null;
+        for (const row of panel.data) {
+          const value = row[key];
+          const x = at(row.x as string | number);
+          if (x !== null && (zeros || typeof value === "number")) {
+            const centre = x + band / 2;
+            if (open) open[1] = centre;
+            else open = [centre, centre];
+          } else if (open) {
+            runs.push(open);
+            open = null;
+          }
+        }
+        if (open) runs.push(open);
+        const y = Math.min(Math.max(yScale(line.value) ?? 0, 0), innerHeight);
+        const id = `${base}-${index}`;
+        const goodAbove = line.shade === "good-above";
+        const half = (above: boolean) => (
+          <g
+            clipPath={`url(#${id}-${above ? "above" : "below"})`}
+            data-side={above ? "above" : "below"}
+            data-good={above === goodAbove ? "true" : "false"}
+          >
+            <AreaBand
+              highKey={key}
+              lowKey={thresholdKey(line.id)}
+              curve={curve}
+              fill={
+                above === goodAbove ? SHEET_INK.emphasis : "var(--destructive)"
+              }
+              fillOpacity={0.16}
+            />
+          </g>
+        );
+        return (
+          <g
+            key={line.id}
+            data-part="chart-threshold-fill"
+            data-mark={line.id}
+            className={still || atOnce ? undefined : FADE_IN}
+          >
+            <defs>
+              <clipPath id={`${id}-runs`}>
+                {runs.map(([from, to]) => (
+                  <rect
+                    key={from}
+                    x={from}
+                    y={0}
+                    width={to - from}
+                    height={innerHeight}
+                  />
+                ))}
+              </clipPath>
+              <clipPath id={`${id}-above`}>
+                <rect x={0} y={0} width={innerWidth} height={y} />
+              </clipPath>
+              <clipPath id={`${id}-below`}>
+                <rect x={0} y={y} width={innerWidth} height={innerHeight - y} />
+              </clipPath>
+            </defs>
+            <g clipPath={`url(#${id}-runs)`}>
+              {half(true)}
+              {half(false)}
+            </g>
           </g>
         );
       })}
@@ -594,6 +710,57 @@ function MarksOver({
           </g>
         );
       })}
+      {panel.marks.targets.map((target) => {
+        const on = isSelected(selected, "mark", target.id);
+        const ticks = target.points.flatMap((point, index) => {
+          const start = at(point.x);
+          const y = yScale(point.value);
+          return start === null || y === undefined
+            ? []
+            : [{ x: start + band / 2, y, point, text: target.texts[index] }];
+        });
+        const last = ticks.at(-1);
+        return (
+          <g
+            key={target.id}
+            data-part="chart-target"
+            className={fade}
+            data-mark={target.id}
+            {...markHandlers(target.id, onSelect)}
+          >
+            {ticks.map((tick) => (
+              <line
+                key={String(tick.point.x)}
+                data-part="chart-target-tick"
+                data-x={String(tick.point.x)}
+                data-value={tick.point.value}
+                x1={tick.x - TARGET_TICK / 2}
+                x2={tick.x + TARGET_TICK / 2}
+                y1={tick.y}
+                y2={tick.y}
+                stroke={SHEET_INK.mark}
+                strokeWidth={on ? 3 : 2}
+                strokeLinecap="round"
+              >
+                <title>{`${target.text}: ${tick.text}`}</title>
+              </line>
+            ))}
+            {target.showLabel && target.text && last ? (
+              <HaloText
+                data-part="chart-target-label"
+                x={Math.min(last.x, innerWidth)}
+                y={last.y - 7}
+                textAnchor="end"
+                fontSize={11}
+                fontWeight={600}
+                fill={SHEET_INK.mark}
+              >
+                {target.text}
+              </HaloText>
+            ) : null}
+          </g>
+        );
+      })}
       {notes.map(({ note, point, place, keyed: isKeyed }) => (
         <g
           key={note.id}
@@ -772,6 +939,52 @@ function EndDots({
           />
         );
       })}
+    </g>
+  );
+}
+
+/**
+ * DG-563: a dot on each value set apart on its own; a value at an x value with no series named is
+ * set apart on every line. Ringed in the page's colour, so it reads where lines cross.
+ */
+function PointDots({
+  panel,
+  xType,
+  marks,
+}: Pick<MarksProps, "panel" | "xType"> & {
+  marks: ChartSheetModel["plot"]["emphasis"]["marks"];
+}) {
+  const { yScale } = useChart();
+  const { at, band } = useX(xType);
+  if (marks.length === 0) return null;
+  const dots = marks.flatMap((mark) => {
+    const row = panel.data.find((one) => String(one.x) === String(mark.x));
+    const x = row ? at(row.x as string | number) : null;
+    if (!row || x === null) return [];
+    return panel.series
+      .filter((item) => mark.series === null || item.key === mark.series)
+      .flatMap((item) => {
+        const value = row[item.dataKey];
+        return typeof value === "number" && Number.isFinite(value)
+          ? [{ item, x: x + band / 2, y: yScale(value) ?? 0, at: mark.x }]
+          : [];
+      });
+  });
+  return (
+    <g data-part="chart-point-dots">
+      {dots.map(({ item, x, y, at: where }) => (
+        <circle
+          key={`${item.key}|${where}`}
+          data-series={item.key}
+          data-x={where}
+          cx={x}
+          cy={y}
+          r={4.5}
+          fill={seriesInk(item)}
+          stroke="var(--chart-background, var(--background))"
+          strokeWidth={1.5}
+        />
+      ))}
     </g>
   );
 }
@@ -1012,8 +1225,19 @@ function PanelChart({
             panel.series.map((item) => item.dataKey),
           )
         : panel.data;
-    return drawn.map((row) => ({ ...row, x: xOf(plot.x.type, row.x) }));
-  }, [panel.data, panel.series, plot.x.type, nulls]);
+    // DG-563: a reference line with two colours is given as a value of every row, the lower
+    // edge of the area between it and the line it follows.
+    const thresholds = Object.fromEntries(
+      panel.marks.referenceLines.flatMap((line) =>
+        line.follows === null ? [] : [[thresholdKey(line.id), line.value]],
+      ),
+    );
+    return drawn.map((row) => ({
+      ...row,
+      ...thresholds,
+      x: xOf(plot.x.type, row.x),
+    }));
+  }, [panel.data, panel.series, panel.marks, plot.x.type, nulls]);
   // The emphasised line is drawn last, over the others.
   const series = useMemo(
     () =>
@@ -1058,7 +1282,9 @@ function PanelChart({
           // The value axis' title stands over its highest label.
           top: titles?.y ? 30 : 12,
           // Room for the series' names at the end of the lines, or for half of the last date.
-          right: several ? 76 : 22,
+          // DG-563: every panel keeps room for the baseline's name, so the panels line up.
+          right:
+            several || panel.series.some((item) => item.baseline) ? 76 : 22,
           // The x axis sits under the value axis' lowest label, not on it: a 0 stands at the very
           // bottom, right above the first label of the x axis.
           bottom: titles?.x ? 56 : fromZero ? 42 : 32,
@@ -1078,6 +1304,13 @@ function PanelChart({
         />
         {fromZero && (axes?.y?.gridMode ?? "lines") === "lines" && <ZeroLine />}
         <MarksUnder {...under} />
+        <ThresholdFill
+          panel={panel}
+          xType={plot.x.type}
+          zeros={nulls === "zero"}
+          curve={lineCurve(model)}
+          still={still}
+        />
         {series.map((item) => (
           <Line
             key={item.key}
@@ -1090,7 +1323,7 @@ function PanelChart({
             animate={!atOnce}
             fadeEdges={false}
             showHighlight={false}
-            seriesLabel={several ? "end" : "none"}
+            seriesLabel={several || item.showName ? "end" : "none"}
             valueLabels={lineValues(model, item)}
           />
         ))}
@@ -1109,6 +1342,11 @@ function PanelChart({
         />
         <XLabels plot={plot} title={titles?.x} />
         <EndDots panel={panel} xType={plot.x.type} zeros={nulls === "zero"} />
+        <PointDots
+          panel={panel}
+          xType={plot.x.type}
+          marks={plot.emphasis.marks}
+        />
         <HoverSurface model={model} panel={panel}>
           <MarksOver
             {...under}
@@ -1359,8 +1597,11 @@ function Bars({
   onDatapointClick,
   atOnce,
   nameOf,
+  overlays,
 }: {
   spec: ChartSpec;
+  /** DG-563: the targets, ticked over each bar. */
+  overlays: NonNullable<ComponentProps<typeof BarChart>["overlays"]>;
   lying: boolean;
   /** The bars stand over dates. */
   dates: boolean;
@@ -1481,6 +1722,7 @@ function Bars({
           comparison && { key: comparison.key, label: comparison.label }
         }
         comparisonLabel={spec.labels?.comparison}
+        overlays={overlays.length > 0 ? overlays : undefined}
       >
         <Grid
           horizontal={!lying}
@@ -1571,6 +1813,13 @@ function Bars({
   );
 }
 
+/**
+ * DG-563: the marks of a library drawing that are not set apart take the context grey. Their
+ * shapes only: a value written on a mark keeps its ink.
+ */
+const GREYS_EXCLUDED =
+  "[&_[data-slot=chart-selection-mark][data-selection=excluded]_:is(rect,path,circle)]:[fill:var(--chart-900)]";
+
 /** The chart through the library's general drawing: one chart, every series. */
 function AutoDrawing({
   model,
@@ -1630,13 +1879,24 @@ function AutoDrawing({
       xTexts?.[sheetXIndex(plot, x)] ?? x;
     const design: Pick<ChartSpec, "axes" | "labels" | "legend" | "nulls"> =
       model.form.design;
-    const data =
+    const filled =
       design.nulls === "zero"
         ? zeroFilled(
             library.data,
             library.series.map(({ key }) => key),
           )
         : library.data;
+    // DG-563: a target's ticks are fields of the bars' rows, which the library draws over them.
+    const data =
+      model.form.draws === "bar" && panel.marks.targets.length > 0
+        ? filled.map((row) => {
+            const out: Record<string, unknown> = { ...row };
+            for (const target of panel.marks.targets)
+              out[targetKey(target.id)] =
+                target.points.find((point) => point.x === row.x)?.value ?? null;
+            return out;
+          })
+        : filled;
     // Lying bars have their values along x and their names along y.
     const across = (axis: "x" | "y") => (axis === "y") !== model.form.lying;
     const endOf = (axis: "x" | "y", end: string | number) =>
@@ -1685,7 +1945,8 @@ function AutoDrawing({
             : "category",
       series: library.series,
       // DG-562: the sheet writes one colour key for every part that shares the colours.
-      ...(model.plot.linked
+      // DG-563: a panel with a baseline has no legend; the key over the panels names it once.
+      ...(model.plot.linked || panel.series.some((item) => item.baseline)
         ? { legend: false }
         : // DG-558: the one series a step draws is named like the several it is one of.
           // Areas side by side have their names at their ends, every other form a legend.
@@ -1752,16 +2013,35 @@ function AutoDrawing({
         : undefined;
     };
   }, [plot, xTexts]);
+  // DG-563: single values set apart grey every other mark; a part pointing at an x value wins.
+  const setsApart = plot.emphasis.marks.length > 0;
+  const fades = linkedIndex >= 0 || !setsApart;
   const selectionStates = useCallback(
-    (category: unknown, _series?: string, row?: Record<string, unknown>) => {
+    (category: unknown, series?: string, row?: Record<string, unknown>) => {
       const x = row?.x ?? category;
       const index = xTexts ? xTexts.indexOf(String(x)) : sheetXIndex(plot, x);
-      return linkedIndex < 0 || index === linkedIndex
-        ? ("associated" as const)
-        : ("excluded" as const);
+      if (fades)
+        return linkedIndex < 0 || index === linkedIndex
+          ? ("associated" as const)
+          : ("excluded" as const);
+      const named = panel.series.find(
+        (item) =>
+          item.dataKey === series ||
+          item.key === series ||
+          (series !== undefined && item.name === series),
+      );
+      return (
+        sheetMarkState(
+          plot,
+          index,
+          named?.key ??
+            (panel.series.length === 1 ? (panel.series[0]?.key ?? null) : null),
+        ) ?? ("associated" as const)
+      );
     },
-    [plot, linkedIndex, xTexts],
+    [plot, panel, fades, linkedIndex, xTexts],
   );
+  const resolves = linksBars || setsApart;
   // DG-557: a share is read out with the amount behind it.
   const writeShare = (at: number, x: unknown) => {
     const index = xTexts
@@ -1773,10 +2053,15 @@ function AutoDrawing({
       ? shareText(plot, item, share, index)
       : null;
   };
-  // The library names the datum of a click before the click reaches the stage around it.
-  const picked = useRef<string | null>(null);
+  // The library names the datum of a click before the click reaches the stage around it:
+  // its series, and its x value (DG-563: a second click selects that one value).
+  const picked = useRef<PickedDatum | null>(null);
   const pick = isEdited
-    ? (point: { seriesKey?: string; seriesLabel?: string }) => {
+    ? (point: {
+        seriesKey?: string;
+        seriesLabel?: string;
+        category?: unknown;
+      }) => {
         const named = panel.series.find(
           (item) =>
             item.dataKey === point.seriesKey ||
@@ -1784,9 +2069,15 @@ function AutoDrawing({
             (point.seriesLabel !== undefined &&
               item.name === point.seriesLabel),
         );
-        picked.current =
-          named?.key ??
-          (panel.series.length === 1 ? (panel.series[0]?.key ?? null) : null);
+        const index = xTexts
+          ? xTexts.indexOf(String(point.category))
+          : sheetXIndex(plot, point.category as ChartHoverCategory);
+        picked.current = {
+          series:
+            named?.key ??
+            (panel.series.length === 1 ? (panel.series[0]?.key ?? null) : null),
+          x: plot.x.values[index] ?? null,
+        };
       }
     : undefined;
   // Sorted bars do not stand in the order of the x values.
@@ -1846,6 +2137,12 @@ function AutoDrawing({
       ) : draws === "bar" ? (
         <Bars
           key={drawingKey}
+          overlays={panel.marks.targets.map((target) => ({
+            kind: "value" as const,
+            key: targetKey(target.id),
+            label: target.text,
+            marker: "tick" as const,
+          }))}
           atOnce={atOnce}
           spec={spec}
           lying={model.form.lying}
@@ -1879,7 +2176,7 @@ function AutoDrawing({
                   })
                 : undefined
           }
-          selectionStates={linksBars ? selectionStates : undefined}
+          selectionStates={resolves ? selectionStates : undefined}
           onDatapointClick={pick}
           nameOf={nameOf}
         />
@@ -1887,7 +2184,7 @@ function AutoDrawing({
         <AutoChart
           onDatapointClick={pick}
           {...(linksHover ? { hoverCategory, onHoverCategory } : {})}
-          {...(linksBars ? { selectionStates, dimExcluded: false } : {})}
+          {...(resolves ? { selectionStates, dimExcluded: false } : {})}
           key={drawingKey}
           className={draws === "stream" ? NO_VALUE_AXIS : undefined}
           spec={spec}
@@ -1911,10 +2208,16 @@ function AutoDrawing({
       aria-label={plot.title ?? model.name}
       data-part="chart-auto"
       data-linked-x={linkedValue ?? undefined}
-      // The bars of the x values another part does not point at fade.
+      // The bars of the x values another part does not point at fade; the marks not set apart
+      // take the grey of the context.
       className={
-        linksBars ? "[&_[data-selection=excluded]]:opacity-30" : undefined
+        linksBars && fades
+          ? "[&_[data-selection=excluded]]:opacity-30"
+          : setsApart
+            ? GREYS_EXCLUDED
+            : undefined
       }
+      data-sets-apart={setsApart || undefined}
       style={
         {
           [LIBRARY_CONTEXT_VARIABLE]: SHEET_INK.context,
@@ -1946,6 +2249,7 @@ function AutoDrawing({
           probes={probes}
           barsFirst={draws === "bar"}
           picked={picked}
+          selectsValues={VALUE_DRAWS.includes(draws)}
           onDragChange={setDragging}
         >
           {chart}
@@ -2009,6 +2313,10 @@ function MarkButtons({
       name: mark.label || "Range",
     })),
     ...panel.marks.notes.map((mark) => ({ id: mark.id, name: mark.text })),
+    ...panel.marks.targets.map((mark) => ({
+      id: mark.id,
+      name: mark.text || "Target",
+    })),
   ];
   if (!onSelect || marks.length === 0) return null;
   return (
@@ -2030,6 +2338,29 @@ function MarkButtons({
         </button>
       ))}
     </div>
+  );
+}
+
+/**
+ * DG-563: the one series drawn grey behind every library panel, named once over the panels, so
+ * the panels keep one height and no legend of their own.
+ */
+function BaselineKey({ panel }: { panel: SheetPanel | undefined }) {
+  const baseline = panel?.series.find((item) => item.baseline);
+  if (!baseline) return null;
+  return (
+    <p
+      data-part="chart-panels-baseline"
+      className="mb-2 flex items-center gap-2 text-xs leading-4"
+      style={{ color: SHEET_INK.muted }}
+    >
+      <span
+        aria-hidden="true"
+        className="inline-block h-2 w-3 shrink-0 rounded-sm"
+        style={{ background: SHEET_INK.context }}
+      />
+      {baseline.name}
+    </p>
   );
 }
 
@@ -2152,7 +2483,11 @@ function PanelHeader({
   // and its weight says which panel is emphasised.
   const titleInk =
     panel.emphasised && !plot.linked ? SHEET_INK.emphasis : undefined;
-  const resting = plot.split || plot.x.type !== "text" ? panel.lastText : null;
+  // A panel's last value is the end of its line; bars and slices over names have no last one.
+  const resting =
+    (plot.split && model.form.mode === "line") || plot.x.type !== "text"
+      ? panel.lastText
+      : null;
   const value = here?.valueText ?? resting;
   return (
     <div className="flex items-baseline justify-between gap-2 text-[13px] leading-[18px]">
@@ -2306,6 +2641,7 @@ function Panel(
           kinds={markKinds(model.form.id)}
           lying={false}
           ownLines
+          selectsValues
           keyed={keyed}
           onDragChange={setDragging}
         >
@@ -2540,6 +2876,53 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
         <ScaleBar
           drawing={plot.scale}
           still={atOnce}
+          selected={props.selected}
+          onSelect={props.onSelect}
+        />
+        <AxisButtons
+          model={model}
+          selected={props.selected}
+          onSelect={props.onSelect}
+        />
+        <MarkButtons
+          panel={only}
+          selected={props.selected}
+          onSelect={props.onSelect}
+        />
+      </>
+    ) : form.mode === "auto" && plot.split ? (
+      <>
+        {/* DG-563: areas, bars and pies split into panels, each a library drawing of its own. */}
+        <BaselineKey panel={plot.panels[0]} />
+        <div
+          data-part="chart-panels"
+          className="grid"
+          style={{
+            gridTemplateColumns: `repeat(${plot.columns}, minmax(0, 1fr))`,
+            gap: "20px 24px",
+          }}
+        >
+          {plot.panels.map((panel) => (
+            <section
+              key={panel.key}
+              data-part="chart-panel"
+              data-panel={panel.key}
+              className="min-w-0"
+            >
+              <PanelHeader model={model} panel={panel} here={null} />
+              <DrawingBoundary key={form.id} fallback={notDrawn}>
+                <AutoDrawing
+                  model={model}
+                  panel={panel}
+                  shares={false}
+                  editing={editingOf(props)}
+                />
+              </DrawingBoundary>
+            </section>
+          ))}
+        </div>
+        <SeriesButtons
+          panel={only}
           selected={props.selected}
           onSelect={props.onSelect}
         />

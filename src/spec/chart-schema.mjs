@@ -33,6 +33,8 @@ export const CHART_LIMITS = Object.freeze({
   /** Series drawn (values of the series column, or number columns on y). */
   series: 50,
   marks: 30,
+  /** Series, x values and points chosen for the emphasis in `picks` (DG-563). */
+  picks: 20,
   parts: 6,
   /** Rows the parts fill (`partRows`); beyond that the work is a document (DG-562). */
   partRows: 3,
@@ -102,19 +104,55 @@ export const CHART_LANGUAGES = Object.freeze([
   "pt",
   "nl",
 ]);
+/** DG-563: the most panels `panels.columns` sets side by side; the width may allow fewer. */
+export const PANEL_COLUMNS_MAX = 6;
 export const PANEL_ORDERS = Object.freeze([
   "data",
   "lowest-last-first",
   "highest-last-first",
 ]);
-export const MARK_KINDS = Object.freeze(["reference-line", "range", "note"]);
+// DG-563: `target` draws one column of the data as a tick at every x value: a target per row.
+export const MARK_KINDS = Object.freeze([
+  "reference-line",
+  "range",
+  "note",
+  "target",
+]);
 export const RANGE_AXES = Object.freeze(["x", "y"]);
-export const MARK_SHADES = Object.freeze(["off", "below", "above"]);
+// DG-563: `good-above` and `good-below` fill between the data line and the reference line, in
+// the story colour on the good side and in red on the other.
+export const MARK_SHADES = Object.freeze([
+  "off",
+  "below",
+  "above",
+  "good-above",
+  "good-below",
+]);
 export const EMPHASIS_MODES = Object.freeze(["rule", "pick", "off"]);
 export const EMPHASIS_RULES = Object.freeze([
   "furthest-below-reference",
   "highest-last",
   "largest-change",
+  // DG-563: one point that follows the data: the largest and the smallest value drawn, and
+  // the last x value (every series' point there).
+  "largest",
+  "smallest",
+  "latest",
+]);
+/** DG-563: the rules that set points apart, not whole series. */
+export const POINT_RULES = Object.freeze(["largest", "smallest", "latest"]);
+/**
+ * DG-563: the drawings (a form's `draws`) that set one value apart: the sheet's own lines, and the
+ * library drawings that wrap each mark in a selection state (every bar form, pie and donut,
+ * treemap, unit chart; `chart-emphasis-drawing.test.mjs`). Every other drawing sets apart whole
+ * series only, and a check says so when single values are chosen.
+ */
+export const VALUE_DRAWS = Object.freeze([
+  "bar",
+  "line",
+  "pie",
+  "treemap",
+  "unit",
 ]);
 export const PART_KINDS = Object.freeze(["figure", "chart", "text"]);
 export const PART_WIDTHS = Object.freeze({
@@ -278,6 +316,9 @@ export const FIGURE_VALUES = Object.freeze([
   "change",
   "peak",
   "total",
+  "low",
+  "gap",
+  "contributor",
 ]);
 /**
  * The figure values about one series (DG-562): the figure names it in `series`; without one it
@@ -288,6 +329,8 @@ export const SERIES_FIGURE_VALUES = Object.freeze([
   "change",
   "peak",
   "total",
+  "low",
+  "gap",
 ]);
 
 /**
@@ -307,6 +350,38 @@ export const CHART_PLACEHOLDERS = Object.freeze([
   "gain.name",
   "gain.value",
   "emphasis.name",
+  // DG-563: the one point an emphasis sets apart.
+  "emphasis.value",
+  "emphasis.at",
+  // DG-563: single values, the last value of one series, and what makes up the whole.
+  "largest.name",
+  "largest.value",
+  "largest.at",
+  "smallest.name",
+  "smallest.value",
+  "smallest.at",
+  "latest.name",
+  "latest.value",
+  "latest.at",
+  "change.text",
+  "change.value",
+  "change.percent",
+  "change.from",
+  "gap.text",
+  "gap.value",
+  "contributor.name",
+  "contributor.value",
+  "contributor.share",
+  "values.count",
+  "values.below",
+]);
+/**
+ * DG-563: what a panel title may hold: every value placeholder, computed from that panel's data
+ * alone, and the name of the panel.
+ */
+export const PANEL_PLACEHOLDERS = Object.freeze([
+  ...CHART_PLACEHOLDERS,
+  "panel.name",
 ]);
 export const PLACEHOLDER_PATTERN = /\{([a-z][a-z-]*\.[a-z][a-z-]*)\}/g;
 
@@ -464,6 +539,36 @@ const FORMS_BY_ID = new Map(CHART_FORMS.map((form) => [form.id, form]));
 /** The catalogue entry of a form, or null. */
 export function chartForm(id) {
   return FORMS_BY_ID.get(id) ?? null;
+}
+
+/**
+ * DG-563: the drawings that split into panels, one small chart per name. Every other drawing is
+ * one chart, and its `panels` split nothing (a check says so).
+ */
+export const PANEL_DRAWS = Object.freeze(["line", "area", "bar", "pie"]);
+
+/** DG-563: whether a form draws its panels. */
+export function drawsPanels(id) {
+  const draws = chartForm(id)?.draws;
+  return typeof draws === "string" && PANEL_DRAWS.includes(draws);
+}
+
+/**
+ * DG-563: whether a form draws the baseline of its panels, the series behind every panel: lines,
+ * areas and bars that stand side by side. A stack would add the baseline up with the panel's own
+ * series, and a pie has no place for a second series.
+ */
+export function drawsBaseline(id) {
+  return (
+    ["line", "area", "bar"].includes(chartForm(id)?.draws) &&
+    !String(id).startsWith("stacked-")
+  );
+}
+
+/** DG-563: whether a form's drawing sets one value apart, not only whole series. */
+export function setsValuesApart(id) {
+  const draws = chartForm(id)?.draws;
+  return typeof draws === "string" && VALUE_DRAWS.includes(draws);
 }
 
 /** The forms that answer one question, in catalogue order. */

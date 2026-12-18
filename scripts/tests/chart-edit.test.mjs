@@ -233,6 +233,69 @@ test("emphasis: off, a rule, a picked series; an unknown series or a rule withou
   );
 });
 
+test("DG-563: emphasis picks single points; pick and picks replace each other, and vanished picks are dropped", () => {
+  const chart = sample();
+  const picks = [
+    { series: "South", x: "2026-12" },
+    { x: "2026-01" },
+    { series: "West" },
+  ];
+  const picked = ok(edit.setEmphasis(chart, { mode: "pick", picks }));
+  assert.deepEqual(picked.emphasis, {
+    mode: "pick",
+    rule: null,
+    pick: null,
+    picks: [
+      { series: "South", x: "2026-12" },
+      { series: null, x: "2026-01" },
+      { series: "West", x: null },
+    ],
+  });
+  // Naming one series replaces the list, and the list replaces the one series.
+  assert.deepEqual(
+    ok(edit.setEmphasis(picked, { mode: "pick", pick: "East" })).emphasis,
+    { mode: "pick", rule: null, pick: "East" },
+  );
+  assert.deepEqual(
+    ok(edit.setEmphasis(picked, { mode: "rule", rule: "largest" })).emphasis,
+    { mode: "rule", rule: "largest", pick: null },
+  );
+  // A point the data no longer holds is dropped; with none left, nothing is emphasised.
+  const region = picked.data.columns.findIndex((c) => c.key === "region");
+  const month = picked.data.columns.findIndex((c) => c.key === "month");
+  const row = picked.data.rows.findIndex(
+    (r) => r[region] === "South" && r[month] === "2026-12",
+  );
+  assert.ok(row >= 0);
+  assert.deepEqual(ok(edit.removeRow(picked, row)).emphasis.picks, [
+    { series: null, x: "2026-01" },
+    { series: "West", x: null },
+  ]);
+  const onlyPoint = ok(
+    edit.setEmphasis(chart, {
+      mode: "pick",
+      picks: [{ series: "South", x: "2026-12" }],
+    }),
+  );
+  assert.equal(ok(edit.removeRow(onlyPoint, row)).emphasis.mode, "off");
+  // A step sets its own picks over the chart's pick.
+  const step = picked.steps[0].id;
+  const stepped = ok(
+    edit.showEmphasis(picked, step, {
+      mode: "pick",
+      picks: [{ x: "2026-06" }],
+    }),
+  );
+  assert.deepEqual(stepped.steps[0].state.emphasis.picks, [
+    { series: null, x: "2026-06" },
+  ]);
+  assert.deepEqual(
+    ok(edit.showEmphasis(stepped, step, { pick: "North" })).steps[0].state
+      .emphasis,
+    { mode: "pick", rule: null, pick: "North" },
+  );
+});
+
 test("panels: order, shared scale, off and on again; a number column is refused", () => {
   const chart = sample();
   assert.equal(
@@ -249,6 +312,9 @@ test("panels: order, shared scale, off and on again; a number column is refused"
     by: "region",
     order: "data",
     sharedScale: true,
+    columns: null,
+    baseline: null,
+    title: null,
   });
   assert.deepEqual(refused(edit.setPanels(chart, { by: "on_time" })), [
     "bad-column-type",
@@ -256,6 +322,51 @@ test("panels: order, shared scale, off and on again; a number column is refused"
   assert.deepEqual(refused(edit.setPanels(chart, { by: "nope" })), [
     "unknown-column",
   ]);
+  // DG-563: by series, at most two side by side, a baseline behind every panel.
+  const bySeries = ok(
+    edit.setPanels(chart, { by: null, columns: 2, baseline: "Central" }),
+  ).panels;
+  assert.deepEqual(bySeries, {
+    by: null,
+    order: "data",
+    sharedScale: true,
+    columns: 2,
+    baseline: "Central",
+    title: null,
+  });
+  // A title with values of each panel; an unknown placeholder is refused.
+  assert.equal(
+    ok(edit.setPanels(chart, { title: "{panel.name} {latest.value}" })).panels
+      .title,
+    "{panel.name} {latest.value}",
+  );
+  assert.deepEqual(refused(edit.setPanels(chart, { title: "{panel.size}" })), [
+    "unknown-placeholder",
+  ]);
+  assert.deepEqual(refused(edit.setPanels(chart, { columns: 7 })), [
+    "out-of-range",
+  ]);
+  assert.deepEqual(refused(edit.setPanels(chart, { baseline: "Nowhere" })), [
+    "unknown-reference",
+  ]);
+});
+
+test("a baseline the chart no longer has is let go; the panels stay", () => {
+  let chart = ok(edit.setPanels(sample(), { baseline: "Central" }));
+  assert.equal(chart.panels.baseline, "Central");
+  assert.equal(
+    ok(edit.setPanels(chart, { by: null })).panels.baseline,
+    "Central",
+  );
+  // Every row of Central removed: no series of that name is left.
+  const region = chart.data.columns.findIndex(
+    (column) => column.key === "region",
+  );
+  for (let row = chart.data.rows.length - 1; row >= 0; row -= 1)
+    if (chart.data.rows[row][region] === "Central")
+      chart = ok(edit.removeRow(chart, row));
+  assert.equal(chart.panels.baseline, null);
+  assert.equal(chart.panels.by, "region");
 });
 
 test("add a figure: before the chart, the latest value of a series no figure shows yet", () => {
@@ -427,7 +538,14 @@ test("what shows now: the chart as authored, and each step", () => {
   assert.deepEqual(edit.shownState(chart), {
     marks: ["target"],
     emphasis: { mode: "rule", rule: "furthest-below-reference", pick: null },
-    panels: { by: "region", order: "data", sharedScale: true },
+    panels: {
+      by: "region",
+      order: "data",
+      sharedScale: true,
+      columns: null,
+      baseline: null,
+      title: null,
+    },
     focus: null,
     series: null,
     period: null,
@@ -435,7 +553,14 @@ test("what shows now: the chart as authored, and each step", () => {
   assert.deepEqual(edit.shownState(chart, "step-overview"), {
     marks: [],
     emphasis: { mode: "off", rule: null, pick: null },
-    panels: { by: "region", order: "data", sharedScale: true },
+    panels: {
+      by: "region",
+      order: "data",
+      sharedScale: true,
+      columns: null,
+      baseline: null,
+      title: null,
+    },
     focus: null,
     series: null,
     period: null,
@@ -857,4 +982,93 @@ test("history: bounded; the oldest step is dropped", () => {
     ["T1", "T2", "T3"],
   );
   assert.equal(history.present.title, "T4");
+});
+
+/** DG-563: sales by region against a goal per row. `goal` is optional. */
+function goals({ goal = true, mark = goal } = {}) {
+  const { chart, diagnostics } = loadChart(`chart: 1
+title: Sales against goal
+form: line
+data:
+  columns:
+    - { key: month, label: Month, type: date }
+    - { key: region, label: Region, type: text }
+    - { key: sales, label: Sales, type: number, unit: "€" }
+${goal ? "    - { key: goal, label: Goal, type: number }\n" : ""}  rows:
+    - [2026-01, North, 10${goal ? ", 12" : ""}]
+    - [2026-02, North, 11${goal ? ", 12" : ""}]
+encoding: { x: month, y: sales, series: region }
+marks:${mark ? "\n  - { id: goal, kind: target, column: goal }" : " []"}
+parts:
+  - { id: chart, kind: chart, width: full }
+`);
+  assert.deepEqual(diagnostics, []);
+  return chart;
+}
+
+test("a target is added on the first number column not drawn, else on a new Target column", () => {
+  const on = ok(edit.addMark(goals({ mark: false }), "target"));
+  assert.deepEqual(on.marks, [
+    { id: "target", kind: "target", column: "goal", label: "" },
+  ]);
+  assert.equal(on.data.columns.length, 4);
+  // Without one, a column of its own that starts at each row's value, in the values' unit.
+  const bare = goals({ goal: false });
+  const made = ok(edit.addMark(bare, "target"));
+  const column = made.data.columns.at(-1);
+  assert.deepEqual(column, {
+    key: "target",
+    label: "Target",
+    type: "number",
+    unit: "€",
+  });
+  assert.deepEqual(
+    made.data.rows.map((row) => row.at(-1)),
+    [10, 11],
+  );
+  assert.equal(made.marks[0].column, "target");
+  // The chart it was given keeps its data.
+  assert.equal(bare.data.columns.length, 3);
+  assert.equal(bare.data.rows[0].length, 3);
+  assert.deepEqual(
+    edit.targetColumns(made).map((item) => item.key),
+    ["target"],
+  );
+});
+
+test("a target's tick dragged sets its row's cell; its column and label are set like other fields", () => {
+  const chart = goals();
+  const moved = ok(edit.setMark(chart, "goal", { row: 1, value: 15 }));
+  assert.deepEqual(
+    moved.data.rows.map((row) => row[3]),
+    [12, 15],
+  );
+  assert.deepEqual(moved.marks, chart.marks);
+  // A row and a value together, nothing else with them.
+  refused(edit.setMark(chart, "goal", { row: 1 }));
+  refused(edit.setMark(chart, "goal", { row: 1, value: 15, label: "x" }));
+  refused(edit.setMark(chart, "goal", { row: 9, value: 15 }));
+  const named = ok(edit.setMark(chart, "goal", { label: "Plan" }));
+  assert.equal(named.marks[0].label, "Plan");
+  // A drawn column is refused by the format.
+  assert.ok(
+    refused(edit.setMark(chart, "goal", { column: "sales" })).includes(
+      "bad-encoding",
+    ),
+  );
+  // Other marks take no row.
+  refused(edit.setMark(sample(), "target", { row: 0, value: 1 }));
+});
+
+test("a target is let go when its column is removed or no longer holds numbers", () => {
+  const chart = goals();
+  const gone = ok(edit.removeMark(chart, "goal"));
+  assert.deepEqual(gone.marks, []);
+  const text = ok(edit.setColumnType(chart, 3, "text"));
+  assert.deepEqual(text.marks, []);
+});
+
+test("removing a target's column lets the target go", () => {
+  const gone = ok(edit.removeColumn(goals(), 3));
+  assert.deepEqual(gone.marks, []);
 });

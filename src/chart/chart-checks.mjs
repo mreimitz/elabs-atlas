@@ -26,7 +26,12 @@
  * its parts share one colour per series (chart-linked.mjs), the colours are checked once, for the
  * whole chart.
  */
-import { chartForm } from "../spec/chart-schema.mjs";
+import {
+  chartForm,
+  PANEL_DRAWS,
+  POINT_RULES,
+  VALUE_DRAWS,
+} from "../spec/chart-schema.mjs";
 import {
   chartSeries,
   computeChartValues,
@@ -145,7 +150,7 @@ export const CHART_CHECKS = Object.freeze(
       severity: "warning",
       label: "Number of series",
       applies:
-        "Line, area, stream, bar, radar and scatter forms; not a line chart in panels.",
+        "Line, area, stream, bar, radar and scatter forms; not a line, area or bar chart in panels.",
     },
     {
       id: "pie-too-many-slices",
@@ -160,6 +165,14 @@ export const CHART_CHECKS = Object.freeze(
       severity: "warning",
       label: "Every row is a segment",
       applies: "Scale.",
+    },
+    {
+      id: "emphasis-whole-series",
+      group: "form",
+      severity: "warning",
+      label: "Single values set apart",
+      applies:
+        "Every drawn form but lines, bars, pie, donut, treemap and unit chart, when the emphasis of the chart or of a step sets apart single values.",
     },
     {
       id: "line-unordered-categories",
@@ -187,6 +200,12 @@ export const CHART_CHECKS = Object.freeze(
 );
 
 const CHECKS_BY_ID = new Map(CHART_CHECKS.map((check) => [check.id, check]));
+
+/** DG-563: an emphasis that sets apart single values: a point rule, or a pick with an x value. */
+const setsSingleValues = (emphasis) =>
+  (emphasis.mode === "rule" && POINT_RULES.includes(emphasis.rule)) ||
+  (emphasis.mode === "pick" &&
+    (emphasis.picks ?? []).some((pick) => pick.x !== null));
 
 /** Library types the general drawing colours one colour per series, by palette order. */
 const SERIES_COLOURED = new Set([
@@ -498,6 +517,33 @@ function drawnChecks({ chart, part, small }, linked, options, results, notRun) {
       );
   }
 
+  // DG-563: a drawing that colours whole series only cannot set one value apart.
+  if (
+    draws !== null &&
+    !VALUE_DRAWS.includes(draws) &&
+    [chart.emphasis, ...(chart.steps ?? []).map((step) => step.state.emphasis)]
+      .filter((emphasis) => emphasis !== null && emphasis !== undefined)
+      .some(setsSingleValues)
+  ) {
+    const cannot =
+      "colours whole series only, so the single values the story sets apart do not stand out on their own";
+    results.push(
+      part
+        ? result(
+            "emphasis-whole-series",
+            `${partName} ${cannot}: set apart whole series, or draw this part as lines or bars.`,
+            partRoute(part),
+            { part: part.id },
+          )
+        : result(
+            "emphasis-whole-series",
+            `Drawn as ${(form?.label ?? chart.form).toLowerCase()}, this chart ${cannot}: set apart whole series, or draw lines or bars.`,
+            { view: "chart", section: "form" },
+            {},
+          ),
+    );
+  }
+
   // The parts' shared colours are checked once, for the whole chart (`checkChart`).
   if (!(linked && partColouredBySeries(chart, { form: chart.form })))
     colourChecks(
@@ -508,8 +554,9 @@ function drawnChecks({ chart, part, small }, linked, options, results, notRun) {
       notRun,
     );
 
-  // Only a line chart draws its panels: on another form they split nothing.
-  if (SERIES_READ.has(draws) && !(draws === "line" && chart.panels !== null)) {
+  // Lines, areas, bars and pies draw their panels (DG-563): on another form they split nothing.
+  const splits = PANEL_DRAWS.includes(draws);
+  if (SERIES_READ.has(draws) && !(splits && chart.panels !== null)) {
     const limit =
       draws === "line" && chart.emphasis.mode !== "off"
         ? LIMITS.seriesWithEmphasis
@@ -524,7 +571,7 @@ function drawnChecks({ chart, part, small }, linked, options, results, notRun) {
               partRoute(small),
               { series: series.length, limit, part: small.id },
             )
-          : draws === "line"
+          : splits
             ? result(
                 "too-many-series",
                 `This chart ${many}: split it into one small chart per series, or keep only the ones the story is about.`,
@@ -533,7 +580,7 @@ function drawnChecks({ chart, part, small }, linked, options, results, notRun) {
               )
             : result(
                 "too-many-series",
-                `This chart ${many}: keep only the ones the story is about, or draw lines, which can be split into one small chart per series.`,
+                `This chart ${many}: keep only the ones the story is about, or draw lines, areas or bars, which can be split into one small chart per series.`,
                 { view: "chart", section: "form" },
                 { series: series.length, limit },
               ),

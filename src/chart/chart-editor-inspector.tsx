@@ -17,7 +17,7 @@
  * keeps only the settings whose name matches.
  */
 import { useId, useState, type ReactNode } from "react";
-import { ArrowDown, ArrowUp, Plus, Search } from "lucide-react";
+import { ArrowDown, ArrowUp, Plus, Search, X } from "lucide-react";
 import {
   Button,
   DropdownMenu,
@@ -36,11 +36,11 @@ import {
 } from "@elabs-ai/components-ui";
 import {
   CHART_FORMS,
-  CHART_PLACEHOLDERS,
   EMPHASIS_RULES,
   FIGURE_VALUES,
   SERIES_FIGURE_VALUES,
   FRAME_TEXTS,
+  PANEL_COLUMNS_MAX,
   PART_CHART_FORMS,
   PART_HEIGHTS,
   partRows,
@@ -48,11 +48,19 @@ import {
   type ChartSize,
   type ColumnType,
   type EmphasisRule,
+  type ChartPlaceholder,
   type FigureValue,
   type PartChartForm,
   type PartHeight,
 } from "../spec/chart-schema.mjs";
 import { FRAME_TEXT_LABELS } from "./chart-frame.mjs";
+import {
+  BASELINE_NONE,
+  baselineChoices,
+  firstPanel,
+  panelSplitChoices,
+  panelSplitPatch,
+} from "./chart-panel-choices.mjs";
 import { formatSheetX } from "./chart-sheet-model.mjs";
 import { isCardChart, type CardPart } from "../spec/chart-card-source.mjs";
 import type {
@@ -60,6 +68,7 @@ import type {
   ChartEmphasis,
   ChartMark,
   ChartPart,
+  EmphasisPick,
   StepPeriod,
 } from "../spec/chart-source.mjs";
 import {
@@ -67,7 +76,9 @@ import {
   chartXValues,
   computeChartValues,
   fillChartText,
+  headlineSuggestions,
   markKinds,
+  panelChartValues,
   stepShowsData,
   xRank,
 } from "../spec/chart-values.mjs";
@@ -106,7 +117,10 @@ import {
   hiddenAt,
   partsAt,
 } from "./chart-editor-sizes";
-import type { ChartSheetSelection } from "./chart-sheet-shared";
+import {
+  readValueSelection,
+  type ChartSheetSelection,
+} from "./chart-sheet-shared";
 import { AxisFields, DesignSection } from "./chart-editor-design";
 import {
   DESIGN_AXES,
@@ -155,6 +169,9 @@ export const FIGURE_LABELS: Record<FigureValue, string> = {
   change: "Change since the first value",
   peak: "Highest value",
   total: "Total",
+  low: "Lowest value",
+  gap: "Gap to the reference line",
+  contributor: "Largest part of the sum",
 };
 /** The name a series of a part is drawn under: a column's label, or the value itself. */
 export const partSeriesName = (chart: Chart, key: string | undefined) =>
@@ -174,20 +191,46 @@ const RULE_LABELS: Record<EmphasisRule, string> = {
   "furthest-below-reference": "Furthest below the reference line",
   "highest-last": "Highest last value",
   "largest-change": "Largest change",
+  largest: "Largest single value",
+  smallest: "Smallest single value",
+  latest: "Latest x value",
 };
-const PLACEHOLDER_LABELS: Record<string, string> = {
-  "series.count": "Number of series",
-  "reference.value": "Reference line, value",
-  "reference.label": "Reference line, label",
-  "below.count": "Count below the reference line",
-  "lowest.name": "Lowest last value, name",
-  "lowest.value": "Lowest last value",
-  "highest.name": "Highest last value, name",
-  "highest.value": "Highest last value",
-  "average.last": "Average at the last point",
-  "gain.name": "Largest gain, name",
-  "gain.value": "Largest gain",
-  "emphasis.name": "Emphasised series, name",
+/** The values a text can name, in menu order: the heading each is listed under, its label. */
+const PLACEHOLDER_LABELS: Record<ChartPlaceholder, [string, string]> = {
+  "largest.name": ["Single values", "Largest value, name"],
+  "largest.value": ["Single values", "Largest value"],
+  "largest.at": ["Single values", "Largest value, where"],
+  "smallest.name": ["Single values", "Smallest value, name"],
+  "smallest.value": ["Single values", "Smallest value"],
+  "smallest.at": ["Single values", "Smallest value, where"],
+  "values.count": ["Single values", "Number of values"],
+  "contributor.name": ["Single values", "Largest part, name"],
+  "contributor.value": ["Single values", "Largest part"],
+  "contributor.share": ["Single values", "Largest part, percent"],
+  "latest.name": ["One series", "Series, name"],
+  "latest.value": ["One series", "Latest value"],
+  "latest.at": ["One series", "Latest value, where"],
+  "change.text": ["One series", "Change, in words"],
+  "change.value": ["One series", "Change"],
+  "change.percent": ["One series", "Change, percent"],
+  "change.from": ["One series", "Change since"],
+  "emphasis.name": ["One series", "Emphasised series, name"],
+  "emphasis.value": ["One series", "Emphasised value"],
+  "emphasis.at": ["One series", "Emphasised value, where"],
+  "reference.value": ["Reference line", "Reference line, value"],
+  "reference.label": ["Reference line", "Reference line, label"],
+  "gap.text": ["Reference line", "Gap to the line, in words"],
+  "gap.value": ["Reference line", "Gap to the line"],
+  "values.below": ["Reference line", "Values below the line"],
+  "below.count": ["Reference line", "Series below the line"],
+  "series.count": ["All series", "Number of series"],
+  "lowest.name": ["All series", "Lowest last value, name"],
+  "lowest.value": ["All series", "Lowest last value"],
+  "highest.name": ["All series", "Highest last value, name"],
+  "highest.value": ["All series", "Highest last value"],
+  "average.last": ["All series", "Average at the last point"],
+  "gain.name": ["All series", "Largest gain, name"],
+  "gain.value": ["All series", "Largest gain"],
 };
 export const WIDTH_LABELS: Record<PartWidth, string> = {
   quarter: "Quarter",
@@ -212,6 +255,7 @@ const MARK_LABELS = {
   "reference-line": "Reference line",
   range: "Shaded range",
   note: "Note at a point",
+  target: "Target per row",
 } as const;
 const SLOT_LABELS: Record<TextSlot, string> = {
   headline: FRAME_TEXT_LABELS.headline,
@@ -230,6 +274,7 @@ function markSummary(mark: ChartMark, unit: string | null): string {
       .filter((item) => item !== "" && item !== null)
       .join(" ");
   if (mark.kind === "range") return mark.label || `${mark.from} to ${mark.to}`;
+  if (mark.kind === "target") return mark.label || mark.column;
   return mark.text;
 }
 
@@ -259,6 +304,13 @@ export function inspectorTitle(
       : chartSeries(chart).find((item) => item.key === selection.id);
     return `${series?.name ?? selection.id ?? ""} · Series`;
   }
+  if (selection.kind === "value") {
+    const value = readValueSelection(selection.id);
+    const series = isCardChart(chart)
+      ? undefined
+      : chartSeries(chart).find((item) => item.key === value?.series);
+    return `${series?.name ?? value?.series ?? ""} · ${value?.x ?? ""}`;
+  }
   if (selection.kind === "axis")
     return DESIGN_AXES[selection.id as DesignAxis] ?? "Axis";
   if (selection.kind === "mark") {
@@ -269,15 +321,42 @@ export function inspectorTitle(
   return part ? `${PART_LABELS[part.kind]} · Part` : "Part";
 }
 
+/**
+ * The values a panel title can name (DG-563): those of the first panel's own data, and its name.
+ */
+function panelTextValues(chart: Chart): TextValue[] {
+  const panel = firstPanel(chart);
+  if (!panel) return [];
+  const values = panelChartValues(chart, panel.key, { name: panel.name });
+  return [
+    {
+      name: "panel.name",
+      label: "Panel, name",
+      group: "Panel",
+      shown: panel.name,
+    },
+    ...Object.entries(PLACEHOLDER_LABELS).map(([name, [group, label]]) => {
+      const filled = fillChartText(`{${name}}`, values);
+      return {
+        name,
+        label,
+        group,
+        shown: filled.unresolved.length > 0 ? "" : filled.text,
+      };
+    }),
+  ];
+}
+
 /** The values a text of the chart can name in braces (`partId`: the sentence of that card). */
 function textValues(chart: Chart, partId?: string): TextValue[] {
   if (isCardChart(chart)) return cardTextValues(chart, partId);
   const values = computeChartValues(chart);
-  return CHART_PLACEHOLDERS.map((name) => {
+  return Object.entries(PLACEHOLDER_LABELS).map(([name, [group, label]]) => {
     const filled = fillChartText(`{${name}}`, values);
     return {
       name,
-      label: PLACEHOLDER_LABELS[name] ?? name,
+      label,
+      group,
       shown: filled.unresolved.length > 0 ? "" : filled.text,
     };
   });
@@ -343,6 +422,9 @@ function TextsInspector({
             ) : (
               <ValueTextField
                 values={textValues(chart)}
+                suggestions={
+                  slot === "headline" ? headlineSuggestions(chart) : undefined
+                }
                 label={SLOT_LABELS[slot]}
                 value={chart.text[slot].text}
                 commit={commit}
@@ -379,6 +461,8 @@ function EmphasisFields({
     (rule) => hasLine || rule !== "furthest-below-reference",
   );
   const now = computeChartValues(chart).emphasis;
+  // DG-563: the values the toolbar set apart, listed here to be taken out again.
+  const picks = pick === undefined ? (emphasis.picks ?? []) : [];
   return (
     <>
       <Setting name="Emphasis">
@@ -387,7 +471,7 @@ function EmphasisFields({
           value={emphasis.mode}
           options={[
             { value: "rule", label: "By rule" },
-            { value: "pick", label: pickLabel },
+            { value: "pick", label: picks.length ? "Picked" : pickLabel },
             { value: "off", label: "Off" },
           ]}
           onChange={(mode) =>
@@ -434,7 +518,40 @@ function EmphasisFields({
           </FieldRow>
         </Setting>
       ) : null}
-      {emphasis.mode === "pick" && pick === undefined ? (
+      {emphasis.mode === "pick" && picks.length ? (
+        <Setting name="Picked">
+          <FieldRow
+            label="Picked"
+            description="Each stays in colour. Select a value on the chart to add one."
+          >
+            <ul className="flex flex-col" data-emphasis-picks="">
+              {picks.map((item, index) => (
+                <li
+                  key={`${item.series ?? ""}|${String(item.x ?? "")}`}
+                  className="flex items-center justify-between gap-2 text-sm"
+                >
+                  <span className="truncate">{pickName(chart, item)}</span>
+                  <IconButton
+                    label="Take out of the story"
+                    icon={<X aria-hidden="true" />}
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => {
+                      const rest = picks.filter((_, at) => at !== index);
+                      onChange(
+                        rest.length
+                          ? { mode: "pick", picks: rest }
+                          : { mode: "off" },
+                      );
+                    }}
+                  />
+                </li>
+              ))}
+            </ul>
+          </FieldRow>
+        </Setting>
+      ) : null}
+      {emphasis.mode === "pick" && pick === undefined && !picks.length ? (
         <Setting name="Series">
           <FieldRow
             label="Series"
@@ -460,6 +577,20 @@ function EmphasisFields({
       ) : null}
     </>
   );
+}
+
+/** One picked thing as the inspector names it: the series, the x value, or both. */
+function pickName(chart: Chart, item: EmphasisPick): string {
+  const series = item.series
+    ? (chartSeries(chart).find((one) => one.key === item.series)?.name ??
+      item.series)
+    : null;
+  return [
+    series,
+    item.x === null || item.x === undefined ? null : String(item.x),
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
 }
 
 /** The emphasis of what is shown (the step, or the chart), with one series to pick: the selected. */
@@ -542,11 +673,38 @@ function MarkInspector({
                 { value: "off", label: "Off" },
                 { value: "below", label: "Below" },
                 { value: "above", label: "Above" },
+                { value: "good-above", label: "Good above" },
+                { value: "good-below", label: "Good below" },
               ]}
               onChange={(shade) => set({ shade }, "shade")}
             />
+            {mark.shade.startsWith("good-") ? (
+              <p className="text-xs text-muted-foreground">
+                Fills between the line and this value: the good side in the
+                story colour, the other in red. With several lines, it follows
+                the emphasised one.
+              </p>
+            ) : null}
           </Setting>
         </>
+      ) : null}
+      {mark.kind === "target" ? (
+        <Setting name="Column">
+          <Choices
+            label="Column"
+            value={mark.column}
+            options={edits.targetColumns(chart).map((column) => ({
+              value: column.key,
+              label: column.label || column.key,
+            }))}
+            onChange={(column) => set({ column }, "column")}
+          />
+          <p className="text-xs text-muted-foreground">
+            {chart.encoding.series === null
+              ? "Each row's value in this column is drawn as a tick at its bar or point. Drag a tick, or type the values in the Data view."
+              : "Each row's value in this column is drawn as a tick, for the one series a panel draws, else for the emphasised series; with several series and none emphasised, none is drawn. Drag a tick, or type the values in the Data view."}
+          </p>
+        </Setting>
       ) : null}
       {mark.kind === "range" && mark.axis === "y" ? (
         <>
@@ -1178,11 +1336,7 @@ function StepInspector({
           chart={chart}
           emphasis={shown.emphasis}
           onChange={(emphasis) =>
-            apply((now) =>
-              edits.setStepState(now, stepId, {
-                emphasis: { ...shown.emphasis, ...emphasis },
-              }),
-            )
+            apply((now) => edits.showEmphasis(now, stepId, emphasis))
           }
         />
       )}
@@ -1192,7 +1346,8 @@ function StepInspector({
 
 // ---------------------------------------------------------------- the chart's settings
 
-const NO_PANELS = "__none__";
+/** The panel columns choice for as many as the width holds. */
+const COLUMNS_AUTO = "auto";
 export const ADD_PARTS = [
   ["figure", "Key figure", "One number from the data, with its label"],
   ["text", "Short text", "A few sentences beside or under the chart"],
@@ -1223,6 +1378,7 @@ const ADD_MARKS = [
   ["reference-line", "A target, limit or average to read against"],
   ["range", "A period or a band of values"],
   ["note", "One sentence where it happened"],
+  ["target", "A goal for every row, read against its bar or point"],
 ] as const;
 
 function ChartSettings({
@@ -1236,9 +1392,6 @@ function ChartSettings({
   "chart" | "apply" | "onSelect" | "arranging" | "size"
 >) {
   const values = computeChartValues(chart);
-  const textColumns = chart.data.columns.filter(
-    (column) => column.type === "text",
-  );
   // Only what the form draws: a pie has no axis for a line, a note points at a line's value.
   const kinds = markKinds(chart.form);
   const addMarks = ADD_MARKS.filter(([kind]) => kinds.includes(kind));
@@ -1246,6 +1399,8 @@ function ChartSettings({
   const narrow = cards ? null : (size ?? null);
   const parts: AnyPart[] = narrow ? partsAt(chart, narrow) : partsOf(chart);
   const drawnSeries = cards ? [] : chartSeries(chart);
+  const split = cards ? null : panelSplitChoices(chart);
+  const baselines = cards ? [] : baselineChoices(chart);
   const chartAxes = cards ? [] : designAxes(chart);
   const [formRefusal, setFormRefusal] = useState<string | null>(null);
   const rowDetail = (part: AnyPart) => {
@@ -1419,26 +1574,26 @@ function ChartSettings({
               "One small chart per",
               "Order",
               "Same scale in every panel",
+              "Columns",
+              "Baseline",
+              "Panel title",
             ]}
           >
             <Setting name="One small chart per">
               <FieldRow label="One small chart per">
                 <Select
-                  value={chart.panels?.by ?? NO_PANELS}
-                  onValueChange={(by) =>
-                    apply((now) =>
-                      edits.setPanels(now, by === NO_PANELS ? null : { by }),
-                    )
+                  value={split?.value}
+                  onValueChange={(value) =>
+                    apply((now) => edits.setPanels(now, panelSplitPatch(value)))
                   }
                 >
                   <SelectTrigger data-panels-by="">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={NO_PANELS}>None, one chart</SelectItem>
-                    {textColumns.map((column) => (
-                      <SelectItem key={column.key} value={column.key}>
-                        {column.label}
+                    {split?.choices.map((choice) => (
+                      <SelectItem key={choice.value} value={choice.value}>
+                        {choice.label}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -1483,6 +1638,88 @@ function ChartSettings({
                       checked={chart.panels.sharedScale}
                       onChange={(sharedScale) =>
                         apply((now) => edits.setPanels(now, { sharedScale }))
+                      }
+                    />
+                  </Setting>
+                  <Setting name="Columns">
+                    <FieldRow label="Columns">
+                      <Select
+                        value={String(chart.panels.columns ?? COLUMNS_AUTO)}
+                        onValueChange={(value) =>
+                          apply((now) =>
+                            edits.setPanels(now, {
+                              columns:
+                                value === COLUMNS_AUTO ? null : Number(value),
+                            }),
+                          )
+                        }
+                      >
+                        <SelectTrigger data-panels-columns="">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value={COLUMNS_AUTO}>
+                            As the width holds
+                          </SelectItem>
+                          {Array.from(
+                            { length: PANEL_COLUMNS_MAX },
+                            (_, index) => String(index + 1),
+                          ).map((count) => (
+                            <SelectItem key={count} value={count}>
+                              {count}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </FieldRow>
+                  </Setting>
+                  {baselines.length > 0 ? (
+                    <Setting name="Baseline">
+                      <FieldRow
+                        label="Baseline"
+                        description="A series drawn in grey behind every panel."
+                      >
+                        <Select
+                          value={chart.panels.baseline ?? BASELINE_NONE}
+                          onValueChange={(value) =>
+                            apply((now) =>
+                              edits.setPanels(now, {
+                                baseline:
+                                  value === BASELINE_NONE ? null : value,
+                              }),
+                            )
+                          }
+                        >
+                          <SelectTrigger data-panels-baseline="">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={BASELINE_NONE}>None</SelectItem>
+                            {baselines.map((choice) => (
+                              <SelectItem
+                                key={choice.value}
+                                value={choice.value}
+                              >
+                                {choice.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </FieldRow>
+                    </Setting>
+                  ) : null}
+                  <Setting name="Panel title">
+                    <ValueTextField
+                      values={panelTextValues(chart)}
+                      label="Panel title"
+                      value={chart.panels.title ?? ""}
+                      placeholder="The panel's name"
+                      commit={(text) =>
+                        apply(
+                          (now) =>
+                            edits.setPanels(now, { title: text || null }),
+                          "panels.title",
+                        )
                       }
                     />
                   </Setting>
@@ -1650,7 +1887,13 @@ export function ChartInspector(props: ChartInspectorProps) {
       ? partsOf(chart).find((item) => item.id === selection.id)
       : undefined;
   const panelKey = selection?.kind === "panel" ? selection.id : undefined;
-  const seriesKey = selection?.kind === "series" ? selection.id : undefined;
+  // DG-563: one value is edited as its series is; its toolbar sets it apart.
+  const seriesKey =
+    selection?.kind === "series"
+      ? selection.id
+      : selection?.kind === "value"
+        ? readValueSelection(selection.id)?.series
+        : undefined;
   const axis =
     selection?.kind === "axis" &&
     designAxes(chart).includes(selection.id as DesignAxis)

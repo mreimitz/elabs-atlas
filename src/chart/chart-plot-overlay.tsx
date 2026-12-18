@@ -30,6 +30,8 @@ import {
 import type { ChartMark } from "../spec/chart-source.mjs";
 import type { MarkPatch } from "./chart-edit.mjs";
 import {
+  axesOf,
+  dataXAtPixel,
   dragPatch,
   markBox,
   markFieldsAt,
@@ -50,9 +52,17 @@ import {
 import type { SheetPanel } from "./chart-sheet-model.mjs";
 import {
   isSheetSelected,
+  readValueSelection,
   SHEET_INK,
+  valueSelectionId,
   type ChartSheetSelection,
 } from "./chart-sheet-shared";
+
+/** What the library named for a click: its series and its x value, each null when unknown. */
+export interface PickedDatum {
+  series: string | null;
+  x: string | number | null;
+}
 
 /** Where the plot lies in the stage, in the stage's own pixels, and the values in it. */
 export interface PlotReading {
@@ -324,6 +334,7 @@ export function PlotStage({
   ownLines = false,
   keyed,
   picked,
+  selectsValues = false,
   onDragChange,
   children,
   selected,
@@ -348,8 +359,10 @@ export function PlotStage({
   ownLines?: boolean;
   /** Notes whose text is written under the chart (a phone). */
   keyed?: readonly string[];
-  /** The series the library named for the click that is now on its way up, then null again. */
-  picked?: { current: string | null };
+  /** What the library named for the click that is now on its way up, then null again. */
+  picked?: { current: PickedDatum | null };
+  /** DG-563: a second click on a selected series selects the one value under the pointer. */
+  selectsValues?: boolean;
   /** A mark's drag began or ended. */
   onDragChange?: (dragging: boolean) => void;
   children: ReactNode;
@@ -549,16 +562,41 @@ export function PlotStage({
   const inButton = (event: { target: EventTarget }) =>
     event.target instanceof Element && event.target.closest("button") !== null;
   const onClick = (event: ReactMouseEvent) => {
+    const datum = picked?.current ?? null;
     const named =
-      picked?.current ??
+      datum?.series ??
       (event.target instanceof Element
         ? seriesNamedBy(event.target, drawing.current, panel)
         : null);
     if (picked) picked.current = null;
     if (!onSelect) return;
+    // DG-563: a series already selected, or one of its values: the click selects a value of it.
+    const again = (key: string) =>
+      selectsValues &&
+      (selected?.kind === "series"
+        ? selected.id === key
+        : selected?.kind === "value" &&
+          readValueSelection(selected.id)?.series === key);
+    // One value of the data, as the data writes it: never a day or number between two of them,
+    // which the editor would not keep selected.
+    const xAt = (at: PlotPoint | null) =>
+      datum?.x ??
+      (geometry && at
+        ? dataXAtPixel(geometry, axesOf(geometry, at).along)
+        : null);
+    const pickSeries = (key: string, at: PlotPoint | null) => {
+      const x = again(key) ? xAt(at) : null;
+      choose(
+        event,
+        x === null
+          ? { kind: "series", id: key }
+          : { kind: "value", id: valueSelectionId(key, x) },
+        at,
+      );
+    };
     // A key on one of the library's data buttons: there is no pointer to read.
     if (event.detail === 0) {
-      if (named) choose(event, { kind: "series", id: named }, null);
+      if (named) pickSeries(named, null);
       return;
     }
     const point = toPlot(event);
@@ -571,11 +609,10 @@ export function PlotStage({
     )
       return choose(event, { kind: "series", id: named }, null);
     if (!point) {
-      if (named) choose(event, { kind: "series", id: named }, null);
+      if (named) pickSeries(named, null);
       return;
     }
-    const series = (key: string) =>
-      choose(event, { kind: "series", id: key }, point);
+    const series = (key: string) => pickSeries(key, point);
     if (barsFirst && named) return series(named);
     const inside =
       point.x >= 0 && point.x <= width && point.y >= 0 && point.y <= height;
@@ -740,6 +777,21 @@ export function PlotStage({
       );
       const range = panel.marks.ranges.find((item) => item.id === selected.id);
       if (!geometry) return null;
+      // DG-563: a target is pointed at by its last tick.
+      const target = panel.marks.targets.find(
+        (item) => item.id === selected.id,
+      );
+      const tick = target?.points.at(-1);
+      if (target)
+        return tick
+          ? markBox(geometry, {
+              kind: "target",
+              id: target.id,
+              x: tick.x,
+              value: tick.value,
+              row: tick.row ?? -1,
+            })
+          : null;
       const box = line
         ? markBox(geometry, {
             kind: "reference-line",
@@ -751,8 +803,12 @@ export function PlotStage({
           : null;
       return box;
     }
-    if (selected.kind === "series") {
-      const item = panel.series.find((one) => one.key === selected.id);
+    if (selected.kind === "series" || selected.kind === "value") {
+      const key =
+        selected.kind === "value"
+          ? readValueSelection(selected.id)?.series
+          : selected.id;
+      const item = panel.series.find((one) => one.key === key);
       if (!item) return null;
       if (point) return dot(point.x, point.y - 4);
       const end = geometry && seriesEnd(geometry, item.key);
@@ -892,6 +948,49 @@ export function PlotStage({
               </g>
             );
           })}
+          {/* DG-563: each tick of a target is dragged along the value axis: its row's cell. */}
+          {panel.marks.targets.flatMap((target) =>
+            target.computed
+              ? []
+              : target.points.flatMap((point) => {
+                  if (point.row === null) return [];
+                  const mark = {
+                    kind: "target",
+                    id: target.id,
+                    x: point.x,
+                    value: point.value,
+                    row: point.row,
+                  } as const;
+                  const box = markBox(geometry, mark);
+                  if (!box) return [];
+                  return (
+                    <rect
+                      key={`${target.id}:${point.row}`}
+                      x={box.left - (lying ? HANDLE / 2 : 0)}
+                      y={box.top - (lying ? 0 : HANDLE / 2)}
+                      width={box.right - box.left + (lying ? HANDLE : 0)}
+                      height={box.bottom - box.top + (lying ? 0 : HANDLE)}
+                      data-part="chart-handle"
+                      data-mark={target.id}
+                      data-handle="tick"
+                      data-row={point.row}
+                      className="pointer-events-auto touch-none"
+                      style={{ cursor: lying ? "ew-resize" : "ns-resize" }}
+                      fill="transparent"
+                      pointerEvents="all"
+                      onPointerDown={press(mark, "tick", {
+                        x: lying ? box.left : (box.left + box.right) / 2,
+                        y: lying ? (box.top + box.bottom) / 2 : box.top,
+                      })}
+                      onClick={(event) => event.stopPropagation()}
+                      onDoubleClick={(event) => {
+                        event.stopPropagation();
+                        onEditMark?.(target.id);
+                      }}
+                    />
+                  );
+                }),
+          )}
           {notes.map(({ note, at, place }) => {
             const mark = { kind: "note", id: note.id } as const;
             const { box } = place;

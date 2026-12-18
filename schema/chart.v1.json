@@ -177,9 +177,9 @@
           "description": "The x values the chart shows, both ends included; an absent end is open. A step without a `period` shows the same; figures and placeholders read only these values. Read by forms drawn as lines, areas, bars or points."
         },
         "panels": {
-          "description": "One small chart per value of a text column.",
+          "description": "One small chart per value of a text column, or per series without `by`.",
           "type": "object",
-          "required": ["by"],
+          "required": [],
           "additionalProperties": false,
           "properties": {
             "by": {
@@ -190,6 +190,20 @@
             },
             "sharedScale": {
               "type": "boolean"
+            },
+            "columns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 6
+            },
+            "baseline": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "title": {
+              "type": "string",
+              "maxLength": 200,
+              "description": "Each panel's title: value placeholders computed from that panel's data, and `{panel.name}`."
             }
           }
         },
@@ -218,7 +232,13 @@
                     "maxLength": 200
                   },
                   "shade": {
-                    "enum": ["off", "below", "above"]
+                    "enum": [
+                      "off",
+                      "below",
+                      "above",
+                      "good-above",
+                      "good-below"
+                    ]
                   }
                 }
               },
@@ -294,12 +314,33 @@
                     }
                   }
                 }
+              },
+              {
+                "description": "A tick per row at its `column` value.",
+                "type": "object",
+                "required": ["id", "kind", "column"],
+                "additionalProperties": false,
+                "properties": {
+                  "id": {
+                    "$ref": "#/$defs/id"
+                  },
+                  "kind": {
+                    "const": "target"
+                  },
+                  "column": {
+                    "$ref": "#/$defs/columnKey"
+                  },
+                  "label": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                }
               }
             ]
           }
         },
         "emphasis": {
-          "description": "Which series is drawn in colour.",
+          "description": "Which series or marks are drawn in colour.",
           "type": "object",
           "required": ["mode"],
           "additionalProperties": false,
@@ -311,12 +352,35 @@
               "enum": [
                 "furthest-below-reference",
                 "highest-last",
-                "largest-change"
+                "largest-change",
+                "largest",
+                "smallest",
+                "latest"
               ]
             },
             "pick": {
               "type": "string",
               "maxLength": 200
+            },
+            "picks": {
+              "description": "What an emphasis by pick sets apart, instead of `pick`: a whole series, every point at one x value, or one point (both).",
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "minProperties": 1,
+                "additionalProperties": false,
+                "properties": {
+                  "series": {
+                    "type": "string",
+                    "maxLength": 200
+                  },
+                  "x": {
+                    "type": ["string", "number"]
+                  }
+                }
+              }
             }
           }
         },
@@ -460,7 +524,10 @@
                       "latest",
                       "change",
                       "peak",
-                      "total"
+                      "total",
+                      "low",
+                      "gap",
+                      "contributor"
                     ]
                   },
                   "series": {
@@ -645,7 +712,7 @@
                     }
                   },
                   "emphasis": {
-                    "description": "Which series is drawn in colour.",
+                    "description": "Which series or marks are drawn in colour.",
                     "type": "object",
                     "required": ["mode"],
                     "additionalProperties": false,
@@ -657,12 +724,35 @@
                         "enum": [
                           "furthest-below-reference",
                           "highest-last",
-                          "largest-change"
+                          "largest-change",
+                          "largest",
+                          "smallest",
+                          "latest"
                         ]
                       },
                       "pick": {
                         "type": "string",
                         "maxLength": 200
+                      },
+                      "picks": {
+                        "description": "What an emphasis by pick sets apart, instead of `pick`: a whole series, every point at one x value, or one point (both).",
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 20,
+                        "items": {
+                          "type": "object",
+                          "minProperties": 1,
+                          "additionalProperties": false,
+                          "properties": {
+                            "series": {
+                              "type": "string",
+                              "maxLength": 200
+                            },
+                            "x": {
+                              "type": ["string", "number"]
+                            }
+                          }
+                        }
                       }
                     }
                   },
@@ -672,9 +762,9 @@
                         "const": "off"
                       },
                       {
-                        "description": "One small chart per value of a text column.",
+                        "description": "One small chart per value of a text column, or per series without `by`.",
                         "type": "object",
-                        "required": ["by"],
+                        "required": [],
                         "additionalProperties": false,
                         "properties": {
                           "by": {
@@ -689,6 +779,20 @@
                           },
                           "sharedScale": {
                             "type": "boolean"
+                          },
+                          "columns": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "maximum": 6
+                          },
+                          "baseline": {
+                            "type": "string",
+                            "maxLength": 200
+                          },
+                          "title": {
+                            "type": "string",
+                            "maxLength": 200,
+                            "description": "Each panel's title: value placeholders computed from that panel's data, and `{panel.name}`."
                           }
                         }
                       }

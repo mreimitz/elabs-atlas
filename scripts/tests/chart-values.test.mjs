@@ -20,8 +20,11 @@ import {
   distinctNames,
   fillChartText,
   formatChartX,
+  panelChartValues,
   formatChartNumber,
+  headlineSuggestions,
   resolveChartState,
+  SUGGESTIONS_MAX,
 } from "../../src/spec/chart-values.mjs";
 
 /** The starter, optionally with its text changed before it is read. */
@@ -59,7 +62,29 @@ test("the computed values of the sample", () => {
     highest: { key: "North", name: "North", value: 96 },
     average: { last: 548 / 6 },
     gain: { key: "West", name: "West", value: 7 },
-    emphasis: { mode: "rule", key: "South", name: "South" },
+    emphasis: {
+      mode: "rule",
+      key: "South",
+      keys: ["South"],
+      marks: [],
+      name: "South",
+      point: null,
+      at: null,
+    },
+    // DG-563: one series is the subject of a text, here the one the rule emphasises.
+    largest: { key: "North", name: "North", value: 96, at: "Dec 2026" },
+    smallest: { key: "South", name: "South", value: 84, at: "Dec 2026" },
+    latest: { key: "South", name: "South", value: 84, at: "Dec 2026" },
+    change: {
+      key: "South",
+      value: -6,
+      percent: null,
+      from: "Jan 2026",
+      text: "fell by 6 pp",
+    },
+    gap: { key: "South", value: -6, text: "6 pp below Target" },
+    contributor: null,
+    points: null,
   });
 });
 
@@ -89,7 +114,11 @@ test("the emphasis by rule moves with the reference line and with the data", () 
   assert.deepEqual(computeChartValues(withTarget(84)).emphasis, {
     mode: "rule",
     key: null,
+    keys: [],
+    marks: [],
     name: null,
+    point: null,
+    at: null,
   });
   assert.equal(computeChartValues(withTarget(84)).below.count, 0);
   // Islands ends lower than South: the emphasis moves to it.
@@ -127,7 +156,11 @@ test("the other emphasis rules and a pick", () => {
   assert.deepEqual(computeChartValues(pick).emphasis, {
     mode: "pick",
     key: "Central",
+    keys: ["Central"],
+    marks: [],
     name: "Central",
+    point: null,
+    at: null,
   });
 });
 
@@ -148,18 +181,38 @@ test("the four figures of the sample", () => {
     value: "96 %",
     label: "Highest: North",
   });
+  // A sum of delivery rates means nothing, so no region is the largest part of it.
   for (const name of FIGURE_VALUES)
-    assert.notEqual(chartFigure(chart, name).value, null, name);
+    assert.equal(
+      chartFigure(chart, name).value === null,
+      name === "contributor",
+      name,
+    );
 });
 
-test("every placeholder is filled on the sample", () => {
+test("every placeholder that has a value on the sample is filled", () => {
   const chart = sample();
   const values = computeChartValues(chart);
+  // Rates do not add up, and several series have no single list of values to count.
+  const none = [
+    // Nothing on the sample sets one point apart.
+    "emphasis.value",
+    "emphasis.at",
+    "change.percent",
+    "contributor.name",
+    "contributor.value",
+    "contributor.share",
+    "values.count",
+    "values.below",
+  ];
   const text = CHART_PLACEHOLDERS.map((name) => `{${name}}`).join("|");
-  assert.deepEqual(fillChartText(text, values), {
-    text: "6|90|Target|2|South|84|North|96|91|West|+7|South",
-    unresolved: [],
-  });
+  assert.deepEqual(fillChartText(text, values).unresolved, none);
+  assert.equal(
+    CHART_PLACEHOLDERS.filter((name) => !none.includes(name))
+      .map((name) => fillChartText(`{${name}}`, values).text)
+      .join("|"),
+    "6|90|Target|2|South|84|North|96|91|West|+7|South|North|96|Dec 2026|South|84|Dec 2026|South|84|Dec 2026|fell by 6 pp|−6|Jan 2026|6 pp below Target|−6",
+  );
   assert.deepEqual(
     fillChartText(chart.parts.at(-1).text, values).unresolved,
     [],
@@ -220,7 +273,15 @@ test("a step is a state of the chart: marks, emphasis, panels, focus, series and
   );
   const target = computeChartValues(chart, { step: "step-target" });
   assert.equal(target.below.count, 2);
-  assert.deepEqual(target.emphasis, { mode: "off", key: null, name: null });
+  assert.deepEqual(target.emphasis, {
+    mode: "off",
+    key: null,
+    keys: [],
+    marks: [],
+    name: null,
+    point: null,
+    at: null,
+  });
   assert.equal(
     computeChartValues(chart, { step: "step-lowest" }).emphasis.key,
     "South",
@@ -264,6 +325,29 @@ test("the panel order follows the data or the last values", () => {
     "Islands",
     "South",
   ]);
+});
+
+test("DG-563: a panel's values are those of its own data, and name the panel", () => {
+  const chart = sample();
+  const north = chartSeries(chart).find((item) => item.key === "North");
+  const values = panelChartValues(chart, "North");
+  assert.equal(values.series.count, 1);
+  assert.equal(values.latest.name, "North");
+  assert.equal(values.latest.value, north.points.at(-1).y);
+  assert.equal(
+    fillChartText("{panel.name}: {latest.value}", values).text,
+    `North: ${north.points.at(-1).y}`,
+  );
+  // The name a panel's title writes can differ from its key.
+  assert.equal(
+    panelChartValues(chart, "North", { name: "Region North" }).panel.name,
+    "Region North",
+  );
+  // The whole chart has no panel to name: the placeholder stays and is reported.
+  assert.deepEqual(
+    fillChartText("{panel.name}", computeChartValues(chart)).unresolved,
+    ["panel.name"],
+  );
 });
 
 const WIDE = `chart: 1
@@ -318,7 +402,11 @@ test("without a series column each y column is a series; gaps are left out", () 
   assert.deepEqual(values.emphasis, {
     mode: "rule",
     key: "actual",
+    keys: ["actual"],
+    marks: [],
     name: "Actual",
+    point: null,
+    at: null,
   });
   assert.deepEqual(values.gain, { key: "plan", name: "Plan", value: 1 });
   // The reference line has no label: that placeholder cannot be filled.
@@ -334,6 +422,17 @@ test("without a series column each y column is a series; gaps are left out", () 
     value: "1",
     label: "of 2 below the reference line (1.00)",
   });
+});
+
+test("DG-563: a panel of wide data is one value column", () => {
+  const { chart } = loadChart(WIDE);
+  const values = panelChartValues(chart, "actual", { name: "Actual" });
+  assert.equal(values.series.count, 1);
+  assert.equal(values.latest.value, 0.75);
+  assert.equal(
+    fillChartText("{panel.name} {latest.value}", values).text,
+    "Actual 0.75",
+  );
 });
 
 test("a chart with no rows computes nothing and does not throw", () => {
@@ -416,4 +515,410 @@ test("two rows of one name are told apart for drawing, and written alike", () =>
   assert.equal(distinctNames(dates), dates);
   const grid = chart("text", rows, { form: "heat-grid" });
   assert.equal(distinctNames(grid), grid);
+});
+
+/** A chart of one value per name, or with `rows` of three cells one per month and name. */
+function small({ form = "bars", unit = "", rows, marks = "", extra = "" }) {
+  const series = rows[0].length === 3;
+  const { chart, diagnostics } = loadChart(`chart: 1
+title: Small
+form: ${form}
+${extra}data:
+  columns:
+    - { key: at, type: ${series ? "date" : "text"}, label: At }
+${series ? "    - { key: who, type: text, label: Who }\n" : ""}    - { key: cost, type: number, label: Cost${unit ? `, unit: "${unit}"` : ""} }
+  rows:
+${rows.map((row) => `    - [${row.join(", ")}]`).join("\n")}
+encoding: { x: at, y: [cost]${series ? ", series: who" : ""} }
+${marks}parts:
+  - { id: main, kind: chart }
+`);
+  assert.deepEqual(
+    diagnostics.filter((item) => item.severity === "error"),
+    [],
+  );
+  return chart;
+}
+const say = (chart, text) => fillChartText(text, computeChartValues(chart));
+const said = (chart, text) => say(chart, text).text;
+const LINE = `marks:
+  - { id: goal, kind: reference-line, value: 20, label: Goal }
+`;
+
+test("DG-563: a chart of one value per name says its largest, smallest and largest part", () => {
+  const sites = small({
+    rows: [
+      ["Berlin", 30],
+      ["Lyon", 12],
+      ["Porto", 18],
+    ],
+    marks: LINE,
+  });
+  assert.equal(
+    said(
+      sites,
+      "{largest.name} {largest.value}, {smallest.name} {smallest.value}; {contributor.name} is {contributor.share} %; {values.below} of {values.count} below {reference.label}",
+    ),
+    "Berlin 30, Lyon 12; Berlin is 50 %; 2 of 3 below Goal",
+  );
+  assert.deepEqual(chartFigure(sites, "contributor"), {
+    value: "50 %",
+    label: "Largest part: Berlin",
+  });
+});
+
+test("DG-563: a waterfall's largest step counts in either direction and has no share", () => {
+  const bridge = small({
+    form: "waterfall",
+    rows: [
+      ["Price", 20],
+      ["Volume", -45],
+      ["Mix", 5],
+    ],
+  });
+  assert.equal(
+    said(bridge, "{contributor.name} {contributor.value}"),
+    "Volume −45",
+  );
+  assert.deepEqual(say(bridge, "{contributor.share}").unresolved, [
+    "contributor.share",
+  ]);
+  assert.equal(chartFigure(bridge, "contributor").value, "−45");
+});
+
+test("DG-563: the change and the gap are phrases that stay true when the data turns", () => {
+  const months = (last) =>
+    small({
+      form: "line",
+      rows: [
+        ["2026-01", "North", 10],
+        ["2026-01", "South", 40],
+        ["2026-02", "North", last],
+        ["2026-02", "South", 44],
+      ],
+      marks: LINE,
+    });
+  const text =
+    "{latest.name} {change.text} since {change.from}, {gap.text} in {latest.at}";
+  assert.equal(
+    said(months(15), text),
+    "North rose by 5 since Jan 2026, 5 below Goal in Feb 2026",
+  );
+  assert.equal(
+    said(months(4), text),
+    "North fell by 6 since Jan 2026, 16 below Goal in Feb 2026",
+  );
+  assert.equal(
+    said(months(10), text),
+    "North did not change since Jan 2026, 10 below Goal in Feb 2026",
+  );
+  assert.equal(said(months(20), "{gap.text}"), "on Goal");
+  assert.equal(said(months(15), "{change.value} {change.percent}"), "+5 50");
+  // South adds up to 84 of 109; with two series the largest value is named by its series.
+  assert.equal(
+    said(
+      months(15),
+      "{contributor.name} {contributor.share} {largest.name} {largest.at}",
+    ),
+    "South 77 South Feb 2026",
+  );
+  assert.deepEqual(chartFigure(months(15), "gap"), {
+    value: "−5",
+    label: "North, gap to Goal (20)",
+  });
+  assert.deepEqual(chartFigure(months(15), "low", { series: "South" }), {
+    value: "40",
+    label: "South, lowest (Jan 2026)",
+  });
+  // While the reader points at January, the gap is January's.
+  assert.equal(chartFigure(months(15), "gap", { at: "2026-01" }).value, "−10");
+});
+
+test("DG-563: the emphasised series is the one a text is about", () => {
+  assert.equal(
+    said(
+      sample(),
+      "{latest.name} {change.text} and ends {gap.text}; since {change.from}",
+    ),
+    "South fell by 6 pp and ends 6 pp below Target; since Jan 2026",
+  );
+  // A percent of a percent is left out.
+  assert.deepEqual(say(sample(), "{change.percent}").unresolved, [
+    "change.percent",
+  ]);
+});
+
+test("DG-563: an emphasis sets apart single points, x values and series", () => {
+  const two = (emphasis) =>
+    small({
+      form: "line",
+      rows: [
+        ["2026-01", "Nord", 10],
+        ["2026-02", "Nord", 15],
+        ["2026-01", "Sud", 30],
+        ["2026-02", "Sud", 12],
+      ],
+      marks: LINE,
+      extra: `emphasis: ${emphasis}\n`,
+    });
+  // One point: its series is drawn in colour, and the text can say its value and place.
+  const point = two("{ mode: pick, picks: [{ series: Nord, x: 2026-01 }] }");
+  const values = computeChartValues(point);
+  assert.deepEqual(values.emphasis.keys, ["Nord"]);
+  assert.deepEqual(values.emphasis.marks, [
+    { series: "Nord", x: "2026-01", value: 10 },
+  ]);
+  assert.equal(
+    said(
+      point,
+      "{emphasis.name} {emphasis.value} in {emphasis.at}, {gap.text}",
+    ),
+    "Nord 10 in Jan 2026, 10 below Goal",
+  );
+  // One x value of two series: no series in colour, the x value is what the text names.
+  const month = computeChartValues(
+    two("{ mode: pick, picks: [{ x: 2026-02 }] }"),
+  );
+  assert.deepEqual(month.emphasis.keys, []);
+  assert.deepEqual(month.emphasis.marks, [
+    { series: null, x: "2026-02", value: null },
+  ]);
+  assert.equal(month.emphasis.name, "Feb 2026");
+  assert.equal(month.emphasis.point, null);
+  // A series and a point of another: both series in colour, no single point.
+  const both = computeChartValues(
+    two(
+      "{ mode: pick, picks: [{ series: Sud }, { series: Nord, x: 2026-02 }] }",
+    ),
+  ).emphasis;
+  assert.deepEqual(both.keys, ["Nord", "Sud"]);
+  assert.equal(both.point, null);
+  assert.equal(both.name, "Nord");
+  // The rules of single points.
+  const ruled = (rule) =>
+    computeChartValues(two(`{ mode: rule, rule: ${rule} }`));
+  assert.deepEqual(ruled("largest").emphasis.marks, [
+    { series: "Sud", x: "2026-01", value: 30 },
+  ]);
+  assert.deepEqual(ruled("smallest").emphasis.marks, [
+    { series: "Nord", x: "2026-01", value: 10 },
+  ]);
+  assert.deepEqual(ruled("latest").emphasis.marks, [
+    { series: null, x: "2026-02", value: null },
+  ]);
+  // With one series an x value is one point, of that series.
+  const one = small({
+    rows: [
+      ["Berlin", 30],
+      ["Lyon", 12],
+    ],
+    extra: "emphasis: { mode: rule, rule: latest }\n",
+  });
+  const latest = computeChartValues(one).emphasis;
+  assert.deepEqual(latest.keys, ["cost"]);
+  assert.deepEqual(latest.marks, [{ series: "cost", x: "Lyon", value: 12 }]);
+  assert.equal(said(one, "{emphasis.name} {emphasis.value}"), "Lyon 12");
+});
+
+test("DG-563: percents add up in a form that shows a whole, and nowhere else", () => {
+  const rows = [
+    ["Rail", 62.5],
+    ["Road", 37.5],
+  ];
+  assert.equal(
+    said(small({ form: "pie", unit: "%", rows }), "{contributor.share}"),
+    "63",
+  );
+  assert.deepEqual(
+    say(small({ unit: "%", rows }), "{contributor.name}").unresolved,
+    ["contributor.name"],
+  );
+});
+
+test("DG-563: value columns with different units have no largest value among them", () => {
+  const { chart } = loadChart(`chart: 1
+title: Small
+form: line
+data:
+  columns:
+    - { key: month, type: date, label: Month }
+    - { key: cost, type: number, label: Cost, unit: EUR }
+    - { key: rate, type: number, label: Rate, unit: "%" }
+  rows:
+    - [2026-01, 400, 5]
+    - [2026-02, 300, 7]
+encoding: { x: month, y: [cost, rate] }
+parts:
+  - { id: main, kind: chart }
+`);
+  assert.deepEqual(say(chart, "{largest.name} {contributor.name}").unresolved, [
+    "largest.name",
+    "contributor.name",
+  ]);
+  assert.equal(
+    said(chart, "{latest.name} {change.text}"),
+    "Cost fell by 100 EUR",
+  );
+});
+
+test("DG-563: every language has the phrases", () => {
+  const phrases = ["en", "de", "fr", "es", "it", "pt", "nl"].map((language) =>
+    said(
+      small({
+        form: "line",
+        extra: `language: ${language}\n`,
+        rows: [
+          ["2026-01", "Nord", 10],
+          ["2026-02", "Nord", 15],
+        ],
+        marks: LINE,
+      }),
+      "{change.text}, {gap.text}",
+    ),
+  );
+  assert.deepEqual(phrases, [
+    "rose by 5, 5 below Goal",
+    "stieg um 5, 5 unter Goal",
+    "a augmenté de 5, 5 sous Goal",
+    "subió 5, 5 por debajo de Goal",
+    "aumenta di 5, 5 sotto Goal",
+    "subiu 5, 5 abaixo de Goal",
+    "steeg met 5, 5 onder Goal",
+  ]);
+});
+
+/** What the headline suggestions read, in the order offered. */
+const offered = (chart) => headlineSuggestions(chart).map((item) => item.reads);
+
+test("DG-563: the headline suggestions read the sample, at most four, all filled", () => {
+  const suggestions = headlineSuggestions(sample());
+  assert.ok(suggestions.length > 0 && suggestions.length <= SUGGESTIONS_MAX);
+  assert.deepEqual(offered(sample()), [
+    "South fell by 6 pp since Jan 2026",
+    "South ends 6 pp below Target",
+    "2 of 6 end below Target",
+    "North has the highest value: 96 (Dec 2026)",
+  ]);
+  // A suggestion is text with placeholders, so the headline follows the data afterwards.
+  for (const { text, reads } of suggestions) {
+    assert.match(text, /\{[a-z]+\.[a-z]+\}/);
+    assert.deepEqual(say(sample(), text), { text: reads, unresolved: [] });
+  }
+});
+
+test("DG-563: a suggestion stays true when the data turns", () => {
+  const months = (last) =>
+    small({
+      form: "line",
+      rows: [
+        ["2026-01", "North", 10],
+        ["2026-01", "South", 40],
+        ["2026-02", "North", last],
+        ["2026-02", "South", 44],
+      ],
+      marks: LINE,
+      extra: "emphasis: { mode: pick, pick: North }\n",
+    });
+  const change = headlineSuggestions(months(15)).find((item) =>
+    item.text.includes("{change.text}"),
+  );
+  assert.equal(change.reads, "North rose by 5 since Jan 2026");
+  assert.equal(said(months(4), change.text), "North fell by 6 since Jan 2026");
+});
+
+test("DG-563: a picked point comes first; names have no change, gap or last value", () => {
+  const picked = small({
+    form: "columns",
+    rows: [
+      ["2026-01", "Cost", 40],
+      ["2026-02", "Cost", 25],
+      ["2026-03", "Cost", 35],
+    ],
+    extra: 'emphasis: { mode: pick, picks: [{ x: "2026-02" }] }\n',
+  });
+  assert.equal(offered(picked)[0], "Feb 2026 stands out: 25");
+  const sites = small({
+    rows: [
+      ["Berlin", 30],
+      ["Lyon", 12],
+      ["Porto", 18],
+    ],
+    marks: LINE,
+  });
+  assert.deepEqual(offered(sites), [
+    "2 of 3 values are below Goal",
+    "The highest value is 30 (Berlin)",
+  ]);
+});
+
+test("DG-563: a share of the total is offered only where the form shows a whole", () => {
+  const rows = [
+    ["Berlin", 30],
+    ["Lyon", 12],
+    ["Porto", 18],
+  ];
+  assert.deepEqual(offered(small({ form: "pie", rows })), [
+    "The highest value is 30 (Berlin)",
+    "Berlin makes up 50 % of the total",
+  ]);
+  assert.equal(
+    offered(small({ form: "bars", rows })).some((reads) =>
+      reads.includes("total"),
+    ),
+    false,
+  );
+});
+
+test("DG-563: forms whose values are not amounts of series get no suggestions", () => {
+  for (const form of ["waterfall", "box", "histogram", "heat-grid"]) {
+    const chart = small({
+      form,
+      rows: [
+        ["Berlin", 30],
+        ["Lyon", 12],
+      ],
+    });
+    assert.deepEqual(headlineSuggestions(chart), [], form);
+  }
+});
+
+test("DG-563: every language has the suggestions", () => {
+  for (const language of ["en", "de", "fr", "es", "it", "pt", "nl"]) {
+    const chart = small({
+      form: "line",
+      extra: `language: ${language}\n`,
+      rows: [
+        ["2026-01", "Nord", 10],
+        ["2026-02", "Nord", 15],
+      ],
+      marks: LINE,
+    });
+    const suggestions = headlineSuggestions(chart);
+    assert.ok(suggestions.length >= 3, language);
+    for (const { reads } of suggestions)
+      assert.doesNotMatch(reads, /[{}]/, language);
+  }
+  assert.notEqual(
+    offered(
+      small({
+        form: "line",
+        extra: "language: de\n",
+        rows: [
+          ["2026-01", "Nord", 10],
+          ["2026-02", "Nord", 15],
+        ],
+        marks: LINE,
+      }),
+    )[0],
+    offered(
+      small({
+        form: "line",
+        rows: [
+          ["2026-01", "Nord", 10],
+          ["2026-02", "Nord", 15],
+        ],
+        marks: LINE,
+      }),
+    )[0],
+  );
 });

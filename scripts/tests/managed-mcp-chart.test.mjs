@@ -34,6 +34,7 @@ import {
 import { FORMULA_FUNCTIONS } from "../../src/spec/chart-formula.mjs";
 import { chartDataCsv } from "../../src/chart/chart-frame.mjs";
 import { loadChart } from "../../src/spec/chart-source.mjs";
+import { headlineSuggestions } from "../../src/spec/chart-values.mjs";
 import {
   CHART_CARD_STARTERS,
   CHART_FORM_STARTERS,
@@ -332,7 +333,12 @@ test("DG-554: contract guides every starter (drawn and card) with a one-line des
   const { call } = await chartWorld();
   const answer = await call({ verb: "contract" });
   assert.equal(answer.ok, true, JSON.stringify(answer.value));
-  const guide = answer.value.starterGuide;
+  // DG-563: the guide is part starter without a starter; the format names the starters only.
+  assert.equal("starterGuide" in answer.value, false);
+  const guided = await call({ verb: "contract", part: "starter" });
+  assert.equal(guided.ok, true, JSON.stringify(guided.value));
+  assert.equal(guided.value.part, "starter");
+  const guide = guided.value.starterGuide;
   assert.deepEqual(
     guide.map((entry) => entry.id),
     answer.value.starters,
@@ -353,10 +359,11 @@ test("DG-554: contract guides every starter (drawn and card) with a one-line des
     assert.ok(answer.value.starters.includes(form.id), form.id);
     assert.ok(answer.value.starters.includes(`${form.id}-stressed`), form.id);
   }
-  assert.ok(
-    answerBytes(answer.value) <= MCP_BUDGETS.guideSectionBytes,
-    `format answer: ${answerBytes(answer.value)} bytes`,
-  );
+  for (const value of [answer.value, guided.value])
+    assert.ok(
+      answerBytes(value) <= MCP_BUDGETS.guideSectionBytes,
+      `${value.part} answer: ${answerBytes(value)} bytes`,
+    );
 });
 
 test("DG-554: contract part schema answers the chart format's JSON Schema; part starter one starter's valid text", async () => {
@@ -387,9 +394,10 @@ test("DG-554: contract part schema answers the chart format's JSON Schema; part 
       `${id}: ${answerBytes(one.value)} bytes`,
     );
   }
+  // DG-563: without a starter, part starter answers the guide to every starter (see above).
   const withoutStarter = await call({ verb: "contract", part: "starter" });
-  assert.equal(withoutStarter.ok, false);
-  assert.equal(withoutStarter.value.code, "invalid-request");
+  assert.equal(withoutStarter.ok, true);
+  assert.equal("text" in withoutStarter.value, false);
   const strayStarter = await call({ verb: "contract", starter: "pace" });
   assert.equal(strayStarter.ok, false);
   assert.equal(strayStarter.value.code, "invalid-request");
@@ -632,6 +640,34 @@ test("DG-560: the csv follows the rules of reading the chart: no access, no data
   }
 });
 
+test("DG-563: read answers the headlines that fit the data, as the editor offers them; setting one by operation keeps it true", async () => {
+  const { call, chart, first, saves, tag } = await chartWorld();
+  const answer = await call({ verb: "read", documentId: chart });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.deepEqual(
+    answer.value.headlineSuggestions,
+    headlineSuggestions(loadChart(STARTER).chart),
+  );
+  const [suggested] = answer.value.headlineSuggestions;
+  assert.equal(suggested.reads, "South fell by 6 pp since Jan 2026");
+  const csv = await call({ verb: "read", documentId: chart, as: "csv" });
+  assert.equal("headlineSuggestions" in csv.value, false);
+  const written = await call({
+    verb: "write",
+    documentId: chart,
+    etag: tag(first),
+    expectedRevisionId: first,
+    operations: [
+      { op: "setText", slot: "headline", text: suggested.text },
+      { op: "setPanels", panels: { columns: 3 } },
+    ],
+  });
+  assert.equal(written.ok, true, JSON.stringify(written.value));
+  const { chart: next } = loadChart(saves[0]);
+  assert.equal(next.text.headline.text, suggested.text);
+  assert.equal(next.panels.columns, 3);
+});
+
 test("DG-560: a stored text that is no chart has no csv: validation-failed with its problems; as text it is still read", async () => {
   const { call, chart, stranger, published } = await chartWorld();
   published.set(chart, {
@@ -650,6 +686,7 @@ test("DG-560: a stored text that is no chart has no csv: validation-failed with 
   assert.equal(refused.value.diagnostics[0].path, "marks[0].value");
   const text = await call({ verb: "read", documentId: chart }, stranger);
   assert.equal(text.value.text, INVALID);
+  assert.deepEqual(text.value.headlineSuggestions, []);
 });
 
 test("DG-560: a csv past the chart's byte limit is refused with the way out", async () => {

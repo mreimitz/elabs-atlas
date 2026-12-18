@@ -33,7 +33,7 @@ export declare function editFailed(
 export type TextSlot = "headline" | "subheader" | "note" | "source" | "byline";
 /** A frame text that is only switched on or off (DG-562). */
 export type FrameSwitch = "download" | "logo";
-export type MarkKind = "reference-line" | "range" | "note";
+export type MarkKind = "reference-line" | "range" | "note" | "target";
 /** `card` only in a key-figure card chart, which has no `figure` and no `chart` part. */
 export type PartKind = "figure" | "chart" | "text" | "card";
 export type { PartWidth };
@@ -51,6 +51,10 @@ export interface MarkPatch {
   at?: { x?: string | number; series?: string | null };
   /** DG-556: where a note's text stands; null lets the drawing find its place again. */
   textAt?: { x: string | number; y: number } | null;
+  /** DG-563: a target's number column. */
+  column?: string;
+  /** DG-563: with `value`, the row whose cell of a target's column a dragged tick sets. */
+  row?: number;
 }
 export interface PartPatch {
   width?: PartWidth;
@@ -101,6 +105,8 @@ export declare function setTextShown(
   slot: TextSlot | FrameSwitch,
   show: boolean,
 ): ChartEditResult;
+/** DG-563: the number columns a target can read: those the encoding does not draw. */
+export declare function targetColumns(chart: Chart): ChartColumn[];
 export declare function setMark(
   chart: Chart,
   id: string,

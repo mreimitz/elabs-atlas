@@ -264,6 +264,127 @@ test("panels in a row: as many as fit the chart part, three at most", () => {
     const { plot, pixelWidth } = chartSheetModel(sample(), { width });
     assert.ok(plot.columns * PANEL_MIN_WIDTH <= pixelWidth);
   }
+  // DG-563: the author's count is the most; a narrow width holds fewer.
+  const set = (count, width) =>
+    chartSheetModel(
+      sample(
+        (text) =>
+          text.replace(
+            "sharedScale: true }",
+            `sharedScale: true, columns: ${count} }`,
+          ),
+        "chart-only",
+      ),
+      { width },
+    ).plot.columns;
+  assert.equal(set(2, "full"), 2);
+  assert.equal(set(1, "full"), 1);
+  // More than the three of before, where the width holds them.
+  assert.ok(set(6, "full") > 3);
+  assert.equal(set(6, "phone"), 2);
+});
+
+test("panels without `by` split by series; the baseline stands grey behind every panel", () => {
+  const model = chartSheetModel(
+    sample((text) =>
+      text.replace(
+        "panels: { by: region, order: data, sharedScale: true }",
+        "panels: { baseline: Central }",
+      ),
+    ),
+  );
+  const { panels } = model.plot;
+  // Central has no panel of its own: it is in every other one.
+  assert.deepEqual(
+    panels.map((panel) => panel.key),
+    REGIONS.filter((region) => region !== "Central"),
+  );
+  for (const [index, panel] of panels.entries()) {
+    const [behind, own] = panel.series;
+    assert.equal(panel.series.length, 2);
+    assert.equal(behind.key, "Central");
+    assert.equal(behind.baseline, true);
+    assert.equal(behind.tone, "context");
+    assert.equal(behind.showName, index === 0);
+    assert.equal(own.key, panel.key);
+    // The panel's own value, not the baseline's, stands beside its title.
+    assert.equal(panel.lastText, `${own.last.y} %`);
+    assert.equal(panel.named, false);
+  }
+  // A stack would add the baseline up: none is drawn there.
+  const stacked = chartSheetModel(
+    sample((text) =>
+      text
+        .replace("form: line", "form: stacked-area")
+        .replace(
+          "panels: { by: region, order: data, sharedScale: true }",
+          "panels: { baseline: Central }",
+        ),
+    ),
+  );
+  for (const panel of stacked.plot.panels)
+    assert.deepEqual(
+      panel.series.map((item) => item.key),
+      [panel.key],
+    );
+});
+
+test("an authored panel title holds the values of that panel alone", () => {
+  const model = chartSheetModel(
+    sample((text) =>
+      text.replace(
+        "panels: { by: region, order: data, sharedScale: true }",
+        'panels: { by: region, title: "{panel.name} ended at {latest.value}" }',
+      ),
+    ),
+  );
+  for (const panel of model.plot.panels) {
+    const own = panel.series.find((item) => item.key === panel.key);
+    assert.equal(panel.title, `${panel.key} ended at ${own.last.y}`);
+    // The title says what it wants: the last value is not added beside it.
+    assert.equal(panel.lastText, null);
+  }
+  assert.deepEqual(model.unresolved, []);
+  // A value a panel does not have stays as written and is reported, like a headline's.
+  const percents = chartSheetModel(
+    sample((text) =>
+      text.replace(
+        "panels: { by: region, order: data, sharedScale: true }",
+        'panels: { by: region, title: "{panel.name}: {contributor.name}" }',
+      ),
+    ),
+  );
+  assert.equal(percents.plot.panels[0].title, "North: {contributor.name}");
+  assert.deepEqual(percents.unresolved, ["contributor.name"]);
+});
+
+test("panels of wide data are one per value column, titled with its label", () => {
+  const { chart, diagnostics } = loadChart(`chart: 1
+title: Sales
+form: columns
+data:
+  columns:
+    - { key: month, label: Month, type: date }
+    - { key: north, label: North shop, type: number }
+    - { key: south, label: South shop, type: number }
+  rows:
+    - [2026-01, 4, 6]
+    - [2026-02, 5, 7]
+encoding: { x: month, y: [north, south] }
+panels: {}
+parts:
+  - { id: chart, kind: chart }
+`);
+  assert.deepEqual(diagnostics, []);
+  const { plot } = chartSheetModel(chart);
+  assert.equal(plot.split, true);
+  assert.deepEqual(
+    plot.panels.map((panel) => [panel.key, panel.title]),
+    [
+      ["north", "North shop"],
+      ["south", "South shop"],
+    ],
+  );
 });
 
 test("a shared scale gives every panel one axis that holds the data and the line", () => {
@@ -360,6 +481,42 @@ test("a shade above and a shade switched off are carried as authored", () => {
   }
 });
 
+test("two colours against a reference line follow the one line a panel draws, else the emphasised one", () => {
+  const good = (edit = (text) => text) =>
+    chartSheetModel(
+      sample((text) => edit(text.replace("shade: below", "shade: good-above"))),
+    );
+  // In panels, each panel's own line.
+  for (const panel of good().plot.panels) {
+    const [line] = panel.marks.referenceLines;
+    assert.equal(line.shade, "good-above");
+    const own = panel.series.filter((item) => !item.baseline);
+    assert.equal(own.length, 1);
+    assert.equal(line.follows, own[0].dataKey);
+  }
+  // One chart of six lines: the emphasised one, and none without an emphasis.
+  const together = (text) =>
+    text.replace(
+      "panels: { by: region, order: data, sharedScale: true }\n",
+      "",
+    );
+  const [panel] = good(together).plot.panels;
+  const emphasised = panel.series.filter((item) => item.emphasised);
+  assert.equal(panel.series.length, 6);
+  assert.equal(emphasised.length, 1);
+  assert.equal(panel.marks.referenceLines[0].follows, emphasised[0].dataKey);
+  const plain = good((text) =>
+    together(text).replace(
+      /^emphasis: \{ mode: rule[^}]*\}$/m,
+      "emphasis: { mode: off }",
+    ),
+  );
+  assert.equal(plain.plot.panels[0].marks.referenceLines[0].follows, null);
+  // A shade of one colour follows no line.
+  for (const panel of chartSheetModel(sample()).plot.panels)
+    assert.equal(panel.marks.referenceLines[0].follows, null);
+});
+
 test("ranges are drawn in every panel and labelled in the first; a y range widens the axis", () => {
   const { plot } = chartSheetModel(
     withMarks(
@@ -409,7 +566,12 @@ test("a note is drawn in the panel of its series, at that series' value", () => 
 
 test("emphasis by rule: the emphasised series and its panel, the rest as context", () => {
   const { plot } = chartSheetModel(sample());
-  assert.deepEqual(plot.emphasis, { mode: "rule", key: "South" });
+  assert.deepEqual(plot.emphasis, {
+    mode: "rule",
+    key: "South",
+    keys: ["South"],
+    marks: [],
+  });
   for (const panel of plot.panels) {
     const emphasised = panel.key === "South";
     assert.equal(panel.emphasised, emphasised);
@@ -427,9 +589,41 @@ test("emphasis by pick names the picked series", () => {
       ),
     ),
   );
-  assert.deepEqual(plot.emphasis, { mode: "pick", key: "West" });
+  assert.deepEqual(plot.emphasis, {
+    mode: "pick",
+    key: "West",
+    keys: ["West"],
+    marks: [],
+  });
   assert.equal(panelOf({ plot }, "West").emphasised, true);
   assert.equal(panelOf({ plot }, "South").series[0].tone, "context");
+});
+
+test("DG-563: picks set apart several series and single points", () => {
+  const pick = (picks) =>
+    chartSheetModel(
+      sample((text) =>
+        text.replace(
+          "emphasis: { mode: rule, rule: furthest-below-reference }\n",
+          `emphasis: { mode: pick, picks: ${picks} }\n`,
+        ),
+      ),
+    ).plot;
+  const several = pick("[{ series: West }, { series: North }]");
+  assert.deepEqual(several.emphasis.keys, ["North", "West"]);
+  assert.deepEqual(several.emphasis.marks, []);
+  assert.equal(panelOf({ plot: several }, "North").emphasised, true);
+  assert.equal(panelOf({ plot: several }, "West").emphasised, true);
+  assert.equal(panelOf({ plot: several }, "South").series[0].tone, "context");
+  // One point: its series is drawn in colour and the point itself is named.
+  const point = pick('[{ series: South, x: "2026-07" }]');
+  assert.deepEqual(point.emphasis, {
+    mode: "pick",
+    key: "South",
+    keys: ["South"],
+    marks: [{ series: "South", x: "2026-07" }],
+  });
+  assert.equal(panelOf({ plot: point }, "South").series[0].tone, "emphasis");
 });
 
 test("emphasis off draws every series alike", () => {
@@ -441,7 +635,12 @@ test("emphasis off draws every series alike", () => {
       ),
     ),
   );
-  assert.deepEqual(plot.emphasis, { mode: "off", key: null });
+  assert.deepEqual(plot.emphasis, {
+    mode: "off",
+    key: null,
+    keys: [],
+    marks: [],
+  });
   for (const panel of plot.panels) {
     assert.equal(panel.emphasised, false);
     assert.equal(panel.series[0].tone, "plain");
@@ -516,7 +715,7 @@ test("how a form is drawn: the sheet's own lines, the library's general drawing,
     if (form.draws === null) assert.equal(sheetDrawMode(form.id), "none");
 });
 
-test("a form the library draws is one chart, never panels", () => {
+test("a library area, bar or pie splits into panels on one scale; a stream is one chart", () => {
   const model = chartSheetModel(
     sample((text) => text.replace("form: line", "form: stacked-area")),
   );
@@ -534,10 +733,48 @@ test("a form the library draws is one chart, never panels", () => {
     // DG-555: both axes have options of their own, so a selection can name them.
     axes: ["value", "category"],
   });
-  assert.equal(model.plot.split, false);
-  assert.equal(model.plot.panels.length, 1);
-  assert.equal(model.plot.panels[0].series.length, 6);
+  // DG-563: one library drawing per region, each holding its colour and the shared axis.
+  assert.equal(model.plot.split, true);
+  assert.deepEqual(
+    model.plot.panels.map((panel) => panel.key),
+    REGIONS,
+  );
+  const ranges = model.plot.panels.map((panel) => panel.range);
+  assert.ok(ranges[0] !== null);
+  for (const range of ranges) assert.deepEqual(range, ranges[0]);
+  assert.deepEqual(
+    model.plot.panels.map((panel) => panel.series[0].color),
+    REGIONS.map((_, index) => `var(--chart-${index + 1})`),
+  );
+  for (const panel of model.plot.panels) assert.ok(panel.library);
   assert.equal(model.headline.text, HEADLINE);
+
+  // On scales of their own, each panel keeps its own axis: North, ten times larger, ends higher.
+  const own = chartSheetModel(
+    sample((text) =>
+      text
+        .replace("form: line", "form: columns")
+        .replace("sharedScale: true", "sharedScale: false")
+        .replace(/, North, (\d+)\]/g, (_, value) => `, North, ${value * 10}]`),
+    ),
+  );
+  assert.equal(own.plot.split, true);
+  const [north, ...others] = own.plot.panels.map((panel) => panel.range);
+  assert.ok(north[1] > 900);
+  for (const range of others) assert.ok(range[1] <= 100);
+  // A pie has no axis to share.
+  const pies = chartSheetModel(
+    sample((text) => text.replace("form: line", "form: pie")),
+  );
+  assert.equal(pies.plot.split, true);
+  assert.ok(pies.plot.panels.every((panel) => panel.range === null));
+
+  const stream = chartSheetModel(
+    sample((text) => text.replace("form: line", "form: stream")),
+  );
+  assert.equal(stream.plot.split, false);
+  assert.equal(stream.plot.panels.length, 1);
+  assert.equal(stream.plot.panels[0].series.length, 6);
 });
 
 test("a narrow drawing asks for fewer x labels, a wide one for six at most", () => {
@@ -828,5 +1065,75 @@ test("a key-figure chart without a second value shows no change; twelve tiles at
   assert.equal(
     figures([["A", 3, 2]], { more: { language: "de" } }).tiles[0].change.text,
     "+50 % gegenüber Before",
+  );
+});
+
+/** DG-563: two regions' sales against a goal per row; `head` edits the text before it is read. */
+function goalsModel(edit = (text) => text) {
+  const { chart, diagnostics } = loadChart(
+    edit(`chart: 1
+title: Sales against goal
+form: line
+data:
+  columns:
+    - { key: month, label: Month, type: date }
+    - { key: region, label: Region, type: text }
+    - { key: sales, label: Sales, type: number }
+    - { key: goal, label: Goal, type: number }
+  rows:
+    - [2026-01, North, 10, 12]
+    - [2026-02, North, 11, 12]
+    - [2026-01, South, 8, 9]
+    - [2026-02, South, 7, 30]
+encoding: { x: month, y: sales, series: region }
+panels: { by: region }
+marks:
+  - { id: goal, kind: target, column: goal }
+parts:
+  - { id: chart, kind: chart, width: full }
+`),
+  );
+  assert.deepEqual(diagnostics, []);
+  return chartSheetModel(chart);
+}
+
+test("a target is a tick per row of the series a panel draws, held by the axis", () => {
+  const [north, south] = goalsModel().plot.panels;
+  for (const [panel, values, rows, label] of [
+    [north, [12, 12], [0, 1], true],
+    [south, [9, 30], [2, 3], false],
+  ]) {
+    const [target] = panel.marks.targets;
+    assert.equal(target.text, "Goal");
+    assert.equal(target.showLabel, label);
+    assert.equal(target.waiting, false);
+    assert.equal(target.follows, panel.series[0].dataKey);
+    assert.deepEqual(
+      target.points.map((point) => point.value),
+      values,
+    );
+    assert.deepEqual(
+      target.points.map((point) => point.row),
+      rows,
+    );
+  }
+  // The shared axis holds the highest tick, though no line reaches it.
+  assert.ok(north.y.domain[1] >= 30);
+  // One chart of two lines and nothing emphasised: no series to follow, no tick.
+  const together = goalsModel((text) =>
+    text.replace("panels: { by: region }\n", ""),
+  );
+  const [target] = together.plot.panels[0].marks.targets;
+  assert.equal(target.waiting, true);
+  assert.deepEqual(target.points, []);
+  // Without a series column, the first row of each x value counts.
+  const wide = goalsModel((text) =>
+    text
+      .replace("panels: { by: region }\n", "")
+      .replace("series: region", "series: null"),
+  );
+  assert.deepEqual(
+    wide.plot.panels[0].marks.targets[0].points.map((point) => point.value),
+    [12, 12],
   );
 });

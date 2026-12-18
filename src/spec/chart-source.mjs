@@ -27,13 +27,23 @@
  *     x: month                    # any column
  *     y: on_time                  # one number column, or a list of them
  *     series: region              # optional text column; then `y` is one column
- *   panels: { by: region, order: data|lowest-last-first|highest-last-first, sharedScale: true }
+ *   panels: { by: region, order: data|lowest-last-first|highest-last-first, sharedScale: true,
+ *             columns: 1-6, baseline: <series>, title: "{panel.name}: {latest.value}" }
+ *             # all optional; without `by`, one per series; a title's values are the panel's own
  *   marks:
- *     - { id, kind: reference-line, value: 90, label?, shade?: off|below|above }
+ *     - { id, kind: reference-line, value: 90, label?,
+ *         shade?: off|below|above|good-above|good-below }
+ *         # good-above, good-below: the line chart fills between its line and this one, in
+ *         # the story colour where the values are good and in red where they are not; it
+ *         # follows the one line a panel draws, or the emphasised one
  *     - { id, kind: range, from, to, axis?: x|y, label? }  # y: a band of values, two numbers,
  *         # `from` below `to`; x: a period, two values of the x column. Default: y for two
  *         # numbers, otherwise x
  *     - { id, kind: note, at: { x: <x value>, series?: <series> }, text }
+ *     - { id, kind: target, column: <number column>, label? }  # DG-563: a target per row,
+ *         # each row's value in the column drawn as a tick at its x value; the column is not
+ *         # drawn otherwise. With a series column the ticks follow one series: the one a panel
+ *         # draws, else the emphasised one
  *   emphasis: { mode: rule|pick|off, rule?: furthest-below-reference|highest-last|
  *               largest-change, pick?: <series> }
  *   text:                         # the frame texts (DG-562 adds note, byline, download, logo)
@@ -117,6 +127,7 @@ import {
   CHART_LIMITS,
   CHART_SIZES,
   CHART_PLACEHOLDERS,
+  PANEL_PLACEHOLDERS,
   CHART_VERSION,
   COLUMN_KEY_PATTERN,
   COLUMN_TYPES,
@@ -131,6 +142,7 @@ import {
   MARK_KINDS,
   MARK_SHADES,
   NUMBER_FORMATS,
+  PANEL_COLUMNS_MAX,
   PANEL_ORDERS,
   PART_CHART_FORMS,
   PART_DEFAULT_WIDTH,
@@ -186,6 +198,7 @@ const MARK_FIELDS = {
     ["axis", "label"],
   ],
   note: [["id", "kind", "at", "text"], ["textAt"]],
+  target: [["id", "kind", "column"], ["label"]],
 };
 const PART_FIELDS = {
   figure: [
@@ -421,14 +434,22 @@ function checkText(
   return true;
 }
 
-/** Text that may hold value placeholders: every `{name.part}` in it must be a known one. */
-function checkPlaceholders(report, value, segments) {
+/**
+ * Text that may hold value placeholders: every `{name.part}` in it must be a known one. A panel
+ * title also knows `{panel.name}` (DG-563).
+ */
+function checkPlaceholders(
+  report,
+  value,
+  segments,
+  known = CHART_PLACEHOLDERS,
+) {
   for (const name of new Set(placeholdersIn(value)))
-    if (!CHART_PLACEHOLDERS.includes(name))
+    if (!known.includes(name))
       report.add(
         "unknown-placeholder",
         segments,
-        `\`{${name}}\` is not a value this chart can fill in. Known: ${list(CHART_PLACEHOLDERS.map((known) => `{${known}}`))}.`,
+        `\`{${name}}\` is not a value this chart can fill in. Known: ${list(known.map((each) => `{${each}}`))}.`,
       );
 }
 
@@ -822,10 +843,32 @@ function checkEncoding(report, encoding, table) {
 
 // ── Validate: devices ──────────────────────────────────────────────────────
 
-function checkPanels(report, panels, segments, table) {
+/**
+ * DG-563: `by` is optional (without it, one panel per series); `columns` is how many panels stand
+ * side by side at most; `baseline` names a series drawn behind every panel, and needs panels
+ * split by series, so that it is one series across them.
+ */
+function checkPanels(report, panels, segments, table, encoding, drawn) {
   if (!checkRecord(report, panels, segments, "`panels`")) return;
-  checkKeys(report, panels, segments, ["by", "order", "sharedScale"]);
-  if (requireKeys(report, panels, segments, ["by"]))
+  checkKeys(report, panels, segments, [
+    "by",
+    "order",
+    "sharedScale",
+    "columns",
+    "baseline",
+    "title",
+  ]);
+  if (
+    !isMissing(panels.title) &&
+    checkText(report, panels.title, [...segments, "title"], { limit: "label" })
+  )
+    checkPlaceholders(
+      report,
+      panels.title,
+      [...segments, "title"],
+      PANEL_PLACEHOLDERS,
+    );
+  if (!isMissing(panels.by))
     checkColumn(
       report,
       table,
@@ -838,6 +881,28 @@ function checkPanels(report, panels, segments, table) {
     checkEnum(report, panels.order, [...segments, "order"], PANEL_ORDERS);
   if (!isMissing(panels.sharedScale))
     checkBoolean(report, panels.sharedScale, [...segments, "sharedScale"]);
+  if (
+    !isMissing(panels.columns) &&
+    !(
+      Number.isInteger(panels.columns) &&
+      panels.columns >= 1 &&
+      panels.columns <= PANEL_COLUMNS_MAX
+    )
+  )
+    report.add(
+      typeof panels.columns === "number" ? "out-of-range" : "wrong-type",
+      [...segments, "columns"],
+      `\`panels.columns\` is a whole number from 1 to ${PANEL_COLUMNS_MAX}; found ${describe(panels.columns)}.`,
+    );
+  if (isMissing(panels.baseline)) return;
+  checkSeriesName(report, panels.baseline, [...segments, "baseline"], drawn);
+  const series = isRecord(encoding) ? encoding.series : undefined;
+  if (!isMissing(panels.by) && panels.by !== series)
+    report.add(
+      "bad-encoding",
+      [...segments, "baseline"],
+      "A baseline is one series drawn behind every panel: split the panels by series (leave out `panels.by`, or name the series column there).",
+    );
 }
 
 /** A series named at `segments`: text, and one of the chart's series when they are known. */
@@ -937,7 +1002,24 @@ const rangeAxis = (mark) =>
   mark.axis ??
   (typeof mark.from === "number" && typeof mark.to === "number" ? "y" : "x");
 
-function checkMarks(report, marks, ids, drawn) {
+/**
+ * DG-563: the column of a target: a number column of the data that the encoding does not draw,
+ * since its values are drawn as the ticks.
+ */
+function checkTargetColumn(report, table, encoding, column, segments) {
+  if (!checkColumn(report, table, column, segments, ["number"], "A target"))
+    return;
+  if (!isRecord(encoding)) return;
+  const ys = Array.isArray(encoding.y) ? encoding.y : [encoding.y];
+  if ([encoding.x, encoding.series, ...ys].includes(column))
+    report.add(
+      "bad-encoding",
+      segments,
+      `\`${column}\` is drawn by the encoding; a target needs a column of its own, whose values are drawn as the ticks.`,
+    );
+}
+
+function checkMarks(report, marks, ids, drawn, table, encoding) {
   const kinds = new Map();
   if (!checkList(report, marks, ["marks"], "`marks`")) return kinds;
   overLimit(report, marks.length, ["marks"], "marks", "marks");
@@ -982,6 +1064,12 @@ function checkMarks(report, marks, ids, drawn) {
           [...at, "to"],
           "`to` is above `from` in a band of values.",
         );
+    } else if (mark.kind === "target") {
+      if (!isMissing(mark.column))
+        checkTargetColumn(report, table, encoding, mark.column, [
+          ...at,
+          "column",
+        ]);
     } else {
       if (!isMissing(mark.text)) checkText(report, mark.text, [...at, "text"]);
       if (!isMissing(mark.textAt))
@@ -1004,7 +1092,7 @@ function checkMarks(report, marks, ids, drawn) {
  */
 function checkEmphasis(report, emphasis, segments, drawn, hasReference) {
   if (!checkRecord(report, emphasis, segments, "`emphasis`")) return;
-  checkKeys(report, emphasis, segments, ["mode", "rule", "pick"]);
+  checkKeys(report, emphasis, segments, ["mode", "rule", "pick", "picks"]);
   if (!requireKeys(report, emphasis, segments, ["mode"])) return;
   if (!checkEnum(report, emphasis.mode, [...segments, "mode"], EMPHASIS_MODES))
     return;
@@ -1012,6 +1100,15 @@ function checkEmphasis(report, emphasis, segments, drawn, hasReference) {
     checkEnum(report, emphasis.rule, [...segments, "rule"], EMPHASIS_RULES);
   if (!isMissing(emphasis.pick))
     checkSeriesName(report, emphasis.pick, [...segments, "pick"], drawn);
+  if (!isMissing(emphasis.picks)) {
+    checkPicks(report, emphasis.picks, [...segments, "picks"], drawn);
+    if (!isMissing(emphasis.pick))
+      report.add(
+        "unknown-prop",
+        [...segments, "picks"],
+        "Emphasis names one series in `pick` or several things in `picks`, not both.",
+      );
+  }
   if (emphasis.mode === "rule") {
     if (isMissing(emphasis.rule))
       report.add(
@@ -1025,12 +1122,53 @@ function checkEmphasis(report, emphasis, segments, drawn, hasReference) {
         [...segments, "rule"],
         "This rule reads a reference line, and the chart has none. Add a mark of kind `reference-line`, or choose another rule.",
       );
-  } else if (emphasis.mode === "pick" && isMissing(emphasis.pick))
+  } else if (
+    emphasis.mode === "pick" &&
+    isMissing(emphasis.pick) &&
+    isMissing(emphasis.picks)
+  )
     report.add(
       "missing-prop",
       [...segments, "pick"],
-      "Emphasis by pick names the series in `pick`.",
+      "Emphasis by pick names the series in `pick`, or what it sets apart in `picks`.",
     );
+}
+
+/**
+ * DG-563: what an emphasis by pick sets apart: each a whole series (`series`), every point at one
+ * x value (`x`) or one point (both).
+ */
+function checkPicks(report, picks, segments, drawn) {
+  if (!checkList(report, picks, segments, "`picks`")) return;
+  if (picks.length === 0)
+    report.add(
+      "missing-prop",
+      segments,
+      "`picks` lists at least one series, x value or point.",
+    );
+  if (picks.length > CHART_LIMITS.picks)
+    report.add(
+      "capacity-exceeded",
+      segments,
+      `\`picks\` lists ${count(picks.length)} things; the limit is ${count(CHART_LIMITS.picks)}.`,
+      { limit: "picks" },
+    );
+  for (const [index, pick] of picks.entries()) {
+    const at = [...segments, index];
+    if (!checkRecord(report, pick, at, "A pick")) continue;
+    checkKeys(report, pick, at, ["series", "x"]);
+    if (isMissing(pick.series) && isMissing(pick.x)) {
+      report.add(
+        "missing-prop",
+        at,
+        "A pick names a `series`, an `x` value or both (one point).",
+      );
+      continue;
+    }
+    if (!isMissing(pick.series))
+      checkSeriesName(report, pick.series, [...at, "series"], drawn);
+    if (!isMissing(pick.x)) checkXValue(report, pick.x, [...at, "x"], drawn);
+  }
 }
 
 /** The written frame texts that hold value placeholders; a source line and a byline do not. */
@@ -1206,7 +1344,16 @@ function checkFocus(report, focus, at, parts) {
     report.add("unknown-reference", at, `The chart has no part \`${focus}\`.`);
 }
 
-function checkSteps(report, steps, ids, table, drawn, markKinds, parts) {
+function checkSteps(
+  report,
+  steps,
+  ids,
+  table,
+  drawn,
+  markKinds,
+  parts,
+  encoding,
+) {
   if (!checkList(report, steps, ["steps"], "`steps`")) return;
   overLimit(report, steps.length, ["steps"], "steps", "steps");
   for (const [index, step] of steps.slice(0, CHART_LIMITS.steps).entries()) {
@@ -1265,7 +1412,14 @@ function checkSteps(report, steps, ids, table, drawn, markKinds, parts) {
         [...markKinds.values()].includes("reference-line"),
       );
     if (!isMissing(state.panels) && state.panels !== "off")
-      checkPanels(report, state.panels, [...stateAt, "panels"], table);
+      checkPanels(
+        report,
+        state.panels,
+        [...stateAt, "panels"],
+        table,
+        encoding,
+        drawn,
+      );
   }
 }
 
@@ -1428,11 +1582,11 @@ export function validateChart(value) {
     : checkEncoding(report, value.encoding, table);
   checkPeriod(report, value.window, ["window"], drawn);
   if (!isMissing(value.panels))
-    checkPanels(report, value.panels, ["panels"], table);
+    checkPanels(report, value.panels, ["panels"], table, value.encoding, drawn);
   const ids = new Map();
   const markKinds = isMissing(value.marks)
     ? new Map()
-    : checkMarks(report, value.marks, ids, drawn);
+    : checkMarks(report, value.marks, ids, drawn, table, value.encoding);
   if (!isMissing(value.emphasis))
     checkEmphasis(
       report,
@@ -1445,7 +1599,16 @@ export function validateChart(value) {
   if (!isMissing(value.parts)) checkParts(report, value.parts, ids, drawn);
   if (!isMissing(value.sizes)) checkSizes(report, value.sizes, value.parts);
   if (!isMissing(value.steps))
-    checkSteps(report, value.steps, ids, table, drawn, markKinds, value.parts);
+    checkSteps(
+      report,
+      value.steps,
+      ids,
+      table,
+      drawn,
+      markKinds,
+      value.parts,
+      value.encoding,
+    );
   if (!isMissing(value.design)) checkDesign(report, value.design);
   return report.items;
 }
@@ -1454,21 +1617,52 @@ export function validateChart(value) {
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
 
+/** Panels as written: the settings left at nothing are left out (DG-563). */
+const plainPanels = (panels) =>
+  panels === "off"
+    ? panels
+    : Object.fromEntries(
+        Object.entries(panels).filter(([, value]) => value !== null),
+      );
+
 function normalPanels(panels) {
   return {
-    by: panels.by,
+    by: panels.by ?? null,
     order: panels.order ?? "data",
     sharedScale: panels.sharedScale ?? true,
+    columns: panels.columns ?? null,
+    baseline: panels.baseline ?? null,
+    title: panels.title ?? null,
   };
 }
 
-function normalEmphasis(emphasis) {
+/**
+ * `x` writes an x value as the data holds it. DG-563: `picks` only when it says more than one
+ * series (`pick`), each listed once.
+ */
+function normalEmphasis(emphasis, x = (cell) => cell) {
   const mode = emphasis?.mode ?? "off";
-  return {
+  const out = {
     mode,
     rule: mode === "rule" ? emphasis.rule : null,
-    pick: mode === "pick" ? emphasis.pick : null,
+    pick: mode === "pick" ? (emphasis.pick ?? null) : null,
   };
+  if (mode !== "pick" || isMissing(emphasis.picks)) return out;
+  const seen = new Set();
+  const picks = [];
+  for (const pick of emphasis.picks) {
+    const one = {
+      series: pick.series ?? null,
+      x: isMissing(pick.x) ? null : x(pick.x),
+    };
+    const key = JSON.stringify([one.series, one.x]);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    picks.push(one);
+  }
+  if (picks.length === 1 && picks[0].x === null) out.pick = picks[0].series;
+  else out.picks = picks;
+  return out;
 }
 
 const normalText = (value) => normalFrameText(value.text);
@@ -1547,6 +1741,13 @@ export function normalizeChart(value) {
         label: mark.label ?? "",
       };
     }
+    if (mark.kind === "target")
+      return {
+        id: mark.id,
+        kind: mark.kind,
+        column: mark.column,
+        label: mark.label ?? "",
+      };
     return {
       id: mark.id,
       kind: mark.kind,
@@ -1589,7 +1790,7 @@ export function normalizeChart(value) {
         marks: isMissing(state.marks) ? null : [...state.marks],
         emphasis: isMissing(state.emphasis)
           ? null
-          : normalEmphasis(state.emphasis),
+          : normalEmphasis(state.emphasis, x),
         panels: isMissing(state.panels)
           ? null
           : state.panels === "off"
@@ -1618,7 +1819,7 @@ export function normalizeChart(value) {
     ...(isMissing(value.window) ? {} : { window: ends(value.window) }),
     panels: isMissing(value.panels) ? null : normalPanels(value.panels),
     marks,
-    emphasis: normalEmphasis(value.emphasis),
+    emphasis: normalEmphasis(value.emphasis, x),
     text,
     parts,
     ...(sizes ? { sizes } : {}),
@@ -1698,7 +1899,12 @@ function load(text, options, drawable) {
 function plainEmphasis(emphasis) {
   const out = { mode: emphasis.mode };
   if (emphasis.mode === "rule") out.rule = emphasis.rule;
-  if (emphasis.mode === "pick") out.pick = emphasis.pick;
+  if (emphasis.mode === "pick" && emphasis.picks)
+    out.picks = emphasis.picks.map((pick) => ({
+      ...(pick.series === null ? {} : { series: pick.series }),
+      ...(pick.x === null ? {} : { x: pick.x }),
+    }));
+  else if (emphasis.mode === "pick") out.pick = emphasis.pick;
   return out;
 }
 
@@ -1748,7 +1954,7 @@ export function chartSource(chart) {
     },
   };
   if (chart.window) out.window = namedEnds(chart.window);
-  if (chart.panels) out.panels = chart.panels;
+  if (chart.panels) out.panels = plainPanels(chart.panels);
   if (chart.marks.length > 0)
     out.marks = chart.marks.map((mark) => {
       const label = mark.label ? { label: mark.label } : {};
@@ -1769,6 +1975,8 @@ export function chartSource(chart) {
           to: mark.to,
           ...label,
         };
+      if (mark.kind === "target")
+        return { id: mark.id, kind: mark.kind, column: mark.column, ...label };
       return {
         id: mark.id,
         kind: mark.kind,
@@ -1790,7 +1998,8 @@ export function chartSource(chart) {
       if (step.state.marks !== null) state.marks = step.state.marks;
       if (step.state.emphasis !== null)
         state.emphasis = plainEmphasis(step.state.emphasis);
-      if (step.state.panels !== null) state.panels = step.state.panels;
+      if (step.state.panels !== null)
+        state.panels = plainPanels(step.state.panels);
       if (step.state.focus !== null) state.focus = step.state.focus;
       if (step.state.series !== null) state.series = step.state.series;
       if (step.state.period !== null)

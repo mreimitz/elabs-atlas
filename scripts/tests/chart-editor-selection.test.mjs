@@ -110,3 +110,162 @@ test("a frame text switches in its entry, the Hidden line opens it, and Escape c
     host.remove();
   }
 });
+
+test("DG-563: a panel title is typed under More in the Panels section, with the first panel's values", async () => {
+  const source = JSON.stringify({
+    chart: 1,
+    title: "Sales",
+    form: "line",
+    data: {
+      columns: [
+        { key: "year", label: "Year", type: "text" },
+        { key: "north", label: "North", type: "number" },
+        { key: "south", label: "South", type: "number" },
+      ],
+      rows: [
+        ["2024", 1, 2],
+        ["2025", 3, 5],
+      ],
+    },
+    encoding: { x: "year", y: ["north", "south"] },
+    panels: {},
+    parts: [{ id: "chart", kind: "chart", width: "full" }],
+  });
+  let saved = source;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const mounted = createRoot(host);
+  const panels = () =>
+    host.querySelector('[data-part="chart-inspector"] [data-section="Panels"]');
+  try {
+    await act(async () =>
+      mounted.render(
+        h(
+          ThemeProvider,
+          null,
+          h(
+            TooltipProvider,
+            null,
+            h(ChartEditor, {
+              host: "m/chart",
+              source,
+              onChange: (text) => {
+                saved = text;
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+    assert.ok(panels(), "the Panels section is drawn");
+    assert.ok(panels().querySelector("[data-panels-by]"));
+    assert.equal(
+      panels().querySelector("[data-panels-columns]"),
+      null,
+      "the rarer settings wait under More",
+    );
+    await act(async () => panels().querySelector("[data-more]").click());
+    assert.ok(panels().querySelector("[data-panels-columns]"));
+    assert.ok(
+      panels().querySelector("[data-panels-baseline]"),
+      "a line split by series offers a baseline",
+    );
+    const field = panels().querySelector("textarea");
+    assert.ok(field, "the panel title field is drawn");
+    await act(async () => {
+      const proto = Object.getPrototypeOf(field);
+      Object.getOwnPropertyDescriptor(proto, "value").set.call(
+        field,
+        "{panel.name} ended at {latest.value}",
+      );
+      field.dispatchEvent(new window.Event("input", { bubbles: true }));
+    });
+    const { chart, diagnostics } = loadChart(saved);
+    assert.deepEqual(diagnostics, []);
+    assert.equal(chart.panels.title, "{panel.name} ended at {latest.value}");
+
+    // The menu lists the first panel's name and its own latest value, not the other panel's.
+    // Typing "/" in the field opens the menu of values.
+    await act(async () =>
+      field.dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "/", bubbles: true }),
+      ),
+    );
+    const item = (name) =>
+      document.querySelector(`[data-placeholder="${name}"]`)?.textContent;
+    assert.equal(item("panel.name"), "Panel, nameNorth");
+    assert.equal(item("latest.value"), "Latest value3");
+  } finally {
+    await act(async () => mounted.unmount());
+    host.remove();
+  }
+});
+
+test("DG-563: the headline's value menu offers whole headlines that read the data, and one replaces the text", async () => {
+  const source = CHART_STARTERS["chart-only"];
+  let saved = source;
+  const host = document.createElement("div");
+  document.body.append(host);
+  const mounted = createRoot(host);
+  const find = (selector) => {
+    const node = host.querySelector(selector);
+    assert.ok(node, `${selector} is drawn`);
+    return node;
+  };
+  try {
+    await act(async () =>
+      mounted.render(
+        h(
+          ThemeProvider,
+          null,
+          h(
+            TooltipProvider,
+            null,
+            h(ChartEditor, {
+              host: "m/chart",
+              source,
+              onChange: (text) => {
+                saved = text;
+              },
+            }),
+          ),
+        ),
+      ),
+    );
+    await act(async () => find('[data-thing="headline"]').click());
+    const field = find('[data-part="chart-inspector"] textarea');
+    assert.equal(
+      find('[data-part="chart-inspector"] [data-insert-value]').getAttribute(
+        "aria-label",
+      ),
+      "Insert a value or a suggested text",
+    );
+    await act(async () =>
+      field.dispatchEvent(
+        new window.KeyboardEvent("keydown", { key: "/", bubbles: true }),
+      ),
+    );
+    const offered = [...document.querySelectorAll("[data-suggestion]")];
+    assert.deepEqual(
+      offered.map((item) => item.textContent),
+      [
+        "South fell by 6 pp since Jan 2026",
+        "South ends 6 pp below Target",
+        "2 of 6 end below Target",
+        "North has the highest value: 96 (Dec 2026)",
+      ],
+    );
+    // The values stay offered below the suggestions.
+    assert.ok(document.querySelector('[data-placeholder="latest.value"]'));
+    await act(async () => offered[0].click());
+    const { chart, diagnostics } = loadChart(saved);
+    assert.deepEqual(diagnostics, []);
+    assert.equal(
+      chart.text.headline.text,
+      "{latest.name} {change.text} since {change.from}",
+    );
+  } finally {
+    await act(async () => mounted.unmount());
+    host.remove();
+  }
+});

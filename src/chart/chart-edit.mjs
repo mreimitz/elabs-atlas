@@ -164,9 +164,11 @@ function repair(next) {
   next.data = recomputed(next.data);
   const ids = new Set(next.marks.map((mark) => mark.id));
   const columns = new Map(next.data.columns.map((item) => [item.key, item]));
+  // DG-563: panels without `by` split by series.
   const panelsOk = (panels) =>
     panels === null ||
     panels === "off" ||
+    panels.by === null ||
     columns.get(panels.by)?.type === "text";
   if (!panelsOk(next.panels)) next.panels = null;
 
@@ -197,6 +199,15 @@ function repair(next) {
   if (seriesRead)
     for (const part of next.parts)
       if (part.series && !known.has(part.series)) delete part.series;
+  // DG-563: a baseline is one series of panels split by series; else it is let go.
+  const baselineOk = (panels) =>
+    !panels ||
+    panels === "off" ||
+    panels.baseline === null ||
+    ((!seriesRead || known.has(panels.baseline)) &&
+      (panels.by === null || panels.by === next.encoding.series));
+  for (const holder of [next, ...next.steps.map((step) => step.state)])
+    if (!baselineOk(holder.panels)) holder.panels.baseline = null;
   next.marks = next.marks.filter((mark) => {
     if (mark.kind === "note")
       return mark.at.series === null
@@ -204,6 +215,9 @@ function repair(next) {
         : points.has(`${mark.at.series}\u0000${mark.at.x}`);
     if (mark.kind === "range" && mark.axis === "x")
       return xValues.has(mark.from) && xValues.has(mark.to);
+    // DG-563: a target whose column is gone, holds no numbers or is drawn is let go.
+    if (mark.kind === "target")
+      return targetColumns(next).some((column) => column.key === mark.column);
     return true;
   });
   // A text can stand anywhere on a date or number axis, and at a value of a text axis.
@@ -223,9 +237,20 @@ function repair(next) {
   if (seriesRead && next.window && !periodOk(next.window)) delete next.window;
   const kept = new Set(next.marks.map((mark) => mark.id));
   const hasLine = next.marks.some((mark) => mark.kind === "reference-line");
-  const emphasisOk = (emphasis) =>
-    !(needsLine(emphasis) && !hasLine) &&
-    !(emphasis?.mode === "pick" && !known.has(emphasis.pick));
+  // DG-563: picks whose series, x value or point is gone are dropped; none left, no emphasis.
+  const pickOk = ({ series: key, x }) =>
+    key !== null && x !== null
+      ? points.has(`${key}\u0000${x}`)
+      : key !== null
+        ? known.has(key)
+        : xValues.has(x);
+  const emphasisOk = (emphasis) => {
+    if (needsLine(emphasis) && !hasLine) return false;
+    if (emphasis?.mode !== "pick") return true;
+    if (!emphasis.picks) return known.has(emphasis.pick);
+    if (seriesRead) emphasis.picks = emphasis.picks.filter(pickOk);
+    return emphasis.picks.length > 0;
+  };
   if (!emphasisOk(next.emphasis)) next.emphasis = { ...NO_EMPHASIS };
   for (const step of next.steps) {
     if (step.state.marks !== null)
@@ -311,7 +336,18 @@ const MARK_FIELDS = Object.freeze({
   "reference-line": ["value", "label", "shade"],
   range: ["from", "to", "axis", "label"],
   note: ["text", "at", "textAt"],
+  // DG-563: `row` and `value` together set one cell of the target's column: a tick dragged.
+  target: ["column", "label", "row", "value"],
 });
+
+/** DG-563: the number columns a target can read: not drawn by the encoding. */
+export function targetColumns(chart) {
+  const { x, series, y } = chart.encoding;
+  const drawn = new Set([x, series, ...(Array.isArray(y) ? y : [y])]);
+  return chart.data.columns.filter(
+    (column) => column.type === "number" && !drawn.has(column.key),
+  );
+}
 
 /**
  * Fields of one mark: `value`, `label`, `shade` of a reference line; a range's or a note's own.
@@ -322,6 +358,24 @@ export function setMark(chart, id, patch) {
   if (index < 0) return refuse("marks", `The chart has no mark \`${id}\`.`);
   const next = copied(chart);
   const mark = next.marks[index];
+  // DG-563: a tick of a target dragged is a cell of its column, typed in the data.
+  if (mark.kind === "target" && ("row" in patch || "value" in patch)) {
+    const { row, value, ...rest } = patch;
+    if (
+      Object.keys(rest).length > 0 ||
+      row === undefined ||
+      value === undefined
+    )
+      return refuse(
+        `marks[${index}]`,
+        "A target's tick is moved with `row` and `value` together, and nothing else.",
+        "unknown-prop",
+      );
+    const column = chart.data.columns.findIndex(
+      (item) => item.key === mark.column,
+    );
+    return setCell(chart, row, column, value);
+  }
   for (const [key, value] of Object.entries(patch)) {
     if (!MARK_FIELDS[mark.kind].includes(key))
       return refuse(
@@ -413,6 +467,30 @@ export function addMark(chart, kind, fields = {}) {
       },
       text: "Note",
     };
+  } else if (kind === "target") {
+    // DG-563: the first number column the chart does not draw; without one, a new column
+    // "Target" that starts at each row's first drawn value, so the ticks stand on the marks.
+    let column = targetColumns(chart)[0]?.key;
+    if (fields.column === undefined && column === undefined) {
+      const used = new Set(chart.data.columns.map((item) => item.key));
+      column = freeKey(used, "Target");
+      const ys = Array.isArray(chart.encoding.y)
+        ? chart.encoding.y
+        : [chart.encoding.y];
+      const from = chart.data.columns.findIndex((item) => item.key === ys[0]);
+      next.data = clone(chart.data);
+      next.data.columns.push({
+        key: column,
+        label: "Target",
+        type: "number",
+        unit: from < 0 ? null : chart.data.columns[from].unit,
+      });
+      for (const row of next.data.rows) {
+        const value = from < 0 ? null : row[from];
+        row.push(typeof value === "number" ? value : null);
+      }
+    }
+    mark = { id: freeId(chart, "target"), kind, column, label: "" };
   } else
     return refuse(
       "marks",
@@ -434,26 +512,41 @@ export function removeMark(chart, id) {
 
 // ---------------------------------------------------------------- emphasis and panels
 
-/** An emphasis as the format stores it: only the field its mode reads is kept. */
-function emphasisOf(emphasis) {
-  const mode = emphasis.mode;
-  return {
+/**
+ * An emphasis as the format stores it: only the field its mode reads is kept. DG-563: a pick
+ * is `pick` (one series) or `picks` (series, x values or points); the one given replaces the
+ * other.
+ */
+function emphasisOf(before, emphasis) {
+  const mode = emphasis.mode ?? before.mode;
+  const out = {
     mode,
-    rule: mode === "rule" ? (emphasis.rule ?? null) : null,
-    pick: mode === "pick" ? (emphasis.pick ?? null) : null,
+    rule: mode === "rule" ? (emphasis.rule ?? before.rule ?? null) : null,
+    pick: null,
   };
+  if (mode !== "pick") return out;
+  if (emphasis.picks) out.picks = clone(emphasis.picks);
+  else if (emphasis.pick !== undefined && emphasis.pick !== null)
+    out.pick = emphasis.pick;
+  else if (before.picks) out.picks = clone(before.picks);
+  else out.pick = before.pick ?? null;
+  return out;
 }
 
-/** The emphasis: `{ mode: "off" }`, `{ mode: "rule", rule }` or `{ mode: "pick", pick }`. */
+/**
+ * The emphasis: `{ mode: "off" }`, `{ mode: "rule", rule }`, `{ mode: "pick", pick }` or
+ * `{ mode: "pick", picks: [{ series?, x? }] }`.
+ */
 export function setEmphasis(chart, emphasis) {
   const next = copied(chart);
-  next.emphasis = emphasisOf({ ...chart.emphasis, ...emphasis });
+  next.emphasis = emphasisOf(chart.emphasis ?? NO_EMPHASIS, emphasis);
   return finish(next);
 }
 
 /**
- * The panels: `null` for one chart, or any of `by`, `order`, `sharedScale` (the others keep
- * their value, or take the format's default on a chart that had no panels).
+ * The panels: `null` for one chart, or any of `by` (`null`: by series), `order`, `sharedScale`,
+ * `columns`, `baseline` and `title` (the others keep their value, or take the format's default on a chart
+ * that had no panels).
  */
 export function setPanels(chart, panels) {
   const next = copied(chart);
@@ -461,7 +554,14 @@ export function setPanels(chart, panels) {
     panels === null
       ? null
       : {
-          ...(chart.panels ?? { order: "data", sharedScale: true }),
+          ...(chart.panels ?? {
+            by: null,
+            order: "data",
+            sharedScale: true,
+            columns: null,
+            baseline: null,
+            title: null,
+          }),
           ...panels,
         };
   return finish(next);
@@ -983,7 +1083,9 @@ function storedState(chart, state) {
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const all = chart.marks.map((mark) => mark.id);
   const marks = state.marks ?? null;
-  const emphasis = state.emphasis ? emphasisOf(state.emphasis) : null;
+  const emphasis = state.emphasis
+    ? emphasisOf(NO_EMPHASIS, state.emphasis)
+    : null;
   const panels = state.panels ?? null;
   return {
     marks:
@@ -1056,7 +1158,10 @@ export const setStepState = (chart, id, state) =>
 export const showEmphasis = (chart, stepId, emphasis) =>
   stepId
     ? setStepState(chart, stepId, {
-        emphasis: { ...shownState(chart, stepId).emphasis, ...emphasis },
+        emphasis: emphasisOf(
+          shownState(chart, stepId).emphasis ?? NO_EMPHASIS,
+          emphasis,
+        ),
       })
     : setEmphasis(chart, emphasis);
 
@@ -1244,8 +1349,14 @@ export function removeColumn(chart, column) {
   const next = clone(chart);
   next.data.columns.splice(column, 1);
   for (const row of next.data.rows) row.splice(column, 1);
-  return finish(next);
+  return finish(targetsLetGo(next, chart.data.columns[column].key));
 }
+
+/** DG-563: a target that read the column is let go, and the steps stop showing it. */
+const targetsLetGo = (next, key) =>
+  next.marks.some((mark) => mark.kind === "target" && mark.column === key)
+    ? repair(next)
+    : next;
 
 /** The name a column is shown with. Its key, which the chart points at, stays. */
 export function renameColumn(chart, column, label) {
@@ -1280,7 +1391,11 @@ export function setColumnType(chart, column, type) {
   if (type !== "number") next.data.columns[column].unit = null;
   for (const row of next.data.rows)
     row[column] = cellOf(type, row[column] === null ? "" : row[column]);
-  return finish(next);
+  return finish(
+    type === "number"
+      ? next
+      : targetsLetGo(next, chart.data.columns[column].key),
+  );
 }
 
 /**

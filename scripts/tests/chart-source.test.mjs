@@ -242,6 +242,39 @@ test("more rules: each refused with its code and path", () => {
       "panels.sharedScale",
       (v) => (v.panels = { by: "region", sharedScale: "yes" }),
     ],
+    ["out-of-range", "panels.columns", (v) => (v.panels = { columns: 0 })],
+    ["out-of-range", "panels.columns", (v) => (v.panels = { columns: 1.5 })],
+    ["wrong-type", "panels.columns", (v) => (v.panels = { columns: "two" })],
+    [
+      "unknown-reference",
+      "panels.baseline",
+      (v) => (v.panels = { baseline: "West" }),
+    ],
+    [
+      "unknown-placeholder",
+      "panels.title",
+      (v) => (v.panels = { title: "{panel.region}" }),
+    ],
+    [
+      "capacity-exceeded",
+      "panels.title",
+      (v) => (v.panels = { title: "x".repeat(CHART_LIMITS.label + 1) }),
+    ],
+    [
+      "unknown-placeholder",
+      "text.headline.text",
+      // The panel's name is a value of one panel only.
+      (v) => (v.text = { headline: { text: "{panel.name}" } }),
+    ],
+    [
+      "bad-encoding",
+      "panels.baseline",
+      (v) => {
+        v.data.columns.push({ key: "team", type: "text" });
+        for (const row of v.data.rows) row.push("A");
+        v.panels = { by: "team", baseline: "North" };
+      },
+    ],
     [
       "bad-encoding",
       "encoding.series",
@@ -440,6 +473,16 @@ test("one over each limit is refused with the diagnostic naming the limit", () =
           v.marks.push({ id: `line-${n}`, kind: "reference-line", value: n });
       },
     ],
+    picks: [
+      "emphasis.picks",
+      (v) =>
+        (v.emphasis = {
+          mode: "pick",
+          picks: Array.from({ length: CHART_LIMITS.picks + 1 }, () => ({
+            series: "North",
+          })),
+        }),
+    ],
     parts: [
       "parts",
       (v) => {
@@ -506,6 +549,150 @@ test("one over each limit is refused with the diagnostic naming the limit", () =
     validateChart(change((v) => (v.design = nest(CHART_LIMITS.designDepth)))),
     [],
   );
+});
+
+test("DG-563: an emphasis by pick sets apart series, x values or single points", () => {
+  const picked = (picks) =>
+    change((v) => (v.emphasis = { mode: "pick", picks }));
+  assert.deepEqual(
+    validateChart(
+      picked([
+        { series: "North" },
+        { x: "2026-02" },
+        { series: "South", x: "2026-01" },
+      ]),
+    ),
+    [],
+  );
+  const refused = (value) =>
+    validateChart(value).map((item) => [item.code, item.path]);
+  assert.deepEqual(refused(picked([])), [["missing-prop", "emphasis.picks"]]);
+  assert.deepEqual(refused(picked([{}])), [
+    ["missing-prop", "emphasis.picks[0]"],
+  ]);
+  assert.deepEqual(refused(picked([{ series: "East" }])), [
+    ["unknown-reference", "emphasis.picks[0].series"],
+  ]);
+  assert.deepEqual(refused(picked([{ x: "2027-01" }])), [
+    ["unknown-reference", "emphasis.picks[0].x"],
+  ]);
+  assert.deepEqual(refused(picked([{ series: "North", y: 2 }])), [
+    ["unknown-prop", "emphasis.picks[0].y"],
+  ]);
+  assert.deepEqual(
+    refused(
+      change(
+        (v) =>
+          (v.emphasis = {
+            mode: "pick",
+            pick: "North",
+            picks: [{ x: "2026-01" }],
+          }),
+      ),
+    ),
+    [["unknown-prop", "emphasis.picks"]],
+    "pick and picks together are refused",
+  );
+  // Rules of single points need no reference line.
+  for (const rule of ["largest", "smallest", "latest"])
+    assert.deepEqual(
+      validateChart(change((v) => (v.emphasis = { mode: "rule", rule }))),
+      [],
+      rule,
+    );
+
+  // Normal form: each pick once, x values as the data holds them, one whole series is `pick`.
+  const normal = (picks) => normalizeChart(picked(picks)).emphasis;
+  assert.deepEqual(normal([{ series: "North" }, { series: "North" }]), {
+    mode: "pick",
+    rule: null,
+    pick: "North",
+  });
+  assert.deepEqual(
+    normal([{ x: "2026-02" }, { series: "South", x: "2026-01" }]),
+    {
+      mode: "pick",
+      rule: null,
+      pick: null,
+      picks: [
+        { series: null, x: "2026-02" },
+        { series: "South", x: "2026-01" },
+      ],
+    },
+  );
+  assert.equal(
+    "picks" in
+      normalizeChart(
+        change((v) => (v.emphasis = { mode: "pick", pick: "North" })),
+      ).emphasis,
+    false,
+    "a chart without picks keeps its normal form",
+  );
+
+  // Written back and read again: the same chart.
+  const text = BASE_TEXT.replace(
+    "parts:",
+    "emphasis: { mode: pick, picks: [{ x: 2026-02 }] }\nparts:",
+  );
+  const first = loadChart(text);
+  assert.deepEqual(first.diagnostics, []);
+  assert.deepEqual(first.chart.emphasis.picks, [
+    { series: null, x: "2026-02" },
+  ]);
+  const written = serializeChart(first.chart);
+  assert.match(written, /picks:/);
+  assert.deepEqual(loadChart(written).chart, first.chart, written);
+  const steps = loadChart(
+    `${text}steps:\n  - { id: one, state: { emphasis: { mode: pick, picks: [{ x: 2026-01 }] } } }\n`,
+  );
+  assert.deepEqual(steps.diagnostics, []);
+  assert.deepEqual(steps.chart.steps[0].state.emphasis.picks, [
+    { series: null, x: "2026-01" },
+  ]);
+  assert.deepEqual(loadChart(serializeChart(steps.chart)).chart, steps.chart);
+});
+
+test("DG-563: panels split by series without `by`, with a column count and a baseline", () => {
+  const value = {
+    ...base(),
+    panels: { columns: 2, baseline: "South" },
+  };
+  assert.deepEqual(validateChart(value), []);
+  const chart = normalizeChart(value);
+  assert.deepEqual(chart.panels, {
+    by: null,
+    order: "data",
+    sharedScale: true,
+    columns: 2,
+    baseline: "South",
+    title: null,
+  });
+  // Written back, the settings left at nothing stay out.
+  const written = serializeChart(chart);
+  assert.match(written, /panels:/);
+  assert.doesNotMatch(written, /by: null|columns: null|baseline: null/);
+  assert.deepEqual(loadChart(written).chart, chart);
+  // A baseline also stands with panels by the series column itself.
+  assert.deepEqual(
+    validateChart({
+      ...base(),
+      panels: { by: "region", baseline: "South" },
+    }),
+    [],
+  );
+  // An empty mapping is one panel per series.
+  assert.equal(normalizeChart({ ...base(), panels: {} }).panels.by, null);
+});
+
+test("DG-563: a panel title holds value placeholders and the panel's name", () => {
+  const value = {
+    ...base(),
+    panels: { title: "{panel.name}: {latest.value} ({change.text})" },
+  };
+  assert.deepEqual(validateChart(value), []);
+  const chart = normalizeChart(value);
+  assert.equal(chart.panels.title, value.panels.title);
+  assert.deepEqual(loadChart(serializeChart(chart)).chart, chart);
 });
 
 test("a source over the byte limit is not parsed", () => {
@@ -698,6 +885,9 @@ test("the written text keeps one row per line and leaves silent defaults out", (
     by: "region",
     order: "data",
     sharedScale: true,
+    columns: null,
+    baseline: null,
+    title: null,
   });
   assert.deepEqual(full.steps[2], {
     id: "third",
@@ -786,4 +976,51 @@ test("the starters are valid line charts on the same sample", () => {
     "two-charts": ["figure", "figure", "figure", "figure", "chart", "chart"],
     "small-charts": ["chart", "chart", "chart", "chart"],
   });
+});
+
+/** DG-563: sales by region against a goal per row, with a target mark on `goal`. */
+const GOALS = (mark = "{ id: goal, kind: target, column: goal }") => `chart: 1
+title: Sales against goal
+form: line
+data:
+  columns:
+    - { key: month, label: Month, type: date }
+    - { key: region, label: Region, type: text }
+    - { key: sales, label: Sales, type: number }
+    - { key: goal, label: Goal, type: number }
+  rows:
+    - [2026-01, North, 10, 12]
+    - [2026-02, North, 11, 12]
+encoding: { x: month, y: sales, series: region }
+marks:
+  - ${mark}
+parts:
+  - { id: chart, kind: chart, width: full }
+`;
+
+test("a target reads a number column the encoding does not draw, and is written back as read", () => {
+  const { chart, diagnostics } = loadChart(GOALS());
+  assert.deepEqual(diagnostics, []);
+  assert.deepEqual(chart.marks, [
+    { id: "goal", kind: "target", column: "goal", label: "" },
+  ]);
+  const written = serializeChart(chart);
+  assert.match(written, /kind: target\n {4}column: goal\n/);
+  assert.deepEqual(loadChart(written).chart.marks, chart.marks);
+  const codes = (mark) =>
+    loadChart(GOALS(mark)).diagnostics.map((item) => item.code);
+  // A column the data lacks, a text column, a drawn column, a missing column.
+  assert.ok(
+    codes("{ id: goal, kind: target, column: plan }").includes(
+      "unknown-column",
+    ),
+  );
+  assert.ok(codes("{ id: goal, kind: target, column: region }").length > 0);
+  assert.ok(
+    codes("{ id: goal, kind: target, column: sales }").includes("bad-encoding"),
+  );
+  assert.ok(codes("{ id: goal, kind: target }").includes("missing-prop"));
+  assert.ok(
+    codes("{ id: goal, kind: target, column: goal, value: 3 }").length > 0,
+  );
 });

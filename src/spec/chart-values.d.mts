@@ -80,6 +80,11 @@ export interface NamedValue extends Pick<ChartWriting, "format"> {
   name: string;
   value: number;
 }
+/** DG-563: one drawn value; `name` is its series, or with one series its x value as written. */
+export interface NamedPoint extends NamedValue {
+  /** The x value as a reader reads it. */
+  at: string;
+}
 /** `format` and `language` (DG-559): the first y column's format and the chart's language. */
 export interface ChartValues extends ChartWriting {
   /** Decimals numbers are written with: the most any y value has, at most 3. */
@@ -97,7 +102,46 @@ export interface ChartValues extends ChartWriting {
   average: { last: number } | null;
   /** The series with the largest last minus first; `value` is that difference. */
   gain: NamedValue | null;
-  emphasis: { mode: EmphasisMode; key: string | null; name: string | null };
+  emphasis: {
+    mode: EmphasisMode;
+    /** The first series drawn in colour; null when none is. */
+    key: string | null;
+    /** DG-563: every series drawn in colour, in data order. */
+    keys: string[];
+    /** DG-563: the single points set apart; `series` null: every point at that x. */
+    marks: {
+      series: string | null;
+      x: string | number;
+      value: number | null;
+    }[];
+    name: string | null;
+    /** DG-563: the one point set apart, when exactly one is. */
+    point: NamedPoint | null;
+    /** Its x value as written; also of one x value set apart. */
+    at: string | null;
+  };
+  /** DG-563: the largest and smallest single value; null when the columns' units differ. */
+  largest: NamedPoint | null;
+  smallest: NamedPoint | null;
+  /** The last value of the emphasised series, else of the first; `name` is the series. */
+  latest: NamedPoint | null;
+  /** That series from its first to its last value; `text` is a phrase such as "rose by 7 pp". */
+  change:
+    | (Omit<NamedValue, "name"> & {
+        /** Without a sign; null from 0, and for a percent. */
+        percent: number | null;
+        from: string;
+        text: string;
+      })
+    | null;
+  /** Its last value against the reference line; `text` such as "6 pp below Target". */
+  gap: (Omit<NamedValue, "name"> & { text: string }) | null;
+  /** What adds most to the sum; `share` in percent, null when a part is negative. */
+  contributor: (NamedValue & { share: number | null }) | null;
+  /** The values of a chart with one series; `below` null without a reference line. */
+  points: { count: number; below: number | null } | null;
+  /** DG-563: given for the values of one panel (`panelChartValues`). */
+  panel?: { name: string };
 }
 export interface ChartValueOptions {
   /** A step of the walkthrough; the chart as authored when absent. */
@@ -106,6 +150,12 @@ export interface ChartValueOptions {
 export declare function computeChartValues(
   chart: Chart,
   options?: ChartValueOptions,
+): ChartValues;
+/** DG-563: the values of one panel, from its data alone, for its title. */
+export declare function panelChartValues(
+  chart: Chart,
+  panel: ChartCell,
+  options?: ChartValueOptions & { name?: string },
 ): ChartValues;
 export declare function chartPanels(
   chart: Chart,
@@ -159,6 +209,16 @@ export declare function formatChartX(
   type: ColumnType | undefined,
   writing?: ChartWriting,
 ): string;
+/** DG-563: a headline offered from the data: `text` with placeholders, `reads` as it reads now. */
+export interface HeadlineSuggestion {
+  text: string;
+  reads: string;
+}
+export declare const SUGGESTIONS_MAX: number;
+export declare function headlineSuggestions(
+  chart: Chart,
+  options?: ChartValueOptions,
+): HeadlineSuggestion[];
 export declare function fillChartText(
   text: string,
   values: ChartValues,

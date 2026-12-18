@@ -74,6 +74,27 @@ const WORDS = Object.freeze({
     limitAt: "Limit at {value}",
     axisShortened: "The axis is shortened after {value}",
     range: "Range",
+    rose: "rose by {size}",
+    fell: "fell by {size}",
+    unchanged: "did not change",
+    atLine: "on {line}",
+    low: "{name}, lowest ({x})",
+    lowUntil: "{name}, lowest until {at} ({x})",
+    gap: "{name}, gap to {line} ({value})",
+    largestPart: "Largest part",
+    suggestPoint:
+      "{emphasis.name} stands out: {emphasis.value} ({emphasis.at})",
+    suggestPointOne: "{emphasis.at} stands out: {emphasis.value}",
+    suggestChange: "{latest.name} {change.text} since {change.from}",
+    suggestGap: "{latest.name} ends {gap.text}",
+    suggestBelow: "{below.count} of {series.count} end below {reference.label}",
+    suggestBelowOne:
+      "{values.below} of {values.count} values are below {reference.label}",
+    suggestLargest:
+      "{largest.name} has the highest value: {largest.value} ({largest.at})",
+    suggestLargestOne: "The highest value is {largest.value} ({largest.at})",
+    suggestContributor:
+      "{contributor.name} makes up {contributor.share} % of the total",
   }),
   de: Object.freeze({
     noData: "Keine Daten",
@@ -110,6 +131,28 @@ const WORDS = Object.freeze({
     limitAt: "Grenze bei {value}",
     axisShortened: "Die Achse ist nach {value} verkürzt",
     range: "Bereich",
+    rose: "stieg um {size}",
+    fell: "fiel um {size}",
+    unchanged: "blieb gleich",
+    atLine: "auf {line}",
+    low: "{name}, Tiefstwert ({x})",
+    lowUntil: "{name}, Tiefstwert bis {at} ({x})",
+    gap: "{name}, Abstand zu {line} ({value})",
+    largestPart: "Größter Anteil",
+    suggestPoint:
+      "{emphasis.name} sticht heraus: {emphasis.value} ({emphasis.at})",
+    suggestPointOne: "{emphasis.at} sticht heraus: {emphasis.value}",
+    suggestChange: "{latest.name} {change.text} seit {change.from}",
+    suggestGap: "{latest.name} endet {gap.text}",
+    suggestBelow:
+      "{below.count} von {series.count} enden unter {reference.label}",
+    suggestBelowOne:
+      "{values.below} von {values.count} Werten liegen unter {reference.label}",
+    suggestLargest:
+      "{largest.name} hat den höchsten Wert: {largest.value} ({largest.at})",
+    suggestLargestOne: "Der höchste Wert ist {largest.value} ({largest.at})",
+    suggestContributor:
+      "{contributor.name} macht {contributor.share} % der Summe aus",
   }),
   fr: Object.freeze({
     noData: "Aucune donnée",
@@ -146,6 +189,29 @@ const WORDS = Object.freeze({
     limitAt: "Limite à {value}",
     axisShortened: "L’axe est raccourci après {value}",
     range: "Plage",
+    rose: "a augmenté de {size}",
+    fell: "a baissé de {size}",
+    unchanged: "n’a pas changé",
+    atLine: "sur {line}",
+    low: "{name}, minimum ({x})",
+    lowUntil: "{name}, minimum jusqu’à {at} ({x})",
+    gap: "{name}, écart avec {line} ({value})",
+    largestPart: "Plus grande part",
+    suggestPoint:
+      "{emphasis.name} se démarque : {emphasis.value} ({emphasis.at})",
+    suggestPointOne: "{emphasis.at} se démarque : {emphasis.value}",
+    suggestChange: "{latest.name} {change.text} depuis {change.from}",
+    suggestGap: "{latest.name} finit {gap.text}",
+    suggestBelow:
+      "{below.count} sur {series.count} finissent sous {reference.label}",
+    suggestBelowOne:
+      "{values.below} valeurs sur {values.count} sont sous {reference.label}",
+    suggestLargest:
+      "{largest.name} a la valeur la plus élevée : {largest.value} ({largest.at})",
+    suggestLargestOne:
+      "La valeur la plus élevée est {largest.value} ({largest.at})",
+    suggestContributor:
+      "{contributor.name} représente {contributor.share} % du total",
   }),
   es: Object.freeze({
     noData: "Sin datos",
@@ -182,6 +248,27 @@ const WORDS = Object.freeze({
     limitAt: "Límite en {value}",
     axisShortened: "El eje está acortado después de {value}",
     range: "Intervalo",
+    rose: "subió {size}",
+    fell: "bajó {size}",
+    unchanged: "no cambió",
+    atLine: "en {line}",
+    low: "{name}, mínimo ({x})",
+    lowUntil: "{name}, mínimo hasta {at} ({x})",
+    gap: "{name}, diferencia con {line} ({value})",
+    largestPart: "Mayor parte",
+    suggestPoint: "{emphasis.name} destaca: {emphasis.value} ({emphasis.at})",
+    suggestPointOne: "{emphasis.at} destaca: {emphasis.value}",
+    suggestChange: "{latest.name} {change.text} desde {change.from}",
+    suggestGap: "{latest.name} termina {gap.text}",
+    suggestBelow:
+      "{below.count} de {series.count} terminan por debajo de {reference.label}",
+    suggestBelowOne:
+      "{values.below} de {values.count} valores están por debajo de {reference.label}",
+    suggestLargest:
+      "{largest.name} tiene el valor más alto: {largest.value} ({largest.at})",
+    suggestLargestOne: "El valor más alto es {largest.value} ({largest.at})",
+    suggestContributor:
+      "{contributor.name} supone el {contributor.share} % del total",
   }),
   it: Object.freeze({
     noData: "Nessun dato",
@@ -218,6 +305,27 @@ const WORDS = Object.freeze({
     limitAt: "Limite a {value}",
     axisShortened: "L’asse è accorciato dopo {value}",
     range: "Intervallo",
+    rose: "aumenta di {size}",
+    fell: "cala di {size}",
+    unchanged: "non cambia",
+    atLine: "su {line}",
+    low: "{name}, minimo ({x})",
+    lowUntil: "{name}, minimo fino a {at} ({x})",
+    gap: "{name}, distanza da {line} ({value})",
+    largestPart: "Parte maggiore",
+    suggestPoint: "{emphasis.name} spicca: {emphasis.value} ({emphasis.at})",
+    suggestPointOne: "{emphasis.at} spicca: {emphasis.value}",
+    suggestChange: "{latest.name} {change.text} da {change.from}",
+    suggestGap: "{latest.name} chiude {gap.text}",
+    suggestBelow:
+      "{below.count} su {series.count} chiudono sotto {reference.label}",
+    suggestBelowOne:
+      "{values.below} valori su {values.count} sono sotto {reference.label}",
+    suggestLargest:
+      "{largest.name} ha il valore più alto: {largest.value} ({largest.at})",
+    suggestLargestOne: "Il valore più alto è {largest.value} ({largest.at})",
+    suggestContributor:
+      "{contributor.name} rappresenta il {contributor.share} % del totale",
   }),
   pt: Object.freeze({
     noData: "Sem dados",
@@ -254,6 +362,28 @@ const WORDS = Object.freeze({
     limitAt: "Limite em {value}",
     axisShortened: "O eixo está encurtado depois de {value}",
     range: "Intervalo",
+    rose: "subiu {size}",
+    fell: "desceu {size}",
+    unchanged: "não mudou",
+    atLine: "em {line}",
+    low: "{name}, mínimo ({x})",
+    lowUntil: "{name}, mínimo até {at} ({x})",
+    gap: "{name}, diferença para {line} ({value})",
+    largestPart: "Maior parte",
+    suggestPoint:
+      "{emphasis.name} destaca-se: {emphasis.value} ({emphasis.at})",
+    suggestPointOne: "{emphasis.at} destaca-se: {emphasis.value}",
+    suggestChange: "{latest.name} {change.text} desde {change.from}",
+    suggestGap: "{latest.name} termina {gap.text}",
+    suggestBelow:
+      "{below.count} de {series.count} terminam abaixo de {reference.label}",
+    suggestBelowOne:
+      "{values.below} de {values.count} valores estão abaixo de {reference.label}",
+    suggestLargest:
+      "{largest.name} tem o valor mais alto: {largest.value} ({largest.at})",
+    suggestLargestOne: "O valor mais alto é {largest.value} ({largest.at})",
+    suggestContributor:
+      "{contributor.name} representa {contributor.share} % do total",
   }),
   nl: Object.freeze({
     noData: "Geen gegevens",
@@ -290,6 +420,27 @@ const WORDS = Object.freeze({
     limitAt: "Grens bij {value}",
     axisShortened: "De as is ingekort na {value}",
     range: "Bereik",
+    rose: "steeg met {size}",
+    fell: "daalde met {size}",
+    unchanged: "bleef gelijk",
+    atLine: "op {line}",
+    low: "{name}, laagste waarde ({x})",
+    lowUntil: "{name}, laagste waarde tot {at} ({x})",
+    gap: "{name}, afstand tot {line} ({value})",
+    largestPart: "Grootste deel",
+    suggestPoint: "{emphasis.name} valt op: {emphasis.value} ({emphasis.at})",
+    suggestPointOne: "{emphasis.at} valt op: {emphasis.value}",
+    suggestChange: "{latest.name} {change.text} sinds {change.from}",
+    suggestGap: "{latest.name} eindigt {gap.text}",
+    suggestBelow:
+      "{below.count} van {series.count} eindigen onder {reference.label}",
+    suggestBelowOne:
+      "{values.below} van {values.count} waarden liggen onder {reference.label}",
+    suggestLargest:
+      "{largest.name} heeft de hoogste waarde: {largest.value} ({largest.at})",
+    suggestLargestOne: "De hoogste waarde is {largest.value} ({largest.at})",
+    suggestContributor:
+      "{contributor.name} is goed voor {contributor.share} % van het totaal",
   }),
 });
 

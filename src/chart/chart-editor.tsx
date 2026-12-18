@@ -125,6 +125,7 @@ import {
   type ChartSheetSelection,
   type SheetWidth,
 } from "./chart-sheet";
+import { readValueSelection } from "./chart-sheet-shared";
 import { SHEET_MIN_WIDTHS, sizeAdjusted } from "./chart-sizes.mjs";
 
 export type { ChartEditorView };
@@ -1104,6 +1105,22 @@ function selectionExists(chart: Chart, selection: ChartSheetSelection) {
     if (isCardChart(chart)) return false;
     try {
       return chartSeries(chart).some((item) => item.key === selection.id);
+    } catch {
+      return false;
+    }
+  }
+  if (selection.kind === "value") {
+    // DG-563: one value stays selected while its series and its x value are in the data.
+    const value = readValueSelection(selection.id);
+    if (!value || isCardChart(chart)) return false;
+    const at = chart.data.columns.findIndex(
+      (column) => column.key === chart.encoding.x,
+    );
+    try {
+      return (
+        chartSeries(chart).some((item) => item.key === value.series) &&
+        chart.data.rows.some((row) => String(row[at]) === String(value.x))
+      );
     } catch {
       return false;
     }

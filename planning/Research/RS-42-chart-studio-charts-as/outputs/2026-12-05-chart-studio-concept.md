@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Chart Studio verdict and concept"
 description: "Why the current chart editor fails, how Atlas compares with editorial chart platforms, and the concept the owner chose on 2026-12-05: one chart asset kind, a story-first full-screen workbench, on-chart editing and chart walkthroughs."
 tags: ["research", "output", "RS-42"]
-timestamp: "2026-12-18T07:30:37Z"
+timestamp: "2026-12-18T11:01:24Z"
 status: "review"
 ---
 
@@ -379,6 +379,34 @@ Conversion round (owner, 2026-12-17, on the before-and-after pictures of the old
 - Product calls: a waterfall can lie and show its increases or its decreases first. A missing
   value of a line or an area stays a gap, is bridged, or counts as 0 and is then drawn at 0.
 
+Devices round (product calls, 2026-12-17, DG-563).
+
+- A text is about one series: the emphasised one, else the first. "Latest", "change" and "gap to
+  the line" read that one, so moving the emphasis moves the sentence with it.
+- "Rose by 7 pp" and "6 pp below Target" are values too, whole phrases in the chart's language with
+  their unit. An author who types "rose" has a false headline as soon as the number falls; one who
+  inserts the phrase does not.
+- The largest contributor is a share of the sum only where a sum means something: not for rates
+  outside a form that shows a whole, and without a share where amounts are negative.
+- The menu that inserts a value lists only what has a value now, under four headings.
+- Emphasis of single marks: a pick names a whole series, every value at one x, or one value; up to
+  20 together. The largest, the smallest and the latest value are rules that follow the data. A
+  value set apart keeps its colour and every other mark turns grey; a line gets a dot there and no
+  new label. A drawing that cannot tell its marks apart (areas, streams, heat grids, waterfalls,
+  funnels) says so in a check instead of drawing something wrong.
+- A first click on a mark selects its series, a second one the value; the toolbar makes it the
+  story, so a click keeps meaning "select" everywhere on the chart.
+- Two colours against a threshold are two more values of a reference line's shade ("good above",
+  "good below"), not a new control. The line chart fills between the line and the value, the good
+  side in the story colour and the other in red; it follows the one line, else the emphasised one,
+  and fills nothing when that is unclear.
+- A target per row is a column of the data, one tick per row at its x; the mark only names the
+  column. Dragging a tick writes the cell. It follows the one series, else the emphasised one, like
+  the two-colour fill, and is added from the inspector, since it needs a column chosen.
+- Headline suggestions are written by rule, never by a model, as text with placeholders, at most
+  four, in the order a reader asks: what stands out, the change, the gap at the end, how many are
+  below, the highest, the largest share. Only forms whose values are amounts of series get them.
+  They head the headline's value menu, so no control is added, and MCP `read` answers the same.
 
 The owner also asked that the design think like someone who makes all sorts of charts and tells
 stories with them, and use the full breadth of the library and the public gallery.

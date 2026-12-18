@@ -36,7 +36,8 @@ export interface PlotBox {
   bottom: number;
 }
 /** The part of a mark that is dragged. */
-export type MarkPart = "value" | "from" | "to" | "point" | "text";
+/** DG-563: `tick`, one tick of a target, which sets its row's cell. */
+export type MarkPart = "value" | "from" | "to" | "point" | "text" | "tick";
 export interface RangeLike {
   id: string;
   axis: "x" | "y";
@@ -46,7 +47,15 @@ export interface RangeLike {
 export type PlotMark =
   | { kind: "reference-line"; id: string; value: number }
   | ({ kind: "range" } & RangeLike)
-  | { kind: "note"; id: string };
+  | { kind: "note"; id: string }
+  | {
+      kind: "target";
+      id: string;
+      /** One tick: its x value, its value and the row of the data it is read from. */
+      x: string | number;
+      value: number;
+      row: number;
+    };
 
 export function nearestIndex(positions: readonly number[], px: number): number;
 export function axesOf(
@@ -67,6 +76,10 @@ export function valueAtPixel(
   px: number,
   fine?: boolean,
 ): number | null;
+export function dataXAtPixel(
+  geometry: PlotGeometry,
+  px: number,
+): string | number | null;
 export function xAtPixel(
   geometry: PlotGeometry,
   px: number,

@@ -36,3 +36,14 @@ test("real imports are still found", () => {
     ["a", "b", "c", "d", "e", "f"],
   );
 });
+
+test("a quoted word ending in from is not an import", () => {
+  // DG-563: an exported list of value names holds "change.from"; the scan read
+  // the text up to the next quote as a package named ",\n  ".
+  assert.deepEqual(
+    importSpecifiers(
+      'export const NAMES = [\n  "change.from",\n  "gap.text",\n  "from",\n];\n',
+    ),
+    [],
+  );
+});

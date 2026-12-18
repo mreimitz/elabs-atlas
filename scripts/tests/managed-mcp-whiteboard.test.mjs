@@ -43,7 +43,7 @@ const actorFor = (id, now = Date.now()) => ({
  * only for its author. The protocol runs with an in-memory retry store, so a
  * repeated write with the same key replays instead of saving again.
  */
-async function whiteboardWorld({ readerId } = {}) {
+async function whiteboardWorld({ readerId, whiteboardExports } = {}) {
   const { createManagedTools } =
     await import("../../server/managed/mcp/tools.mjs");
   const { loadWhiteboard } =
@@ -229,6 +229,7 @@ async function whiteboardWorld({ readerId } = {}) {
   const stub = {};
   const tools = createManagedTools({
     appOrigin: "https://atlas.test",
+    whiteboardExports,
     reads,
     writes,
     history: stub,
@@ -2550,4 +2551,110 @@ test("DG-541: restore brings deleted objects back as one new revision; dryRun li
   );
   assert.equal((await call({ ...now }, reader)).ok, false);
   assert.equal(saves.length, 1);
+});
+
+/** DG-542: an export service that keeps every link call and answers what `answer` gives. */
+function exportService(answer) {
+  const calls = [];
+  return {
+    calls,
+    async link(input) {
+      calls.push(input);
+      return answer(input);
+    },
+  };
+}
+
+test("DG-542: render and export hand the export service the person's call and answer its private link", async () => {
+  const REVISION = ID(7001);
+  const service = exportService(({ format, scope, scale, pages }) => ({
+    format,
+    revisionId: REVISION,
+    publicationId: null,
+    ...(format === "png"
+      ? { scope, scale, width: 200 * scale, height: 100 * scale }
+      : { pages, pageCount: pages.length }),
+    url: "https://atlas.test/api/v1/documents/x/whiteboard-export?token=t",
+    expiresAt: "2026-12-18T10:05:00.000Z",
+    recordId: "record-1",
+    file: Buffer.from("never answered"),
+  }));
+  const { call, board, author } = await whiteboardWorld({
+    whiteboardExports: service,
+  });
+  const png = await call({ verb: "render", documentId: board });
+  assert.equal(png.ok, true, JSON.stringify(png.value));
+  assert.deepEqual(service.calls.at(-1), {
+    actor: author,
+    documentId: board,
+    theme: "light",
+    format: "png",
+    scope: { type: "board" },
+    scale: 1,
+  });
+  assert.deepEqual(png.value, {
+    verb: "render",
+    documentId: board,
+    revisionId: REVISION,
+    publicationId: null,
+    scope: { type: "board" },
+    scale: 1,
+    width: 200,
+    height: 100,
+    url: "https://atlas.test/api/v1/documents/x/whiteboard-export?token=t",
+    expiresAt: "2026-12-18T10:05:00.000Z",
+    recordId: "record-1",
+  });
+  const pdf = await call({
+    verb: "export",
+    documentId: board,
+    theme: "dark",
+    pages: [{ step: "st-1" }, { frame: "f-1" }],
+  });
+  assert.equal(pdf.ok, true, JSON.stringify(pdf.value));
+  assert.deepEqual(service.calls.at(-1), {
+    actor: author,
+    documentId: board,
+    theme: "dark",
+    format: "pdf",
+    pages: [{ step: "st-1" }, { frame: "f-1" }],
+  });
+  assert.equal(pdf.value.pageCount, 2);
+  assert.equal(pdf.value.scope, undefined);
+  assert.equal(pdf.value.file, undefined);
+});
+
+test("DG-542: a missing part answers target; a render refusal keeps its code; access lost is not-found", async () => {
+  const { RenderJobError } =
+    await import("../../server/managed/render-jobs.mjs");
+  let refuse;
+  const service = exportService(() => {
+    throw refuse;
+  });
+  const { call, board } = await whiteboardWorld({ whiteboardExports: service });
+  refuse = new RenderJobError("target-missing", 422);
+  const scope = { type: "frame", id: "f-none" };
+  const missing = await call({ verb: "render", documentId: board, scope });
+  assert.equal(missing.ok, true);
+  assert.deepEqual(missing.value, {
+    verb: "render",
+    documentId: board,
+    target: { code: "target-missing", scope },
+  });
+  const pages = [{ frame: "f-none" }];
+  const page = await call({ verb: "export", documentId: board, pages });
+  assert.deepEqual(page.value.target, { code: "target-missing", pages });
+
+  refuse = new RenderJobError("render-unavailable", 503, {
+    reason: "not-configured",
+  });
+  const off = await call({ verb: "render", documentId: board });
+  assert.equal(off.ok, false);
+  assert.equal(off.value.code, "render-unavailable");
+  assert.equal(off.value.retryable, false);
+
+  refuse = new StoreError("export-access-changed");
+  const lost = await call({ verb: "export", documentId: board, pages });
+  assert.equal(lost.ok, false);
+  assert.equal(lost.value.code, "not-found");
 });

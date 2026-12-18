@@ -2217,7 +2217,8 @@ test("contract: CreateStoryPdfRequest takes route and revisionId; a record's rou
   // 1.94.0 (DG-542) copying a whiteboard (copyWhiteboard).
   // 1.95.0 (DG-581) a document design zone takes on: closing, the closing band.
   // 1.96.0 (DG-557) a history entry that Atlas wrote itself says so.
-  assert.equal(contract.info.version, "1.96.0");
+  // 1.97.0 (DG-542) exporting a whiteboard as a PNG or PDF (createWhiteboardExport, getWhiteboardExport).
+  assert.equal(contract.info.version, "1.97.0");
   const body = contract.components.schemas.CreateStoryPdfRequest;
   assert.deepEqual(Object.keys(body.properties), [
     "acknowledgeUngoverned",

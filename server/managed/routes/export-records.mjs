@@ -65,6 +65,27 @@ export function exportRecordsAdapter({ records } = {}) {
             }),
         }
       : {}),
+    // DG-542: a whiteboard export's record, written by the whiteboard export service.
+    ...(typeof records.recordWhiteboardExport === "function"
+      ? {
+          recordWhiteboardExport: ({
+            actor,
+            documentId,
+            revisionId,
+            publicationId,
+            format,
+            requestId,
+          }) =>
+            records.recordWhiteboardExport({
+              actor,
+              documentId,
+              revisionId,
+              publicationId,
+              format,
+              requestId,
+            }),
+        }
+      : {}),
   });
 }
 

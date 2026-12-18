@@ -28,6 +28,9 @@ import { WHITEBOARD_STARTERS } from "../../src/spec/whiteboard-starters.mjs";
 import { WHITEBOARD_LIMITS } from "../../src/spec/whiteboard-source.mjs";
 import { createManagedReadServices } from "../../server/managed/read-services.mjs";
 import { createWhiteboardScopes } from "../../server/managed/whiteboard-scope.mjs";
+import { createWhiteboardExports } from "../../server/managed/whiteboard-exports.mjs";
+import { createExportRecords } from "../../server/managed/export-records.mjs";
+import { parseCursorKeyring } from "../../server/managed/cursors.mjs";
 import {
   backfillSearchText,
   useSearchTextEngine as setSearchEngine,
@@ -1505,6 +1508,230 @@ areas:\n`,
           }),
           (e) => e.code === "not-found",
         );
+      },
+    );
+    await t.test(
+      "DG-542 C9 to C12: a whiteboard export pins the version its person reads, records it after the draw, serves its link only while that version is still theirs, and refuses an outsider or a grant lost mid-draw with nothing written",
+      async () => {
+        const shelf = await folder("Exports");
+        const made = (
+          await content.create({
+            actor: bob,
+            input: {
+              folderId: shelf.id,
+              title: "Export board",
+              kind: "whiteboard",
+              yaml: WB_SMALL,
+              schemaVersion: "1",
+              dependencySelections: [],
+            },
+            requestId: randomUUID(),
+          })
+        ).value;
+        await (
+          await propose(await record(made.id), await record(made.id), null)
+        )();
+        const published = await record(made.id);
+        assert.ok(published.publicationId, "Rita reads the publication");
+        // Bob's head moves past the publication: he reads (and exports) the head.
+        const head = await saveDraft(
+          made.id,
+          `${WB_SMALL}# head\n`,
+          published.publicationId,
+        );
+        assert.notEqual(head.headRevisionId, published.headRevisionId);
+
+        const readServices = createManagedReadServices({
+          store,
+          tenantId,
+          clock: () => now,
+          loadEngine: () => engine,
+        });
+        const history = createHistoryServices({
+          ...settings,
+          contentServices: content,
+        });
+        const logged = [];
+        const jobs = [];
+        // The seam C11 uses: runs while the page is being drawn.
+        let duringDraw = async () => {};
+        const service = createWhiteboardExports({
+          exports: {
+            configured: true,
+            async whiteboard(job) {
+              jobs.push(job);
+              await duringDraw();
+              if (job.kind === "pdf")
+                return {
+                  pdf: Buffer.from("%PDF-1.7"),
+                  pageCount: job.pageUrl.split("pdf=")[1].split(",").length,
+                };
+              const [width, height] = job.pageUrl
+                .split("size=")[1]
+                .split("x")
+                .map(Number);
+              return { png: Buffer.from("PNG"), width, height };
+            },
+          },
+          scopes: createWhiteboardScopes({
+            store,
+            tenantId,
+            clock: () => now,
+          }),
+          records: createExportRecords(settings),
+          reads: {
+            getDocument: async ({ actor, documentId }) => ({
+              value: await readServices.authoringDocument({
+                actor,
+                documentId,
+              }),
+            }),
+            getRevision: ({ actor, documentId, revisionId }) =>
+              history.revisionWithAuthor({ actor, documentId, revisionId }),
+          },
+          proposals: {
+            getPublishedDocument: ({ actor, documentId }) =>
+              readServices.publishedDocument({ actor, documentId }),
+          },
+          keys: parseCursorKeyring(
+            `k1:${Buffer.alloc(32, 7).toString("base64url")}`,
+          ),
+          tenantId,
+          origin: "https://atlas.test",
+          logger: (entry) => logged.push(entry),
+          clock: () => now,
+        });
+        const exportRows = async () =>
+          (
+            await client.query(
+              "SELECT subject_id,format,source_kind,parts_view,revision_id,publication_id FROM exports WHERE document_id=$1 AND format IS NOT NULL ORDER BY created_at",
+              [made.id],
+            )
+          ).rows;
+        const auditRows = async () =>
+          (
+            await client.query(
+              "SELECT count(*)::int AS n FROM audit WHERE action='export.record' AND details->>'documentId'=$1::text",
+              [made.id],
+            )
+          ).rows[0].n;
+        const tokenOf = (url) => new URL(url).searchParams.get("token");
+        const serve = (actor, url) =>
+          service.serve({ actor, documentId: made.id, token: tokenOf(url) });
+        // A link refusal is the route's 404; the export's own read refuses as the store does.
+        const notFound = (e) => e.code === "not-found" && e.status === 404;
+        const unreadable = (e) => e.code === "not-found";
+
+        // C9: Bob's PNG pins his head revision; Rita's PDF pins the publication. Each is recorded
+        // after its draw, with one export.record audit row.
+        const png = await service.link({
+          actor: bob,
+          documentId: made.id,
+          format: "png",
+          theme: "light",
+          scope: { type: "frame", id: "f-ingest" },
+          scale: 2,
+          requestId: randomUUID(),
+        });
+        assert.equal(png.revisionId, head.headRevisionId);
+        assert.equal(png.publicationId, null);
+        assert.match(
+          jobs[0].pageUrl,
+          new RegExp(`revision=${head.headRevisionId}`),
+        );
+        const pdf = await service.link({
+          actor: rita,
+          documentId: made.id,
+          format: "pdf",
+          theme: "dark",
+          pages: [{ step: "st-1" }, { frame: "f-ingest" }],
+          requestId: randomUUID(),
+        });
+        assert.equal(pdf.publicationId, published.publicationId);
+        assert.equal(pdf.pageCount, 2);
+        assert.match(jobs[1].pageUrl, /&pdf=s\d+,f\d+$/);
+        assert.deepEqual(await exportRows(), [
+          {
+            subject_id: bob.id,
+            format: "png",
+            source_kind: "revision",
+            parts_view: "pinned",
+            revision_id: head.headRevisionId,
+            publication_id: null,
+          },
+          {
+            subject_id: rita.id,
+            format: "pdf",
+            source_kind: "publication",
+            parts_view: "approved",
+            revision_id: published.headRevisionId,
+            publication_id: published.publicationId,
+          },
+        ]);
+        assert.equal(await auditRows(), 2);
+
+        // C10: each link serves its own person only, and an outsider gets the same not-found.
+        assert.equal(String((await serve(bob, png.url)).file), "PNG");
+        assert.equal(String((await serve(rita, pdf.url)).file), "%PDF-1.7");
+        await assert.rejects(serve(bob, pdf.url), notFound);
+        await assert.rejects(serve(oscar, pdf.url), notFound);
+        // A second publication replaces the one Rita's PDF was drawn from: her link closes.
+        const next = await saveDraft(
+          made.id,
+          `${WB_SMALL}# second\n`,
+          published.publicationId,
+        );
+        await (
+          await propose(next, next, published.publicationId)
+        )();
+        assert.notEqual(
+          (await record(made.id)).publicationId,
+          published.publicationId,
+        );
+        logged.length = 0;
+        await assert.rejects(serve(rita, pdf.url), notFound);
+        assert.deepEqual(
+          logged.map((entry) => entry.reason),
+          ["other-publication"],
+        );
+
+        // C12: an outsider's export is not-found before any job or record.
+        const jobsBefore = jobs.length;
+        await assert.rejects(
+          service.link({
+            actor: oscar,
+            documentId: made.id,
+            format: "png",
+            theme: "light",
+            scope: { type: "board" },
+            scale: 1,
+            requestId: randomUUID(),
+          }),
+          unreadable,
+        );
+        assert.equal(jobs.length, jobsBefore);
+
+        // C11: Rita's grant is removed while her page is drawn. The record's transaction decides
+        // again: export-access-changed, and no record, audit row or link.
+        duringDraw = () =>
+          client.query(
+            "DELETE FROM folder_grants WHERE folder_id=$1 AND object_id=$2",
+            [shelf.id, rita.objectId],
+          );
+        await assert.rejects(
+          service.link({
+            actor: rita,
+            documentId: made.id,
+            format: "pdf",
+            theme: "light",
+            pages: [{ frame: "f-ingest" }],
+            requestId: randomUUID(),
+          }),
+          (e) => e.code === "export-access-changed",
+        );
+        assert.equal(jobs.length, jobsBefore + 1, "the page was drawn");
+        assert.equal((await exportRows()).length, 2);
+        assert.equal(await auditRows(), 2);
       },
     );
   } finally {

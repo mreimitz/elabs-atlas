@@ -181,6 +181,7 @@ import {
 } from "./convert-service-client.mjs";
 import { createStoryExports } from "./story-exports.mjs";
 import { createChartRenderImages } from "./chart-render-images.mjs";
+import { createWhiteboardExports } from "./whiteboard-exports.mjs";
 import { createStoryRenderImages } from "./story-render-images.mjs";
 import { renderSetupError } from "./render-jobs.mjs";
 import { createRenderStatus } from "./render-status.mjs";
@@ -2442,6 +2443,15 @@ function composeWith({
               return dependencies.chartRenderImages.render(args);
             },
           }),
+          // DG-542 whiteboard (verbs render, export): read at call time like the chart's,
+          // because the render service is composed below.
+          whiteboardExports: Object.freeze({
+            link: async (args) => {
+              if (typeof dependencies.whiteboardExports?.link !== "function")
+                throw renderSetupError(reasonForRenderStatus(renderStatus));
+              return dependencies.whiteboardExports.link(args);
+            },
+          }),
           // DG-319: tags_get, tags_set and tags_suggest over the tag adapter.
           tags: dependencies.tags,
           // DG-334: the tool groups remembered on the request's API key
@@ -2542,12 +2552,34 @@ function composeWith({
           logger: (event) => logSafely(logger ?? (() => {}), event),
           clock,
         });
+      // DG-542: whiteboard export, drawn by the service for the browser's download and the
+      // whiteboard tool's links (sealed and bound like a chart's, under its own HKDF info).
+      if (
+        dependencies.storyExports?.configured &&
+        dependencies.reads &&
+        typeof dependencies.whiteboards?.version === "function" &&
+        typeof dependencies.exportRecords?.recordWhiteboardExport === "function"
+      )
+        dependencies.whiteboardExports = createWhiteboardExports({
+          exports: dependencies.storyExports,
+          scopes: dependencies.whiteboards,
+          records: dependencies.exportRecords,
+          reads: dependencies.reads,
+          proposals: dependencies.proposals,
+          keys: cursors.keys,
+          tenantId: identityConfig.tenantId,
+          origin: identityConfig.origin,
+          logger: (event) => logSafely(logger ?? (() => {}), event),
+          clock,
+        });
       // Owner decisions 2026-11-07 (story) and 2026-12-07 (chart): a picture link also
       // opens with the asking person's personal API key, checked exactly as /mcp checks it and
       // counted against the same per-key limiter. Without hosted MCP no key
       // is accepted there either.
       if (
-        (dependencies.storyRenderImages || dependencies.chartRenderImages) &&
+        (dependencies.storyRenderImages ||
+          dependencies.chartRenderImages ||
+          dependencies.whiteboardExports) &&
         dependencies.mcp
       )
         dependencies.renderImageKeys = Object.freeze({

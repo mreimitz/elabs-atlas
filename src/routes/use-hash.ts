@@ -377,7 +377,9 @@ export type Route =
   /** DG-560: one chart alone on the page, for the render service. */
   | ({ kind: "chart-picture" } & ChartPictureAddress)
   /** DG-552: one sample drawn in a design draft, for the render service. */
-  | ({ kind: "design-picture" } & DesignPictureAddress);
+  | ({ kind: "design-picture" } & DesignPictureAddress)
+  /** DG-542: one export of a whiteboard, for the render service. */
+  | ({ kind: "board-export" } & BoardExportAddress);
 
 /**
  * DG-560: the page the render service draws one chart from, a picture for the assistant of the
@@ -437,6 +439,55 @@ function designPictureOf(hash: string): DesignPictureAddress | null {
     sample,
     theme: theme === "dark" ? "dark" : "light",
   };
+}
+
+/**
+ * DG-542: the page the render service draws a whiteboard export from (server/managed/
+ * whiteboard-exports.mjs `boardExportPageUrl` writes the address): one box of the board at a pixel
+ * size (`png=<x>,<y>,<w>,<h>&size=<width>x<height>`), or the frames and steps of a PDF in order
+ * (`pdf=f0,s2,…`, src/spec/whiteboard-export.mjs `exportPageToken`).
+ */
+export const BOARD_EXPORT_PREFIX = "board-export/";
+interface BoardExportVersion {
+  id: string;
+  /** Exactly one of the two: the version the render grant reads. */
+  revision?: string;
+  publication?: string;
+  theme: "light" | "dark";
+}
+export type BoardExportAddress = BoardExportVersion &
+  (
+    | {
+        format: "png";
+        box: { x: number; y: number; w: number; h: number };
+        width: number;
+        height: number;
+      }
+    | { format: "pdf"; pages: readonly string[] }
+  );
+const BOARD_EXPORT_ADDRESS =
+  /^board-export\/([^&]+)&(revision|publication)=([^&]+)&theme=(light|dark)&(?:png=([^&]+)&size=([1-9]\d{0,3})x([1-9]\d{0,3})|pdf=([fs](?:0|[1-9]\d{0,3})(?:,[fs](?:0|[1-9]\d{0,3})){0,29}))$/;
+/** The longest side of an exported PNG (src/spec/whiteboard-export.mjs, a test keeps them equal). */
+const BOARD_EXPORT_LONG_SIDE = 8192;
+
+function boardExportOf(hash: string): BoardExportAddress | null {
+  const match = BOARD_EXPORT_ADDRESS.exec(hash);
+  if (!match) return null;
+  const [, id = "", version, versionId = "", theme, rect, width, height, pdf] =
+    match;
+  if (!isCanonicalUuid(id) || !isCanonicalUuid(versionId)) return null;
+  const head: BoardExportVersion = {
+    id,
+    ...(version === "revision"
+      ? { revision: versionId }
+      : { publication: versionId }),
+    theme: theme === "dark" ? "dark" : "light",
+  };
+  if (pdf !== undefined) return { ...head, format: "pdf", pages: pdf.split(",") };
+  const box = readRect(rect ?? "");
+  const size = [Number(width), Number(height)];
+  if (!box || size.some((n) => n > BOARD_EXPORT_LONG_SIDE)) return null;
+  return { ...head, format: "png", box, width: size[0]!, height: size[1]! };
 }
 
 /** DG-289: the story player's hash prefix (navigation.ts `DEEP_LINK_PREFIX` without the `#`). */
@@ -657,6 +708,10 @@ export function parseRoute(hash: string): Route {
     const picture = chartPictureOf(hash.replace(/^#/, ""));
     if (picture) return { kind: "chart-picture", ...picture };
   }
+  if (managedRoutes && head.startsWith(BOARD_EXPORT_PREFIX)) {
+    const board = boardExportOf(hash.replace(/^#/, ""));
+    if (board) return { kind: "board-export", ...board };
+  }
   if (managedRoutes && head.startsWith(DESIGN_PICTURE_PREFIX)) {
     const picture = designPictureOf(hash.replace(/^#/, ""));
     if (picture) return { kind: "design-picture", ...picture };
@@ -837,6 +892,8 @@ export function toHash(route: Route): string {
       return `#${DEV_PREFIX}${route.name}`;
     case "chart-picture":
       return `#${CHART_PICTURE_PREFIX}${route.id}&${route.revision ? `revision=${route.revision}` : `publication=${route.publication}`}&width=${route.width}&theme=${route.theme}`;
+    case "board-export":
+      return `#${BOARD_EXPORT_PREFIX}${route.id}&${route.revision ? `revision=${route.revision}` : `publication=${route.publication}`}&theme=${route.theme}&${route.format === "pdf" ? `pdf=${route.pages.join(",")}` : `png=${[route.box.x, route.box.y, route.box.w, route.box.h].map((n) => String(n + 0)).join(",")}&size=${route.width}x${route.height}`}`;
     case "design-picture":
       return `#${DESIGN_PICTURE_PREFIX}${route.draft}&design=${route.design}&sample=${route.sample}&theme=${route.theme}`;
     case "story":

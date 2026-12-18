@@ -229,6 +229,11 @@ export function chartPicturePageUrl(
   return `/#chart/${documentId}&${version}&width=${width}&theme=${theme}`;
 }
 
+/** DG-542: a whiteboard export's PNG, as `checkedPages` compares it (board-export-route.tsx). */
+const BOARD_PLAN = Object.freeze([
+  Object.freeze({ key: "board", page: "slide" }),
+]);
+
 /** DG-552: the colour schemes a design draft's sample is drawn in. */
 export const DESIGN_PICTURE_THEMES = Object.freeze(["light", "dark"]);
 
@@ -929,6 +934,74 @@ export function createStoryExports({
       } finally {
         log({
           event: "chart-render",
+          outcome,
+          ms: Math.max(0, clock() - started),
+        });
+      }
+    },
+
+    /**
+     * DG-542: one whiteboard export drawn from `pageUrl` (whiteboard-exports.mjs
+     * `boardExportPageUrl`), one job of the person's slots like a story's. The grant reads exactly
+     * the revision or the publication named here, which the caller has just read as the person.
+     * `kind` png → `{ png, width, height }` of the page's one picture; `kind` pdf →
+     * `{ pdf, pageCount }`. `width` is the browser's viewport width (the PNG is the picture's own
+     * size, whatever the viewport). Nothing is kept here.
+     */
+    async whiteboard({
+      actor,
+      documentId,
+      revisionId,
+      publicationId,
+      kind,
+      width = DEFAULT_PNG_WIDTH,
+      pageUrl,
+      signal,
+    }) {
+      requireRender();
+      const started = clock();
+      let outcome = "failed";
+      try {
+        const version =
+          revisionId === undefined ? { publicationId } : { revisionId };
+        if (
+          !CANONICAL_UUID.test(documentId ?? "") ||
+          (revisionId === undefined) === (publicationId === undefined) ||
+          !CANONICAL_UUID.test(revisionId ?? publicationId ?? "") ||
+          !["png", "pdf"].includes(kind) ||
+          !Number.isSafeInteger(width) ||
+          width < MIN_PNG_WIDTH ||
+          width > MAX_PNG_WIDTH ||
+          typeof pageUrl !== "string" ||
+          !pageUrl.startsWith(`/#board-export/${documentId}&`)
+        )
+          throw new RenderJobError("invalid-request", 400);
+        const result = await runJob({
+          actor,
+          manifest: { story: documentId, ...version, scenes: [], sections: [] },
+          kind,
+          width,
+          pageUrl,
+          ...(signal ? { signal } : {}),
+        });
+        if (kind === "pdf") {
+          outcome = "ok";
+          return Object.freeze({ pdf: result.pdf, pageCount: result.pageCount });
+        }
+        const [page] = checkedPages(result, BOARD_PLAN);
+        outcome = "ok";
+        return Object.freeze({
+          png: page.png,
+          width: page.width,
+          height: page.height,
+        });
+      } catch (error) {
+        if (error instanceof RenderJobError) outcome = error.code;
+        throw error;
+      } finally {
+        log({
+          event: "whiteboard-render",
+          kind,
           outcome,
           ms: Math.max(0, clock() - started),
         });

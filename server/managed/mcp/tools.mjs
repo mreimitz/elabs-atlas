@@ -809,6 +809,8 @@ export function createManagedTools({
   blocks,
   whiteboards,
   charts,
+  // DG-542: the whiteboard's verbs render and export.
+  whiteboardExports,
   fileImports,
   toolGroups,
   appOrigin,
@@ -4516,6 +4518,7 @@ export function createManagedTools({
       writes,
       proposals,
       whiteboards,
+      whiteboardExports,
       stories,
       // DG-536: the name of a picture the operation image adds.
       media,

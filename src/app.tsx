@@ -7,7 +7,13 @@ import {
 } from "@elabs-ai/components-ui";
 import { DiagramShell } from "./shell/diagram-shell";
 import { DocumentWorkspace } from "./shell/document-workspace";
-import { navigate, parseRoute, useRoute, type Route } from "./routes/use-hash";
+import {
+  navigate,
+  parseRoute,
+  toHash,
+  useRoute,
+  type Route,
+} from "./routes/use-hash";
 import { browserActions } from "./home/browser-state";
 import { recordOpened } from "./home/browser-history";
 import { useCatalogEntry } from "./catalog/catalog-service";
@@ -56,6 +62,13 @@ const DesignPictureRoute = lazy(() =>
 const ChartPictureRoute = lazy(() =>
   import("./managed/charts/chart-picture-route").then((module) => ({
     default: module.ChartPictureRoute,
+  })),
+);
+
+/** DG-542: the render service's page of one whiteboard export; nobody's reading loads it. */
+const BoardExportRoute = lazy(() =>
+  import("./whiteboard/export/board-export-route").then((module) => ({
+    default: module.BoardExportRoute,
   })),
 );
 
@@ -143,6 +156,7 @@ const APP_LABELS = {
   publication: "Published version", // DG-58
   block: "Block", // DG-165
   story: "Story", // DG-289
+  whiteboard: "Whiteboard", // DG-542
   chart: "Chart", // DG-560
   openFailed: (path: string) => `Could not open ${path}`,
   notHosted:
@@ -171,6 +185,8 @@ export function routeLabel(route: Route): string {
       return APP_LABELS.chart;
     case "design-picture":
       return APP_LABELS.design;
+    case "board-export":
+      return APP_LABELS.whiteboard;
     case "doc":
       return route.path ? fileTitle(route.path) : APP_LABELS.appName;
     case "managed":
@@ -471,6 +487,13 @@ function RouteView({ route }: { route: Route }) {
             key={`${route.id}${route.revision ?? route.publication}${route.width}${route.theme}`}
             address={route}
           />
+        </Suspense>
+      );
+    case "board-export":
+      // DG-542: one whiteboard export, the page the render service draws it from.
+      return (
+        <Suspense fallback={null}>
+          <BoardExportRoute key={toHash(route)} address={route} />
         </Suspense>
       );
     case "design-picture":

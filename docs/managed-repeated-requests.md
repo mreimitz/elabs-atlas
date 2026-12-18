@@ -277,6 +277,7 @@ Records only the caller sees:
 - `createSharedArrangementFolder`: a second folder in Shared with me.
 - `createApiKey`: a second key, up to five.
 - `createExportRecord`: a second export record.
+- `createWhiteboardExport`: a second file and a second export record.
 - `createStoryPdf`: a second export record and PDF.
 - `createExport`: a second export (target only).
 - `authorizeExportDownload`: a second download authorization (target only).

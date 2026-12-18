@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.96.0",
+    "version": "1.97.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -8032,6 +8032,145 @@
           }
         },
         "description": "DG-542 (1.94.0): whoever may read this whiteboard copies the version they read (its head as GET /documents/{documentId} answers it, else its current publication) into the root of their own Personal area. The copy is private and has no origin, so no proposal leads back to the board. Every picture the board shows is filed into the copy's own Media. The charts the board owns and the caller may read are cloned with new IDs, and the copy's placements name the clones; a chart the caller may not read is not cloned and its placement keeps naming the original. Every other placement names the same document as before; nothing of it is copied. Comments, history and publications stay with the board. The same copy rules as POST /copies decide (copy.create): the caller reads every picture and pin of the copied version, and the destination is their own. 400 when the document is not a whiteboard; 404 when the caller may not read it; 409 precondition-failed when the board or one of its charts changed while it was copied, try again. A refusal writes nothing."
+      }
+    },
+    "/api/v1/documents/{documentId}/whiteboard-export": {
+      "post": {
+        "operationId": "createWhiteboardExport",
+        "summary": "export a whiteboard as a PNG of one place or a PDF of frames and steps",
+        "security": [{ "managedSession": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "export.create",
+        "x-work-item": "DG-542",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid", "maxLength": 36 }
+          },
+          { "$ref": "#/components/parameters/Csrf" },
+          { "$ref": "#/components/parameters/Origin" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateWhiteboardExportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The PNG or PDF, drawn before its export record was written and sent only after it.",
+            "headers": {
+              "Cache-Control": {
+                "schema": { "type": "string", "const": "no-store" }
+              },
+              "Content-Disposition": {
+                "schema": { "type": "string", "maxLength": 128 }
+              },
+              "X-Atlas-Export-Record": {
+                "description": "The id of the export record written for this file.",
+                "schema": { "type": "string", "format": "uuid" }
+              },
+              "X-Request-Id": {
+                "schema": { "type": "string", "minLength": 1, "maxLength": 128 }
+              }
+            },
+            "content": {
+              "image/png": {
+                "schema": { "type": "string", "format": "binary" }
+              },
+              "application/pdf": {
+                "schema": { "type": "string", "format": "binary" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": { "$ref": "#/components/responses/Error404" },
+          "409": { "$ref": "#/components/responses/Error409" },
+          "413": { "$ref": "#/components/responses/Error413" },
+          "422": { "$ref": "#/components/responses/Error422" },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
+        },
+        "description": "DG-542 (1.97.0, owner decision 2026-12-05): a PNG of one place on a whiteboard (format png: scope as the whiteboard scope grammar, the board, a frame, an object, a layout, a step, an area or a rectangle, and scale 1, 2 or 3 pixels per board unit; the long side is at most 8192 pixels, a larger scale is drawn smaller) or a PDF of frames and steps in the order given (format pdf: pages, 1 to 30 entries {frame: id} or {step: id}; one landscape A4 page each with its title and caption; an object wholly outside a page's box is not drawn), in theme light or dark. It draws the version of the board the caller reads: the head for a person who reads it as GET /documents/{documentId} does, else the current publication; any other kind, an unknown and an unreadable board are the same 404 not-found. The page is drawn by the private render service from the hosted board export page, which reads as the caller through a one-job render grant that opens only that version; placed documents and the board's own pictures are drawn as neutral boxes, so the grant reads no placed source. Browser session only, with the exact Origin and the session's X-CSRF-Token; a personal API key is the same 404. The body is {acknowledgeUngoverned: true, format, theme, ...} (CreateWhiteboardExportRequest); any other key or value, or any query, is 400; more than 30 pages is 422 too-many-pages before anything is read; a scope or page naming nothing on that version is 422 target-missing. After the file is drawn the server writes an export record (export.create acknowledged as ungoverned, format png or pdf, the drawn revision and, for a publication, the publication) and one export.record audit row; no record, no file. Access lost while the file was drawn is 409 export-access-changed, with no file and no record. Without a usable render service (none configured, its settings not valid, or keys it needs missing) the answer is 503 render-unavailable, not retryable and without Retry-After; with none configured the message is \"This deployment has no render service\" (DG-382); the service busy is 429 capacity-exceeded and its outage or deadline 503, both with Retry-After; a file the service could not draw is 422 render-too-large or 500 render-failed. The MCP whiteboard verbs render and export make the same file (the one MCP exception to the exports exclusion) and answer a link to getWhiteboardExport instead of the bytes."
+      },
+      "get": {
+        "operationId": "getWhiteboardExport",
+        "summary": "read the file a whiteboard (verb render or export) link names",
+        "security": [{ "managedSession": [] }, { "personalApiKey": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-542",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid", "maxLength": 36 }
+          },
+          {
+            "name": "token",
+            "in": "query",
+            "required": true,
+            "description": "The opaque link token of one whiteboard (verb render or export) url (MCP), copied as given. It names nothing in plain text.",
+            "schema": { "type": "string", "minLength": 1, "maxLength": 2048 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The kept file: a PNG or a PDF.",
+            "headers": {
+              "Cache-Control": {
+                "schema": { "type": "string", "const": "no-store" }
+              },
+              "X-Content-Type-Options": {
+                "schema": { "type": "string", "const": "nosniff" }
+              },
+              "Content-Security-Policy": {
+                "schema": {
+                  "type": "string",
+                  "const": "default-src 'none'; sandbox"
+                }
+              },
+              "Cross-Origin-Resource-Policy": {
+                "schema": { "type": "string", "const": "same-origin" }
+              },
+              "Referrer-Policy": {
+                "schema": { "type": "string", "const": "no-referrer" }
+              },
+              "Content-Disposition": {
+                "schema": { "type": "string", "maxLength": 128 }
+              },
+              "X-Request-Id": {
+                "schema": { "type": "string", "minLength": 1, "maxLength": 128 }
+              }
+            },
+            "content": {
+              "image/png": {
+                "schema": { "type": "string", "format": "binary" }
+              },
+              "application/pdf": {
+                "schema": { "type": "string", "format": "binary" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": { "$ref": "#/components/responses/Error404" },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
+        },
+        "description": "DG-542 (1.97.0): the PNG or PDF one whiteboard (verb render or export) call made, for the person who asked only. The token is sealed (the deployment's cursor keyring under its own HKDF info, bound to the tenant and the asking person) and binds the purpose whiteboard-export, the person, the board, the drawn revision or publication, the format, the kept file and an expiry of 5 minutes, the kept file's own. It is bound to the person, not the credential. Exactly one credential is accepted, as for getChartRenderImage: the session cookie, or one 'Authorization: Bearer <personal API key>' checked exactly as /mcp checks it and counted against the same per-key, per-person and process limits (429 with Retry-After). A cookie and a key together are 400 invalid-request; a missing, malformed, unknown, expired or revoked key is 401 with 'WWW-Authenticate: Bearer realm=\"atlas\"'; a key request carrying an Origin header is 403 csrf-invalid, and no CORS headers are sent, so no web page can use a key. Without hosted MCP no key is accepted (401). At request time the board's read runs again as the caller: getDocument and getRevision of the sealed revision while the caller still reads the board's head, or getPublishedDocument, whose publication must still be the sealed one. A token that does not open for the caller (another person, tampered, another kind of seal or a public cursor), another purpose, an expired token, another board than the path's, a board the caller may no longer read, a publication that is no longer the current one and a file no longer kept are all the same 404 not-found; the reason goes only to the server's structured log. Never renders: a dropped file stays 404 until the verb is called again. Cache-Control no-store; X-Content-Type-Options nosniff, a sandboxing Content-Security-Policy, Cross-Origin-Resource-Policy same-origin, Referrer-Policy no-referrer and an inline Content-Disposition. Without a usable render service (none configured, its settings not valid, or keys it needs missing) the answer is 503 render-unavailable, not retryable and without Retry-After; with none configured the message is \"This deployment has no render service\" (DG-382). Reads only: no audit or ETag."
       }
     },
     "/api/v1/documents/{documentId}/move-to-library": {
@@ -27438,7 +27577,7 @@
       "personalApiKey": {
         "type": "http",
         "scheme": "bearer",
-        "description": "A personal Atlas API key (CreatedApiKey.secret) as 'Authorization: Bearer <secret>', for the hosted MCP endpoint (x-managed-mcp, DG-82) and, as the only exceptions among the /api routes, the picture links getStoryRenderImage (DG-227 story (verb render), owner decision 2026-11-07) and getChartRenderImage (DG-560 chart (verb render), owner decision 2026-12-07) and a design draft's preview pictures getDesignDraftPicture and getDesignDraftPdf (DG-552 V4, owner decision 2026-12-18). The request acts as the key's person with that person's current permissions. Every other /api route requires managedSession and never accepts a key."
+        "description": "A personal Atlas API key (CreatedApiKey.secret) as 'Authorization: Bearer <secret>', for the hosted MCP endpoint (x-managed-mcp, DG-82) and, as the only exceptions among the /api routes, the picture links getStoryRenderImage (DG-227 story (verb render), owner decision 2026-11-07) and getChartRenderImage (DG-560 chart (verb render), owner decision 2026-12-07), getWhiteboardExport (DG-542 whiteboard (verbs render and export), owner decision 2026-12-05) and a design draft's preview pictures getDesignDraftPicture and getDesignDraftPdf (DG-552 V4, owner decision 2026-12-18). The request acts as the key's person with that person's current permissions. Every other /api route requires managedSession and never accepts a key."
       },
       "setupSession": {
         "type": "apiKey",
@@ -52504,6 +52643,69 @@
           }
         ]
       },
+      "CreateWhiteboardExportRequest": {
+        "type": "object",
+        "description": "DG-542 (1.97.0): the body of createWhiteboardExport. The caller acknowledges that the downloaded file is ungoverned. format png takes scope and scale and no pages; format pdf takes pages and neither scope nor scale.",
+        "properties": {
+          "acknowledgeUngoverned": { "const": true },
+          "format": { "enum": ["png", "pdf"] },
+          "theme": { "enum": ["light", "dark"] },
+          "scope": {
+            "type": "object",
+            "description": "png: the place to draw, as the whiteboard scope grammar: {type: board}, {type: frame|object|layout|step, id}, {type: area, name} or {type: rect, rect: {x, y, w, h}}.",
+            "properties": {
+              "type": {
+                "enum": [
+                  "board",
+                  "frame",
+                  "object",
+                  "layout",
+                  "step",
+                  "area",
+                  "rect"
+                ]
+              },
+              "id": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "name": { "type": "string", "minLength": 1, "maxLength": 256 },
+              "rect": {
+                "type": "object",
+                "properties": {
+                  "x": { "type": "number" },
+                  "y": { "type": "number" },
+                  "w": { "type": "number", "exclusiveMinimum": 0 },
+                  "h": { "type": "number", "exclusiveMinimum": 0 }
+                },
+                "required": ["x", "y", "w", "h"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["type"],
+            "additionalProperties": false
+          },
+          "scale": {
+            "enum": [1, 2, 3],
+            "description": "png: pixels per board unit; the long side is at most 8192 pixels."
+          },
+          "pages": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 30,
+            "description": "pdf: the pages in order, each {frame: id} or {step: id}.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "frame": { "type": "string", "minLength": 1 },
+                "step": { "type": "string", "minLength": 1 }
+              },
+              "additionalProperties": false,
+              "minProperties": 1,
+              "maxProperties": 1
+            }
+          }
+        },
+        "required": ["acknowledgeUngoverned", "format", "theme"],
+        "additionalProperties": false
+      },
       "CreateStoryPdfRequest": {
         "type": "object",
         "description": "DG-226: the body of createStoryPdf. The caller acknowledges that the downloaded file is ungoverned. Owner decision 2026-11-20 (contract 1.9.0): route names the route to draw (its id; the default route without it) and revisionId the story's head draft to draw instead of its current publication.",
@@ -55064,7 +55266,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.75.0"
+      "version": "4.77.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -55884,7 +56086,8 @@
           "getWhiteboardPlacements",
           "getStoryManifest",
           "listMedia",
-          "copyWhiteboard"
+          "copyWhiteboard",
+          "createWhiteboardExport"
         ],
         "actions": [
           "mcp.connect",
@@ -55893,9 +56096,10 @@
           "publication.read",
           "document.create",
           "document.write",
-          "copy.create"
+          "copy.create",
+          "export.create"
         ],
-        "authorization": "DG-533 facade (contract 4.35.0), opt-in group whiteboards. Each verb calls the same services as the hosted document routes, as the key's person, with the same checks. contract: static, no read. read: getDocument and getRevision for a person who reads the board, else getPublishedDocument (the current publication's revision, source publication, no etag); any other kind and an unreadable board are not-found; a scope resolves through the whiteboard scope resolver under the same document read rule (a scope naming nothing answers target-missing); each placement carries its access by the rule of getWhiteboardPlacements (contract 4.46.0): one whose document the person may not read, or that does not exist, answers only {id, box, access: restricted}. Writes nothing. create: createDocument (kind whiteboard) under document.create in folderId (default the caller's Personal top), with the Public guard (DG-315); the optional idempotencyKey is the content create's. validate: with documentId and operations, getDocument, getRevision and saveRevision as a dry run (document.write); nothing is saved. write: getDocument, getRevision and saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId; a stale one is precondition-failed or conflict naming the current revision; operations apply to expectedRevisionId's text, a refused operation refuses the call; the Public guard applies; revision kind mcp; the generic idempotencyKey replays the first answer's ids. A document that operation place, or insert of a placement, names is first read by the same rule: unreadable and unknown are the same not-found; a part must be a scene of the story (getStoryManifest). With resolution approved (4.48.0; place, insert of a placement, or an update of asset, part or resolution that leaves the placement approved after the last operation) the same read must find the document's current publication, and a part is a scene of that publication: a document without one is invalid-request for a person who reads its head, and a publication the person may not read is the same not-found. Operation image (DG-536, 4.47.0) reads the picture's name with listMedia as the person; whether the board may show the picture is saveRevision's decision, so a picture the person may not use here and an unknown one are the same validation-failed. reviewBasePublicationId goes to saveRevision, which decides publication.read on it, at the commit too. copy (DG-542, 4.73.0): copyWhiteboard under copy.create, as the hosted route: the version the person reads (the head by the document read rule, else the current publication) into the top of their Personal area, private and without origin; the pictures into the copy's own Media, the board's own charts the person may read cloned with new IDs that the copy's placements name; each call makes another copy."
+        "authorization": "DG-533 facade (contract 4.35.0), opt-in group whiteboards. Each verb calls the same services as the hosted document routes, as the key's person, with the same checks. contract: static, no read. read: getDocument and getRevision for a person who reads the board, else getPublishedDocument (the current publication's revision, source publication, no etag); any other kind and an unreadable board are not-found; a scope resolves through the whiteboard scope resolver under the same document read rule (a scope naming nothing answers target-missing); each placement carries its access by the rule of getWhiteboardPlacements (contract 4.46.0): one whose document the person may not read, or that does not exist, answers only {id, box, access: restricted}. Writes nothing. create: createDocument (kind whiteboard) under document.create in folderId (default the caller's Personal top), with the Public guard (DG-315); the optional idempotencyKey is the content create's. validate: with documentId and operations, getDocument, getRevision and saveRevision as a dry run (document.write); nothing is saved. write: getDocument, getRevision and saveRevision under document.write with the caller's etag (If-Match) and expectedRevisionId; a stale one is precondition-failed or conflict naming the current revision; operations apply to expectedRevisionId's text, a refused operation refuses the call; the Public guard applies; revision kind mcp; the generic idempotencyKey replays the first answer's ids. A document that operation place, or insert of a placement, names is first read by the same rule: unreadable and unknown are the same not-found; a part must be a scene of the story (getStoryManifest). With resolution approved (4.48.0; place, insert of a placement, or an update of asset, part or resolution that leaves the placement approved after the last operation) the same read must find the document's current publication, and a part is a scene of that publication: a document without one is invalid-request for a person who reads its head, and a publication the person may not read is the same not-found. Operation image (DG-536, 4.47.0) reads the picture's name with listMedia as the person; whether the board may show the picture is saveRevision's decision, so a picture the person may not use here and an unknown one are the same validation-failed. reviewBasePublicationId goes to saveRevision, which decides publication.read on it, at the commit too. copy (DG-542, 4.73.0): copyWhiteboard under copy.create, as the hosted route: the version the person reads (the head by the document read rule, else the current publication) into the top of their Personal area, private and without origin; the pictures into the copy's own Media, the board's own charts the person may read cloned with new IDs that the copy's placements name; each call makes another copy. render and export (DG-542, 4.77.0, owner decision 2026-12-05, the one exception to the exports exclusion): createWhiteboardExport under export.create, as the hosted route, except that a personal API key is accepted here: the version the person reads (the head by the document read rule, else the current publication) drawn by the private render service under a one-job render grant that opens only that version, read-only; placed documents and the board's pictures are neutral boxes, so no placed source is read. render takes scope and scale (a PNG), export pages (a PDF of at most 30 frames and steps, more is invalid-request); a scope or page naming nothing answers target-missing as read does. Each call writes an export record and its audit row after the file is drawn; access lost meanwhile is not-found (the route's 409 export-access-changed), with no file, link or record. Answers url, a link to the file sealed for the person and valid 5 minutes (getWhiteboardExport, with the person's browser session or API key), never the file itself, with the drawn revisionId and publicationId and the scope or pages. Without a usable render service it is render-unavailable with retryable false, an unreachable or busy one retryable true."
       },
       {
         "name": "chart",
@@ -56621,7 +56825,7 @@
         },
         {
           "family": "raw-bytes",
-          "reason": "Image and thumbnail bytes for the browser; tools answer metadata or short-lived links (the story and chart render verbs' imageUrl) instead.",
+          "reason": "Image and thumbnail bytes for the browser; tools answer metadata or short-lived links (the story and chart render verbs' imageUrl, the whiteboard render and export verbs' url) instead.",
           "decided": "2026-11-08",
           "decision": "DG-330 seed exclusion list (item intake 2026-11-08); not a separate owner answer",
           "operations": [
@@ -56630,6 +56834,7 @@
             "getPublicationsAssetBytes",
             "getCommentEntryPicture",
             "getChartRenderImage",
+            "getWhiteboardExport",
             "getStoryRenderImage",
             "getStoryThumbnail",
             "getThemeArtwork",
@@ -56719,9 +56924,9 @@
         },
         {
           "family": "exports",
-          "reason": "Exported files (document PDF and Markdown, diagram PNG, SVG and interactive HTML, story PDF) are made and downloaded in the browser; an MCP client reads and renders the source instead. Catalog curation and the person's own profile and avatar, browser routes outside this contract, stay in the browser by the same decision.",
-          "decided": "2026-11-12",
-          "decision": "Owner decision 2026-11-12 (hosted MCP end-to-end review, docs/findings/2026-11-12-mcp-end-to-end-review.md; DG-343)",
+          "reason": "Exported files (document PDF and Markdown, diagram PNG, SVG and interactive HTML, story PDF) are made and downloaded in the browser; an MCP client reads and renders the source instead. Catalog curation and the person's own profile and avatar, browser routes outside this contract, stay in the browser by the same decision. Whiteboard export is the single exception (owner decision 2026-12-05): whiteboard verbs render and export make a scoped PNG or an ordered PDF through createWhiteboardExport under the same permission checks and answer a short-lived link to it; every other export stays in the browser.",
+          "decided": "2026-12-05",
+          "decision": "Owner decision 2026-11-12 (hosted MCP end-to-end review, docs/findings/2026-11-12-mcp-end-to-end-review.md; DG-343); owner decision 2026-12-05 for the Whiteboard exception (DG-542)",
           "operations": ["createExportRecord", "createStoryPdf"]
         },
         {

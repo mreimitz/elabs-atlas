@@ -334,6 +334,35 @@ export function createWhiteboardScopes(config) {
     placements: placed.placements,
     sources: placed.sources,
     /**
+     * DG-542: the version of the board the caller reads, pinned for an export:
+     * `{ documentId, revisionId, publicationId, title, board }`, where
+     * `publicationId` names the current publication when the caller reads
+     * through it (else null) and `board` is the loaded revision. Unreadable, a
+     * deleted board or another kind is `not-found`.
+     */
+    async version({ actor, documentId }) {
+      requireUuid(documentId);
+      return c.store.read(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        const { d, source, revision } = await readableText(
+          tx,
+          actor,
+          state,
+          documentId,
+        );
+        if (d.kind !== "whiteboard") throw new StoreError("not-found");
+        const { board } = loadWhiteboard(revision.yaml);
+        if (!board) throw new StoreError("store-unavailable");
+        return {
+          documentId: documentId.toLowerCase(),
+          revisionId: revision.id,
+          publicationId: source === "head" ? null : d.publicationId,
+          title: typeof d.title === "string" ? d.title : "",
+          board,
+        };
+      });
+    },
+    /**
      * `{ actor, documentId, scope }`: the scope's stored geometry on the
      * revision the caller reads, or the typed `target-missing` answer.
      */

@@ -261,12 +261,14 @@ test("managed OpenAPI references, operation IDs and path identities are complete
 /**
  * The /api operations that also accept a personal API key: exactly these, by operationId
  * the picture links of story verb render (DG-227, owner decision 2026-11-07) and chart verb
- * render (DG-560, owner decision 2026-12-07), and a design draft's preview pictures (DG-552 V4,
+ * render (DG-560, owner decision 2026-12-07), the file of whiteboard verbs render and export
+ * (DG-542, owner decision 2026-12-05), and a design draft's preview pictures (DG-552 V4,
  * owner decision 2026-12-18). No pattern or prefix.
  */
 const PERSONAL_API_KEY_OPERATIONS = Object.freeze([
   "getStoryRenderImage",
   "getChartRenderImage",
+  "getWhiteboardExport",
   "getDesignDraftPicture",
   "getDesignDraftPdf",
 ]);
@@ -677,6 +679,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/documents/{documentId}/used-in",
     "GET /api/v1/documents/{documentId}/views",
     "GET /api/v1/documents/{documentId}/watch",
+    "GET /api/v1/documents/{documentId}/whiteboard-export",
     "GET /api/v1/events",
     "GET /api/v1/file-import-service",
     "GET /api/v1/folder-publications",
@@ -771,6 +774,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/documents/{documentId}/theme-artwork",
     "POST /api/v1/documents/{documentId}/theme-fonts",
     "POST /api/v1/documents/{documentId}/visit",
+    "POST /api/v1/documents/{documentId}/whiteboard-export",
     "POST /api/v1/folder-publications",
     "POST /api/v1/folder-publications/{folderPublicationId}/approve",
     "POST /api/v1/folder-publications/{folderPublicationId}/continue",
@@ -3413,6 +3417,56 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
 });
 
 /**
+ * DG-542 (contract 4.77.0, owner decision 2026-12-05): of the operations under export.create,
+ * exactly one, the whiteboard export, is referenced by an MCP tool; every other one stays in
+ * the exports exclusion.
+ */
+function assertOneMcpExport(api) {
+  const mcp = api["x-managed-mcp"];
+  const exportOps = Object.values(api.paths)
+    .flatMap((methods) => Object.values(methods))
+    .filter(
+      (op) =>
+        op?.["x-authorization-action"] === "export.create" &&
+        op["x-status"] === "implemented",
+    )
+    .map((op) => op.operationId);
+  const referenced = new Set(
+    mcp.tools.flatMap((tool) => tool.operations ?? []),
+  );
+  assert.deepEqual(
+    exportOps.filter((id) => referenced.has(id)),
+    ["createWhiteboardExport"],
+  );
+  const excluded = mcp.exclusions.excluded.find((e) => e.family === "exports");
+  for (const id of exportOps) {
+    if (id === "createWhiteboardExport") continue;
+    assert.ok(
+      excluded.operations.includes(id),
+      `${id} is in the exports exclusion`,
+    );
+  }
+  assert.match(excluded.decision, /2026-11-12/);
+  assert.match(excluded.decision, /2026-12-05/);
+  assert.match(excluded.reason, /Whiteboard export is the single exception/);
+}
+
+test("DG-542: whiteboard export is the one MCP exception to the exports exclusion", () => {
+  assertOneMcpExport(contract);
+  const whiteboard = contract["x-managed-mcp"].tools.find(
+    (t) => t.name === "whiteboard",
+  );
+  assert.ok(whiteboard.actions.includes("export.create"));
+  // A tool that reached any other export breaks the rule.
+  const widened = structuredClone(contract);
+  widened["x-managed-mcp"].tools.push({
+    name: "test-only",
+    operations: ["createStoryPdf"],
+  });
+  assert.throws(() => assertOneMcpExport(widened));
+});
+
+/**
  * DG-330: the implemented operations that fit no owner exclusion and that no
  * open roadmap item plainly brings to MCP. The 33 found on 2026-11-11 went to
  * DG-335 by owner decision the same day, so the list is empty. It may only
@@ -3478,8 +3532,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       admin: "2026-11-08",
       statistics: "2026-11-08",
       feedback: "2026-11-08",
-      // Owner decision 2026-11-12 (contract 3.1.0): exported files stay in the browser.
-      exports: "2026-11-12",
+      // Owner decision 2026-11-12 (contract 3.1.0): exported files stay in the browser;
+      // owner decision 2026-12-05 (contract 4.77.0, DG-542): whiteboard export is the one exception.
+      exports: "2026-12-05",
       // Owner decision 2026-11-23 (contract 4.1.0, DG-335): link previews stay
       // browser-session only.
       "link-preview": "2026-11-23",
@@ -5511,6 +5566,8 @@ test("DG-382 render features: the contract says a deployment without a render se
     "getStoryThumbnail",
     "getStoryRenderImage",
     "getChartRenderImage",
+    "createWhiteboardExport",
+    "getWhiteboardExport",
     "getDesignDraftPicture",
     "getDesignDraftPdf",
   ]) {
@@ -5522,7 +5579,7 @@ test("DG-382 render features: the contract says a deployment without a render se
   assert.match(tool.authorization, /retryable false/);
   assert.match(tool.authorization, /retryable true/);
   // DG-335 moved the contract on to 3.17.0, DG-358 to 3.18.0, DG-335 history to 3.19.0, DG-335 media to 3.20.0, DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0.
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.75.0");
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.77.0");
 });
 
 // DG-403 (contract 1.32.0, owner decision 2026-11-30).
@@ -5646,7 +5703,8 @@ test("DG-401 setup routes: exactly the mounted eight, one uniform 404, the setup
   // 1.94.0 (DG-542) copying a whiteboard (copyWhiteboard).
   // 1.95.0 (DG-581) a document design zone takes on: closing, the closing band.
   // 1.96.0 (DG-557) a history entry that Atlas wrote itself says so.
-  assert.equal(contract.info.version, "1.96.0");
+  // 1.97.0 (DG-542) exporting a whiteboard as a PNG or PDF (createWhiteboardExport, getWhiteboardExport).
+  assert.equal(contract.info.version, "1.97.0");
   const setupOperations = operations.filter((op) =>
     op.path.startsWith(SETUP_PATH_PREFIX),
   );
@@ -6255,7 +6313,7 @@ test("DG-399 B1 SAML routes: the assertion consumer service and the metadata und
     assert.ok(auth.operations.includes(operationId), operationId);
   // The MCP tool contract is unchanged by B1 (4.18.0 since DG-487, 4.19.0
   // since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506, 4.25.0 since DG-499, 4.26.0 since DG-502, 4.27.0 since DG-493, 4.28.0 since DG-515, 4.29.0 since DG-514, 4.30.0 since DG-494, 4.31.0 since DG-486).
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.75.0");
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.77.0");
 });
 
 // DG-399 deliverable B2 (contract 1.48.0, the version the DG-401 test pins): the methods answer
@@ -6303,7 +6361,7 @@ test("DG-399 B2: the methods answer's sso flag, 409 email-invitations-off and th
   for (const tool of contract["x-managed-mcp"].tools)
     assert.equal(tool.operations.includes("inviteEmail"), false, tool.name);
   // The MCP tool contract is unchanged by B2 (4.19.0 since DG-488, 4.20.0 since DG-481, 4.21.0 since DG-504, 4.22.0 since DG-508, 4.23.0 since DG-507, 4.24.0 since DG-506, 4.25.0 since DG-499, 4.26.0 since DG-502, 4.27.0 since DG-493, 4.28.0 since DG-515, 4.29.0 since DG-514, 4.30.0 since DG-494, 4.31.0 since DG-486).
-  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.75.0");
+  assert.equal(contract["x-managed-mcp"].serverInfo.version, "4.77.0");
 });
 
 // DG-488 step 5 (contract 1.44.0, landed after 1.43.0; the DG-401 test pins the version;
@@ -6396,7 +6454,7 @@ test("DG-488 Home reads: needs, since and seen are implemented; needs and since 
   // (4.27.0), DG-515's reference target (4.28.0), DG-514's timeline per
   // kind (4.29.0), DG-494's admin_home_featured (4.30.0) and DG-486's
   // comment hits (4.31.0) follow the two reads.
-  assert.equal(mcp.serverInfo.version, "4.75.0");
+  assert.equal(mcp.serverInfo.version, "4.77.0");
   const inbox = mcp.tools.find((t) => t.name === "inbox");
   assert.deepEqual(inbox.operations.slice(-4), [
     "listNeeds",
@@ -6548,7 +6606,7 @@ test("DG-495 published work: listMyPublished mounted, its limit, the closed Publ
   // No MCP surface change from DG-495: the tool contract stayed at 4.28.0 (DG-515);
   // DG-514 then raised it to 4.29.0, DG-494 to 4.30.0 (the Home featured tool)
   // and DG-486 to 4.31.0 (find comments).
-  assert.equal(mcp.serverInfo.version, "4.75.0");
+  assert.equal(mcp.serverInfo.version, "4.77.0");
   const tools = mcp.tools.flatMap((t) => t.operations ?? []);
   assert.ok(!tools.includes("listMyPublished"));
   const excluded = mcp.exclusions.excluded.find(

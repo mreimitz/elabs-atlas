@@ -78,9 +78,14 @@ import { DESIGN_PICTURE_KEYS } from "../design-picture-keys.mjs";
  *   DESIGN_PICTURE_KEYS is on (V4, owner decision 2026-12-18); off, an Authorization header
  *   would be 401 with the /mcp challenge. A page past the last is 404.
  *
- * All six answer `Cache-Control: no-store`. Without the render service
+ * - `POST /api/v1/documents/{documentId}/whiteboard-export` (createWhiteboardExport, DG-542) →
+ *   a scoped PNG or an ordered PDF of a whiteboard, after its export record, and
+ *   `GET /api/v1/documents/{documentId}/whiteboard-export?token=` (getWhiteboardExport) → the
+ *   file a `whiteboard` render or export call kept, by its link (whiteboard-exports.mjs).
+ *
+ * All eight answer `Cache-Control: no-store`. Without the render service
  * (`dependencies.storyExports` absent or unconfigured, so no
- * `dependencies.storyRenderImages` or `chartRenderImages` either) all six are 503
+ * `dependencies.storyRenderImages`, `chartRenderImages` or `whiteboardExports` either) all eight are 503
  * `render-unavailable` with the setup reason's message (DG-382: "This
  * deployment has no render service") and no `Retry-After`, because retrying
  * never cures it; web readiness never waits for it. A retryable render
@@ -440,7 +445,12 @@ async function renderImageActor({ req, res, dependencies, requestId, held }) {
  * One picture link's answer. `images` picks the link service from the
  * dependencies and `serve` asks it for the kept picture as the caller.
  */
-const renderImageHandler = ({ filename, images, serve }) =>
+const renderImageHandler = ({
+  filename,
+  images,
+  serve,
+  mapError = storyExportError,
+}) =>
   async function renderImage({
     req,
     res,
@@ -463,26 +473,28 @@ const renderImageHandler = ({ filename, images, serve }) =>
         const service = images(dependencies);
         if (typeof service?.serve !== "function")
           throw renderUnavailable(dependencies);
-        const { png } = await serve(service, {
+        // A picture link answers `{ png }`; a whiteboard export link (DG-542) any kept file.
+        const kept = await serve(service, {
           actor,
           documentId: params.documentId.toLowerCase(),
           token: query.token,
         });
+        const body = kept.png ?? kept.file;
         res.writeHead(200, {
-          "Content-Type": "image/png",
-          "Content-Length": String(png.length),
+          "Content-Type": kept.png ? "image/png" : kept.contentType,
+          "Content-Length": String(body.length),
           "X-Content-Type-Options": "nosniff",
           "Content-Security-Policy": "default-src 'none'; sandbox",
           "Cross-Origin-Resource-Policy": "same-origin",
-          "Content-Disposition": `inline; filename="${filename}"`,
+          "Content-Disposition": `inline; filename="${kept.png ? filename : kept.filename}"`,
           "Cache-Control": "no-store",
           "Referrer-Policy": "no-referrer",
         });
-        res.end(req.method === "HEAD" ? undefined : png);
+        res.end(req.method === "HEAD" ? undefined : body);
       } catch (error) {
         // A credential that ended during the read is answered like admission's
         // 401: cleared session cookies for a session, the /mcp challenge for a key.
-        const mapped = storyExportError(error, res);
+        const mapped = mapError(error, res);
         if (publicError(mapped).status === 401 && !res.headersSent) {
           if (req.headersDistinct?.authorization === undefined)
             res.setHeader("Set-Cookie", clearedSessionCookies());
@@ -508,6 +520,166 @@ const getChartRenderImage = renderImageHandler({
   filename: "chart.png",
   images: (dependencies) => dependencies.chartRenderImages,
   serve: (service, input) => service.serve(input),
+});
+
+/** DG-542: the public text of a whiteboard export's own refusals. */
+const WHITEBOARD_EXPORT_MESSAGES = Object.freeze({
+  "too-many-pages": [422, "too-many-pages", "Choose at most 30 pages."],
+  "target-missing": [
+    422,
+    "target-missing",
+    "The whiteboard has no such frame, step or area.",
+  ],
+  "render-too-large": [
+    422,
+    "render-too-large",
+    "The exported file is too large. Choose a smaller area or scale.",
+  ],
+  "render-failed": [
+    500,
+    "render-failed",
+    "The export could not be made. Try again.",
+  ],
+});
+
+/**
+ * DG-542: a whiteboard export failure as the public error. Access lost while the export was
+ * drawn is 409 `export-access-changed`; every other refusal is a story export's.
+ */
+export function whiteboardExportError(error, res) {
+  if (error?.name === "StoreError" && error.code === "export-access-changed")
+    return new TransportError(
+      409,
+      "export-access-changed",
+      "This export was stopped because your access changed.",
+      { cause: error },
+    );
+  if (
+    error instanceof RenderJobError &&
+    Object.hasOwn(WHITEBOARD_EXPORT_MESSAGES, error.code)
+  ) {
+    const [status, code, message] = WHITEBOARD_EXPORT_MESSAGES[error.code];
+    return new TransportError(status, code, message, { cause: error });
+  }
+  if (
+    error instanceof RenderJobError &&
+    !Object.hasOwn(RENDER_MESSAGES, error.code)
+  )
+    return new TransportError(...WHITEBOARD_EXPORT_MESSAGES["render-failed"], {
+      cause: error,
+    });
+  return storyExportError(error, res);
+}
+
+/** The createWhiteboardExport body's keys; `acknowledgeUngoverned` is required. */
+const WHITEBOARD_EXPORT_KEYS = new Set([
+  "acknowledgeUngoverned",
+  "format",
+  "theme",
+  "scope",
+  "scale",
+  "pages",
+]);
+const WHITEBOARD_EXPORT_BODY_BYTES = 16 * 1024;
+const whiteboardExportsUsable = (service) =>
+  service?.configured === true && typeof service.export === "function";
+
+/**
+ * POST /api/v1/documents/{documentId}/whiteboard-export (createWhiteboardExport, DG-542) →
+ * `image/png` (`format` png: `scope`, `scale`) or `application/pdf` (`format` pdf: `pages`), in
+ * `theme`, drawn by the render service from the version of the board the person reads and sent
+ * only after its export record is written (`X-Atlas-Export-Record` names it). Browser session
+ * only, as createStoryPdf: the session cookie (401), exact Origin plus the session-bound
+ * `X-CSRF-Token` (403), canonical UUID path parameter and an empty query (400), JSON body
+ * (400/413). Its refusals: whiteboardExportError.
+ */
+async function createWhiteboardExport({
+  req,
+  res,
+  params = {},
+  dependencies,
+  requestId,
+  bodyLimit,
+  logger,
+}) {
+  const cookies = managedCookies(req);
+  if (!cookies.session) throw anonymous();
+  const identity = dependencies?.identity;
+  if (
+    typeof identity?.authenticate !== "function" ||
+    typeof identity?.authenticateUnsafe !== "function" ||
+    !Number.isSafeInteger(bodyLimit)
+  )
+    throw serviceUnavailable();
+  try {
+    const actor = await identity.authenticateUnsafe({
+      origin: singleHeader(req, "origin"),
+      sessionToken: cookies.session,
+      csrfToken: singleHeader(req, "x-csrf-token"),
+    });
+    if (!UUID.test(params.documentId ?? "")) throw invalid();
+    parseQuery(req.url);
+    if (singleHeader(req, "idempotency-key") !== undefined) throw invalid();
+    if (singleHeader(req, "if-match") !== undefined) throw invalid();
+    requireJsonContentType(req);
+    const input = await readJsonBody(req, bodyLimit);
+    if (
+      input === null ||
+      typeof input !== "object" ||
+      Array.isArray(input) ||
+      Object.keys(input).some((key) => !WHITEBOARD_EXPORT_KEYS.has(key)) ||
+      input.acknowledgeUngoverned !== true
+    )
+      throw invalid();
+    const service = dependencies.whiteboardExports;
+    if (!whiteboardExportsUsable(service))
+      throw renderUnavailable(dependencies);
+    const auditRequestId = randomUUID();
+    holdForService(req, res, STORY_RENDER_WAIT_MS);
+    const { acknowledgeUngoverned: _acknowledged, ...ask } = input;
+    const result = await service.export({
+      ...ask,
+      actor,
+      documentId: params.documentId.toLowerCase(),
+      requestId: auditRequestId,
+    });
+    if (logger)
+      logSafely(logger, {
+        event: "command-audited",
+        requestId,
+        auditRequestId,
+      });
+    res.writeHead(200, {
+      "Content-Type": result.contentType,
+      "Content-Length": String(result.file.length),
+      "Content-Disposition": `attachment; filename="${result.filename}"`,
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "no-store",
+      "X-Atlas-Export-Record": result.record.id,
+    });
+    res.end(result.file);
+  } catch (error) {
+    const mapped = whiteboardExportError(error, res);
+    if (publicError(mapped).status === 401)
+      res.setHeader("Set-Cookie", clearedSessionCookies());
+    throw mapped;
+  }
+}
+
+/**
+ * GET /api/v1/documents/{documentId}/whiteboard-export?token= (getWhiteboardExport, DG-542) →
+ * the kept PNG or PDF a `whiteboard` render or export call made, for the person it was made for
+ * (whiteboard-exports.mjs `serve`). The same one credential as getStoryRenderImage, session
+ * cookie or personal API key; any refusal of the token, the read or the kept file is 404.
+ */
+const getWhiteboardExport = renderImageHandler({
+  filename: "whiteboard",
+  images: (dependencies) =>
+    dependencies.whiteboardExports?.linked === true
+      ? dependencies.whiteboardExports
+      : undefined,
+  serve: (service, input) => service.serve(input),
+  mapError: whiteboardExportError,
 });
 
 // DG-552 V4 (on, owner decision 2026-12-18): design-picture-keys.mjs holds the one switch.
@@ -667,6 +839,19 @@ export const storyExportRoutes = defineRoutes([
     method: "GET",
     path: "/api/v1/charts/{documentId}/render-image",
     handler: getChartRenderImage,
+  },
+  {
+    name: "whiteboard-export-create",
+    method: "POST",
+    path: "/api/v1/documents/{documentId}/whiteboard-export",
+    maxBodyBytes: WHITEBOARD_EXPORT_BODY_BYTES,
+    handler: createWhiteboardExport,
+  },
+  {
+    name: "whiteboard-export-link",
+    method: "GET",
+    path: "/api/v1/documents/{documentId}/whiteboard-export",
+    handler: getWhiteboardExport,
   },
   {
     name: "design-drafts-preview-page",

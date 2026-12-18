@@ -355,6 +355,179 @@ export function createExportRecords(config) {
     }
   }
 
+  /**
+   * DG-58, DG-560: a picture may be recorded of a drawn kind only: a chart (also as a `pdf`) or
+   * a `closure` kind (as png, svg or html).
+   */
+  const drawnPicture = (kind, format) =>
+    kind === "chart" ||
+    (format !== "pdf" && assetKind(kind)?.references === "closure");
+
+  /**
+   * `request` (exportRecordInput's shape) recorded for `documentId` in one write transaction;
+   * `pictureOf(kind, format)` says whether a picture of that document kind may be recorded.
+   */
+  async function write({
+    actor,
+    documentId,
+    request,
+    requestId,
+    pictureOf = drawnPicture,
+  }) {
+    const audit = commandAudit(actor, EXPORT_RECORD_AUDIT_ACTION, requestId);
+    // A picture lists no parts: nothing to resolve.
+    const references = request.picture
+      ? null
+      : await resolve(actor, documentId, request);
+    return c.store.transaction(async (tx) => {
+      const state = await c.authenticate(tx, actor);
+      // The facts loader takes no `acknowledgeUngoverned` (a decision
+      // input only); the policy gets it from `decision` below.
+      let resource,
+        operation = { render: true };
+      if (request.kind === "publication") {
+        // The publication's exact source; policy reads the publication's
+        // revision through the publication (readScope view "publication").
+        const { rows } = await tx.query(
+          `SELECT p.revision_document_id, p.revision_id
+               FROM public.publications p
+              WHERE p.id=$1 AND p.document_id=$2`,
+          [request.publicationId, documentId],
+        );
+        if (rows.length !== 1) throw new StoreError("not-found");
+        resource = {
+          kind: "document",
+          id: rows[0].revision_document_id,
+          revisionId: rows[0].revision_id,
+        };
+        operation = {
+          ...operation,
+          view: "publication",
+          publicationId: request.publicationId,
+        };
+      } else
+        resource = {
+          kind: "document",
+          id: documentId,
+          revisionId: request.revisionId,
+        };
+      const facts = await c.load(
+        tx,
+        actor,
+        state,
+        "export.create",
+        resource,
+        operation,
+      );
+      const decision = { ...operation, acknowledgeUngoverned: true };
+      c.decide(facts, actor, state.now, "export.create", resource, decision);
+      const revision = facts.revisions[resource.revisionId];
+      if (
+        !revision ||
+        revision.documentId !== resource.id ||
+        (references && references.revisionId !== resource.revisionId)
+      )
+        throw new StoreError("not-found");
+      let front, parts;
+      if (request.picture) {
+        // DG-58, DG-560: a drawn kind only; its front matter is not read.
+        const { rows } = await tx.query(
+          `SELECT kind FROM public.documents WHERE id=$1`,
+          [documentId],
+        );
+        if (rows.length !== 1) throw new StoreError("not-found");
+        if (!pictureOf(rows[0].kind, request.format)) throw invalidInput();
+        front = { audience: "internal", customer: null };
+        parts = [];
+      } else {
+        front = exportFrontMatter(revision.yaml);
+        if (front.audience !== request.audience) throw invalidInput();
+        // A private draft may hold up to 2000 directives and include more
+        // parts below them: a resolution past MAX_EXPORT_PARTS cannot be
+        // recorded (the browser's own exportPartSet refuses it first).
+        try {
+          parts = exportPartSet(references, { audience: front.audience });
+        } catch (error) {
+          if (error instanceof RangeError) throw invalidInput();
+          throw error;
+        }
+        if (!samePartSet(parts, request.parts))
+          throw new StoreError("export-parts-changed");
+      }
+      const id = randomUUID(),
+        createdAt = new Date(state.now);
+      await tx.query(
+        `INSERT INTO public.exports
+                  (id, document_id, revision_id, subject_id, format, audience,
+                   source_kind, parts_view, publication_id,
+                   publication_document_id, customer, created_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+        [
+          id,
+          resource.id,
+          resource.revisionId,
+          actor.id,
+          request.format,
+          front.audience,
+          request.kind,
+          request.partsView,
+          request.publicationId,
+          request.kind === "publication" ? documentId : null,
+          front.customer,
+          createdAt,
+        ],
+      );
+      if (parts.length)
+        await tx.query(
+          `INSERT INTO public.export_parts
+                    (export_id, ordinal, depth, name, status, document_id,
+                     revision_id, publication_id)
+             SELECT $1, p.ordinal, p.depth, p.name, p.status, p.part,
+                    p.revision, p.publication
+               FROM unnest($2::int[], $3::int[], $4::text[], $5::text[],
+                           $6::uuid[], $7::uuid[], $8::uuid[])
+                    AS p(ordinal, depth, name, status, part, revision, publication)`,
+          [
+            id,
+            parts.map((_, i) => i),
+            parts.map((p) => p.depth),
+            parts.map((p) => p.name),
+            parts.map((p) => p.status),
+            parts.map((p) => p.documentId),
+            parts.map((p) => p.revisionId),
+            parts.map((p) => p.publicationId),
+          ],
+        );
+      await tx.audit.append({
+        ...audit,
+        resourceId: id,
+        details: {
+          documentId,
+          format: request.format,
+          audience: front.audience,
+          view: request.kind,
+          partsView: request.partsView,
+          revisionId: resource.revisionId,
+          publicationId: request.publicationId,
+          parts: parts.length,
+        },
+      });
+      return validateManagedModel("ExportRecord", {
+        id,
+        documentId,
+        format: request.format,
+        audience: front.audience,
+        view: request.kind,
+        partsView: request.partsView,
+        revisionId: resource.revisionId,
+        publicationId: request.publicationId,
+        customer: front.customer,
+        createdAt: createdAt.toISOString(),
+        parts,
+      });
+    });
+  }
+
   return Object.freeze({
     async record({ actor, documentId, input, requestId } = {}) {
       if (actor?.credential !== undefined) throw new StoreError("not-found");
@@ -365,163 +538,62 @@ export function createExportRecords(config) {
       }
       documentId = documentId.toLowerCase();
       const request = exportRecordInput(input);
-      const audit = commandAudit(actor, EXPORT_RECORD_AUDIT_ACTION, requestId);
-      // A picture lists no parts: nothing to resolve.
-      const references = request.picture
-        ? null
-        : await resolve(actor, documentId, request);
-      return c.store.transaction(async (tx) => {
-        const state = await c.authenticate(tx, actor);
-        // The facts loader takes no `acknowledgeUngoverned` (a decision
-        // input only); the policy gets it from `decision` below.
-        let resource,
-          operation = { render: true };
-        if (request.kind === "publication") {
-          // The publication's exact source; policy reads the publication's
-          // revision through the publication (readScope view "publication").
-          const { rows } = await tx.query(
-            `SELECT p.revision_document_id, p.revision_id
-               FROM public.publications p
-              WHERE p.id=$1 AND p.document_id=$2`,
-            [request.publicationId, documentId],
-          );
-          if (rows.length !== 1) throw new StoreError("not-found");
-          resource = {
-            kind: "document",
-            id: rows[0].revision_document_id,
-            revisionId: rows[0].revision_id,
-          };
-          operation = {
-            ...operation,
-            view: "publication",
-            publicationId: request.publicationId,
-          };
-        } else
-          resource = {
-            kind: "document",
-            id: documentId,
-            revisionId: request.revisionId,
-          };
-        const facts = await c.load(
-          tx,
+      return write({ actor, documentId, request, requestId });
+    },
+
+    /**
+     * DG-542: the record of one whiteboard export (a PNG of one area, or a PDF of chosen frames
+     * and steps) the render service drew from the version `revisionId` or `publicationId`. It is
+     * written after the drawing, in one write transaction that decides `export.create` again
+     * as the person: an export whose access was lost meanwhile is refused with
+     * `export-access-changed` and nothing is written, so no file or link is handed out. A
+     * personal API key may export (the hosted MCP tool). The record is a picture's: `internal`,
+     * `pinned` (a revision) or `approved` (a publication), no parts.
+     */
+    async recordWhiteboardExport({
+      actor,
+      documentId,
+      revisionId,
+      publicationId,
+      format,
+      requestId,
+    } = {}) {
+      if (!["png", "pdf"].includes(format)) throw invalidInput();
+      const byRevision = typeof revisionId === "string";
+      if (byRevision === (typeof publicationId === "string"))
+        throw invalidInput();
+      let request;
+      try {
+        documentId = requireUuid(documentId).toLowerCase();
+        const sourceId = requireUuid(
+          byRevision ? revisionId : publicationId,
+        ).toLowerCase();
+        request = {
+          format,
+          audience: "internal",
+          picture: true,
+          kind: byRevision ? "revision" : "publication",
+          revisionId: byRevision ? sourceId : null,
+          publicationId: byRevision ? null : sourceId,
+          partsView: byRevision ? "pinned" : "approved",
+          parts: [],
+        };
+      } catch {
+        throw invalidInput();
+      }
+      try {
+        return await write({
           actor,
-          state,
-          "export.create",
-          resource,
-          operation,
-        );
-        const decision = { ...operation, acknowledgeUngoverned: true };
-        c.decide(facts, actor, state.now, "export.create", resource, decision);
-        const revision = facts.revisions[resource.revisionId];
-        if (
-          !revision ||
-          revision.documentId !== resource.id ||
-          (references && references.revisionId !== resource.revisionId)
-        )
-          throw new StoreError("not-found");
-        let front, parts;
-        if (request.picture) {
-          // DG-58, DG-560: a drawn kind only; its front matter is not read.
-          const { rows } = await tx.query(
-            `SELECT kind FROM public.documents WHERE id=$1`,
-            [documentId],
-          );
-          if (rows.length !== 1) throw new StoreError("not-found");
-          if (
-            rows[0].kind !== "chart" &&
-            (request.format === "pdf" ||
-              assetKind(rows[0].kind)?.references !== "closure")
-          )
-            throw invalidInput();
-          front = { audience: "internal", customer: null };
-          parts = [];
-        } else {
-          front = exportFrontMatter(revision.yaml);
-          if (front.audience !== request.audience) throw invalidInput();
-          // A private draft may hold up to 2000 directives and include more
-          // parts below them: a resolution past MAX_EXPORT_PARTS cannot be
-          // recorded (the browser's own exportPartSet refuses it first).
-          try {
-            parts = exportPartSet(references, { audience: front.audience });
-          } catch (error) {
-            if (error instanceof RangeError) throw invalidInput();
-            throw error;
-          }
-          if (!samePartSet(parts, request.parts))
-            throw new StoreError("export-parts-changed");
-        }
-        const id = randomUUID(),
-          createdAt = new Date(state.now);
-        await tx.query(
-          `INSERT INTO public.exports
-                  (id, document_id, revision_id, subject_id, format, audience,
-                   source_kind, parts_view, publication_id,
-                   publication_document_id, customer, created_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-          [
-            id,
-            resource.id,
-            resource.revisionId,
-            actor.id,
-            request.format,
-            front.audience,
-            request.kind,
-            request.partsView,
-            request.publicationId,
-            request.kind === "publication" ? documentId : null,
-            front.customer,
-            createdAt,
-          ],
-        );
-        if (parts.length)
-          await tx.query(
-            `INSERT INTO public.export_parts
-                    (export_id, ordinal, depth, name, status, document_id,
-                     revision_id, publication_id)
-             SELECT $1, p.ordinal, p.depth, p.name, p.status, p.part,
-                    p.revision, p.publication
-               FROM unnest($2::int[], $3::int[], $4::text[], $5::text[],
-                           $6::uuid[], $7::uuid[], $8::uuid[])
-                    AS p(ordinal, depth, name, status, part, revision, publication)`,
-            [
-              id,
-              parts.map((_, i) => i),
-              parts.map((p) => p.depth),
-              parts.map((p) => p.name),
-              parts.map((p) => p.status),
-              parts.map((p) => p.documentId),
-              parts.map((p) => p.revisionId),
-              parts.map((p) => p.publicationId),
-            ],
-          );
-        await tx.audit.append({
-          ...audit,
-          resourceId: id,
-          details: {
-            documentId,
-            format: request.format,
-            audience: front.audience,
-            view: request.kind,
-            partsView: request.partsView,
-            revisionId: resource.revisionId,
-            publicationId: request.publicationId,
-            parts: parts.length,
-          },
-        });
-        return validateManagedModel("ExportRecord", {
-          id,
           documentId,
-          format: request.format,
-          audience: front.audience,
-          view: request.kind,
-          partsView: request.partsView,
-          revisionId: resource.revisionId,
-          publicationId: request.publicationId,
-          customer: front.customer,
-          createdAt: createdAt.toISOString(),
-          parts,
+          request,
+          requestId,
+          pictureOf: (kind) => kind === "whiteboard",
         });
-      });
+      } catch (error) {
+        if (error instanceof StoreError && error.code === "not-found")
+          throw new StoreError("export-access-changed");
+        throw error;
+      }
     },
 
     /**

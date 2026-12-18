@@ -191,6 +191,7 @@ const VALID_INPUT = Object.freeze({
   "GET stories-thumbnail": { query: "scene=intro" },
   "GET stories-render-image": { query: "token=conformance" },
   "GET charts-render-image": { query: "token=conformance" },
+  "GET whiteboard-export-link": { query: "token=conformance" },
   "GET design-drafts-preview-page": {
     query: `design=${SOME_ID}&sample=${SOME_ID}&scheme=light`,
   },
@@ -210,6 +211,15 @@ const VALID_INPUT = Object.freeze({
   "POST template-review-stories": { body: { documentIds: [SOME_ID] } },
   "PUT design-draft-samples": { body: { documentIds: [SOME_ID] } },
   "POST stories-pdf": { body: { acknowledgeUngoverned: true } },
+  "POST whiteboard-export-create": {
+    body: {
+      acknowledgeUngoverned: true,
+      format: "png",
+      theme: "light",
+      scope: { type: "board" },
+      scale: 1,
+    },
+  },
   "POST document-lock-answer": {
     body: { requestedBy: SOME_ID, handOver: true },
   },

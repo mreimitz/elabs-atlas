@@ -4,7 +4,11 @@ import { AssetBar } from "./asset-bar";
 import { AssetBarSlot } from "./asset-bar-slot";
 import { TreeBranchControls } from "../interaction/tree-branch-controls";
 import { HostedComponentPublication } from "../managed/component-publication";
-import { useShownManagedDocument } from "../managed/document-store";
+import { openAction } from "../managed/action-host";
+import {
+  managedDocumentStore,
+  useShownManagedDocument,
+} from "../managed/document-store";
 import { allDocuments } from "../managed/library-collections";
 import { useDesignDraftPage } from "../managed/profile/design-draft-place";
 import { useManagedNav } from "../managed/store";
@@ -328,6 +332,7 @@ const TOP_BAR_LABELS = {
   source: "Source",
   options: "Diagram options",
   documentOptions: "Document options",
+  preview: "Preview", // DG-552: a design draft on real work
   theme: "Theme",
   edit: "Edit",
   done: "Done",
@@ -992,6 +997,10 @@ export function TopBar() {
             {saveStateAlways || managedPath === null ? null : (
               <ManagedSaveState path={managedPath} />
             )}
+            {/* DG-552: a design draft on real work; a phone's and a compact bar's menu hold it. */}
+            {onDoc && designDraft && !compact && !isMobile ? (
+              <DraftPreviewButton />
+            ) : null}
             {readerBar ? (
               <ReaderBarActions model={readerBar} />
             ) : publishedStoryEditHref && !edit ? (
@@ -1087,7 +1096,9 @@ export function TopBar() {
                     <>
                       <ManagedFileItems path={managedPath} />
                       {/* DG-422: a phone's bar holds Edit and More only (target-10). */}
-                      {exportInMore && presentStoryId !== null ? (
+                      {exportInMore && designDraft ? (
+                        <DraftPreviewMenuItem />
+                      ) : exportInMore && presentStoryId !== null ? (
                         <ExportMenuItems story={presentStoryId} />
                       ) : exportInMore && documentExport ? (
                         <ExportMenuItems document={managedPath} />
@@ -1136,6 +1147,7 @@ export function TopBar() {
                     profileEditor={edit && profileKind}
                     phone={isMobile}
                     comments={barComments(documentKind)}
+                    draftPreview={designDraft}
                     chart={chartBar}
                     chartEditor={edit && chartEditorOpen}
                     chartReader={chartReaderOpen}
@@ -2238,6 +2250,40 @@ function InspectorToggle({ open }: { open: boolean }) {
   );
 }
 
+/** DG-552: the design draft on screen, drawn on real work. */
+function openDraftPreview(): void {
+  const shown = managedDocumentStore.get().shown;
+  if (shown) openAction({ kind: "design-preview", document: shown.document });
+}
+
+function DraftPreviewButton() {
+  return (
+    <WithTooltip label={TOP_BAR_LABELS.preview}>
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        aria-haspopup="dialog"
+        data-slot="design-draft-preview-open"
+        onClick={openDraftPreview}
+      >
+        <Eye aria-hidden="true" />
+      </Button>
+    </WithTooltip>
+  );
+}
+
+function DraftPreviewMenuItem() {
+  return (
+    <DropdownMenuItem
+      data-slot="design-draft-preview-open"
+      onSelect={openDraftPreview}
+    >
+      <Eye aria-hidden="true" />
+      {TOP_BAR_LABELS.preview}
+    </DropdownMenuItem>
+  );
+}
+
 /** The compact document menu's trigger: where the export warning and the File items return focus. */
 function documentOptionsTrigger(node: HTMLButtonElement | null): void {
   documentExportTrigger(node);
@@ -2257,6 +2303,7 @@ function DocumentOptionsMenu({
   profileEditor,
   phone,
   comments,
+  draftPreview = false,
   chart = false,
   chartEditor = false,
   chartReader = false,
@@ -2271,6 +2318,8 @@ function DocumentOptionsMenu({
   phone: boolean;
   /** DG-218: an Image asset, whose comments show or hide here. */
   comments: boolean;
+  /** DG-552: a design draft, whose preview the bar's icon opens when there is room. */
+  draftPreview?: boolean;
   /** DG-560: a chart: its own exports while it is read, none in Edit. */
   chart?: boolean;
   /** DG-555: a chart in Edit: its views, Undo and Redo lead the menu. */
@@ -2312,6 +2361,12 @@ function DocumentOptionsMenu({
           </>
         ) : null}
         {comments ? <CommentsMenuItem /> : null}
+        {draftPreview ? (
+          <>
+            <DraftPreviewMenuItem />
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
         {profileEditor ? (
           <>
             <ProfileEditorMenuItems />

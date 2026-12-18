@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.88.0",
+    "version": "1.89.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -8577,6 +8577,453 @@
           "503": { "$ref": "#/components/responses/Error503" }
         },
         "description": "DG-547: the theme package a design draft belongs to, and what submitting the caller's package draft would publish: the designs that differ, the release the change needs and the package version to set. From the saved texts, by the plan the submit and the MCP design tool's packageBump use. document.write on the draft, and on its package draft (anyone else is the refusal a save gets, 404 not-found). Reads only; an exhausted read budget is 503."
+      }
+    },
+    "/api/v1/design-drafts/{documentId}/preview": {
+      "get": {
+        "operationId": "getDesignDraftPreview",
+        "summary": "get design draft preview",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-552",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignDraftPreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "DG-552: what a design draft looks like before anybody proposes it, for whoever may save it (document.write): a theme, story design, document design or theme package draft that was never published under its own document. A draft in a theme package answers the whole package draft, so every other draft in it must be readable too. Any other document, one in the Trash and a draft the caller may not save are the same 404 not-found; a draft whose first version was approved is 409 conflict, its design is another document now. Reads only; no published design, resolution or tenant default changes. An exhausted read budget is 503."
+      }
+    },
+    "/api/v1/design-drafts/{documentId}/preview/page": {
+      "get": {
+        "operationId": "getDesignDraftPicture",
+        "summary": "get design draft picture",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-552",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "description": "The design draft: a theme, story design, document design or theme package draft, as getDesignDraftPreview takes it.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "name": "design",
+            "in": "query",
+            "required": true,
+            "description": "One design of getDesignDraftPreview's designs[] (its documentId).",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "name": "sample",
+            "in": "query",
+            "required": true,
+            "description": "One sample of that design (its samples[].documentId).",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "name": "scheme",
+            "in": "query",
+            "required": true,
+            "description": "The light or the dark scheme of the design's theme.",
+            "schema": {
+              "type": "string",
+              "enum": ["light", "dark"]
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Which page, from 0: a story's planned page, a document's page; a diagram has one.",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 29,
+              "default": 0
+            }
+          },
+          {
+            "name": "width",
+            "in": "query",
+            "required": false,
+            "description": "The page width in pixels.",
+            "schema": {
+              "type": "integer",
+              "minimum": 320,
+              "maximum": 1920,
+              "default": 960
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the sample drawn in the design, as a PNG.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              }
+            },
+            "content": {
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "DG-552: one page of a design draft's sample (a story, document or diagram the draft's preview lists) drawn in one proposed design of the draft, in the light or the dark scheme, by the private render service, before anybody proposes the draft. Authorized as getDesignDraftPreview (document.write of the draft), as the caller, before anything is drawn and again after: a draft, design or sample the caller may not use, or one the preview no longer lists, is the same 404 not-found; a draft or sample that changed while it was drawn is 409 export-parts-changed. The sample is drawn as its version the preview names, the published one or for an unpublished story its draft, under a render grant that reads only that version, the parts it places, the design's theme artwork and this draft's preview. Browser session only: the session cookie. A personal API key is 401 with WWW-Authenticate: Bearer realm=\"atlas\" (whether a key may open these is open, V4 in DG-552). A page beyond the sample's last is 404 not-found; a story of more than 30 pages is 422 too-many-pages. The server keeps the drawn pages for 5 minutes under a key that holds the caller, the design, the sample's version and everything the grant reads, and reads the preview before every lookup. Cache-Control no-store. Without a usable render service (none configured, its settings not valid, or keys it needs missing) the answer is 503 render-unavailable, not retryable and without Retry-After; with none configured the message is \"This deployment has no render service\" (DG-382); an unreachable or busy service is 503 render-unavailable or 429 capacity-exceeded, with Retry-After. Reads only: no audit, no export record."
+      }
+    },
+    "/api/v1/design-drafts/{documentId}/preview/pdf": {
+      "get": {
+        "operationId": "getDesignDraftPdf",
+        "summary": "get design draft PDF",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-552",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "description": "The design draft: a theme, story design, document design or theme package draft, as getDesignDraftPreview takes it.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "name": "design",
+            "in": "query",
+            "required": true,
+            "description": "One design of getDesignDraftPreview's designs[] (its documentId).",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "name": "sample",
+            "in": "query",
+            "required": true,
+            "description": "One sample of that design (its samples[].documentId).",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          },
+          {
+            "name": "scheme",
+            "in": "query",
+            "required": true,
+            "description": "The light or the dark scheme of the design's theme.",
+            "schema": {
+              "type": "string",
+              "enum": ["light", "dark"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The whole sample drawn in the design, as a PDF attachment named after the sample and the design.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string",
+                  "maxLength": 128
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "DG-552: the whole of a design draft's sample drawn in one proposed design of the draft as a PDF, like getDesignDraftPicture. Authorized as getDesignDraftPreview (document.write of the draft), as the caller, before anything is drawn and again after: a draft, design or sample the caller may not use, or one the preview no longer lists, is the same 404 not-found; a draft or sample that changed while it was drawn is 409 export-parts-changed. The sample is drawn as its version the preview names, the published one or for an unpublished story its draft, under a render grant that reads only that version, the parts it places, the design's theme artwork and this draft's preview. Browser session only: the session cookie. A personal API key is 401 with WWW-Authenticate: Bearer realm=\"atlas\" (whether a key may open these is open, V4 in DG-552). A story of more than 30 pages is 422 too-many-pages. Never kept and never recorded: a preview, not an export, so it writes no export record. Cache-Control no-store. Without a usable render service (none configured, its settings not valid, or keys it needs missing) the answer is 503 render-unavailable, not retryable and without Retry-After; with none configured the message is \"This deployment has no render service\" (DG-382); an unreachable or busy service is 503 render-unavailable or 429 capacity-exceeded, with Retry-After."
+      }
+    },
+    "/api/v1/design-drafts/{documentId}/samples": {
+      "put": {
+        "operationId": "setDesignSamples",
+        "summary": "choose the documents a design is tried on",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-552",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignSamples"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DesignSamplesRequest"
+              }
+            }
+          }
+        },
+        "description": "DG-552: replaces the stories, documents and diagrams a design is tried out on, named by its open draft: at most 12, in order, an empty list for none. The set belongs to the published theme package or, outside one, to the published design; a design nobody published keeps its own until its first approval hands it over. Authorization: document.write of the draft and, once the design is published, the right to change the designs of its section (an administrator or a design owner), else 403 forbidden. A document that joins the set must be a live story, document or diagram the caller may read, else 422 validation-failed, naming none; one already in the set may stay although the caller cannot read it. Last write wins. The set is no part of the design's text and changes no published view. Audited as design.samples.set; the list it already holds changes nothing."
       }
     },
     "/api/v1/copies": {
@@ -35401,7 +35848,7 @@
       },
       "DesignPreviewDesign": {
         "type": "object",
-        "description": "DG-552: one design of a proposal as it would be once published. change unchanged: a published design the proposal does not hold that follows its theme, so it stays as it is and takes the new look. manifest: its whole text as data. theme: the id of its effective theme in DesignPreview.themes. contract: a story design's compiler contract (as StoryContract.contract), null for every other kind. samples: at most three documents of each kind of content the design is for.",
+        "description": "DG-552: one design of a proposal as it would be once published. change unchanged: a published design the proposal does not hold that follows its theme, so it stays as it is and takes the new look. manifest: its whole text as data. theme: the id of its effective theme in DesignPreview.themes. contract: a story design's compiler contract (as StoryContract.contract), null for every other kind. samples: the stories, documents and diagrams its owner chose that the design is for and the caller may read, in order; at most three Atlas picked of each kind of content none was chosen of.",
         "properties": {
           "kind": {
             "type": "string",
@@ -35454,7 +35901,7 @@
           },
           "samples": {
             "type": "array",
-            "maxItems": 6,
+            "maxItems": 15,
             "items": { "$ref": "#/components/schemas/DesignPreviewSample" }
           }
         },
@@ -35474,7 +35921,7 @@
       },
       "DesignPreview": {
         "type": "object",
-        "description": "DG-552: the designs of an open proposal as they would look once published, and the published designs a proposed theme restyles, the theme first. package: the theme package proposed, null for a design's own proposal. themes: the effective themes the designs name, each once; a proposed version has no publication, so its publicationId is null there. omitted: how many designs a very large answer left out of designs; those it only restyles are left out first.",
+        "description": "DG-552: the designs of an open proposal as they would look once published, and the published designs a proposed theme restyles, the theme first. package: the theme package proposed, null for a design's own proposal. themes: the effective themes the designs name, each once; a proposed version has no publication, so its publicationId is null there. omitted: how many designs a very large answer left out of designs; those it only restyles are left out first. chosenSamples: the documents its owner chose to try it out on.",
         "properties": {
           "proposalId": { "type": "string", "format": "uuid", "maxLength": 36 },
           "package": {
@@ -35540,9 +35987,298 @@
               "additionalProperties": false
             }
           },
+          "chosenSamples": {
+            "type": "array",
+            "maxItems": 12,
+            "items": { "$ref": "#/components/schemas/DesignSample" }
+          },
           "omitted": { "type": "integer", "minimum": 0, "maximum": 1000 }
         },
-        "required": ["proposalId", "package", "designs", "themes", "omitted"],
+        "required": [
+          "proposalId",
+          "package",
+          "designs",
+          "themes",
+          "omitted",
+          "chosenSamples"
+        ],
+        "additionalProperties": false
+      },
+      "DesignDraftPreview": {
+        "type": "object",
+        "description": "DG-552: what a design draft looks like before anybody proposes it. package, designs, themes and omitted: as DesignPreview, of the theme package draft it is in, else of the design itself. advice: whether it can be published as it is and which version it needs. designs is empty while the draft is no valid design; advice then says why. maySetSamples: whether the caller may change chosenSamples (setDesignSamples).",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "package": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 64,
+                    "pattern": "^[a-z][a-z0-9-]*$"
+                  },
+                  "version": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 64,
+                    "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+                  },
+                  "previousVersion": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "minLength": 5,
+                        "maxLength": 64,
+                        "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "step": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": ["major", "minor", "patch"],
+                        "maxLength": 16
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["name", "version", "previousVersion", "step"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "advice": {
+            "$ref": "#/components/schemas/DesignVersionAdvice"
+          },
+          "designs": {
+            "type": "array",
+            "maxItems": 60,
+            "items": {
+              "$ref": "#/components/schemas/DesignPreviewDesign"
+            }
+          },
+          "themes": {
+            "type": "array",
+            "maxItems": 60,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 16,
+                  "maxLength": 16
+                },
+                "theme": {
+                  "$ref": "#/components/schemas/EffectiveTheme"
+                }
+              },
+              "required": ["id", "theme"],
+              "additionalProperties": false
+            }
+          },
+          "omitted": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "chosenSamples": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "$ref": "#/components/schemas/DesignSample"
+            }
+          },
+          "maySetSamples": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "documentId",
+          "package",
+          "advice",
+          "designs",
+          "themes",
+          "omitted",
+          "chosenSamples",
+          "maySetSamples"
+        ],
+        "additionalProperties": false
+      },
+      "DesignVersionAdvice": {
+        "type": "object",
+        "description": "DG-552: the version a saved design or theme package draft needs, as submitting it would find it. ok: it can be submitted as it is; otherwise problems says why, in sentences. required: the release its change needs against the published version; suggestedVersion: the smallest version that passes. currentVersion is null for one nobody published.",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "currentVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 64,
+                "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "proposedVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 64,
+                "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "required": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["major", "minor", "patch"],
+                "maxLength": 16
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "suggestedVersion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 64,
+                "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "problems": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "currentVersion",
+          "proposedVersion",
+          "required",
+          "suggestedVersion",
+          "problems"
+        ],
+        "additionalProperties": false
+      },
+      "DesignSample": {
+        "description": "DG-552: one document a design is tried out on. readable false: the caller may not read it, or it is in the Trash; nothing but its id is said.",
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "documentId": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "kind": {
+                "type": "string",
+                "enum": ["story", "doc", "diagram"],
+                "maxLength": 16
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 512,
+                "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+              },
+              "readable": {
+                "const": true
+              }
+            },
+            "required": ["documentId", "kind", "title", "readable"],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "documentId": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "readable": {
+                "const": false
+              }
+            },
+            "required": ["documentId", "readable"],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "DesignSamplesRequest": {
+        "type": "object",
+        "properties": {
+          "documentIds": {
+            "type": "array",
+            "maxItems": 12,
+            "uniqueItems": true,
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          }
+        },
+        "required": ["documentIds"],
+        "additionalProperties": false
+      },
+      "DesignSamples": {
+        "type": "object",
+        "description": "DG-552: the documents a design is tried out on, in order, as setDesignSamples left them.",
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "chosenSamples": {
+            "type": "array",
+            "maxItems": 12,
+            "items": {
+              "$ref": "#/components/schemas/DesignSample"
+            }
+          }
+        },
+        "required": ["documentId", "chosenSamples"],
         "additionalProperties": false
       },
       "DesignImpact": {
@@ -53927,7 +54663,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "4.67.0"
+      "version": "4.68.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -54962,7 +55698,10 @@
           "saveRevision",
           "getDesignDraftPackage",
           "putDesignTransferFile",
-          "getDesignTransferFile"
+          "getDesignTransferFile",
+          "getDesignPreview",
+          "getDesignDraftPreview",
+          "setDesignSamples"
         ],
         "actions": [
           "mcp.connect",
@@ -54974,7 +55713,7 @@
           "publication.read",
           "document.write"
         ],
-        "authorization": "DG-335 facade over the Design area (DG-320, DG-323), design drafts (DG-326, DG-327), the design impact report and a theme's artwork pieces (DG-328), with the same permissions as the Design routes. Each verb calls the same service as its route, as the key's person, and maps failures with that route's mapper; the facade authorizes nothing itself. area (getDesignArea) is for everyone signed in (the first page lets an administrator provision a missing area; anyone else gets not-found until then), pages with the route's sealed cursors (purpose design-area.children) and maps through domainError; DG-547 (4.58.0): its packages lists only the theme packages whose publication the person may read (publication.read), each with its members. draft (createDesignDraft) is allowed to an administrator or a design owner of the design's section (of Design > Themes for newTheme, Design > Document designs for newDocumentDesign; DG-547: with packageId, of the section of the package or of any of its members; DG-548, 4.62.0: of Design > Story designs for newStoryDesign, and for newPackage or asNew of the section of every design the draft holds); anyone else, and an unreadable publication, is not-found and nothing is written; copyError. DG-547: a design in a theme package is drafted inside the person's one draft of that package (packageDraftId), opened with it; an open package or member draft is answered again as it is. DG-551 (4.65.0): packageDraftId beside newStoryDesign or newDocumentDesign puts the new design into the person's own open package draft (another person's draft or no package: not-found; nothing is written when it is refused). impact (getDesignImpact) needs proposal.read on a proposal to a design or theme package; a package's report lists its changed members and names only content the person may read; templateError. artwork-list reads the theme (document.read; another kind is not-found), then the text of its current publication (getPublishedDocument) or, for the person's own private draft, its head (getRevision); domainError. read (DG-546, 4.43.0; getDocument, then getPublishedDocument for a published design or getRevision for the person's own draft; document.read; a kind other than theme, story-template, document-design or design-package is not-found) answers a design's whole text and head revision; domainError. write (DG-546, 4.43.0) saves a whole theme, story design, document design or (DG-547) theme package text: the ordinary save run as a dry run (saveRevision with dryRun) plus the kind's own checks first (errors: validation-failed with the diagnostics, nothing written); then, for a draft the person owns (private, or never published: a new theme or document design, shared in the author's Personal root until proposed), saveRevision under the document ETag (revision kind mcp; the save's policy decides: document.write, a design owner of the section or an administrator); for a published design createDesignDraft first (copy.create, as draft) and the save into that draft; another person's unpublished document is invalid-request; expectedRevision other than the head is conflict; dryRun answers the check and writes nothing; DG-547: for a draft inside the person's own package draft the answer adds packageBump, the plan the submit uses (document.write on the draft and its package draft), and an open package or member draft that holds other changes is never written over (invalid-request naming it); copyError. artwork-add, artwork-replace and artwork-retire change only a draft of a theme the person owns (private, or since DG-546 a new theme never published; any other readable document is invalid-request naming verb draft; an unreadable one not-found), at expectedRevision (conflict otherwise); add and replace store the picture first through the theme artwork upload (uploadThemeArtwork: document.write on the theme and the route's checks: base64 SVG, PNG or, since DG-551, JPEG or WebP of at most 512 KiB decoded, an unsafe SVG or damaged picture 422 validation-failed, a new picture audited as theme-artwork.upload) and map through uploadError; each then saves one splice of the draft's text with the ordinary save (saveRevision under the document ETag, revision kind mcp; writeError). DG-551 (4.65.0): upload-links and bundle-export make a link for the key itself (putDesignTransferFile, getDesignTransferFile), so a theme package's text and pictures travel between the person's script and Atlas and never through the model. upload-links needs the Design sections a theme package needs (an administrator or their design owner), a picture the Themes section; anyone else is not-found. bundle-export reads the package and every design in it as the person (publication.read, or the person's own package draft); one unreadable design is not-found. A link's token is stored hashed, opens only its files, each once, ends with the key's evidence and at most 15 minutes after it was made, and the key and the person are checked again at each use. bundle-import writes as draft and write do, all of it or nothing: every design it changes needs its section, every text passes the checks of write, and every picture must be held; it writes the person's own drafts and never publishes. uploadError. Picture bytes (getThemeArtwork) are not readable (raw-bytes). Approval and the tenant default are no verb (owner decision 2026-12-05). Retry: optional idempotencyKey on the write verbs draft, write (not with dryRun), artwork-add, artwork-replace and artwork-retire (DG-343, 4.10.0, the generic MCP key; a read verb, and area, an idempotent page that at most creates what is missing, refuse it, as do bundle-import, which writes nothing the second time, and upload-links and bundle-export, whose link is never kept); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace."
+        "authorization": "DG-335 facade over the Design area (DG-320, DG-323), design drafts (DG-326, DG-327), the design impact report and a theme's artwork pieces (DG-328), with the same permissions as the Design routes. Each verb calls the same service as its route, as the key's person, and maps failures with that route's mapper; the facade authorizes nothing itself. area (getDesignArea) is for everyone signed in (the first page lets an administrator provision a missing area; anyone else gets not-found until then), pages with the route's sealed cursors (purpose design-area.children) and maps through domainError; DG-547 (4.58.0): its packages lists only the theme packages whose publication the person may read (publication.read), each with its members. draft (createDesignDraft) is allowed to an administrator or a design owner of the design's section (of Design > Themes for newTheme, Design > Document designs for newDocumentDesign; DG-547: with packageId, of the section of the package or of any of its members; DG-548, 4.62.0: of Design > Story designs for newStoryDesign, and for newPackage or asNew of the section of every design the draft holds); anyone else, and an unreadable publication, is not-found and nothing is written; copyError. DG-547: a design in a theme package is drafted inside the person's one draft of that package (packageDraftId), opened with it; an open package or member draft is answered again as it is. DG-551 (4.65.0): packageDraftId beside newStoryDesign or newDocumentDesign puts the new design into the person's own open package draft (another person's draft or no package: not-found; nothing is written when it is refused). impact (getDesignImpact) needs proposal.read on a proposal to a design or theme package; a package's report lists its changed members and names only content the person may read; templateError. artwork-list reads the theme (document.read; another kind is not-found), then the text of its current publication (getPublishedDocument) or, for the person's own private draft, its head (getRevision); domainError. read (DG-546, 4.43.0; getDocument, then getPublishedDocument for a published design or getRevision for the person's own draft; document.read; a kind other than theme, story-template, document-design or design-package is not-found) answers a design's whole text and head revision; domainError. write (DG-546, 4.43.0) saves a whole theme, story design, document design or (DG-547) theme package text: the ordinary save run as a dry run (saveRevision with dryRun) plus the kind's own checks first (errors: validation-failed with the diagnostics, nothing written); then, for a draft the person owns (private, or never published: a new theme or document design, shared in the author's Personal root until proposed), saveRevision under the document ETag (revision kind mcp; the save's policy decides: document.write, a design owner of the section or an administrator); for a published design createDesignDraft first (copy.create, as draft) and the save into that draft; another person's unpublished document is invalid-request; expectedRevision other than the head is conflict; dryRun answers the check and writes nothing; DG-547: for a draft inside the person's own package draft the answer adds packageBump, the plan the submit uses (document.write on the draft and its package draft), and an open package or member draft that holds other changes is never written over (invalid-request naming it); copyError. artwork-add, artwork-replace and artwork-retire change only a draft of a theme the person owns (private, or since DG-546 a new theme never published; any other readable document is invalid-request naming verb draft; an unreadable one not-found), at expectedRevision (conflict otherwise); add and replace store the picture first through the theme artwork upload (uploadThemeArtwork: document.write on the theme and the route's checks: base64 SVG, PNG or, since DG-551, JPEG or WebP of at most 512 KiB decoded, an unsafe SVG or damaged picture 422 validation-failed, a new picture audited as theme-artwork.upload) and map through uploadError; each then saves one splice of the draft's text with the ordinary save (saveRevision under the document ETag, revision kind mcp; writeError). DG-551 (4.65.0): upload-links and bundle-export make a link for the key itself (putDesignTransferFile, getDesignTransferFile), so a theme package's text and pictures travel between the person's script and Atlas and never through the model. upload-links needs the Design sections a theme package needs (an administrator or their design owner), a picture the Themes section; anyone else is not-found. bundle-export reads the package and every design in it as the person (publication.read, or the person's own package draft); one unreadable design is not-found. A link's token is stored hashed, opens only its files, each once, ends with the key's evidence and at most 15 minutes after it was made, and the key and the person are checked again at each use. bundle-import writes as draft and write do, all of it or nothing: every design it changes needs its section, every text passes the checks of write, and every picture must be held; it writes the person's own drafts and never publishes. uploadError. Picture bytes (getThemeArtwork) are not readable (raw-bytes). Approval and the tenant default are no verb (owner decision 2026-12-05). Retry: optional idempotencyKey on the write verbs draft, write (not with dryRun), artwork-add, artwork-replace and artwork-retire (DG-343, 4.10.0, the generic MCP key; a read verb, and area, an idempotent page that at most creates what is missing, refuse it, as do bundle-import, which writes nothing the second time, and upload-links and bundle-export, whose link is never kept); the same key with the same arguments answers the first call's ids, etags, versions and flags again with replayed: true, not its full answer; a replay first reads the documents and folders it names again as the person; another argument set or another tool is conflict; omitted, the tool makes one and returns it (an error answer too); a failed call keeps nothing, so its key can be tried again; a replay is a write, refused in the read-only outage grace. DG-552 (4.68.0): preview reads what designs look like on real work, either the person's own draft (documentId, getDesignDraftPreview: whoever may change the draft, document.write on it; anyone else is not-found) or a submitted proposal to a design or theme package (proposalId, getDesignPreview: proposal.read; a decided proposal is conflict); exactly one of the two, else invalid-request; templateError. Its picture addresses (getDesignDraftPicture, getDesignDraftPdf, raw bytes over HTTP, never through MCP) are listed only while the one switch in server/managed/design-picture-keys.mjs lets an API key open them (off: the owner's call, DG-552 V4); never for a proposal. samples (setDesignSamples) sets a design's sample set as the route does: an administrator or a design owner of the section (else forbidden), a draft the person may not change not-found, a document the person may not read validation-failed; the same set again changes nothing (idempotent), a changed set is audited as design.samples.set."
       },
       {
         "name": "comment",
@@ -55489,7 +56228,9 @@
             "getChartRenderImage",
             "getStoryRenderImage",
             "getStoryThumbnail",
-            "getThemeArtwork"
+            "getThemeArtwork",
+            "getDesignDraftPicture",
+            "getDesignDraftPdf"
           ]
         },
         {
@@ -55650,12 +56391,6 @@
             "getTemplateProposalReview",
             "setTemplateReviewStories"
           ]
-        },
-        {
-          "family": "design-preview",
-          "workItem": "DG-552",
-          "note": "The design tool gets a preview verb, with pictures, in the second part of DG-552.",
-          "operations": ["getDesignPreview"]
         },
         {
           "family": "story-sections",

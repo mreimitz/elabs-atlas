@@ -260,7 +260,8 @@ test("contract 1.12.0: a manifest with a derived link passes the closed StoryMan
   // 1.86.0 (DG-541) a whiteboard's comment anchors, Used in for one part, links to a place.
   // 1.87.0 (DG-552) what a design proposal looks like, for who decides on it (getDesignPreview).
   // 1.88.0 (DG-539) a story's whiteboard scene pins its board.
-  assert.equal(contract.info.version, "1.88.0");
+  // 1.89.0 (DG-552) a design draft's preview and its chosen samples (getDesignDraftPreview).
+  assert.equal(contract.info.version, "1.89.0");
   const item =
     contract.components.schemas.StoryManifest.properties.connections.items;
   assert.equal(item.properties.derived.const, "link");

@@ -7,7 +7,8 @@
  * canvas adapter's own step list is empty there.
  *
  * - Lens: the scene's authored lens; a part with no visual lens is drawn in its technical one.
- * - Theme: light, the paper's (the print page is light whatever the app's theme).
+ * - Theme: light, the paper's (the print page is light whatever the app's theme), unless the
+ *   sheets are a dark picture of the story (DG-552, `theme`).
  * - Audience: internal, as the presenter's pictures.
  * - Design pictures (DG-569): the story design's, as the scene's canvas draws them.
  * - The figure is held (`hold`) until `release`, so the cache never revokes a URL a sheet shows.
@@ -20,6 +21,7 @@ import type {
   FigureLens,
   FigurePart,
   FigureRequest,
+  FigureTheme,
 } from "../../managed/figures/figure-renderer";
 import type { FigureStory } from "../../managed/figures/story-figure-model";
 import type { AdapterScene } from "../adapter";
@@ -39,6 +41,8 @@ export interface PrintFigureDeps {
   hold(figure: Figure): () => void;
   /** DG-569: the artwork of the design of the story that owns `scene`; absent or null: none. */
   artwork?(scene: AdapterScene, signal?: AbortSignal): Promise<FigureArtwork>;
+  /** Absent: light. */
+  readonly theme?: FigureTheme;
 }
 
 const isAbort = (error: unknown) =>
@@ -73,7 +77,7 @@ export async function printFigure(
         {
           part,
           lens: asked,
-          theme: "light",
+          theme: deps.theme ?? "light",
           ...(artwork ? { artwork } : {}),
         },
         signal,

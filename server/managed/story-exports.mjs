@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { logSafely } from "./http.mjs";
 import { STORY_ID } from "./story-envelope.mjs";
+import { documentPlacedAssets } from "./story-placed-assets.mjs";
 import { StoreError } from "./store-errors.mjs";
 import {
   DEFAULT_PNG_WIDTH,
@@ -28,6 +29,9 @@ import {
  * - `chart({ actor, documentId, revisionId | publicationId, width, theme })` →
  *   `{ png, width, height }` (DG-560): one chart from its own page (`chartPicturePageUrl`), under
  *   a grant that reads exactly that version; chart-render-images.mjs keeps and links it.
+ * - `designPicture({ actor, draftId, designId, sampleId, theme, kind, width?, signal? })` →
+ *   PNG pages or a PDF (DG-552): one sample of a design draft drawn in that draft
+ *   (`designPicturePageUrl`), for someone who may write the draft; see the method.
  * - `pdf({ actor, storyId, requestId, signal, route?, revisionId? })` →
  *   `{ pdf, pageCount, filename, record }` (owner decision 2026-11-20: any route, in the version
  *   the person is viewing): the route `route` names (a story id; the print page's `&route=`),
@@ -225,6 +229,52 @@ export function chartPicturePageUrl(
   return `/#chart/${documentId}&${version}&width=${width}&theme=${theme}`;
 }
 
+/** DG-552: the colour schemes a design draft's sample is drawn in. */
+export const DESIGN_PICTURE_THEMES = Object.freeze(["light", "dark"]);
+
+/**
+ * DG-552: the page the render service draws one sample from as a design draft would show it
+ * (src/reviews/design-picture-route.tsx): the draft, the design of it, the sample and the scheme.
+ */
+export function designPicturePageUrl({ draftId, designId, sampleId, theme }) {
+  return `/#design-picture/${draftId}&design=${designId}&sample=${sampleId}&theme=${theme}`;
+}
+
+/**
+ * The grant's artwork of one effective theme: its pictures' unique hashes, and a fingerprint of
+ * its authored mapping, which the pixel cache also needs. Null entries matter: retirement
+ * suppresses a catalog fallback for that slug.
+ */
+function artworkOf(theme) {
+  const artwork = theme?.artwork ?? {};
+  const mapping = Object.keys(artwork)
+    .sort()
+    .map((slug) => {
+      const image = artwork[slug]?.image;
+      return [
+        slug,
+        typeof image === "string" && /^sha256:[a-f0-9]{64}$/.test(image)
+          ? image.slice(7)
+          : null,
+      ];
+    });
+  const hashes = mapping.flatMap(([, hash]) => (hash ? [hash] : []));
+  return {
+    themeArtwork: [...new Set(hashes)].sort(),
+    themeArtworkFingerprint: createHash("sha256")
+      .update(JSON.stringify(mapping))
+      .digest("hex"),
+  };
+}
+
+/** DG-552: the kinds a draft's sample is drawn as, and its most pages (design-picture-route.tsx). */
+export const DESIGN_PICTURE_KINDS = Object.freeze(["png", "pdf"]);
+export const DESIGN_PICTURE_PAGES = 30;
+/** A diagram sample's one page. */
+const FIGURE_PLAN = Object.freeze([
+  Object.freeze({ key: "figure", page: "slide" }),
+]);
+
 /** The service's page kind for a planned page. */
 const SERVICE_KIND = Object.freeze({
   slide: "slide",
@@ -249,6 +299,7 @@ export function createStoryExports({
   manifests,
   references,
   presentationContracts,
+  draftPreviews,
   renderGrants,
   renderService,
   records,
@@ -399,27 +450,7 @@ export function createStoryExports({
       }
       if (answer.publicationId !== manifest.template.publicationId)
         throw mismatch();
-      const artwork = answer.theme?.effective?.artwork ?? {};
-      const mapping = Object.keys(artwork)
-        .sort()
-        .map((slug) => {
-          const image = artwork[slug]?.image;
-          return [
-            slug,
-            typeof image === "string" && /^sha256:[a-f0-9]{64}$/.test(image)
-              ? image.slice(7)
-              : null,
-          ];
-        });
-      const hashes = mapping.flatMap(([, hash]) => (hash ? [hash] : []));
-      manifest = {
-        ...manifest,
-        themeArtwork: [...new Set(hashes)].sort(),
-        // Null entries matter: retirement suppresses a catalog fallback for that slug.
-        themeArtworkFingerprint: createHash("sha256")
-          .update(JSON.stringify(mapping))
-          .digest("hex"),
-      };
+      manifest = { ...manifest, ...artworkOf(answer.theme?.effective) };
     }
     // `routeOptional` (thumbnails): a manifest without exactly one default route (a draft
     // with none or several) plans no route; each of its scenes is drawn alone.
@@ -708,6 +739,143 @@ export function createStoryExports({
     return pages;
   }
 
+  /**
+   * DG-552: what one sample of a design draft is drawn from, read as `actor`: the draft's preview
+   * (design-impact-services.mjs `draftPreview`, so only someone who may write the draft), its
+   * design and sample, and the grant's manifest: the sample (a story's plan and what its slides
+   * place, a document's references, a diagram alone), the draft (`designDraft`) and the artwork
+   * of the theme the draft draws it in. `key` names all of it and the person; two equal keys draw
+   * the same picture.
+   */
+  async function pictureJob({ actor, draftId, designId, sampleId, apiKey }) {
+    if (actor?.credential !== undefined && !apiKey) throw notFound();
+    let preview;
+    try {
+      preview = await draftPreviews.draftPreview({
+        actor,
+        documentId: draftId,
+      });
+    } catch (error) {
+      throw renderReadError(error);
+    }
+    const design = preview?.designs?.find(
+      (entry) => entry.documentId === designId,
+    );
+    const sample = design?.samples?.find(
+      (entry) => entry.documentId === sampleId,
+    );
+    const look = preview?.themes?.find((entry) => entry.id === design?.theme);
+    if (!sample || !look || (sample.kind === "story" && !design.contract))
+      throw notFound();
+    const version = sample.publicationId
+      ? { publicationId: sample.publicationId }
+      : { revisionId: sample.revisionId };
+    let manifest;
+    let plan;
+    let revisionId;
+    if (sample.kind === "story") {
+      const view = sample.publicationId
+        ? STORY_PRINT_VIEW
+        : STORY_REVISION_VIEW;
+      const read = await readPlan(actor, sampleId, {
+        view,
+        apiKey,
+        ...(sample.publicationId ? {} : { revisionId: sample.revisionId }),
+      });
+      if (
+        sample.publicationId &&
+        read.manifest.publicationId !== sample.publicationId
+      )
+        throw new StoreError("export-parts-changed");
+      if (read.plan.length > DESIGN_PICTURE_PAGES)
+        throw new RenderJobError("too-many-pages", 422);
+      plan = read.plan;
+      manifest = await withPlacedAssets(actor, read.manifest, plan);
+      // The page reads the story's head pinned to the revision the preview named.
+      if (!sample.publicationId) revisionId = sample.revisionId;
+    } else {
+      let placedAssets = null;
+      if (sample.kind === "doc")
+        try {
+          placedAssets = await documentPlacedAssets({
+            actor,
+            documentId: sampleId,
+            revisionId: sample.revisionId,
+            publicationId: sample.publicationId,
+            references,
+          });
+        } catch (error) {
+          throw renderReadError(error);
+        }
+      plan = sample.kind === "diagram" ? FIGURE_PLAN : null;
+      manifest = {
+        story: sampleId,
+        ...version,
+        scenes: [],
+        sections: [],
+        ...(placedAssets ? { placedAssets } : {}),
+      };
+    }
+    // The draft's theme draws the sample; a story's own design still draws what it pins.
+    const drawn = artworkOf(look.theme);
+    manifest = {
+      ...manifest,
+      designDraft: draftId,
+      themeArtwork: [
+        ...new Set([...(manifest.themeArtwork ?? []), ...drawn.themeArtwork]),
+      ].sort(),
+      themeArtworkFingerprint: createHash("sha256")
+        .update(
+          JSON.stringify([
+            manifest.themeArtworkFingerprint ?? null,
+            drawn.themeArtworkFingerprint,
+          ]),
+        )
+        .digest("hex"),
+    };
+    const key = createHash("sha256")
+      .update(
+        JSON.stringify([
+          "design-picture",
+          1,
+          actor.id ?? null,
+          actor.objectId,
+          draftId,
+          // The draft's content as the page draws it: its design and its theme.
+          { manifest: design.manifest, contract: design.contract ?? null },
+          look.theme,
+          sampleId,
+          sample.kind,
+          version,
+          renderReadScope(manifest),
+          manifest.themeArtworkFingerprint,
+          manifest.placedAssets?.fingerprint ?? null,
+          (plan ?? []).map((page) => [
+            page.key,
+            page.page,
+            page.status ?? null,
+            page.entry?.documentId ?? null,
+            page.entry?.revisionId ?? null,
+          ]),
+        ]),
+      )
+      .digest("hex");
+    return { design, sample, manifest, plan, revisionId, key };
+  }
+
+  /** A document sample's PNG pages: one to `DESIGN_PICTURE_PAGES`, each a page of the text. */
+  function documentPages(result) {
+    const pages = result?.pages;
+    if (
+      !Array.isArray(pages) ||
+      pages.length === 0 ||
+      pages.length > DESIGN_PICTURE_PAGES ||
+      pages.some((page) => page.scene !== "document" || page.kind !== "slide")
+    )
+      throw mismatch();
+    return pages;
+  }
+
   return Object.freeze({
     configured,
 
@@ -762,6 +930,144 @@ export function createStoryExports({
         log({
           event: "chart-render",
           outcome,
+          ms: Math.max(0, clock() - started),
+        });
+      }
+    },
+
+    /**
+     * DG-552: one sample of a design draft drawn in that draft, as it would look once the draft
+     * is published: the page `designPicturePageUrl` names draws it (design-picture-route.tsx)
+     * under a grant that reads exactly the draft's preview, the sample, what it places or
+     * references, and the draft theme's artwork (`pictureJob`). Only someone who may write the
+     * draft and read the sample; anyone else, a design or sample the preview does not list, or a
+     * story design without a contract, is `not-found`. A personal API key is `not-found` unless
+     * `apiKey` (the route's switch). Once drawn, everything is read again as the person: a draft,
+     * sample or part that changed meanwhile, or access lost, sends nothing (409
+     * `export-parts-changed`, or `not-found`).
+     *
+     * `kind` png → `{ pages: [{ png, width, height, … }], hit }` at `width`: a story's planned
+     * pages, a document's first `DESIGN_PICTURE_PAGES` pages, a diagram's one; kept like a
+     * route's thumbnails, and every concurrent ask shares one job. `kind` pdf →
+     * `{ pdf, pageCount, filename }`, never kept, and no export record: it is a preview of a
+     * design, not a copy of the sample.
+     */
+    async designPicture({
+      actor,
+      draftId,
+      designId,
+      sampleId,
+      theme,
+      kind = "png",
+      width = DEFAULT_PNG_WIDTH,
+      signal,
+      apiKey = false,
+    } = {}) {
+      requireRender();
+      if (typeof draftPreviews?.draftPreview !== "function")
+        throw unavailable();
+      const started = clock();
+      let outcome = "failed";
+      let pages = 0;
+      try {
+        if (
+          ![draftId, designId, sampleId].every(
+            (id) => typeof id === "string" && CANONICAL_UUID.test(id),
+          ) ||
+          !DESIGN_PICTURE_THEMES.includes(theme) ||
+          !DESIGN_PICTURE_KINDS.includes(kind) ||
+          (kind === "png" &&
+            (!Number.isSafeInteger(width) ||
+              width < MIN_PNG_WIDTH ||
+              width > MAX_PNG_WIDTH))
+        )
+          throw new RenderJobError("invalid-request", 400);
+        const ask = { actor, draftId, designId, sampleId, apiKey };
+        const job = await pictureJob(ask);
+        const key = createHash("sha256")
+          .update(
+            JSON.stringify([job.key, kind, theme, kind === "png" ? width : 0]),
+          )
+          .digest("hex");
+        const draw = (jobSignal) =>
+          runJob({
+            actor,
+            manifest: job.manifest,
+            kind,
+            ...(kind === "png" ? { width } : {}),
+            ...(jobSignal ? { signal: jobSignal } : {}),
+            ...(job.revisionId === undefined
+              ? {}
+              : { revisionId: job.revisionId }),
+            pageUrl: designPicturePageUrl({
+              draftId,
+              designId,
+              sampleId,
+              theme,
+            }),
+          });
+        // Access, the draft or the sample may have changed while drawing.
+        const unchanged = async () => {
+          const again = await pictureJob(ask);
+          if (again.key !== job.key)
+            throw new StoreError("export-parts-changed");
+        };
+        if (kind === "pdf") {
+          const result = await draw(signal);
+          if (
+            !Number.isSafeInteger(result?.pageCount) ||
+            result.pageCount < 1 ||
+            (job.plan && result.pageCount !== job.plan.length)
+          )
+            throw mismatch();
+          await unchanged();
+          pages = result.pageCount;
+          outcome = "ok";
+          return Object.freeze({
+            pdf: result.pdf,
+            pageCount: result.pageCount,
+            filename: storyPdfFilename(
+              `${job.sample.title} ${job.design.name}`,
+            ),
+          });
+        }
+        const entry = lookup(key);
+        if (entry) {
+          stats.hits += 1;
+          pages = entry.pages.length;
+          outcome = "ok";
+          return Object.freeze({ pages: entry.pages, hit: true });
+        }
+        stats.misses += 1;
+        let pending = running.get(key);
+        if (!pending) {
+          // Shared: one asker going away does not cut it.
+          pending = draw()
+            .then(async (result) => {
+              const drawn = job.plan
+                ? checkedPages(result, job.plan)
+                : documentPages(result);
+              await unchanged();
+              keep(key, drawn);
+              return drawn;
+            })
+            .finally(() => running.delete(key));
+          running.set(key, pending);
+        }
+        const drawn = await pending;
+        pages = drawn.length;
+        outcome = "ok";
+        return Object.freeze({ pages: drawn, hit: false });
+      } catch (error) {
+        if (error instanceof RenderJobError) outcome = error.code;
+        else if (error?.name === "StoreError") outcome = error.code;
+        throw error;
+      } finally {
+        log({
+          event: "design-picture",
+          kind,
+          outcome,
+          pages,
           ms: Math.max(0, clock() - started),
         });
       }

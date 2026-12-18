@@ -164,6 +164,7 @@ A repeat leaves the same state, or only plans, reads or signs in again.
 - `startSignInSettingsTest`: starts the test sign-in again; the new pending test replaces the
   earlier one and clears the last result.
 - `setDesignDefault`: sets the same default.
+- `setDesignSamples`: sets the same list; one that changes nothing writes nothing and is not audited.
 - `moveSharedItem`: the same body gives the same placement.
 - `previewFolderGrants`: writes nothing.
 - `listDocumentUnreadableParts`: writes nothing.

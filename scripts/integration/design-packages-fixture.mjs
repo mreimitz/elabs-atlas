@@ -243,11 +243,8 @@ export async function packageWorld(t) {
     tenantId,
     objectId: who.actor.objectId,
   });
-  for (const [slot, people] of [
-    ["design-themes", [erin, paula, theo]],
-    ["design-stories", [erin, paula]],
-    ["design-documents", [erin, paula, dora]],
-  ]) {
+  /** Makes `people` the owners of Design section `slot`, and nobody else. */
+  const setOwners = async (slot, people) => {
     const folderId = sections[slot].id;
     await folders.setGrants({
       actor: erin.actor,
@@ -263,7 +260,10 @@ export async function packageWorld(t) {
       ifMatch: (await reads.folder({ actor: erin.actor, folderId })).etag,
       requestId: randomUUID(),
     });
-  }
+  };
+  await setOwners("design-themes", [erin, paula, theo]);
+  await setOwners("design-stories", [erin, paula]);
+  await setOwners("design-documents", [erin, paula, dora]);
 
   const published = (response) => {
     assert.equal(response.status, 201, response.body);
@@ -539,6 +539,31 @@ export async function packageWorld(t) {
     assert.equal(response.status, 200, response.body);
     return validateManagedModel("DesignPreview", response.json);
   };
+  /** DG-552: what the saved draft `documentId` looks like, as `who` reads it. */
+  const draftPreview = async (who, documentId) => {
+    const response = await w.get(
+      who,
+      `/api/v1/design-drafts/${documentId}/preview`,
+    );
+    assert.equal(response.status, 200, response.body);
+    return validateManagedModel("DesignDraftPreview", response.json);
+  };
+  /** The command that chooses the documents the design of draft `documentId` is tried out on. */
+  const putSamples = (who, documentId, documentIds) =>
+    call(w.port, `/api/v1/design-drafts/${documentId}/samples`, {
+      method: "PUT",
+      headers: w.headers(who, { "Content-Type": "application/json" }),
+      body: JSON.stringify({ documentIds }),
+    });
+  /** The documents of every sample set, in order: `{ [design document id]: [id] }`. */
+  const sampleSets = async () =>
+    Object.fromEntries(
+      (
+        await w.db.query(
+          "SELECT design_document_id AS id,array_agg(document_id ORDER BY position) AS ids FROM design_samples GROUP BY 1",
+        )
+      ).rows.map((row) => [row.id, row.ids]),
+    );
   /** What content document `id`'s current publication draws in `view`. */
   const view = async (id, name = "live") => {
     const { publicationId } = await w.record(id);
@@ -607,6 +632,10 @@ export async function packageWorld(t) {
     approveAs,
     impact,
     preview,
+    setOwners,
+    draftPreview,
+    putSamples,
+    sampleSets,
     view,
     versions,
     written,

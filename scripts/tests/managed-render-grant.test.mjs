@@ -497,6 +497,69 @@ test("DG-575: the read limit counts a placed asset once, and the largest grant s
   );
 });
 
+test("DG-552: a grant for a design draft opens that draft's preview and nothing else of it", async () => {
+  const actor = person();
+  const { grants, state } = grantsFor(actor);
+  const draft = randomUUID();
+  const { grant } = grants.mint({
+    jobId: randomUUID(),
+    actor,
+    manifest: { ...manifest, designDraft: draft },
+  });
+  const read = (path, extra) =>
+    grants.verify(verifyInput(grant, { target: path, ...extra }));
+  const preview = `/api/v1/design-drafts/${draft}/preview`;
+  const { claims } = await read(preview);
+  assert.equal(claims.scope.designDraft, draft);
+  await read(target());
+  for (const path of [
+    `/api/v1/design-drafts/${randomUUID()}/preview`,
+    `${preview}?kind=theme`,
+    `${preview}/page`,
+    `/api/v1/design-drafts/${draft}/package`,
+    `/api/v1/documents/${draft}`,
+  ])
+    await assert.rejects(read(path), (error) => error.status === 403, path);
+  await assert.rejects(read(preview, { method: "PUT" }));
+  // A grant without a draft opens no preview, and a text that is no id is no scope.
+  const plain = grants.mint({ jobId: randomUUID(), actor, manifest }).grant;
+  await assert.rejects(
+    grants.verify(verifyInput(plain, { target: preview })),
+    (error) => error.status === 403,
+  );
+  assert.throws(() =>
+    grants.mint({
+      jobId: randomUUID(),
+      actor,
+      manifest: { ...manifest, designDraft: "draft" },
+    }),
+  );
+  const seal = createRenderGrantSeal(keys);
+  const opened = JSON.parse(
+    seal.open({ tenantId, origin: ORIGIN, sealed: grant }),
+  );
+  const before = state.reads;
+  for (const d of [null, "", draft, 1, {}])
+    await assert.rejects(
+      grants.verify(
+        verifyInput(
+          seal.seal({
+            tenantId,
+            origin: ORIGIN,
+            claims: JSON.stringify({
+              ...opened,
+              scope: { ...opened.scope, d },
+            }),
+          }),
+          { target: preview },
+        ),
+      ),
+      refusedWith("unreadable", 401),
+      JSON.stringify(d),
+    );
+  assert.equal(state.reads, before, "no refused grant reached the store");
+});
+
 test("a person in hundreds of groups gets a grant that reads with all their groups", async () => {
   // Transitive Entra memberships put staff in hundreds of groups (290 for one production
   // account, 2026-11-25). Before claims version 2 a grant carried at most 64, so every PDF and slide

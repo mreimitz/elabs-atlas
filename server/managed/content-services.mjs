@@ -3,7 +3,7 @@ import {
   SHIPPED_DESIGN_HEADERS,
 } from "./design-draft-text.mjs";
 import { createHash } from "node:crypto";
-import { StoreError, isRefusal } from "./store-errors.mjs";
+import { StoreError } from "./store-errors.mjs";
 import { keepsStoredTitle, shownTitle } from "./shown-title.mjs";
 import { SECTION_CODES } from "./story-diagnostics.mjs";
 import { storySaveProblems } from "./story-save-problems.mjs";
@@ -11,6 +11,7 @@ import { storySaveProblems } from "./story-save-problems.mjs";
 import "./revision-digest.mjs";
 import { requireUuid, closedInput } from "./facts.mjs";
 import {
+  mayChangeDesigns,
   requireDecision,
   createServiceContext,
   validateRequest,
@@ -2370,22 +2371,12 @@ export function createContentServices(config) {
         : null;
     });
   }
-  /** Whether the actor may change the designs of section `folderId` (`designDraftDecision`). */
-  async function mayDraftIn(tx, actor, state, folderId) {
-    try {
-      const facts = await authorized(tx, actor, state, "folder.read", {
-        kind: "folder",
-        id: folderId,
-      });
-      requireDecision(
-        designDraftDecision({ actor, folderId, facts, now: state.now }),
-      );
-      return true;
-    } catch (error) {
-      if (isRefusal(error)) return false;
-      throw error;
-    }
-  }
+  /** Whether the actor may change the designs of section `folderId`. */
+  const mayDraftIn = (tx, actor, state, folderId) =>
+    mayChangeDesigns(
+      (action, resource) => authorized(tx, actor, state, action, resource),
+      { actor, state, folderId },
+    );
   /**
    * DG-547: theme package `packageId` when the actor may start a draft of it: they may change
    * the section of the package or of at least one of its members. Anyone else gets not-found, as

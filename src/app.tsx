@@ -45,6 +45,13 @@ import { startManagedTabs } from "./managed/tabs-persistence";
 import { resumeShareEmail } from "./managed/share-email";
 import { useGateSession } from "./shell/sign-in-screen";
 
+/** DG-552: the render service's page of one sample in a design draft; nobody's reading loads it. */
+const DesignPictureRoute = lazy(() =>
+  import("./reviews/design-picture-route").then((module) => ({
+    default: module.DesignPictureRoute,
+  })),
+);
+
 /** DG-560: the render service's page of one chart; nobody's reading loads it. */
 const ChartPictureRoute = lazy(() =>
   import("./managed/charts/chart-picture-route").then((module) => ({
@@ -162,6 +169,8 @@ export function routeLabel(route: Route): string {
       return APP_LABELS.story;
     case "chart-picture":
       return APP_LABELS.chart;
+    case "design-picture":
+      return APP_LABELS.design;
     case "doc":
       return route.path ? fileTitle(route.path) : APP_LABELS.appName;
     case "managed":
@@ -460,6 +469,16 @@ function RouteView({ route }: { route: Route }) {
         <Suspense fallback={null}>
           <ChartPictureRoute
             key={`${route.id}${route.revision ?? route.publication}${route.width}${route.theme}`}
+            address={route}
+          />
+        </Suspense>
+      );
+    case "design-picture":
+      // DG-552: one sample as a design draft draws it, the page the render service draws from.
+      return (
+        <Suspense fallback={null}>
+          <DesignPictureRoute
+            key={`${route.draft}${route.design}${route.sample}${route.theme}`}
             address={route}
           />
         </Suspense>

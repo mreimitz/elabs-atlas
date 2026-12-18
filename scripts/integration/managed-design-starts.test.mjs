@@ -139,6 +139,22 @@ test("S1, S5: an empty package is private drafts, then one approval publishes al
   );
   assert.match(alone.body, /package/);
 
+  // DG-552: nobody published the package yet, so its draft keeps what it is tried out on.
+  for (const who of [erin, paula]) await w.grant(w.brand, who, "reader");
+  const tried = await d.story("Tried on");
+  const set = await d.putSamples(paula, drafts.theme[0].id, [tried]);
+  assert.equal(set.status, 200, set.body);
+  assert.deepEqual(await d.sampleSets(), { [draft.documentId]: [tried] });
+  const own = await d.draftPreview(paula, draft.documentId);
+  assert.deepEqual(own.package, {
+    name: "autumn",
+    version: "1.0.0",
+    previousVersion: null,
+    step: null,
+  });
+  assert.equal(own.advice.ok, true, own.advice.problems.join(" "));
+  assert.equal(own.maySetSamples, true);
+
   const submitted = await d.proposeNew(paula, draft.documentId);
   assert.equal(submitted.status, 201, submitted.body);
   const p = submitted.json;
@@ -165,6 +181,10 @@ test("S1, S5: an empty package is private drafts, then one approval publishes al
     step: null,
   });
   assert.equal(preview.omitted, 0);
+  assert.deepEqual(
+    preview.chosenSamples.map((s) => s.documentId),
+    [tried],
+  );
   assert.deepEqual(
     preview.designs.map((one) => [
       one.kind,
@@ -238,6 +258,13 @@ test("S1, S5: an empty package is private drafts, then one approval publishes al
 
   const { autumn } = await d.packages();
   assert.equal(autumn.id, approved.documentId);
+  // Its samples came along; the draft is history now.
+  assert.deepEqual(await d.sampleSets(), { [autumn.id]: [tried] });
+  refused(
+    await w.get(paula, `/api/v1/design-drafts/${draft.documentId}/preview`),
+    409,
+    "conflict",
+  );
   assert.equal(autumn.version, "1.0.0");
   assert.equal(autumn.members, 3);
   assert.equal(autumn.folder_id, d.sections["design-themes"].id);

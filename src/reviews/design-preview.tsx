@@ -1,7 +1,8 @@
 /**
  * DG-552: the Preview tab of a design proposal in Reviews: every design of the proposal as it
  * would be once published, drawn the way its own page draws it, then on real work the reader may
- * open. An approver sees what they approve, for a new design as much as for a changed one.
+ * open. An approver sees what they approve, for a new design as much as for a changed one. A
+ * draft's own preview (`design-draft-preview.tsx`) draws the same with `DesignsDrawn`.
  *
  * Every picture draws with the proposed theme and its pictures, never the app's tokens or the
  * published theme's. A sample is drawn by the renderer its type really uses: the slide renderer,
@@ -85,6 +86,11 @@ type Scheme = "light" | "dark";
 /** How many of a story's slides, and of a document's pages, a sample shows. */
 const SAMPLE_SLIDES = 3;
 const SAMPLE_PAGES = 2;
+
+/** The sentences a draft's preview says in its own words. */
+type PreviewWords = {
+  [K in keyof typeof LABELS]: (typeof LABELS)[K] extends string ? K : never;
+}[keyof typeof LABELS];
 
 const GRID =
   "grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-4";
@@ -565,7 +571,14 @@ function DesignSection({ design, theme, scheme }: Omit<SampleProps, "sample">) {
   );
 }
 
-function Drawn({ preview }: { preview: DesignPreview }) {
+/** Designs before they are published: each as its own page draws it, then on real work. */
+export function DesignsDrawn({
+  preview,
+  intro,
+}: {
+  preview: Pick<DesignPreview, "designs" | "themes" | "omitted">;
+  intro: string;
+}) {
   const [scheme, setScheme] = useState<Scheme>("light");
   const themes = useMemo(
     () => new Map(preview.themes.map((one) => [one.id, one.theme])),
@@ -579,7 +592,7 @@ function Drawn({ preview }: { preview: DesignPreview }) {
     >
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <Text variant="meta" tone="muted" className="min-w-0">
-          {LABELS.intro}
+          {intro}
         </Text>
         <SegmentedField
           label={LABELS.scheme}
@@ -607,25 +620,27 @@ function Drawn({ preview }: { preview: DesignPreview }) {
   );
 }
 
-/** The tab: the preview, or why there is none. */
-export default function DesignPreviewTab({
+/** Why there is no preview to draw (yet). `words` says what differs from a proposal's. */
+export function PreviewMissing({
   load,
+  words: own = {},
   onRetry,
 }: {
-  load: DesignPreviewLoad;
+  load: Exclude<DesignPreviewLoad, { status: "ready" }>;
+  words?: Partial<Record<PreviewWords, string>>;
   onRetry: () => void;
 }) {
-  if (load.status === "ready") return <Drawn preview={load.preview} />;
+  const say = { ...LABELS, ...own };
   if (load.status === "loading")
     return (
       <div data-slot="design-preview-loading">
-        <StatePanel kind="loading" size="sm" title={LABELS.loading} />
+        <StatePanel kind="loading" size="sm" title={say.loading} />
       </div>
     );
   const words = {
-    restricted: [LABELS.restrictedTitle, LABELS.restrictedBody],
-    decided: [LABELS.decidedTitle, LABELS.decidedBody],
-    unreadable: [LABELS.unreadableTitle, LABELS.unreadableBody],
+    restricted: [say.restrictedTitle, say.restrictedBody],
+    decided: [say.decidedTitle, say.decidedBody],
+    unreadable: [say.unreadableTitle, say.unreadableBody],
     capacity: [LABELS.capacityTitle, LABELS.capacityBody],
     failed: [LABELS.failed, load.status === "failed" ? load.message : ""],
   }[load.status];
@@ -656,5 +671,20 @@ export default function DesignPreviewTab({
         }
       />
     </div>
+  );
+}
+
+/** The tab: the preview, or why there is none. */
+export default function DesignPreviewTab({
+  load,
+  onRetry,
+}: {
+  load: DesignPreviewLoad;
+  onRetry: () => void;
+}) {
+  return load.status === "ready" ? (
+    <DesignsDrawn preview={load.preview} intro={LABELS.intro} />
+  ) : (
+    <PreviewMissing load={load} onRetry={onRetry} />
   );
 }

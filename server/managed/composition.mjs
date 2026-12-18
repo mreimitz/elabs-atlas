@@ -1672,6 +1672,29 @@ function composeWith({
           packageBump: (args) =>
             dependencies.presentationContracts.packageBump(args),
           uploadArtwork: (args) => dependencies.themeArtwork.upload(args),
+          // DG-552: a draft's preview and its sample set, and a proposal's preview, as their
+          // routes serve them.
+          ...(typeof dependencies.presentationContracts.designPreview ===
+          "function"
+            ? {
+                proposalPreview: (args) =>
+                  dependencies.presentationContracts.designPreview(args),
+              }
+            : {}),
+          ...(typeof dependencies.presentationContracts.draftPreview ===
+          "function"
+            ? {
+                draftPreview: (args) =>
+                  dependencies.presentationContracts.draftPreview(args),
+              }
+            : {}),
+          ...(typeof dependencies.presentationContracts.setDesignSamples ===
+          "function"
+            ? {
+                setSamples: (args) =>
+                  dependencies.presentationContracts.setDesignSamples(args),
+              }
+            : {}),
           ...designBundles,
         });
       // DG-143 "Used in": the documents that pin a document, filtered for
@@ -2470,6 +2493,8 @@ function composeWith({
           manifests: dependencies.storyManifests,
           references: storySlideReferences,
           presentationContracts: dependencies.presentationContracts,
+          // DG-552: a design draft's preview, which its samples are drawn in.
+          draftPreviews: dependencies.presentationContracts,
           renderGrants: dependencies.renderGrants,
           renderService: dependencies.renderService,
           records: dependencies.exportRecords,

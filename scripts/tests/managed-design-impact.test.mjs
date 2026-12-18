@@ -149,8 +149,14 @@ function world() {
       defaults: counted("defaults", async () => ({ ...defaults })),
       followerCandidates: counted(
         "followerCandidates",
-        async ({ kind, limit }) =>
-          candidates.filter((c) => c.kind === kind).slice(0, limit + 1),
+        async ({ kind, limit, first = [] }) =>
+          candidates
+            .filter((c) => c.kind === kind)
+            .sort(
+              (a, b) =>
+                first.includes(b.documentId) - first.includes(a.documentId),
+            )
+            .slice(0, limit + 1),
       ),
       documentFacts: counted(
         "documentFacts",
@@ -905,4 +911,56 @@ test("DG-552: a preview stops at its limit, counts the rest and keeps what is pr
   assert.equal(body.designs[0].change, "changed");
   // The theme, the story design and five papers more than the limit.
   assert.equal(body.omitted, 7);
+});
+
+test("DG-552: a preview draws on the chosen documents, in their order, and picks itself only where none fits", async () => {
+  const { w, t1 } = await themeWorld();
+  w.publish("document-design", paperText());
+  const drawn = async (chosen, options) =>
+    (await preview(w, t1, themeData("1.1.0"), { chosen, ...options })).designs;
+  const titles = (design) => design.samples.map((s) => s.title);
+  const byTitle = (title) =>
+    w.candidates.find((c) => c.title === title).documentId;
+  const [plain] = await drawn([]);
+  assert.deepEqual(titles(plain), ["D1", "D2", "D3", "Picture"]);
+
+  // The order chosen; illustrations have none chosen, so Atlas picks theirs.
+  const chosen = [byTitle("D4"), byTitle("Doc two"), byTitle("D2")];
+  const [theme, , paper] = await drawn(chosen);
+  assert.deepEqual(titles(theme), ["D4", "D2", "Picture"]);
+  // Nothing uses the document design: the chosen document stands for it alone.
+  assert.deepEqual(titles(paper), ["Doc two"]);
+  assert.equal(paper.samples[0].follows, false);
+
+  // One the reader may not read is never drawn or named, here or among Atlas's own picks.
+  const hidden = byTitle("D4");
+  const mayRead = async (subject) => subject.documentId !== hidden;
+  const some = await drawn(chosen, { mayRead });
+  assert.deepEqual(titles(some[0]), ["D2", "Picture"]);
+  const none = await drawn([hidden], { mayRead });
+  assert.deepEqual(titles(none[0]), ["D1", "D2", "D3", "Picture"]);
+  assert.ok(!JSON.stringify([some, none]).includes(hidden));
+});
+
+test("DG-552: an impact report samples the chosen documents, however many are newer", async () => {
+  const { w, t1 } = await themeWorld();
+  const old = w.follower("diagram", "theme: corporate\n", { title: "Old" });
+  const of = async (options) =>
+    (await report(w, t1, themeData("1.1.0"), options)).followers.diagrams;
+  const picked = await of({ chosen: [old.documentId] });
+  assert.equal(picked.count, 5);
+  assert.deepEqual(
+    picked.samples.map((s) => s.title),
+    ["Old"],
+  );
+  // Nobody may read it: the report picks as it did before.
+  assert.deepEqual(
+    (
+      await of({
+        chosen: [old.documentId],
+        mayRead: async (s) => s.documentId !== old.documentId,
+      })
+    ).samples.map((s) => s.title),
+    (await of({})).samples.map((s) => s.title),
+  );
 });

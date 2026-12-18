@@ -6,6 +6,7 @@ import { tenantId } from "../tests/helpers/identity-harness.mjs";
 import { createDeletionServices } from "../../server/managed/deletion-services.mjs";
 import { designPackagesWaiting } from "../../server/managed/design-package-backfill.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
+import { validateManagedModel } from "../../server/managed/projections.mjs";
 import { DESIGN_NAME_LOCK_CLASS } from "../../server/managed/repositories/design-records.mjs";
 import {
   appendStored,
@@ -475,6 +476,166 @@ test("DG-552: a package's preview draws its other designs in the new theme, on d
   assert.deepEqual(await live(), before);
   assert.deepEqual(await d.written(), written);
   assert.equal(await d.currentVersion(ids.theme), "1.4.0");
+});
+
+test("DG-552: an owner tries a draft on the documents they chose, and it says which version it needs", async (t) => {
+  const d = await packageWorld(t);
+  const { w, erin, paula, theo, nick } = d;
+  await w.grant(w.brand, erin, "reader");
+  await w.grant(w.brand, paula, "reader");
+  await d.backfill();
+  const first = await d.story("First story");
+  const second = await d.story("Second story");
+  const paper = await d.paper("Paper");
+  const live = async () => [await d.view(first), await d.view(paper)];
+  const before = await live();
+
+  // P3's breaking change, submitted as a patch.
+  const draft = await d.packageDraft(
+    paula,
+    {
+      theme: themeText("1.4.1", "#123456"),
+      house: d.houseText("2.1.0", w.withoutSection),
+    },
+    "1.0.1",
+  );
+  const { packageId, draftId, members } = draft;
+  const written = await d.written();
+  const open = await d.draftPreview(paula, draftId);
+  assert.equal(open.documentId, draftId);
+  assert.deepEqual(open.package, {
+    name: "corporate",
+    version: "1.0.1",
+    previousVersion: "1.0.0",
+    step: "patch",
+  });
+  assert.deepEqual(
+    [open.advice.ok, open.advice.required, open.advice.suggestedVersion],
+    [false, "major", "2.0.0"],
+  );
+  assert.match(open.advice.problems.join(" "), /needs a major release/);
+  assert.equal(open.maySetSamples, true);
+  assert.deepEqual(open.chosenSamples, []);
+  const samples = (body, name) =>
+    body.designs
+      .find((one) => one.name === name)
+      .samples.map((s) => s.documentId);
+  assert.deepEqual(samples(open, "house-brand").sort(), [first, second].sort());
+  for (const one of open.designs)
+    assert.equal(
+      open.themes.find((entry) => entry.id === one.theme).theme.effective.light
+        .roles["brand.accent"],
+      "#123456",
+      one.name,
+    );
+  // The draft of one design answers for the package it is in.
+  assert.deepEqual(await d.draftPreview(paula, members.house), {
+    ...open,
+    documentId: members.house,
+  });
+
+  // The choice, from a member's draft: it belongs to the published package.
+  const put = await d.putSamples(paula, members.house, [first, paper]);
+  assert.equal(put.status, 200, put.body);
+  const chosen = [
+    { documentId: first, kind: "story", title: "First story", readable: true },
+    { documentId: paper, kind: "doc", title: "Paper", readable: true },
+  ];
+  assert.deepEqual(validateManagedModel("DesignSamples", put.json), {
+    documentId: members.house,
+    chosenSamples: chosen,
+  });
+  assert.deepEqual(await d.sampleSets(), { [packageId]: [first, paper] });
+  const tried = await d.draftPreview(paula, draftId);
+  assert.deepEqual(tried.chosenSamples, chosen);
+  assert.deepEqual(samples(tried, "house-brand"), [first]);
+  assert.deepEqual(samples(tried, "whitepaper"), [paper]);
+
+  // The same list again is no second record.
+  const audits = async () =>
+    (
+      await w.db.query(
+        "SELECT resource_id AS id FROM audit WHERE action='design.samples.set'",
+      )
+    ).rows.map((row) => row.id);
+  assert.equal(
+    (await d.putSamples(paula, draftId, [first, paper])).status,
+    200,
+  );
+  assert.deepEqual(await audits(), [packageId]);
+
+  // Who may not open the draft learns nothing, and an unreadable document never joins.
+  for (const who of [erin, nick]) {
+    refused(
+      await w.get(who, `/api/v1/design-drafts/${draftId}/preview`),
+      404,
+      "not-found",
+    );
+    refused(await d.putSamples(who, draftId, []), 404, "not-found");
+  }
+  refused(
+    await w.get(paula, `/api/v1/design-drafts/${first}/preview`),
+    404,
+    "not-found",
+  );
+
+  // Theo owns Themes and does not read the Brand folder: the set is there, its titles are not.
+  const his = await d.packageDraft(theo, {
+    theme: themeText("1.4.1", "#654321"),
+  });
+  const blind = await d.draftPreview(theo, his.draftId);
+  const unread = [first, paper].map((documentId) => ({
+    documentId,
+    readable: false,
+  }));
+  assert.deepEqual(blind.chosenSamples, unread);
+  assert.deepEqual(
+    blind.designs.flatMap((one) => one.samples),
+    [],
+  );
+  assert.doesNotMatch(JSON.stringify(blind), /First story|Paper"/);
+  refused(
+    await d.putSamples(theo, his.draftId, [second]),
+    422,
+    "validation-failed",
+  );
+  // What is in the set may stay, in another order, and he still sees only ids.
+  const turned = await d.putSamples(theo, his.draftId, [paper, first]);
+  assert.equal(turned.status, 200, turned.body);
+  assert.deepEqual(turned.json.chosenSamples, [...unread].reverse());
+  for (const bad of [[first, first], Array(13).fill(first), ["x"], "x"])
+    assert.ok((await d.putSamples(paula, draftId, bad)).status >= 400);
+  assert.deepEqual(await d.sampleSets(), { [packageId]: [paper, first] });
+
+  // Theo owns no section any more: his draft stays his, the set is not his to change.
+  assert.equal(blind.maySetSamples, true);
+  await d.setOwners("design-themes", [erin, paula]);
+  assert.equal((await d.draftPreview(theo, his.draftId)).maySetSamples, false);
+  refused(await d.putSamples(theo, his.draftId, []), 403, "forbidden");
+  assert.deepEqual(await d.sampleSets(), { [packageId]: [paper, first] });
+
+  // Nothing published, proposed or saved changed while trying.
+  const now = await d.written();
+  assert.equal(now.publications, written.publications);
+  assert.equal(now.proposals, written.proposals);
+  assert.deepEqual(await live(), before);
+
+  // The approver sees the same documents, in the preview and in the report.
+  await d.setVersion(paula, draftId, "2.0.0");
+  assert.equal((await d.draftPreview(paula, draftId)).advice.ok, true);
+  const p = d.published(await d.submit(paula, packageId, draftId));
+  const seen = await d.preview(erin, p);
+  assert.deepEqual(samples(seen, "house-brand"), [first]);
+  assert.deepEqual(
+    seen.chosenSamples.map((s) => s.documentId),
+    [paper, first],
+  );
+  assert.deepEqual(
+    (await d.impact(erin, p)).followers.stories.samples.map(
+      (s) => s.documentId,
+    ),
+    [first],
+  );
 });
 
 test("members keep their own numbers: a person sets only the package's", async (t) => {

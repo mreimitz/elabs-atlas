@@ -88,6 +88,10 @@ GRANT SELECT (subject_id, item_kind, item_id, area, folder_id, basis, placed_at)
 -- documents; after a restore Home shows none until an administrator sets
 -- them again. The backup does not read it.
 
+-- public.design_samples (schema 145, DG-552): no access. The documents a
+-- design is tried out on only point at documents; after a restore a design
+-- owner chooses them again. The backup does not read it.
+
 -- Comments of the exported documents (DG-203, owner decision 2026-10-24):
 -- threads, entries (deleted ones as their stored tombstones), participants
 -- and the pictures entries use, read inside the snapshot; picture bytes are

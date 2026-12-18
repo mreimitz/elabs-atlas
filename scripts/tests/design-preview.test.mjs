@@ -29,8 +29,13 @@ const server = await ssrTestServer(root);
 after(() => server.close());
 const guards = await server.ssrLoadModule("/src/managed/guards.ts");
 const model = await server.ssrLoadModule("/src/reviews/design-impact-model.ts");
-const { default: DesignPreviewTab } = await server.ssrLoadModule(
-  "/src/reviews/design-preview.tsx",
+const { default: DesignPreviewTab, PreviewMissing } =
+  await server.ssrLoadModule("/src/reviews/design-preview.tsx");
+const { DraftAdvice, SampleRow } = await server.ssrLoadModule(
+  "/src/reviews/design-draft-preview.tsx",
+);
+const { TooltipProvider } = await server.ssrLoadModule(
+  "@elabs-ai/components-ui",
 );
 
 const uuid = (n) =>
@@ -78,6 +83,7 @@ const bodyOf = (extra = {}) => ({
   designs: [design()],
   themes: [{ id: ID, theme: envelope }],
   omitted: 0,
+  chosenSamples: [],
   ...extra,
 });
 const validate = managedValidator("DesignPreview");
@@ -138,6 +144,46 @@ test("a design drawn in a theme the answer does not hold is refused, never drawn
   );
 });
 
+test("a draft's preview carries its advice, and of a sample one may not read only the id", () => {
+  const { proposalId, ...body } = bodyOf();
+  assert.ok(proposalId);
+  const draft = {
+    ...body,
+    documentId: uuid(9),
+    advice: {
+      ok: false,
+      currentVersion: "1.0.0",
+      proposedVersion: "1.0.1",
+      required: "major",
+      suggestedVersion: "2.0.0",
+      problems: ["The change needs a major release."],
+    },
+    maySetSamples: true,
+    chosenSamples: [
+      { documentId: uuid(1), kind: "doc", title: "Report", readable: true },
+      { documentId: uuid(4), readable: false },
+    ],
+  };
+  const valid = managedValidator("DesignDraftPreview");
+  assert.ok(valid(draft), JSON.stringify(valid.errors));
+  const read = guards.parseDesignDraftPreview(draft);
+  assert.deepEqual(read.advice, draft.advice);
+  assert.deepEqual(read.chosenSamples, draft.chosenSamples);
+  assert.equal(read.maySetSamples, true);
+  // The drawings read the same designs and themes as a proposal's.
+  assert.deepEqual(read.designs, guards.parseDesignPreview(bodyOf()).designs);
+  assert.deepEqual(read.themes, [{ id: ID, theme: effective }]);
+  const named = {
+    ...draft,
+    chosenSamples: [{ documentId: uuid(4), title: "Secret", readable: false }],
+  };
+  assert.equal(valid(named), false);
+  assert.throws(
+    () => guards.parseDesignDraftPreview(named),
+    /chosenSamples\[0\]/,
+  );
+});
+
 const SAYS = {
   restricted: ["You cannot see this preview", false],
   decided: ["This proposal has been decided", false],
@@ -160,6 +206,88 @@ for (const [status, [words, retry]] of Object.entries(SAYS))
     assert.equal(panel.querySelectorAll("button").length, retry ? 1 : 0);
     if (status === "failed") assert.match(panel.textContent, /No answer\./);
   });
+
+/** What `element` draws, as a document fragment's root. */
+const drawn = (element) =>
+  new JSDOM(renderToStaticMarkup(createElement(TooltipProvider, null, element)))
+    .window.document.body;
+
+test("a draft's own preview never speaks of a proposal", () => {
+  for (const status of ["restricted", "decided", "unreadable", "loading"]) {
+    const { textContent } = drawn(
+      createElement(PreviewMissing, {
+        load: { status },
+        words: model.DRAFT_PREVIEW_STATES,
+        onRetry: () => {},
+      }),
+    );
+    assert.match(textContent, /draft/i, status);
+    assert.doesNotMatch(textContent, /proposal/i, status);
+  }
+});
+
+const advice = (extra = {}) => ({
+  ok: true,
+  currentVersion: "1.0.0",
+  proposedVersion: "1.1.0",
+  required: "minor",
+  suggestedVersion: "1.1.0",
+  problems: [],
+  ...extra,
+});
+
+test("the advice names the version a draft needs, and the size of the release", () => {
+  const breaking = advice({
+    ok: false,
+    required: "major",
+    suggestedVersion: "2.0.0",
+    problems: ["The layout two-column is gone."],
+  });
+  for (const [given, line] of [
+    [advice(), "Version 1.1.0 fits: what changed needs a minor release."],
+    [advice({ required: null }), "Version 1.1.0 fits what changed."],
+    [
+      advice({ currentVersion: null, proposedVersion: "1.0.0" }),
+      "Version 1.0.0, the first one.",
+    ],
+    [breaking, "This draft needs version 2.0.0, a major release."],
+    // The version is right and something else stands in the way: the problems say it.
+    [advice({ ok: false, problems: ["No title."] }), null],
+  ])
+    assert.equal(model.adviceLine(given), line);
+  const panel = drawn(
+    createElement(DraftAdvice, { advice: breaking }),
+  ).querySelector('[data-slot="design-draft-advice"]');
+  assert.equal(panel.dataset.ok, "false");
+  assert.equal(panel.dataset.required, "major");
+  assert.deepEqual(
+    [...panel.querySelectorAll("li")].map((item) => item.textContent),
+    breaking.problems,
+  );
+});
+
+test("a sample one may not open is listed without its name, and can still be taken off", () => {
+  const row = (sample, onRemove) =>
+    drawn(
+      createElement(SampleRow, { sample, onRemove, disabled: false }),
+    ).querySelector('[data-slot="design-sample"]');
+  const hidden = row({ documentId: uuid(4), readable: false }, () => {});
+  assert.match(hidden.textContent, /Work you cannot open/);
+  assert.doesNotMatch(hidden.outerHTML, new RegExp(uuid(4)));
+  assert.equal(
+    hidden.querySelector("button").getAttribute("aria-label"),
+    "Remove Work you cannot open",
+  );
+  const readable = {
+    documentId: uuid(1),
+    kind: "doc",
+    title: "Report",
+    readable: true,
+  };
+  assert.match(row(readable, () => {}).textContent, /Report/);
+  // Only who keeps the set sees a control.
+  assert.equal(row(readable, null).querySelector("button"), null);
+});
 
 test("counts read right at 1 and 2", () => {
   const { omitted, firstSlides } = model.DESIGN_PREVIEW_LABELS;

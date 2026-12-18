@@ -7,6 +7,7 @@ import {
   writeError,
 } from "./domain.mjs";
 import { TransportError } from "./transport.mjs";
+import { MAX_DESIGN_SAMPLES } from "../repositories/design-samples.mjs";
 
 /**
  * DG-222-D presentation contract route: the compiler contract of a published brand template
@@ -24,12 +25,15 @@ import { TransportError } from "./transport.mjs";
  * `GET /api/v1/proposals/{p}/design-impact` (DG-326, any design kind),
  * `GET /api/v1/proposals/{p}/design-preview` (DG-552, the proposed designs as they would look),
  * `GET /api/v1/stories/{d}/template`, `GET /api/v1/stories/{d}/template-migrations/{p}`,
- * `GET /api/v1/design-drafts/{d}/package` (DG-547, the theme package a design draft belongs to);
+ * `GET /api/v1/design-drafts/{d}/package` (DG-547, the theme package a design draft belongs to),
+ * `GET /api/v1/design-drafts/{d}/preview` (DG-552, what a design draft looks like);
  * the write `POST /api/v1/proposals/{p}/template-review-stories` (Origin, CSRF, no If-Match, body
  * `{ documentIds }` with 1 to 5 distinct UUIDs, else 400; 201). `templateError` maps a refused
  * content check (`invalid-content`) to 422 `validation-failed`, a non-author's choice to 403
  * and everything else as a write does (409 `conflict` for a decided proposal or a second
- * choice).
+ * choice). DG-552 adds the write `PUT /api/v1/design-drafts/{d}/samples` (Origin, CSRF, no
+ * If-Match, body `{ documentIds }` with 0 to 12 distinct UUIDs, else 400; 200), with the same
+ * mapping but for its own 403 sentence.
  */
 const NAME = /^[a-z][a-z0-9-]{0,63}$/;
 const VERSION =
@@ -109,16 +113,19 @@ const templateRead = (method) =>
  */
 export const REVIEW_STORIES_BODY_BYTES = 4 * 1024;
 
-/** The body of setTemplateReviewStories: exactly `{ documentIds }`, 1 to 5 distinct UUIDs. */
-function reviewStoriesBody(body) {
+/** The body limit of setDesignSamples: 12 fully \u-escaped UUIDs are about 2.7 KiB. */
+export const DESIGN_SAMPLES_BODY_BYTES = 4 * 1024;
+
+/** The ids of a body that is exactly `{ documentIds }`, `min` to `max` distinct UUIDs. */
+function documentIdsBody(body, min, max) {
   if (
     !body ||
     typeof body !== "object" ||
     Array.isArray(body) ||
     Object.keys(body).length !== 1 ||
     !Array.isArray(body.documentIds) ||
-    body.documentIds.length < 1 ||
-    body.documentIds.length > 5 ||
+    body.documentIds.length < min ||
+    body.documentIds.length > max ||
     body.documentIds.some((id) => typeof id !== "string" || !UUID.test(id)) ||
     new Set(body.documentIds).size !== body.documentIds.length
   )
@@ -133,12 +140,36 @@ const setTemplateReviewStories = withContracts(
       body: await writes.setReviewStories({
         actor,
         proposalId: params.proposalId,
-        documentIds: reviewStoriesBody(body),
+        documentIds: documentIdsBody(body, 1, 5),
         requestId,
       }),
     }),
   ),
   "setReviewStories",
+);
+
+const setDesignSamples = withContracts(
+  protectedWrite(
+    {
+      mapError: (error) =>
+        error?.name === "StoreError" && error.code === "forbidden"
+          ? new TransportError(
+              403,
+              "forbidden",
+              "Only an administrator or a design owner of this section may choose the documents a design is tried out on.",
+            )
+          : templateError(error),
+    },
+    async ({ actor, params, body, requestId, writes }) => ({
+      body: await writes.setDesignSamples({
+        actor,
+        documentId: params.documentId,
+        documentIds: documentIdsBody(body, 0, MAX_DESIGN_SAMPLES),
+        requestId,
+      }),
+    }),
+  ),
+  "setDesignSamples",
 );
 
 /** GET /api/v1/story-contract (getStoryContract): `StoryContract`. */
@@ -198,6 +229,19 @@ export const storyContractRoutes = defineRoutes([
     method: "GET",
     path: "/api/v1/design-drafts/{documentId}/package",
     handler: templateRead("draftPackage"),
+  },
+  {
+    name: "design-draft-preview",
+    method: "GET",
+    path: "/api/v1/design-drafts/{documentId}/preview",
+    handler: templateRead("draftPreview"),
+  },
+  {
+    name: "design-draft-samples",
+    method: "PUT",
+    path: "/api/v1/design-drafts/{documentId}/samples",
+    maxBodyBytes: DESIGN_SAMPLES_BODY_BYTES,
+    handler: setDesignSamples,
   },
   {
     name: "template-review-stories",

@@ -6,7 +6,16 @@ import { versionStep } from "./design-versions.mjs";
 import { defaultThemeArtwork } from "./design-change-services.mjs";
 import { designPreview } from "./design-preview.mjs";
 import { DESIGN_RECORD_KINDS } from "./repositories/design-records.mjs";
-import { subjectData } from "./design-resolution.mjs";
+import { MAX_DESIGN_SAMPLES } from "./repositories/design-samples.mjs";
+import { designPublication, subjectData } from "./design-resolution.mjs";
+import { commandAudit } from "./service-context.mjs";
+import {
+  maySetSamples,
+  sampleAllowed,
+  sampleIds,
+  sampleOwner,
+  sampleSet,
+} from "./design-samples.mjs";
 import {
   followerReader,
   impactReport,
@@ -14,11 +23,16 @@ import {
   requireManifest,
 } from "./design-impact.mjs";
 import {
+  MEMBER_WORDS,
   memberDraftTexts,
+  memberVersion,
   packageBump,
   packagePlan,
   proposalSnapshot,
 } from "./package-plan.mjs";
+
+/** The most sentences one advice answers, as a package's dry run. */
+const MAX_ADVICE = 20;
 
 /**
  * DG-326 (RS-27 concept §4.2): the impact report of a proposal to a design,
@@ -38,7 +52,11 @@ import {
  * DG-552: `designPreview` (`GET /api/v1/proposals/{proposalId}/design-preview`) answers what the
  * proposed designs look like, so an approver sees them before the decision (design-preview.mjs).
  * A design or package nobody published yet has one too: it names no target document, only the
- * folder it goes to.
+ * folder it goes to. `draftPreview` (`GET /api/v1/design-drafts/{documentId}/preview`) answers the
+ * same of a saved draft, for whoever may write it, with the version it needs; a draft in a package
+ * draft answers for the whole package. `setDesignSamples`
+ * (`PUT /api/v1/design-drafts/{documentId}/samples`) sets the documents both are drawn on first
+ * (design-samples.mjs).
  */
 export function createDesignImpactServices({ c, compatibility }) {
   async function authorized(tx, actor, state, action, resource, operation) {
@@ -60,8 +78,13 @@ export function createDesignImpactServices({ c, compatibility }) {
         throw new StoreError("capacity-exceeded");
       throw e;
     });
+  /** Whether the actor may read a document as a sample, at its publication or else its head. */
+  const sampleReader = (tx, actor, state) =>
+    followerReader((action, subject) =>
+      authorized(tx, actor, state, action, subject),
+    );
   /** The package report of proposal `p`, from its snapshot (a decided one answers too). */
-  async function packageReport(tx, p, { text, readable, mayRead }) {
+  async function packageReport(tx, p, { text, readable, mayRead, chosen }) {
     const { drafts } = await proposalSnapshot(tx, p.id);
     const tenantId = c.settings.tenantId;
     const plan = await packagePlan(tx, {
@@ -86,6 +109,7 @@ export function createDesignImpactServices({ c, compatibility }) {
       readable,
       tenantId,
       mayRead,
+      chosen,
     });
   }
   /** The draft `documentId` for its own writer: anyone else gets the refusal a save gets. */
@@ -96,8 +120,12 @@ export function createDesignImpactServices({ c, compatibility }) {
         id: documentId,
       })
     ).documents[documentId];
-  /** What the package draft of `draft` would publish, with `text` (else the saved one) as its text. */
-  async function bumpOf(tx, actor, state, draft, text) {
+  /**
+   * The package draft of `draft`, itself or the one it is in: `{ own, sourceId }`, `sourceId` the
+   * package it is a draft of, null for one nobody published yet. Null outside a package draft that
+   * can still be proposed.
+   */
+  async function packageDraftOf(tx, actor, state, draft) {
     const isPackage = draft.kind === "design-package";
     const packageDraftId = isPackage
       ? draft.id
@@ -110,15 +138,20 @@ export function createDesignImpactServices({ c, compatibility }) {
     // DG-548: a draft without a source is a new package, until its first version is published.
     const sourceId = own.lineage?.sourceDocumentId ?? null;
     if (sourceId === null && (own.publishedAs ?? null) !== null) return null;
+    return { own, sourceId };
+  }
+  /** The plan of package draft `{ own, sourceId }`, with `text` (else the saved one) for `draft`. */
+  async function planOf(tx, actor, state, { own, sourceId }, draft, text) {
+    const isPackage = draft.id === own.id;
     const saved = await tx.designRecords.revisionTexts([own.headRevisionId]);
-    const plan = await packagePlan(tx, {
+    return packagePlan(tx, {
       packageDocumentId: sourceId ?? own.id,
       newPackage: sourceId === null,
       text:
         (isPackage ? text : undefined) ?? saved.get(own.headRevisionId) ?? "",
       drafts: await memberDraftTexts(
         tx,
-        packageDraftId,
+        own.id,
         isPackage || text === undefined
           ? new Map()
           : new Map([[draft.id, text]]),
@@ -126,10 +159,17 @@ export function createDesignImpactServices({ c, compatibility }) {
       readable: publicationReader(c, tx, actor, state),
       tenantId: c.settings.tenantId,
     });
+  }
+  /** What the package draft of `draft` would publish, with `text` (else the saved one) as its text. */
+  async function bumpOf(tx, actor, state, draft, text) {
+    const found = await packageDraftOf(tx, actor, state, draft);
+    if (!found) return null;
+    const { own, sourceId } = found;
+    const plan = await planOf(tx, actor, state, found, draft, text);
     // What proposing the package names, then what it would publish.
     return {
       packageId: sourceId,
-      packageDraftId,
+      packageDraftId: own.id,
       packageDraftRevisionId: own.headRevisionId,
       expectedPublicationId: plan.current?.publicationId ?? null,
       ...packageBump(plan),
@@ -146,7 +186,237 @@ export function createDesignImpactServices({ c, compatibility }) {
       parsePackage(texts.get(row?.revisionId) ?? "").manifest?.version ?? null
     );
   }
+  /**
+   * The unpublished design or package draft `documentId` of the actor, the package draft it is in
+   * (`packageDraftOf`) and the document that holds its sample set: `{ draft, found, ownerId,
+   * published }`, `published` false while that is a draft itself.
+   */
+  async function openDraft(tx, actor, state, documentId) {
+    requireUuid(documentId);
+    const draft = await writableDraft(tx, actor, state, documentId);
+    const isPackage = draft.kind === "design-package";
+    if (
+      draft.deletedAt ||
+      draft.publicationId ||
+      (!isPackage && !DESIGN_RECORD_KINDS.includes(draft.kind))
+    )
+      throw new StoreError("not-found");
+    // An approved first draft stays as the record of what was proposed; its design is elsewhere.
+    if ((draft.publishedAs ?? null) !== null) throw new StoreError("conflict");
+    const found = await packageDraftOf(tx, actor, state, draft).catch(
+      (error) => {
+        // The package draft around it is in the Trash: the design's draft stands alone.
+        if (!isPackage && isRefusal(error)) return null;
+        throw error;
+      },
+    );
+    const sourceId = found
+      ? found.sourceId
+      : (draft.lineage?.sourceDocumentId ?? null);
+    const ownerId = found
+      ? (sourceId ?? found.own.id)
+      : sourceId === null
+        ? draft.id
+        : await sampleOwner(tx, { kind: draft.kind, documentId: sourceId });
+    return { draft, found, ownerId, published: sourceId !== null };
+  }
+  /**
+   * What the saved `draft` would publish on its own: `{ proposed, advice }`, nothing proposed
+   * while its text is no valid design. A design in a package is never published like this; the
+   * advice then says what the design itself needs.
+   */
+  async function loneDraft(tx, actor, state, draft) {
+    const texts = await tx.designRecords.revisionTexts([draft.headRevisionId]);
+    const manifest = subjectData(
+      draft.kind,
+      texts.get(draft.headRevisionId) ?? "",
+    );
+    if (!manifest || typeof manifest.version !== "string")
+      return {
+        proposed: [],
+        advice: {
+          ok: false,
+          currentVersion: null,
+          proposedVersion: null,
+          required: null,
+          suggestedVersion: null,
+          problems: [
+            `The draft of the ${MEMBER_WORDS[draft.kind]} is not valid. Fix its diagnostics and save it.`,
+          ],
+        },
+      };
+    const source = draft.lineage?.sourceDocumentId ?? null;
+    const { pair, check, problems } = await designPublication(tx, {
+      kind: draft.kind,
+      documentId: source,
+      manifest,
+      readable: publicationReader(c, tx, actor, state),
+      tenantId: c.settings.tenantId,
+    });
+    return {
+      proposed: [
+        { kind: draft.kind, documentId: source ?? draft.id, manifest },
+      ],
+      advice: {
+        ok: problems.length === 0,
+        currentVersion: pair.previousVersion,
+        proposedVersion: manifest.version,
+        required: check.required ?? null,
+        suggestedVersion: pair.previous
+          ? (memberVersion(draft.kind, pair)?.version ?? null)
+          : manifest.version,
+        problems: problems.slice(0, MAX_ADVICE),
+      },
+    };
+  }
+  /** What `plan` of package draft `{ own, sourceId }` proposes, and its dry run's advice. */
+  function packageDraftPreview({ own, sourceId }, plan) {
+    const { ok, currentVersion, proposedVersion, required, ...bump } =
+      packageBump(plan);
+    return {
+      proposed: plan.members
+        .filter((m) => m.manifest)
+        .map((m) => ({
+          kind: m.kind,
+          documentId: m.memberDocumentId,
+          manifest: m.manifest,
+        })),
+      packageVersion: plan.manifest
+        ? { documentId: sourceId ?? own.id, manifest: plan.manifest }
+        : null,
+      advice: {
+        ok,
+        currentVersion,
+        proposedVersion,
+        required,
+        suggestedVersion: bump.suggestedVersion,
+        problems: bump.problems,
+      },
+    };
+  }
+  /** The package line of a preview, `previousVersion` null for one nobody published. */
+  const packageLine = (manifest, previousVersion) => ({
+    name: manifest.package,
+    version: manifest.version,
+    previousVersion,
+    step: previousVersion
+      ? versionStep(previousVersion, manifest.version)
+      : null,
+  });
+  /** What `proposed` looks like to the actor, drawn on the set of `ownerId` first. */
+  async function previewOf(
+    tx,
+    actor,
+    state,
+    { proposed, packageVersion, ownerId },
+  ) {
+    const tenantId = c.settings.tenantId;
+    const mayRead = sampleReader(tx, actor, state);
+    const chosenSamples = await sampleSet(tx, { ownerId, mayRead });
+    const preview = await designPreview(tx, {
+      proposed,
+      packageVersion,
+      readable: publicationReader(c, tx, actor, state),
+      mayRead,
+      tenantId,
+      contractOf: (value) => compatibility().presentationContract(value),
+      defaultArtwork: () => defaultThemeArtwork(tx, tenantId),
+      chosen: chosenSamples.filter((s) => s.readable).map((s) => s.documentId),
+    });
+    return { ...preview, chosenSamples };
+  }
   return {
+    draftPreview({ actor, documentId }) {
+      return read(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        const { draft, found, ownerId, published } = await openDraft(
+          tx,
+          actor,
+          state,
+          documentId,
+        );
+        const plan = found
+          ? await planOf(tx, actor, state, found, draft)
+          : null;
+        const { advice, ...draws } = plan
+          ? packageDraftPreview(found, plan)
+          : {
+              ...(await loneDraft(tx, actor, state, draft)),
+              packageVersion: null,
+            };
+        return {
+          documentId,
+          package: plan?.manifest
+            ? packageLine(plan.manifest, plan.current?.version ?? null)
+            : null,
+          advice,
+          ...(await previewOf(tx, actor, state, { ...draws, ownerId })),
+          maySetSamples:
+            !published ||
+            (await maySetSamples(tx, {
+              actor,
+              state,
+              ownerId,
+              authorized: (action, resource) =>
+                authorized(tx, actor, state, action, resource),
+            })),
+        };
+      });
+    },
+    setDesignSamples({ actor, documentId, documentIds, requestId }) {
+      requireUuid(documentId);
+      if (
+        !Array.isArray(documentIds) ||
+        documentIds.length > MAX_DESIGN_SAMPLES ||
+        new Set(documentIds).size !== documentIds.length
+      )
+        throw new StoreError("invalid-input");
+      documentIds.forEach(requireUuid);
+      const audit = commandAudit(actor, "design.samples.set", requestId);
+      return c.store.transaction(async (tx) => {
+        const state = await c.authenticate(tx, actor);
+        const { ownerId, published } = await openDraft(
+          tx,
+          actor,
+          state,
+          documentId,
+        );
+        if (
+          published &&
+          !(await maySetSamples(tx, {
+            actor,
+            state,
+            ownerId,
+            authorized: (action, resource) =>
+              authorized(tx, actor, state, action, resource),
+          }))
+        )
+          throw new StoreError("forbidden");
+        await tx.designSamples.lock(ownerId);
+        const held = await sampleIds(tx, ownerId);
+        const mayRead = sampleReader(tx, actor, state);
+        // One already in the set may stay although this person cannot read it: they see that it
+        // is there, not what it is.
+        for (const id of documentIds)
+          if (
+            !held.includes(id) &&
+            !(await sampleAllowed(tx, { documentId: id, mayRead }))
+          )
+            throw new StoreError("invalid-content");
+        if (documentIds.join() !== held.join()) {
+          await tx.designSamples.replace(ownerId, documentIds);
+          await tx.audit.append({
+            ...audit,
+            resourceId: ownerId,
+            details: { documentIds },
+          });
+        }
+        return {
+          documentId,
+          chosenSamples: await sampleSet(tx, { ownerId, mayRead }),
+        };
+      });
+    },
     packageBump({ actor, documentId, text }) {
       return read(async (tx) => {
         const state = await c.authenticate(tx, actor);
@@ -203,12 +473,22 @@ export function createDesignImpactServices({ c, compatibility }) {
         );
         if (!row) throw new StoreError("not-found");
         const readable = publicationReader(c, tx, actor, state);
-        const mayRead = followerReader((action, subject) =>
-          authorized(tx, actor, state, action, subject),
+        const mayRead = sampleReader(tx, actor, state);
+        const chosen = await sampleIds(
+          tx,
+          await sampleOwner(tx, {
+            kind: target.kind,
+            documentId: p.targetDocumentId,
+          }),
         );
         const report =
           target.kind === "design-package"
-            ? await packageReport(tx, p, { text: row.text, readable, mayRead })
+            ? await packageReport(tx, p, {
+                text: row.text,
+                readable,
+                mayRead,
+                chosen,
+              })
             : await impactReport(tx, {
                 kind: target.kind,
                 documentId: p.targetDocumentId,
@@ -216,6 +496,7 @@ export function createDesignImpactServices({ c, compatibility }) {
                 readable,
                 tenantId: c.settings.tenantId,
                 mayRead,
+                chosen,
               });
         return {
           proposalId,
@@ -276,32 +557,22 @@ export function createDesignImpactServices({ c, compatibility }) {
               manifest: requireManifest(subjectData(draft.kind, draft.text)),
             }))
           : [{ kind: document.kind, documentId, manifest }];
-        const tenantId = c.settings.tenantId;
-        const preview = await designPreview(tx, {
-          proposed,
-          packageVersion: isPackage ? { documentId, manifest } : null,
-          readable: publicationReader(c, tx, actor, state),
-          mayRead: followerReader((action, subject) =>
-            authorized(tx, actor, state, action, subject),
-          ),
-          tenantId,
-          contractOf: (value) => compatibility().presentationContract(value),
-          defaultArtwork: () => defaultThemeArtwork(tx, tenantId),
-        });
-        const before = isPackage
-          ? await packageVersionOf(tx, document.publicationId)
-          : null;
         return {
           proposalId,
           package: isPackage
-            ? {
-                name: manifest.package,
-                version: manifest.version,
-                previousVersion: before,
-                step: before ? versionStep(before, manifest.version) : null,
-              }
+            ? packageLine(
+                manifest,
+                await packageVersionOf(tx, document.publicationId),
+              )
             : null,
-          ...preview,
+          ...(await previewOf(tx, actor, state, {
+            proposed,
+            packageVersion: isPackage ? { documentId, manifest } : null,
+            ownerId: await sampleOwner(tx, {
+              kind: document.kind,
+              documentId,
+            }),
+          })),
         };
       });
     },

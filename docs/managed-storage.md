@@ -1133,6 +1133,10 @@ Migration `143-restore-history.sql` (DG-572, rollback mark `add-only`) lets the 
 
 The migration also adds the generated column `folder_publications.named_audience`, true when a request was limited to named readers, so that a backup can say so without the names. Rollback: deploy the previous release; it never sets the setting and reads no column it does not know.
 
+### Documents a design is tried out on (schema 145)
+
+Migration `145-design-samples.sql` (DG-552, rollback mark `add-only`) adds `design_samples` and changes no other table: at most 12 rows per design, each naming one document at one position. The design is a theme package's document, the document of a design in no package, or the draft of one nobody published yet; the approval that first publishes such a draft moves its rows to the document it creates, in the same transaction. A write replaces the whole list, and the last write wins. Deleting the design or a chosen document for good deletes the rows that name it. The rows say what to look at, not how anything looks, so the backup leaves them out: after a restore a design owner chooses again. Rollback: deploy the previous release; it does not read them.
+
 ## Projects (schemas 47 and 48)
 
 Migrations `047-projects-slot.sql` and `048-project-kind.sql` (DG-260, RS-23 contract §11) are additive. Checksums 001-046 are unchanged. The product rules they serve are in [managed-platform-contract.md](managed-platform-contract.md#projects-dg-260).

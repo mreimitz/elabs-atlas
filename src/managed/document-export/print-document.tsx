@@ -126,6 +126,11 @@ export interface PrintLayout {
   settled: boolean;
   /** Opens the print dialog; resolves once it has closed. */
   print(signal?: AbortSignal): Promise<void>;
+  /**
+   * DG-552: puts the pages into the window, the only thing a print of it shows, for the render
+   * service: it prints and photographs the window itself and opens no dialog.
+   */
+  stand(): void;
   /** Removes the surface and every style the print added. Safe to call twice. */
   cleanup(): void;
   /**
@@ -451,6 +456,12 @@ export async function layoutPrintDocument(
         return openPrintDialog(cover.title, printSignal ?? signal).finally(() =>
           printOnly.remove(),
         );
+      },
+      stand: () => {
+        if (audience === "customer" && showsInternal(surface))
+          throw new CustomerExportError("not-removable");
+        document.head.append(printOnly);
+        surface.removeAttribute("style");
       },
       cleanup,
       showStyles: (shown) => {

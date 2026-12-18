@@ -21,6 +21,7 @@ import { STORY_ID } from "../story-envelope.mjs";
 import { exportRecordError } from "./export-records.mjs";
 import { bearerSecret, credentialKey } from "../mcp/transport.mjs";
 import { SLOT_RETRY_SECONDS } from "../mcp/rate-limit.mjs";
+import { DESIGN_PICTURE_KEYS } from "../design-picture-keys.mjs";
 
 /**
  * DG-226 milestones 3 and 5 (server/managed/story-exports.mjs):
@@ -68,9 +69,17 @@ import { SLOT_RETRY_SECONDS } from "../mcp/rate-limit.mjs";
  *   key (owner decision 2026-12-07), with the same refusals. Any refusal of the token, the
  *   read or the kept picture is the same 404 `not-found`.
  *
- * All four answer `Cache-Control: no-store`. Without the render service
+ * - `GET /api/v1/design-drafts/{documentId}/preview/page?design=<id>&sample=<id>&scheme=light|dark[&page=<n>][&width=<px>]`
+ *   (getDesignDraftPicture, DG-552) → 200 `image/png`, one page of a sample of the draft's
+ *   preview drawn in one of its designs (story-exports.mjs `designPicture`), and
+ *   `GET /api/v1/design-drafts/{documentId}/preview/pdf?design=<id>&sample=<id>&scheme=<s>`
+ *   (getDesignDraftPdf) → 200 `application/pdf`, the whole sample as an attachment, never kept
+ *   and never recorded. Session cookie only while DESIGN_PICTURE_KEYS is off (V4 open): an
+ *   Authorization header is 401 with the /mcp challenge. A page past the last is 404.
+ *
+ * All six answer `Cache-Control: no-store`. Without the render service
  * (`dependencies.storyExports` absent or unconfigured, so no
- * `dependencies.storyRenderImages` or `chartRenderImages` either) all four are 503
+ * `dependencies.storyRenderImages` or `chartRenderImages` either) all six are 503
  * `render-unavailable` with the setup reason's message (DG-382: "This
  * deployment has no render service") and no `Retry-After`, because retrying
  * never cures it; web readiness never waits for it. A retryable render
@@ -500,6 +509,137 @@ const getChartRenderImage = renderImageHandler({
   serve: (service, input) => service.serve(input),
 });
 
+// DG-552 (V4 open, the owner decides): design-picture-keys.mjs holds the one switch.
+export { DESIGN_PICTURE_KEYS };
+
+const pictureWidth = (value) => {
+  if (!/^[1-9][0-9]{2,3}$/.test(value)) throw invalid();
+  const number = Number(value);
+  if (number < 320 || number > 1920) throw invalid();
+  return number;
+};
+const pictureId = (value) => {
+  if (!UUID.test(value)) throw invalid();
+  return value;
+};
+const pictureScheme = (value) => {
+  if (value !== "light" && value !== "dark") throw invalid();
+  return value;
+};
+const picturePage = (value) => {
+  if (!/^(?:0|[1-9][0-9]?)$/.test(value)) throw invalid();
+  const number = Number(value);
+  if (number >= 30) throw invalid();
+  return number;
+};
+const pictureUsable = (exports) =>
+  exports?.configured === true && typeof exports.designPicture === "function";
+
+/** The session behind a cookie-only picture request; any Authorization header is refused. */
+async function pictureSessionActor({ req, res, dependencies }) {
+  if (req.headersDistinct?.authorization !== undefined) {
+    res.setHeader("WWW-Authenticate", KEY_CHALLENGE);
+    throw anonymous();
+  }
+  const cookies = managedCookies(req);
+  if (!cookies.session) throw anonymous();
+  const identity = dependencies?.identity;
+  if (typeof identity?.authenticate !== "function") throw serviceUnavailable();
+  try {
+    return await identity.authenticate({ sessionToken: cookies.session });
+  } catch (error) {
+    const mapped = storyExportError(error, res);
+    if (publicError(mapped).status === 401)
+      res.setHeader("Set-Cookie", clearedSessionCookies());
+    throw mapped;
+  }
+}
+
+/**
+ * DG-552: a design draft's sample drawn in one proposed design (story-exports.mjs
+ * `designPicture`), for a person who may change the draft. `kind` png answers one page
+ * (`page`, from 0) at `width`; pdf answers the whole sample as an attachment, never kept and
+ * never recorded. `keys` is DESIGN_PICTURE_KEYS; tests build the handler both ways.
+ */
+export const designPictureHandler = ({ kind, keys = DESIGN_PICTURE_KEYS }) =>
+  async function designPicture({
+    req,
+    res,
+    params = {},
+    dependencies,
+    requestId,
+  }) {
+    const held = [];
+    try {
+      const actor = keys
+        ? await renderImageActor({ req, res, dependencies, requestId, held })
+        : await pictureSessionActor({ req, res, dependencies });
+      try {
+        if (!UUID.test(params.documentId ?? "")) throw invalid();
+        const query = parseQuery(
+          req.url,
+          {
+            design: pictureId,
+            sample: pictureId,
+            scheme: pictureScheme,
+            ...(kind === "png"
+              ? { page: picturePage, width: pictureWidth }
+              : {}),
+          },
+          ["design", "sample", "scheme"],
+        );
+        const exports = dependencies.storyExports;
+        if (!pictureUsable(exports)) throw renderUnavailable(dependencies);
+        holdForService(req, res, STORY_RENDER_WAIT_MS);
+        const result = await exports.designPicture({
+          actor,
+          draftId: params.documentId,
+          designId: query.design,
+          sampleId: query.sample,
+          theme: query.scheme,
+          kind,
+          ...(query.width === undefined ? {} : { width: query.width }),
+          apiKey:
+            keys === true && req.headersDistinct?.authorization !== undefined,
+        });
+        if (kind === "pdf") {
+          res.writeHead(200, {
+            "Content-Type": "application/pdf",
+            "Content-Length": String(result.pdf.length),
+            "Content-Disposition": `attachment; filename="${result.filename}"`,
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "no-store",
+          });
+          res.end(req.method === "HEAD" ? undefined : result.pdf);
+          return;
+        }
+        const page = result.pages[query.page ?? 0];
+        if (!page) throw new TransportError(404, "not-found", "Not found.");
+        res.writeHead(200, {
+          "Content-Type": "image/png",
+          "Content-Length": String(page.png.length),
+          "X-Content-Type-Options": "nosniff",
+          "Content-Security-Policy": "default-src 'none'; sandbox",
+          "Cross-Origin-Resource-Policy": "same-origin",
+          "Content-Disposition": 'inline; filename="sample.png"',
+          "Cache-Control": "no-store",
+          "Referrer-Policy": "no-referrer",
+        });
+        res.end(req.method === "HEAD" ? undefined : page.png);
+      } catch (error) {
+        const mapped = storyExportError(error, res);
+        if (publicError(mapped).status === 401 && !res.headersSent) {
+          if (req.headersDistinct?.authorization === undefined)
+            res.setHeader("Set-Cookie", clearedSessionCookies());
+          else res.setHeader("WWW-Authenticate", KEY_CHALLENGE);
+        }
+        throw mapped;
+      }
+    } finally {
+      for (const release of held) release();
+    }
+  };
+
 /** DG-226 fragment; mounted through `routes/index.mjs`. */
 export const storyExportRoutes = defineRoutes([
   {
@@ -526,5 +666,17 @@ export const storyExportRoutes = defineRoutes([
     method: "GET",
     path: "/api/v1/charts/{documentId}/render-image",
     handler: getChartRenderImage,
+  },
+  {
+    name: "design-drafts-preview-page",
+    method: "GET",
+    path: "/api/v1/design-drafts/{documentId}/preview/page",
+    handler: designPictureHandler({ kind: "png" }),
+  },
+  {
+    name: "design-drafts-preview-pdf",
+    method: "GET",
+    path: "/api/v1/design-drafts/{documentId}/preview/pdf",
+    handler: designPictureHandler({ kind: "pdf" }),
   },
 ]);

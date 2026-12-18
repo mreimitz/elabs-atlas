@@ -168,3 +168,76 @@ export async function storyPlacedAssets({ actor, plan, references } = {}) {
     ),
   });
 }
+
+/** The statuses of an embed or image whose target the page reads (ResolvedEmbed, ResolvedImage). */
+const TARGET_STATUSES = new Set(["published", "draft", "withdrawn"]);
+/** At most this many nested include levels are followed (the resolver stops before it). */
+const MAX_INCLUDE_DEPTH = 8;
+
+/**
+ * DG-552: what one document or diagram drawn in a design draft (design-picture-route.tsx) reads
+ * besides itself, resolved as `actor` through the reader's own references read, in the shape
+ * `storyPlacedAssets` answers (`pages` empty), always (the page reads the references themselves),
+ * or null without a references service:
+ *
+ * - `references`: the document itself (its publication, or `<documentId>/<revisionId>`), whose
+ *   live references the page reads;
+ * - `publications`, `revisions`: every embed target (also inside an `::include`, as the answer
+ *   nests it) and image target the answer resolves for this person, each once; a document read
+ *   through a publication reads published targets only, as a slide does;
+ * - `fingerprint`: the whole answer. Two equal ones draw the same.
+ *
+ * Nothing here decides access: a refused embed or image has no target and joins nothing. The
+ * resolver's errors are thrown as they are.
+ */
+export async function documentPlacedAssets({
+  actor,
+  documentId,
+  revisionId,
+  publicationId = null,
+  references,
+} = {}) {
+  if (
+    typeof references?.revisionReferences !== "function" ||
+    typeof references?.publicationReferences !== "function"
+  )
+    return null;
+  const answer = publicationId
+    ? await references.publicationReferences({
+        actor,
+        publicationId,
+        view: "live",
+      })
+    : await references.revisionReferences({
+        actor,
+        documentId,
+        revisionId,
+        view: "live",
+      });
+  const published = Boolean(publicationId);
+  const publications = new Set();
+  const revisions = new Set();
+  const add = (item) => {
+    if (!TARGET_STATUSES.has(item?.status)) return;
+    const ids = readable(item.target, published);
+    if (!ids) return;
+    if (ids.publicationId) publications.add(ids.publicationId);
+    else revisions.add(`${ids.documentId}/${ids.revisionId}`);
+  };
+  const walk = (embeds, depth) => {
+    if (!Array.isArray(embeds) || depth > MAX_INCLUDE_DEPTH) return;
+    for (const embed of embeds) {
+      add(embed);
+      walk(embed?.embeds, depth + 1);
+    }
+  };
+  walk(answer?.embeds, 0);
+  for (const image of answer?.images ?? []) add(image);
+  return Object.freeze({
+    references: Object.freeze([publicationId ?? `${documentId}/${revisionId}`]),
+    publications: Object.freeze([...publications].sort()),
+    revisions: Object.freeze([...revisions].sort()),
+    pages: new Map(),
+    fingerprint: digest([answer?.embeds ?? [], answer?.images ?? []]),
+  });
+}

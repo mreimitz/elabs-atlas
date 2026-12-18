@@ -24,7 +24,8 @@
  *   `PRINT_PAGE_WIDTH` CSS px wide, high as its canvas (16:9 without slides); `@page` is the same size with no margin, each sheet starts a new page. On
  *   screen a sheet narrower window scales the sheets down (a transform, so the slide's own scale,
  *   read from its layout width, is the printed one).
- * - Paper is light whatever the app's theme (the DG-141 document print does the same).
+ * - Paper is light whatever the app's theme (the DG-141 document print does the same). Only a
+ *   picture of a design draft asks for the sheets in dark (DG-552, `scheme`).
  * - Ready (`render-signal.ts`): after every sheet's content loaded, every chart drew (also one
  *   placed on a slide, inside its shadow root), every picture settled, the slide fonts loaded and
  *   `document.fonts.ready`. A slide that cannot be read fails the page (`failed`): a handout never
@@ -83,7 +84,7 @@ import {
   setRenderState,
 } from "./render-signal";
 import { storyPrintSize } from "./print-size";
-import { schemeAttributes } from "../../themes/app-theme";
+import { schemeAttributes, type ColourScheme } from "../../themes/app-theme";
 
 export { PRINT_PAGE_WIDTH } from "./print-size";
 
@@ -132,6 +133,8 @@ export interface StoryPrintProps {
   readonly scene?: string;
   /** Print this route (`&route=<id>`, owner decision 2026-11-20); the default route without it. */
   readonly route?: string;
+  /** The theme the sheets are drawn in; light, the paper's, without it. */
+  readonly scheme?: ColourScheme;
   /** Opens the browser's print dialog (default `window.print`); called once when ready. */
   readonly onPrint?: () => void;
   readonly onRetry?: () => void;
@@ -628,6 +631,7 @@ export function StoryPrint({
   render = false,
   scene,
   route,
+  scheme = "light",
   onPrint,
   onRetry,
 }: StoryPrintProps) {
@@ -912,7 +916,7 @@ export function StoryPrint({
       <div
         ref={sheets}
         data-slot="story-print-sheets"
-        {...schemeAttributes("light")}
+        {...schemeAttributes(scheme)}
         className={
           render
             ? "flex flex-col items-start"

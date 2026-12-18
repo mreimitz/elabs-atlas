@@ -133,11 +133,15 @@ import {
   parseDesignDraft,
   parseDesignDraftPackage,
   parseDesignImpact,
+  parseDesignDraftPreview,
   parseDesignPreview,
+  parseDesignSamples,
   type DesignDraft,
   type DesignDraftPackage,
   type DesignImpact,
+  type DesignDraftPreview,
   type DesignPreview,
+  type DesignSample,
   parsePublishedTemplateContract,
   parseProposalStoryContract,
   parseStoryTemplatePanel,
@@ -1892,6 +1896,22 @@ export interface ManagedClient {
     proposalId: string,
     signal?: AbortSignal,
   ): Promise<DesignPreview>;
+  /**
+   * DG-552: `GET /api/v1/design-drafts/{documentId}/preview` (`getDesignDraftPreview`): what the
+   * caller's design draft, or the package draft it is in, looks like, and the version it needs.
+   */
+  getDesignDraftPreview(
+    documentId: string,
+    signal?: AbortSignal,
+  ): Promise<DesignDraftPreview>;
+  /**
+   * DG-552: `PUT /api/v1/design-drafts/{documentId}/samples` (`setDesignSamples`): replaces the
+   * documents, at most 12 and in order, that the draft's design is tried out on.
+   */
+  setDesignSamples(
+    documentId: string,
+    documentIds: readonly string[],
+  ): Promise<{ documentId: string; chosenSamples: DesignSample[] }>;
   /**
    * DG-228 D3 (planned): `POST /api/v1/proposals/{proposalId}/template-review-stories`
    * (`setTemplateReviewStories`), the author's 1 to 5 review stories, set once.
@@ -3948,6 +3968,19 @@ export function createManagedClient(
         `${V1}/proposals/${id(proposalId)}/design-preview`,
         parseDesignPreview,
         signal,
+      ),
+    getDesignDraftPreview: async (documentId, signal) =>
+      get(
+        `${V1}/design-drafts/${id(documentId)}/preview`,
+        parseDesignDraftPreview,
+        signal,
+      ),
+    setDesignSamples: async (documentId, documentIds) =>
+      json(
+        await command("PUT", `${V1}/design-drafts/${id(documentId)}/samples`, {
+          body: { documentIds: documentIds.map((sample) => id(sample)) },
+        }),
+        parseDesignSamples,
       ),
     getTemplateProposalReview: async (proposalId, signal) =>
       get(

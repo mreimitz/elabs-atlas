@@ -5,7 +5,7 @@ import {
 } from "./identity.mjs";
 import { IdentityError } from "./identity-errors.mjs";
 import { rememberSubjectRow } from "./repositories/identity.mjs";
-import { StoreError } from "./store-errors.mjs";
+import { StoreError, isRefusal } from "./store-errors.mjs";
 import {
   createFactsLoader,
   normalizeFactsConfig,
@@ -14,7 +14,7 @@ import {
   touchesPublicArea,
   transactionFolderMembers,
 } from "./facts.mjs";
-import { evaluatePolicy } from "./policy.mjs";
+import { designDraftDecision, evaluatePolicy } from "./policy.mjs";
 import { ownedRefusal } from "./owned-charts.mjs";
 import { actorDigest, createRoleMapCache } from "./role-map-cache.mjs";
 import { canWrite, writeGeneration } from "./repositories/read-models.mjs";
@@ -453,6 +453,25 @@ export function validateRequest(name, input) {
     throw e;
   }
   return input;
+}
+/**
+ * Whether the actor may change the designs of section `folderId` (`designDraftDecision`).
+ * `authorized(action, resource)` decides one action and answers its facts.
+ */
+export async function mayChangeDesigns(authorized, { actor, state, folderId }) {
+  try {
+    const facts = await authorized("folder.read", {
+      kind: "folder",
+      id: folderId,
+    });
+    requireDecision(
+      designDraftDecision({ actor, folderId, facts, now: state.now }),
+    );
+    return true;
+  } catch (error) {
+    if (isRefusal(error)) return false;
+    throw error;
+  }
 }
 export function requireDecision(
   decision,

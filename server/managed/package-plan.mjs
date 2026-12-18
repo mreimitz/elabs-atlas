@@ -33,6 +33,7 @@ import {
   versionStep,
 } from "./design-versions.mjs";
 import {
+  DESIGN_WORDS,
   effectivePair,
   loadDesignEntries,
   subjectData,
@@ -53,11 +54,7 @@ const NAME_KEY = Object.freeze({
   "story-template": "template",
   "document-design": "design",
 });
-export const MEMBER_WORDS = Object.freeze({
-  theme: "theme",
-  "story-template": "story design",
-  "document-design": "document design",
-});
+export const MEMBER_WORDS = DESIGN_WORDS;
 const keyOf = (kind, name) => `${kind}\u0000${name}`;
 const RANK = Object.freeze({ patch: 1, minor: 2, major: 3 });
 /** The most sentences one refusal carries. */
@@ -257,7 +254,7 @@ export async function packageDocuments(
  * The version a changed member is published under: the draft's own when it may follow
  * `previousVersion`, else the smallest step that may. `next` is its effective manifest.
  */
-function memberVersion(kind, pair) {
+export function memberVersion(kind, pair) {
   const check = (version) =>
     checkDesignPublication(kind, pair.previous, { ...pair.next, version });
   const declared = check(pair.next.version);

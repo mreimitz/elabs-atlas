@@ -94,14 +94,16 @@ export function designRecordRepositories(tx) {
        * newest first, at most `limit` (one more tells the caller the bound was reached), with
        * the revision that resolves: the current publication's, else the head. Whoever calls
        * this decides what of them a person may see. `slot` is the fixed folder the document lies
-       * directly in, or null.
+       * directly in, or null. DG-552: the documents `first` names come before the newest, so the
+       * bound never drops one.
        */
-      async followerCandidates({ kind, limit }) {
+      async followerCandidates({ kind, limit, first = [] }) {
         if (typeof kind !== "string") throw new StoreError("invalid-input");
+        const chosen = ids(first);
         return (
           await tx.query(
-            "SELECT d.id,d.kind,d.title,d.owner_id,d.head_revision_id,d.publication_id,p.revision_id AS publication_revision_id,f.slot FROM documents d LEFT JOIN publications p ON p.id=d.publication_id LEFT JOIN folders f ON f.id=d.folder_id WHERE d.kind=$1 AND d.deleted_at IS NULL ORDER BY d.created_at DESC,d.id DESC LIMIT $2",
-            [kind, bound(limit) + 1],
+            `SELECT d.id,d.kind,d.title,d.owner_id,d.head_revision_id,d.publication_id,p.revision_id AS publication_revision_id,f.slot FROM documents d LEFT JOIN publications p ON p.id=d.publication_id LEFT JOIN folders f ON f.id=d.folder_id WHERE d.kind=$1 AND d.deleted_at IS NULL ORDER BY ${chosen.length ? "(d.id = ANY($3::uuid[])) DESC," : ""}d.created_at DESC,d.id DESC LIMIT $2`,
+            [kind, bound(limit) + 1, ...(chosen.length ? [chosen] : [])],
           )
         ).rows.map((row) => ({
           documentId: row.id,

@@ -108182,7 +108182,8 @@ async function themeEditorWalk(
  * its own, in the browser. As the administrator (a design owner of every section), on Design ›
  * Themes: New theme, "A theme package", opens the new package's draft with a theme, a story design
  * and a document design, drafts only their author reads; Add design puts a fourth one into it
- * (DG-551); Submit sends it into Design › Themes as a
+ * (DG-551); Preview draws all four before anybody proposes them (DG-552); Submit sends it into
+ * Design › Themes as a
  * new theme package and one approval lists it with its four designs at 1.0.0. On Design › Story
  * designs: New story design opens the story design editor on a draft of its own, with the layouts
  * drawn, and Suggest changes… sends it into Design › Story designs. On Design › Themes again: New
@@ -108502,6 +108503,38 @@ async function designStartsWalk(
     check(
       `${who}: nothing is published by starting it`,
       (await packOf(empty.name)) === null,
+    );
+    // DG-552: what the draft looks like on real work, before anybody proposes it.
+    await verify(
+      `${who}: Preview draws the package draft's four designs and names its first version`,
+      async () => {
+        await admin
+          .locator(
+            '[data-slot="diagram-toolbar"] [data-slot="design-draft-preview-open"]',
+          )
+          .click();
+        const preview = admin.locator('[data-slot="design-draft-preview"]');
+        await expect(
+          preview.locator('[data-slot="design-draft-advice"]'),
+        ).toContainText("Version 1.0.0, the first one.", { timeout: 30000 });
+        const drawn = preview.locator('[data-slot="design-preview-design"]');
+        await expect(drawn).toHaveCount(4, { timeout: 30000 });
+        for (let at = 0; at < 4; at++) {
+          await drawn.nth(at).scrollIntoViewIfNeeded();
+          await expect(
+            drawn
+              .nth(at)
+              .locator('[data-slot="design-preview-scheme"] > * > *')
+              .first(),
+          ).toBeVisible({ timeout: 30000 });
+        }
+        await expect(
+          preview.locator('[data-slot="design-sample-add"]'),
+        ).toBeVisible();
+        await shotBoth("design-starts-draft-preview");
+        await admin.keyboard.press("Escape");
+        await expect(preview).toHaveCount(0);
+      },
     );
     const submit = admin.locator('[data-slot="package-submit"]');
     await expect(submit).toBeEnabled({ timeout: 30000 });

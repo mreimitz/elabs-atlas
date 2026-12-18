@@ -4,9 +4,12 @@
  * Opens a theme draft and a story design draft (made from the published starters, with one value
  * changed in the saved text) on their document pages and checks that:
  * - the editor draws the draft's text (the changed value shows),
- * - there is no second bar and no second Propose (the File menu's Suggest changes… proposes),
+ * - there is no second bar and no second Propose (the File menu opens the package draft, DG-547),
  * - the Form (Edit) makes the editor editable, the page to read (View) does not,
- * - a phone (390 px) draws no editing control, even in Edit.
+ * - a phone (390 px) draws no editing control, even in Edit,
+ * - DG-552: Preview (the bar's icon, in More on a phone) draws the draft and names the version it
+ *   needs; the draft's owner adds a sample, sees it drawn, and takes it off again; Escape closes
+ *   the topmost dialog only and focus goes back to what opened it.
  * Screenshots, light and dark at 1280 and 390, go to ATLAS_EVIDENCE (default
  * `.local/review/DG-327/step1b`).
  *
@@ -256,6 +259,121 @@ async function ready(page, kind) {
   ).toBeVisible({ timeout: 30000 });
 }
 
+const PREVIEW = '[data-slot="design-draft-preview"]';
+
+/** Opens the draft's Preview from the bar, or on a phone from More; the dialog. */
+async function openPreview(page, phone) {
+  const toolbar = page.locator('[data-slot="diagram-toolbar"]');
+  const icon = toolbar.locator('[data-slot="design-draft-preview-open"]');
+  if (phone) {
+    await toolbar.locator('[data-slot="document-file-menu"]').click();
+    const item = page
+      .getByRole("menu")
+      .locator('[data-slot="design-draft-preview-open"]');
+    await expect(item).toBeVisible({ timeout: 10000 });
+    // One entry on one screen: the menu's, never the bar's icon as well.
+    await expect(icon).toHaveCount(0);
+    await item.click();
+  } else await icon.click();
+  const dialog = page.locator(PREVIEW);
+  await expect(dialog).toBeVisible({ timeout: 15000 });
+  await expect(
+    dialog.locator('[data-slot="design-preview-design"]').first(),
+  ).toBeVisible({ timeout: 60000 });
+  return dialog;
+}
+
+/** Preview draws the draft in both schemes, says which version it needs, and fits the window. */
+async function previewChecks(page, { kind, tone, phone, short }) {
+  const size = phone ? 390 : 1280;
+  const dialog = await openPreview(page, phone);
+  const advice = await dialog
+    .locator('[data-slot="design-draft-advice"]')
+    .innerText();
+  check(
+    `${kind} ${tone} ${size}: Preview names the version the draft needs`,
+    /version \d+\.\d+\.\d+/i.test(advice),
+    advice,
+  );
+  await page.screenshot({
+    path: join(out, `${short}-preview-${tone}-${size}.png`),
+  });
+  await dialog.getByRole("radio", { name: "Dark", exact: true }).click();
+  await expect(dialog.locator('[data-slot="design-preview"]')).toHaveAttribute(
+    "data-scheme",
+    "dark",
+  );
+  const wide = await dialog.evaluate((box) => ({
+    inside:
+      box.getBoundingClientRect().left >= 0 &&
+      box.getBoundingClientRect().right <= window.innerWidth,
+    page: document.documentElement.scrollWidth <= window.innerWidth,
+  }));
+  check(
+    `${kind} ${tone} ${size}: the preview stays inside the window`,
+    wide.inside && wide.page,
+    JSON.stringify(wide),
+  );
+  await page.screenshot({
+    path: join(out, `${short}-preview-drawn-dark-${tone}-${size}.png`),
+  });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0, { timeout: 10000 });
+  const back = await page.evaluate(
+    () => document.activeElement?.getAttribute("data-slot") ?? "",
+  );
+  check(
+    `${kind} ${tone} ${size}: focus goes back to what opened the preview`,
+    back === (phone ? "document-file-menu" : "design-draft-preview-open"),
+    back,
+  );
+}
+
+/** The draft's owner keeps a document as a sample, sees it drawn, and takes it off again. */
+async function sampleChecks(page, kind, { id: sampleId, title }) {
+  const dialog = await openPreview(page, false);
+  const rows = dialog.locator('[data-slot="design-sample"]');
+  const add = dialog.locator('[data-slot="design-sample-add"]');
+  const picker = page.locator('[data-slot="reference-picker"]');
+  await expect(rows).toHaveCount(0);
+  await add.click();
+  await expect(picker).toBeVisible({ timeout: 15000 });
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveCount(0, { timeout: 10000 });
+  await expect(add).toBeFocused();
+  check(
+    `${kind}: Escape closes the picker and leaves the preview open`,
+    (await dialog.count()) === 1,
+  );
+  await add.click();
+  // The picker's question goes to the search window's choose-only mode (DG-485): its row,
+  // clicked, is chosen at once and the picker closes.
+  await picker.locator('[data-slot="reference-search"]').fill(title);
+  await page
+    .locator(
+      `[data-slot="search-modal"][data-search-mode="reference"] [data-search-row="reference"][data-search-id="${sampleId}"][data-search-part="asset"]`,
+    )
+    .click({ timeout: 30000 });
+  await expect(picker).toHaveCount(0, { timeout: 10000 });
+  await expect(rows).toHaveCount(1, { timeout: 30000 });
+  await expect(rows).toContainText(title);
+  await expect(add).toBeFocused();
+  await expect(
+    dialog
+      .locator('[data-slot="design-preview-design"]')
+      .getByText(title)
+      .first(),
+  ).toBeVisible({ timeout: 60000 });
+  check(`${kind}: a kept sample is listed and drawn`, true);
+  await page.screenshot({ path: join(out, "preview-sample-1280.png") });
+  await rows.locator('[data-slot="design-sample-remove"]').click();
+  await expect(rows).toHaveCount(0, { timeout: 30000 });
+  await expect(add).toBeFocused();
+  check(`${kind}: a sample can be taken off again`, true);
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0, { timeout: 10000 });
+}
+
 try {
   const origin =
     process.env.ATLAS_TEST_ORIGIN ??
@@ -296,13 +414,32 @@ try {
     .toBe("complete");
   await api(page, "GET", "/api/v1/public");
   const themeDraft = await draftOf(page, "design-themes", "theme", (text) =>
-    text.replace(/accent:\s*"#009845"/, `accent: "${THEME_ACCENT}"`),
+    // The brand's accent, whatever colour the shipped theme gives it (DG-357 recoloured it).
+    text.replace(/^(\s*accent:)[ \t]+\S.*$/m, `$1 "${THEME_ACCENT}"`),
   );
   const storyDraft = await draftOf(
     page,
     "design-stories",
     "story-template",
-    (text) => text.replace(/at:\s*\{\s*x:\s*71,/, "at: { x: 171,"),
+    // The first zone (the cover's title), moved to x 171 from wherever the shipped design puts it.
+    (text) => text.replace(/at:\s*\{\s*x:\s*(?!171,)\d+,/, "at: { x: 171,"),
+  );
+
+  const personal = await api(page, "GET", "/api/v1/personal");
+  // A theme is tried out on diagrams and illustrations, so its sample is a diagram.
+  const sampleTitle = "Preview sample flow";
+  const sampleDocument = await api(page, "POST", "/api/v1/documents", {
+    folderId: personal.body?.root?.id,
+    title: sampleTitle,
+    kind: "diagram",
+    yaml: `diagram: "1"\ntitle: ${sampleTitle}\nnodes:\n  - { id: api, title: API }\n  - { id: store, title: Store }\nedges:\n  - { from: api, to: store }\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    "a diagram to keep as a sample is made (201)",
+    sampleDocument.status === 201,
+    sampleDocument.status,
   );
 
   for (const [kind, id, short] of [
@@ -339,6 +476,12 @@ try {
       await page.screenshot({
         path: join(out, `${short}-view-${tone}-1280.png`),
       });
+      await previewChecks(page, { kind, tone, phone: false, short });
+      if (kind === "theme" && tone === "light")
+        await sampleChecks(page, kind, {
+          id: sampleDocument.body?.id,
+          title: sampleTitle,
+        });
 
       check(`${kind} ${tone}: the bar offers Edit`, await setEdit(page, true));
       await expect(page.locator("[data-design-draft-editable]")).toBeVisible({
@@ -377,6 +520,7 @@ try {
         `${kind} ${tone}: a phone draws the fixture value`,
         await showsFixture(page, kind),
       );
+      await previewChecks(page, { kind, tone, phone: true, short });
       // A phone reads only, whatever the mode: try Edit where the bar offers it.
       const offered = await setEdit(page, true).catch(() => false);
       if ((await page.locator("[data-design-draft]").count()) > 0) {
@@ -436,18 +580,28 @@ try {
           .click();
       await expect(page.getByRole("menu")).toBeVisible({ timeout: 3000 });
     }).toPass({ timeout: 20000 });
-    await page.getByRole("menuitem", { name: "Suggest changes…" }).click();
-    const dialog = page.locator('[data-slot="managed-submit"]');
-    await expect(dialog).toBeVisible({ timeout: 15000 });
-    check(`${kind}: File › Suggest changes… opens the submit dialog`, true);
+    // DG-547: every shipped design is in a theme package, so its draft is proposed with the
+    // package: the File menu opens the package draft and offers no submit of its own.
+    await expect(
+      page.getByRole("menuitem", { name: "Open package draft" }),
+    ).toBeVisible({ timeout: 15000 });
+    check(
+      `${kind}: File offers the package draft, not a submit of its own`,
+      (await page
+        .getByRole("menuitem", { name: "Suggest changes…" })
+        .count()) === 0,
+    );
     await page.keyboard.press("Escape");
-    await expect(dialog).toHaveCount(0, { timeout: 10000 });
-    check(`${kind}: Escape closes the submit dialog`, true);
+    await expect(page.getByRole("menu")).toHaveCount(0, { timeout: 10000 });
+    check(`${kind}: Escape closes the File menu`, true);
   }
 
   check("no page error", errors.length === 0, errors.join(" | "));
 } catch (error) {
   check("run", false, error?.stack ?? error);
+  // What the page showed when the run stopped.
+  for (const open of browser?.contexts().flatMap((c) => c.pages()) ?? [])
+    await open.screenshot({ path: join(out, "failure.png") }).catch(() => {});
 } finally {
   writeFileSync(join(out, "report.json"), JSON.stringify(report, null, 2));
   await browser?.close();

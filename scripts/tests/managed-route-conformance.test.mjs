@@ -186,6 +186,12 @@ const VALID_INPUT = Object.freeze({
   "GET stories-thumbnail": { query: "scene=intro" },
   "GET stories-render-image": { query: "token=conformance" },
   "GET charts-render-image": { query: "token=conformance" },
+  "GET design-drafts-preview-page": {
+    query: `design=${SOME_ID}&sample=${SOME_ID}&scheme=light`,
+  },
+  "GET design-drafts-preview-pdf": {
+    query: `design=${SOME_ID}&sample=${SOME_ID}&scheme=light`,
+  },
   "GET link-info": { query: "url=https%3A%2F%2Fexample.com%2F" },
   "GET theme-artwork-read": { query: `image=sha256:${"a".repeat(64)}` },
   "GET mcp-skill-download": { params: { skill: "atlas" } },
@@ -196,6 +202,7 @@ const VALID_INPUT = Object.freeze({
   "PUT me-pins-set": { body: { items: [] } },
   "POST image-assets-promote": { headers: ONE_TIME },
   "POST template-review-stories": { body: { documentIds: [SOME_ID] } },
+  "PUT design-draft-samples": { body: { documentIds: [SOME_ID] } },
   "POST stories-pdf": { body: { acknowledgeUngoverned: true } },
   "POST document-lock-answer": {
     body: { requestedBy: SOME_ID, handOver: true },

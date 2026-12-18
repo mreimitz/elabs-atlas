@@ -646,6 +646,10 @@ export const TABLE_COVERAGE = Object.freeze({
     backup: "excluded",
     reason: "what Home shows; an administrator chooses again",
   },
+  design_samples: {
+    backup: "excluded",
+    reason: "the documents a design is tried out on; its owner chooses again",
+  },
   home_announcements: {
     backup: "excluded",
     reason: "administrators' notices on Home, not content",

@@ -31,6 +31,8 @@ const TEMPLATE_VERSION_OPERATIONS = [
   "getStoryTemplatePanel",
   "getTemplateMigrationDetail",
   "getDesignDraftPackage",
+  "getDesignDraftPreview",
+  "setDesignSamples",
 ];
 
 test("template version operations: mounted, with a body limit exactly where the contract takes a body", () => {

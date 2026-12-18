@@ -82,6 +82,11 @@ const CatalogChooser = lazy(() =>
   })),
 );
 
+/** DG-552: a design draft drawn on real work, loaded when first opened. */
+const DesignDraftPreviewDialog = lazy(
+  () => import("../reviews/design-draft-preview"),
+);
+
 /**
  * Runs as the request's dialog closes. `done`: the host saw the action succeed (a diagram was
  * created and opened, a folder created, renamed, moved or deleted, a document renamed, moved or
@@ -156,6 +161,8 @@ export type ActionRequest = (
       fileName: string;
       apply: () => Promise<void>;
     }
+  /** DG-552: what a design draft looks like on real work, and the version it needs. */
+  | { kind: "design-preview"; document: ManagedDocument }
   /** DG-201: a dropped folder or a .zip of Markdown files, reviewed, into `folder`. */
   | { kind: "import-folder"; folder: ManagedFolder; folderLabel: string }
   /**
@@ -270,14 +277,17 @@ export function closeAction(): void {
 }
 
 /**
- * The document page left `documentId`: a Suggest changes or Publish to Public request for
- * it closes (it proposes that document's head, and must not stay open over another page).
+ * The document page left `documentId`: a Suggest changes, Publish to Public or design preview
+ * request for it closes (it is about that document's head, and must not stay open over another
+ * page).
  * Requests for other documents, and every other kind, stay.
  */
 export function closeActionFor(documentId: string): void {
   const { request } = actionStore.get();
   if (
-    (request?.kind === "submit" || request?.kind === "publish") &&
+    (request?.kind === "submit" ||
+      request?.kind === "publish" ||
+      request?.kind === "design-preview") &&
     request.document.id === documentId
   )
     closeAction();
@@ -566,6 +576,17 @@ export function actionDialog(
     case "replace-content":
     case "replace-markdown":
       return <ReplaceContentAction request={request} open={open} />;
+    case "design-preview":
+      return (
+        <Suspense fallback={null}>
+          <DesignDraftPreviewDialog
+            open={open}
+            document={request.document}
+            onOpenChange={close}
+            onCloseAutoFocus={returnFocus(request)}
+          />
+        </Suspense>
+      );
     case "import-folder":
       return (
         <ImportFolderDialog

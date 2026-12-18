@@ -11,15 +11,21 @@ import {
   prepareChart,
 } from "../../managed/figures/chart-step-figure";
 import type { Chart } from "../../spec/chart-source.mjs";
-import { appThemes, themeName } from "../../themes/app-theme";
+import {
+  appThemes,
+  themeName,
+  type ColourScheme,
+} from "../../themes/app-theme";
 import { ContentThemeScope } from "../../themes/content-theme-context";
 import type { LoadedCanvasScene } from "../adapters/canvas-scene";
 
 function PrintChart({
   chart,
   theme,
+  scheme,
 }: {
   readonly chart: Chart;
+  readonly scheme: ColourScheme;
   readonly theme: LoadedCanvasScene["contentTheme"];
 }) {
   // The theme is set on this box alone: the app around the paper keeps its own.
@@ -29,7 +35,7 @@ function PrintChart({
       {box ? (
         <ThemeProvider
           themes={appThemes}
-          defaultTheme={themeName("light")}
+          defaultTheme={themeName(scheme)}
           storageKey={null}
           attributeTarget={box}
         >
@@ -45,9 +51,10 @@ function PrintChart({
 /** The chart `loaded` holds with every step drawn; null when the text holds no chart. */
 export async function printChart(
   loaded: LoadedCanvasScene,
+  scheme: ColourScheme = "light",
 ): Promise<ReactNode | null> {
   const chart = await prepareChart(loaded.source);
   return chart ? (
-    <PrintChart chart={chart} theme={loaded.contentTheme} />
+    <PrintChart chart={chart} theme={loaded.contentTheme} scheme={scheme} />
   ) : null;
 }

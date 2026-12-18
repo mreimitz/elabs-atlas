@@ -21,7 +21,7 @@ import { packageMembers } from "./design-packages.mjs";
 
 /** The most designs one preview answers; the rest are counted in `omitted`. */
 export const MAX_PREVIEW_DESIGNS = 60;
-/** The most documents of one group a design is drawn on. */
+/** The most documents of one group Atlas picks itself to draw a design on. */
 export const PREVIEW_SAMPLES = 3;
 /** How many documents of one group a preview tries, to find those the reader may read. */
 const SAMPLE_ATTEMPTS = 12;
@@ -161,11 +161,13 @@ async function restyledDesigns(candidates, { themes, resolve, readable }) {
 }
 
 /**
- * The documents design `design` is drawn on: of each group the newest that would follow this
- * version, then those that stay on another version, then any other the reader may read (a design
- * nobody uses yet has no followers). `follows` says which.
+ * The documents design `design` is drawn on, per group: of those `chosen` (ids, in order) names
+ * and the reader may read, the ones that use the design, or all of them when none does. Only
+ * where that leaves none Atlas picks: the newest that would follow this version, then those that
+ * stay on another version, then any other the reader may read (a design nobody uses yet has no
+ * followers). `follows` says which.
  */
-async function samplesOf(design, { subjects, chainOf, mayRead }) {
+async function samplesOf(design, { subjects, chainOf, mayRead, chosen }) {
   const target = {
     kind: design.kind,
     name: design.name,
@@ -180,17 +182,26 @@ async function samplesOf(design, { subjects, chainOf, mayRead }) {
       order: outcome === "follows" ? 0 : outcome === "stays" ? 1 : 2,
     });
   }
+  const own = chosen.flatMap(
+    (id) => rank.find((r) => r.subject.documentId === id) ?? [],
+  );
   rank.sort((a, b) => a.order - b.order);
   const out = [];
   for (const group of GROUPS[design.kind]) {
-    let attempts = 0;
-    let found = 0;
-    for (const { subject, follows } of rank) {
-      if (subject.group !== group) continue;
-      if (found >= PREVIEW_SAMPLES || attempts >= SAMPLE_ATTEMPTS) break;
-      attempts += 1;
-      if (!(await mayRead(subject))) continue;
-      found += 1;
+    const inGroup = (r) => r.subject.group === group;
+    let picked = [];
+    for (const r of own.filter(inGroup))
+      if (await mayRead(r.subject)) picked.push(r);
+    if (picked.some((r) => r.order < 2))
+      picked = picked.filter((r) => r.order < 2);
+    if (!picked.length)
+      for (const r of rank
+        .filter((r) => inGroup(r) && !own.includes(r))
+        .slice(0, SAMPLE_ATTEMPTS)) {
+        if (picked.length >= PREVIEW_SAMPLES) break;
+        if (await mayRead(r.subject)) picked.push(r);
+      }
+    for (const { subject, follows } of picked)
       out.push({
         kind: subject.kind,
         documentId: subject.documentId,
@@ -199,7 +210,6 @@ async function samplesOf(design, { subjects, chainOf, mayRead }) {
         revisionId: subject.revisionId,
         follows,
       });
-    }
   }
   return out;
 }
@@ -208,7 +218,8 @@ async function samplesOf(design, { subjects, chainOf, mayRead }) {
  * `{ designs, themes, omitted }` of `proposed` designs, and of theme package version
  * `packageVersion` (`{ documentId, manifest }`) when they are proposed in one. `contractOf` gives
  * a story design's compiler contract from its manifest, `defaultArtwork` the tenant default
- * theme's pictures, for the ones no theme of the chain sets (DG-569).
+ * theme's pictures, for the ones no theme of the chain sets (DG-569), `chosen` the ids of the
+ * documents the design is tried out on (design-samples.mjs).
  */
 export async function designPreview(
   tx,
@@ -220,6 +231,7 @@ export async function designPreview(
     tenantId,
     contractOf,
     defaultArtwork,
+    chosen = [],
   },
 ) {
   const designs = await loadDesignEntries(tx, tenantId);
@@ -243,9 +255,11 @@ export async function designPreview(
           !held.some((d) => sameDesign(d, entry)),
       )
     : [];
-  const { subjects } = await contentSubjects(tx, [
-    ...new Set([...held, ...candidates].flatMap((d) => STORED_KINDS[d.kind])),
-  ]);
+  const { subjects } = await contentSubjects(
+    tx,
+    [...new Set([...held, ...candidates].flatMap((d) => STORED_KINDS[d.kind]))],
+    { chosen },
+  );
   const index = await proposedIndex(
     tx,
     withProposedDesigns(designs, proposed, packageVersion),
@@ -299,6 +313,12 @@ export async function designPreview(
       );
     return chains.get(subject);
   };
+  // Each document is asked about once too: a chosen one is tried for every design of its kind.
+  const answers = new Map();
+  const mayReadOnce = async (subject) => {
+    if (!answers.has(subject)) answers.set(subject, await mayRead(subject));
+    return answers.get(subject);
+  };
   const themes = themeList();
   const out = [];
   for (const d of shown) {
@@ -318,7 +338,8 @@ export async function designPreview(
       samples: await samplesOf(d, {
         subjects: subjects.filter((s) => GROUPS[d.kind].includes(s.group)),
         chainOf,
-        mayRead,
+        mayRead: mayReadOnce,
+        chosen,
       }),
     });
   }

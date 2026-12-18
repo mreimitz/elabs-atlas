@@ -117,6 +117,7 @@ import {
   packageRows,
   parsePackage,
 } from "./design-packages.mjs";
+import { DESIGN_RECORD_KINDS } from "./repositories/design-records.mjs";
 import {
   memberDraftTexts,
   packageDocuments,
@@ -1815,6 +1816,13 @@ export function createReviewServices(config) {
       publishedAs: created.id,
       audit,
     });
+    // DG-552: what its author tried the draft out on becomes the published
+    // design's own choice.
+    if (
+      submitted.kind === "design-package" ||
+      DESIGN_RECORD_KINDS.includes(submitted.kind)
+    )
+      await tx.designSamples.move({ from: submitted.id, to: created.id });
     // DG-574: after its parent's link, which the database asks for.
     for (const { chart, createdId: publishedAs } of own.values())
       await tx.documents.linkPublishedAs({

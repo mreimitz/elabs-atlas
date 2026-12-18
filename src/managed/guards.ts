@@ -6243,19 +6243,138 @@ export interface DesignPreview {
   themes: { id: string; theme: EffectiveTheme }[];
   /** How many designs a very large package left out. */
   omitted: number;
+  /** The documents its owner chose to try it out on, in order. */
+  chosenSamples: DesignSample[];
+}
+
+/** `DesignSample`: one chosen document; nothing but the id of one the caller may not read. */
+export type DesignSample =
+  | {
+      documentId: string;
+      kind: (typeof DESIGN_SAMPLE_KINDS)[number];
+      title: string;
+      readable: true;
+    }
+  | { documentId: string; readable: false };
+export const DESIGN_SAMPLE_KINDS = ["story", "doc", "diagram"] as const;
+/** How many documents a design's owner may choose. */
+export const MAX_DESIGN_SAMPLES = 12;
+
+const designSamples = (value: unknown, where: string): DesignSample[] =>
+  array(value, where, MAX_DESIGN_SAMPLES, (item, w) => {
+    const { readable } = manifestRecord(item, w);
+    if (readable === false) {
+      const row = shape(item, w, ["documentId", "readable"]);
+      return {
+        documentId: uuid(row.documentId, `${w}.documentId`, 36),
+        readable,
+      };
+    }
+    if (readable !== true) fail(`${w}.readable`);
+    const row = shape(item, w, ["documentId", "kind", "title", "readable"]);
+    return {
+      documentId: uuid(row.documentId, `${w}.documentId`, 36),
+      kind: oneOf(row.kind, `${w}.kind`, DESIGN_SAMPLE_KINDS),
+      title: followerTitle(row.title, `${w}.title`),
+      readable: true,
+    };
+  });
+
+/** DG-552 `DesignVersionAdvice`: the version a saved draft needs, as submitting it would find it. */
+export interface DesignVersionAdvice {
+  ok: boolean;
+  currentVersion: string | null;
+  proposedVersion: string | null;
+  required: (typeof TEMPLATE_STEPS)[number] | null;
+  suggestedVersion: string | null;
+  problems: string[];
+}
+
+/** DG-552 `DesignDraftPreview`: what a design draft looks like before anybody proposes it. */
+export interface DesignDraftPreview extends Omit<DesignPreview, "proposalId"> {
+  documentId: string;
+  advice: DesignVersionAdvice;
+  /** Whether the caller may change `chosenSamples`. */
+  maySetSamples: boolean;
+}
+
+export function parseDesignDraftPreview(
+  value: unknown,
+  where = "DesignDraftPreview",
+): DesignDraftPreview {
+  const v = shape(value, where, [
+    "documentId",
+    "advice",
+    "maySetSamples",
+    ...DRAWN_DESIGN_FIELDS,
+  ]);
+  const advice = shape(v.advice, `${where}.advice`, [
+    "ok",
+    "currentVersion",
+    "proposedVersion",
+    "required",
+    "suggestedVersion",
+    "problems",
+  ]);
+  const version = (field: string) =>
+    optionalVersion(advice[field], `${where}.advice.${field}`);
+  return {
+    documentId: uuid(v.documentId, `${where}.documentId`, 36),
+    advice: {
+      ok: boolean(advice.ok, `${where}.advice.ok`),
+      currentVersion: version("currentVersion"),
+      proposedVersion: version("proposedVersion"),
+      required: nullable(
+        advice.required,
+        `${where}.advice.required`,
+        (step, at) => oneOf(step, at, TEMPLATE_STEPS),
+      ),
+      suggestedVersion: version("suggestedVersion"),
+      problems: array(advice.problems, `${where}.advice.problems`, 20, (p, w) =>
+        string(p, w, { min: 1, max: 4096 }),
+      ),
+    },
+    maySetSamples: boolean(v.maySetSamples, `${where}.maySetSamples`),
+    ...drawnDesigns(v, where),
+  };
+}
+
+/** DG-552 `DesignSamples`: the chosen documents as a save left them. */
+export function parseDesignSamples(
+  value: unknown,
+  where = "DesignSamples",
+): { documentId: string; chosenSamples: DesignSample[] } {
+  const v = shape(value, where, ["documentId", "chosenSamples"]);
+  return {
+    documentId: uuid(v.documentId, `${where}.documentId`, 36),
+    chosenSamples: designSamples(v.chosenSamples, `${where}.chosenSamples`),
+  };
 }
 
 export function parseDesignPreview(
   value: unknown,
   where = "DesignPreview",
 ): DesignPreview {
-  const v = shape(value, where, [
-    "proposalId",
-    "package",
-    "designs",
-    "themes",
-    "omitted",
-  ]);
+  const v = shape(value, where, ["proposalId", ...DRAWN_DESIGN_FIELDS]);
+  return {
+    proposalId: uuid(v.proposalId, `${where}.proposalId`, 36),
+    ...drawnDesigns(v, where),
+  };
+}
+
+/** The fields the preview of a proposal and of a draft share. */
+const DRAWN_DESIGN_FIELDS = [
+  "package",
+  "designs",
+  "themes",
+  "omitted",
+  "chosenSamples",
+] as const;
+
+function drawnDesigns(
+  v: Record<string, unknown>,
+  where: string,
+): Omit<DesignPreview, "proposalId"> {
   const themes = array(v.themes, `${where}.themes`, 60, (item, w) => {
     const row = shape(item, w, ["id", "theme"]);
     return {
@@ -6267,7 +6386,6 @@ export function parseDesignPreview(
     };
   });
   return {
-    proposalId: uuid(v.proposalId, `${where}.proposalId`, 36),
     package: nullable(v.package, `${where}.package`, (item, w) => {
       const row = shape(item, w, [
         "name",
@@ -6315,7 +6433,7 @@ export function parseDesignPreview(
         manifest: manifestRecord(row.manifest, `${w}.manifest`),
         theme,
         contract: nullable(row.contract, `${w}.contract`, manifestRecord),
-        samples: array(row.samples, `${w}.samples`, 6, (entry, at) => {
+        samples: array(row.samples, `${w}.samples`, 15, (entry, at) => {
           const sample = shape(entry, at, [
             "kind",
             "documentId",
@@ -6341,6 +6459,7 @@ export function parseDesignPreview(
     }),
     themes,
     omitted: designCount(v.omitted, `${where}.omitted`),
+    chosenSamples: designSamples(v.chosenSamples, `${where}.chosenSamples`),
   };
 }
 

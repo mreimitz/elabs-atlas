@@ -323,10 +323,10 @@ async function countingRefresh(run) {
   return refreshed;
 }
 
-test("(1) leaving a document's page closes a Submit or Publish dialog for it, and only that", () => {
+test("(1) leaving a document's page closes a Submit, Publish or design preview dialog for it, and only that", () => {
   const a = documentBody();
   const b = documentBody();
-  for (const kind of ["submit", "publish"]) {
+  for (const kind of ["submit", "publish", "design-preview"]) {
     ui.openAction({ kind, document: a, head: revision({ documentId: a.id }) });
     ui.leaveManagedDocument(ui.managedPath(a.id));
     assert.equal(ui.currentAction(), null, kind);

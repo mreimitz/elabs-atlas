@@ -297,6 +297,12 @@ test("Trash purge on PostgreSQL: off without a period, cutoff boundary, kept ref
         "INSERT INTO home_featured(position,document_id,featured_by) VALUES (1,$1,$3),(2,$2,$3)",
         [a.id, kept.id, operator.id],
       );
+      // DG-552: sample sets name the purged document on either side; one row does not name it.
+      const sample = await doc(team.id, "Sample");
+      await db.query(
+        "INSERT INTO design_samples(design_document_id,position,document_id) VALUES ($1,0,$2),($2,0,$1),($2,1,$3)",
+        [a.id, kept.id, sample.id],
+      );
       await trashDocument(a.id);
       await deletedAt(a.id, "2024-01-01 00:00:00+00");
       for (const early of [
@@ -352,6 +358,14 @@ test("Trash purge on PostgreSQL: off without a period, cutoff boundary, kept ref
         failed: 0,
       });
       assert.equal(await exists("documents", a.id), false);
+      assert.deepEqual(
+        (
+          await db.query(
+            "DELETE FROM design_samples RETURNING design_document_id AS design,document_id AS sample",
+          )
+        ).rows,
+        [{ design: kept.id, sample: sample.id }],
+      );
       assert.deepEqual(
         (
           await db.query(

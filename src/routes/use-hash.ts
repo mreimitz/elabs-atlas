@@ -375,7 +375,9 @@ export type Route =
       find?: readonly string[];
     }
   /** DG-560: one chart alone on the page, for the render service. */
-  | ({ kind: "chart-picture" } & ChartPictureAddress);
+  | ({ kind: "chart-picture" } & ChartPictureAddress)
+  /** DG-552: one sample drawn in a design draft, for the render service. */
+  | ({ kind: "design-picture" } & DesignPictureAddress);
 
 /**
  * DG-560: the page the render service draws one chart from, a picture for the assistant of the
@@ -405,6 +407,35 @@ function chartPictureOf(hash: string): ChartPictureAddress | null {
       : { publication: versionId }),
     width: width as ChartPictureAddress["width"],
     theme: theme as ChartPictureAddress["theme"],
+  };
+}
+
+/**
+ * DG-552: the page the render service draws a story, document or diagram from as a design draft
+ * would show it (server/managed/story-exports.mjs `designPicturePageUrl` writes the address).
+ */
+export const DESIGN_PICTURE_PREFIX = "design-picture/";
+export interface DesignPictureAddress {
+  /** The design draft, or the theme package draft. */
+  draft: string;
+  /** The design of it the sample is drawn in, and the sample. */
+  design: string;
+  sample: string;
+  theme: "light" | "dark";
+}
+const DESIGN_PICTURE_ADDRESS =
+  /^design-picture\/([^&]+)&design=([^&]+)&sample=([^&]+)&theme=(light|dark)$/;
+
+function designPictureOf(hash: string): DesignPictureAddress | null {
+  const match = DESIGN_PICTURE_ADDRESS.exec(hash);
+  if (!match) return null;
+  const [draft = "", design = "", sample = "", theme] = match.slice(1);
+  if (![draft, design, sample].every(isCanonicalUuid)) return null;
+  return {
+    draft,
+    design,
+    sample,
+    theme: theme === "dark" ? "dark" : "light",
   };
 }
 
@@ -626,6 +657,10 @@ export function parseRoute(hash: string): Route {
     const picture = chartPictureOf(hash.replace(/^#/, ""));
     if (picture) return { kind: "chart-picture", ...picture };
   }
+  if (managedRoutes && head.startsWith(DESIGN_PICTURE_PREFIX)) {
+    const picture = designPictureOf(hash.replace(/^#/, ""));
+    if (picture) return { kind: "design-picture", ...picture };
+  }
   if (managedRoutes && head.startsWith(STORY_ROUTE_PREFIX)) {
     const [id = "", ...rest] = head.slice(STORY_ROUTE_PREFIX.length).split("/");
     if (isCanonicalUuid(id)) {
@@ -802,6 +837,8 @@ export function toHash(route: Route): string {
       return `#${DEV_PREFIX}${route.name}`;
     case "chart-picture":
       return `#${CHART_PICTURE_PREFIX}${route.id}&${route.revision ? `revision=${route.revision}` : `publication=${route.publication}`}&width=${route.width}&theme=${route.theme}`;
+    case "design-picture":
+      return `#${DESIGN_PICTURE_PREFIX}${route.draft}&design=${route.design}&sample=${route.sample}&theme=${route.theme}`;
     case "story":
       return `#${STORY_ROUTE_PREFIX}${route.id}${route.at ? `/${encodePath(route.at)}` : ""}${route.view ? `&view=${route.view}` : ""}${route.revision ? `&revision=${route.revision}` : ""}${route.route && STORY_ROUTE_ID.test(route.route) ? `&route=${route.route}` : ""}${route.alone ? "&alone=1" : ""}${route.scenesTab ? "&tab=scenes" : ""}${route.present ? `&${PRESENT_PARAM}` : ""}${route.print ? `&${STORY_PRINT_PARAM}${route.render ? `&${STORY_RENDER_PARAM}` : ""}${route.draft ? `&${STORY_DRAFT_PARAM}` : ""}${route.scene && STORY_SCENE_KEY.test(route.scene) ? `&${STORY_SCENE_PARAM}=${route.scene}` : ""}` : ""}${storyFind(route.find)}`;
     case "managed":

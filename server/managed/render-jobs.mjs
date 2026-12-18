@@ -589,6 +589,7 @@ export async function runRenderJob({
  * With `manifest.placedAssets` (DG-575) also each placed chart or diagram's own publication or
  * revision, as a scene's, and the live references (`/references?view=live`, no other view) of
  * exactly the stories `placedAssets.references` names, never of a placed asset.
+ * With `manifest.designDraft` (DG-552) also the preview of exactly that design draft.
  * Everything else, including view recording (`/visit`, `/views`), sessions and `/mcp`, is denied.
  */
 export function renderReadAllowlist(manifest, { origin = null } = {}) {
@@ -597,9 +598,10 @@ export function renderReadAllowlist(manifest, { origin = null } = {}) {
 
 /**
  * The inputs of `renderReadAllowlist` (DG-226 render grant, render-grant.mjs carries them in
- * the grant): `{ story, publications, revisions, artwork?, references? }`, sorted, where
- * `revisions` are `<documentId>/<revisionId>` pairs and `references` the publications or pairs
- * among them whose references may be read (DG-575).
+ * the grant): `{ story, publications, revisions, artwork?, references?, designDraft? }`, sorted,
+ * where `revisions` are `<documentId>/<revisionId>` pairs, `references` the publications or pairs
+ * among them whose references may be read (DG-575), and `designDraft` the design draft whose
+ * preview the page draws the root in (DG-552).
  */
 export function renderReadScope(manifest) {
   const publications = new Set();
@@ -633,6 +635,7 @@ export function renderReadScope(manifest) {
     ...(placed?.references.length
       ? { references: Object.freeze([...new Set(placed.references)].sort()) }
       : {}),
+    ...(manifest.designDraft ? { designDraft: manifest.designDraft } : {}),
   });
 }
 
@@ -686,6 +689,11 @@ export function renderScopeAllowlist(scope, { origin = null } = {}) {
     [
       new RegExp(`^/api/v1/publications/${id}/references\\?view=live$`),
       ([pub]) => references.has(pub),
+    ],
+    [
+      // DG-552: the design the root is drawn in, read from the one draft this job is for.
+      new RegExp(`^/api/v1/design-drafts/${id}/preview$`),
+      ([draft]) => draft === scope.designDraft,
     ],
     [
       new RegExp(`^/api/v1/publications/${id}$`),

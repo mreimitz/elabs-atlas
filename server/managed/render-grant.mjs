@@ -56,6 +56,10 @@ import {
  * publications or revisions. An asset that did not resolve for this person is in no grant, and
  * every read of one that did is authorized again by its route.
  *
+ * One design draft (DG-552): the scope may name the draft whose preview the page draws the root
+ * in. It opens that preview and nothing else of the draft; the route decides again whether this
+ * person may write the draft.
+ *
  * One chart (DG-560, chart verb render): the job's root is the chart instead of a story, with no
  * scenes, so the scope is exactly the revision or the publication the person has just read.
  *
@@ -174,8 +178,8 @@ function expandId(text) {
   return UUID.test(id) && compactId(id) === text ? id : null;
 }
 /**
- * The scope in the claims: `{ s, p: [pub], r: [doc + rev], a?: [hash], f?: [index] }`, ids
- * compact. `f` names the `references` by their position in `p` followed by `r`.
+ * The scope in the claims: `{ s, p: [pub], r: [doc + rev], a?: [hash], f?: [index], d?: draft }`,
+ * ids compact. `f` names the `references` by their position in `p` followed by `r`.
  */
 function compactScope(scope) {
   const reads = [...scope.publications, ...scope.revisions];
@@ -193,13 +197,16 @@ function compactScope(scope) {
     ...(scope.references?.length
       ? { f: scope.references.map((root) => reads.indexOf(root)) }
       : {}),
+    ...(scope.designDraft ? { d: compactId(scope.designDraft) } : {}),
   };
 }
 /** The claims' scope as `renderReadScope` returns it, or null. */
 function expandScope(value) {
   if (
     !isPlain(value) ||
-    !exactKeys(value, ["s", "p", "r"], ["a", "f"]) ||
+    !exactKeys(value, ["s", "p", "r"], ["a", "f", "d"]) ||
+    (value.d !== undefined &&
+      (typeof value.d !== "string" || !COMPACT.test(value.d))) ||
     (value.f !== undefined &&
       (!Array.isArray(value.f) || !value.f.every(Number.isSafeInteger))) ||
     (value.a !== undefined &&
@@ -249,6 +256,8 @@ function expandScope(value) {
     ...(value.f?.length
       ? { references: value.f.map((index) => reads[index]) }
       : {}),
+    // No id at all (null) is refused by `validScope` too.
+    ...(value.d === undefined ? {} : { designDraft: expandId(value.d) }),
   };
   return validScope(scope) ? scope : null;
 }
@@ -380,8 +389,9 @@ function validScope(scope) {
     exactKeys(
       scope,
       ["story", "publications", "revisions"],
-      ["artwork", "references"],
+      ["artwork", "references", "designDraft"],
     ) &&
+    (scope.designDraft === undefined || uuid(scope.designDraft)) &&
     (scope.artwork === undefined ||
       stringList(
         scope.artwork,

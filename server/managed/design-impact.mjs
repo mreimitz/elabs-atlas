@@ -112,15 +112,16 @@ function remember(revisionId, value) {
 /**
  * The documents of the stored kinds `kinds` (`FOLLOWER_KINDS` of a design's kind), each with
  * what the resolver reads of them: `{ subjects, truncated }`, `truncated` the stored kinds that
- * had more than the bound.
+ * had more than the bound. The documents `chosen` names are in it however many are newer.
  */
-export async function contentSubjects(tx, kinds) {
+export async function contentSubjects(tx, kinds, { chosen = [] } = {}) {
   const rows = [];
   const truncated = new Set();
   for (const stored of kinds) {
     const found = await tx.designRecords.followerCandidates({
       kind: stored,
       limit: MAX_FOLLOWERS_PER_KIND,
+      first: chosen,
     });
     if (found.length > MAX_FOLLOWERS_PER_KIND) truncated.add(stored);
     rows.push(...found.slice(0, MAX_FOLLOWERS_PER_KIND));
@@ -217,6 +218,9 @@ const versionIn = (resolution, target) =>
  * The groups of the classified followers `found`, with samples the reader may read, each drawn
  * by the async `pair(subject)` (`{ before, after }` resolutions, `after` of a follower that stays
  * as if it had moved) and versioned by `versionOf(resolution)`; and `listed`, the list of `staying`.
+ *
+ * DG-552: of a group the samples are the documents `chosen` (ids) names, in that order; Atlas
+ * picks followers itself only when none of them follows the design and may be read.
  */
 async function followerGroups(
   tx,
@@ -230,6 +234,7 @@ async function followerGroups(
     mayRead,
     pair,
     versionOf,
+    chosen = [],
   },
 ) {
   const titles = await tx.designRecords.documentFacts(
@@ -240,13 +245,22 @@ async function followerGroups(
   for (const group of groupNames) {
     const members = found.filter((s) => s.group === group);
     const samples = [];
+    const drawn = members.filter((m) => m.outcome !== "pinned");
+    const own = chosen.flatMap(
+      (id) => drawn.find((m) => m.documentId === id) ?? [],
+    );
     let attempts = 0;
     for (const s of [
-      ...members.filter((m) => m.outcome === "follows"),
-      ...members.filter((m) => m.outcome === "stays"),
+      ...own,
+      ...drawn.filter((m) => m.outcome === "follows" && !own.includes(m)),
+      ...drawn.filter((m) => m.outcome === "stays" && !own.includes(m)),
     ]) {
-      if (samples.length >= sampleLimit || attempts >= SAMPLE_ATTEMPTS) break;
-      attempts += 1;
+      if (samples.length >= sampleLimit) break;
+      if (!own.includes(s)) {
+        if (samples.some((sample) => chosen.includes(sample.documentId))) break;
+        if (attempts >= SAMPLE_ATTEMPTS) break;
+        attempts += 1;
+      }
       if (!(await mayRead(s))) continue;
       const { before, after } = await pair(s);
       samples.push({
@@ -306,7 +320,7 @@ async function followerGroups(
  */
 async function memberReport(
   tx,
-  { indexes, at, subjects, truncated, lookList, mayRead },
+  { indexes, at, subjects, truncated, lookList, mayRead, chosen },
 ) {
   const own = indexes.own[at];
   const { kind, name, documentId, manifest } = indexes.next[at];
@@ -343,6 +357,7 @@ async function memberReport(
           : await resolveSubject(s, indexes.proposed, { view: "live" }),
     }),
     versionOf: (resolution) => versionIn(resolution, target),
+    chosen,
   });
   return {
     kind,
@@ -365,14 +380,15 @@ async function memberReport(
  * A report's body for the proposal of `manifest` to design document `documentId` of `kind`. A
  * follower a major leaves on the old version is sampled as if it had moved, so a reviewer sees
  * what the move would do; `staysOnOldMajor` lists what actually stays. `package` and `members`
- * are a theme package's (`packageImpactReport`).
+ * are a theme package's (`packageImpactReport`). `chosen` are the ids of the documents the design
+ * is tried out on (design-samples.mjs).
  */
 export async function impactReport(
   tx,
-  { kind, documentId, manifest, readable, tenantId, mayRead },
+  { kind, documentId, manifest, readable, tenantId, mayRead, chosen = [] },
 ) {
   const designs = await loadDesignEntries(tx, tenantId);
-  const content = await contentSubjects(tx, FOLLOWER_KINDS[kind]);
+  const content = await contentSubjects(tx, FOLLOWER_KINDS[kind], { chosen });
   const subjects = [
     ...designSubjects(designs, kind, documentId),
     ...content.subjects.filter((row) => row.documentId !== documentId),
@@ -390,6 +406,7 @@ export async function impactReport(
     truncated: content.truncated,
     lookList,
     mayRead,
+    chosen,
   });
   return { ...report, looks: lookList.list(), package: null, members: [] };
 }
@@ -417,6 +434,7 @@ export async function packageImpactReport(
     readable,
     tenantId,
     mayRead,
+    chosen = [],
   },
 ) {
   const designs = await loadDesignEntries(tx, tenantId);
@@ -427,7 +445,7 @@ export async function packageImpactReport(
     for (const member of packageMembers(current))
       if (member.kind !== "theme")
         for (const kind of FOLLOWER_KINDS[member.kind]) kinds.add(kind);
-  const content = await contentSubjects(tx, [...kinds]);
+  const content = await contentSubjects(tx, [...kinds], { chosen });
   const theme = proposed.find((p) => p.kind === "theme");
   const changed = new Set(proposed.map((p) => p.documentId));
   const subjects = [
@@ -453,6 +471,7 @@ export async function packageImpactReport(
         truncated: content.truncated,
         lookList,
         mayRead,
+        chosen,
       }),
     );
   const targets = indexes.next.map(({ kind, name, version }) => ({
@@ -503,6 +522,7 @@ export async function packageImpactReport(
       ),
     }),
     versionOf: (resolution) => versionOfPackage(resolution, manifest),
+    chosen,
   });
   return {
     kind: "design-package",

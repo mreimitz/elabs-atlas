@@ -659,6 +659,28 @@ test("a draft from an earlier version is reviewed against the current one and mu
   assert.equal(draft.basePublicationId, current.publicationId);
   assert.equal(draft.lineage.sourcePublicationId, first);
 
+  // DG-552: its preview says so before it is submitted, and draws the design of no package alone.
+  const previewOf = async (documentId) => {
+    const read = await w.get(
+      theo,
+      `/api/v1/design-drafts/${documentId}/preview`,
+    );
+    assert.equal(read.status, 200, read.body);
+    return validateManagedModel("DesignDraftPreview", read.json);
+  };
+  const early = await previewOf(draft.documentId);
+  assert.equal(early.package, null);
+  assert.deepEqual(
+    [
+      early.advice.ok,
+      early.advice.currentVersion,
+      early.advice.proposedVersion,
+    ],
+    [false, "1.1.0", "1.0.0"],
+  );
+  assert.ok(early.advice.problems.length > 0);
+  assert.equal(early.designs[0].documentId, theme.id);
+
   // Left on the earlier version, it is refused at the approval and nothing is published.
   const behind = await d.submit(theo, theme.id, draft.documentId);
   assert.equal(behind.expectedPublicationId, current.publicationId);
@@ -668,6 +690,12 @@ test("a draft from an earlier version is reviewed against the current one and mu
   // Above the current version, it publishes the text of the draft, whichever it started from.
   const next = await d.draftOf(theo, first);
   await d.saveDraft(theo, next.documentId, themeText("1.2.0", "#222222"));
+  const { advice } = await previewOf(next.documentId);
+  assert.deepEqual(
+    [advice.ok, advice.currentVersion, advice.proposedVersion],
+    [true, "1.1.0", "1.2.0"],
+    advice.problems.join(" "),
+  );
   const approved = d.published(
     await w.approve(theo, await d.submit(theo, theme.id, next.documentId)),
   );

@@ -489,6 +489,7 @@ function previewBody(variant, proposalId) {
     designs,
     themes,
     omitted: 0,
+    chosenSamples: [],
   });
 }
 

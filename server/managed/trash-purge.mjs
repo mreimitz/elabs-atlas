@@ -142,6 +142,8 @@ export const PURGE_FOREIGN_KEYS = Object.freeze({
   "design_defaults.design_defaults_document_id_fkey": "reference",
   "design_layout_folds.design_layout_folds_document_id_fkey": "reference",
   "design_layout_folds.design_layout_folds_publication_id_fkey": "reference",
+  "design_samples.design_samples_design_document_id_fkey": "cascade",
+  "design_samples.design_samples_document_id_fkey": "cascade",
   "document_blocks.document_blocks_document_id_fkey": "owner",
   "document_blocks.document_blocks_head": "owner",
   "document_block_revisions.document_block_revisions_document_id_block_id_fkey":

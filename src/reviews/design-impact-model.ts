@@ -14,6 +14,7 @@ import type {
   DesignImpactGroupName,
   DesignMigrationReport,
   DesignProposalKind,
+  DesignVersionAdvice,
   DocumentKind,
 } from "../managed/guards";
 import type { Route } from "../routes/use-hash";
@@ -139,6 +140,58 @@ export const DESIGN_PREVIEW_LABELS = {
       : `${count} more designs are not drawn here.`,
   picture: (title: string, scheme: string) => `${title}, ${scheme}`,
 } as const;
+
+/** DG-552: what a draft's own preview says in other words than a proposal's. */
+export const DRAFT_PREVIEW_STATES = {
+  loading: "Drawing this draft",
+  restrictedTitle: "You cannot see this preview",
+  restrictedBody:
+    "This draft, or a design its theme package holds, is not open to you.",
+  decidedTitle: "This draft has been published",
+  decidedBody: "Open the published design to see it.",
+  unreadableTitle: "This draft cannot be read",
+  unreadableBody: "Atlas cannot draw it. Fix its text in Source.",
+} as const;
+
+export const DRAFT_PREVIEW_LABELS = {
+  title: (name: string) => `Preview of ${name}`,
+  intro:
+    "How everything looks once this is published. Nothing published changes before that.",
+  updating: "Drawing the newest version",
+  problems: "Before you can submit",
+  samples: "Samples",
+  samplesPicked: "Atlas picks work you can open to draw this on.",
+  samplesChosen:
+    "These are drawn first. Where none fits a design, Atlas picks others.",
+  add: "Add sample",
+  pick: "Choose a story, document or diagram",
+  remove: (title: string) => `Remove ${title}`,
+  hidden: "Work you cannot open",
+  hiddenNote: "Skipped in your preview",
+  full: (count: number) => `${count} samples is the most a design keeps.`,
+  already: "This is a sample already.",
+} as const;
+
+const STEP_WORDS = {
+  major: "a major",
+  minor: "a minor",
+  patch: "a patch",
+} as const;
+
+/** The version a draft needs, in one sentence; null when its problems say it all. */
+export function adviceLine(advice: DesignVersionAdvice): string | null {
+  const { currentVersion, proposedVersion, required, suggestedVersion } =
+    advice;
+  if (!advice.ok)
+    return suggestedVersion && suggestedVersion !== proposedVersion
+      ? `This draft needs version ${suggestedVersion}${required ? `, ${STEP_WORDS[required]} release` : ""}.`
+      : null;
+  if (!proposedVersion) return null;
+  if (!currentVersion) return `Version ${proposedVersion}, the first one.`;
+  return required
+    ? `Version ${proposedVersion} fits: what changed needs ${STEP_WORDS[required]} release.`
+    : `Version ${proposedVersion} fits what changed.`;
+}
 
 export const DESIGN_IMPACT_LABELS = {
   changesTab: "What changed",

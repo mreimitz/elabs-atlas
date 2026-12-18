@@ -29,6 +29,7 @@ import { announcementRepositories } from "./announcements.mjs";
 import { homeAnnouncementRepositories } from "./home-announcements.mjs";
 import { tagRepositories } from "./tags.mjs";
 import { themeArtworkRepositories } from "./theme-artwork.mjs";
+import { designSampleRepositories } from "./design-samples.mjs";
 import { designTransferRepositories } from "./design-transfers.mjs";
 import { importSourceRepositories } from "./import-sources.mjs";
 import { fileImportJobRepositories } from "./file-import-jobs.mjs";
@@ -70,6 +71,7 @@ export function attachRepositories(tx) {
     tagRepositories(tx),
     themeArtworkRepositories(tx),
     designTransferRepositories(tx),
+    designSampleRepositories(tx),
     importSourceRepositories(tx),
     fileImportJobRepositories(tx),
     scheduledJobRepositories(tx),

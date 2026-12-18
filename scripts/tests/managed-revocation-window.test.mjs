@@ -1183,6 +1183,8 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     "content-services.mjs": 6,
     // DG-551: one import writes a theme package and its designs, or nothing.
     "design-bundle-services.mjs": 1,
+    // DG-552: the documents a design is tried out on; gates directly with c.authenticate(tx).
+    "design-impact-services.mjs": 1,
     // DG-551: an upload link, a download link, the description and a picture
     // that arrive over one, and a file given over one; each gates directly
     // with c.authenticate(tx) as the link's person.

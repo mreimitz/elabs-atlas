@@ -267,6 +267,8 @@ test("brand template publication: version rules, migration report and contract o
     "setReviewStories",
     "storyPanel",
     "migrationDetail",
+    "draftPreview",
+    "setDesignSamples",
     "packageBump",
     "draftPackage",
     "designImpact",

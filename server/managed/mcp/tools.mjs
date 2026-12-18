@@ -750,7 +750,8 @@ const STEP_IDS_ON_SAVE =
  * `imageFetch` (image-fetch.mjs fetchImage, the downloader image_create's
  * service uses). The comment adapter's `people` with the write adapter's
  * `searchPrincipals` add the DG-335 people facade (people-tools.mjs).
- * `design` (`{impact, packageBump, uploadArtwork}`: the presentation contract
+ * `design` (`{impact, packageBump, uploadArtwork}`, and since DG-552 optionally
+ * `draftPreview` and `setSamples`: the presentation contract
  * service's `designImpact` and `packageBump` and the theme artwork adapter's
  * `upload`) with the personal
  * adapter's `designArea` and the copy adapter's `createDesignDraft` add the

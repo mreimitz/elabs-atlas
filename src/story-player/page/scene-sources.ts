@@ -61,6 +61,7 @@ import {
   type EmbedNode,
 } from "../slide/slide-embeds";
 import { slideBeats, slideNodes } from "../slide/slide-steps";
+import { setDesignName } from "../compare/template-pin";
 
 /** The reads the sources need: a subset of the managed client (`src/managed/client.ts`). */
 export interface SceneSourceClient {
@@ -152,6 +153,14 @@ export interface SceneSources {
   referenceIdentity?(): Promise<string>;
 }
 
+/** DG-552: a story design as it would be once published, resolved by the server. */
+export interface SourceDesign {
+  readonly name: string;
+  readonly manifest: TemplateManifest;
+  readonly contract: Record<string, unknown>;
+  readonly theme: ContentThemeInput;
+}
+
 export interface HostedSourceOptions {
   readonly client: SceneSourceClient;
   readonly drawEmbeds?: DrawSlideEmbeds;
@@ -163,6 +172,11 @@ export interface HostedSourceOptions {
    * slide. A 403 or 404 still prints placeholders: the person may read the slide, not its parts.
    */
   readonly print?: boolean;
+  /**
+   * DG-552: draws the story itself in this design, whichever it names, and a story it shares a
+   * section of when that one names the design without a pin, as it will once this is published.
+   */
+  readonly design?: SourceDesign;
   /** Defaults to the page's `fetch` (the contract route and icon files). */
   readonly fetch?: typeof fetch;
 }
@@ -376,6 +390,21 @@ export function createHostedSceneSources(
     return read;
   };
 
+  /** `source` as it is drawn in the design of these sources; null: it keeps its own. */
+  const redesigned = (documentId: string, source: string): string | null => {
+    const { design } = options;
+    if (!design) return null;
+    if (documentId === current?.story)
+      return setDesignName(source, "template", design.name);
+    const front = storyFrontMatter(source)?.document.toJS() as
+      Record<string, unknown> | undefined;
+    return front?.template === design.name &&
+      front["template-version"] === undefined &&
+      front["package-version"] === undefined
+      ? source
+      : null;
+  };
+
   /**
    * DG-324 (owner decision H12): the theme of the story that owns a scene, what its template's
    * contract resolved. A story without a template, or one that cannot be read, draws on the
@@ -386,9 +415,11 @@ export function createHostedSceneSources(
     signal?: AbortSignal,
   ): Promise<ContentThemeInput | null> => {
     try {
-      const front = storyFrontMatter(
-        await text(owner, signal),
-      )?.document.toJS() as Record<string, unknown> | undefined;
+      const source = await text(owner, signal);
+      if (redesigned(owner.documentId, source) !== null)
+        return options.design!.theme;
+      const front = storyFrontMatter(source)?.document.toJS() as
+        Record<string, unknown> | undefined;
       const name =
         typeof front?.template === "string"
           ? front.template
@@ -638,7 +669,9 @@ export function createHostedSceneSources(
     },
 
     async slide(scene, signal) {
-      const source = await text(scene, signal);
+      const stored = await text(scene, signal);
+      const inDesign = redesigned(scene.documentId, stored);
+      const source = inDesign ?? stored;
       const front = storyFrontMatter(source)?.document.toJS() as
         Record<string, unknown> | undefined;
       const named = typeof front?.template === "string" ? front.template : null;
@@ -647,17 +680,22 @@ export function createHostedSceneSources(
       if (!name) throw new Error("story names no template");
       const pinned = front?.["template-version"];
       const packagePinned = front?.["package-version"];
-      const body = await contract(
-        name,
-        pinned === undefined ? null : String(pinned),
-        packagePinned === undefined ? null : String(packagePinned),
-      );
-      if (!body.contract || !body.publicationId)
+      const design = inDesign === null ? null : options.design!;
+      const body: StoryContractBody = design
+        ? { contract: design.contract, theme: { effective: design.theme } }
+        : await contract(
+            name,
+            pinned === undefined ? null : String(pinned),
+            packagePinned === undefined ? null : String(packagePinned),
+          );
+      if (!body.contract || !(design || body.publicationId))
         throw new Error("template contract unavailable");
       const compiled = compilePresentation(source, body.contract, null, {
         defaultTemplate: named === null,
       });
-      const template = await templateOfPublication(body.publicationId);
+      const template = design
+        ? design.manifest
+        : await templateOfPublication(body.publicationId!);
       // DG-367 (L-413): a hidden slide is a backup scene a connection enters; it loads.
       const deck = deckSlides(compiled.tree ?? {}, template, {
         keepHidden: true,

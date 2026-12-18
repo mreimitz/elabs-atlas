@@ -1136,6 +1136,12 @@ const VERBS = Object.freeze({
   minor: "adds or widens",
   patch: "changes",
 });
+/** What a person calls each design kind. */
+export const DESIGN_WORDS = Object.freeze({
+  theme: "theme",
+  "story-template": "story design",
+  "document-design": "document design",
+});
 function designRefusalSentences(check, { previousVersion, version, what }) {
   return check.problems.map((problem) => {
     if (problem.code !== "version-bump-too-small")
@@ -1171,7 +1177,7 @@ export async function checkDesignApproval(
   tx,
   { kind, documentId, text, readable, tenantId, packageVersion = null },
 ) {
-  const what = kind === "theme" ? "theme" : "document design";
+  const what = DESIGN_WORDS[kind];
   const refuse = (reasons) => {
     throw Object.assign(new StoreError("template-version-refused"), {
       reasons: reasons.slice(0, 20),
@@ -1184,6 +1190,35 @@ export async function checkDesignApproval(
     ]);
   const name = manifest[NAME_KEY[kind]];
   await tx.designRecords.lockName(kind, name);
+  const { pair, check, problems } = await designPublication(tx, {
+    kind,
+    documentId,
+    manifest,
+    readable,
+    tenantId,
+    packageVersion,
+  });
+  if (problems.length) refuse(problems);
+  return {
+    name,
+    version: manifest.version,
+    previousVersion: pair.previousVersion,
+    declared: check.declared,
+  };
+}
+
+/**
+ * What publishing `manifest` as the next version of design document `documentId` (null for one
+ * nobody published) comes to: `{ pair, check, problems }`, the two effective manifests
+ * (`effectivePair`), the version rules' answer (`checkDesignPublication`) and the sentences that
+ * refuse it, none when it may be published. Writes and locks nothing.
+ */
+export async function designPublication(
+  tx,
+  { kind, documentId, manifest, readable, tenantId, packageVersion = null },
+) {
+  const what = DESIGN_WORDS[kind];
+  const name = manifest[NAME_KEY[kind]];
   const pair = await effectivePair(tx, {
     kind,
     documentId,
@@ -1192,6 +1227,8 @@ export async function checkDesignApproval(
     tenantId,
     packageVersion,
   });
+  const check = checkDesignPublication(kind, pair.previous, pair.next);
+  const problems = [];
   if (
     pair.entries.some(
       (entry) =>
@@ -1200,26 +1237,20 @@ export async function checkDesignApproval(
         entry.documentId !== documentId,
     )
   )
-    refuse([
+    problems.push(
       `Another ${what} document already publishes this name. Choose another name, or propose the change to that document.`,
-    ]);
-  if (pair.previousName !== null && pair.previousName !== name)
-    refuse([
+    );
+  else if (pair.previousName !== null && pair.previousName !== name)
+    problems.push(
       `This document publishes its ${what} under another name; a new version cannot rename it. Keep the name, or publish the new name from a new ${what} document.`,
-    ]);
-  const result = checkDesignPublication(kind, pair.previous, pair.next);
-  if (!result.ok)
-    refuse(
-      designRefusalSentences(result, {
+    );
+  else if (!check.ok)
+    problems.push(
+      ...designRefusalSentences(check, {
         previousVersion: pair.previousVersion,
         version: manifest.version,
         what,
       }),
     );
-  return {
-    name,
-    version: manifest.version,
-    previousVersion: pair.previousVersion,
-    declared: result.declared,
-  };
+  return { pair, check, problems };
 }

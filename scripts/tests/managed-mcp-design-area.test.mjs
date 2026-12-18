@@ -213,6 +213,50 @@ function adapters({ answers = {}, text = DRAFT_TEXT } = {}) {
         missing: files,
       })),
       uploadedBundle: record("uploadedBundle", () => "the bundle's text"),
+      // DG-552: a draft's preview, a proposal's, and the sample set.
+      draftPreview: record("draftPreview", ({ documentId }) => ({
+        documentId,
+        package: null,
+        advice: { state: "ready" },
+        themes: { harbour: { colors: {} } },
+        designs: [
+          {
+            kind: "theme",
+            name: "harbour",
+            documentId,
+            manifest: { name: "harbour" },
+            contract: { slots: [] },
+            theme: { colors: {} },
+            samples: [{ documentId: DIAGRAM, kind: "diagram" }],
+          },
+        ],
+        omitted: 0,
+        chosenSamples: [{ documentId: DIAGRAM, readable: true }],
+        maySetSamples: true,
+      })),
+      proposalPreview: record("proposalPreview", ({ proposalId }) => ({
+        proposalId,
+        package: null,
+        themes: {},
+        designs: [
+          {
+            kind: "theme",
+            name: "harbour",
+            documentId: PUBLISHED,
+            manifest: {},
+            samples: [{ documentId: DIAGRAM, kind: "diagram" }],
+          },
+        ],
+        omitted: 0,
+        chosenSamples: [],
+      })),
+      setSamples: record("setSamples", ({ documentId, documentIds }) => ({
+        documentId,
+        chosenSamples: documentIds.map((id) => ({
+          documentId: id,
+          readable: true,
+        })),
+      })),
       importBundle: record("importBundle", () => ({
         package: {
           documentId: DRAFT,
@@ -284,6 +328,8 @@ test("design follows the facade convention in group documents", async () => {
     "read",
     "write",
     "impact",
+    "preview",
+    "samples",
     "artwork-list",
     "artwork-add",
     "artwork-replace",
@@ -804,6 +850,161 @@ test("DG-551 an import names one bundle, and no service means unavailable", asyn
     await assert.rejects(run(bare, args), { code: "unavailable" });
 });
 
+// DG-552: what designs look like on real work, and the documents they are tried out on.
+
+test("DG-552: preview reads the draft's preview without what only the browser draws with", async () => {
+  const { tool, calls } = await facadeOf();
+  const answer = await run(tool, { verb: "preview", documentId: DRAFT });
+  assert.deepEqual(calls, [
+    ["draftPreview", { actor: ACTOR, documentId: DRAFT }],
+  ]);
+  assert.equal(answer.documentId, DRAFT);
+  assert.equal("themes" in answer, false);
+  for (const key of ["manifest", "contract", "theme"])
+    assert.equal(key in answer.designs[0], false, key);
+  assert.deepEqual(answer.designs[0].samples, [
+    { documentId: DIAGRAM, kind: "diagram" },
+  ]);
+  assert.equal(answer.maySetSamples, true);
+  // The switch is off: no address an API key could not open.
+  assert.equal(answer.pictures, null);
+  assert.match(answer.next, /open in Atlas/);
+  assert.equal(tool.mapErrorFor({ verb: "preview" }), templateError);
+});
+
+test("DG-552: with the key switch on, preview lists each design on each sample", async () => {
+  const { designFacade } = await facadeModule();
+  const fakes = adapters();
+  const tool = designFacade({ ...fakes, maxBodyBytes: 1, pictureKeys: true });
+  const page = await run(tool, {
+    verb: "preview",
+    documentId: DRAFT,
+    scheme: "dark",
+  });
+  assert.deepEqual(page.pictures, [
+    {
+      design: DRAFT,
+      sample: DIAGRAM,
+      url: `/api/v1/design-drafts/${DRAFT}/preview/page?design=${DRAFT}&sample=${DIAGRAM}&scheme=dark`,
+    },
+  ]);
+  assert.match(page.next, /Bearer/);
+  const pdf = await run(tool, {
+    verb: "preview",
+    documentId: DRAFT,
+    format: "pdf",
+  });
+  assert.equal(
+    pdf.pictures[0].url,
+    `/api/v1/design-drafts/${DRAFT}/preview/pdf?design=${DRAFT}&sample=${DIAGRAM}&scheme=light`,
+  );
+  // A proposal's pictures open on its review page only, switch or not.
+  const proposal = await run(tool, { verb: "preview", proposalId: PROPOSAL });
+  assert.equal(proposal.pictures, null);
+  assert.match(proposal.next, /review page/);
+});
+
+test("DG-552: preview of a proposal is the approver's preview; exactly one of the two ids", async () => {
+  const { tool, calls } = await facadeOf();
+  const answer = await run(tool, { verb: "preview", proposalId: PROPOSAL });
+  assert.deepEqual(calls, [
+    ["proposalPreview", { actor: ACTOR, proposalId: PROPOSAL }],
+  ]);
+  assert.equal(answer.proposalId, PROPOSAL);
+  assert.equal("themes" in answer, false);
+  assert.equal("manifest" in answer.designs[0], false);
+  for (const args of [{}, { documentId: DRAFT, proposalId: PROPOSAL }])
+    await assert.rejects(run(tool, { verb: "preview", ...args }), {
+      name: "ToolArgumentError",
+    });
+  assert.equal(calls.length, 1);
+  // A decided proposal is the route's conflict.
+  const decided = tool.mapErrorFor({ verb: "preview" })(
+    new StoreError("conflict"),
+  );
+  assert.deepEqual([decided.status, decided.code], [409, "conflict"]);
+});
+
+test("DG-552: samples sets the set as the route does; a refusal is the route's", async () => {
+  const { tool, calls } = await facadeOf();
+  const answer = await run(tool, {
+    verb: "samples",
+    documentId: DRAFT,
+    documentIds: [DIAGRAM, NEW_THEME],
+  });
+  assert.deepEqual(calls, [
+    [
+      "setSamples",
+      {
+        actor: ACTOR,
+        documentId: DRAFT,
+        documentIds: [DIAGRAM, NEW_THEME],
+        requestId: "req-1",
+      },
+    ],
+  ]);
+  assert.deepEqual(
+    answer.chosenSamples.map((sample) => sample.documentId),
+    [DIAGRAM, NEW_THEME],
+  );
+  // The same document twice, too many, or no list are refused by the tool's schema, before
+  // the service runs.
+  const { MAX_DESIGN_SAMPLES } =
+    await import("../../server/managed/repositories/design-samples.mjs");
+  const many = Array.from(
+    { length: MAX_DESIGN_SAMPLES + 1 },
+    (_, n) => `${String(n).padStart(8, "0")}-0000-4000-8000-000000000000`,
+  );
+  const { validate } = compileInput(tool.inputSchema);
+  const set = (documentIds) => ({
+    verb: "samples",
+    documentId: DRAFT,
+    documentIds,
+  });
+  assert.equal(validate(set([DIAGRAM])), true);
+  assert.equal(validate(set([])), true);
+  assert.equal(validate(set(many.slice(1))), true);
+  for (const documentIds of [
+    [DIAGRAM, DIAGRAM],
+    many,
+    undefined,
+    ["not-an-id"],
+  ])
+    assert.equal(validate(set(documentIds)), false, String(documentIds));
+  assert.equal(validate({ verb: "samples", documentIds: [] }), false);
+  assert.equal(
+    validate({ verb: "preview", documentId: DRAFT, scheme: "sepia" }),
+    false,
+  );
+  assert.equal(
+    validate({ verb: "preview", documentId: DRAFT, format: "svg" }),
+    false,
+  );
+  assert.equal(calls.length, 1);
+  const map = tool.mapErrorFor({ verb: "samples" });
+  const forbidden = map(new StoreError("forbidden"));
+  assert.deepEqual([forbidden.status, forbidden.code], [403, "forbidden"]);
+  const unreadable = map(new StoreError("invalid-content"));
+  assert.equal(unreadable.status, 422);
+});
+
+test("DG-552: without the preview services, preview and samples are unavailable", async () => {
+  const { designFacade } = await facadeModule();
+  const {
+    draftPreview: _d,
+    proposalPreview: _p,
+    setSamples: _s,
+    ...rest
+  } = adapters().design;
+  const bare = designFacade({ ...adapters(), design: rest, maxBodyBytes: 1 });
+  for (const args of [
+    { verb: "preview", documentId: DRAFT },
+    { verb: "preview", proposalId: PROPOSAL },
+    { verb: "samples", documentId: DRAFT, documentIds: [] },
+  ])
+    await assert.rejects(run(bare, args), { code: "unavailable" });
+});
+
 test("failures map through the routes' own mappers", async () => {
   const { uploadError } = await artworkRoutes();
   const { tool } = await facadeOf();
@@ -902,10 +1103,13 @@ test("composition offers the facade with the design services; mcpAdapter fails c
   assert.equal(typeof composed.dependencies.design, "object");
   assert.ok(Object.isFrozen(composed.dependencies.design));
   assert.deepEqual(Object.keys(composed.dependencies.design).sort(), [
+    "draftPreview",
     "exportBundle",
     "impact",
     "importBundle",
     "packageBump",
+    "proposalPreview",
+    "setSamples",
     "uploadArtwork",
     "uploadLink",
     "uploadedBundle",
@@ -933,6 +1137,9 @@ test("the contract lists the facade with its operations, actions and version", (
     "getDesignDraftPackage",
     "putDesignTransferFile",
     "getDesignTransferFile",
+    "getDesignPreview",
+    "getDesignDraftPreview",
+    "setDesignSamples",
   ]);
   assert.deepEqual(entry.actions, [
     "mcp.connect",
@@ -945,7 +1152,7 @@ test("the contract lists the facade with its operations, actions and version", (
     assert.ok(!mcp.exclusions.planned.some((e) => e.family === family), family);
   const raw = mcp.exclusions.excluded.find((e) => e.family === "raw-bytes");
   assert.ok(raw.operations.includes("getThemeArtwork"));
-  assert.equal(mcp.serverInfo.version, "4.67.0"); // DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0, DG-494 (admin_home_featured) to 4.30.0, DG-486 (find comments) to 4.31.0
+  assert.equal(mcp.serverInfo.version, "4.68.0"); // DG-335 design to 3.21.0, DG-227 story facade to 4.0.0, DG-335 comment, proposal, access, activity and trash to 4.1.0, DG-335 E3 (project, product, media stage and promote, story readiness and import-template) to 4.2.0, DG-452 (Media changes in Public need editLive) to 4.3.0, DG-388 (file import planned under DG-453) to 4.4.0, DG-383 (approval title) to 4.5.0, DG-313 (picture descriptions) to 4.6.0, DG-388 (file import tools) to 4.7.0, DG-333 (description contract) to 4.8.0, DG-333 (the skill package through guide) to 4.9.0, DG-343 (client answers, generic retry keys) to 4.10.0, DG-371 (scene durations) to 4.11.0, DG-463 to DG-466 to 4.12.0, DG-467 to 4.13.0, DG-469 (document_write repin) to 4.14.0, DG-471 (illustration line profile) to 4.15.0, DG-477 (folder listings by title) to 4.16.0, DG-472 (figure models in the illustration build tools) to 4.17.0, DG-487 (activity verb recent) to 4.18.0, DG-488 (inbox needs and since) to 4.19.0, DG-481 (find search ranked) to 4.20.0, DG-504 (service retry keys) to 4.21.0, DG-508 (listing sharing summary) to 4.22.0, DG-506 (inherited access and General access) to 4.24.0, DG-499 (admin_audit_list) to 4.25.0, DG-502 (Home row details) to 4.26.0, DG-493 (inbox pins and set-pins) to 4.27.0, DG-515 (find reference target) to 4.28.0, DG-514 (find's timeline counted before the range, per kind) to 4.29.0, DG-494 (admin_home_featured) to 4.30.0, DG-486 (find comments) to 4.31.0
   assert.ok(GUIDE_TOPICS.includes("design"));
   // The DG-420 design tools stay as they are.
   for (const name of [

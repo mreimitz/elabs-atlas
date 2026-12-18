@@ -238,3 +238,6 @@ export const drawHostedSlideEmbeds = hostedSlideEmbeds();
  * later, so a part whose read fails is an error here, not a placeholder.
  */
 export const drawPrintedSlideEmbeds = hostedSlideEmbeds("light", true);
+
+/** DG-552: the same for a picture of the story in the app's dark theme. */
+export const drawDarkSlideEmbeds = hostedSlideEmbeds("dark", true);

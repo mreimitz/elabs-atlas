@@ -26,7 +26,10 @@ import {
   figureStory,
   renderFigure,
 } from "../../managed/figures/render-figure";
-import { themeArtwork } from "../../managed/figures/figure-renderer";
+import {
+  themeArtwork,
+  type FigureTheme,
+} from "../../managed/figures/figure-renderer";
 import { printFigure } from "./print-figure";
 import {
   clearRenderState,
@@ -49,8 +52,14 @@ type Load =
   | { kind: "failed"; message: string }
   | { kind: "ready"; manifest: StoryManifest; sources: SceneSources };
 
-/** The print view's sources: the hosted slide reader and the app's adapters, drawn without motion. */
-export function printSources(sources: SceneSources): PrintSources {
+/**
+ * The print view's sources: the hosted slide reader and the app's adapters, drawn without motion;
+ * `scheme` is what the view draws its sheets in (paper: light).
+ */
+export function printSources(
+  sources: SceneSources,
+  scheme: FigureTheme = "light",
+): PrintSources {
   const adapters = createAdapterRegistry({
     sources,
     // A static fallback never mounts a canvas, so no providers are needed around one.
@@ -76,6 +85,7 @@ export function printSources(sources: SceneSources): PrintSources {
           hold: (figure) => figureRenderer().hold(figure),
           artwork: async (asked, abort) =>
             themeArtwork((await sources.canvas(asked, abort)).contentTheme),
+          theme: scheme,
         },
         signal,
       ),
@@ -85,6 +95,7 @@ export function printSources(sources: SceneSources): PrintSources {
       scene.type === "chart"
         ? (await import("./print-chart")).printChart(
             await sources.canvas(scene, signal),
+            scheme,
           )
         : scene.type === "whiteboard"
           ? (await import("./print-whiteboard")).printWhiteboard(

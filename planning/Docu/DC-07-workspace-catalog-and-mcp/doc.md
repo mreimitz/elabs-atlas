@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-18T08:54:43Z"
+timestamp: "2026-12-18T16:39:27Z"
 status: "current"
 ---
 
@@ -875,6 +875,22 @@ Completed 2026-12-07. Roadmap item: [DG-562](/Roadmap/completed/DG-562-chart-fig
 
 - `src/chart/`
 - `src/spec/`
+- `server/managed/chart-operations.mjs`
+
+### DG-564 — Table charts: rows with small charts in cells
+
+Completed 2026-12-18. Roadmap item: [DG-564](/Roadmap/completed/DG-564-chart-table-form/item.md).
+
+**Shipped:** A chart can be drawn as a table (form table-with-small-charts): one row per name with text, number, change, bar, small line, target and status columns, an author's sort, a row, column or cell set apart, and fewer columns or a card per row on a phone; a chart part of that form draws it inside a combined chart, and walkthrough steps set apart a row or a column. The inspector edits it, and MCP sets it with the chart operation setTable and the form's starter (MCP 4.80.0, API unchanged). Landed 79634d6c6; walk step chartFormsWalk green (table on desktop and phone); reached unit tests green, among them chart-table 12, chart-source 47, chart-sheet-model 50, managed-mcp 115, managed-mcp-chart 31; managed-packaging 55/55 with the lead's run at 79634d6c6.
+
+**Planned vs delivered:** The table form also accepts a series column: one number column per series, with only the phone setting, so switching a chart to the table keeps its data and encoding (product call 2026-12-18).; A small line takes at most 24 values instead of 60, which the 50-column data limit made unreachable (product call 2026-12-18).; The chart JSON Schema describes a table column in one shape, so the schema MCP hands out stays within its 20 KB answer (19,027 bytes).
+
+**Known gaps:** Readers cannot sort a table; the sort is the author's, as charts are authored explanations, not BI.; No DB suite ran: no migration, store or route changed. The full walk and unit proof run nightly on merged main.
+
+**Where the code lives:**
+
+- `src/spec/chart-table.mjs`
+- `src/chart/`
 - `server/managed/chart-operations.mjs`
 
 ### DG-569 — Design pictures resolve through their own theme

@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Chart Studio verdict and concept"
 description: "Why the current chart editor fails, how Atlas compares with editorial chart platforms, and the concept the owner chose on 2026-12-05: one chart asset kind, a story-first full-screen workbench, on-chart editing and chart walkthroughs."
 tags: ["research", "output", "RS-42"]
-timestamp: "2026-12-18T11:01:24Z"
+timestamp: "2026-12-18T16:39:27Z"
 status: "review"
 ---
 
@@ -453,7 +453,7 @@ stories with them, and use the full breadth of the library and the public galler
 10. [DG-563](/Roadmap/DG-563-chart-devices/item.md): Devices on every form: panels, reference marks, emphasis, computed text. Placed
     directly after on-chart editing in delivery, because eight of the twelve yardstick patterns
     depend on it.
-11. [DG-564](/Roadmap/DG-564-chart-table-form/item.md): Table charts with small charts in cells.
+11. [DG-564](/Roadmap/completed/DG-564-chart-table-form/item.md): Table charts with small charts in cells.
 12. [DG-565](/Roadmap/DG-565-chart-driver-tree/item.md): Driver trees and hierarchy charts.
 13. [DG-566](/Roadmap/DG-566-chart-map-form/item.md): Map charts.
 

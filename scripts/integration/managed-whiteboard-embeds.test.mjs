@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
 import { FLATTEN_NOTES } from "../../server/managed/document-flatten.mjs";
+import { exportPartSet } from "../../server/managed/export-record-parts.mjs";
 import { flowAdapter } from "../../server/managed/routes/mcp.mjs";
 import { backfillSearchText } from "../../server/managed/search-text.mjs";
 import { buildManagedEngine } from "../build-managed-engine.mjs";
@@ -31,6 +32,10 @@ import { templateWorld } from "./template-versions-fixture.mjs";
  *   `document_read` answers its scope, resolved revision and access; a Reader's key is refused.
  * - The snapshot route a figure draws from serves the board's text to a person who may read
  *   it, and is not-found for one who may not.
+ * - D8 ◆, the export half: an export drawn while its person could read the board is not
+ *   recorded once that access is gone (409 `export-parts-changed`, no record, so the browser
+ *   hands over no file); the references read again answer the board restricted, and the export
+ *   made from them records the board as a restricted part with no target.
  *
  * The board is wb-small (frames f-ingest and f-store, area "Hot path", steps st-1 to st-3)
  * with one placement of a source only its author may read.
@@ -425,6 +430,75 @@ test("DG-540: a document shows a whiteboard part: scope found, pins, restricted 
         usedIn.json.items.map((item) => item.documentId),
         [doc],
       );
+    },
+  );
+
+  await t.test(
+    "D8 ◆: an export drawn before the board's access went is not recorded; made again, the board is a restricted part",
+    async () => {
+      const revisionId = await head(doc);
+      const record = (parts) =>
+        w.post(viewer, `/api/v1/documents/${doc}/export-records`, {
+          acknowledgeUngoverned: true,
+          format: "pdf",
+          audience: "internal",
+          revisionId,
+          parts,
+        });
+      const exportsOf = async () =>
+        Number(
+          (
+            await w.db.query(
+              "SELECT count(*) AS n FROM exports WHERE document_id=$1",
+              [doc],
+            )
+          ).rows[0].n,
+        );
+      const boardParts = (parts) =>
+        parts.filter((part) => part.name === "whiteboard");
+      // The export starts while the viewer may read the board: its parts name the board.
+      const drawn = exportPartSet(await references(viewer, revisionId), {
+        audience: "internal",
+      });
+      assert.equal(boardParts(drawn).length, 4);
+      for (const part of boardParts(drawn))
+        assert.equal(part.documentId, board, JSON.stringify(part));
+      // The control: recorded while the access holds.
+      const before = await record(drawn);
+      assert.equal(before.status, 201, before.body);
+      const recorded = await exportsOf();
+
+      // The board's folder stops being shared with the viewer while the next export is drawn.
+      await w.db.query(
+        "DELETE FROM folder_grants WHERE folder_id=$1 AND object_id=$2",
+        [boards.id, viewer.actor.objectId],
+      );
+      const stopped = await record(drawn);
+      assert.equal(stopped.status, 409, stopped.body);
+      assert.equal(stopped.json.code, "export-parts-changed", stopped.body);
+      assert.equal(await exportsOf(), recorded);
+
+      // Read again, the board is restricted: the export made from that records no board.
+      const again = exportPartSet(await references(viewer, revisionId), {
+        audience: "internal",
+      });
+      assert.equal(boardParts(again).length, 4);
+      for (const part of boardParts(again)) {
+        assert.equal(part.status, "restricted", JSON.stringify(part));
+        assert.equal(part.documentId, null, JSON.stringify(part));
+      }
+      const after = await record(again);
+      assert.equal(after.status, 201, after.body);
+      assert.equal(await exportsOf(), recorded + 1);
+      const stored = JSON.stringify(
+        (
+          await w.db.query(
+            "SELECT p.* FROM export_parts p WHERE p.export_id=$1",
+            [after.json.id],
+          )
+        ).rows,
+      );
+      assert.ok(!stored.includes(board), stored);
     },
   );
 });

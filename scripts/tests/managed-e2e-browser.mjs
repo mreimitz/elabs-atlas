@@ -484,6 +484,7 @@ import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
 import { runWhiteboardStoryWalk } from "./helpers/whiteboard-story-walk.mjs";
 import { runWhiteboardEmbedWalk } from "./helpers/whiteboard-embed-walk.mjs";
 import { runWhiteboardCopyExportWalk } from "./helpers/whiteboard-copy-export-walk.mjs";
+import { runWhiteboardEmbedClosingWalk } from "./helpers/whiteboard-embed-closing-walk.mjs";
 import { runWhiteboardWalkthroughWalk } from "./helpers/whiteboard-walkthrough-walk.mjs";
 import { runChartExportWalk } from "./helpers/chart-export-walk.mjs";
 import { releaseDesignText } from "./helpers/release-design.mjs";
@@ -100563,6 +100564,34 @@ async function whiteboardEmbedWalk(origin, people) {
 }
 
 /**
+ * DG-540, the closing rows: six placed boards read in Web, Pages and on paper with their captions
+ * in order (D4), the reader's placeholders once the board is no longer shared (D8, its reload),
+ * the conflict banner and a lost save answer on an insert (D11), and the area picker worked with
+ * the keyboard in Dark, captured in Dark and Light (D3)
+ * (scripts/tests/helpers/whiteboard-embed-closing-walk.mjs).
+ */
+async function whiteboardEmbedClosingWalk(origin, people) {
+  await runWhiteboardEmbedClosingWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    folderPrincipal,
+    ownPrincipal,
+    personalRootId,
+    openDocumentEditor,
+    headOf,
+    evidence: out,
+    wearTheme,
+    keepTheme,
+    restoreTheme,
+    light: LIGHT,
+    dark: DARK,
+  });
+}
+
+/**
  * DG-542: a whole board's own copy (More / Copy to Personal), a frame copied with ⌘C and pasted with ⌘V
  * on another board under new IDs, the notice for what stayed behind, a paste refused on a
  * board that is read, and the Export dialog: a frame as PNG, a reordered PDF, and its refusals
@@ -105006,6 +105035,8 @@ function walkSteps(origin) {
     admin(whiteboardWalkthroughWalk),
     // DG-540: a board placed in a document, its scope, lightbox and paper.
     admin(whiteboardEmbedWalk),
+    // DG-540: its closing rows (D3, D4, D8's reload, D11).
+    adminAndReader(whiteboardEmbedClosingWalk),
     adminAndReader(whiteboardCopyExportWalk),
     step(chartExportWalk, async (w) =>
       chartExportWalk(origin, {

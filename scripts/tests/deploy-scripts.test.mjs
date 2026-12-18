@@ -423,6 +423,289 @@ test(
       ]);
       // Nothing was deactivated on the failed path.
       assert.equal(state.revisions["atlas--v0-9-0-r1-1"].active, true);
+      // DG-531: the previous revision was asked first, on its own FQDN, and
+      // answered ready, so the app stays in service.
+      assert.ok(state.revisions["atlas--v1-0-0-r1-1"].readinessPolls >= 1);
+      assert.equal(state.ingressDisabled, undefined);
+    } finally {
+      h.close();
+    }
+  },
+);
+
+// DG-531: after a migration the previous release cannot read, its readiness
+// never answers 200 (DG-457), so the rollout must not route traffic to it.
+const migratedPast = (extra = {}) =>
+  production({
+    revisions: {
+      "atlas--v0-9-0-r1-1": {
+        active: true,
+        image: "img@sha256:09",
+        version: "0.9.0",
+      },
+      "atlas--v1-0-0-r1-1": {
+        active: true,
+        image: "img@sha256:10",
+        version: "1.0.0",
+        ready: false,
+      },
+    },
+    ...extra,
+  });
+
+test(
+  "rollout: failed post-switch checks take the app out of service when the previous release is not ready on the database",
+  { skip: !hasTools },
+  () => {
+    const h = harness(migratedPast({ appBroken: true }));
+    try {
+      const result = h.run("rollout.sh", [], release);
+      assert.equal(result.status, 1);
+      assert.match(
+        result.stderr,
+        /Post-switch checks of atlas--v1-1-0-r7-1 failed/,
+      );
+      assert.match(
+        result.stderr,
+        /atlas--v1-0-0-r1-1 is not ready on this database/,
+      );
+      assert.match(result.stderr, /The app is out of service/);
+      assert.match(
+        result.stderr,
+        /Recovery: restore the backup taken before the migration to a new database server/,
+      );
+      assert.doesNotMatch(result.stderr, /traffic is back on/);
+      const state = h.state();
+      assert.equal(state.ingressDisabled, true);
+      // Traffic never went back to the release that cannot read the schema.
+      assert.deepEqual(state.traffic, [
+        { revisionName: "atlas--v1-1-0-r7-1", weight: 100 },
+        { revisionName: "atlas--v1-0-0-r1-1", weight: 0 },
+      ]);
+      assert.ok(
+        !azCalls(state).some((c) =>
+          c.includes(
+            "--revision-weight atlas--v1-0-0-r1-1=100 atlas--v1-1-0-r7-1=0",
+          ),
+        ),
+      );
+      // Its readiness was asked on its own FQDN, POST_CHECK_ATTEMPTS times.
+      assert.equal(state.revisions["atlas--v1-0-0-r1-1"].readinessPolls, 2);
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "rollout: an unexpected CLI failure after the switch takes the app out of service when the previous release is not ready",
+  { skip: !hasTools },
+  () => {
+    // containerapp show answers three times (the ingress, the serving
+    // revision, the weight check), then fails after the switch.
+    const h = harness(migratedPast({ failAppShowAfter: 3 }));
+    try {
+      const result = h.run("rollout.sh", [], release);
+      assert.notEqual(result.status, 0);
+      assert.match(result.stderr, /Unexpected failure after the switch/);
+      assert.match(result.stderr, /The app is out of service/);
+      const state = h.state();
+      assert.equal(state.ingressDisabled, true);
+      assert.deepEqual(state.traffic, [
+        { revisionName: "atlas--v1-1-0-r7-1", weight: 100 },
+        { revisionName: "atlas--v1-0-0-r1-1", weight: 0 },
+      ]);
+    } finally {
+      h.close();
+    }
+  },
+);
+
+// DG-531: an app fenced for a migration: its ingress disabled and every
+// revision deactivated (docs/managed-deployment.md, "Fencing the writers").
+const fenced = (extra = {}) =>
+  production({
+    ingressDisabled: true,
+    revisions: {
+      "atlas--v0-9-0-r1-1": {
+        active: false,
+        image: "img@sha256:09",
+        version: "0.9.0",
+      },
+      "atlas--v1-0-0-r1-1": {
+        active: false,
+        image: "img@sha256:10",
+        version: "1.0.0",
+      },
+    },
+    ...extra,
+  });
+const callIndex = (state, pattern) =>
+  state.calls.findIndex((c) => pattern.test(c.join(" ")));
+
+test(
+  "rollout: a fenced app is reopened only after no revision runs a replica, and before any probe",
+  { skip: !hasTools },
+  () => {
+    const h = harness(fenced());
+    try {
+      const result = h.run("rollout.sh", [], release);
+      assert.equal(result.status, 0, result.stderr);
+      assert.match(result.stderr, /the app is fenced/);
+      const state = h.state();
+      assert.equal(state.ingressDisabled, false);
+      assert.deepEqual(state.ingressEnabled, {
+        type: "external",
+        targetPort: "8080",
+        transport: "http",
+      });
+      // Every revision's replicas were counted, all before the ingress was
+      // enabled, and the ingress was enabled before the first probe.
+      const counted = state.calls
+        .filter((c) => c.join(" ").includes("containerapp replica list"))
+        .map((c) => c[c.indexOf("--revision") + 1]);
+      assert.deepEqual(counted.sort(), [
+        "atlas--v0-9-0-r1-1",
+        "atlas--v1-0-0-r1-1",
+      ]);
+      const enable = callIndex(state, /^az containerapp ingress enable /);
+      const lastCount = state.calls.findLastIndex((c) =>
+        c.join(" ").includes("containerapp replica list"),
+      );
+      const firstProbe = state.calls.findIndex((c) => c[0] === "curl");
+      assert.ok(lastCount < enable && enable < firstProbe);
+      assert.ok(enable < callIndex(state, /^az containerapp update /));
+      // The previous release stayed inactive; the new one serves.
+      assert.equal(state.revisions["atlas--v1-0-0-r1-1"].active, false);
+      assert.deepEqual(state.traffic, [
+        { revisionName: "atlas--v1-1-0-r7-1", weight: 100 },
+        { revisionName: "atlas--v1-0-0-r1-1", weight: 0 },
+      ]);
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "rollout: a fenced app with a revision still running a replica stays fenced",
+  { skip: !hasTools },
+  () => {
+    const h = harness(
+      fenced({
+        revisions: {
+          "atlas--v0-9-0-r1-1": {
+            active: false,
+            image: "img@sha256:09",
+            version: "0.9.0",
+          },
+          "atlas--v1-0-0-r1-1": {
+            active: true,
+            image: "img@sha256:10",
+            version: "1.0.0",
+          },
+        },
+      }),
+    );
+    try {
+      const result = h.run("rollout.sh", [], release);
+      assert.equal(result.status, 1);
+      assert.match(
+        result.stderr,
+        /The fence is incomplete: atlas--v1-0-0-r1-1 runs 1 replica\(s\)/,
+      );
+      const state = h.state();
+      assert.equal(state.ingressDisabled, true);
+      assert.equal(callIndex(state, /^az containerapp ingress enable /), -1);
+      assert.equal(callIndex(state, /^az containerapp update /), -1);
+      assert.equal(
+        callIndex(state, /^az containerapp ingress traffic set /),
+        -1,
+      );
+      assert.ok(!state.calls.some((c) => c[0] === "curl"));
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "rollout: a reopened app whose new revision fails before the switch is fenced again",
+  { skip: !hasTools },
+  () => {
+    const h = harness(
+      fenced({
+        newRevision: { ready: false, provisioningState: "Failed" },
+      }),
+    );
+    try {
+      const result = h.run("rollout.sh", [], release);
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, /failed to provision/);
+      assert.match(result.stderr, /reopened the fenced app and did not finish/);
+      assert.match(result.stderr, /The app is out of service/);
+      const state = h.state();
+      assert.equal(state.ingressDisabled, true);
+      assert.equal(state.revisions["atlas--v1-1-0-r7-1"].active, false);
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "rollout: a reopened app whose post-switch checks fail goes out of service once",
+  { skip: !hasTools },
+  () => {
+    const h = harness(fenced({ appBroken: true }));
+    try {
+      const result = h.run("rollout.sh", [], release);
+      assert.equal(result.status, 1);
+      // The inactive previous release never answers ready, so traffic
+      // stays off it and the way back fences the app; the exit does not
+      // disable the ingress a second time.
+      assert.match(
+        result.stderr,
+        /atlas--v1-0-0-r1-1 is not ready on this database/,
+      );
+      assert.doesNotMatch(result.stderr, /did not finish/);
+      const state = h.state();
+      assert.equal(state.ingressDisabled, true);
+      assert.equal(
+        state.calls.filter((c) =>
+          c.join(" ").startsWith("az containerapp ingress disable"),
+        ).length,
+        1,
+      );
+      assert.deepEqual(state.traffic, [
+        { revisionName: "atlas--v1-1-0-r7-1", weight: 100 },
+        { revisionName: "atlas--v1-0-0-r1-1", weight: 0 },
+      ]);
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "rollout: when the ingress cannot be disabled the operator is told to do it by hand",
+  { skip: !hasTools },
+  () => {
+    const h = harness(
+      migratedPast({ appBroken: true, failIngressDisable: true }),
+    );
+    try {
+      const result = h.run("rollout.sh", [], release);
+      assert.equal(result.status, 1);
+      assert.match(
+        result.stderr,
+        /Could not disable the ingress of atlas; disable it by hand/,
+      );
+      assert.match(result.stderr, /Recovery:/);
+      assert.deepEqual(h.state().traffic, [
+        { revisionName: "atlas--v1-1-0-r7-1", weight: 100 },
+        { revisionName: "atlas--v1-0-0-r1-1", weight: 0 },
+      ]);
     } finally {
       h.close();
     }
@@ -433,8 +716,9 @@ test(
   "rollout: an unexpected CLI failure after the switch returns traffic",
   { skip: !hasTools },
   () => {
-    // containerapp show answers twice (serving revision, weight check), then fails.
-    const h = harness(production({ failAppShowAfter: 2 }));
+    // containerapp show answers three times (the ingress, the serving
+    // revision, the weight check), then fails.
+    const h = harness(production({ failAppShowAfter: 3 }));
     try {
       const result = h.run("rollout.sh", [], release);
       assert.notEqual(result.status, 0);

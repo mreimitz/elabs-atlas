@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
+import pg from "pg";
+import { createPostgresStore } from "../../server/managed/postgres.mjs";
+import { SUPPORTED_SCHEMA_VERSION } from "../../server/managed/schema-version.mjs";
 import { parseCursorKeyring } from "../../server/managed/cursors.mjs";
 import { fixNoticeEmail } from "../../server/managed/atlas-email.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
@@ -316,6 +319,9 @@ function memoryStore({ settings = null } = {}) {
   };
   return {
     state,
+    // The schema part of /health/ready (DG-531); a test sets state.servable
+    // to false.
+    schemaServableNow: async () => state.servable !== false,
     read: async (fn) => fn(tx),
     transaction: async (fn) => fn(tx),
   };
@@ -568,6 +574,78 @@ test("filing creates the missing branch and labels, commits the PNG, then one is
   // Nothing more is due.
   assert.deepEqual(await w.runOnce(), { filed: 0, configured: true });
   assert.equal(github.state.issues.length, 1);
+});
+
+// DG-531: a replica that an upgrade's fence missed, on a schema its build
+// cannot serve, claims and writes nothing.
+test("the filing worker writes nothing while the schema is not servable", async () => {
+  const keys = ring();
+  const github = fakeGitHub({ branchExists: false });
+  const store = memoryStore({ settings: settingsWith(keys) });
+  const value = row({ attempts: 0, nextAttemptAt: "2026-11-01T10:00:00.000Z" });
+  store.state.rows.set(value.id, value);
+  store.state.bytes.set(value.id, png());
+  store.state.servable = false;
+  const logs = [];
+  const w = worker({
+    store,
+    github: createGitHubClient({ fetch: github.fetch }),
+    keys,
+    clock: () => Date.parse("2026-11-01T10:01:00.000Z"),
+    logs,
+  });
+  assert.deepEqual(await w.runOnce(), { filed: 0, ready: false });
+  assert.deepEqual(store.state.rows.get(value.id), value);
+  assert.equal(github.state.issues.length, 0);
+  assert.deepEqual(logs, [
+    { event: "feedback-worker-skipped", code: "schema-not-servable" },
+  ]);
+  store.state.servable = true;
+  assert.deepEqual(await w.runOnce(), { filed: 1, configured: true });
+});
+
+// DG-531: the real store's check, on a database migrated past this build by
+// a migration that is not add-only, stops the worker; it sends one statement
+// and none of ready()'s table scans.
+test("an old build on a newer schema that is not add-only files nothing", async (t) => {
+  const statements = [];
+  let schema = {
+    known: SUPPORTED_SCHEMA_VERSION,
+    newest: SUPPORTED_SCHEMA_VERSION + 1,
+    unsafe: 1,
+  };
+  t.mock.method(pg.Pool.prototype, "query", async (sql) => {
+    statements.push(typeof sql === "string" ? sql : sql.text);
+    return { rows: [schema], rowCount: 1 };
+  });
+  const postgres = createPostgresStore({
+    connectionString: "postgres://atlas@127.0.0.1:1/atlas",
+    ssl: false,
+  });
+  t.after(() => postgres.close?.());
+  const keys = ring();
+  const github = fakeGitHub({ branchExists: false });
+  const store = memoryStore({ settings: settingsWith(keys) });
+  store.schemaServableNow = postgres.schemaServableNow;
+  const value = row({ attempts: 0, nextAttemptAt: "2026-11-01T10:00:00.000Z" });
+  store.state.rows.set(value.id, value);
+  store.state.bytes.set(value.id, png());
+  const w = worker({
+    store,
+    github: createGitHubClient({ fetch: github.fetch }),
+    keys,
+    clock: () => Date.parse("2026-11-01T10:01:00.000Z"),
+    logs: [],
+  });
+  assert.deepEqual(await w.runOnce(), { filed: 0, ready: false });
+  assert.deepEqual(store.state.rows.get(value.id), value);
+  assert.equal(github.state.issues.length, 0);
+  assert.equal(statements.length, 1);
+  assert.match(statements[0], /FROM schema_migrations/);
+  assert.doesNotMatch(statements[0], /manifest_seals|has_table_privilege/);
+  // The same newer schema, every newer migration add-only: it files.
+  schema = { ...schema, unsafe: 0 };
+  assert.deepEqual(await w.runOnce(), { filed: 1, configured: true });
 });
 
 test("a feature request is labelled enhancement", async () => {

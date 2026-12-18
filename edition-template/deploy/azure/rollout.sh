@@ -6,6 +6,12 @@
 # Rolls the Container App `atlas` to a new image without routing traffic to
 # it before it is ready (docs/managed-deployment.md):
 #
+#   0. if the app is fenced for a migration (its ingress disabled, DG-531),
+#      confirm that no revision runs a replica, so nothing that might not
+#      read the new schema writes to it, then enable the ingress again (it
+#      stays disabled and the script fails when a replica still runs); the
+#      previous revision stays inactive, so until the switch the app's
+#      address serves nothing;
 #   1. find the revision serving production and pin all traffic to it by
 #      name, so a new revision receives none;
 #   2. create the new revision (image, ATLAS_RELEASE_VERSION/COMMIT) with
@@ -16,13 +22,20 @@
 #      reports in /health/ready (on: 401 without a key; off: 503);
 #   4. switch 100 % of traffic to it;
 #   5. repeat the checks through the app's FQDN; if they do not pass,
-#      switch traffic back to the previous revision and fail;
+#      switch traffic back to the previous revision and fail, but only when
+#      the previous revision answers /health/ready on its own FQDN: after a
+#      migration it cannot read (unmarked or no-rollback, DG-457) it never
+#      does, so the app is taken out of service instead (ingress disabled)
+#      and the recovery step is named (DG-531);
 #   6. deactivate every active revision except the new and the previous one.
 #
 # A failure before step 4 deactivates the new revision and leaves production
-# untouched. Environment: ATLAS_RESOURCE_GROUP, ATLAS_CONTAINER_APP, IMAGE,
+# untouched. An unexpected failure after step 4 takes the same way back as
+# step 5. Environment: ATLAS_RESOURCE_GROUP, ATLAS_CONTAINER_APP, IMAGE,
 # RELEASE_VERSION, RELEASE_COMMIT, REVISION_SUFFIX; optional
 # READY_TIMEOUT_SECONDS (900), POLL_SECONDS (10), POST_CHECK_ATTEMPTS (12),
+# INGRESS_TYPE (external), INGRESS_TARGET_PORT (8080) and INGRESS_TRANSPORT
+# (http) for reopening a fenced app (the templates' settings),
 # EXPECT_MCP_STATUS (overrides the status expected from POST /mcp without a
 # key, which otherwise follows the readiness body's "mcp": "enabled" gives
 # 401 and "disabled" gives 503).
@@ -42,18 +55,71 @@ new="${app}--${REVISION_SUFFIX}"
 body="$(mktemp)"
 previous=""
 switched=false
+reopened=false
+closed=false
+
+# DG-531: whether the previous revision answers ready on the database as it
+# is now. Its readiness refuses a schema it cannot read (a newer migration
+# that is unmarked or no-rollback, DG-457), so a 200 means traffic may go
+# back to it. Asked on its own FQDN, a few times, since a revision without
+# traffic may first have to start a replica.
+previous_ready() {
+  local fqdn attempt
+  fqdn="$(az containerapp revision show --name "${app}" --resource-group "${rg}" \
+    --revision "${previous}" --output json | jq -r '.properties.fqdn // empty')" || return 1
+  [[ -n "${fqdn}" ]] || return 1
+  for ((attempt = 1; attempt <= post_attempts; attempt++)); do
+    [[ "$(http_status GET "https://${fqdn}/health/ready" "${body}")" == "200" ]] && return 0
+    sleep "${poll}"
+  done
+  return 1
+}
+
+# DG-531: the way back after the switch. Traffic returns to the previous
+# revision only when it is ready on this database; otherwise no release
+# that can serve it is left, so the app is taken out of service and stays
+# out until the operator recovers. Prints what happened; never exits.
+go_back() {
+  if previous_ready; then
+    az containerapp ingress traffic set --name "${app}" --resource-group "${rg}" \
+      --revision-weight "${previous}=100" "${new}=0" --output none || {
+      log "Could not return traffic to ${previous}; switch it by hand."
+      return
+    }
+    log "The way back: traffic is back on ${previous}."
+    return
+  fi
+  log "${previous} is not ready on this database (a migration it cannot read), so traffic does not go back to it."
+  close_ingress
+  log "Recovery: restore the backup taken before the migration to a new database server and start the previous release there, or deploy a fixed release; then enable the ingress again (docs/managed-deployment.md, Recovery after any other schema change)."
+}
+
+# Takes the app out of service: its ingress disabled. Never exits.
+close_ingress() {
+  if az containerapp ingress disable --name "${app}" --resource-group "${rg}" --output none; then
+    closed=true
+    log "The app is out of service: its ingress is disabled (it was external, target port 8080 in the templates)."
+  else
+    log "Could not disable the ingress of ${app}; disable it by hand."
+  fi
+}
 
 # Any unexpected exit after the switch (for example an Azure CLI error)
-# puts traffic back on the previous revision before the script ends.
+# takes the way back before the script ends. A rollout that reopened a fenced
+# app and fails before it is done fences it again: the previous revision is
+# inactive, so the app has nothing else to serve.
 on_exit() {
   local status=$?
-  rm -f "${body}"
   if [[ ${status} -ne 0 && "${switched}" == true ]]; then
-    log "Unexpected failure after the switch; returning traffic to ${previous}."
-    az containerapp ingress traffic set --name "${app}" --resource-group "${rg}" \
-      --revision-weight "${previous}=100" "${new}=0" --output none ||
-      log "Could not return traffic to ${previous}; switch it by hand."
+    switched=false
+    log "Unexpected failure after the switch."
+    go_back
   fi
+  if [[ ${status} -ne 0 && "${reopened}" == true && "${closed}" != true ]]; then
+    log "The rollout reopened the fenced app and did not finish."
+    close_ingress
+  fi
+  rm -f "${body}"
 }
 trap on_exit EXIT
 
@@ -106,6 +172,29 @@ check_endpoints() {
     return 1
   }
 }
+
+# 0. DG-531: reopen an app fenced for a migration. Its ingress is enabled
+# only after every revision is confirmed to run no replica, and before any
+# probe, since a revision's own FQDN is served through the app's ingress.
+ingress="$(az containerapp show --name "${app}" --resource-group "${rg}" --output json |
+  jq -c '.properties.configuration.ingress // empty')"
+if [[ -z "${ingress}" ]]; then
+  log "The ingress of ${app} is disabled: the app is fenced. Confirming that no revision runs a replica."
+  revisions="$(az containerapp revision list --name "${app}" --resource-group "${rg}" --output json |
+    jq -r '.[].name')"
+  for revision in ${revisions}; do
+    replicas="$(az containerapp replica list --name "${app}" --resource-group "${rg}" \
+      --revision "${revision}" --output json | jq 'length')" ||
+      fail "Could not count the replicas of ${revision}; the ingress stays disabled."
+    [[ "${replicas}" == "0" ]] ||
+      fail "The fence is incomplete: ${revision} runs ${replicas} replica(s). Deactivate it (az containerapp revision deactivate), confirm that it runs none, then start the rollout again; the ingress stays disabled."
+  done
+  reopened=true
+  az containerapp ingress enable --name "${app}" --resource-group "${rg}" \
+    --type "${INGRESS_TYPE:-external}" --target-port "${INGRESS_TARGET_PORT:-8080}" \
+    --transport "${INGRESS_TRANSPORT:-http}" --output none
+  log "No revision runs a replica; the ingress of ${app} is enabled again (${INGRESS_TYPE:-external}, target port ${INGRESS_TARGET_PORT:-8080})."
+fi
 
 # 1. Pin production to the revision serving it now.
 previous="$(serving_revision "${app}" "${rg}")"
@@ -164,9 +253,9 @@ traffic_to "${new}=100" "${previous}=0"
 app_fqdn="$(az containerapp show --name "${app}" --resource-group "${rg}" --output json |
   jq -r '.properties.configuration.ingress.fqdn // empty')"
 [[ -n "${app_fqdn}" ]] || {
-  traffic_to "${previous}=100" "${new}=0"
   switched=false
-  fail "The app has no ingress FQDN; traffic is back on ${previous}."
+  go_back
+  fail "The app has no ingress FQDN."
 }
 passed=false
 for ((attempt = 1; attempt <= post_attempts; attempt++)); do
@@ -177,9 +266,9 @@ for ((attempt = 1; attempt <= post_attempts; attempt++)); do
   sleep "${poll}"
 done
 if [[ "${passed}" != true ]]; then
-  traffic_to "${previous}=100" "${new}=0"
   switched=false
-  fail "Post-switch checks of ${new} failed; traffic is back on ${previous}."
+  go_back
+  fail "Post-switch checks of ${new} failed."
 fi
 switched=false
 log "Production is served by ${new} (release ${RELEASE_VERSION})."

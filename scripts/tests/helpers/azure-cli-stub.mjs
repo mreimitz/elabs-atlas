@@ -142,6 +142,38 @@ function az() {
     refuse(`unknown app ${option("--name")}`);
   if (command.startsWith("containerapp ingress traffic show"))
     return print(state.traffic);
+  // DG-531: the rollout takes the app out of service this way.
+  if (command.startsWith("containerapp ingress disable")) {
+    if (state.failIngressDisable) refuse("ingress disable failed");
+    state.ingressDisabled = true;
+    return print({});
+  }
+  // DG-531: the rollout reopens a fenced app this way, with the settings it
+  // was given; `ingressEnabled` records them.
+  if (command.startsWith("containerapp ingress enable")) {
+    if (state.failIngressEnable) refuse("ingress enable failed");
+    if (!option("--type") || !option("--target-port"))
+      refuse("ingress enable needs --type and --target-port");
+    state.ingressDisabled = false;
+    state.ingressEnabled = {
+      type: option("--type"),
+      targetPort: option("--target-port"),
+      transport: option("--transport"),
+    };
+    return print({});
+  }
+  // A revision's running replicas: `replicas` when the state sets it, else
+  // one for an active revision and none for an inactive one.
+  if (command.startsWith("containerapp replica list")) {
+    const revision = state.revisions[option("--revision")];
+    if (!revision) refuse(`unknown revision ${option("--revision")}`);
+    const count = revision.replicas ?? (revision.active ? 1 : 0);
+    return print(
+      Array.from({ length: count }, (_, i) => ({
+        name: `${option("--revision")}-replica-${i}`,
+      })),
+    );
+  }
   if (command.startsWith("containerapp ingress traffic set")) {
     if (state.failTrafficSet) refuse("traffic set failed");
     const weights = values("--revision-weight").map((pair) => {
@@ -210,7 +242,10 @@ function az() {
       name: state.app,
       properties: {
         latestRevisionName: state.latest,
-        configuration: { ingress: { fqdn: appFqdn() } },
+        // A disabled ingress is absent, as `az containerapp show` reports it.
+        configuration: {
+          ingress: state.ingressDisabled ? null : { fqdn: appFqdn() },
+        },
       },
     });
   if (command.startsWith("containerapp update")) {
@@ -312,7 +347,7 @@ function curl() {
   let name;
   if (url.host === appFqdn()) {
     name = servingRevision();
-    if (state.appBroken) name = null;
+    if (state.appBroken || state.ingressDisabled) name = null;
   } else name = url.host.slice(0, -(domain.length + 1));
   const revision = name ? state.revisions[name] : null;
   let status = 503;

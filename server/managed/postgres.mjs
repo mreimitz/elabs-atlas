@@ -744,6 +744,26 @@ export function createPostgresStore(options = {}) {
       }
     },
     /**
+     * DG-531: only the schema part of `ready()`, in one statement: true when
+     * this build can serve the database's schema now (schemaServable). The
+     * background writers (the feedback filing worker, the daily jobs) ask it
+     * before each run, so a replica an upgrade's fence missed writes nothing
+     * on a schema it cannot serve. It skips `ready()`'s grant and coverage
+     * probes, which scan whole tables; `/health/ready` keeps `ready()`. Any
+     * failure answers false.
+     */
+    async schemaServableNow() {
+      if (!pool || closed) return false;
+      try {
+        const result = await probe(
+          `SELECT ${schemaStateColumns(SUPPORTED_SCHEMA_VERSION)}`,
+        );
+        return schemaServable(result.rows[0] ?? {}, SUPPORTED_SCHEMA_VERSION);
+      } catch {
+        return false;
+      }
+    },
+    /**
      * `bounds`, optional: `{ lockMs, statementMs }` (each 1 to 60000) replace
      * the pool's lock and statement timeouts for this transaction only,
      * from its first statement on (`read` too: DG-216's comment search).

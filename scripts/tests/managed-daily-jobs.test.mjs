@@ -5,6 +5,9 @@ import {
   createDailyJobs,
   msUntilNextRun,
 } from "../../server/managed/daily-jobs.mjs";
+import pg from "pg";
+import { createPostgresStore } from "../../server/managed/postgres.mjs";
+import { SUPPORTED_SCHEMA_VERSION } from "../../server/managed/schema-version.mjs";
 
 /**
  * DG-217 shared daily scheduler with a fake clock and fake timers: a run at
@@ -219,4 +222,90 @@ test("jobs are registered only before start, once, with a plain name", async () 
   const empty = createDailyJobs(harness());
   await empty.start();
   await empty.stop();
+});
+
+test("no job runs while the schema is not servable, on any trigger (DG-531)", async () => {
+  const h = harness();
+  let ready = false;
+  const jobs = createDailyJobs({ ...h, ready: async () => ready });
+  const runs = [];
+  jobs.register("stats-rollup", async () => {
+    runs.push("stats");
+  });
+  // The start-up catch-up writes nothing and says why.
+  await jobs.start();
+  assert.deepEqual(runs, []);
+  assert.deepEqual(h.logs, [
+    {
+      event: "daily-jobs-skipped",
+      reason: "start",
+      code: "schema-not-servable",
+    },
+  ]);
+  // The daily timer is still armed, and its run is skipped as well.
+  await h.fire();
+  assert.deepEqual(runs, []);
+  assert.equal(h.logs.at(-1).event, "daily-jobs-skipped");
+  // A run-due trigger is refused as the ledger being unreachable.
+  await assert.rejects(jobs.runDue(), { code: "scheduler-unavailable" });
+  assert.deepEqual(runs, []);
+  // A ready check that throws counts as not ready.
+  const throwing = createDailyJobs({
+    ...harness(),
+    ready: async () => {
+      throw new Error("down");
+    },
+  });
+  throwing.register("stats-rollup", async () => runs.push("throwing"));
+  await throwing.start();
+  assert.deepEqual(runs, []);
+  await throwing.stop();
+  // Once ready, the next run does the work.
+  ready = true;
+  await h.fire();
+  assert.deepEqual(runs, ["stats"]);
+  await jobs.stop();
+});
+
+test("an old build on a newer schema that is not add-only runs no daily job (DG-531)", async (t) => {
+  let schema = {
+    known: SUPPORTED_SCHEMA_VERSION,
+    newest: SUPPORTED_SCHEMA_VERSION + 2,
+    unsafe: 1,
+  };
+  t.mock.method(pg.Pool.prototype, "query", async () => ({
+    rows: [schema],
+    rowCount: 1,
+  }));
+  const postgres = createPostgresStore({
+    connectionString: "postgres://atlas@127.0.0.1:1/atlas",
+    ssl: false,
+  });
+  t.after(() => postgres.close?.());
+  const h = harness();
+  const jobs = createDailyJobs({ ...h, ready: postgres.schemaServableNow });
+  const runs = [];
+  jobs.register("stats-rollup", async () => {
+    runs.push("stats");
+  });
+  await jobs.start();
+  assert.deepEqual(runs, []);
+  assert.equal(h.logs[0].code, "schema-not-servable");
+  // An older schema is not servable either.
+  schema = {
+    known: SUPPORTED_SCHEMA_VERSION - 1,
+    newest: SUPPORTED_SCHEMA_VERSION - 1,
+    unsafe: 0,
+  };
+  await h.fire();
+  assert.deepEqual(runs, []);
+  // Exactly this build's schema: the next run does the work.
+  schema = {
+    known: SUPPORTED_SCHEMA_VERSION,
+    newest: SUPPORTED_SCHEMA_VERSION,
+    unsafe: 0,
+  };
+  await h.fire();
+  assert.deepEqual(runs, ["stats"]);
+  await jobs.stop();
 });

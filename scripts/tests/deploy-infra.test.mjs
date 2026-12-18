@@ -1288,6 +1288,25 @@ const AZ_COMMANDS = {
       "Microsoft.App/containerApps/write",
     ],
   },
+  // DG-531: the rollout's way out of service; it reads and rewrites the
+  // app's ingress, as a traffic change does.
+  "containerapp ingress disable": {
+    actions: [
+      "Microsoft.App/containerApps/read",
+      "Microsoft.App/containerApps/write",
+    ],
+  },
+  // DG-531: the rollout reopens a fenced app, after counting the replicas
+  // of every revision (revisions/* covers the replicas).
+  "containerapp ingress enable": {
+    actions: [
+      "Microsoft.App/containerApps/read",
+      "Microsoft.App/containerApps/write",
+    ],
+  },
+  "containerapp replica list": {
+    actions: ["Microsoft.App/containerApps/revisions/replicas/read"],
+  },
   "containerapp revision show": {
     actions: ["Microsoft.App/containerApps/revisions/read"],
   },
@@ -2020,4 +2039,67 @@ test("monitoring dashboard (DG-81): the workbook holds exactly the documented lo
   assert.match(workbook, /sourceId: logAnalyticsWorkspaceId/);
   assert.match(workbook, /serializedData: string\(workbookContent\)/);
   assert.match(monitoring, /map\(workbookQueries, panel => \{/);
+});
+
+test("the fencing checklist names every container app and job the templates provision (DG-531)", () => {
+  const appNameDefault = /^param appName string = '([^']+)'$/m.exec(main)?.[1];
+  assert.equal(appNameDefault, "atlas");
+  const jobNamesBlock = /^var jobNames = \{\n([\s\S]*?)\n\}/m.exec(main)?.[1];
+  assert.ok(jobNamesBlock, "main.bicep declares jobNames");
+  const jobNameValues = [
+    ...jobNamesBlock.matchAll(/^\s+\w+: '([^']+)'$/gm),
+  ].map((match) => match[1]);
+  assert.ok(jobNameValues.length >= 6);
+  const provisioned = new Set(jobNameValues);
+  // Every job a module creates takes its name from jobNames (jobs.bicep's
+  // role jobs loop over entries named by it), and main.bicep creates none.
+  const created = (type) =>
+    new RegExp(`^resource \\w+ '${type}@[^']+' = (?!existing)`, "gm");
+  assert.doesNotMatch(main, created("Microsoft\\.App/jobs"));
+  assert.doesNotMatch(main, created("Microsoft\\.App/containerApps"));
+  const moduleFiles = readdirSync(
+    new URL("../../infra/azure/modules/", import.meta.url),
+  ).filter((file) => file.endsWith(".bicep"));
+  for (const file of moduleFiles) {
+    const text = read(`infra/azure/modules/${file}`);
+    for (const match of text.matchAll(created("Microsoft\\.App/jobs"))) {
+      const head = text.slice(match.index, match.index + 400);
+      assert.match(
+        head,
+        /\n\s+name: (jobNames\.\w+|job\.name)\n/,
+        `${file}: a job named outside jobNames`,
+      );
+    }
+    if (/name: job\.name/.test(text))
+      for (const match of text.matchAll(/^\s+name: (jobNames\.\w+)$/gm))
+        assert.ok(
+          new RegExp(`^\\s+${match[1].split(".")[1]}: '`, "m").test(
+            jobNamesBlock,
+          ),
+          `${file}: ${match[1]} is in jobNames`,
+        );
+    // A container app's name comes from the module's appName parameter.
+    if (!created("Microsoft\\.App/containerApps").test(text)) continue;
+    const call = new RegExp(
+      `^module \\w+ 'modules/${file.replace(".", "\\.")}' = [^\\n]*\\{\\n([\\s\\S]*?)\\n\\}`,
+      "m",
+    ).exec(main)?.[1];
+    assert.ok(call, `main.bicep deploys ${file}`);
+    const value = /^\s+appName: (.+)$/m.exec(call)?.[1];
+    assert.ok(value, `${file} gets an appName`);
+    provisioned.add(
+      value === "appName"
+        ? appNameDefault
+        : value.replace(/^'|'$/g, "").replace("${appName}", appNameDefault),
+    );
+  }
+  assert.ok(provisioned.has("atlas") && provisioned.has("atlas-render"));
+  const section = /### Fencing the writers\n([\s\S]*?)\n### /.exec(
+    contract,
+  )?.[1];
+  assert.ok(section, "managed-deployment.md has the fencing checklist");
+  const rows = [...section.matchAll(/^\| `([^`]+)`\s+\|/gm)].map(
+    (match) => match[1],
+  );
+  assert.deepEqual([...rows].sort(), [...provisioned].sort());
 });

@@ -892,7 +892,13 @@ function composeWith({
     clock,
     logger: (event) => logSafely(logger ?? (() => {}), event),
     ...(identityConfig && store
-      ? { ledger: createDatabaseJobLedger({ store }) }
+      ? {
+          ledger: createDatabaseJobLedger({ store }),
+          // DG-531: no job runs on a schema this build cannot serve.
+          ...(typeof store.schemaServableNow === "function"
+            ? { ready: () => store.schemaServableNow() }
+            : {}),
+        }
       : {}),
   });
   // The run-due trigger reads it (adapter, status, acceptsToken, runDue),

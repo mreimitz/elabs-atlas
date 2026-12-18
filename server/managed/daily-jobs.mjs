@@ -151,6 +151,7 @@ export function createDailyJobs({
   delayMs = DAILY_JOB_DELAY_MS,
   adapter = "in-process",
   ledger = createMemoryJobLedger(),
+  ready = null,
 } = {}) {
   if (!SCHEDULER_ADAPTERS.includes(adapter))
     throw new Error("Invalid scheduler adapter.");
@@ -217,7 +218,21 @@ export function createDailyJobs({
     return true;
   }
 
+  // DG-531: `ready` (composition passes store.schemaServableNow, the schema
+  // part of /health/ready) runs before every run. A replica that an
+  // upgrade's fence missed, on a schema this build cannot serve, runs no job
+  // and writes nothing.
+  // Without `ready` nothing is awaited, so a run still starts synchronously.
+  const notReady = async () =>
+    (await Promise.resolve()
+      .then(ready)
+      .catch(() => false)) !== true;
+
   async function runAll(reason) {
+    if (typeof ready === "function" && (await notReady())) {
+      log({ event: "daily-jobs-skipped", reason, code: "schema-not-servable" });
+      return;
+    }
     for (const [job, run] of jobs) {
       if (state === "stopped") return;
       await runJob(job, run, reason, clock());
@@ -228,6 +243,8 @@ export function createDailyJobs({
     const ran = [],
       failed = [];
     if (state === "stopped" || !jobs.size) return { ran, failed };
+    if (typeof ready === "function" && (await notReady()))
+      throw unavailable(new Error("schema-not-servable"));
     let last;
     try {
       last = await ledger.lastDays([...jobs.keys()]);

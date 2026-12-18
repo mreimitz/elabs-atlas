@@ -1101,6 +1101,13 @@ export function createFeedbackWorker({
   }
 
   async function run() {
+    // DG-531: before any claim or write, the schema part of /health/ready
+    // (store.schemaServableNow). A replica that an upgrade's fence missed,
+    // running on a schema this build cannot serve, writes nothing.
+    if ((await store.schemaServableNow?.().catch(() => false)) !== true) {
+      log({ event: "feedback-worker-skipped", code: "schema-not-servable" });
+      return { filed: 0, ready: false };
+    }
     const settings = await store.read((tx) =>
       tx.feedbackSettings.get({ tenantId }),
     );

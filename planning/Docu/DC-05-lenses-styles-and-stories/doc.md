@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-18T17:06:13Z"
+timestamp: "2026-12-18T19:15:14Z"
 status: "current"
 ---
 
@@ -1130,6 +1130,24 @@ Completed 2026-12-17. Roadmap item: [DG-548](/Roadmap/completed/DG-548-design-st
 - `server/managed/package-plan.mjs`
 - `src/design/new-design-dialog.tsx`
 - `src/design/new-story-design-dialog.tsx`
+
+### DG-549 — Fonts as files in the theme
+
+Completed 2026-12-18. Roadmap item: [DG-549](/Roadmap/completed/DG-549-theme-fonts/item.md).
+
+**Shipped:** A theme carries its own font files (WOFF2, TrueType, OpenType, stored once per organization by hash, with an optional source and licence for information); stories, document pages, print, the server story PDF and the offline published viewer draw with them through a private face name, the application keeps its own fonts, a missing or damaged file falls back to the base font with a font-unknown or font-broken save warning, design bundles and backups carry the files, and MCP's design tool lists, adds and retires typefaces. Evidence: cd86d30b6 (parts 1 and 2), 6fb36cc49 (part 3, walk themedDiagramWalk 55 of 55 with fail-without-fix), image proof build:managed, image:managed and smoke:managed green at cd86d30b6.
+
+**Planned vs delivered:** F3 (licence record) became a deviation by owner decision 2026-12-18: no licence rule, policy N6 unchanged, a font without a licence is neither refused nor flagged.; F4's diagnostic is the save answer's font-unknown and font-broken warnings (also over MCP); the walk reads it from the save answer, not from the Design area's screen.; Part 3's walk found and fixed a real miss: the server story PDF drew no theme font because the print sheet's slide never received its scene's content theme.
+
+**Known gaps:** The design impact sample pictures still draw the base font.; The presenter's slide is not walked.; Documents and standalone diagrams in the browser rely on the typeface property's fallback for a missing file, not the server's stored-file filter.; A story design that names its own font family (every starter names Inter) wins over its theme's typeface; follow-up DG-600.; Seen, not investigated: in a document's print the lead paragraph of a dark band draws the application's sans font while the body draws the theme face.
+
+**Where the code lives:**
+
+- `server/managed/theme-font-services.mjs`
+- `src/spec/theme-typefaces.mjs`
+- `src/spec/theme-resolution.mjs`
+- `src/story-player/`
+- `src/managed/document-export/`
 
 ### DG-551 — Theme image library, bulk upload and bundle import and export
 

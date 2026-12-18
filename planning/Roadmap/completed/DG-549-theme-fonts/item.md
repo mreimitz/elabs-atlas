@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Fonts as files in the theme"
 description: "A theme carries its font files with source and licence, and every content surface (canvas, stories, document pages, print and PDF, the offline published viewer) draws with them; the application look keeps the edition build's fonts."
 tags: ["roadmap", "DG-549"]
-timestamp: "2026-12-18T09:00:00Z"
-status: "active"
+timestamp: "2026-12-18T19:15:14Z"
+status: "done"
 depends_on: ["DG-547"]
 mcp: "in-item"
 ---
@@ -21,9 +21,9 @@ Owner 2026-12-05: everything except the app look is part of the theme. Today a t
 
 ## Milestones
 
-- [ ] Font files in the theme, with source and licence recorded when given; policy N6 unchanged (owner 2026-12-18)
-- [ ] Every content surface and the published viewer draw with the theme's fonts, with a stated fallback
-- [ ] Font upload over MCP
+- [x] Font files in the theme, with source and licence recorded when given; policy N6 unchanged (owner 2026-12-18)
+- [x] Every content surface and the published viewer draw with the theme's fonts, with a stated fallback
+- [x] Font upload over MCP
 
 ## Scope
 

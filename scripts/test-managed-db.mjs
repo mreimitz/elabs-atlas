@@ -1,7 +1,15 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { loadavg } from "node:os";
 import pg from "pg";
+import {
+  planWorkers,
+  runWorkers,
+  suiteName,
+  workerCount,
+  workersForLoad,
+} from "./db-suite-plan.mjs";
 import { runSuite } from "./db-suite-run.mjs";
 import { DB_SUITES, inRunOrder } from "./db-suites.mjs";
 import { holdHeavyLock, refuseProofRun } from "./heavy-lock.mjs";
@@ -10,7 +18,14 @@ import { holdHeavyLock, refuseProofRun } from "./heavy-lock.mjs";
 // the selected order at that suite, after a failure. Both are checked before any container
 // starts. --list prints the suites --suite selects (or all of them), in run order, and exits.
 // --keep-going runs every selected suite after a failure and lists the failed ones at the end
-// (later suites share the database, so a failure after the first may follow from it).
+// (the store, identity and seals suites share a database, so a failure in one may follow from
+// an earlier one).
+// --workers <n> (else ATLAS_DB_WORKERS, else 4) runs the suites on n workers at once, each with
+// its own disposable PostgreSQL container; scripts/db-suite-plan.mjs says which suite runs where
+// (DG-597). With more than one worker each suite's output is printed whole when it ends. Fewer
+// workers start while the one-minute load is high (workersForLoad, under ATLAS_DB_LOAD_CEILING,
+// else 12); the run holds one heavy-lock slot whatever its worker count.
+// --write-durations records the seconds of every passed suite in scripts/db-suite-durations.json.
 const keepGoing = process.argv.includes("--keep-going");
 const valueOf = (flag) => {
   const at = process.argv.indexOf(flag);
@@ -29,7 +44,6 @@ if (process.argv.includes("--list")) {
   console.log((selected ?? DB_SUITES).join("\n"));
   process.exit(0);
 }
-const container = `atlas-storage-test-${randomUUID()}`;
 // Docker Desktop sometimes wedges with a new container stuck in Created; unbounded, a run then
 // waits silently for as long as Docker stays stuck (90 minutes on 2026-10-25).
 const dockerTimeoutMs =
@@ -99,7 +113,8 @@ function removeLeftovers() {
 const password = randomBytes(32).toString("hex");
 const user = "atlas_test";
 const database = "atlas_test";
-let created = false;
+// Every container this run started, removed at the end whatever happened.
+const containers = [];
 // Every suite (no --suite and no --<name>-only) is a proof run, for the test supervisor only.
 const proof =
   !only && !process.argv.some((arg) => /^--[a-z-]+-only$/.test(arg))
@@ -120,17 +135,27 @@ const proof =
 await holdHeavyLock(`DB suites (${process.argv.slice(2).join(" ") || "all"})`, {
   proof,
 });
-try {
-  removeLeftovers();
-  const image = JSON.parse(
-    docker(["image", "inspect", "postgres:16", "--format", "{{json .}}"]),
-  );
-  const digest = image.RepoDigests.find((v) =>
-    v.startsWith("postgres@sha256:"),
-  );
-  if (!digest) throw new Error("Resolved PostgreSQL image digest required");
+const urlFor = (port) =>
+  `postgresql://${user}:${password}@127.0.0.1:${port}/${database}`;
+// The container's loopback port, read before every suite: the store and seals suites restart
+// their container, and a restarted container may publish a new port.
+function loopbackPort(container) {
+  const binding = JSON.parse(
+    docker([
+      "inspect",
+      container,
+      "--format",
+      "{{json .NetworkSettings.Ports}}",
+    ]),
+  )["5432/tcp"];
+  if (binding?.length !== 1 || binding[0].HostIp !== "127.0.0.1")
+    throw new Error("Loopback binding required");
+  return binding[0].HostPort;
+}
+function startContainer(digest, worker) {
+  const container = `atlas-storage-test-${randomUUID()}`;
   // A timed-out run may still leave the container behind: clean up either way.
-  created = true;
+  containers.push(container);
   docker([
     "run",
     "--detach",
@@ -140,6 +165,8 @@ try {
     "atlas.test=storage",
     "--label",
     `atlas.test.pid=${process.pid}`,
+    "--label",
+    `atlas.test.worker=${worker}`,
     "--publish",
     "127.0.0.1::5432",
     "--env",
@@ -150,17 +177,10 @@ try {
     `POSTGRES_DB=${database}`,
     digest,
   ]);
-  const binding = JSON.parse(
-    docker([
-      "inspect",
-      container,
-      "--format",
-      "{{json .NetworkSettings.Ports}}",
-    ]),
-  )["5432/tcp"];
-  if (binding.length !== 1 || binding[0].HostIp !== "127.0.0.1")
-    throw new Error("Loopback binding required");
-  const connectionString = `postgresql://${user}:${password}@127.0.0.1:${binding[0].HostPort}/${database}`;
+  return container;
+}
+async function untilReady(container, evidence) {
+  const connectionString = urlFor(loopbackPort(container));
   let version;
   for (let attempt = 0; attempt < 100; attempt++) {
     const client = new pg.Client({
@@ -181,15 +201,19 @@ try {
   if (!version) throw new Error("Disposable PostgreSQL did not become ready");
   console.log(
     JSON.stringify({
-      databaseEvidence: {
-        imageDigest: digest,
-        imageId: image.Id,
-        version,
-        loopbackOnly: true,
-        container,
-      },
+      databaseEvidence: { ...evidence, version, loopbackOnly: true, container },
     }),
   );
+}
+try {
+  removeLeftovers();
+  const image = JSON.parse(
+    docker(["image", "inspect", "postgres:16", "--format", "{{json .}}"]),
+  );
+  const digest = image.RepoDigests.find((v) =>
+    v.startsWith("postgres@sha256:"),
+  );
+  if (!digest) throw new Error("Resolved PostgreSQL image digest required");
   const suites = process.argv.includes("--areas-only")
     ? ["scripts/integration/managed-areas.test.mjs"]
     : process.argv.includes("--review-publication-only")
@@ -546,38 +570,103 @@ try {
       throw new Error(`--from ${from} is not in the selected suites`);
     suites.splice(0, start);
   }
-  const failed = [];
-  let stopped = "";
-  for (const suite of suites) {
-    const currentBinding = JSON.parse(
-      docker([
-        "inspect",
-        container,
-        "--format",
-        "{{json .NetworkSettings.Ports}}",
-      ]),
-    )["5432/tcp"];
-    if (currentBinding.length !== 1 || currentBinding[0].HostIp !== "127.0.0.1")
-      throw new Error("Loopback binding required");
-    const result = await runSuite(suite, {
-      env: {
-        ...process.env,
-        ATLAS_DB_TEST_URL: `postgresql://${user}:${password}@127.0.0.1:${currentBinding[0].HostPort}/${database}`,
-        ATLAS_DB_TEST_CONTAINER: container,
-        ATLAS_DB_TEST_HARNESS: "disposable-v1",
-        ATLAS_DB_TEST_IMAGE_DIGEST: digest,
+  // Read after the heavy lock is held, so the load counts the runs this one shares the machine with.
+  const requested = workerCount();
+  const load = loadavg()[0];
+  const workers = workersForLoad(requested, load);
+  if (workers < requested)
+    console.log(
+      `DB suites: ${workers} of ${requested} workers, the one-minute load is ${load.toFixed(1)}.`,
+    );
+  const plan = planWorkers(suites, { workers });
+  const buffered = plan.length > 1;
+  if (buffered)
+    console.log(
+      JSON.stringify({
+        requestedWorkers: requested,
+        load: Number(load.toFixed(2)),
+        dbWorkers: plan.map((worker, index) => ({
+          worker: index + 1,
+          recordedSeconds: worker.seconds,
+          suites: worker.suites.map(suiteName),
+        })),
+      }),
+    );
+  const started = plan.map((_, index) => startContainer(digest, index + 1));
+  await Promise.all(
+    started.map((container, index) =>
+      untilReady(container, {
+        imageDigest: digest,
+        imageId: image.Id,
+        ...(buffered ? { worker: index + 1 } : {}),
+      }),
+    ),
+  );
+  const measured = {};
+  const runStarted = Date.now();
+  const { failed, stopped } = await runWorkers(
+    plan,
+    async (suite, index) => {
+      const container = started[index];
+      const began = Date.now();
+      const result = await runSuite(suite, {
+        buffered,
+        env: {
+          ...process.env,
+          ATLAS_DB_TEST_URL: urlFor(loopbackPort(container)),
+          ATLAS_DB_TEST_CONTAINER: container,
+          ATLAS_DB_TEST_HARNESS: "disposable-v1",
+          ATLAS_DB_TEST_IMAGE_DIGEST: digest,
+        },
+      });
+      const seconds = Math.round((Date.now() - began) / 100) / 10;
+      const status = result.interrupted
+        ? "stopped"
+        : result.timedOut
+          ? "timed-out"
+          : result.status === 0
+            ? "passed"
+            : "failed";
+      if (buffered)
+        process.stdout.write(
+          `\n=== ${suiteName(suite)}: ${status} on worker ${index + 1} in ${seconds} s ===\n${result.output}`,
+        );
+      if (status === "passed") measured[suiteName(suite)] = seconds;
+      console.log(
+        JSON.stringify({
+          dbSuite: suiteName(suite),
+          status,
+          seconds,
+          ...(buffered ? { worker: index + 1 } : {}),
+        }),
+      );
+      return result;
+    },
+    { keepGoing },
+  );
+  console.log(
+    JSON.stringify({
+      dbRun: {
+        workers: plan.length,
+        suites: suites.length,
+        seconds: Math.round((Date.now() - runStarted) / 100) / 10,
       },
-    });
-    if (result.interrupted) {
-      stopped = suite;
-      break;
-    }
-    if (result.status === 0) continue;
-    failed.push(suite);
-    if (!keepGoing) break;
+    }),
+  );
+  if (process.argv.includes("--write-durations")) {
+    const file = new URL("./db-suite-durations.json", import.meta.url);
+    const recorded = JSON.parse(readFileSync(file, "utf8"));
+    const seconds = { ...recorded.seconds, ...measured };
+    recorded.recorded = new Date().toISOString().slice(0, 10);
+    recorded.seconds = Object.fromEntries(
+      Object.keys(seconds)
+        .sort()
+        .map((name) => [name, seconds[name]]),
+    );
+    writeFileSync(file, `${JSON.stringify(recorded, null, 2)}\n`);
   }
   if (stopped) {
-    // Stopped by hand: the container is still removed below.
+    // Stopped by hand: the containers are still removed below.
     console.error(`Stopped during ${stopped}`);
     process.exitCode = 130;
   } else if (failed.length) {
@@ -588,7 +677,8 @@ try {
   console.error(error.message);
   process.exitCode = 1;
 } finally {
-  if (created) {
+  // Only this run's own containers, whatever happened.
+  for (const container of containers)
     try {
       docker(["rm", "--force", "--volumes", container]);
       console.log(
@@ -603,5 +693,4 @@ try {
       );
       process.exitCode = 1;
     }
-  }
 }

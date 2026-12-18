@@ -9,37 +9,44 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
 // The DB runner (scripts/test-managed-db.mjs) against a fake `docker` first on PATH: a stuck
-// Docker ends the run quickly with a message instead of hanging, and containers left by dead
-// runs are removed before a new one starts.
+// Docker ends the run quickly with a message instead of hanging, containers left by dead runs
+// are removed before a new one starts, and parallel workers each start and remove their own.
 const FAKE_DOCKER = `#!/usr/bin/env node
 const fs = require("node:fs");
 const [command, ...rest] = process.argv.slice(2);
 fs.appendFileSync(process.env.FAKE_DOCKER_LOG, [command, ...rest].join(" ") + "\\n");
 if (process.env.FAKE_DOCKER_MODE === "stuck") setTimeout(() => {}, 60_000);
+else if (command === "image" && !process.env.FAKE_DOCKER_NO_IMAGE) console.log(JSON.stringify({ Id: "sha256:fake", RepoDigests: ["postgres@sha256:fake"] }));
+else if (command === "run") {}
+else if (command === "inspect" && rest.includes("--format")) console.log(JSON.stringify({ "5432/tcp": [{ HostIp: "0.0.0.0", HostPort: "1" }] }));
 else if (command === "ps") console.log(JSON.parse(process.env.FAKE_DOCKER_FOUND).map((c) => c.Id).join("\\n"));
 else if (command === "inspect") console.log(process.env.FAKE_DOCKER_FOUND);
 else if (command === "rm") {}
 else process.exit(1);
 `;
 
-function runRunner(env) {
+function runRunner(env, args = []) {
   const dir = mkdtempSync(path.join(tmpdir(), "atlas-fake-docker-"));
   writeFileSync(path.join(dir, "docker"), FAKE_DOCKER);
   chmodSync(path.join(dir, "docker"), 0o755);
   const log = path.join(dir, "calls.log");
   writeFileSync(log, "");
   return new Promise((done) => {
-    const child = spawn(process.execPath, ["scripts/test-managed-db.mjs"], {
-      cwd: root,
-      env: {
-        ...process.env,
-        PATH: `${dir}${path.delimiter}${process.env.PATH}`,
-        FAKE_DOCKER_LOG: log,
-        // Do not queue behind a real heavy run on this machine.
-        ATLAS_HEAVY_LOCK_HELD: "1",
-        ...env,
+    const child = spawn(
+      process.execPath,
+      ["scripts/test-managed-db.mjs", ...args],
+      {
+        cwd: root,
+        env: {
+          ...process.env,
+          PATH: `${dir}${path.delimiter}${process.env.PATH}`,
+          FAKE_DOCKER_LOG: log,
+          // Do not queue behind a real heavy run on this machine.
+          ATLAS_HEAVY_LOCK_HELD: "1",
+          ...env,
+        },
       },
-    });
+    );
     let output = "";
     child.stdout.on("data", (chunk) => (output += chunk));
     child.stderr.on("data", (chunk) => (output += chunk));
@@ -105,7 +112,10 @@ test("containers of dead runs are removed; live and recent ones stay", async () 
     Created,
     Config: { Labels: { "atlas.test": "storage", ...labels } },
   }));
-  const run = await runRunner({ FAKE_DOCKER_FOUND: JSON.stringify(found) });
+  const run = await runRunner({
+    FAKE_DOCKER_FOUND: JSON.stringify(found),
+    FAKE_DOCKER_NO_IMAGE: "1",
+  });
   const removed = run.calls
     .filter((call) => call.startsWith("rm "))
     .map((call) => call.split(" ").at(-1));
@@ -114,4 +124,53 @@ test("containers of dead runs are removed; live and recent ones stay", async () 
   // The fake has no image, so the run stops there without starting a container.
   assert.equal(run.code, 1);
   assert.ok(!run.calls.some((call) => call.startsWith("run ")));
+});
+
+test("each worker starts its own container, and the run removes exactly those", async () => {
+  // A ceiling no machine load reaches, so all three workers start.
+  const run = await runRunner(
+    { FAKE_DOCKER_FOUND: "[]", ATLAS_DB_LOAD_CEILING: "1000" },
+    ["--suite", "managed-backup,managed-tags,managed-locks", "--workers", "3"],
+  );
+  const started = run.calls
+    .filter((call) => call.startsWith("run "))
+    .map((call) => call.split(" "));
+  assert.equal(started.length, 3, run.output);
+  const names = started.map((args) => args[args.indexOf("--name") + 1]);
+  for (const name of names)
+    assert.match(name, /^atlas-storage-test-[0-9a-f]{8}-[0-9a-f-]{27}$/);
+  assert.equal(new Set(names).size, 3);
+  const labels = started.map((args) =>
+    args.filter((_, at) => args[at - 1] === "--label"),
+  );
+  assert.deepEqual(
+    labels.map((own) =>
+      own.find((label) => label.startsWith("atlas.test.worker=")),
+    ),
+    ["atlas.test.worker=1", "atlas.test.worker=2", "atlas.test.worker=3"],
+  );
+  const owners = labels.map((own) =>
+    own.find((label) => /^atlas\.test\.pid=\d+$/.test(label)),
+  );
+  assert.ok(owners[0]);
+  assert.ok(owners.every((owner) => owner === owners[0]));
+  // The fake publishes on every interface, which the runner refuses: it stops before any
+  // suite runs and removes its own three containers, and nothing else.
+  assert.match(run.output, /Loopback binding required/);
+  assert.equal(run.code, 1);
+  const removed = run.calls
+    .filter((call) => call.startsWith("rm "))
+    .map((call) => call.split(" ").at(-1));
+  assert.deepEqual(removed.sort(), [...names].sort());
+});
+
+test("a loaded machine starts fewer workers than asked, down to one", async () => {
+  // A ceiling below any load: room for no worker, so the run starts exactly one.
+  const run = await runRunner(
+    { FAKE_DOCKER_FOUND: "[]", ATLAS_DB_LOAD_CEILING: "0.001" },
+    ["--suite", "managed-backup,managed-tags,managed-locks", "--workers", "3"],
+  );
+  assert.match(run.output, /DB suites: 1 of 3 workers, the one-minute load is/);
+  const started = run.calls.filter((call) => call.startsWith("run "));
+  assert.equal(started.length, 1, run.output);
 });

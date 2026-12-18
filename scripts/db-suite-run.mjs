@@ -14,17 +14,38 @@ export function suiteTimeoutMs(env = process.env) {
   return Number.isFinite(value) && value > 0 ? value : SUITE_TIMEOUT_MS;
 }
 
+/** How long a buffered suite's output may still arrive after its runner has exited. */
+const DRAIN_MS = 2_000;
+
 /**
  * Runs `node --test <suite>` with inherited output. Resolves `{ status, timedOut, interrupted }`:
  * on time-out the process group gets SIGKILL and `status` is 1; after SIGINT or SIGTERM it is 130.
+ * With `buffered` the suite's output is collected instead of shown and resolved as `output` (its
+ * standard output and error in the order they came), so suites run at once never interleave.
  */
-export function runSuite(suite, { env, timeoutMs = suiteTimeoutMs(env) } = {}) {
+export function runSuite(
+  suite,
+  { env, timeoutMs = suiteTimeoutMs(env), buffered = false } = {},
+) {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ["--test", suite], {
-      stdio: "inherit",
+      stdio: buffered ? ["ignore", "pipe", "pipe"] : "inherit",
       env,
       detached: true,
     });
+    const chunks = [];
+    const streamsDone = buffered
+      ? Promise.all(
+          [child.stdout, child.stderr].map(
+            (stream) =>
+              new Promise((done) => {
+                stream.on("data", (chunk) => chunks.push(chunk));
+                stream.on("close", done);
+                stream.on("error", done);
+              }),
+          ),
+        )
+      : Promise.resolve();
     let timedOut = false;
     const killGroup = () => {
       try {
@@ -62,11 +83,19 @@ export function runSuite(suite, { env, timeoutMs = suiteTimeoutMs(env) } = {}) {
       process.off("SIGTERM", onSignal);
       // The runner is gone; end anything it left in its group.
       killGroup();
-      resolve({
+      const result = {
         status: interrupted ? 130 : timedOut ? 1 : (code ?? 1),
         timedOut,
         interrupted,
-      });
+      };
+      if (!buffered) return resolve(result);
+      // Read what is still in the pipes, but never wait on a helper that kept them open.
+      const drained = setTimeout(finish, DRAIN_MS);
+      streamsDone.then(finish);
+      function finish() {
+        clearTimeout(drained);
+        resolve({ ...result, output: Buffer.concat(chunks).toString("utf8") });
+      }
     });
   });
 }

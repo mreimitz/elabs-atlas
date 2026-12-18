@@ -98,6 +98,30 @@ test("a suite that finishes reports its own exit status", async () => {
   });
 });
 
+test("a buffered suite's output comes back with its result instead of being shown", async () => {
+  // DG-597: suites run on parallel workers print whole, one after another, never interleaved.
+  const dir = suiteDir();
+  const suite = path.join(dir, "talks.test.mjs");
+  writeFileSync(
+    suite,
+    `import test from "node:test";
+test("speaks", () => { console.log("to standard output"); console.error("to standard error"); });
+test("no", () => { throw new Error("red"); });
+`,
+  );
+  const quiet = { ...process.env, NODE_TEST_CONTEXT: undefined };
+  const result = await runSuite(suite, {
+    env: quiet,
+    timeoutMs: 60_000,
+    buffered: true,
+  });
+  assert.equal(result.status, 1);
+  assert.equal(result.timedOut, false);
+  assert.match(result.output, /to standard output/);
+  assert.match(result.output, /to standard error/);
+  assert.match(result.output, /not ok 2 - no/);
+});
+
 test("a suite that never ends is stopped at the bound, with everything it started", async () => {
   const dir = suiteDir();
   const { suite, pidFile } = hangingSuite(dir);

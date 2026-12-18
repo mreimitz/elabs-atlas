@@ -17,6 +17,11 @@ import {
   renderReadScope,
   renderSetupError,
 } from "./render-jobs.mjs";
+import {
+  roleTypefaces,
+  typefaceFaces,
+  typefaceHashes,
+} from "../../src/spec/theme-typefaces.mjs";
 
 /**
  * DG-226 milestones 3 and 5: a story's PDF and its scene thumbnails, drawn by the private render
@@ -272,6 +277,25 @@ function artworkOf(theme) {
   };
 }
 
+/**
+ * DG-549 part 2: the font files `theme` draws (`themeFonts`, the grant's hashes) and, when it has
+ * any, a fingerprint of which role draws which face from which file (`themeTypefaceFingerprint`):
+ * the same files under swapped roles draw other pixels, so the pixel cache keys on the mapping.
+ */
+function typefacesOf(theme) {
+  const themeFonts = typefaceHashes(theme?.typefaces);
+  if (!themeFonts.length) return { themeFonts };
+  const faces = typefaceFaces(theme.typefaces)
+    .map((face) => [face.name, face.hash, face.weight, face.style])
+    .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
+  return {
+    themeFonts,
+    themeTypefaceFingerprint: createHash("sha256")
+      .update(JSON.stringify([roleTypefaces(theme), faces]))
+      .digest("hex"),
+  };
+}
+
 /** DG-552: the kinds a draft's sample is drawn as, and its most pages (design-picture-route.tsx). */
 export const DESIGN_PICTURE_KINDS = Object.freeze(["png", "pdf"]);
 export const DESIGN_PICTURE_PAGES = 30;
@@ -455,7 +479,12 @@ export function createStoryExports({
       }
       if (answer.publicationId !== manifest.template.publicationId)
         throw mismatch();
-      manifest = { ...manifest, ...artworkOf(answer.theme?.effective) };
+      manifest = {
+        ...manifest,
+        ...artworkOf(answer.theme?.effective),
+        // DG-549 part 2: the font files the contract kept (the tenant holds them whole).
+        ...typefacesOf(answer.theme?.effective),
+      };
     }
     // `routeOptional` (thumbnails): a manifest without exactly one default route (a draft
     // with none or several) plans no route; each of its scenes is drawn alone.
@@ -717,6 +746,10 @@ export function createStoryExports({
           renderReadScope(manifest),
           manifest.themeArtworkFingerprint ?? null,
           manifest.placedAssets?.fingerprint ?? null,
+          // Only a theme with font files adds its mapping, so every other key stays as it was.
+          ...(manifest.themeTypefaceFingerprint
+            ? [manifest.themeTypefaceFingerprint]
+            : []),
           plan.map((page) => [
             page.key,
             page.page,
@@ -828,6 +861,12 @@ export function createStoryExports({
       designDraft: draftId,
       themeArtwork: [
         ...new Set([...(manifest.themeArtwork ?? []), ...drawn.themeArtwork]),
+      ].sort(),
+      themeFonts: [
+        ...new Set([
+          ...(manifest.themeFonts ?? []),
+          ...typefaceHashes(look.theme?.typefaces),
+        ]),
       ].sort(),
       themeArtworkFingerprint: createHash("sha256")
         .update(
@@ -986,7 +1025,10 @@ export function createStoryExports({
         });
         if (kind === "pdf") {
           outcome = "ok";
-          return Object.freeze({ pdf: result.pdf, pageCount: result.pageCount });
+          return Object.freeze({
+            pdf: result.pdf,
+            pageCount: result.pageCount,
+          });
         }
         const [page] = checkedPages(result, BOARD_PLAN);
         outcome = "ok";

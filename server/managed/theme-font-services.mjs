@@ -10,6 +10,9 @@ import {
   MAX_THEME_FONT_BYTES,
   themeFontFormat,
 } from "../../src/spec/theme-font-rules.mjs";
+import { typefaceHashes } from "../../src/spec/theme-typefaces.mjs";
+import { withUsableTypefaces } from "../../src/spec/theme-resolution.mjs";
+import { emitThemeRoot } from "../../src/spec/theme-css.mjs";
 
 /**
  * DG-549 (part 1): the font files a theme's `typefaces` name. A theme names a file as
@@ -146,9 +149,14 @@ export async function usableFontHashes(tx, { tenantId, hashes }) {
  * on and the family falls back to the base font where it has no usable file.
  * - `font-unknown`: a file the tenant does not hold;
  * - `font-broken`: a stored file whose header does not fit it.
- * Text that does not parse, or names no typeface, has none here.
+ * Text that does not parse, or names no typeface, has none here. `available` holds the bare
+ * hashes of the files the caller stores with the theme (a restore, DG-549): they count as held
+ * and whole, because they pass the upload's check before they are stored.
  */
-export async function themeFontDiagnostics(tx, { tenantId, text }) {
+export async function themeFontDiagnostics(
+  tx,
+  { tenantId, text, available = [] },
+) {
   const faces = typefacesIn(text);
   if (!faces.length) return [];
   const out = [];
@@ -160,10 +168,11 @@ export async function themeFontDiagnostics(tx, { tenantId, text }) {
   const broken = new Set(
     [...held].filter(([, font]) => !sound(font)).map(([hash]) => hash),
   );
+  const present = new Set([...held.keys(), ...available]);
   for (const face of faces)
     for (const file of face.files) {
       const where = `typefaces.${face.family} (weight ${file.weight}, ${file.style})`;
-      if (!held.has(file.hash))
+      if (!present.has(file.hash))
         out.push(
           referenceDiagnostic(
             "font-unknown",
@@ -274,4 +283,25 @@ export function createThemeFontServices(config) {
       });
     },
   });
+}
+
+/**
+ * DG-549 part 2: a presented resolution (`presentResolution`) with only the typeface files the
+ * tenant holds whole: a family left without one is dropped and its role takes the base font
+ * (`withUsableTypefaces`), the root re-emitted, so a surface never asks for a file that cannot
+ * load. The save diagnostics (`themeFontDiagnostics`) already say which file is missing or
+ * damaged. Unchanged without typefaces.
+ */
+export async function withStoredTypefaces(tx, { tenantId, presented }) {
+  const hashes = typefaceHashes(presented?.effective?.typefaces);
+  if (!hashes.length) return presented;
+  const usable = await usableFontHashes(tx, { tenantId, hashes });
+  const { typefaces, ...rest } = withUsableTypefaces(
+    presented.effective,
+    usable,
+  );
+  const effective = Object.keys(typefaces ?? {}).length
+    ? { ...rest, typefaces }
+    : rest;
+  return { ...presented, effective, root: emitThemeRoot(effective) };
 }

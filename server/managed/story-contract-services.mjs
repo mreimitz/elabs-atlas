@@ -15,6 +15,7 @@ import {
 import { createTemplateReviewServices } from "./template-review-services.mjs";
 import { defaultThemeArtwork } from "./design-change-services.mjs";
 import { createDesignImpactServices } from "./design-impact-services.mjs";
+import { withStoredTypefaces } from "./theme-font-services.mjs";
 
 /**
  * DG-222-D: the compiler contract of a published brand template, by template name and optional
@@ -137,6 +138,13 @@ export function createPresentationContractServices(config) {
                 })
               : null;
           }
+          // DG-549 part 2: only the font files the tenant holds whole reach the story (and its
+          // PDF's grant); a family without one draws in the base font.
+          if (effective)
+            effective = await withStoredTypefaces(tx, {
+              tenantId: c.settings.tenantId,
+              presented: effective,
+            });
           return {
             template: found.name,
             version: found.version,

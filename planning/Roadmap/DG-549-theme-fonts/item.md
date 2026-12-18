@@ -4,7 +4,7 @@ title: "Fonts as files in the theme"
 description: "A theme carries its font files with source and licence, and every content surface (canvas, stories, document pages, print and PDF, the offline published viewer) draws with them; the application look keeps the edition build's fonts."
 tags: ["roadmap", "DG-549"]
 timestamp: "2026-12-18T09:00:00Z"
-status: "planned"
+status: "active"
 depends_on: ["DG-547"]
 mcp: "in-item"
 ---

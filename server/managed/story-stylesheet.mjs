@@ -70,12 +70,17 @@ export function tokenCss(manifest) {
   return `:root {\n${lines.map((line) => `  ${line}`).join("\n")}\n}`;
 }
 
-/** The base layer: the slide canvas and its font, from the manifest. */
+/**
+ * The base layer: the slide canvas and its font, from the manifest. DG-549: a story theme drawing
+ * the body through its own font files (`--atlas-typeface-body` on the stage, a private name)
+ * comes first; without it, or when its file does not load, the template's font draws as before.
+ */
 export function baseCss(manifest) {
   const { width, height } = manifest.canvas;
   const family = manifest.fonts?.family;
+  const stack = family ? `${JSON.stringify(String(family))}, sans-serif` : "";
   const font = family
-    ? ` font-family: ${JSON.stringify(String(family))}, sans-serif; font-weight: ${manifest.fonts.weights?.regular ?? 400};`
+    ? ` font-family: var(--atlas-typeface-body, ${stack}), ${stack}; font-weight: ${manifest.fonts.weights?.regular ?? 400};`
     : "";
   return `.pr-slide { position: relative; box-sizing: border-box; width: ${width}px; height: ${height}px; overflow: hidden;${font} }`;
 }

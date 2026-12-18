@@ -32,6 +32,7 @@ import { navigate, parseRoute, useRoute } from "../routes/use-hash";
 import { registerIconPacks } from "./adapters/icons";
 import { provideFrameView } from "../nodes/frame-slot";
 import { snapshot } from "./snapshot";
+import { provideEmbeddedThemeFonts } from "../design/theme-typefaces-client"; // DG-549
 import { kindHasErdDetail, kindHasLensSwitch } from "../chrome/kind-chrome"; // DG-92, DG-95
 import {
   ErdDetailAnnouncer,
@@ -61,6 +62,8 @@ if (initial.kind !== "doc" || initial.path !== path)
   window.history.replaceState(null, "", `#d/${path}`);
 // DG-234: the detail level the link names (`?detail=`), else the one it was published at.
 detailLevelActions.start(snapshot.detail);
+// DG-549 part 2: the theme's font files come only from the file itself, never the network.
+provideEmbeddedThemeFonts(snapshot.themeFonts ?? null);
 diagramActions.load(snapshot.documents[path]!, path);
 registerIconPacks();
 // DG-116: frames drawing another kind's diagram (the hosts may not import their renderer).

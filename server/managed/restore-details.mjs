@@ -18,11 +18,12 @@ import {
   checkThemeArtwork,
   themeArtworkHashes,
 } from "./theme-artwork-services.mjs";
+import { checkThemeFont, themeFontHashes } from "./theme-font-services.mjs";
 
 /**
  * DG-572 part C2: what belongs to a restored document beside its text: its
  * pictures, blocks, tags, comments, Media, the file it was imported from, and
- * the artwork a theme names. `restore-services.mjs` decides where a document
+ * the artwork and font files a theme names. `restore-services.mjs` decides where a document
  * goes and who reads it; this module reads the backup's parts about it, plans
  * what comes back and writes it inside that document's own transaction.
  *
@@ -49,6 +50,7 @@ export const RESTORE_DETAIL_PARTS = Object.freeze({
   comments: "comments",
   contentDetails: "Media and imported files",
   themeArtwork: "theme artwork",
+  themeFonts: "theme fonts",
   reviewHistory: "publications and proposals",
 });
 /** The record files one run reads into memory; pictures are read one at a time. */
@@ -205,8 +207,9 @@ function parentsFirst(folders) {
  * Reads what the backup holds about the documents of `locals` (each
  * `{sourceDocumentId, kind, text}`). `details` is `{sections, read}`: the
  * manifest's sections by name, and the caller's reader of one listed file.
- * Returns `{lacks, of, artwork, read, section, readRecord}`: the parts the
- * backup does not have, each document's parts, the theme artwork by bare hash,
+ * Returns `{lacks, of, artwork, fonts, read, section, readRecord}`: the parts
+ * the backup does not have, each document's parts, the theme artwork and the
+ * theme fonts by bare hash,
  * a reader that checks length and hash, and for restore-history.mjs the same
  * access to a section and to one record file. Pictures are only listed, never
  * read here.
@@ -242,7 +245,8 @@ export async function readRestoreDetails(details, locals) {
     tags = section("tags"),
     comments = section("comments"),
     content = section("contentDetails"),
-    art = section("themeArtwork");
+    art = section("themeArtwork"),
+    typefaces = section("themeFonts");
   const imagesOf = group(list(images?.files ?? []).map(file), (f) =>
       uuid(f.documentId),
     ),
@@ -378,6 +382,7 @@ export async function readRestoreDetails(details, locals) {
       ]),
     ];
     d.artwork = kind === "theme" ? themeArtworkHashes(source) : [];
+    d.fonts = kind === "theme" ? themeFontHashes(source) : [];
     of.set(id, d);
   }
   return {
@@ -387,6 +392,12 @@ export async function readRestoreDetails(details, locals) {
     of,
     artwork: new Map(
       list(art?.files ?? []).map((f) => [
+        file(f).contentHash.slice("sha256:".length),
+        f,
+      ]),
+    ),
+    fonts: new Map(
+      list(typefaces?.files ?? []).map((f) => [
         file(f).contentHash.slice("sha256:".length),
         f,
       ]),
@@ -628,6 +639,34 @@ export async function storeThemeArtwork(
         bytes: await read(f),
       });
       const put = await tx.themeArtwork.put({
+        tenantId,
+        mediaType: checked.mediaType,
+        bytes: checked.bytes,
+        actorId,
+        requestId,
+      });
+      if (put.hash !== hash) throw new StoreError("backup-integrity-failed");
+    }
+  }
+}
+
+/**
+ * Stores the font files a theme's text names and the tenant lacks, from the
+ * backup (DG-549). Each file is checked as an upload is, and must keep its hash.
+ */
+export async function storeThemeFonts(
+  tx,
+  { read },
+  { tenantId, hashes, fonts, actorId, requestId },
+) {
+  const named = hashes.filter((hash) => fonts.has(hash));
+  for (let at = 0; at < named.length; at += 256) {
+    const part = named.slice(at, at + 256);
+    const held = await tx.themeFonts.known({ tenantId, hashes: part });
+    for (const hash of part) {
+      if (held.has(hash)) continue;
+      const checked = checkThemeFont({ bytes: await read(fonts.get(hash)) });
+      const put = await tx.themeFonts.put({
         tenantId,
         mediaType: checked.mediaType,
         bytes: checked.bytes,

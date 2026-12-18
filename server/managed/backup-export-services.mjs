@@ -8,6 +8,7 @@ import {
 } from "./export-paths.mjs";
 import { assetKind } from "./asset-kinds.mjs";
 import { themeArtworkFormat } from "../../src/spec/theme-artwork-rules.mjs";
+import { themeFontFormat } from "../../src/spec/theme-font-rules.mjs";
 import { OWNED_KIND, mayOwnCharts } from "./owned-charts.mjs";
 import {
   BACKUP_PAGE,
@@ -380,11 +381,13 @@ export function buildBackupManifest({
   blocks = null,
   reviews = null,
   themeArtwork = null,
+  themeFonts = null,
   reviewHistory = null,
   contentDetails = null,
 }) {
   const imageFiles = documentImages?.files ?? [];
   const artworkFiles = themeArtwork?.files ?? [];
+  const fontFiles = themeFonts?.files ?? [];
   const commentFiles = comments
     ? [...comments.files, ...comments.pictures, comments.people]
     : [];
@@ -413,6 +416,7 @@ export function buildBackupManifest({
       ...blockFiles,
       ...reviewFiles,
       ...artworkFiles,
+      ...fontFiles,
       ...sectionFiles(reviewHistory),
       ...sectionFiles(contentDetails),
     ].reduce((n, i) => n + i.byteLength, 0),
@@ -441,6 +445,8 @@ export function buildBackupManifest({
     ...(reviews ? { reviews } : {}),
     // Present only when the tenant holds a theme picture (DG-328).
     ...(themeArtwork ? { themeArtwork } : {}),
+    // Present only when the tenant holds a theme font (DG-549).
+    ...(themeFonts ? { themeFonts } : {}),
     // Present, if empty, in every backup this release writes (DG-572).
     ...(reviewHistory ? { reviewHistory } : {}),
     // Present only when there are such details (DG-572).
@@ -456,7 +462,7 @@ const sectionFiles = (section) =>
  * the documents, the hosted catalog sources, the document images, the comment
  * files, the Shared with me arrangement files, the tag file, the block
  * files, the publication and proposal files with their bytes, the theme
- * pictures, the review history and the content details. Readers
+ * pictures and fonts, the review history and the content details. Readers
  * that check a stored backup against its manifest use this one list.
  */
 export function backupManifestFiles(manifest) {
@@ -474,6 +480,7 @@ export function backupManifestFiles(manifest) {
     ...(manifest?.reviews?.files ?? []),
     ...(manifest?.reviews?.revisionFiles ?? []),
     ...(manifest?.themeArtwork?.files ?? []),
+    ...(manifest?.themeFonts?.files ?? []),
     ...sectionFiles(manifest?.reviewHistory),
     ...sectionFiles(manifest?.contentDetails),
   ].map((f) => ({ path: f.path, contentHash: f.contentHash }));
@@ -685,6 +692,82 @@ export function themeArtworkManifest(plan) {
       contentHash: f.contentHash,
       byteLength: f.byteLength,
       sources: [...f.sources],
+    })),
+  };
+}
+
+// Theme fonts (DG-549, as the theme artwork above): every font file the
+// tenant holds for a theme's typefaces to name by `sha256:<hash>`, written
+// once per hash as `theme-fonts/<hash>.<woff2|ttf|otf>` from the theme font
+// store (migration 147). Uploads no theme names yet are included: the store
+// does not know which drafts name them. The operator restore puts back those
+// a restored theme names.
+export const BACKUP_THEME_FONTS_ROOT = "theme-fonts";
+export const BACKUP_THEME_FONTS_SCOPE = Object.freeze({
+  fonts: "every-stored-theme-font",
+  restore: "supported",
+});
+
+/**
+ * Lists, inside the metadata snapshot, every theme font of the tenant (hash,
+ * type, length) in bounded pages. The bytes are immutable rows, fetched after
+ * the snapshot by hash.
+ */
+async function readThemeFonts(tx, { tenantId }) {
+  const fonts = [];
+  for (let after = null; ;) {
+    const rows = (
+      await tx.query(
+        "SELECT content_hash AS hash, media_type AS type, octet_length(font_bytes)::bigint AS size FROM theme_fonts WHERE tenant_id=$1 AND ($2::text IS NULL OR content_hash>$2) ORDER BY content_hash LIMIT $3",
+        [tenantId, after, BACKUP_PAGE.metadataRows],
+      )
+    ).rows;
+    for (const r of rows) {
+      if (!/^[a-f0-9]{64}$/.test(r.hash ?? "") || !themeFontFormat(r.type))
+        throw inconsistent();
+      fonts.push({
+        hash: r.hash,
+        contentType: r.type,
+        byteLength: asCount(r.size),
+      });
+    }
+    if (rows.length < BACKUP_PAGE.metadataRows) break;
+    after = rows.at(-1).hash;
+  }
+  return fonts;
+}
+
+/**
+ * The theme font files of one backup, one per hash. Deterministic: sorted,
+ * no run ID or time. Null when the tenant holds no theme font.
+ */
+export function planThemeFonts({ fonts }) {
+  if (!fonts?.length) return null;
+  const byHash = new Map();
+  for (const font of fonts) {
+    const format = themeFontFormat(font.contentType);
+    if (!format || byHash.has(font.hash)) throw inconsistent();
+    byHash.set(font.hash, {
+      path: `${BACKUP_THEME_FONTS_ROOT}/${font.hash}.${format}`,
+      hash: font.hash,
+      contentType: font.contentType,
+      contentHash: `sha256:${font.hash}`,
+      byteLength: font.byteLength,
+    });
+  }
+  return { files: [...byHash.values()].sort(byKey("path")) };
+}
+
+/** The manifest's `themeFonts` section: file descriptors only. */
+export function themeFontsManifest(plan) {
+  return {
+    scope: BACKUP_THEME_FONTS_SCOPE,
+    fontCount: plan.files.length,
+    files: plan.files.map((f) => ({
+      path: f.path,
+      contentType: f.contentType,
+      contentHash: f.contentHash,
+      byteLength: f.byteLength,
     })),
   };
 }
@@ -2003,6 +2086,7 @@ async function readSnapshot(tx, { limits, tenantId }) {
   if (documents.length !== asCount(totals.documents)) throw inconsistent();
   const documentImages = await readDocumentImages(tx, { documents });
   const themeArtwork = await readThemeArtwork(tx, { tenantId });
+  const themeFonts = await readThemeFonts(tx, { tenantId });
   const comments = await readComments(tx, {
     liveDocumentIds: new Set(documents.map((d) => d.id)),
   });
@@ -2132,6 +2216,7 @@ async function readSnapshot(tx, { limits, tenantId }) {
     hostedCatalog,
     documentImages,
     themeArtwork,
+    themeFonts,
     comments,
     sharedArrangements,
     tags,
@@ -2244,6 +2329,8 @@ export function createBackupExportServices({
         pictures: snapshot.themeArtwork,
       });
       const artworkFiles = artworkPlan?.files ?? [];
+      const fontPlan = planThemeFonts({ fonts: snapshot.themeFonts });
+      const fontFiles = fontPlan?.files ?? [];
       const historyPlan = planReviewHistory({
         tenantId,
         history: snapshot.reviewHistory,
@@ -2268,9 +2355,9 @@ export function createBackupExportServices({
           limits.maxHistoryBytes
       )
         throw new StoreError("backup-history-capacity-exceeded");
-      // Image, comment, arrangement, tag, block, publication, proposal and
-      // theme picture files count towards the same limits, checked before
-      // any write.
+      // Image, comment, arrangement, tag, block, publication, proposal,
+      // theme picture and theme font files count towards the same limits,
+      // checked before any write.
       if (
         items.length +
           snapshot.hostedCatalog.length +
@@ -2280,7 +2367,8 @@ export function createBackupExportServices({
           tagFiles.length +
           blockFiles.length +
           reviewFiles.length +
-          artworkFiles.length >
+          artworkFiles.length +
+          fontFiles.length >
           limits.maxDocuments ||
         [
           ...items,
@@ -2292,6 +2380,7 @@ export function createBackupExportServices({
           ...blockFiles,
           ...reviewFiles,
           ...artworkFiles,
+          ...fontFiles,
         ].reduce((n, i) => n + i.byteLength, 0) > limits.maxTotalBytes
       )
         throw capacity();
@@ -2460,6 +2549,39 @@ export function createBackupExportServices({
           totalBytes += file.byteLength;
         }
       }
+      // Theme fonts are immutable rows too: fetched by hash in bounded pages
+      // after the snapshot and checked against the hash and length (DG-549).
+      for (const batch of bytePages(fontFiles, page)) {
+        const rows = await store.read(
+          async (tx) =>
+            (
+              await tx.query(
+                "SELECT content_hash AS hash, font_bytes AS bytes FROM theme_fonts WHERE tenant_id=$1 AND content_hash=ANY($2::text[])",
+                [tenantId, batch.map((f) => f.hash)],
+              )
+            ).rows,
+        );
+        const found = new Map(
+          rows
+            .filter((r) => Buffer.isBuffer(r.bytes))
+            .map((r) => [r.hash, r.bytes]),
+        );
+        for (const file of batch) {
+          const bytes = found.get(file.hash);
+          if (!Buffer.isBuffer(bytes)) throw inconsistent();
+          if (
+            bytes.byteLength !== file.byteLength ||
+            sha256(bytes) !== file.contentHash
+          )
+            throw new StoreError("backup-integrity-failed");
+          await writer.writeDocument({
+            path: file.path,
+            bytes,
+            contentHash: file.contentHash,
+          });
+          totalBytes += file.byteLength;
+        }
+      }
       for (const file of recordFiles) {
         await writer.writeDocument({
           path: file.path,
@@ -2492,6 +2614,7 @@ export function createBackupExportServices({
         blocks: blockPlan ? blocksManifest(blockPlan) : null,
         reviews: reviewPlan ? reviewsManifest(reviewPlan) : null,
         themeArtwork: artworkPlan ? themeArtworkManifest(artworkPlan) : null,
+        themeFonts: fontPlan ? themeFontsManifest(fontPlan) : null,
         reviewHistory: historyPlan ? reviewHistoryManifest(historyPlan) : null,
         contentDetails: detailsPlan
           ? contentDetailsManifest(detailsPlan)
@@ -2511,6 +2634,7 @@ export function createBackupExportServices({
           ...blockFiles,
           ...reviewFiles,
           ...artworkFiles,
+          ...fontFiles,
           ...historyFiles,
         ].map((i) => ({
           path: i.path,
@@ -2545,6 +2669,7 @@ export function createBackupExportServices({
         ...(blockPlan ? { blockFileCount: blockFiles.length } : {}),
         ...(reviewPlan ? { reviewFileCount: reviewFiles.length } : {}),
         ...(artworkPlan ? { themeArtworkCount: artworkFiles.length } : {}),
+        ...(fontPlan ? { themeFontCount: fontFiles.length } : {}),
         ...(historyFiles.length
           ? {
               historyFileCount: historyFiles.length,

@@ -11,6 +11,7 @@ import { createByteStore } from "../../server/managed/byte-store.mjs";
 import { createCommentServices } from "../../server/managed/comment-services.mjs";
 import { withRestoreWorld } from "./helpers/restore-world.mjs";
 import { jpegPicture } from "../tests/helpers/theme-pictures.mjs";
+import { woff2Font } from "../tests/helpers/theme-fonts.mjs";
 
 const hex = (b) => createHash("sha256").update(b).digest("hex");
 const sha = (b) => `sha256:${hex(b)}`;
@@ -44,7 +45,7 @@ function png(n) {
 const AT = "2026-11-24T08:00:00.000Z";
 
 // DG-572: what belongs to a document comes back with it: its pictures, blocks, tags, comments,
-// Media, imported file and a theme's artwork, and nobody reads more of it than before.
+// Media, imported file and a theme's artwork and fonts, and nobody reads more of it than before.
 test("a restored document has its pictures, blocks, tags, comments and Media again", () =>
   withRestoreWorld(async (world) => {
     const {
@@ -355,6 +356,30 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
         requestId: randomUUID(),
       }),
     );
+    // DG-549: a typeface whose font file the tenant holds.
+    const typeface = woff2Font(`restore ${randomUUID()}`);
+    themeValue.fonts = { ...themeValue.fonts, display: "House Sans" };
+    themeValue.typefaces = {
+      "House Sans": {
+        files: [{ file: sha(typeface), weight: 400, style: "normal" }],
+      },
+    };
+    await store.transaction((tx) =>
+      tx.themeFonts.put({
+        tenantId,
+        mediaType: "font/woff2",
+        bytes: typeface,
+        actorId: bob.id,
+        requestId: randomUUID(),
+      }),
+    );
+    const storedFont = async () =>
+      (
+        await client.query(
+          "SELECT media_type,font_bytes FROM theme_fonts WHERE tenant_id=$1 AND content_hash=$2",
+          [tenantId, hex(typeface)],
+        )
+      ).rows[0] ?? null;
     const theme = await create(
       bob,
       platform,
@@ -457,7 +482,12 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
       before = new Map();
     for (const d of all) before.set(d.id, await state(d.id));
     const backup = await exportBackup("backup");
-    await lose(all, { assetIds: [...files.keys()], artwork });
+    await lose(all, {
+      assetIds: [...files.keys()],
+      artwork,
+      fonts: [hex(typeface)],
+    });
+    assert.equal(await storedFont(), null, "the font file is lost too");
     await client.query("BEGIN");
     await client.query("SET LOCAL session_replication_role = replica");
     await client.query("DELETE FROM subjects WHERE id=$1", [frank.id]);
@@ -482,6 +512,10 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
       backup,
     );
     assert.deepEqual(applied.results, { created: all.length });
+    // The theme's font file is back, byte for byte, under its hash.
+    const font = await storedFont();
+    assert.equal(font?.media_type, "font/woff2");
+    assert.ok(font.font_bytes.equals(typeface), "the same font bytes again");
     assert.deepEqual(
       (await state(board.id)).comments.map((c) => [
         c.body,
@@ -544,6 +578,23 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
     const again = await cli(operator, ["--all"], backup);
     assert.deepEqual(again.summary, { "skip-identical": all.length });
 
+    // --- A font file changed after the backup was written is refused, as artwork is. ---
+    const changedFont = `${backup}-font`;
+    await cp(backup, changedFont, { recursive: true });
+    const fontPath = join(
+      changedFont,
+      ...JSON.parse(
+        await readFile(join(changedFont, BACKUP_MANIFEST_NAME), "utf8"),
+      ).themeFonts.files[0].path.split("/"),
+    );
+    const altered = Buffer.from(typeface);
+    altered[altered.length - 1] ^= 1;
+    await writeFile(fontPath, altered);
+    await assert.rejects(cli(operator, ["--all"], changedFont), {
+      code: "backup-integrity-failed",
+    });
+    assert.ok((await storedFont()).font_bytes.equals(typeface));
+
     // --- A live document: its version comes back with its blocks, and it keeps the rest. ---
     await store.transaction(async (tx) => {
       await tx.tags.lock("document", report.id);
@@ -596,6 +647,7 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
     for (const part of [
       "documentImages",
       "themeArtwork",
+      "themeFonts",
       "comments",
       "tags",
       "blocks",
@@ -614,6 +666,7 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
       "comments",
       "Media and imported files",
       "theme artwork",
+      "theme fonts",
       "publications and proposals",
     ]);
     assert.deepEqual(detailsOf(poorer, own.d.id), { picturesMissing: 1 });

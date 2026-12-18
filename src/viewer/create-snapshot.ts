@@ -38,9 +38,20 @@ import {
 import { publishedStyle } from "./published-style";
 import {
   contentThemeKey,
+  effectiveThemeOf,
+  isEffectiveTheme,
   resolveContentTheme,
+  type ContentThemeDocument,
   type ContentThemeInput,
+  type ResolvedContentTheme,
 } from "../themes/content-root.mjs";
+// DG-549 part 2: the theme's own font files, embedded.
+import { typefaceHashes } from "../spec/theme-typefaces.mjs";
+import { themeFontFormat } from "../spec/theme-font-rules.mjs";
+import {
+  withUsableTypefaces,
+  type EffectiveTheme,
+} from "../spec/theme-resolution.mjs";
 import type { WorkspaceStyleConfig } from "../style/types";
 interface SnapshotInput {
   text: string;
@@ -52,6 +63,14 @@ interface SnapshotInput {
    * the viewer's own stylesheet carries it.
    */
   contentTheme?: ContentThemeInput | null;
+  /**
+   * DG-549 part 2: a stored font file of the theme (`sha256:<hash>`), its media type and bytes;
+   * null when the tenant does not hold it (the theme then draws that role in the base font, as
+   * the canvas does). Without it a theme naming font files cannot be published.
+   */
+  loadThemeFont?(
+    file: string,
+  ): Promise<{ mediaType: string; bytes: Uint8Array } | null>;
   /** What the canvas showed beyond the text (direction choice, folds, note sizes). */
   view?: PublishedViewState;
   /** DG-234: the technical lens's detail level shown; `faithful` (or absent) is not stored. */
@@ -114,6 +133,80 @@ function refusalOf(failures: Map<string, { reason: string; from: string }>) {
     return `Cannot embed referenced diagram "${path}": ${why} It is linked from ${from}.`;
   });
   return `${sentences.join(" ")} Fix or remove ${failures.size > 1 ? "each link" : "the link"} and publish again.`;
+}
+
+const FONT_FILE_SIZE_REFUSAL =
+  "The theme's font files exceed the publish size limit. Name fewer font files in the theme, or smaller ones, and publish again.";
+
+/** Base64 of `bytes`, in slices so a large font does not overflow the argument list. */
+function base64Of(bytes: Uint8Array): string {
+  let text = "";
+  for (let at = 0; at < bytes.length; at += 0x8000)
+    text += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
+  return btoa(text);
+}
+
+/**
+ * DG-549 part 2: the content theme a snapshot embeds and its font files. Every file the theme's
+ * typefaces name is read and embedded whole; a file the tenant does not hold leaves its family
+ * out, so that role draws in the base font, as on the canvas (only an effective theme or a theme
+ * document can be resolved again that way; resolved values naming a missing file refuse). Past the
+ * publish size limit the whole publish is refused, never published without its fonts.
+ */
+async function embeddedTheme(
+  input: SnapshotInput,
+  sizeSoFar: number,
+): Promise<{
+  contentTheme: ResolvedContentTheme | null;
+  fonts: Record<string, string> | null;
+}> {
+  if (!contentThemeKey(input.contentTheme))
+    return { contentTheme: null, fonts: null };
+  const resolved = resolveContentTheme(input.contentTheme);
+  const hashes = typefaceHashes(resolved.typefaces);
+  if (!hashes.length) return { contentTheme: resolved, fonts: null };
+  if (!input.loadThemeFont)
+    throw new Error(
+      "Cannot publish this diagram: its theme's font files cannot be read here.",
+    );
+  const fonts: Record<string, string> = {};
+  let size = sizeSoFar;
+  for (const hash of hashes) {
+    const font = await input.loadThemeFont(`sha256:${hash}`);
+    if (!font) continue;
+    const format = themeFontFormat(font.mediaType);
+    if (!format)
+      throw new Error(
+        "Cannot publish this diagram: a font file of its theme is not a font.",
+      );
+    const url = `data:${font.mediaType};base64,${base64Of(font.bytes)}`;
+    size += url.length;
+    if (size > MAX_SNAPSHOT_BYTES) throw new Error(FONT_FILE_SIZE_REFUSAL);
+    fonts[hash] = url;
+  }
+  const held = Object.keys(fonts);
+  if (held.length === hashes.length) return { contentTheme: resolved, fonts };
+  const theme = input.contentTheme;
+  const effective = isEffectiveTheme(theme)
+    ? theme
+    : theme && "theme" in theme && typeof theme.theme === "string"
+      ? effectiveThemeOf(theme as ContentThemeDocument)
+      : null;
+  if (!effective)
+    throw new Error(
+      "Cannot publish this diagram: a font file of its theme is not held.",
+    );
+  const kept = resolveContentTheme(
+    withUsableTypefaces(effective, new Set(held)) as EffectiveTheme,
+  );
+  const named = new Set(typefaceHashes(kept.typefaces));
+  const keptFonts = Object.fromEntries(
+    Object.entries(fonts).filter(([hash]) => named.has(hash)),
+  );
+  return {
+    contentTheme: kept,
+    fonts: Object.keys(keptFonts).length ? keptFonts : null,
+  };
 }
 
 /** Resolve only reachable public content. No raw source/catalog is retained in the snapshot. */
@@ -412,14 +505,14 @@ export async function createViewerSnapshot(
     if (sourceSize > MAX_SNAPSHOT_BYTES)
       throw new Error("The embedded icons exceed the publish size limit.");
   }
+  const themed = await embeddedTheme(input, sourceSize);
   const result: ViewerSnapshot = {
     version: 1,
     root: "published.yaml",
     theme: input.theme,
     style: publishedStyle(input.theme, input.workspaceStyles, rootAst.style),
-    ...(contentThemeKey(input.contentTheme)
-      ? { contentTheme: resolveContentTheme(input.contentTheme) }
-      : {}),
+    ...(themed.contentTheme ? { contentTheme: themed.contentTheme } : {}),
+    ...(themed.fonts ? { themeFonts: themed.fonts } : {}),
     documents,
     catalog,
     icons: embedded,

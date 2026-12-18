@@ -8,6 +8,7 @@ import {
 } from "./design-resolution.mjs";
 import { contentSubjects, followOutcome } from "./design-impact.mjs";
 import { packageMembers } from "./design-packages.mjs";
+import { withStoredTypefaces } from "./theme-font-services.mjs";
 
 /**
  * DG-552: what proposed designs look like before anyone approves them. `designPreview` answers
@@ -330,7 +331,13 @@ export async function designPreview(
       version: d.manifest.version,
       previousVersion: d.previousVersion,
       manifest: d.manifest,
-      theme: themes.of(presented(resolved.get(d), artwork)),
+      // DG-549 part 2: the preview draws the font files the story would draw, no other.
+      theme: themes.of(
+        await withStoredTypefaces(tx, {
+          tenantId,
+          presented: presented(resolved.get(d), artwork),
+        }),
+      ),
       contract:
         d.kind === "story-template"
           ? ((await contractOf(d.manifest)) ?? null)

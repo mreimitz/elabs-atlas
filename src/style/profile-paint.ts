@@ -23,6 +23,7 @@ export function profileVariables(profile: StyleProfile): CSSProperties {
     fontFamily:
       profile.typography.family === "inherit"
         ? undefined
-        : "Inter, var(--font-sans)",
+        : // DG-549: a theme's own body font (a private name) first, when the scope has one.
+          "var(--atlas-typeface-body, Inter), Inter, var(--font-sans)",
   } as CSSProperties;
 }

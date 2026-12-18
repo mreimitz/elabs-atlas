@@ -56,6 +56,7 @@ import {
 } from "./contents";
 import { contentThemeRoot } from "../../themes/content-root.mjs";
 import { ContentThemeValues } from "../../themes/content-theme-context";
+import { typefaceRootAttributes } from "../../design/theme-typefaces-client";
 
 export const PRINT_LABELS = {
   contents: "Contents",
@@ -190,6 +191,7 @@ export function PrintView({
                           : undefined
                       }
                       data-atlas-theme={theme["data-atlas-theme"]}
+                      {...typefaceRootAttributes(theme.style)}
                       style={theme.style}
                       // No background of its own: the page paints the paper (`print.css`), and the page
                       // artwork sits between the paper and the content (owner finding 2026-10-19: an opaque

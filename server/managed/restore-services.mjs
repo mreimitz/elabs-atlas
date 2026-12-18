@@ -39,6 +39,7 @@ import {
   storedDetails,
   storeImageAsset,
   storeThemeArtwork,
+  storeThemeFonts,
   writeAfterVersion,
   writeBeforeVersion,
 } from "./restore-details.mjs";
@@ -99,7 +100,7 @@ import { RESTORE_TEST_KINDS } from "./restore-test-status.mjs";
  * person's draft whether or not it checks. Which kinds come back, and why one
  * does not, is the register in `content-coverage.mjs`. A catalog entry comes
  * back as a document of its folder; it claims no slot of the Catalog. Its
- * pictures, blocks, tags, comments, Media and theme artwork come back with it
+ * pictures, blocks, tags, comments, Media, theme artwork and theme fonts come back with it
  * (`restore-details.mjs`).
  *
  * A document that comes back under its own id, as it was, brings its releases with it: its
@@ -1245,10 +1246,12 @@ export function createRestoreServices(config) {
             { mediaType: f.contentType, byteLength: f.byteLength },
           ]),
         })),
-        // DG-549: the typefaces' warnings, against the fonts the tenant holds.
+        // DG-549: the typefaces' warnings, against the fonts the tenant holds
+        // and those the restore stores with the theme.
         ...(await themeFontDiagnostics(tx, {
           tenantId: c.settings.tenantId,
           text: l.text,
+          available: [...run.backed.fonts.keys()],
         })),
       );
     return captured;
@@ -1913,7 +1916,7 @@ export function createRestoreServices(config) {
           };
         // The document and version rows exist; what the version links and pins does not yet.
         const before = async () => {
-          if (l.kind === "theme")
+          if (l.kind === "theme") {
             await storeThemeArtwork(tx, io, {
               tenantId: c.settings.tenantId,
               hashes: what.details.artwork,
@@ -1921,6 +1924,14 @@ export function createRestoreServices(config) {
               actorId: what.actorId,
               requestId,
             });
+            await storeThemeFonts(tx, io, {
+              tenantId: c.settings.tenantId,
+              hashes: what.details.fonts,
+              fonts: backed.fonts,
+              actorId: what.actorId,
+              requestId,
+            });
+          }
           const written = await writeBeforeVersion(tx, io, what);
           what.refused = written.refused;
           what.assetIds = written.assetIds;
@@ -2070,6 +2081,7 @@ export function createRestoreServices(config) {
       plan: history,
       documents,
       artwork: backed.artwork,
+      fonts: backed.fonts,
       tenantId: c.settings.tenantId,
       actorId: actor.id,
       at,

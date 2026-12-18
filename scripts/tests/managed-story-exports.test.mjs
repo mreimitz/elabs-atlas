@@ -2454,6 +2454,66 @@ test("exports scope theme artwork to the authorized template and invalidate cach
   );
 });
 
+test("exports grant the contract's font files and redraw when a role draws another face (DG-549)", async () => {
+  const actor = person();
+  const template = {
+    name: "comparison",
+    version: "1.0.0",
+    publicationId: randomUUID(),
+  };
+  const a = "a".repeat(64);
+  const b = "b".repeat(64);
+  const face = (hash) => ({
+    files: [{ file: `sha256:${hash}`, weight: 400, style: "normal" }],
+  });
+  let fonts = { display: "Acme Display", body: "Acme Sans" };
+  const minted = [];
+  const f = setup({
+    manifest: { ...fixture.manifest, template },
+    exportOptions: {
+      presentationContracts: {
+        contract: async () => ({
+          publicationId: template.publicationId,
+          theme: {
+            effective: {
+              fonts,
+              typefaces: { "Acme Display": face(a), "Acme Sans": face(b) },
+            },
+          },
+        }),
+      },
+      renderGrants: {
+        origin: ORIGIN,
+        mint: ({ manifest }) => {
+          minted.push(manifest.themeFonts);
+          return { grant: "grant" };
+        },
+        end: () => {},
+      },
+    },
+  });
+  const input = {
+    actor,
+    storyId: STORY,
+    scene: fixture.pages[0].key,
+    width: 480,
+  };
+  await f.exports.thumbnail(input);
+  await f.exports.thumbnail(input);
+  assert.equal(f.service.jobs.length, 1);
+  fonts = { display: "Acme Sans", body: "Acme Display" };
+  await f.exports.thumbnail(input);
+  assert.equal(
+    f.service.jobs.length,
+    2,
+    "the same files under swapped roles are not a stale cached thumbnail",
+  );
+  assert.deepEqual(minted, [
+    [a, b],
+    [a, b],
+  ]);
+});
+
 for (const method of ["thumbnail", "renderImages"]) {
   test(`${method} caches artwork mappings independently of hash grants and key order`, async () => {
     const actor = person();

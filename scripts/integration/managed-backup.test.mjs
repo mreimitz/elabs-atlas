@@ -35,6 +35,7 @@ import { createContentCompatibility } from "../../server/managed/content-compati
 import { createCatalogCompatibility } from "../../server/managed/catalog-compatibility.mjs";
 import { openBackup, runBackupCli } from "../backup-managed.mjs";
 import { runNightlyBackup } from "../backup-nightly.mjs";
+import { ttfFont, woff2Font } from "../tests/helpers/theme-fonts.mjs";
 
 const url = process.env.ATLAS_DB_TEST_URL,
   container = process.env.ATLAS_DB_TEST_CONTAINER;
@@ -767,6 +768,29 @@ test("nightly backup of every live document as the atlas_backup role against act
         requestId: randomUUID(),
       }),
     );
+    // --- Theme fonts (DG-549): a font file uploaded for a theme's typeface,
+    // stored the way the upload stores it, and another tenant's font, which
+    // is not exported. ---
+    const themeFont = woff2Font(`backup ${randomBytes(4).toString("hex")}`);
+    const otherTenantFont = ttfFont("other tenant");
+    await store.transaction((tx) =>
+      tx.themeFonts.put({
+        tenantId,
+        mediaType: "font/woff2",
+        bytes: themeFont,
+        actorId: alice.id,
+        requestId: randomUUID(),
+      }),
+    );
+    await store.transaction((tx) =>
+      tx.themeFonts.put({
+        tenantId: randomUUID(),
+        mediaType: "font/ttf",
+        bytes: otherTenantFont,
+        actorId: alice.id,
+        requestId: randomUUID(),
+      }),
+    );
 
     // --- Content details (DG-572): a media picture in a folder and the file
     // the lake was imported from, the same kind of picture on the deleted
@@ -1321,6 +1345,10 @@ test("nightly backup of every live document as the atlas_backup role against act
       "theme_artwork.image_bytes",
       "theme_artwork.media_type",
       "theme_artwork.tenant_id",
+      "theme_fonts.content_hash",
+      "theme_fonts.font_bytes",
+      "theme_fonts.media_type",
+      "theme_fonts.tenant_id",
     ]);
     assert.equal(
       (
@@ -2193,6 +2221,30 @@ test("nightly backup of every live document as the atlas_backup role against act
       JSON.stringify(manifest).includes(sha(otherTenantPicture).slice(7)),
       false,
     );
+    // Theme fonts (DG-549): the tenant's uploaded font, byte-exact, once
+    // under its hash with its media type; nothing of another tenant's.
+    const fontHash = sha(themeFont);
+    assert.deepEqual(manifest.themeFonts, {
+      scope: { fonts: "every-stored-theme-font", restore: "supported" },
+      fontCount: 1,
+      files: [
+        {
+          path: `theme-fonts/${fontHash.slice(7)}.woff2`,
+          contentType: "font/woff2",
+          contentHash: fontHash,
+          byteLength: themeFont.byteLength,
+        },
+      ],
+    });
+    const fontFile = await commentFile(
+      `theme-fonts/${fontHash.slice(7)}.woff2`,
+    );
+    assert.ok(fontFile.equals(themeFont));
+    assert.equal(report.themeFontCount, 1);
+    assert.equal(
+      JSON.stringify(manifest).includes(sha(otherTenantFont).slice(7)),
+      false,
+    );
     assert.equal(JSON.stringify(manifest).includes(goneImage.id), false);
     assert.match(saved.headRevisionId, /^[0-9a-f-]{36}$/);
     assert.equal(at(docs.lake).revisionId, saved.headRevisionId);
@@ -2654,7 +2706,8 @@ test("nightly backup of every live document as the atlas_backup role against act
       // file, its picture and the people file; the secret draft's comments
       // left with the draft), Alice's and Bob's arrangement files, the
       // image the lake's head links, the tags file (DG-319), the tenant's
-      // one theme artwork picture (DG-328), the lake's blocks file (DG-80)
+      // one theme artwork picture (DG-328), its one theme font (DG-549), the
+      // lake's blocks file (DG-80)
       // and the five publication, proposal and folder request files with
       // the lake's published bytes (DG-80). The review history and the
       // content details (DG-572) are counted on their own.
@@ -2664,7 +2717,7 @@ test("nightly backup of every live document as the atlas_backup role against act
       const historyFiles = ls().filter(inHistory);
       assert.equal(
         ls().length - historyFiles.length,
-        pushedSecret + 1 + 3 + 2 + 1 + 1 + 1 + 1 + 5,
+        pushedSecret + 1 + 3 + 2 + 1 + 1 + 1 + 1 + 1 + 5,
       );
       for (const start of historyRoots)
         assert.ok(
@@ -2680,6 +2733,10 @@ test("nightly backup of every live document as the atlas_backup role against act
       assert.deepEqual(
         ls().filter((p) => p.startsWith("theme-artwork/")),
         [`theme-artwork/${sha(themePicture).slice(7)}.svg`],
+      );
+      assert.deepEqual(
+        ls().filter((p) => p.startsWith("theme-fonts/")),
+        [`theme-fonts/${sha(themeFont).slice(7)}.woff2`],
       );
       assert.deepEqual(
         ls().filter((p) => p.startsWith("tags/")),

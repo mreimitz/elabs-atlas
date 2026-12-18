@@ -45,6 +45,7 @@ import {
 } from "../themes/content-root.mjs";
 import { DARK_THEME, LIGHT_THEME } from "../themes/app-theme";
 import { MAX_SNAPSHOT_BYTES } from "./snapshot-json";
+import { typefaceHashes } from "../spec/theme-typefaces.mjs"; // DG-549 part 2
 export { MAX_SNAPSHOT_BYTES, safeSnapshotJson } from "./snapshot-json";
 export interface EmbeddedIcon {
   label: string;
@@ -59,6 +60,11 @@ export interface ViewerSnapshot {
   style: PublishedStyle;
   /** DG-324: a theme other than the corporate default, as resolved values. */
   contentTheme?: ResolvedContentTheme;
+  /**
+   * DG-549 part 2: every font file `contentTheme.typefaces` names, embedded by bare hash as a
+   * `data:font/<format>;base64,` address, so the page draws them without reading the network.
+   */
+  themeFonts?: Record<string, string>;
   documents: Record<string, string>;
   catalog: CatalogEntry[];
   icons: Record<string, EmbeddedIcon>;
@@ -808,6 +814,7 @@ export function validateSnapshot(
           "theme",
           "style",
           "contentTheme",
+          "themeFonts", // DG-549 part 2
           "documents",
           "catalog",
           "icons",
@@ -972,8 +979,42 @@ export function validateSnapshot(
   validatePublishedStyle(value.style, value.theme, rootData.style);
   if (value.contentTheme !== undefined)
     validateResolvedContentTheme(value.contentTheme);
+  validateThemeFonts(value.themeFonts, value.contentTheme);
   if (JSON.stringify(value).length > MAX_SNAPSHOT_BYTES)
     throw new Error("The published snapshot exceeds its size limit.");
+}
+
+const EMBEDDED_FONT =
+  /^data:font\/(?:woff2|ttf|otf);base64,[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * DG-549 part 2: the embedded font files are exactly those the content theme's typefaces name,
+ * each a font data address. A file named but not embedded would make the page read the network;
+ * one embedded but not named is content no theme asked for. Either refuses the snapshot.
+ */
+function validateThemeFonts(
+  fonts: unknown,
+  contentTheme: ResolvedContentTheme | undefined,
+): void {
+  const named = typefaceHashes(contentTheme?.typefaces);
+  if (fonts === undefined) {
+    if (named.length)
+      throw new Error(
+        "The published theme names font files it does not embed.",
+      );
+    return;
+  }
+  if (!object(fonts))
+    throw new Error("The published snapshot has invalid theme fonts.");
+  const keys = Object.keys(fonts).sort();
+  if (
+    keys.length !== named.length ||
+    keys.some((key, index) => key !== named[index]) ||
+    Object.values(fonts).some(
+      (url) => typeof url !== "string" || !EMBEDDED_FONT.test(url),
+    )
+  )
+    throw new Error("The published snapshot has invalid theme fonts.");
 }
 
 /** Validate references and story targets against exactly what the customer receives. */

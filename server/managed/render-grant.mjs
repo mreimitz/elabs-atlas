@@ -91,7 +91,8 @@ export const MAX_RENDER_GRANT_TTL_MS = 120_000;
 /** Issue times up to this far in the future (another web replica's clock) are accepted. */
 const CLOCK_SKEW_MS = 5_000;
 /**
- * At most this many publications, revisions and design pictures in one grant's scope, a placed
+ * At most this many publications, revisions, design pictures and font files (DG-549 part 2) in
+ * one grant's scope, a placed
  * chart or diagram counted once however many slides place it. Past it the job is refused
  * (`render-scope-too-large`), never drawn in part.
  */
@@ -159,6 +160,8 @@ export const GRANT_DEPENDENCIES = Object.freeze([
   "history",
   "catalog",
   "themeArtwork",
+  // DG-549 part 2: the font files of the story's theme (`/api/v1/theme-fonts?font=`).
+  "themeFonts",
   // DG-575: what the job's slides place (`/references?view=live`).
   "references",
 ]);
@@ -178,8 +181,9 @@ function expandId(text) {
   return UUID.test(id) && compactId(id) === text ? id : null;
 }
 /**
- * The scope in the claims: `{ s, p: [pub], r: [doc + rev], a?: [hash], f?: [index], d?: draft }`,
- * ids compact. `f` names the `references` by their position in `p` followed by `r`.
+ * The scope in the claims: `{ s, p: [pub], r: [doc + rev], a?: [hash], t?: [hash], f?: [index],
+ * d?: draft }`, ids compact. `f` names the `references` by their position in `p` followed by `r`;
+ * `t` holds the theme's font files (DG-549 part 2) as `a` its pictures.
  */
 function compactScope(scope) {
   const reads = [...scope.publications, ...scope.revisions];
@@ -194,6 +198,13 @@ function compactScope(scope) {
           ),
         }
       : {}),
+    ...(scope.fonts?.length
+      ? {
+          t: scope.fonts.map((hash) =>
+            Buffer.from(hash, "hex").toString("base64url"),
+          ),
+        }
+      : {}),
     ...(scope.references?.length
       ? { f: scope.references.map((root) => reads.indexOf(root)) }
       : {}),
@@ -204,7 +215,7 @@ function compactScope(scope) {
 function expandScope(value) {
   if (
     !isPlain(value) ||
-    !exactKeys(value, ["s", "p", "r"], ["a", "f", "d"]) ||
+    !exactKeys(value, ["s", "p", "r"], ["a", "t", "f", "d"]) ||
     (value.d !== undefined &&
       (typeof value.d !== "string" || !COMPACT.test(value.d))) ||
     (value.f !== undefined &&
@@ -212,6 +223,14 @@ function expandScope(value) {
     (value.a !== undefined &&
       (!Array.isArray(value.a) ||
         !value.a.every(
+          (hash) =>
+            typeof hash === "string" &&
+            /^[A-Za-z0-9_-]{43}$/.test(hash) &&
+            Buffer.from(hash, "base64url").toString("base64url") === hash,
+        ))) ||
+    (value.t !== undefined &&
+      (!Array.isArray(value.t) ||
+        !value.t.every(
           (hash) =>
             typeof hash === "string" &&
             /^[A-Za-z0-9_-]{43}$/.test(hash) &&
@@ -248,6 +267,13 @@ function expandScope(value) {
     ...(value.a?.length
       ? {
           artwork: value.a.map((hash) =>
+            Buffer.from(hash, "base64url").toString("hex"),
+          ),
+        }
+      : {}),
+    ...(value.t?.length
+      ? {
+          fonts: value.t.map((hash) =>
             Buffer.from(hash, "base64url").toString("hex"),
           ),
         }
@@ -389,12 +415,18 @@ function validScope(scope) {
     exactKeys(
       scope,
       ["story", "publications", "revisions"],
-      ["artwork", "references", "designDraft"],
+      ["artwork", "fonts", "references", "designDraft"],
     ) &&
     (scope.designDraft === undefined || uuid(scope.designDraft)) &&
     (scope.artwork === undefined ||
       stringList(
         scope.artwork,
+        (hash) => /^[a-f0-9]{64}$/.test(hash),
+        MAX_RENDER_GRANT_READS,
+      )) &&
+    (scope.fonts === undefined ||
+      stringList(
+        scope.fonts,
         (hash) => /^[a-f0-9]{64}$/.test(hash),
         MAX_RENDER_GRANT_READS,
       )) &&
@@ -411,7 +443,8 @@ function validScope(scope) {
     ) &&
     scope.publications.length +
       scope.revisions.length +
-      (scope.artwork?.length ?? 0) <=
+      (scope.artwork?.length ?? 0) +
+      (scope.fonts?.length ?? 0) <=
       MAX_RENDER_GRANT_READS &&
     // DG-575: only a story of this scope may have its references read.
     (scope.references === undefined ||
@@ -556,7 +589,8 @@ export function createRenderGrants({
       Array.isArray(scope?.revisions) &&
       scope.publications.length +
         scope.revisions.length +
-        (scope.artwork?.length ?? 0) >
+        (scope.artwork?.length ?? 0) +
+        (scope.fonts?.length ?? 0) >
         MAX_RENDER_GRANT_READS
     )
       throw new RenderJobError("render-scope-too-large", 413);

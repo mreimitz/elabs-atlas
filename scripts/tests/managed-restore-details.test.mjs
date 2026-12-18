@@ -6,7 +6,10 @@ import {
   planRestoreDetails,
   readRestoreDetails,
   RESTORE_DETAIL_PARTS,
+  storeThemeFonts,
 } from "../../server/managed/restore-details.mjs";
+import { themeFontDiagnostics } from "../../server/managed/theme-font-services.mjs";
+import { ttfFont, woff2Font } from "./helpers/theme-fonts.mjs";
 import { sourcePictureIds } from "../../server/managed/asset-services.mjs";
 import { themeArtworkHashes } from "../../server/managed/theme-artwork-services.mjs";
 import { formatRestoreReport } from "../restore-managed.mjs";
@@ -445,6 +448,177 @@ test("what a text names: pictures by kind, artwork only in a theme", () => {
   const hash = "a".repeat(64);
   assert.deepEqual(themeArtworkHashes("not: a theme\n"), []);
   assert.ok(Array.isArray(themeArtworkHashes(`art: sha256:${hash}\n`)));
+});
+
+// DG-549: the font files a theme's typefaces name come back with the theme.
+const bare = (bytes) => sha(bytes).slice("sha256:".length);
+const fontTheme = (...hashes) =>
+  [
+    "typefaces:",
+    '  "House Sans":',
+    "    files:",
+    ...hashes.flatMap((hash, n) => [
+      `      - file: sha256:${hash}`,
+      `        weight: ${(n + 4) * 100}`,
+      "        style: normal",
+    ]),
+    "",
+  ].join("\n");
+const fontsBackup = (...fonts) =>
+  backup((put) => ({
+    themeFonts: {
+      scope: { fonts: "every-stored-theme-font", restore: "supported" },
+      fontCount: fonts.length,
+      files: fonts.map(([bytes, ext, type]) =>
+        put(`theme-fonts/${bare(bytes)}.${ext}`, bytes, { contentType: type }),
+      ),
+    },
+  }));
+/** A theme font store in memory: `known` answers the held hashes, `put` stores. */
+function fontStore(held = [], { wrongHash = false } = {}) {
+  const stored = new Map(held.map((bytes) => [bare(bytes), bytes]));
+  const puts = [];
+  return {
+    stored,
+    puts,
+    tx: {
+      themeFonts: {
+        known: async ({ hashes }) =>
+          new Map(
+            hashes
+              .filter((hash) => stored.has(hash))
+              .map((hash) => [hash, { mediaType: "font/woff2" }]),
+          ),
+        put: async ({ tenantId, mediaType, bytes, actorId, requestId }) => {
+          const hash = wrongHash ? "f".repeat(64) : bare(bytes);
+          puts.push({ tenantId, mediaType, hash, actorId, requestId });
+          stored.set(hash, Buffer.from(bytes));
+          return { hash, created: true };
+        },
+      },
+    },
+  };
+}
+
+test("theme fonts: read from the backup by hash, named only by a theme", async () => {
+  const woff2 = woff2Font("restore"),
+    ttf = ttfFont("restore");
+  const b = fontsBackup(
+    [woff2, "woff2", "font/woff2"],
+    [ttf, "ttf", "font/ttf"],
+  );
+  const theme = await readRestoreDetails(
+    b.details,
+    locals(fontTheme(bare(woff2), bare(ttf), bare(woff2)), "theme"),
+  );
+  assert.equal(theme.lacks.includes("themeFonts"), false);
+  assert.deepEqual(
+    [...theme.fonts.keys()].sort(),
+    [bare(woff2), bare(ttf)].sort(),
+  );
+  assert.deepEqual(theme.of.get(DOC).fonts, [bare(woff2), bare(ttf)]);
+  // Fonts are only listed here, never read.
+  assert.deepEqual(b.read, []);
+  // A document that is not a theme names no font, whatever its text says.
+  const doc = await readRestoreDetails(
+    b.details,
+    locals(fontTheme(bare(woff2))),
+  );
+  assert.deepEqual(doc.of.get(DOC).fonts, []);
+  // Without the section the backup lacks theme fonts.
+  const none = await readRestoreDetails(
+    backup(() => ({})).details,
+    locals(fontTheme(bare(woff2)), "theme"),
+  );
+  assert.ok(none.lacks.includes("themeFonts"));
+  assert.equal(none.fonts.size, 0);
+});
+
+test("theme fonts: the restore stores only the missing ones, byte for byte, and refuses a changed file", async () => {
+  const woff2 = woff2Font("restore"),
+    ttf = ttfFont("restore"),
+    absent = woff2Font("not in the backup");
+  const store = async (b, world, hashes) => {
+    const read = await readRestoreDetails(
+      b.details,
+      locals(fontTheme(...hashes), "theme"),
+    );
+    await storeThemeFonts(world.tx, read, {
+      tenantId: id(90),
+      hashes: read.of.get(DOC).fonts,
+      fonts: read.fonts,
+      actorId: ALICE,
+      requestId: "restore-request",
+    });
+    return read;
+  };
+  const b = fontsBackup(
+    [woff2, "woff2", "font/woff2"],
+    [ttf, "ttf", "font/ttf"],
+  );
+  // The tenant still holds the WOFF2 file; a font the backup lacks stays unknown.
+  const world = fontStore([woff2]);
+  await store(b, world, [bare(woff2), bare(ttf), bare(absent)]);
+  assert.deepEqual(world.puts, [
+    {
+      tenantId: id(90),
+      mediaType: "font/ttf",
+      hash: bare(ttf),
+      actorId: ALICE,
+      requestId: "restore-request",
+    },
+  ]);
+  assert.ok(world.stored.get(bare(ttf)).equals(ttf));
+  assert.deepEqual(b.read, [`theme-fonts/${bare(ttf)}.ttf`]);
+  assert.equal(world.stored.has(bare(absent)), false);
+
+  // A font file changed after the backup was written is refused, as artwork is.
+  const tampered = fontsBackup([ttf, "ttf", "font/ttf"]);
+  const changed = Buffer.from(ttf);
+  changed[changed.length - 1] ^= 1;
+  tampered.files.set(`theme-fonts/${bare(ttf)}.ttf`, changed);
+  const untouched = fontStore();
+  await assert.rejects(
+    store(tampered, untouched, [bare(ttf)]),
+    refused("backup-integrity-failed"),
+  );
+  assert.deepEqual(untouched.puts, []);
+  // Bytes that are no font fail the upload's own check.
+  const notFont = Buffer.from("not a font at all, only text");
+  await assert.rejects(
+    store(fontsBackup([notFont, "ttf", "font/ttf"]), fontStore(), [
+      bare(notFont),
+    ]),
+    refused("invalid-upload"),
+  );
+  // A store that keeps the file under another hash refuses the restore.
+  await assert.rejects(
+    store(
+      fontsBackup([ttf, "ttf", "font/ttf"]),
+      fontStore([], { wrongHash: true }),
+      [bare(ttf)],
+    ),
+    refused("backup-integrity-failed"),
+  );
+});
+
+test("a font the restore stores with the theme is not reported unknown", async () => {
+  const ttf = ttfFont("restore");
+  const tx = fontStore().tx;
+  const text = fontTheme(bare(ttf));
+  const warned = await themeFontDiagnostics(tx, { tenantId: id(90), text });
+  assert.deepEqual(
+    warned.map((d) => d.code),
+    ["font-unknown"],
+  );
+  assert.deepEqual(
+    await themeFontDiagnostics(tx, {
+      tenantId: id(90),
+      text,
+      available: [bare(ttf)],
+    }),
+    [],
+  );
 });
 
 test("the report says what comes back with a document and what the backup lacks", () => {

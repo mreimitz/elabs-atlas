@@ -1632,6 +1632,85 @@ test("server: theme artwork grants read exact scoped bytes as the person", async
   assert.deepEqual(fixture.calls, ["themeArtwork.read"]);
 });
 
+test("theme font render grants admit only their resolved hashes and remain read only (DG-549)", async () => {
+  assert.ok(GRANT_DEPENDENCIES.includes("themeFonts"));
+  const actor = person();
+  const { grants } = grantsFor(actor);
+  const hash = "c".repeat(64);
+  const target = `/api/v1/theme-fonts?font=sha256%3A${hash}`;
+  const { grant } = grants.mint({
+    jobId: randomUUID(),
+    actor,
+    manifest: { ...manifest, themeFonts: [hash] },
+  });
+  const verified = await grants.verify(verifyInput(grant, { target }));
+  assert.deepEqual(verified.claims.scope.fonts, [hash]);
+  assert.equal(verified.claims.scope.artwork, undefined);
+  await assert.rejects(
+    grants.verify(
+      verifyInput(grant, { target: target.replace(hash, "d".repeat(64)) }),
+    ),
+    refusedWith("path", 403),
+  );
+  // A font hash does not open the picture read, nor a picture hash the font read.
+  await assert.rejects(
+    grants.verify(
+      verifyInput(grant, {
+        target: `/api/v1/theme-artwork?image=sha256%3A${hash}`,
+      }),
+    ),
+    refusedWith("path", 403),
+  );
+  await assert.rejects(
+    grants.verify(verifyInput(grant, { method: "POST", target })),
+    (error) => error.status === 403,
+  );
+  const old = grants.mint({ jobId: randomUUID(), actor, manifest }).grant;
+  await assert.rejects(
+    grants.verify(verifyInput(old, { target })),
+    refusedWith("path", 403),
+  );
+});
+
+test("server: theme font grants read exact scoped bytes as the person (DG-549)", async (t) => {
+  const fixture = serverFixture();
+  const hash = "c".repeat(64);
+  fixture.dependencies.themeFonts = {
+    authorizeUpload: async () => {
+      throw new Error("no upload under a grant");
+    },
+    upload: async () => {
+      throw new Error("no upload under a grant");
+    },
+    known: async () => new Map(),
+    read: async ({ actor, font }) => {
+      assert.equal(actor.id, fixture.actor.id);
+      assert.ok(actor.writableUntil < Date.now(), "read-only actor");
+      assert.equal(font, `sha256:${hash}`);
+      fixture.calls.push("themeFonts.read");
+      return { mediaType: "font/woff2", hash, bytes: Buffer.from("wOF2") };
+    },
+  };
+  const { port } = await startServer(t, fixture.dependencies);
+  const { grant } = fixture.grants.mint({
+    jobId: randomUUID(),
+    actor: fixture.actor,
+    manifest: { ...manifest, themeFonts: [hash] },
+  });
+  const headers = { "X-Atlas-Render-Grant": grant };
+  const target = `/api/v1/theme-fonts?font=sha256%3A${hash}`;
+  const read = await call(port, target, { headers });
+  assert.equal(read.status, 200, read.text);
+  assert.equal(read.text, "wOF2");
+  assert.equal(read.headers["content-type"], "font/woff2");
+  assert.equal(read.headers["x-atlas-render"], "grant");
+  const refused = await call(port, target.replace(hash, "d".repeat(64)), {
+    headers,
+  });
+  assert.equal(refused.status, 403);
+  assert.deepEqual(fixture.calls, ["themeFonts.read"]);
+});
+
 test("server: a diagram's own design picture is read under a grant only by a hash the grant carries (DG-569)", async (t) => {
   const fixture = serverFixture();
   const hash = "a".repeat(64);

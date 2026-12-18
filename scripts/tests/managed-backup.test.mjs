@@ -25,6 +25,7 @@ import {
   BACKUP_MAX_BLOCK_BYTES,
   BACKUP_MAX_REVIEW_BYTES,
   BACKUP_THEME_ARTWORK_SCOPE,
+  BACKUP_THEME_FONTS_SCOPE,
   allocatePersonalAreas,
   backupManifestFiles,
   buildBackupManifest,
@@ -33,8 +34,10 @@ import {
   manifestBytes,
   planBackup,
   planThemeArtwork,
+  planThemeFonts,
   resolveBackupLimits,
 } from "../../server/managed/backup-export-services.mjs";
+import { otfFont, ttfFont, woff2Font } from "./helpers/theme-fonts.mjs";
 import { backupStoreError } from "../../server/managed/backup-store.mjs";
 import { SUPPORTED_SCHEMA_VERSION } from "../../server/managed/schema-version.mjs";
 import {
@@ -753,6 +756,36 @@ function fakeStore(
               })),
           };
         }
+      // Theme fonts (DG-549): listed by hash in pages, fetched by hash.
+      if (sql.includes("FROM theme_fonts WHERE")) {
+        const rows = (w.themeFonts ?? []).filter(
+          (r) => (r.tenantId ?? w.tenantId ?? values[0]) === values[0],
+        );
+        if (sql.includes("=ANY(")) {
+          calls.push(["theme-fonts", values[1].length]);
+          return {
+            rows: rows
+              .filter((r) => values[1].includes(r.hash) && !r.noBytes)
+              .map((r) => ({
+                hash: r.hash,
+                bytes:
+                  tamper?.(r.hash, Buffer.from(r.bytes)) ??
+                  Buffer.from(r.bytes),
+              })),
+          };
+        }
+        return {
+          rows: rows
+            .filter((r) => values[1] === null || r.hash > values[1])
+            .sort((a, b) => (a.hash < b.hash ? -1 : 1))
+            .slice(0, values[2])
+            .map((r) => ({
+              hash: r.hash,
+              type: r.type,
+              size: String(r.size ?? Buffer.from(r.bytes).length),
+            })),
+        };
+      }
       if (sql.includes("WHERE s.marker_color IS NOT NULL"))
         return {
           rows: page(
@@ -3514,6 +3547,199 @@ test("theme picture rows, bytes and limits fail the export instead of a partial 
   }, "backup-inconsistent");
   // Theme pictures count towards the document limit (11 documents + 3) and
   // the byte limit.
+  await fails(() => {}, "backup-capacity-exceeded", {
+    limits: { maxDocuments: 13 },
+  });
+  const w = world();
+  await fails(() => {}, "backup-capacity-exceeded", {
+    limits: {
+      maxTotalBytes: w.documents.reduce((n, d) => n + d.byteLength, 0) + 10,
+    },
+  });
+});
+
+// Theme fonts (DG-549, as the theme pictures above): every font file of the
+// theme font store, once per hash, with its media type.
+function withThemeFonts(w) {
+  const woff2 = woff2Font("backup");
+  const ttf = ttfFont("backup");
+  const otf = otfFont("backup");
+  const row = (bytes, type, extra = {}) => ({
+    hash: hex(bytes),
+    type,
+    bytes,
+    ...extra,
+  });
+  w.themeFonts = [
+    row(woff2, "font/woff2"),
+    row(ttf, "font/ttf"),
+    row(otf, "font/otf"),
+    // Another tenant's font never reaches this backup.
+    row(woff2Font("other tenant"), "font/woff2", {
+      tenantId: "44444444-4444-4444-8444-444444444444",
+    }),
+  ];
+  return { w, woff2, ttf, otf };
+}
+
+test("theme fonts plan once per hash, in path order, with their format as extension", () => {
+  assert.equal(planThemeFonts({ fonts: [] }), null);
+  assert.equal(planThemeFonts({}), null);
+  const a = "a".repeat(64),
+    b = "b".repeat(64);
+  const plan = planThemeFonts({
+    fonts: [
+      { hash: b, contentType: "font/ttf", byteLength: 4 },
+      { hash: a, contentType: "font/woff2", byteLength: 3 },
+    ],
+  });
+  assert.deepEqual(plan.files, [
+    {
+      path: `theme-fonts/${a}.woff2`,
+      hash: a,
+      contentType: "font/woff2",
+      contentHash: `sha256:${a}`,
+      byteLength: 3,
+    },
+    {
+      path: `theme-fonts/${b}.ttf`,
+      hash: b,
+      contentType: "font/ttf",
+      contentHash: `sha256:${b}`,
+      byteLength: 4,
+    },
+  ]);
+  // A hash listed twice, or a media type no theme font has, is inconsistent.
+  assert.throws(
+    () =>
+      planThemeFonts({
+        fonts: [
+          { hash: a, contentType: "font/ttf", byteLength: 4 },
+          { hash: a, contentType: "font/ttf", byteLength: 4 },
+        ],
+      }),
+    code("backup-inconsistent"),
+  );
+  assert.throws(
+    () =>
+      planThemeFonts({
+        fonts: [{ hash: a, contentType: "font/woff", byteLength: 4 }],
+      }),
+    code("backup-inconsistent"),
+  );
+});
+
+test("theme fonts export under theme-fonts/ with their exact bytes, listed in the manifest", async () => {
+  const { w, woff2, ttf, otf } = withThemeFonts(world());
+  const files = new Map();
+  const store = fakeStore(w);
+  const exported = await createBackupExportServices({
+    store,
+    tenantId: tenant,
+    idFactory: () => id(500),
+  }).exportBackup({ writer: capture(files) });
+  const verified = files.get("<verify>");
+  const expected = [
+    [woff2, "woff2", "font/woff2"],
+    [ttf, "ttf", "font/ttf"],
+    [otf, "otf", "font/otf"],
+  ]
+    .map(([bytes, ext, type]) => [
+      `theme-fonts/${hex(bytes)}.${ext}`,
+      bytes,
+      type,
+    ])
+    .sort(([x], [y]) => (x < y ? -1 : 1));
+  assert.deepEqual(
+    [...files.keys()].filter((p) => p.startsWith("theme-fonts/")).sort(),
+    expected.map(([p]) => p),
+  );
+  for (const [path, bytes] of expected)
+    assert.ok(files.get(path).equals(bytes), path);
+  // The bytes are fetched once, in one page.
+  assert.deepEqual(
+    store.calls.filter((c) => c[0] === "theme-fonts"),
+    [["theme-fonts", 3]],
+  );
+  const manifest = JSON.parse(files.get(BACKUP_MANIFEST_NAME));
+  assert.deepEqual(manifest.themeFonts.scope, BACKUP_THEME_FONTS_SCOPE);
+  assert.equal(manifest.themeFonts.scope.restore, "supported");
+  assert.equal(manifest.themeFonts.fontCount, 3);
+  assert.deepEqual(
+    manifest.themeFonts.files.map((f) => [f.path, f.contentType]),
+    expected.map(([p, , type]) => [p, type]),
+  );
+  for (const f of manifest.themeFonts.files) {
+    assert.equal(sha(files.get(f.path)), f.contentHash);
+    assert.equal(files.get(f.path).byteLength, f.byteLength);
+  }
+  assert.deepEqual(
+    backupManifestFiles(manifest).sort((x, y) => (x.path < y.path ? -1 : 1)),
+    verified.documents
+      .map((d) => ({ path: d.path, contentHash: d.contentHash }))
+      .sort((x, y) => (x.path < y.path ? -1 : 1)),
+  );
+  const sum = [...files]
+    .filter(([p]) => p !== BACKUP_MANIFEST_NAME && p !== "<verify>")
+    .reduce((n, [, bytes]) => n + bytes.byteLength, 0);
+  assert.equal(manifest.totalBytes, sum);
+  assert.equal(exported.totalBytes, sum);
+  assert.equal(exported.themeFontCount, 3);
+  // Without theme fonts the manifest has no section.
+  const bare = new Map();
+  const plain = await createBackupExportServices({
+    store: fakeStore(world()),
+    tenantId: tenant,
+    idFactory: () => id(500),
+  }).exportBackup({ writer: capture(bare) });
+  assert.equal(
+    Object.hasOwn(JSON.parse(bare.get(BACKUP_MANIFEST_NAME)), "themeFonts"),
+    false,
+  );
+  assert.equal(Object.hasOwn(plain, "themeFontCount"), false);
+});
+
+test("theme font rows, bytes and limits fail the export instead of a partial backup", async () => {
+  const fails = async (change, expected, options = {}) => {
+    const { w } = withThemeFonts(world());
+    change(w);
+    const files = new Map();
+    await assert.rejects(
+      createBackupExportServices({
+        store: fakeStore(w, options),
+        tenantId: tenant,
+        idFactory: () => id(500),
+        ...(options.limits ? { limits: options.limits } : {}),
+      }).exportBackup({ writer: capture(files) }),
+      code(expected),
+    );
+    assert.equal(files.has(BACKUP_MANIFEST_NAME), false);
+  };
+  const { ttf } = withThemeFonts(world());
+  // Bytes that no longer match their hash are refused, as tampered artwork.
+  await fails(() => {}, "backup-integrity-failed", {
+    tamper: (hash, bytes) =>
+      hash === hex(ttf) ? Buffer.concat([bytes, bytes]) : null,
+  });
+  await fails(() => {}, "backup-integrity-failed", {
+    tamper: (hash, bytes) => {
+      if (hash !== hex(ttf)) return null;
+      const changed = Buffer.from(bytes);
+      changed[changed.length - 1] ^= 1;
+      return changed;
+    },
+  });
+  await fails((w) => {
+    w.themeFonts[1].noBytes = true;
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.themeFonts[0].type = "font/woff";
+  }, "backup-inconsistent");
+  await fails((w) => {
+    w.themeFonts[2].hash = "nope";
+  }, "backup-inconsistent");
+  // Theme fonts count towards the document limit (11 documents + 3) and the
+  // byte limit.
   await fails(() => {}, "backup-capacity-exceeded", {
     limits: { maxDocuments: 13 },
   });

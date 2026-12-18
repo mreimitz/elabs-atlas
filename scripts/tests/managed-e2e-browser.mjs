@@ -87103,6 +87103,11 @@ function pdfMagentaFills(pdf) {
  * story (DG-569), and the JPEG background both designs name on a slide, a page and both prints
  * (DG-551). The step deletes what it made.
  *
+ * DG-549 part 2: the theme also holds a font file of its own (the repository's Inter bytes, under
+ * the family `Walk Face`), named as both its fonts and as the story design's family. The story's
+ * content draws through the file's private name, which the page loads; the story's pad keeps the
+ * application's font; the published file loads the font offline from its own bytes (F2, F5).
+ *
  * No route creates a theme or a story design from text: the document create refuses both kinds and
  * only the starter seed makes them. So both are seeded through the hosted database as the starting
  * server's store writes them, as storyManifestWalk seeds its stories, and published by their
@@ -87134,6 +87139,12 @@ async function themedDiagramWalk(origin, { admin, reader }) {
   // DG-551: a JPEG background the story design's cover and the document design's pages both name.
   const background = jpegPicture({ mark: suffix });
   const backgroundHash = createHash("sha256").update(background).digest("hex");
+  // DG-549 part 2: a drawable font file the theme names under a family of its own.
+  const fontBytes = readFileSync(
+    join(root, "src/fonts/inter-3.19/Inter-roman.var.woff2"),
+  );
+  const fontHash = createHash("sha256").update(fontBytes).digest("hex");
+  const FACE = `atlas-face-${fontHash.slice(0, 16)}`;
   const ACCENT = { light: [123, 45, 142], dark: [183, 132, 198] };
   const HERO =
     '[data-slot="mk-tile"][data-emphasis="hero"] [data-slot="mk-tile-frame"]';
@@ -87259,6 +87270,16 @@ async function themedDiagramWalk(origin, { admin, reader }) {
             requestId: randomUUID(),
           }),
         );
+      // DG-549: stored as an upload stores it; identical bytes from an earlier run are kept once.
+      await store.transaction((tx) =>
+        tx.themeFonts.put({
+          tenantId: session?.tenantId,
+          mediaType: "font/woff2",
+          bytes: fontBytes,
+          actorId: ownerId,
+          requestId: randomUUID(),
+        }),
+      );
       const piece = (slug, tone) =>
         `  ${slug}: { image: "sha256:${artwork.hash}", family: streak, anchor: right-middle, bleed: true, size: 0.75, tone: ${tone} }`;
       made.push(
@@ -87274,6 +87295,9 @@ async function themedDiagramWalk(origin, { admin, reader }) {
             piece("streak-light", "light"),
             piece("streak-on-dark", "dark"),
             `  background: { image: "sha256:${backgroundHash}", format: jpeg, kind: background }`,
+            "fonts: { display: Walk Face, body: Walk Face }",
+            "typefaces:",
+            `  Walk Face: { files: [{ file: "sha256:${fontHash}", weight: 400, style: normal }] }`,
             "",
           ].join("\n"),
         ),
@@ -87286,7 +87310,9 @@ async function themedDiagramWalk(origin, { admin, reader }) {
           readFileSync(TEMPLATE_STARTER, "utf8")
             .replace(/^template: corporate$/m, `template: ${designName}`)
             .replace(/^theme: corporate$/m, `theme: ${themeName}`)
-            .replace(/design\/deck-cover-(?:arcs|tiles)/g, "design/background"),
+            .replace(/design\/deck-cover-(?:arcs|tiles)/g, "design/background")
+            // DG-549: a story design's family wins over its theme's, so it names the theme's own.
+            .replace(/^ {2}family: Inter$/m, "  family: Walk Face"),
         ),
       );
       made.push(
@@ -87571,6 +87597,62 @@ async function themedDiagramWalk(origin, { admin, reader }) {
         );
       }
 
+      // DG-549 part 2 (F2, F5): the story's content draws the theme's own file through its private
+      // name, the page loads that file, and the application's own text keeps its font.
+      const CONTENT_ROOT = '[data-slot="content-theme"]';
+      /** The load status of every face the page registered under the private name. */
+      const faceStatus = (page) =>
+        page.evaluate(async (face) => {
+          await document.fonts.ready;
+          const mine = [...document.fonts].filter(
+            (font) => font.family.replace(/["']/g, "") === face,
+          );
+          await Promise.all(mine.map((font) => font.load().catch(() => null)));
+          return {
+            statuses: mine.map((font) => font.status),
+            drawable: document.fonts.check(`16px "${face}"`),
+          };
+        }, FACE);
+      const firstFamily = (page, selector) =>
+        page.evaluate(
+          (at) =>
+            getComputedStyle(document.querySelector(at))
+              .fontFamily.split(",")[0]
+              .replace(/["']/g, "")
+              .trim(),
+          selector,
+        );
+      await open(`#story/${story.body.id}/sc-market`, HERO, "light");
+      await expect
+        .poll(() => firstFamily(admin, CONTENT_ROOT), { timeout: 30000 })
+        .toBe(FACE)
+        .catch(() => undefined);
+      const slideFamily = await firstFamily(admin, CONTENT_ROOT);
+      const slideFaces = await faceStatus(admin);
+      check(
+        `${who}: the story's content draws the theme's own font file through its private name, loaded`,
+        slideFamily === FACE &&
+          slideFaces.statuses.length > 0 &&
+          slideFaces.statuses.every((status) => status === "loaded") &&
+          slideFaces.drawable,
+        `${slideFamily} against ${FACE}; ${JSON.stringify(slideFaces)}`,
+      );
+      const padFamily = await admin.evaluate(
+        () =>
+          getComputedStyle(document.querySelector('[data-slot="story-pad"]'))
+            .fontFamily,
+      );
+      const bodyFamily = await admin.evaluate(
+        () => getComputedStyle(document.body).fontFamily,
+      );
+      check(
+        `${who}: the story's pad and the page keep the application's font`,
+        !padFamily.includes("atlas-face-") &&
+          !bodyFamily.includes("atlas-face-") &&
+          !bodyFamily.includes("Walk Face"),
+        `pad ${padFamily}; body ${bodyFamily}`,
+      );
+
       // DG-324: the published file embeds the resolved theme, so offline it paints the same accent.
       await open(`#m/doc/${namedIllustration.body.id}`, DRAWING, "light");
       const wide = admin
@@ -87604,6 +87686,15 @@ async function themedDiagramWalk(origin, { admin, reader }) {
           `${who}: the published file of the illustration naming the theme paints its accent offline`,
           JSON.stringify(offline) === JSON.stringify(ACCENT.light),
           `${offline} against ${ACCENT.light}`,
+        );
+        // DG-549 part 2 (F2): the file carries its theme's font, so it loads from a file:// page.
+        const offlineFaces = await faceStatus(view);
+        check(
+          `${who}: the published file loads the theme's own font offline, from its own bytes`,
+          offlineFaces.statuses.length > 0 &&
+            offlineFaces.statuses.every((status) => status === "loaded") &&
+            offlineFaces.drawable,
+          JSON.stringify(offlineFaces),
         );
       } finally {
         await view.close();

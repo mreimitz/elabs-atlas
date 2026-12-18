@@ -1277,6 +1277,14 @@ body:has([data-feedback-overlay]) [data-sonner-toaster] {
   z-index: 40;
 }
 
+/* DG-549: a content root whose theme draws the body through its own font files (the root's
+   `--atlas-typeface-body`, a private name, src/spec/theme-typefaces.mjs) puts that font before
+   the one it inherits; a file that does not load falls through to it. Only content roots carry the
+   attribute, so the application's own text never changes font. */
+[data-atlas-typeface] {
+  font-family: var(--atlas-typeface-body), var(--font-sans);
+}
+
 /* Sonner sets its own system font on the toaster; a toast is in the product's. */
 [data-sonner-toaster] {
   font-family: var(--font-sans);

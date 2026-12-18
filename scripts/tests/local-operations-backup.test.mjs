@@ -454,6 +454,7 @@ test("a backup with every section is recognized on the next run, and a malformed
       revisionFiles: [{ path: "publications/a.yaml" }],
     },
     themeArtwork: files("theme-artwork"),
+    themeFonts: files("theme-fonts"),
     reviewHistory: split("review-history"),
     contentDetails: split("content-details"),
   };
@@ -466,6 +467,7 @@ test("a backup with every section is recognized on the next run, and a malformed
     "publications/a.json",
     "publications/a.yaml",
     "theme-artwork/a.json",
+    "theme-fonts/a.json",
     "review-history/documents/a.json",
     "review-history/people.json",
     "review-history/files/b.png",
@@ -484,6 +486,8 @@ test("a backup with every section is recognized on the next run, and a malformed
     { ...manifest, tags: { files: [{ path: "blocks/a.json" }] } },
     { ...manifest, reviewHistory: { files: 1 } },
     { ...manifest, contentDetails: { files: [null] } },
+    // A font file the manifest does not list (DG-549).
+    { ...manifest, themeFonts: undefined },
   ]) {
     h.remote.seed(seed(broken));
     await assert.rejects(checkBackupRepository(h.options), {

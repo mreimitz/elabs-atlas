@@ -92,6 +92,9 @@ const isEffective = (theme) =>
   isObject(theme.dark) &&
   isObject(theme.light.roles) &&
   isObject(theme.dark.roles);
+/** DG-549 part 2: whether `theme` is an effective theme (theme-resolution.mjs), not resolved values. */
+export const isEffectiveTheme = (theme) =>
+  isObject(theme) && isEffective(theme);
 const isResolved = (theme) =>
   typeof theme.name === "string" &&
   isObject(theme.light) &&

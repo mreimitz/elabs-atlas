@@ -598,7 +598,8 @@ export function renderReadAllowlist(manifest, { origin = null } = {}) {
 
 /**
  * The inputs of `renderReadAllowlist` (DG-226 render grant, render-grant.mjs carries them in
- * the grant): `{ story, publications, revisions, artwork?, references?, designDraft? }`, sorted,
+ * the grant): `{ story, publications, revisions, artwork?, fonts?, references?, designDraft? }`,
+ * sorted,
  * where `revisions` are `<documentId>/<revisionId>` pairs, `references` the publications or pairs
  * among them whose references may be read (DG-575), and `designDraft` the design draft whose
  * preview the page draws the root in (DG-552).
@@ -632,6 +633,10 @@ export function renderReadScope(manifest) {
     ...(manifest.themeArtwork?.length
       ? { artwork: Object.freeze([...new Set(manifest.themeArtwork)].sort()) }
       : {}),
+    // DG-549 part 2: the font files the story's theme draws (only those the tenant holds whole).
+    ...(manifest.themeFonts?.length
+      ? { fonts: Object.freeze([...new Set(manifest.themeFonts)].sort()) }
+      : {}),
     ...(placed?.references.length
       ? { references: Object.freeze([...new Set(placed.references)].sort()) }
       : {}),
@@ -644,6 +649,7 @@ export function renderScopeAllowlist(scope, { origin = null } = {}) {
   const publications = new Set(scope.publications);
   const revisions = new Set(scope.revisions);
   const artwork = new Set(scope.artwork ?? []);
+  const fonts = new Set(scope.fonts ?? []);
   const references = new Set(scope.references ?? []);
   const revisionIds = new Set(
     scope.revisions.map((pair) => pair.split("/")[1]),
@@ -654,6 +660,12 @@ export function renderScopeAllowlist(scope, { origin = null } = {}) {
     [
       /^\/api\/v1\/theme-artwork\?image=sha256(?:%3A|:)([a-f0-9]{64})$/,
       ([hash]) => artwork.has(hash),
+    ],
+    [
+      // DG-549 part 2: a font file of the story's theme, by its hash alone (the read answers
+      // only bytes with that SHA-256).
+      /^\/api\/v1\/theme-fonts\?font=sha256(?:%3A|:)([a-f0-9]{64})$/,
+      ([hash]) => fonts.has(hash),
     ],
     [
       // DG-569: the same pictures at the address a diagram draws them from. The hash alone

@@ -33,6 +33,7 @@ import { liveViewState } from "./publish-view-state";
 import { pictureFileName, saveBlob } from "./export";
 import { stampHtml, type DownloadStamp } from "./download-stamp";
 import { standaloneThemeFor } from "../managed/standalone-theme"; // DG-324
+import { themeFontReadPath } from "../design/theme-font-client"; // DG-549
 async function dataIcon(path: string): Promise<string> {
   if (!path.startsWith("/icons/") || path.includes(".."))
     throw new Error("The icon asset is outside the shipped icon set.");
@@ -143,6 +144,21 @@ export async function publishDiagram({
       return file.text;
     },
     loadIcon: (name) => icon(name, managed),
+    // DG-549 part 2: the theme's font files, embedded whole; one the tenant lacks is left out.
+    loadThemeFont: async (file) => {
+      const response = await fetch(themeFontReadPath(file), {
+        credentials: "same-origin",
+      });
+      if (response.status === 404) return null;
+      if (!response.ok)
+        throw new Error(
+          "A font file of the theme could not be read. Please retry.",
+        );
+      return {
+        mediaType: response.headers.get("content-type") ?? "",
+        bytes: new Uint8Array(await response.arrayBuffer()),
+      };
+    },
   });
   const template = await fetchViewerTemplate(snapshot);
   const current = diagramStore.get();

@@ -52,8 +52,10 @@ import { resolveThemeIsDark } from "@elabs-ai/components-tokens";
 import { prefersReducedMotion } from "../../motion";
 import {
   contentThemeRoot,
+  resolveContentTheme,
   type ContentThemeInput,
 } from "../../themes/content-root.mjs";
+import { useThemeTypefaces } from "../../design/theme-typefaces-client";
 import type { DeckSlide, SlideTransition } from "./slide-deck";
 import {
   DEFAULT_BUILD_SPEEDS,
@@ -453,6 +455,10 @@ export function SlideStage({
   const [scale, setScale] = useState(1);
   // DG-323: the stage is the story's content root; it carries its theme (RS-27 concept §3.2).
   const theme = contentThemeRoot(useContentScheme(hostEl), contentTheme);
+  // DG-549: the theme's own font files, under their private names (`.pr-slide`'s font).
+  useThemeTypefaces(
+    contentTheme ? resolveContentTheme(contentTheme).typefaces : null,
+  );
   useLayoutEffect(() => {
     if (!hostEl) return;
     const measure = () => setScale(hostEl.clientWidth / width || 1);

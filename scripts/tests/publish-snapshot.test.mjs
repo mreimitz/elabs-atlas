@@ -9,6 +9,8 @@ import {
   dialectAliases,
   dialectStyle,
 } from "../../src/themes/base-theme-data.mjs";
+import { effectiveThemeOf } from "../../src/themes/content-root.mjs";
+import { woff2Font } from "./helpers/theme-fonts.mjs";
 
 /** The built-in visual profile as the active pack spells it. */
 const VISUAL_PROFILE =
@@ -482,4 +484,151 @@ test("DG-114: a referenced diagram's non-lucide component icon is embedded", asy
   });
   validateSnapshot(snapshot);
   assert.deepEqual(snapshot.icons["vendor/product"], icon);
+});
+
+// DG-549 part 2: a published file embeds its theme's own font files, so it draws them offline.
+const FONT_A = "a".repeat(64);
+const FONT_B = "b".repeat(64);
+const FONT_C = "c".repeat(64);
+const fontFile = (hash, weight = 400, style = "normal") => ({
+  file: `sha256:${hash}`,
+  weight,
+  style,
+});
+const typefaceTheme = () =>
+  effectiveThemeOf({
+    theme: "acme",
+    fonts: { display: "Acme Serif", body: "Acme Sans" },
+    typefaces: {
+      "Acme Sans": { files: [fontFile(FONT_A), fontFile(FONT_B, 700)] },
+      "Acme Serif": { files: [fontFile(FONT_C, 400, "italic")] },
+    },
+  });
+const fontText = 'diagram: "1"\nnodes: [{id: a, label: A}]\n';
+const heldFonts =
+  (missing = []) =>
+  async (file) => {
+    const hash = file.slice(7);
+    return missing.includes(hash)
+      ? null
+      : { mediaType: "font/woff2", bytes: new Uint8Array(woff2Font(hash)) };
+  };
+
+test("DG-549: a published file embeds every font file its theme draws, and the viewer checks them", async () => {
+  const requested = [];
+  const snapshot = await createViewerSnapshot({
+    ...defaults,
+    text: fontText,
+    contentTheme: typefaceTheme(),
+    loadThemeFont: async (file) => {
+      requested.push(file);
+      return heldFonts()(file);
+    },
+  });
+  assert.deepEqual(requested.sort(), [
+    `sha256:${FONT_A}`,
+    `sha256:${FONT_B}`,
+    `sha256:${FONT_C}`,
+  ]);
+  assert.deepEqual(Object.keys(snapshot.themeFonts).sort(), [
+    FONT_A,
+    FONT_B,
+    FONT_C,
+  ]);
+  assert.equal(
+    snapshot.themeFonts[FONT_A],
+    `data:font/woff2;base64,${woff2Font(FONT_A).toString("base64")}`,
+  );
+  assert.deepEqual(Object.keys(snapshot.contentTheme.typefaces).sort(), [
+    "Acme Sans",
+    "Acme Serif",
+  ]);
+  validateSnapshot(snapshot);
+  const dropped = { ...snapshot.themeFonts };
+  delete dropped[FONT_B];
+  assert.throws(
+    () => validateSnapshot({ ...snapshot, themeFonts: dropped }),
+    /invalid theme fonts/,
+  );
+  assert.throws(
+    () =>
+      validateSnapshot({
+        ...snapshot,
+        themeFonts: {
+          ...snapshot.themeFonts,
+          ["d".repeat(64)]: dropped[FONT_A],
+        },
+      }),
+    /names font files it does not embed|invalid theme fonts/,
+  );
+  assert.throws(
+    () =>
+      validateSnapshot({
+        ...snapshot,
+        themeFonts: {
+          ...snapshot.themeFonts,
+          [FONT_A]: "data:text/html;base64,PHNjcmlwdD4=",
+        },
+      }),
+    /invalid theme fonts/,
+  );
+  const { contentTheme: _theme, ...plain } = snapshot;
+  assert.throws(() => validateSnapshot(plain), /invalid theme fonts/);
+  const { themeFonts: _fonts, ...bare } = snapshot;
+  assert.throws(
+    () => validateSnapshot(bare),
+    /names font files it does not embed/,
+  );
+});
+
+test("DG-549: a font file the tenant does not hold leaves its family out, and that role draws the base font", async () => {
+  const snapshot = await createViewerSnapshot({
+    ...defaults,
+    text: fontText,
+    contentTheme: typefaceTheme(),
+    loadThemeFont: heldFonts([FONT_C]),
+  });
+  assert.deepEqual(Object.keys(snapshot.contentTheme.typefaces), ["Acme Sans"]);
+  assert.deepEqual(Object.keys(snapshot.themeFonts).sort(), [FONT_A, FONT_B]);
+  for (const scheme of ["light", "dark"]) {
+    const properties = snapshot.contentTheme[scheme];
+    assert.equal(properties["--atlas-typeface-display"], undefined);
+    assert.match(properties["--atlas-typeface-body"], /^"atlas-face-a{16}", /);
+  }
+  validateSnapshot(snapshot);
+});
+
+test("DG-549: font files past the publish size limit refuse the publish, and a theme with files needs a reader", async () => {
+  await assert.rejects(
+    createViewerSnapshot({
+      ...defaults,
+      text: fontText,
+      contentTheme: typefaceTheme(),
+      loadThemeFont: async () => ({
+        mediaType: "font/woff2",
+        bytes: new Uint8Array(5_000_000),
+      }),
+    }),
+    /exceed the publish size limit/,
+  );
+  await assert.rejects(
+    createViewerSnapshot({
+      ...defaults,
+      text: fontText,
+      contentTheme: typefaceTheme(),
+    }),
+    /font files cannot be read here/,
+  );
+  await assert.rejects(
+    createViewerSnapshot({
+      ...defaults,
+      text: fontText,
+      contentTheme: typefaceTheme(),
+      loadThemeFont: async () => ({
+        mediaType: "text/html",
+        bytes: new Uint8Array(4),
+      }),
+    }),
+    /is not a font/,
+  );
 });

@@ -19,8 +19,13 @@ import { resolveThemeIsDark } from "@elabs-ai/components-tokens";
 import {
   contentThemeKey,
   contentThemeRoot,
+  resolveContentTheme,
   type ContentThemeInput,
 } from "./content-root.mjs";
+import {
+  typefaceRootAttributes,
+  useThemeTypefaces,
+} from "../design/theme-typefaces-client";
 
 const ContentThemeContext = createContext<ContentThemeInput | null>(null);
 /** DG-415: the scheme the nearest scope paints in; outside a scope, the corporate fallback's light. */
@@ -80,6 +85,8 @@ export function ContentThemeValues({
   scheme: "light" | "dark";
   children: ReactNode;
 }) {
+  // DG-549: the theme's own font files load under their private names.
+  useThemeTypefaces(theme ? resolveContentTheme(theme).typefaces : null);
   if (!theme || !contentThemeKey(theme)) return children;
   return (
     <ContentThemeContext.Provider value={theme}>
@@ -104,6 +111,8 @@ export function ContentThemeScope({
   children: ReactNode;
 }) {
   const page = useSyncExternalStore(subscribePage, pageScheme, () => "light");
+  // DG-549: the theme's own font files load under their private names.
+  useThemeTypefaces(theme ? resolveContentTheme(theme).typefaces : null);
   if (!theme || !contentThemeKey(theme)) return children;
   const painted = scheme ?? (page as "light" | "dark");
   const root = contentThemeRoot(painted, theme);
@@ -113,6 +122,7 @@ export function ContentThemeScope({
         <div
           data-slot="content-theme"
           data-atlas-theme={root["data-atlas-theme"]}
+          {...typefaceRootAttributes(root.style)}
           className="contents"
           style={root.style}
         >

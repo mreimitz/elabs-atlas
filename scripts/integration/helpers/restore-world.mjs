@@ -135,10 +135,14 @@ export async function restoreTools({
   /**
    * The documents `list` as if they had never been stored, with everything that is about them:
    * every row that names a lost row by a foreign key is lost as well, and so is a copy made from
-   * a lost document. `assetIds` and `artwork` (theme pictures, bare hashes) name stored files to
-   * lose with them. Returns the ids of all documents that are gone.
+   * a lost document. `assetIds`, `artwork` (theme pictures, bare hashes) and `fonts` (theme
+   * fonts, bare hashes) name stored files to lose with them. Returns the ids of all documents
+   * that are gone.
    */
-  const lose = async (list, { assetIds = [], artwork = [] } = {}) => {
+  const lose = async (
+    list,
+    { assetIds = [], artwork = [], fonts = [] } = {},
+  ) => {
     const { rows: keys } = await client.query(
       `SELECT k.conrelid::regclass::text AS child, k.confrelid::regclass::text AS parent,
          (SELECT array_agg(quote_ident(a.attname) ORDER BY c.n) FROM unnest(k.conkey) WITH ORDINALITY c(num, n)
@@ -217,6 +221,10 @@ export async function restoreTools({
     await client.query(
       "DELETE FROM theme_artwork WHERE content_hash=ANY($1::text[])",
       [artwork],
+    );
+    await client.query(
+      "DELETE FROM theme_fonts WHERE content_hash=ANY($1::text[])",
+      [fonts],
     );
     await client.query("COMMIT");
     return documentIds;

@@ -289,6 +289,8 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // design facade uses (imports the runtime dependency yaml, the design splice and the rules).
   "src/spec/theme-font-rules.mjs",
   "src/spec/typeface-splice.mjs",
+  // DG-549 part 2: the private typeface names theme-css.mjs emits (imports nothing).
+  "src/spec/theme-typefaces.mjs",
   // DG-227: the story the hosted MCP story facade's verb from-document builds from a document
   // (SHARED_SPEC_RUNTIME; imports the runtime dependency yaml only).
   "src/spec/story-starters/document-story.mjs",
@@ -1210,6 +1212,8 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // uses (imports yaml, the design splice and the font rules).
   "src/spec/theme-font-rules.mjs",
   "src/spec/typeface-splice.mjs",
+  // DG-549 part 2: the private typeface names theme-css.mjs emits (imports nothing).
+  "src/spec/theme-typefaces.mjs",
   // DG-227: the story a document builds (the story facade's verb from-document); imports the
   // runtime dependency yaml only.
   "src/spec/story-starters/document-story.mjs",
@@ -1650,6 +1654,8 @@ export function opsImportAllowed(file) {
       "src/spec/theme-artwork-rules.mjs",
       // DG-549: the font rules server/managed/theme-schema.mjs reads (imports nothing).
       "src/spec/theme-font-rules.mjs",
+      // DG-549 part 2: the private typeface names theme-css.mjs imports (imports nothing).
+      "src/spec/theme-typefaces.mjs",
       // DG-366: the element pairing the story compiler (L-010) reaches.
       "src/spec/story-pairing.mjs",
       // DG-367: the stage's transition names the story resolution reaches.

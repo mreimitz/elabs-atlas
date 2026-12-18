@@ -56,6 +56,7 @@ export type IllustrationRole =
 export declare const CONTENT_THEME: ContentThemeDocument;
 export function deltaProperty(group: string, role: string): string;
 export function effectiveThemeOf(theme: ContentThemeDocument): EffectiveTheme;
+export function isEffectiveTheme(theme: unknown): theme is EffectiveTheme;
 export function validateResolvedContentTheme(
   value: unknown,
 ): asserts value is ResolvedContentTheme;

@@ -61,6 +61,11 @@ import type { LoadedSlide } from "../slide/slide-adapter";
 import type { PrintFigure } from "./print-figure";
 import { slideFontFamily } from "../slide/slide-fonts";
 import {
+  resolveContentTheme,
+  type ContentThemeInput,
+} from "../../themes/content-root.mjs";
+import { loadThemeTypefaces } from "../../design/theme-typefaces-client";
+import {
   chromeZones,
   measureSlide,
   mergeMeasured,
@@ -281,10 +286,21 @@ async function settlePictures(root: HTMLElement): Promise<void> {
   );
 }
 
-/** The template families of the slides in every weight they name, then every pending font. */
-async function settleFonts(templates: readonly TemplateManifest[]) {
+/**
+ * The template families of the slides in every weight they name, the story theme's own font files
+ * (DG-549), then every pending font.
+ */
+async function settleFonts(
+  templates: readonly TemplateManifest[],
+  themes: readonly (ContentThemeInput | null | undefined)[],
+) {
   const fonts = document.fonts;
   if (!fonts) return;
+  await Promise.all(
+    themes.map((theme) =>
+      theme ? loadThemeTypefaces(resolveContentTheme(theme).typefaces) : [],
+    ),
+  );
   const wanted = new Set<string>();
   for (const template of templates) {
     const family = slideFontFamily(template);
@@ -765,6 +781,15 @@ export function StoryPrint({
         : [],
     [load],
   );
+  const slideThemes = useMemo(
+    () =>
+      load.kind === "drawn"
+        ? load.contents.flatMap((c) =>
+            c.kind === "slide" ? [c.loaded.contentTheme] : [],
+          )
+        : [],
+    [load],
+  );
 
   // Drawn: wait for charts, pictures and fonts, then say ready.
   useEffect(() => {
@@ -777,7 +802,7 @@ export function StoryPrint({
           await settleDrawings(sheets.current);
           await settlePictures(sheets.current);
         }
-        await settleFonts(templates);
+        await settleFonts(templates, slideThemes);
         await frames();
         if (!live) return;
         setReady(true);
@@ -793,7 +818,7 @@ export function StoryPrint({
     return () => {
       live = false;
     };
-  }, [load, templates]);
+  }, [load, templates, slideThemes]);
 
   // The service's measure hook.
   useEffect(() => {

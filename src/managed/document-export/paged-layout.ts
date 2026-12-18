@@ -509,6 +509,10 @@ export async function layoutPages(
     ...designVariables(design),
   }))
     target.style.setProperty(name, value);
+  // DG-549: a theme drawing the body through its own font marks the pages' host (src/index.css).
+  if (design.variables["--atlas-typeface-body"])
+    target.dataset.atlasTypeface = "";
+  else delete target.dataset.atlasTypeface;
   // DG-252: an adaptive strip is laid out in its feature form first; when a page shows a panel
   // taller than 55% of the page, the text is laid out again from an untouched copy with that
   // gallery in the sequence form (one figure per page).

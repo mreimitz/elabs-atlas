@@ -3,10 +3,12 @@ import {
   freeTitle,
   storePicture,
   storeThemeArtwork,
+  storeThemeFonts,
 } from "./restore-details.mjs";
 import { namedByHistory } from "./restore-history.mjs";
 import { RESTORE_HISTORY_ACTION } from "./repositories/restore-history.mjs";
 import { themeArtworkHashes } from "./theme-artwork-services.mjs";
+import { themeFontHashes } from "./theme-font-services.mjs";
 
 /** What this server holds of all that the history of the `fresh` documents names. */
 export async function readHere(tx, { history, fresh, tenantId, maxDepth }) {
@@ -67,7 +69,7 @@ export async function readHere(tx, { history, fresh, tenantId, maxDepth }) {
 export function restoreHistoryWriter(
   tx,
   io,
-  { history, plan, documents, artwork, tenantId, actorId, at, audit },
+  { history, plan, documents, artwork, fonts, tenantId, actorId, at, audit },
 ) {
   const restored = tx.restoreHistory,
     record = () => audit(RESTORE_HISTORY_ACTION),
@@ -172,16 +174,24 @@ export function restoreHistoryWriter(
       )
         images.push(i);
       else picturesRefused++;
-    if (r.kind === "theme")
+    if (r.kind === "theme") {
+      const text = (await history.sourceText(r)).toString("utf8");
       await storeThemeArtwork(tx, io, {
         tenantId,
-        hashes: themeArtworkHashes(
-          (await history.sourceText(r)).toString("utf8"),
-        ),
+        hashes: themeArtworkHashes(text),
         artwork,
         actorId,
         requestId: record().requestId,
       });
+      // DG-549: the font files the version names, as its artwork.
+      await storeThemeFonts(tx, io, {
+        tenantId,
+        hashes: themeFontHashes(text),
+        fonts: fonts ?? new Map(),
+        actorId,
+        requestId: record().requestId,
+      });
+    }
     const { revisionIds, head } = plan.documents.get(r.documentId);
     await restored.insertRevisionParts({
       record: { ...r, images },

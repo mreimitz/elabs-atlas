@@ -1,6 +1,8 @@
 /* Coverless A4; every selector is scoped to this opt-in family. */
 [data-slot="document-print"][data-design="basic"] {
-  font-family: var(--atlas-brand-fonts-body);
+  font-family:
+    var(--atlas-typeface-body, var(--atlas-brand-fonts-body)),
+    var(--atlas-brand-fonts-body);
   font-variant-ligatures: var(--basic-ligatures, normal);
   font-size: var(--basic-body-size, 11pt);
   line-height: var(--basic-body-leading, 16.5pt);
@@ -26,7 +28,9 @@
   line-height: var(--basic-body-leading, 16.5pt);
   font-weight: 700;
   color: var(--atlas-brand-brand-accent);
-  font-family: var(--atlas-brand-fonts-display);
+  font-family:
+    var(--atlas-typeface-display, var(--atlas-brand-fonts-display)),
+    var(--atlas-brand-fonts-display);
 }
 [data-slot="document-print"][data-design="basic"] h4,
 [data-slot="document-print"][data-design="basic"] h5 {
@@ -142,7 +146,9 @@
 [data-slot="document-print"][data-design="basic"] [data-slot="atlas-band"] p,
 [data-slot="document-print"][data-design="basic"] [data-slot="atlas-band"] h5,
 [data-slot="document-print"][data-design="basic"] [data-slot="atlas-aside"] p {
-  font-family: var(--atlas-brand-fonts-body);
+  font-family:
+    var(--atlas-typeface-body, var(--atlas-brand-fonts-body)),
+    var(--atlas-brand-fonts-body);
 }
 
 /* Print uses paragraph spacing rather than the reader's flex gaps. */
@@ -204,7 +210,9 @@
 .pagedjs_page[data-atlas-design="basic"]
   .pagedjs_margin-bottom
   .pagedjs_margin {
-  font-family: var(--atlas-brand-fonts-body);
+  font-family:
+    var(--atlas-typeface-body, var(--atlas-brand-fonts-body)),
+    var(--atlas-brand-fonts-body);
 }
 .pagedjs_page[data-atlas-design="basic"] .pagedjs_margin-bottom-left {
   text-align: var(--basic-footer-title-align, start);

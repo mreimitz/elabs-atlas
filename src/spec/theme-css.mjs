@@ -11,6 +11,10 @@
  *   `--atlas-brand-*` prefix; brand-ui's `--brand-*` is brand-ui's). They are emitted whether or
  *   not a layer wrote them, since no stylesheet defines them. Logos and artwork are pictures, not
  *   CSS values, and are not emitted.
+ * - DG-549: per font role whose family has files in the theme's `typefaces`,
+ *   `--atlas-typeface-<role>`: the family's private name (src/spec/theme-typefaces.mjs), then the
+ *   shipped base font of the role, which draws when the file does not load. A surface puts it
+ *   before the font it draws today; nothing else names it.
  * - Light and dark separately: the content root takes the page's scheme on screen and light in
  *   print and PDF; inline properties hold one scheme, so the renderer sets the scheme it shows.
  *   A nested dark band inside light content (a dark slide, a dark document band; concept §3.2)
@@ -25,7 +29,9 @@
  *   base value of a token in that scheme verbatim (shipped data, such as `color-mix(...)`);
  * - a base token also: a plain number or length (`8`, `1.5`, `0.25rem`), for the non-colour tokens;
  * - a font: one family name (`FONT_FAMILY`, the schema's font grammar), always quoted, or the
- *   shipped base font stack verbatim.
+ *   shipped base font stack verbatim;
+ * - a typeface: one private name (`TYPEFACE_NAME`), always quoted, then a shipped base font stack
+ *   verbatim.
  * So no `url(`, quote, comment, `;`, brace or angle bracket reaches the output.
  *
  * Exports
@@ -41,6 +47,12 @@ import {
   COLOUR_GROUPS,
   EXTENSION_DEFAULTS,
 } from "../themes/extension-defaults.mjs";
+import {
+  roleTypefaces,
+  TYPEFACE_NAME,
+  TYPEFACE_ROLES,
+  typefaceProperty,
+} from "./theme-typefaces.mjs";
 
 const SCHEMES = ["light", "dark"];
 const TOKEN_NAMES = Object.freeze(
@@ -72,6 +84,7 @@ const ALLOWED = new Set([
       brandProperty(group, role),
     ),
   ),
+  ...TYPEFACE_ROLES.map(typefaceProperty),
 ]);
 
 /** The custom property names the emitter may write: the base tokens and the extension roles. */
@@ -88,6 +101,17 @@ const SHIPPED_FONTS = new Set(
   ).filter((value) => typeof value === "string"),
 );
 const isFont = (text) => FONT_FAMILY.test(text) || SHIPPED_FONTS.has(text);
+/**
+ * DG-549 part 2: the shipped stack a typeface role falls back to in `scheme` when its file does not
+ * load (the base font, as `usableTypefaces` falls back), so a surface never reaches the family's
+ * bare name, which the browser does not hold.
+ */
+const TYPEFACE_FALLBACK_TOKEN = {
+  display: "--font-display",
+  body: "--font-sans",
+};
+const typefaceFallback = (role, scheme) =>
+  table.schemes[baseSchemes[scheme]].atlas?.[TYPEFACE_FALLBACK_TOKEN[role]];
 
 /** Whether `value` may be written for a colour role (`token` false) or a base token. */
 const safeValue = (value, scheme, token) =>
@@ -103,6 +127,12 @@ const safeValue = (value, scheme, token) =>
  */
 export function emittedValueAllowed(name, text, scheme) {
   if (!SCHEMES.includes(scheme) || typeof text !== "string") return false;
+  if (name.startsWith("--atlas-typeface-")) {
+    const [, face, stack] = /^"([^"]*)", (.+)$/.exec(text) ?? [];
+    return (
+      face !== undefined && TYPEFACE_NAME.test(face) && SHIPPED_FONTS.has(stack)
+    );
+  }
   if (name.startsWith("--atlas-brand-fonts-")) {
     if (SHIPPED_FONTS.has(text)) return true;
     const family = /^"([^"]*)"$/.exec(text)?.[1];
@@ -149,6 +179,13 @@ export function themeRootProperties(effective, scheme) {
       );
   for (const role of Object.keys(EXTENSION_DEFAULTS.fonts ?? {})) {
     push(brandProperty("fonts", role), effective.fonts?.[role], isFont);
+  }
+  // DG-549: a role whose family has files draws through its private name (theme-typefaces.mjs).
+  // The value ends with the base font, which draws when the file does not load.
+  for (const [role, face] of roleTypefaces(effective)) {
+    const fallback = typefaceFallback(role, scheme);
+    if (typeof fallback === "string" && SHIPPED_FONTS.has(fallback))
+      properties.push([typefaceProperty(role), `"${face}", ${fallback}`]);
   }
   return { properties, rejected };
 }

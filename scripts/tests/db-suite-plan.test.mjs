@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  DB_FOCUSED_SECONDS,
   DB_SUITE_CHAINS,
+  dbProofRunName,
   DEFAULT_DB_WORKERS,
+  plannedSeconds,
   planWorkers,
   recordedDurations,
   runWorkers,
@@ -189,4 +192,25 @@ test("the test image is postgres 16.16's index digest; the platform is the machi
   assert.match(POSTGRES_TEST_IMAGE, /^postgres@sha256:[0-9a-f]{64}$/);
   assert.equal(nativePlatform("arm64"), "linux/arm64");
   assert.equal(nativePlatform("x64"), "linux/amd64");
+});
+
+test("a focused DB run is capped by its planned time, not by its suite count", () => {
+  // Twenty 25-second suites on 4 workers plan at 125 s: focused, though more than eight.
+  const many = Array.from({ length: 20 }, (_, i) => `s${i}`);
+  const durations = Object.fromEntries(many.map((name) => [name, 25]));
+  assert.equal(plannedSeconds(many.map(at), { workers: 4, durations }), 125);
+  assert.equal(dbProofRunName(many, { workers: 4, durations }), null);
+  // One worker: 500 s, still under the cap.
+  assert.equal(dbProofRunName(many, { workers: 1, durations }), null);
+  // Two suites longer than the cap together on one worker: a proof run, named with its plan.
+  const long = { x: DB_FOCUSED_SECONDS, y: 60 };
+  assert.match(
+    dbProofRunName(["x", "y"], { workers: 1, durations: long }),
+    /^`pnpm gate --db` with 2 suites, planned at 11 min on 1 workers \(more than 10\)$/,
+  );
+  // The same two on two workers fit.
+  assert.equal(
+    dbProofRunName(["x", "y"], { workers: 2, durations: long }),
+    null,
+  );
 });

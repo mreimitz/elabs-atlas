@@ -35,6 +35,10 @@ const TOP =
   /^(src|server|scripts|schema|catalog|workspace|docs|infra|patches)$/;
 export const UNIT_TEST = /^scripts\/tests\/[^/]+\.test\.mjs$/;
 export const DB_TEST = /^scripts\/integration\/[^/]+\.test\.mjs$/;
+/** A schema migration, and the DB suites that check one migration each. */
+export const MIGRATION = /^server\/managed\/migrations\/[^/]+\.sql$/;
+export const MIGRATION_SUITE =
+  /^scripts\/integration\/[^/]+-migration\.test\.mjs$/;
 // Pack checks (scripts/pack-checks.mjs) are unit tests of the active pack only; a history
 // folder's checks (`scripts/history-checks/<folder>/`) are unit tests wherever they are present.
 const TEST_TREE =
@@ -262,7 +266,18 @@ export function planGate({
     );
   };
   const dbNarrowed = dbReached.length > dbTotal * dbRatio;
-  const db = dbNarrowed ? dbReached.filter(touches) : dbReached;
+  // A changed or added migration runs every migration suite as well: each checks the schema
+  // before and after its own migration, and none names the new file (DG-597; migration 144
+  // reached three of them only by the folder, and the eight-suite cap dropped them).
+  const migrationSuites = changed.some((file) => MIGRATION.test(file))
+    ? [...graph.files].filter((file) => MIGRATION_SUITE.test(file))
+    : [];
+  const db = [
+    ...new Set([
+      ...(dbNarrowed ? dbReached.filter(touches) : dbReached),
+      ...migrationSuites,
+    ]),
+  ].sort();
   const uncovered = changed.filter((file) => {
     if (!/^(src|server)\//.test(file) || !CODE.test(file)) return false;
     const users = dependentsOf(graph, [file]);

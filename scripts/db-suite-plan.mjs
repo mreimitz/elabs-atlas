@@ -79,6 +79,38 @@ export function workersForLoad(
 }
 
 /**
+ * The longest a focused `pnpm gate --db` run may take by its plan: its busiest worker's recorded
+ * seconds on the workers it asks for. Above it the run is a proof run (scripts/gate.mjs). It
+ * replaced a cap of eight suites (DG-597), which refused a migration change's 28 cheap suites
+ * and left the builder to pick suites by hand.
+ */
+export const DB_FOCUSED_SECONDS = 600;
+
+/** The recorded seconds of the busiest worker when `suites` run on `workers` workers. */
+export function plannedSeconds(suites, options = {}) {
+  return planWorkers(suites, options).reduce(
+    (most, worker) => Math.max(most, worker.seconds),
+    0,
+  );
+}
+
+/**
+ * Why an affected `pnpm gate --db` run of these suites (names) is a proof run, or null when it
+ * plans to finish within DB_FOCUSED_SECONDS.
+ */
+export function dbProofRunName(names, options = {}) {
+  const workers = options.workers ?? DEFAULT_DB_WORKERS;
+  const seconds = plannedSeconds(
+    names.map((name) => `scripts/integration/${name}.test.mjs`),
+    { ...options, workers },
+  );
+  return seconds > DB_FOCUSED_SECONDS
+    ? `\`pnpm gate --db\` with ${names.length} suites, planned at ${Math.ceil(seconds / 60)} ` +
+        `min on ${workers} workers (more than ${DB_FOCUSED_SECONDS / 60})`
+    : null;
+}
+
+/**
  * Splits `suites` (paths) over at most `workers` workers. Returns one entry per used worker:
  * `{ suites, seconds }`, its suites in the full run's order and their recorded total.
  */

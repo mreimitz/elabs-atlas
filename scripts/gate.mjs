@@ -40,7 +40,8 @@
 // the UI audit. Its stamp names that run, its counts and its failures, so the release record
 // never reads as one green full run. It refuses when the change needs the whole suite.
 //
-// `--full`, `--after-full`, `--db all`, an affected `--db` run of more than eight suites and the walk without
+// `--full`, `--after-full`, `--db all`, an affected `--db` run planned at more than ten minutes
+// (scripts/db-suite-plan.mjs: its busiest parallel worker by recorded durations) and the walk without
 // --only are proof runs: they exit 2 unless the test supervisor started them (ATLAS_PROOF=1;
 // scripts/heavy-lock.mjs says why).
 import { spawn, execFileSync } from "node:child_process";
@@ -69,6 +70,7 @@ import {
   proofRefusal,
 } from "./heavy-lock.mjs";
 import { activePackId } from "./pack-checks.mjs";
+import { dbProofRunName, workerCount } from "./db-suite-plan.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const cache = path.join(root, "node_modules/.cache/atlas-gate");
@@ -384,19 +386,16 @@ function fastSteps(plan) {
   return steps;
 }
 
-// More DB suites than this in one affected run is a broad run, for the test supervisor only.
-const DB_SUITES_PER_RUN = 8;
-
 /** What makes this a proof run (scripts/heavy-lock.mjs), or null for a focused one. */
 function proofRunName(steps) {
   if (mode === "full") return "`pnpm gate --full`";
   if (mode === "after") return "`pnpm gate --after-full`";
   if (dbAll) return "`pnpm gate --db all`";
   if (mode === "db") {
-    const count = steps[0].args.at(-1).split(",").length;
-    return count > DB_SUITES_PER_RUN
-      ? `\`pnpm gate --db\` with ${count} suites (more than ${DB_SUITES_PER_RUN})`
-      : null;
+    // A broad run by its planned time, not its suite count (DG-597).
+    return dbProofRunName(steps[0].args.at(-1).split(","), {
+      workers: workerCount([], process.env),
+    });
   }
   if (mode === "walk" && !passthrough.some((arg) => /^--only(=|$)/.test(arg)))
     return "`pnpm gate --walk` without --only";

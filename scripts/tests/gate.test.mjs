@@ -148,6 +148,46 @@ test("a change reaching more than half the DB suites runs only those it touches 
   assert.equal(p(["src/mid.ts"]).dbReached, null);
 });
 
+test("a migration change runs every migration suite, even when the DB selection narrows", () => {
+  const files = {
+    "server/managed/migrations/001-a.sql": "SELECT 1;\n",
+    "server/managed/migrations/002-b.sql": "SELECT 1;\n",
+    "src/core.ts": "export const core = 1;\n",
+    "scripts/integration/one.test.mjs": 'import "../../src/core.ts";\n',
+    "scripts/integration/two.test.mjs": 'import "../../src/core.ts";\n',
+    "scripts/integration/three.test.mjs": 'import "../../src/core.ts";\n',
+    "scripts/integration/x-design-packages-migration.test.mjs":
+      'readFile("server/managed/migrations/001-a.sql");\n',
+    "scripts/integration/x-template-versions-migration.test.mjs":
+      "assert.equal(1, 1);\n",
+    "scripts/integration/x-migration-inbox.test.mjs": "assert.equal(1, 1);\n",
+  };
+  const g = buildGraph(Object.keys(files), (file) => files[file]);
+  const p = (changed) => planGate({ graph: g, changed, deleted: [] });
+  // A new migration no suite names: both migration suites run, and nothing else.
+  assert.deepEqual(p(["server/managed/migrations/002-b.sql"]).db, [
+    "scripts/integration/x-design-packages-migration.test.mjs",
+    "scripts/integration/x-template-versions-migration.test.mjs",
+  ]);
+  // A change that narrows the selection (3 of 6 suites reached by src/core.ts) still keeps them.
+  assert.deepEqual(
+    p(["src/core.ts", "server/managed/migrations/002-b.sql"]).db,
+    [
+      "scripts/integration/one.test.mjs",
+      "scripts/integration/three.test.mjs",
+      "scripts/integration/two.test.mjs",
+      "scripts/integration/x-design-packages-migration.test.mjs",
+      "scripts/integration/x-template-versions-migration.test.mjs",
+    ],
+  );
+  // No migration changed: no migration suite.
+  assert.deepEqual(p(["src/core.ts"]).db, [
+    "scripts/integration/one.test.mjs",
+    "scripts/integration/three.test.mjs",
+    "scripts/integration/two.test.mjs",
+  ]);
+});
+
 test("the active pack's checks are unit tests; another pack's checks never run", () => {
   const files = {
     "src/core.ts": "export const core = 1;\n",
@@ -431,6 +471,9 @@ test("a failed heavy run on an unchanged tree is refused; a walk that never star
       "scripts/gate-plan.mjs",
       "scripts/heavy-lock.mjs",
       "scripts/pack-checks.mjs",
+      "scripts/db-suite-plan.mjs",
+      "scripts/db-suites.mjs",
+      "scripts/db-suite-durations.json",
     ])
       fs.copyFileSync(path.join(root, file), path.join(dir, file));
     // The fake walk counts its runs and exits with the code it is given; a failed one names
@@ -594,6 +637,9 @@ test("after a full run that failed, --after-full runs what changed and what fail
       "scripts/gate-plan.mjs",
       "scripts/heavy-lock.mjs",
       "scripts/pack-checks.mjs",
+      "scripts/db-suite-plan.mjs",
+      "scripts/db-suites.mjs",
+      "scripts/db-suite-durations.json",
     ])
       write(file, fs.readFileSync(path.join(root, file), "utf8"));
     write(

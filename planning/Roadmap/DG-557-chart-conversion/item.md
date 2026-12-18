@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "One-time conversion of existing charts"
 description: "Every chart stored inside a document, in either of today's two forms, is converted once into a chart asset kept under that document; documents render the same before and after, and the two old forms and their code are removed."
 tags: ["roadmap", "DG-557"]
-timestamp: "2026-12-07T23:32:03Z"
+timestamp: "2026-12-18T15:34:55Z"
 status: "active"
 depends_on: ["DG-554", "DG-555", "DG-574"]
 mcp: "in-item"
@@ -23,7 +23,7 @@ Owner decision 2026-12-05: convert all once, so one format and one editor remain
 
 - [x] An inventory lists every stored chart with its form, type and unknown keys, and a dry run reports what would change without writing; its run on the hosted data is the first step of the next milestone
 - [ ] Conversion proven on copies of real documents: rendered output compared before and after, with every difference listed and resolved or accepted by the owner
-- [ ] A percent area in a document is still drawn as shares of 100 percent after it is converted to a chart asset (moved here from DG-576)
+- [x] A percent area in a document is still drawn as shares of 100 percent after it is converted to a chart asset (moved here from DG-576)
 - [ ] Conversion runs as a migration with a revision per document, is repeatable, and can be undone by restoring the previous revision
 - [ ] The inline chart form, the chart block form, their parsers and MCP paths are removed; the MCP reference and skills name only the chart asset
 - [ ] The old chart dialog and the generic chart form are removed, after the conversion, once nothing opens them (moved here from DG-555)
@@ -63,3 +63,7 @@ Owner decision 2026-12-05: convert all once, so one format and one editor remain
   - Product call: a document in the Trash that holds no older chart is not listed as skipped.
   - MCP: none. Converting every document of a server is an operator's job, not a person's.
   - Not yet run: the new database case, and the operations image with the command in it.
+- 2026-12-18: Landed on main (e78afbb1f, API contract 1.96.0, MCP 4.75.0, migration 148). Met by this landing: a percent area keeps its shares of 100 percent. The conversion makes it a stacked area with shares switched on and keeps the amounts in its data (`scripts/tests/chart-conversion.test.mjs`), and a stacked area with shares is drawn on an axis that ends at 100 (`scripts/tests/chart-shares.test.mjs`). Still open:
+  - Conversion proven on copies of real documents, with the differences accepted by the owner: it needs the owner and live hosted data, so it moves to DG-456 when the rest of this item is done.
+  - Conversion as part of the upgrade: today it is an operator command, previewing by default; it joins the upgrade path only when its wiring lands, and its database case and the operations image have not run yet.
+  - Removing the two old forms with their parsers and MCP paths, and the old chart dialog: the next steps of this item.

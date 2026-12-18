@@ -579,6 +579,55 @@ test("document_write dryRun checks the whole save and reports what it would add"
   assert.equal(adapters.calls.saves[0].dryRun, true);
 });
 
+test("DG-596 M7: document_write and document_validate take :value and :calc and report their problems as warnings", async () => {
+  const adapters = world();
+  const call = caller(adapters);
+  const text = [
+    "# Prices {#s-p}",
+    "",
+    ':value[1000]{name="Net"} :calc[{Nett} * 2] :calc[RUNNING({Net})] :calc[{Net} * 2]{format=currency:CHF}',
+    "",
+  ].join("\n");
+  const codes = (value) =>
+    value.diagnostics
+      .filter((item) => item.severity === "warning")
+      .map((item) => item.code);
+  // The save goes through (the reader sees "—"); the answer names each problem.
+  const saved = await call("document_write", writeArgs(text));
+  assert.equal(saved.ok, true, JSON.stringify(saved.value));
+  assert.equal(adapters.calls.saves.length, 1);
+  assert.deepEqual(codes(saved.value), ["unknown-reference", "order-function"]);
+  const [first] = saved.value.diagnostics;
+  assert.equal(first.stage, "dialect");
+  assert.match(
+    first.message,
+    /Nothing here is called \{Nett\}\. Did you mean \{Net\}\?/,
+  );
+  assert.equal(first.line, 3);
+  assert.equal(typeof first.column, "number");
+  assert.equal(saved.value.diagnosticCount, 2);
+  // A dry run reports the same, valid.
+  const dry = await call("document_write", writeArgs(text, { dryRun: true }));
+  assert.equal(dry.value.valid, true);
+  assert.deepEqual(codes(dry.value), ["unknown-reference", "order-function"]);
+  // document_validate on the text alone.
+  const checked = await call("document_validate", { text });
+  assert.equal(checked.ok, true, JSON.stringify(checked.value));
+  assert.equal(checked.value.valid, true);
+  assert.deepEqual(codes(checked.value), [
+    "unknown-reference",
+    "order-function",
+  ]);
+  // A text whose calculations all work has no warnings, and a write answer without any
+  // adds no diagnostics.
+  const fine = await call(
+    "document_write",
+    writeArgs(':value[1000]{name="Net"} :calc[{Net} * 2]\n'),
+  );
+  assert.equal(fine.ok, true, JSON.stringify(fine.value));
+  assert.equal(fine.value.diagnostics, undefined);
+});
+
 test("document_create builds the Create dialog's body: blank, outline and own text", async () => {
   const adapters = world();
   const call = caller(adapters);

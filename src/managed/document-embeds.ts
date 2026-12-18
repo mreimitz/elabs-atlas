@@ -93,6 +93,8 @@ export interface ResolvedEmbedTarget {
   title: string;
   revisionId: string;
   publicationId: string | null;
+  /** DG-596: the day a publication was published (a date serial): `TODAY()` in its body. */
+  today?: number;
   changedSinceApproval?: boolean;
   /** DG-142: the included document's owner; only for a readable `doc` include. */
   owner?: { id: string; displayName: string };
@@ -182,6 +184,8 @@ export interface DocumentReferences {
   documentId: string;
   revisionId: string;
   publicationId: string | null;
+  /** DG-596: the day a publication was published (a date serial): `TODAY()` in its body. */
+  today?: number;
   changedSinceApproval: number;
   embeds: ResolvedEmbed[];
   /**

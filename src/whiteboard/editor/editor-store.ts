@@ -39,7 +39,7 @@ import type {
   ShapeKind,
 } from "../../spec/whiteboard-source.mjs";
 import { cellBounds, layoutCells } from "../../spec/whiteboard-layout.mjs";
-import { sceneOf, type SceneItem } from "../scene";
+import { sceneOf, type BoardFormulas, type SceneItem } from "../scene";
 import { IDENTITY, type ViewTransform } from "../view-transform";
 import { resizePlan } from "./editor-commands";
 import type { DropPreview } from "./board-drop";
@@ -203,6 +203,8 @@ export class EditorStore {
   problems: readonly string[] = EMPTY;
 
   private items = new Map<string, SceneItem>();
+  /** DG-596: the board's calculations; a change recalculates only what depends on it. */
+  private formulas: BoardFormulas | undefined;
   private order: readonly string[] = EMPTY;
   private lifted = new Set<string>();
   private erasing = new Set<string>();
@@ -304,6 +306,8 @@ export class EditorStore {
   }
   getOrder = (): readonly string[] => this.order;
   getBoard = (): WhiteboardBoard | null => this.board;
+  /** DG-596: what the board's calculations came to (for the calculation card). */
+  getFormulas = (): BoardFormulas | undefined => this.formulas;
   getStatus = (): string => this.status;
   getCamera = (): ViewTransform => this.camera;
   getSelection(): readonly string[] {
@@ -716,7 +720,10 @@ export class EditorStore {
     const objects = board.objects.filter((object) => subset.has(object.id));
     sceneProbe.on?.(objects.length);
     const changed: string[] = [];
-    for (const item of sceneOf({ ...board, objects }).items) {
+    for (const item of sceneOf(
+      { ...board, objects },
+      { formulas: this.formulas },
+    ).items) {
       if (!ids.has(item.id)) continue;
       const previous = this.items.get(item.id);
       if (previous && sameItem(previous, item)) continue;
@@ -731,7 +738,8 @@ export class EditorStore {
   /** Recomputes every scene item and notifies the ones that changed. */
   private refresh(board: WhiteboardBoard) {
     sceneProbe.on?.(board.objects.length);
-    const scene = sceneOf(board);
+    const scene = sceneOf(board, { previous: this.formulas });
+    this.formulas = scene.formulas;
     const changed: string[] = [];
     const nextOrder: string[] = [];
     const seen = new Set<string>();

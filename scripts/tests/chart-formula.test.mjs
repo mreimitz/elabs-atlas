@@ -16,7 +16,6 @@ import {
 } from "../../src/chart/chart-upload.mjs";
 import { CHART_CARD_STARTERS } from "../../src/spec/chart-card-starters.mjs";
 import {
-  FORMULA_FUNCTIONS,
   computeRows,
   filledRows,
   formulaErrors,
@@ -25,7 +24,12 @@ import {
   formulaWithKeys,
   formulaWithLabels,
 } from "../../src/spec/chart-formula.mjs";
+import { FORMULA_FUNCTIONS } from "../../src/spec/chart-formula-dg559.mjs";
 import { CHART_LIMITS } from "../../src/spec/chart-schema.mjs";
+import {
+  convertChartFormula,
+  wrapForEmpties,
+} from "../../src/spec/formula/index.mjs";
 import {
   loadChart,
   serializeChart,
@@ -59,53 +63,124 @@ function results(formula, rows = ROWS) {
 }
 
 test("arithmetic: order of operations, brackets, signs; an empty cell gives an empty result", () => {
-  assert.deepEqual(results("revenue - cost"), [40, -100, 50, null]);
-  assert.deepEqual(results("revenue + cost * 2"), [220, 1100, 50, null]);
-  assert.deepEqual(results("(revenue + cost) * 2"), [320, 1400, 100, null]);
-  assert.deepEqual(results("-cost + .5"), [-59.5, -399.5, 0.5, -19.5]);
+  assert.deepEqual(
+    results(
+      'IF(OR(ISBLANK({revenue}), ISBLANK({cost})), "", {revenue} - {cost})',
+    ),
+    [40, -100, 50, null],
+  );
+  assert.deepEqual(
+    results(
+      'IF(OR(ISBLANK({revenue}), ISBLANK({cost})), "", {revenue} + {cost} * 2)',
+    ),
+    [220, 1100, 50, null],
+  );
+  assert.deepEqual(
+    results(
+      'IF(OR(ISBLANK({revenue}), ISBLANK({cost})), "", ({revenue} + {cost}) * 2)',
+    ),
+    [320, 1400, 100, null],
+  );
+  assert.deepEqual(
+    results('IF(ISBLANK({cost}), "", -{cost} + .5)'),
+    [-59.5, -399.5, 0.5, -19.5],
+  );
   assert.deepEqual(results("100 - 10 - 5"), [85, 85, 85, 85]);
   assert.deepEqual(results("0.1 + 0.2"), [0.3, 0.3, 0.3, 0.3]);
 });
 
 test("functions of a column: over all rows, or within the group a second column names", () => {
-  assert.deepEqual(results("total(revenue)"), [450, 450, 450, 450]);
-  assert.deepEqual(results("total(revenue, region)"), [150, 300, 150, 300]);
-  assert.deepEqual(results("average(revenue)"), [150, 150, 150, 150]);
-  assert.deepEqual(results("running(revenue)"), [100, 400, 450, null]);
-  assert.deepEqual(results("running(cost, region)"), [60, 400, 60, 420]);
-  assert.deepEqual(results("previous(revenue)"), [null, 100, 300, 50]);
-  assert.deepEqual(results("previous(revenue, region)"), [
+  assert.deepEqual(results("SUM(ALLROWS({revenue}))"), [450, 450, 450, 450]);
+  assert.deepEqual(
+    results("SUM(ALLROWS({revenue}, {region}))"),
+    [150, 300, 150, 300],
+  );
+  assert.deepEqual(
+    results("AVERAGE(ALLROWS({revenue}))"),
+    [150, 150, 150, 150],
+  );
+  assert.deepEqual(results('IF(ISBLANK({revenue}), "", RUNNING({revenue}))'), [
+    100,
+    400,
+    450,
+    null,
+  ]);
+  assert.deepEqual(
+    results('IF(ISBLANK({cost}), "", RUNNING({cost}, {region}))'),
+    [60, 400, 60, 420],
+  );
+  assert.deepEqual(results("PREVIOUS({revenue})"), [null, 100, 300, 50]);
+  assert.deepEqual(results("PREVIOUS({revenue}, {region})"), [
     null,
     null,
     100,
     300,
   ]);
-  assert.deepEqual(results("first(cost, region)"), [60, 400, 60, 400]);
+  assert.deepEqual(results("FIRSTVALUE({cost}, {region})"), [60, 400, 60, 400]);
 });
 
 test("functions of values: round, abs, min, max", () => {
-  assert.deepEqual(results("round(cost / 7, 2)"), [8.57, 57.14, 0, 2.86]);
-  assert.deepEqual(results("round(1.005, 2)"), [1.01, 1.01, 1.01, 1.01]);
-  assert.deepEqual(results("round(-2.5)"), [-3, -3, -3, -3]);
-  assert.deepEqual(results("abs(revenue - cost)"), [40, 100, 50, null]);
-  assert.deepEqual(results("min(revenue, cost, 70)"), [60, 70, 0, null]);
-  assert.deepEqual(results("max(revenue, cost)"), [100, 400, 50, null]);
+  assert.deepEqual(
+    results('IF(ISBLANK({cost}), "", ROUND({cost} / 7, 2))'),
+    [8.57, 57.14, 0, 2.86],
+  );
+  assert.deepEqual(results("ROUND(1.005, 2)"), [1.01, 1.01, 1.01, 1.01]);
+  assert.deepEqual(results("ROUND(-2.5, 0)"), [-3, -3, -3, -3]);
+  assert.deepEqual(
+    results(
+      'IF(OR(ISBLANK({revenue}), ISBLANK({cost})), "", ABS({revenue} - {cost}))',
+    ),
+    [40, 100, 50, null],
+  );
+  assert.deepEqual(
+    results(
+      'IF(OR(ISBLANK({revenue}), ISBLANK({cost})), "", MIN({revenue}, {cost}, 70))',
+    ),
+    [60, 70, 0, null],
+  );
+  assert.deepEqual(
+    results(
+      'IF(OR(ISBLANK({revenue}), ISBLANK({cost})), "", MAX({revenue}, {cost}))',
+    ),
+    [100, 400, 50, null],
+  );
 });
 
 test("a cell without a result says why; the other cells keep theirs", () => {
   assert.deepEqual(
-    results("revenue / cost"),
+    results(
+      'IF(OR(ISBLANK({revenue}), ISBLANK({cost})), "", {revenue} / {cost})',
+    ),
     [100 / 60, 0.75, "Division by 0", null].map((v) =>
       typeof v === "number" ? Number(v.toPrecision(15)) : v,
     ),
   );
   const huge = [["North", 1e308, 10]];
-  assert.deepEqual(results("revenue * cost", huge), ["Too large"]);
-  assert.deepEqual(results("revenue * cost / cost", huge), ["Too large"]);
+  assert.deepEqual(
+    results(
+      'IF(OR(ISBLANK({revenue}), ISBLANK({cost})), "", {revenue} * {cost})',
+      huge,
+    ),
+    ["Too large"],
+  );
+  assert.deepEqual(
+    results(
+      'IF(OR(ISBLANK({revenue}), ISBLANK({cost})), "", {revenue} * {cost} / {cost})',
+      huge,
+    ),
+    ["Too large"],
+  );
   // The error travels to a formula that uses the cell, and only there.
   const columns = [
-    ...withFormula("revenue / cost"),
-    { key: "twice", label: "Twice", type: "number", formula: "result * 2" },
+    ...withFormula(
+      'IF(OR(ISBLANK({revenue}), ISBLANK({cost})), "", {revenue} / {cost})',
+    ),
+    {
+      key: "twice",
+      label: "Twice",
+      type: "number",
+      formula: 'IF(ISBLANK({result}), "", {result} * 2)',
+    },
   ];
   const { rows, errors } = computeRows(columns, ROWS);
   assert.deepEqual(errors, [
@@ -117,26 +192,30 @@ test("a cell without a result says why; the other cells keep theirs", () => {
 });
 
 test("a formula that cannot be worked out is refused in words", () => {
+  // DG-596 M7: the words are the formula language's own; the DG-559 suffix ("Read as an old
+  // chart formula: …") is gone, an old formula sent by MCP is refused with its conversion.
   const cases = [
     ["", /empty/],
-    ["revenue -", /stops in the middle/],
-    ["(revenue", /not closed/],
-    ["revenue)", /`\)`/],
-    ["revenue cost", /`cost` stands where/],
-    ["2.5.1", /cannot be read/],
-    ["12abc", /cannot be read/],
-    ["revenue ^ 2", /`\^` cannot be read/],
-    ["revenue; cost", /`;` cannot be read/],
-    ["sqrt(cost)", /no function `sqrt`/],
-    ["constructor(cost)", /no function `constructor`/],
-    ["total(revenue * 2)", /takes a column/],
-    ["total()", /takes a column/],
-    ["round(cost, 9)", /0 to 6/],
-    ["round(cost, 1.5)", /0 to 6/],
-    ["abs(cost, 1)", /one value/],
-    ["min(cost)", /two values/],
+    ["{revenue} -", /Not complete yet/],
+    ["({revenue}", /needs its closing \)/],
+    ["{revenue})", /operator such as \+ or & is missing/],
+    ["{revenue} {cost}", /operator such as \+ or & is missing/],
+    ["2.5.1", /operator such as \+ or & is missing/],
+    ["12abc", /operator such as \+ or & is missing/],
+    ["{revenue} ^^ 2", /missing before this/],
+    ["{revenue}; {cost}", /“;” is not part of a formula/],
+    ["SQRTX({cost})", /no function SQRTX\. Did you mean SQRT\?/],
+    ["CONSTRUCTOR({cost})", /no function CONSTRUCTOR/],
+    ["SUM(ALLROWS({revenue} * 2))", /ALLROWS takes a column in braces/],
+    ["SUM()", /a value is missing/],
+    ["ROUND({cost})", /ROUND\(number, digits\): a value is missing/],
+    ["ABS({cost}, 1)", /one value too many/],
+    ["VLOOKUP({cost}, 1, 2)", /VLOOKUP is not available/],
+    ["revenue -", /^Write names in braces: \{revenue\}\.$/],
+    ["total()", /^There is no function TOTAL\. Did you mean TODAY\?$/],
     [`${"(".repeat(40)}1${")".repeat(40)}`, /deeper than 20/],
     [`${"-".repeat(40)}1`, /deeper than 20/],
+    ["1".repeat(1001), /1,001 characters; the limit is 1,000/],
   ];
   for (const [formula, words] of cases) {
     const [problem, ...more] = formulaProblems(withFormula(formula));
@@ -146,14 +225,28 @@ test("a formula that cannot be worked out is refused in words", () => {
     assert.deepEqual(more, []);
   }
   const code = (formula) => formulaProblems(withFormula(formula))[0]?.code;
-  assert.equal(code("profit * 2"), "unknown-column");
-  assert.equal(code("__proto__ + 1"), "unknown-column");
-  assert.equal(code("total(revenue, week)"), "unknown-column");
-  assert.equal(code("region * 2"), "bad-column-type");
-  assert.equal(code("result + 1"), "bad-formula");
+  assert.equal(
+    code('IF(ISBLANK({profit}), "", {profit} * 2)'),
+    "unknown-column",
+  );
+  assert.equal(
+    code('IF(ISBLANK({__proto__}), "", {__proto__} + 1)'),
+    "unknown-column",
+  );
+  assert.equal(code("SUM(ALLROWS({revenue}, {week}))"), "unknown-column");
+  assert.equal(
+    code('IF(ISBLANK({region}), "", {region} * 2)'),
+    "bad-column-type",
+  );
+  assert.equal(code('IF(ISBLANK({result}), "", {result} + 1)'), "bad-formula");
   const around = [
-    ...withFormula("other + 1"),
-    { key: "other", label: "Other", type: "number", formula: "result + 1" },
+    ...withFormula('IF(ISBLANK({other}), "", {other} + 1)'),
+    {
+      key: "other",
+      label: "Other",
+      type: "number",
+      formula: 'IF(ISBLANK({result}), "", {result} + 1)',
+    },
   ];
   assert.deepEqual(
     formulaProblems(around).map((item) => [item.index, item.code]),
@@ -167,7 +260,14 @@ test("a formula that cannot be worked out is refused in words", () => {
 test("every function listed for the author works as it is written there", () => {
   for (const [name, usage] of FORMULA_FUNCTIONS) {
     assert.ok(usage.startsWith(`${name}(`));
-    const formula = usage.replaceAll("column", "cost").replaceAll("value", "2");
+    const {
+      formula: converted,
+      exact,
+      reads,
+    } = convertChartFormula(
+      usage.replaceAll("column", "cost").replaceAll("value", "2"),
+    );
+    const formula = exact ? converted : wrapForEmpties(converted, reads);
     assert.deepEqual(formulaProblems(withFormula(formula)), [], usage);
   }
 });
@@ -178,9 +278,13 @@ test("the author writes labels, the chart stores keys", () => {
   const keys = (text, columns = COLUMNS) => formulaWithKeys(columns, text);
   assert.equal(
     keys("Revenue - [net  cost] / total(REVENUE, Region)").formula,
-    "revenue - cost / total(revenue, region)",
+    'IF(OR({revenue} = "", {cost} = "", COUNT(ALLROWS({revenue}, {region})) = 0, SUM(ALLROWS({revenue}, {region})) = ""), "", {revenue} - {cost} / SUM(ALLROWS({revenue}, {region})))',
   );
-  assert.equal(keys("revenue - cost").formula, "revenue - cost");
+  assert.equal(
+    keys('IF(OR(ISBLANK({revenue}), ISBLANK({cost})), "", {revenue} - {cost})')
+      .formula,
+    'IF(OR(ISBLANK({revenue}), ISBLANK({cost})), "", {revenue} - {cost})',
+  );
   assert.equal(
     formulaWithLabels(COLUMNS, "revenue - total(cost, region)"),
     "Revenue - total([Net cost], Region)",
@@ -194,8 +298,14 @@ test("the author writes labels, the chart stores keys", () => {
     { key: "cost", label: "Other", type: "number" },
   ];
   assert.equal(
-    keys(formulaWithLabels(crossed, "a - cost"), crossed).formula,
-    "a - cost",
+    keys(
+      formulaWithLabels(
+        crossed,
+        'IF(OR(ISBLANK({a}), ISBLANK({cost})), "", {a} - {cost})',
+      ),
+      crossed,
+    ).formula,
+    'IF(OR(ISBLANK({a}), ISBLANK({cost})), "", {a} - {cost})',
   );
 });
 
@@ -209,7 +319,7 @@ data:
     - { key: region, label: Region, type: text }
     # from the ledger
     - { key: revenue, label: Revenue, type: number }
-    - { key: margin, label: Margin, type: number, formula: "revenue - cost" }
+    - { key: margin, label: Margin, type: number, formula: 'IF(OR(ISBLANK({revenue}), ISBLANK({cost})), "", {revenue} - {cost})' }
     - { key: cost, label: Net cost, type: number }
   rows:
     - [North, 100, 60] # checked
@@ -245,7 +355,10 @@ test("source: the rows hold no cell for it; loading fills it in, writing leaves 
     ["South", 300, -100, 400],
   ]);
   const written = serializeChart(chart);
-  assert.match(written, /formula: revenue - cost/);
+  assert.match(
+    written,
+    /formula: 'IF\(OR\(ISBLANK\(\{revenue\}\), ISBLANK\(\{cost\}\)\), "", \{revenue\} - \{cost\}\)'/,
+  );
   assert.ok(!written.includes("-100"), "no result is stored");
   assert.deepEqual(load(written), chart);
 });
@@ -259,12 +372,23 @@ test("source: a stored result, a formula on a text column, and the limits are re
   assert.deepEqual([row.code, row.path], ["bad-row", "data.rows[0]"]);
   assert.match(row.message, /without a formula \(3\)/);
   assert.deepEqual(
-    codes(TEXT.replace("type: text }", "type: text, formula: revenue }")),
+    codes(
+      TEXT.replace(
+        "type: text }",
+        `type: text, formula: 'IF(ISBLANK({revenue}), "", {revenue})' }`,
+      ),
+    ),
     [["bad-column-type", "data.columns[0].formula"]],
   );
-  assert.deepEqual(codes(TEXT.replace('"revenue - cost"', "12")), [
-    ["wrong-type", "data.columns[2].formula"],
-  ]);
+  assert.deepEqual(
+    codes(
+      TEXT.replace(
+        `'IF(OR(ISBLANK({revenue}), ISBLANK({cost})), "", {revenue} - {cost})'`,
+        "12",
+      ),
+    ),
+    [["wrong-type", "data.columns[2].formula"]],
+  );
   const value = {
     chart: 1,
     title: "Many",
@@ -302,8 +426,17 @@ test("the server's digest of a chart has the results in its table", () => {
 
 test("edit: a formula replaces the column's cells, follows the data, and is taken off again", () => {
   const chart = load();
-  const set = ok(edit.setColumnFormula(chart, 3, " revenue / 2 "));
-  assert.equal(set.data.columns[3].formula, "revenue / 2");
+  const set = ok(
+    edit.setColumnFormula(
+      chart,
+      3,
+      ' IF(ISBLANK({revenue}), "", {revenue} / 2) ',
+    ),
+  );
+  assert.equal(
+    set.data.columns[3].formula,
+    'IF(ISBLANK({revenue}), "", {revenue} / 2)',
+  );
   assert.deepEqual(column(set, "cost"), [50, 150]);
   assert.deepEqual(column(set, "margin"), [50, 150], "the one built on it");
   const typed = ok(edit.setCell(chart, 0, 1, "160"));
@@ -332,11 +465,23 @@ test("edit: typing into a result, and taking away a column a formula uses, are r
     "bad-formula",
   );
   assert.equal(
-    refusal(edit.setColumnFormula(chart, 3, "margin * 2")).code,
+    refusal(
+      edit.setColumnFormula(
+        chart,
+        3,
+        'IF(ISBLANK({margin}), "", {margin} * 2)',
+      ),
+    ).code,
     "bad-formula",
   );
   assert.equal(
-    refusal(edit.setColumnFormula(chart, 3, "nothing * 2")).code,
+    refusal(
+      edit.setColumnFormula(
+        chart,
+        3,
+        'IF(ISBLANK({nothing}), "", {nothing} * 2)',
+      ),
+    ).code,
     "unknown-column",
   );
   assert.equal(JSON.stringify(chart), before);
@@ -344,11 +489,20 @@ test("edit: typing into a result, and taking away a column a formula uses, are r
 
 test("edit: the source keeps its comments when a formula is set", () => {
   const chart = load();
-  const next = ok(edit.setColumnFormula(chart, 2, "revenue - cost * 2"));
+  const next = ok(
+    edit.setColumnFormula(
+      chart,
+      2,
+      'IF(OR(ISBLANK({revenue}), ISBLANK({cost})), "", {revenue} - {cost} * 2)',
+    ),
+  );
   const written = editChartText(TEXT, chart, next);
   assert.match(written, /# from the ledger/);
   assert.match(written, /# checked/);
-  assert.match(written, /revenue - cost \* 2/);
+  assert.match(
+    written,
+    /IF\(OR\(ISBLANK\(\{revenue\}\), ISBLANK\(\{cost\}\)\), "", \{revenue\} - \{cost\} \* 2\)/,
+  );
   assert.deepEqual(load(written), next);
 });
 
@@ -360,12 +514,17 @@ test("a card chart keeps a column's formula and format through an edit", () => {
   const { key } = starter.data.columns[number];
   const added = ok(edit.addColumn(starter, "Twice"));
   const at = added.data.columns.findIndex((item) => item.label === "Twice");
-  const set = ok(edit.setColumnFormula(added, at, `${key} * 2`));
+  const set = ok(
+    edit.setColumnFormula(added, at, `IF(ISBLANK({${key}}), "", {${key}} * 2)`),
+  );
   const written = ok(
     edit.setColumnFormat(set, number, { format: { style: "short" } }),
   );
   const titled = ok(edit.setTitle(written, "Another name"));
-  assert.equal(titled.data.columns[at].formula, `${key} * 2`);
+  assert.equal(
+    titled.data.columns[at].formula,
+    `IF(ISBLANK({${key}}), "", {${key}} * 2)`,
+  );
   assert.deepEqual(
     titled.data.columns[number].format,
     written.data.columns[number].format,
@@ -465,7 +624,7 @@ test("the largest table is worked out in well under a second", () => {
   const start = performance.now();
   const { errors } = computeRows(
     withFormula(
-      "revenue / total(revenue, region) * 100 - previous(cost, region)",
+      'IF(ISBLANK({revenue}), "", {revenue} / SUM(ALLROWS({revenue}, {region})) * 100 - PREVIOUS({cost}, {region}))',
     ),
     rows,
   );

@@ -201,6 +201,7 @@ async function choose(id) {
 
 const OBJECT_ENTRIES = [
   "board-edit-text",
+  "board-use-as-value",
   "board-copy",
   "board-duplicate",
   "board-delete",

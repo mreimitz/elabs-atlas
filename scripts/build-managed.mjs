@@ -212,6 +212,8 @@ export const RUNTIME_DEPENDENCIES = Object.freeze([
   // DG-400: the Better Auth SCIM plugin (inbound directory provisioning,
   // identity-port/scim.mjs), MIT, pinned exactly to the engine's version.
   "@better-auth/scim",
+  // DG-596: the formula engine library (src/spec/formula/engine-adapter.mjs), MIT, pinned exactly.
+  "@formulajs/formulajs",
   "ajv",
   "ajv-formats",
   // DG-397: the Better Auth identity adapter (identity-port/better-auth.mjs),
@@ -257,6 +259,22 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   "src/illustration/figure/*.mjs",
   "src/spec/story-reachability.mjs",
   // DG-366: the element pairing server/managed/story-compile.mjs (L-010) shares with the stage.
+  // DG-596: the formula language (grammar, checker, labels) and the document and story values
+  // and calculations server/managed/story-compile.mjs draws.
+  "src/spec/formula/tokens.mjs",
+  "src/spec/formula/parse.mjs",
+  "src/spec/formula/functions.mjs",
+  "src/spec/formula/check.mjs",
+  "src/spec/formula/labels.mjs",
+  "src/spec/formula/convert-chart.mjs",
+  "src/spec/formula/values.mjs",
+  "src/spec/formula/excel-rules.mjs",
+  "src/spec/formula/engine-adapter.mjs",
+  "src/spec/formula/evaluate.mjs",
+  "src/spec/formula/index.mjs",
+  "src/spec/document-formulas.mjs",
+  // DG-596 (M7): the whiteboard calculations the MCP formula warnings check.
+  "src/spec/whiteboard-formulas.mjs",
   "src/spec/story-pairing.mjs",
   // DG-367: the stage's transition names server/managed/story-resolution.mjs sends.
   "src/spec/story-stage.mjs",
@@ -354,7 +372,10 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // their constants and their starters (they import each other and yaml only).
   "src/spec/chart-source.mjs",
   // DG-559: the computed column; the source imports it, and it imports the constants.
+  // DG-596: the adapter draws chart formulas with the formula language (it imports
+  // @formulajs/formulajs, listed above) and reads DG-559 formulas with the old language.
   "src/spec/chart-formula.mjs",
+  "src/spec/chart-formula-dg559.mjs",
   "src/spec/chart-schema.mjs",
   // DG-564: the table form's columns; the source, the JSON Schema and the edits import it, and it
   // imports the constants only.
@@ -1178,6 +1199,22 @@ async function refuseBackupImports(source, file) {
  */
 export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/spec/story-reachability.mjs",
+  // DG-596: the formula language (grammar, checker, labels) and the document and story values
+  // and calculations server/managed/story-compile.mjs draws.
+  "src/spec/formula/tokens.mjs",
+  "src/spec/formula/parse.mjs",
+  "src/spec/formula/functions.mjs",
+  "src/spec/formula/check.mjs",
+  "src/spec/formula/labels.mjs",
+  "src/spec/formula/convert-chart.mjs",
+  "src/spec/formula/values.mjs",
+  "src/spec/formula/excel-rules.mjs",
+  "src/spec/formula/engine-adapter.mjs",
+  "src/spec/formula/evaluate.mjs",
+  "src/spec/formula/index.mjs",
+  "src/spec/document-formulas.mjs",
+  // DG-596 (M7): the whiteboard calculations the MCP formula warnings check.
+  "src/spec/whiteboard-formulas.mjs",
   // DG-366: the element pairing rules (imports nothing).
   "src/spec/story-pairing.mjs",
   // DG-367: the stage settings, whose transition names the story resolution sends (imports
@@ -1272,7 +1309,10 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // they import in turn (each other and yaml only).
   "src/spec/chart-source.mjs",
   // DG-559: the computed column; the source imports it, and it imports the constants.
+  // DG-596: the adapter draws chart formulas with the formula language (it imports
+  // @formulajs/formulajs, listed above) and reads DG-559 formulas with the old language.
   "src/spec/chart-formula.mjs",
+  "src/spec/chart-formula-dg559.mjs",
   "src/spec/chart-schema.mjs",
   // DG-564: the table form's columns; the source, the JSON Schema and the edits import it, and it
   // imports the constants only.
@@ -1579,6 +1619,8 @@ export const OPS_SCRIPTS = Object.freeze([
   "scripts/backup-nightly.mjs",
   // DG-557: started by hand; no job runs it yet.
   "scripts/convert-charts-managed.mjs",
+  // DG-596 M4: the chart formula conversion (dry run on a copy of production, then --apply).
+  "scripts/convert-chart-formulas.mjs",
   "scripts/db-roles-managed.mjs",
   "scripts/export-managed.mjs",
   "scripts/import-managed.mjs",
@@ -1657,6 +1699,22 @@ export function opsImportAllowed(file) {
       // DG-549 part 2: the private typeface names theme-css.mjs imports (imports nothing).
       "src/spec/theme-typefaces.mjs",
       // DG-366: the element pairing the story compiler (L-010) reaches.
+      // DG-596: the formula language (grammar, checker, labels) and the document and story values
+      // and calculations server/managed/story-compile.mjs draws.
+      "src/spec/formula/tokens.mjs",
+      "src/spec/formula/parse.mjs",
+      "src/spec/formula/functions.mjs",
+      "src/spec/formula/check.mjs",
+      "src/spec/formula/labels.mjs",
+      "src/spec/formula/convert-chart.mjs",
+      "src/spec/formula/values.mjs",
+      "src/spec/formula/excel-rules.mjs",
+      "src/spec/formula/engine-adapter.mjs",
+      "src/spec/formula/evaluate.mjs",
+      "src/spec/formula/index.mjs",
+      "src/spec/document-formulas.mjs",
+      // DG-596 (M7): the whiteboard calculations the MCP formula warnings check.
+      "src/spec/whiteboard-formulas.mjs",
       "src/spec/story-pairing.mjs",
       // DG-367: the stage's transition names the story resolution reaches.
       "src/spec/story-stage.mjs",
@@ -1697,7 +1755,10 @@ export function opsImportAllowed(file) {
       // with the key-figure card reader and constants it reaches in turn (DG-562).
       "src/spec/chart-source.mjs",
       // DG-559: the computed column; the source imports it, and it imports the constants.
+      // DG-596: the adapter draws chart formulas with the formula language (it imports
+      // @formulajs/formulajs, listed above) and reads DG-559 formulas with the old language.
       "src/spec/chart-formula.mjs",
+      "src/spec/chart-formula-dg559.mjs",
       "src/spec/chart-schema.mjs",
       // DG-564: the table form's columns, which the source imports (constants only).
       "src/spec/chart-table.mjs",

@@ -31,6 +31,7 @@ export const DB_SUITES = [
   // DG-540: its own database (template-versions-fixture).
   "scripts/integration/managed-whiteboard-embeds.test.mjs",
   "scripts/integration/managed-chart.test.mjs",
+  "scripts/integration/managed-chart-formula-conversion.test.mjs",
   "scripts/integration/managed-mcp-assets.test.mjs",
   "scripts/integration/managed-document-kind.test.mjs",
   "scripts/integration/managed-image-asset.test.mjs",

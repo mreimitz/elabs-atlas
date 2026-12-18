@@ -783,6 +783,42 @@ test("story verb validate checks a Public folder's create where verb create woul
   assert.equal(named(calls, "createStory").length, 2);
 });
 
+test("DG-596 M7: story validate takes :value and :calc and reports their problems as warnings", async () => {
+  const { calls, ...adapters } = world();
+  const tools = toolsOf(adapters);
+  const text = VALID.replace(
+    'Body\n:::\n:::card{title="Two"}',
+    ':value[1000]{name="Net"} :calc[{Nett} * 2] :calc[PREVIOUS({Net})] :calc[{Net} * 2]\n:::\n:::card{title="Two"}',
+  );
+  assert.notEqual(text, VALID);
+  const checked = await run(tools, "story", { verb: "validate", text });
+  assert.equal(checked.valid, true, JSON.stringify(checked.diagnostics));
+  const warnings = checked.diagnostics.filter(
+    (item) => item.stage === "dialect" && item.severity === "warn",
+  );
+  assert.deepEqual(
+    warnings.map((item) => item.code),
+    ["unknown-reference", "order-function"],
+  );
+  assert.match(warnings[0].message, /Nothing here is called \{Nett\}/);
+  assert.match(warnings[1].message, /PREVIOUS works in charts only/);
+  assert.equal(
+    warnings[0].range.line,
+    text
+      .split("\n")
+      .indexOf(text.split("\n").find((line) => line.includes("{Nett}"))) + 1,
+  );
+  // The working text has none.
+  const plain = await run(tools, "story", { verb: "validate", text: VALID });
+  assert.equal(
+    plain.diagnostics.filter(
+      (item) => item.stage === "dialect" && item.severity === "warn",
+    ).length,
+    0,
+  );
+  assert.equal(calls.filter(([name]) => name === "saveRevision").length, 0);
+});
+
 test("story verb validate checks the text alone, as a save of a story, or as a create in a folder", async () => {
   const { calls, ...adapters } = world({
     saveRevision: () => ({

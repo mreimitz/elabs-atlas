@@ -144,33 +144,46 @@ columns:
       key: margin,
       type: number,
       unit: "%",
-      formula: (revenue - cost) / revenue * 100,
+      formula: "({revenue} - {cost}) / {revenue} * 100",
     }
 rows:
   - [2026-01, 120, 90]
 ```
 
-A formula holds numbers (`12`, `0.5`), column keys, `+ - * /`, brackets and these functions:
+A formula is written in the Atlas formula language ([formula-language.md](formula-language.md)),
+the chart's place in it: a column is its key in braces (`{revenue}`; the editor shows the label,
+`{Net cost}`, and stores the key), with numbers, `+ - * / ^`, `&`, comparisons, brackets and the
+language's functions (`SUM`, `ROUND`, `IF`, `MIN`, …). A chart also has four functions that read the
+whole column:
 
-| Function                            | Gives                                                        |
-| ----------------------------------- | ------------------------------------------------------------ |
-| `total(column)`, `average(column)`  | the sum or the mean of the column                            |
-| `running(column)`                   | the sum up to this row                                       |
-| `previous(column)`, `first(column)` | the value one row up; the first filled value                 |
-| `round(value, decimals)`            | the value rounded to 0 to 6 decimals; whole without a second |
-| `abs(value)`                        | the value without its sign                                   |
-| `min(value, …)`, `max(value, …)`    | the smallest or largest of two values or more                |
+| Function                                          | Gives                                                                     |
+| ------------------------------------------------- | ------------------------------------------------------------------------- |
+| `ALLROWS({column})`, `ALLROWS({column}, {group})` | the column's values (of this row's group), for `SUM`, `AVERAGE`, `MAX`, … |
+| `RUNNING({column})`                               | the sum up to this row                                                    |
+| `PREVIOUS({column})`                              | the value one row up                                                      |
+| `FIRSTVALUE({column})`                            | the first filled value                                                    |
 
-The five functions of a column take a second column that groups the rows:
-`revenue / total(revenue, month) * 100` is the share of each month. "Up to" and "one row up" follow
-the order of the rows.
+`RUNNING`, `PREVIOUS` and `FIRSTVALUE` take a second column that groups the rows like `ALLROWS`:
+`{revenue} / SUM(ALLROWS({revenue}, {month})) * 100` is the share of each month. "Up to" and "one
+row up" follow the order of the rows.
 
-- An empty cell gives an empty result. `total`, `average` and `running` skip empty cells.
+- An empty cell counts as 0 in arithmetic, as in a spreadsheet. To leave the result empty, say so:
+  `IF(ISBLANK({cost}), "", {revenue} - {cost})`.
 - A division by 0 and a result too large for a number leave that cell empty. The editor says why in
-  the cell; the chart stays valid and draws a gap.
+  the cell; the chart stays valid and draws a gap. A result that is text is no result.
 - A formula may use another computed column, never its own result.
 - A formula that cannot be read is `bad-formula`; one that names a column the data does not have is
   `unknown-column`, and one that calculates with a text or date column `bad-column-type`.
+
+A formula stored before the formula language (DG-559: bare keys, `total(revenue, month)`,
+`running(revenue)`) still reads, and the old language itself works it out, so the chart draws
+the values, empty cells and errors it drew, in the same words. The editor shows it as its
+conversion (`convertChartFormula`), wrapped so an empty cell still leaves the result empty:
+`IF(OR({revenue} = "", {cost} = ""), "", {revenue} - {cost})`. The wrap compares with `""` rather
+than calling `ISBLANK`, so a cell that is an error yields that error before an empty cell empties
+the result. Saving it, or typing an old formula into the editor, stores that form
+(`storedFormulaFor`), and from then on the language works it out. New formulas are written in the
+language.
 
 Pasting or uploading new data works the column out again when the columns it uses are there.
 Otherwise the column goes, and the upload's report says so.
@@ -914,7 +927,7 @@ menu, and MCP `chart` verb `read` answers them as `headlineSuggestions`.
 | `rows`                 | 5,000     | rows                                                     |
 | `columns`              | 50        | columns                                                  |
 | `computed`             | 10        | columns with a `formula`                                 |
-| `formula`              | 200       | characters of one `formula`                              |
+| `formula`              | 1000      | characters of one `formula`                              |
 | `cell`                 | 200       | characters of one text or date cell                      |
 | `series`               | 50        | series drawn                                             |
 | `marks`                | 30        | marks                                                    |

@@ -1,0 +1,2236 @@
+{
+ "fixture": "scripts/fixtures/formula/excel-conformance.json",
+ "expectedValues": "provisional",
+ "node": "v22.22.0",
+ "timeZone": "Europe/Zurich",
+ "engines": {
+  "formula.js": {
+   "cases": 385,
+   "equal": 347,
+   "percent": 90.13,
+   "differences": [
+    {
+     "id": "c074",
+     "group": "IF",
+     "formula": "IF(\"x\",1,2)",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": 1
+    },
+    {
+     "id": "c104",
+     "group": "SWITCH",
+     "formula": "SWITCH(C105,\"x\",10,\"y\",20)",
+     "expected": 20,
+     "got": {
+      "error": "#N/A"
+     }
+    },
+    {
+     "id": "c129",
+     "group": "SUM",
+     "formula": "SUM(\"a\",1)",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": 1
+    },
+    {
+     "id": "c130",
+     "group": "SUM",
+     "formula": "SUM(TRUE,1)",
+     "expected": 2,
+     "got": 1
+    },
+    {
+     "id": "c137",
+     "group": "AVERAGE",
+     "formula": "AVERAGE(TRUE,3)",
+     "expected": 2,
+     "got": 3
+    },
+    {
+     "id": "c144",
+     "group": "MAX",
+     "formula": "MAX(TRUE,0)",
+     "expected": 1,
+     "got": 0
+    },
+    {
+     "id": "c146",
+     "group": "COUNT",
+     "formula": "COUNT(1,\"a\",TRUE)",
+     "expected": 2,
+     "got": 1
+    },
+    {
+     "id": "c151",
+     "group": "COUNTA",
+     "formula": "COUNTA(1,\"\",FALSE)",
+     "expected": 3,
+     "got": 2
+    },
+    {
+     "id": "c157",
+     "group": "MEDIAN",
+     "formula": "MEDIAN(C158:G158)",
+     "expected": 3,
+     "got": 1
+    },
+    {
+     "id": "c158",
+     "group": "MEDIAN",
+     "formula": "MEDIAN(C159:G159)",
+     "expected": {
+      "error": "#NUM!"
+     },
+     "got": 0
+    },
+    {
+     "id": "c160",
+     "group": "PRODUCT",
+     "formula": "PRODUCT(C161:G161)",
+     "expected": 10,
+     "got": {
+      "error": "#VALUE!"
+     }
+    },
+    {
+     "id": "c167",
+     "group": "SUMIF",
+     "formula": "SUMIF(C168:D168,\"a*\",E168:F168)",
+     "expected": 3,
+     "got": 0
+    },
+    {
+     "id": "c169",
+     "group": "COUNTIF",
+     "formula": "COUNTIF(C170:G170,\"apple\")",
+     "expected": 2,
+     "got": 1
+    },
+    {
+     "id": "c170",
+     "group": "COUNTIF",
+     "formula": "COUNTIF(C171:G171,\">1\")",
+     "expected": 2,
+     "got": 3
+    },
+    {
+     "id": "c172",
+     "group": "COUNTIF",
+     "formula": "COUNTIF(C173:G173,\"\")",
+     "expected": 3,
+     "got": 0
+    },
+    {
+     "id": "c173",
+     "group": "COUNTIF",
+     "formula": "COUNTIF(C174:G174,\"?ear\")",
+     "expected": 2,
+     "got": 0
+    },
+    {
+     "id": "c174",
+     "group": "COUNTIF",
+     "formula": "COUNTIF(C175:G175,TRUE)",
+     "expected": 1,
+     "got": 0
+    },
+    {
+     "id": "c176",
+     "group": "AVERAGEIF",
+     "formula": "AVERAGEIF(C177:G177,\">10\")",
+     "expected": {
+      "error": "#DIV/0!"
+     },
+     "got": {
+      "error": "#NUM!"
+     }
+    },
+    {
+     "id": "c178",
+     "group": "AVERAGEIF",
+     "formula": "AVERAGEIF(C179:G179,\"<>0\")",
+     "expected": 4.5,
+     "got": {
+      "error": "#NUM!"
+     }
+    },
+    {
+     "id": "c205",
+     "group": "MOD",
+     "formula": "MOD(10,-3)",
+     "expected": -2,
+     "got": -1
+    },
+    {
+     "id": "c240",
+     "group": "LEFT",
+     "formula": "LEFT(\"abc\",-1)",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": ""
+    },
+    {
+     "id": "c261",
+     "group": "PROPER",
+     "formula": "PROPER(\"it's\")",
+     "expected": "It'S",
+     "got": "It's"
+    },
+    {
+     "id": "c262",
+     "group": "PROPER",
+     "formula": "PROPER(\"2-way street\")",
+     "expected": "2-Way Street",
+     "got": "2-way Street"
+    },
+    {
+     "id": "c274",
+     "group": "REPLACE",
+     "formula": "REPLACE(\"abc\",0,1,\"X\")",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": "Xabc"
+    },
+    {
+     "id": "c281",
+     "group": "SEARCH",
+     "formula": "SEARCH(\"?c\",\"abc\")",
+     "expected": 2,
+     "got": {
+      "error": "#VALUE!"
+     }
+    },
+    {
+     "id": "c282",
+     "group": "SEARCH",
+     "formula": "SEARCH(\"b*d\",\"abcde\")",
+     "expected": 2,
+     "got": {
+      "error": "#VALUE!"
+     }
+    },
+    {
+     "id": "c287",
+     "group": "TEXT",
+     "formula": "TEXT(5,\"000\")",
+     "expected": "005",
+     "got": "5"
+    },
+    {
+     "id": "c288",
+     "group": "TEXT",
+     "formula": "TEXT(DATE(2026,12,17),\"yyyy-mm-dd\")",
+     "expected": "2026-12-17",
+     "got": "46373"
+    },
+    {
+     "id": "c289",
+     "group": "TEXT",
+     "formula": "TEXT(DATE(2026,12,17),\"mmm d, yyyy\")",
+     "expected": "Dec 17, 2026",
+     "got": "46,373"
+    },
+    {
+     "id": "c290",
+     "group": "TEXT",
+     "formula": "TEXT(DATE(2026,12,17),\"dddd\")",
+     "expected": "Thursday",
+     "got": "46373"
+    },
+    {
+     "id": "c293",
+     "group": "TEXT",
+     "formula": "TEXT(1234567,\"0.0,,\")",
+     "expected": "1.2",
+     "got": "1,234,567.0"
+    },
+    {
+     "id": "c294",
+     "group": "TEXT",
+     "formula": "TEXT(\"abc\",\"0.00\")",
+     "expected": "abc",
+     "got": {
+      "error": "throw: value$1.startsWith is not a function"
+     }
+    },
+    {
+     "id": "c297",
+     "group": "VALUE",
+     "formula": "VALUE(\"abc\")",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": 0
+    },
+    {
+     "id": "c304",
+     "group": "REPT",
+     "formula": "REPT(\"a\",2.9)",
+     "expected": "aa",
+     "got": {
+      "error": "throw: Invalid array length"
+     }
+    },
+    {
+     "id": "c305",
+     "group": "REPT",
+     "formula": "REPT(\"a\",-1)",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": ""
+    },
+    {
+     "id": "c337",
+     "group": "WEEKDAY",
+     "formula": "WEEKDAY(DATE(2026,12,17),9)",
+     "expected": {
+      "error": "#NUM!"
+     },
+     "got": 0
+    },
+    {
+     "id": "c353",
+     "group": "DATEDIF",
+     "formula": "DATEDIF(DATE(2026,12,17),DATE(2020,1,15),\"D\")",
+     "expected": {
+      "error": "#NUM!"
+     },
+     "got": -2528
+    },
+    {
+     "id": "c371",
+     "group": "NETWORKDAYS",
+     "formula": "NETWORKDAYS(DATE(2026,12,31),DATE(2026,12,1))",
+     "expected": -23,
+     "got": -29
+    }
+   ]
+  },
+  "@sheetxl/formulas": {
+   "cases": 385,
+   "equal": 182,
+   "percent": 47.27,
+   "differences": [
+    {
+     "id": "c058",
+     "group": "empty",
+     "formula": "LEN(C59)",
+     "expected": 0,
+     "got": {
+      "error": "throw: Cannot read properties of null (reading 'length')"
+     }
+    },
+    {
+     "id": "c064",
+     "group": "errors",
+     "formula": "IF(1/0,1,2)",
+     "expected": {
+      "error": "#DIV/0!"
+     },
+     "got": 1
+    },
+    {
+     "id": "c071",
+     "group": "IF",
+     "formula": "IF(FALSE,1)",
+     "expected": false,
+     "got": 0
+    },
+    {
+     "id": "c074",
+     "group": "IF",
+     "formula": "IF(\"x\",1,2)",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": 1
+    },
+    {
+     "id": "c079",
+     "group": "IFS",
+     "formula": "IFS(FALSE,1,TRUE,2)",
+     "expected": 2,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c080",
+     "group": "IFS",
+     "formula": "IFS(C81>90,\"A\",C81>80,\"B\",TRUE,\"C\")",
+     "expected": "B",
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c081",
+     "group": "IFS",
+     "formula": "IFS(FALSE,1)",
+     "expected": {
+      "error": "#N/A"
+     },
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c082",
+     "group": "IFS",
+     "formula": "IFS(1,\"one\")",
+     "expected": "one",
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c083",
+     "group": "AND",
+     "formula": "AND(TRUE,1)",
+     "expected": true,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c084",
+     "group": "AND",
+     "formula": "AND(TRUE,0)",
+     "expected": false,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c085",
+     "group": "AND",
+     "formula": "AND(C86:G86)",
+     "expected": true,
+     "got": {
+      "error": "throw: r.values is not a function or its return value is not iterable"
+     }
+    },
+    {
+     "id": "c086",
+     "group": "AND",
+     "formula": "AND(C87:G87)",
+     "expected": false,
+     "got": {
+      "error": "throw: r.values is not a function or its return value is not iterable"
+     }
+    },
+    {
+     "id": "c087",
+     "group": "AND",
+     "formula": "AND(\"x\")",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": {
+      "error": "throw: r.values is not a function or its return value is not iterable"
+     }
+    },
+    {
+     "id": "c088",
+     "group": "AND",
+     "formula": "AND(C89>1,D89<5)",
+     "expected": true,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c089",
+     "group": "OR",
+     "formula": "OR(FALSE,0)",
+     "expected": false,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c090",
+     "group": "OR",
+     "formula": "OR(FALSE,2)",
+     "expected": true,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c091",
+     "group": "OR",
+     "formula": "OR(C92:G92)",
+     "expected": true,
+     "got": {
+      "error": "throw: r.values is not a function or its return value is not iterable"
+     }
+    },
+    {
+     "id": "c092",
+     "group": "OR",
+     "formula": "OR(1/0,TRUE)",
+     "expected": {
+      "error": "#DIV/0!"
+     },
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c096",
+     "group": "NOT",
+     "formula": "NOT(\"a\")",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": false
+    },
+    {
+     "id": "c097",
+     "group": "XOR",
+     "formula": "XOR(TRUE,TRUE)",
+     "expected": false,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c098",
+     "group": "XOR",
+     "formula": "XOR(TRUE,FALSE)",
+     "expected": true,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c099",
+     "group": "XOR",
+     "formula": "XOR(TRUE,FALSE,TRUE)",
+     "expected": false,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c100",
+     "group": "XOR",
+     "formula": "XOR(1,0,0)",
+     "expected": true,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c101",
+     "group": "SWITCH",
+     "formula": "SWITCH(2,1,\"a\",2,\"b\")",
+     "expected": "b",
+     "got": {
+      "error": "throw: n is not iterable"
+     }
+    },
+    {
+     "id": "c102",
+     "group": "SWITCH",
+     "formula": "SWITCH(3,1,\"a\",\"none\")",
+     "expected": "none",
+     "got": {
+      "error": "throw: n is not iterable"
+     }
+    },
+    {
+     "id": "c103",
+     "group": "SWITCH",
+     "formula": "SWITCH(3,1,\"a\")",
+     "expected": {
+      "error": "#N/A"
+     },
+     "got": {
+      "error": "throw: n is not iterable"
+     }
+    },
+    {
+     "id": "c104",
+     "group": "SWITCH",
+     "formula": "SWITCH(C105,\"x\",10,\"y\",20)",
+     "expected": 20,
+     "got": 10
+    },
+    {
+     "id": "c105",
+     "group": "IFERROR",
+     "formula": "IFERROR(1/0,\"x\")",
+     "expected": "x",
+     "got": {
+      "error": "#DIV/0!"
+     }
+    },
+    {
+     "id": "c107",
+     "group": "IFERROR",
+     "formula": "IFERROR(#N/A,0)",
+     "expected": 0,
+     "got": {
+      "error": "#N/A"
+     }
+    },
+    {
+     "id": "c108",
+     "group": "IFERROR",
+     "formula": "IFERROR(C109/D109,\"-\")",
+     "expected": "-",
+     "got": {
+      "error": "#DIV/0!"
+     }
+    },
+    {
+     "id": "c109",
+     "group": "IFNA",
+     "formula": "IFNA(#N/A,\"x\")",
+     "expected": "x",
+     "got": {
+      "error": "#N/A"
+     }
+    },
+    {
+     "id": "c118",
+     "group": "ISNUMBER",
+     "formula": "ISNUMBER(DATE(2026,1,1))",
+     "expected": true,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c122",
+     "group": "ISERROR",
+     "formula": "ISERROR(1/0)",
+     "expected": true,
+     "got": false
+    },
+    {
+     "id": "c123",
+     "group": "ISERROR",
+     "formula": "ISERROR(#N/A)",
+     "expected": true,
+     "got": false
+    },
+    {
+     "id": "c125",
+     "group": "SUM",
+     "formula": "SUM(1,2,3)",
+     "expected": 6,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c126",
+     "group": "SUM",
+     "formula": "SUM(C127:G127)",
+     "expected": 3,
+     "got": {
+      "error": "throw: r.getStats is not a function"
+     }
+    },
+    {
+     "id": "c127",
+     "group": "SUM",
+     "formula": "SUM(C128:G128)",
+     "expected": 0,
+     "got": {
+      "error": "throw: Cannot read properties of null (reading 'getStats')"
+     }
+    },
+    {
+     "id": "c128",
+     "group": "SUM",
+     "formula": "SUM(\"3\",4)",
+     "expected": 7,
+     "got": {
+      "error": "throw: r.getStats is not a function"
+     }
+    },
+    {
+     "id": "c129",
+     "group": "SUM",
+     "formula": "SUM(\"a\",1)",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": {
+      "error": "throw: r.getStats is not a function"
+     }
+    },
+    {
+     "id": "c130",
+     "group": "SUM",
+     "formula": "SUM(TRUE,1)",
+     "expected": 2,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c131",
+     "group": "SUM",
+     "formula": "SUM(1,1/0)",
+     "expected": {
+      "error": "#DIV/0!"
+     },
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c132",
+     "group": "SUM",
+     "formula": "SUM(C133:G133)",
+     "expected": 0.6,
+     "got": {
+      "error": "throw: r.getStats is not a function"
+     }
+    },
+    {
+     "id": "c133",
+     "group": "AVERAGE",
+     "formula": "AVERAGE(1,2,3,4)",
+     "expected": 2.5,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c134",
+     "group": "AVERAGE",
+     "formula": "AVERAGE(C135:G135)",
+     "expected": 3,
+     "got": {
+      "error": "throw: u.getStats is not a function"
+     }
+    },
+    {
+     "id": "c135",
+     "group": "AVERAGE",
+     "formula": "AVERAGE(C136:G136)",
+     "expected": {
+      "error": "#DIV/0!"
+     },
+     "got": {
+      "error": "throw: Cannot read properties of null (reading 'getStats')"
+     }
+    },
+    {
+     "id": "c136",
+     "group": "AVERAGE",
+     "formula": "AVERAGE(C137:G137)",
+     "expected": 15,
+     "got": {
+      "error": "throw: u.getStats is not a function"
+     }
+    },
+    {
+     "id": "c137",
+     "group": "AVERAGE",
+     "formula": "AVERAGE(TRUE,3)",
+     "expected": 2,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c138",
+     "group": "MIN",
+     "formula": "MIN(3,1,2)",
+     "expected": 1,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c139",
+     "group": "MIN",
+     "formula": "MIN(C140:G140)",
+     "expected": -2,
+     "got": {
+      "error": "throw: u.getStats is not a function"
+     }
+    },
+    {
+     "id": "c140",
+     "group": "MIN",
+     "formula": "MIN(C141:G141)",
+     "expected": 0,
+     "got": {
+      "error": "throw: Cannot read properties of null (reading 'getStats')"
+     }
+    },
+    {
+     "id": "c141",
+     "group": "MIN",
+     "formula": "MIN(C142:G142)",
+     "expected": 3,
+     "got": {
+      "error": "throw: u.getStats is not a function"
+     }
+    },
+    {
+     "id": "c142",
+     "group": "MAX",
+     "formula": "MAX(3,1,2)",
+     "expected": 3,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c143",
+     "group": "MAX",
+     "formula": "MAX(C144:G144)",
+     "expected": -2,
+     "got": {
+      "error": "throw: u.getStats is not a function"
+     }
+    },
+    {
+     "id": "c144",
+     "group": "MAX",
+     "formula": "MAX(TRUE,0)",
+     "expected": 1,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c145",
+     "group": "MAX",
+     "formula": "MAX(C146:G146)",
+     "expected": 0,
+     "got": {
+      "error": "throw: u.getStats is not a function"
+     }
+    },
+    {
+     "id": "c146",
+     "group": "COUNT",
+     "formula": "COUNT(1,\"a\",TRUE)",
+     "expected": 2,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c147",
+     "group": "COUNT",
+     "formula": "COUNT(C148:G148)",
+     "expected": 2,
+     "got": {
+      "error": "throw: e.getStats is not a function"
+     }
+    },
+    {
+     "id": "c148",
+     "group": "COUNT",
+     "formula": "COUNT(C149:G149)",
+     "expected": 0,
+     "got": {
+      "error": "throw: Cannot read properties of null (reading 'getStats')"
+     }
+    },
+    {
+     "id": "c149",
+     "group": "COUNTA",
+     "formula": "COUNTA(C150:G150)",
+     "expected": 3,
+     "got": {
+      "error": "throw: FormulaContext.getArgs() is only valid while a function body is running"
+     }
+    },
+    {
+     "id": "c150",
+     "group": "COUNTA",
+     "formula": "COUNTA(C151:G151)",
+     "expected": 0,
+     "got": {
+      "error": "throw: FormulaContext.getArgs() is only valid while a function body is running"
+     }
+    },
+    {
+     "id": "c151",
+     "group": "COUNTA",
+     "formula": "COUNTA(1,\"\",FALSE)",
+     "expected": 3,
+     "got": {
+      "error": "throw: FormulaContext.getArgs() is only valid while a function body is running"
+     }
+    },
+    {
+     "id": "c152",
+     "group": "COUNTBLANK",
+     "formula": "COUNTBLANK(C153:G153)",
+     "expected": 3,
+     "got": {
+      "error": "throw: FormulaContext.getArgs() is only valid while a function body is running"
+     }
+    },
+    {
+     "id": "c153",
+     "group": "COUNTBLANK",
+     "formula": "COUNTBLANK(C154:G154)",
+     "expected": 5,
+     "got": {
+      "error": "throw: FormulaContext.getArgs() is only valid while a function body is running"
+     }
+    },
+    {
+     "id": "c154",
+     "group": "COUNTBLANK",
+     "formula": "COUNTBLANK(C155:G155)",
+     "expected": 0,
+     "got": {
+      "error": "throw: FormulaContext.getArgs() is only valid while a function body is running"
+     }
+    },
+    {
+     "id": "c155",
+     "group": "MEDIAN",
+     "formula": "MEDIAN(1,3,2)",
+     "expected": 2,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c156",
+     "group": "MEDIAN",
+     "formula": "MEDIAN(1,2,3,4)",
+     "expected": 2.5,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c157",
+     "group": "MEDIAN",
+     "formula": "MEDIAN(C158:G158)",
+     "expected": 3,
+     "got": {
+      "error": "throw: e.values is not a function or its return value is not iterable"
+     }
+    },
+    {
+     "id": "c158",
+     "group": "MEDIAN",
+     "formula": "MEDIAN(C159:G159)",
+     "expected": {
+      "error": "#NUM!"
+     },
+     "got": {
+      "error": "throw: Cannot read properties of null (reading 'values')"
+     }
+    },
+    {
+     "id": "c159",
+     "group": "PRODUCT",
+     "formula": "PRODUCT(2,3,4)",
+     "expected": 24,
+     "got": {
+      "error": "throw: FormulaContext.getArgs() is only valid while a function body is running"
+     }
+    },
+    {
+     "id": "c160",
+     "group": "PRODUCT",
+     "formula": "PRODUCT(C161:G161)",
+     "expected": 10,
+     "got": {
+      "error": "throw: FormulaContext.getArgs() is only valid while a function body is running"
+     }
+    },
+    {
+     "id": "c161",
+     "group": "PRODUCT",
+     "formula": "PRODUCT(C162:G162)",
+     "expected": 0,
+     "got": {
+      "error": "throw: FormulaContext.getArgs() is only valid while a function body is running"
+     }
+    },
+    {
+     "id": "c162",
+     "group": "SUMIF",
+     "formula": "SUMIF(C163:G163,\">2\")",
+     "expected": 7,
+     "got": {
+      "error": "throw: FormulaContext.createCriteria() is only valid while a function body is running. "
+     }
+    },
+    {
+     "id": "c163",
+     "group": "SUMIF",
+     "formula": "SUMIF(C164:G164,\"<>2\")",
+     "expected": 4,
+     "got": {
+      "error": "throw: FormulaContext.createCriteria() is only valid while a function body is running. "
+     }
+    },
+    {
+     "id": "c164",
+     "group": "SUMIF",
+     "formula": "SUMIF(C165:G165,2)",
+     "expected": 4,
+     "got": {
+      "error": "throw: FormulaContext.createCriteria() is only valid while a function body is running. "
+     }
+    },
+    {
+     "id": "c165",
+     "group": "SUMIF",
+     "formula": "SUMIF(C166:G166,\">=\"&G166)",
+     "expected": 19,
+     "got": {
+      "error": "throw: FormulaContext.createCriteria() is only valid while a function body is running. "
+     }
+    },
+    {
+     "id": "c166",
+     "group": "SUMIF",
+     "formula": "SUMIF(C167:D167,\"x\",E167:F167)",
+     "expected": 10,
+     "got": {
+      "error": "throw: e.getCoords is not a function"
+     }
+    },
+    {
+     "id": "c167",
+     "group": "SUMIF",
+     "formula": "SUMIF(C168:D168,\"a*\",E168:F168)",
+     "expected": 3,
+     "got": {
+      "error": "throw: e.getCoords is not a function"
+     }
+    },
+    {
+     "id": "c168",
+     "group": "SUMIF",
+     "formula": "SUMIF(C169:G169,\"<0\")",
+     "expected": 0,
+     "got": {
+      "error": "throw: FormulaContext.createCriteria() is only valid while a function body is running. "
+     }
+    },
+    {
+     "id": "c169",
+     "group": "COUNTIF",
+     "formula": "COUNTIF(C170:G170,\"apple\")",
+     "expected": 2,
+     "got": {
+      "error": "throw: FormulaContext.createCriteria() is only valid while a function body is running. "
+     }
+    },
+    {
+     "id": "c170",
+     "group": "COUNTIF",
+     "formula": "COUNTIF(C171:G171,\">1\")",
+     "expected": 2,
+     "got": {
+      "error": "throw: FormulaContext.createCriteria() is only valid while a function body is running. "
+     }
+    },
+    {
+     "id": "c171",
+     "group": "COUNTIF",
+     "formula": "COUNTIF(C172:G172,\"<>\")",
+     "expected": 2,
+     "got": {
+      "error": "throw: FormulaContext.createCriteria() is only valid while a function body is running. "
+     }
+    },
+    {
+     "id": "c172",
+     "group": "COUNTIF",
+     "formula": "COUNTIF(C173:G173,\"\")",
+     "expected": 3,
+     "got": {
+      "error": "throw: FormulaContext.createCriteria() is only valid while a function body is running. "
+     }
+    },
+    {
+     "id": "c173",
+     "group": "COUNTIF",
+     "formula": "COUNTIF(C174:G174,\"?ear\")",
+     "expected": 2,
+     "got": {
+      "error": "throw: FormulaContext.createCriteria() is only valid while a function body is running. "
+     }
+    },
+    {
+     "id": "c174",
+     "group": "COUNTIF",
+     "formula": "COUNTIF(C175:G175,TRUE)",
+     "expected": 1,
+     "got": {
+      "error": "throw: FormulaContext.createCriteria() is only valid while a function body is running. "
+     }
+    },
+    {
+     "id": "c175",
+     "group": "AVERAGEIF",
+     "formula": "AVERAGEIF(C176:G176,\">1\")",
+     "expected": 3,
+     "got": {
+      "error": "throw: FormulaContext.createCriteria() is only valid while a function body is running. "
+     }
+    },
+    {
+     "id": "c176",
+     "group": "AVERAGEIF",
+     "formula": "AVERAGEIF(C177:G177,\">10\")",
+     "expected": {
+      "error": "#DIV/0!"
+     },
+     "got": {
+      "error": "throw: FormulaContext.createCriteria() is only valid while a function body is running. "
+     }
+    },
+    {
+     "id": "c177",
+     "group": "AVERAGEIF",
+     "formula": "AVERAGEIF(C178:D178,\"x\",E178:F178)",
+     "expected": 6,
+     "got": {
+      "error": "throw: e.getCoords is not a function"
+     }
+    },
+    {
+     "id": "c178",
+     "group": "AVERAGEIF",
+     "formula": "AVERAGEIF(C179:G179,\"<>0\")",
+     "expected": 4.5,
+     "got": {
+      "error": "throw: FormulaContext.createCriteria() is only valid while a function body is running. "
+     }
+    },
+    {
+     "id": "c198",
+     "group": "INT",
+     "formula": "INT(\"x\")",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": {
+      "error": "#NUM!"
+     }
+    },
+    {
+     "id": "c206",
+     "group": "MOD",
+     "formula": "MOD(5,0)",
+     "expected": {
+      "error": "#DIV/0!"
+     },
+     "got": {
+      "error": "throw: "
+     }
+    },
+    {
+     "id": "c210",
+     "group": "POWER",
+     "formula": "POWER(-8,1/3)",
+     "expected": {
+      "error": "#NUM!"
+     },
+     "got": -2
+    },
+    {
+     "id": "c227",
+     "group": "FLOOR",
+     "formula": "FLOOR(5,0)",
+     "expected": {
+      "error": "#DIV/0!"
+     },
+     "got": {
+      "error": "throw: "
+     }
+    },
+    {
+     "id": "c229",
+     "group": "CONCAT",
+     "formula": "CONCAT(\"a\",1,TRUE)",
+     "expected": "a1TRUE",
+     "got": {
+      "error": "throw: e.values is not a function or its return value is not iterable"
+     }
+    },
+    {
+     "id": "c230",
+     "group": "CONCAT",
+     "formula": "CONCAT(C231:G231)",
+     "expected": "x2y",
+     "got": {
+      "error": "throw: e.values is not a function or its return value is not iterable"
+     }
+    },
+    {
+     "id": "c231",
+     "group": "CONCAT",
+     "formula": "CONCAT(C232:G232)",
+     "expected": "",
+     "got": {
+      "error": "throw: Cannot read properties of null (reading 'values')"
+     }
+    },
+    {
+     "id": "c232",
+     "group": "CONCAT",
+     "formula": "CONCAT(\"Net \",C233)",
+     "expected": "Net 1.5",
+     "got": {
+      "error": "throw: e.values is not a function or its return value is not iterable"
+     }
+    },
+    {
+     "id": "c233",
+     "group": "TEXTJOIN",
+     "formula": "TEXTJOIN(\", \",TRUE,C234:G234)",
+     "expected": "a, b, c",
+     "got": {
+      "error": "throw: u.values is not a function or its return value is not iterable"
+     }
+    },
+    {
+     "id": "c234",
+     "group": "TEXTJOIN",
+     "formula": "TEXTJOIN(\"-\",FALSE,C235:G235)",
+     "expected": "a--b--",
+     "got": {
+      "error": "throw: u.values is not a function or its return value is not iterable"
+     }
+    },
+    {
+     "id": "c235",
+     "group": "TEXTJOIN",
+     "formula": "TEXTJOIN(\"\",TRUE,1,2,3)",
+     "expected": "123",
+     "got": {
+      "error": "throw: e is not iterable"
+     }
+    },
+    {
+     "id": "c236",
+     "group": "TEXTJOIN",
+     "formula": "TEXTJOIN(\"/\",TRUE,\"x\",\"\",\"y\")",
+     "expected": "x/y",
+     "got": {
+      "error": "throw: u.values is not a function or its return value is not iterable"
+     }
+    },
+    {
+     "id": "c240",
+     "group": "LEFT",
+     "formula": "LEFT(\"abc\",-1)",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": {
+      "error": "throw: "
+     }
+    },
+    {
+     "id": "c241",
+     "group": "LEFT",
+     "formula": "LEFT(12345,3)",
+     "expected": "123",
+     "got": {
+      "error": "throw: t.slice is not a function"
+     }
+    },
+    {
+     "id": "c248",
+     "group": "MID",
+     "formula": "MID(\"abc\",0,1)",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": {
+      "error": "object: c"
+     }
+    },
+    {
+     "id": "c252",
+     "group": "LEN",
+     "formula": "LEN(123.5)",
+     "expected": 5,
+     "got": 0
+    },
+    {
+     "id": "c254",
+     "group": "LEN",
+     "formula": "LEN(TRUE)",
+     "expected": 4,
+     "got": 0
+    },
+    {
+     "id": "c256",
+     "group": "UPPER",
+     "formula": "UPPER(1)",
+     "expected": "1",
+     "got": {
+      "error": "throw: t.toUpperCase is not a function"
+     }
+    },
+    {
+     "id": "c259",
+     "group": "LOWER",
+     "formula": "LOWER(TRUE)",
+     "expected": "true",
+     "got": {
+      "error": "throw: t.toLowerCase is not a function"
+     }
+    },
+    {
+     "id": "c267",
+     "group": "SUBSTITUTE",
+     "formula": "SUBSTITUTE(\"a-b-c\",\"-\",\"+\",2)",
+     "expected": "a-b+c",
+     "got": {
+      "error": "throw: FormulaContext.parseAsNumber() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c274",
+     "group": "REPLACE",
+     "formula": "REPLACE(\"abc\",0,1,\"X\")",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": {
+      "error": "object: c"
+     }
+    },
+    {
+     "id": "c277",
+     "group": "FIND",
+     "formula": "FIND(\"B\",\"abc\")",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": {
+      "error": "throw: "
+     }
+    },
+    {
+     "id": "c279",
+     "group": "FIND",
+     "formula": "FIND(\"x\",\"abc\")",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": {
+      "error": "throw: "
+     }
+    },
+    {
+     "id": "c283",
+     "group": "SEARCH",
+     "formula": "SEARCH(\"x\",\"abc\")",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": {
+      "error": "throw: "
+     }
+    },
+    {
+     "id": "c285",
+     "group": "TEXT",
+     "formula": "TEXT(1234.567,\"#,##0.00\")",
+     "expected": "1,234.57",
+     "got": {
+      "error": "object: c"
+     }
+    },
+    {
+     "id": "c286",
+     "group": "TEXT",
+     "formula": "TEXT(0.256,\"0.0%\")",
+     "expected": "25.6%",
+     "got": {
+      "error": "object: c"
+     }
+    },
+    {
+     "id": "c287",
+     "group": "TEXT",
+     "formula": "TEXT(5,\"000\")",
+     "expected": "005",
+     "got": {
+      "error": "object: c"
+     }
+    },
+    {
+     "id": "c288",
+     "group": "TEXT",
+     "formula": "TEXT(DATE(2026,12,17),\"yyyy-mm-dd\")",
+     "expected": "2026-12-17",
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c289",
+     "group": "TEXT",
+     "formula": "TEXT(DATE(2026,12,17),\"mmm d, yyyy\")",
+     "expected": "Dec 17, 2026",
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c290",
+     "group": "TEXT",
+     "formula": "TEXT(DATE(2026,12,17),\"dddd\")",
+     "expected": "Thursday",
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c291",
+     "group": "TEXT",
+     "formula": "TEXT(0.5,\"0.00\")",
+     "expected": "0.50",
+     "got": {
+      "error": "object: c"
+     }
+    },
+    {
+     "id": "c292",
+     "group": "TEXT",
+     "formula": "TEXT(-1234.5,\"#,##0\")",
+     "expected": "-1,235",
+     "got": {
+      "error": "object: c"
+     }
+    },
+    {
+     "id": "c293",
+     "group": "TEXT",
+     "formula": "TEXT(1234567,\"0.0,,\")",
+     "expected": "1.2",
+     "got": {
+      "error": "object: c"
+     }
+    },
+    {
+     "id": "c294",
+     "group": "TEXT",
+     "formula": "TEXT(\"abc\",\"0.00\")",
+     "expected": "abc",
+     "got": {
+      "error": "object: c"
+     }
+    },
+    {
+     "id": "c295",
+     "group": "VALUE",
+     "formula": "VALUE(\"1,234.5\")",
+     "expected": 1234.5,
+     "got": {
+      "error": "throw: FormulaContext.parseAsNumber() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c296",
+     "group": "VALUE",
+     "formula": "VALUE(\"12%\")",
+     "expected": 0.12,
+     "got": {
+      "error": "throw: FormulaContext.parseAsNumber() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c297",
+     "group": "VALUE",
+     "formula": "VALUE(\"abc\")",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": {
+      "error": "throw: FormulaContext.parseAsNumber() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c298",
+     "group": "VALUE",
+     "formula": "VALUE(\"  42  \")",
+     "expected": 42,
+     "got": {
+      "error": "throw: FormulaContext.parseAsNumber() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c299",
+     "group": "VALUE",
+     "formula": "VALUE(\"1e3\")",
+     "expected": 1000,
+     "got": {
+      "error": "throw: FormulaContext.parseAsNumber() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c300",
+     "group": "VALUE",
+     "formula": "VALUE(\"-7.5\")",
+     "expected": -7.5,
+     "got": {
+      "error": "throw: FormulaContext.parseAsNumber() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c301",
+     "group": "VALUE",
+     "formula": "VALUE(\"$1,000\")",
+     "expected": 1000,
+     "got": {
+      "error": "throw: FormulaContext.parseAsNumber() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c305",
+     "group": "REPT",
+     "formula": "REPT(\"a\",-1)",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": {
+      "error": "object: c"
+     }
+    },
+    {
+     "id": "c308",
+     "group": "EXACT",
+     "formula": "EXACT(1,\"1\")",
+     "expected": true,
+     "got": false
+    },
+    {
+     "id": "c309",
+     "group": "EXACT",
+     "formula": "EXACT(C310,\"\")",
+     "expected": true,
+     "got": false
+    },
+    {
+     "id": "c310",
+     "group": "TODAY",
+     "formula": "ISNUMBER(TODAY())",
+     "expected": true,
+     "got": {
+      "error": "throw: FormulaContext.getNow() is only valid while a function body is running. A deferr"
+     }
+    },
+    {
+     "id": "c311",
+     "group": "TODAY",
+     "formula": "TODAY()=INT(TODAY())",
+     "expected": true,
+     "got": {
+      "error": "throw: FormulaContext.getNow() is only valid while a function body is running. A deferr"
+     }
+    },
+    {
+     "id": "c312",
+     "group": "TODAY",
+     "formula": "TODAY()>DATE(2026,1,1)",
+     "expected": true,
+     "got": {
+      "error": "throw: FormulaContext.getNow() is only valid while a function body is running. A deferr"
+     }
+    },
+    {
+     "id": "c313",
+     "group": "DATE",
+     "formula": "DATE(2026,12,17)",
+     "expected": 46373,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c314",
+     "group": "DATE",
+     "formula": "DATE(2026,13,1)",
+     "expected": 46388,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c315",
+     "group": "DATE",
+     "formula": "DATE(2026,3,0)",
+     "expected": 46081,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c316",
+     "group": "DATE",
+     "formula": "DATE(2024,2,29)",
+     "expected": 45351,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c317",
+     "group": "DATE",
+     "formula": "DATE(2026,1,-1)",
+     "expected": 46021,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c318",
+     "group": "DATE",
+     "formula": "DATE(26,1,1)",
+     "expected": 9498,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c319",
+     "group": "DATE",
+     "formula": "DATE(2026,12,17)+7",
+     "expected": 46380,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c321",
+     "group": "YEAR",
+     "formula": "YEAR(DATE(2026,12,17))",
+     "expected": 2026,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c322",
+     "group": "YEAR",
+     "formula": "YEAR(C323)",
+     "expected": 2027,
+     "got": {
+      "error": "throw: FormulaContext.getDateParts() is only valid while a function body is running. A "
+     }
+    },
+    {
+     "id": "c323",
+     "group": "YEAR",
+     "formula": "YEAR(\"2026-12-17\")",
+     "expected": 2026,
+     "got": {
+      "error": "throw: FormulaContext.getDateParts() is only valid while a function body is running. A "
+     }
+    },
+    {
+     "id": "c324",
+     "group": "YEAR",
+     "formula": "YEAR(\"x\")",
+     "expected": {
+      "error": "#VALUE!"
+     },
+     "got": {
+      "error": "throw: FormulaContext.getDateParts() is only valid while a function body is running. A "
+     }
+    },
+    {
+     "id": "c325",
+     "group": "YEAR",
+     "formula": "YEAR(-1)",
+     "expected": {
+      "error": "#NUM!"
+     },
+     "got": {
+      "error": "throw: FormulaContext.getDateParts() is only valid while a function body is running. A "
+     }
+    },
+    {
+     "id": "c326",
+     "group": "MONTH",
+     "formula": "MONTH(DATE(2026,12,17))",
+     "expected": 12,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c327",
+     "group": "MONTH",
+     "formula": "MONTH(C328)",
+     "expected": 2,
+     "got": {
+      "error": "throw: FormulaContext.getDateParts() is only valid while a function body is running. A "
+     }
+    },
+    {
+     "id": "c328",
+     "group": "MONTH",
+     "formula": "MONTH(DATE(2026,12,17)+15)",
+     "expected": 1,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c329",
+     "group": "DAY",
+     "formula": "DAY(DATE(2026,12,17))",
+     "expected": 17,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c330",
+     "group": "DAY",
+     "formula": "DAY(C331)",
+     "expected": 29,
+     "got": {
+      "error": "throw: FormulaContext.getDateParts() is only valid while a function body is running. A "
+     }
+    },
+    {
+     "id": "c331",
+     "group": "DAY",
+     "formula": "DAY(EOMONTH(DATE(2026,2,1),0))",
+     "expected": 28,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c332",
+     "group": "WEEKDAY",
+     "formula": "WEEKDAY(DATE(2026,12,17))",
+     "expected": 5,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c333",
+     "group": "WEEKDAY",
+     "formula": "WEEKDAY(DATE(2026,12,17),2)",
+     "expected": 4,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c334",
+     "group": "WEEKDAY",
+     "formula": "WEEKDAY(DATE(2026,12,20),1)",
+     "expected": 1,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c335",
+     "group": "WEEKDAY",
+     "formula": "WEEKDAY(DATE(2026,12,20),2)",
+     "expected": 7,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c336",
+     "group": "WEEKDAY",
+     "formula": "WEEKDAY(DATE(2026,12,20),3)",
+     "expected": 6,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c337",
+     "group": "WEEKDAY",
+     "formula": "WEEKDAY(DATE(2026,12,17),9)",
+     "expected": {
+      "error": "#NUM!"
+     },
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c338",
+     "group": "WEEKNUM",
+     "formula": "WEEKNUM(DATE(2026,12,17))",
+     "expected": 51,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c339",
+     "group": "WEEKNUM",
+     "formula": "WEEKNUM(DATE(2026,12,17),2)",
+     "expected": 51,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c340",
+     "group": "WEEKNUM",
+     "formula": "WEEKNUM(DATE(2026,1,1))",
+     "expected": 1,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c341",
+     "group": "WEEKNUM",
+     "formula": "WEEKNUM(DATE(2027,1,4),21)",
+     "expected": 1,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c342",
+     "group": "WEEKNUM",
+     "formula": "WEEKNUM(DATE(2027,1,1),21)",
+     "expected": 53,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c343",
+     "group": "DAYS",
+     "formula": "DAYS(DATE(2027,1,8),DATE(2026,12,17))",
+     "expected": 22,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c344",
+     "group": "DAYS",
+     "formula": "DAYS(C345,D345)",
+     "expected": -22,
+     "got": {
+      "error": "throw: FormulaContext.parseAsSerialDate() is only valid while a function body is runnin"
+     }
+    },
+    {
+     "id": "c345",
+     "group": "DAYS",
+     "formula": "DAYS(\"2027-01-08\",\"2026-12-17\")",
+     "expected": 22,
+     "got": {
+      "error": "throw: FormulaContext.parseAsSerialDate() is only valid while a function body is runnin"
+     }
+    },
+    {
+     "id": "c346",
+     "group": "DAYS",
+     "formula": "DAYS(DATE(2024,3,1),DATE(2024,2,1))",
+     "expected": 29,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c347",
+     "group": "DATEDIF",
+     "formula": "DATEDIF(DATE(2020,1,15),DATE(2026,12,17),\"Y\")",
+     "expected": 6,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c348",
+     "group": "DATEDIF",
+     "formula": "DATEDIF(DATE(2020,1,15),DATE(2026,12,17),\"M\")",
+     "expected": 83,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c349",
+     "group": "DATEDIF",
+     "formula": "DATEDIF(DATE(2020,1,15),DATE(2026,12,17),\"D\")",
+     "expected": 2528,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c350",
+     "group": "DATEDIF",
+     "formula": "DATEDIF(DATE(2020,1,15),DATE(2026,12,17),\"YM\")",
+     "expected": 11,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c351",
+     "group": "DATEDIF",
+     "formula": "DATEDIF(DATE(2020,1,15),DATE(2026,12,17),\"MD\")",
+     "expected": 2,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c352",
+     "group": "DATEDIF",
+     "formula": "DATEDIF(DATE(2020,1,15),DATE(2026,12,17),\"YD\")",
+     "expected": 336,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c353",
+     "group": "DATEDIF",
+     "formula": "DATEDIF(DATE(2026,12,17),DATE(2020,1,15),\"D\")",
+     "expected": {
+      "error": "#NUM!"
+     },
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c354",
+     "group": "DATEDIF",
+     "formula": "DATEDIF(DATE(2026,1,31),DATE(2026,2,28),\"M\")",
+     "expected": 0,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c355",
+     "group": "EDATE",
+     "formula": "EDATE(DATE(2026,1,31),1)",
+     "expected": 46081,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c356",
+     "group": "EDATE",
+     "formula": "EDATE(DATE(2026,12,17),-12)",
+     "expected": 46008,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c357",
+     "group": "EDATE",
+     "formula": "EDATE(DATE(2024,2,29),12)",
+     "expected": 45716,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c358",
+     "group": "EDATE",
+     "formula": "EDATE(C359,3)",
+     "expected": 46446,
+     "got": {
+      "error": "throw: FormulaContext.parseAsSerialDate() is only valid while a function body is runnin"
+     }
+    },
+    {
+     "id": "c359",
+     "group": "EOMONTH",
+     "formula": "EOMONTH(DATE(2026,12,17),0)",
+     "expected": 46387,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c360",
+     "group": "EOMONTH",
+     "formula": "EOMONTH(DATE(2026,12,17),-1)",
+     "expected": 46356,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c361",
+     "group": "EOMONTH",
+     "formula": "EOMONTH(DATE(2024,1,15),1)",
+     "expected": 45351,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c362",
+     "group": "EOMONTH",
+     "formula": "EOMONTH(C363,2)",
+     "expected": 46446,
+     "got": {
+      "error": "throw: FormulaContext.parseAsSerialDate() is only valid while a function body is runnin"
+     }
+    },
+    {
+     "id": "c363",
+     "group": "WORKDAY",
+     "formula": "WORKDAY(DATE(2026,12,17),5)",
+     "expected": 46380,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c364",
+     "group": "WORKDAY",
+     "formula": "WORKDAY(DATE(2026,12,17),5,C365)",
+     "expected": 46381,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c365",
+     "group": "WORKDAY",
+     "formula": "WORKDAY(DATE(2026,12,17),0)",
+     "expected": 46373,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c366",
+     "group": "WORKDAY",
+     "formula": "WORKDAY(DATE(2026,12,19),1)",
+     "expected": 46377,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c367",
+     "group": "WORKDAY",
+     "formula": "WORKDAY(DATE(2026,12,17),-3)",
+     "expected": 46370,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c368",
+     "group": "NETWORKDAYS",
+     "formula": "NETWORKDAYS(DATE(2026,12,1),DATE(2026,12,31))",
+     "expected": 23,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c369",
+     "group": "NETWORKDAYS",
+     "formula": "NETWORKDAYS(DATE(2026,12,1),DATE(2026,12,31),C370:D370)",
+     "expected": 22,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c370",
+     "group": "NETWORKDAYS",
+     "formula": "NETWORKDAYS(DATE(2026,12,19),DATE(2026,12,20))",
+     "expected": 0,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c371",
+     "group": "NETWORKDAYS",
+     "formula": "NETWORKDAYS(DATE(2026,12,31),DATE(2026,12,1))",
+     "expected": -23,
+     "got": {
+      "error": "throw: FormulaContext.getSerialDate() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c372",
+     "group": "acceptance",
+     "formula": "IF(AND(C373<E373+7,D373<>\"Done\"),\"Soon\",\"\")",
+     "expected": "Soon",
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c373",
+     "group": "acceptance",
+     "formula": "IF(AND(C374<E374+7,D374<>\"Done\"),\"Soon\",\"\")",
+     "expected": "",
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c374",
+     "group": "acceptance",
+     "formula": "DAYS(C375,E375)",
+     "expected": 22,
+     "got": {
+      "error": "throw: FormulaContext.parseAsSerialDate() is only valid while a function body is runnin"
+     }
+    },
+    {
+     "id": "c376",
+     "group": "acceptance",
+     "formula": "C377/SUM(C377:G377)*100",
+     "expected": 25,
+     "got": {
+      "error": "throw: r.getStats is not a function"
+     }
+    },
+    {
+     "id": "c378",
+     "group": "nested",
+     "formula": "ROUND(AVERAGE(C379:G379)*1.19,2)",
+     "expected": 24.99,
+     "got": {
+      "error": "throw: u.getStats is not a function"
+     }
+    },
+    {
+     "id": "c381",
+     "group": "nested",
+     "formula": "TEXT(SUM(C382:G382),\"#,##0\")&\" units\"",
+     "expected": "1,234 units",
+     "got": {
+      "error": "throw: r.getStats is not a function"
+     }
+    },
+    {
+     "id": "c382",
+     "group": "nested",
+     "formula": "IFERROR(VALUE(SUBSTITUTE(C383,\"CHF \",\"\")),0)",
+     "expected": 12.5,
+     "got": {
+      "error": "throw: FormulaContext.parseAsNumber() is only valid while a function body is running. A"
+     }
+    },
+    {
+     "id": "c383",
+     "group": "nested",
+     "formula": "YEAR(C384)&\"-Q\"&ROUNDUP(MONTH(C384)/3,0)",
+     "expected": "2026-Q3",
+     "got": {
+      "error": "throw: FormulaContext.getDateParts() is only valid while a function body is running. A "
+     }
+    },
+    {
+     "id": "c384",
+     "group": "nested",
+     "formula": "MAX(0,C385-D385)",
+     "expected": 0,
+     "got": {
+      "error": "throw: t is not iterable"
+     }
+    },
+    {
+     "id": "c385",
+     "group": "nested",
+     "formula": "COUNTIF(C386:G386,\">\"&AVERAGE(C386:G386))",
+     "expected": 1,
+     "got": {
+      "error": "throw: u.getStats is not a function"
+     }
+    }
+   ]
+  },
+  "IronCalc": {
+   "cases": 385,
+   "equal": 381,
+   "percent": 98.96,
+   "differences": [
+    {
+     "id": "c029",
+     "group": "concat-op",
+     "formula": "1/3&\"\"",
+     "expected": "0.333333333333333",
+     "got": "0.3333333333333333"
+    },
+    {
+     "id": "c210",
+     "group": "POWER",
+     "formula": "POWER(-8,1/3)",
+     "expected": {
+      "error": "#NUM!"
+     },
+     "got": -2
+    },
+    {
+     "id": "c236",
+     "group": "TEXTJOIN",
+     "formula": "TEXTJOIN(\"/\",TRUE,\"x\",\"\",\"y\")",
+     "expected": "x/y",
+     "got": "x//y"
+    },
+    {
+     "id": "c292",
+     "group": "TEXT",
+     "formula": "TEXT(-1234.5,\"#,##0\")",
+     "expected": "-1,235",
+     "got": "-1,234"
+    }
+   ]
+  },
+  "Formualizer": {
+   "cases": 385,
+   "equal": 384,
+   "percent": 99.74,
+   "differences": [
+    {
+     "id": "c210",
+     "group": "POWER",
+     "formula": "POWER(-8,1/3)",
+     "expected": {
+      "error": "#NUM!"
+     },
+     "got": -2
+    }
+   ]
+  }
+ }
+}

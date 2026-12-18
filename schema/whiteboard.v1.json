@@ -354,6 +354,11 @@
             "color": {
               "$ref": "#/$defs/color"
             },
+            "name": {
+              "description": "Makes the object a named value that a calculation reads as `{Name}`; unique in the board, no braces.",
+              "type": "string",
+              "pattern": "^[^{}]*\\S[^{}]*$"
+            },
             "locked": {
               "description": "A locked object stays put: edits refuse to move, resize, remove or change it until it is unlocked.",
               "type": "boolean"
@@ -380,6 +385,11 @@
             },
             "color": {
               "$ref": "#/$defs/color"
+            },
+            "name": {
+              "description": "Makes the object a named value that a calculation reads as `{Name}`; unique in the board, no braces.",
+              "type": "string",
+              "pattern": "^[^{}]*\\S[^{}]*$"
             },
             "locked": {
               "description": "A locked object stays put: edits refuse to move, resize, remove or change it until it is unlocked.",
@@ -423,6 +433,11 @@
             },
             "pattern": {
               "enum": ["solid", "dashed", "dotted"]
+            },
+            "name": {
+              "description": "Makes the object a named value that a calculation reads as `{Name}`; unique in the board, no braces.",
+              "type": "string",
+              "pattern": "^[^{}]*\\S[^{}]*$"
             },
             "locked": {
               "description": "A locked object stays put: edits refuse to move, resize, remove or change it until it is unlocked.",

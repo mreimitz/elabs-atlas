@@ -20,7 +20,8 @@ import {
   assetSourceKey,
   assetSourceOf,
 } from "./document-asset-images-extension";
-import { DOCUMENT_BODY_EXTENSIONS } from "./document-guidance-extension";
+import { documentBodyExtensions } from "./document-guidance-extension";
+import { publicationDay } from "./publication-today";
 import { footnotesExtension } from "./document-footnotes-extension";
 
 type ReferencesClient = Pick<
@@ -31,7 +32,12 @@ type ReferencesClient = Pick<
 /** Where the page's references come from: a saved revision of the head, or a publication. */
 export type ReferencesSource =
   | { client: ReferencesClient; documentId: string; revisionId: string }
-  | { client: ReferencesClient; publicationId: string };
+  | {
+      client: ReferencesClient;
+      publicationId: string;
+      /** DG-596: when it was published; `TODAY()` in its body is that day. */
+      publishedAt?: string;
+    };
 
 /** The answer of a head's references, keyed like `useDocumentReferences`. */
 export function documentReferencesKey(
@@ -135,7 +141,18 @@ export function loadReferences(
         ));
   request.then(
     (references) => {
-      if (!signal.aborted) onDone(references);
+      if (signal.aborted) return;
+      // DG-596: a publication's references carry its day, so every body drawn from them reads
+      // `TODAY()` as the publication day without any state outside the answer.
+      const today =
+        "publicationId" in source
+          ? publicationDay(source.publishedAt)
+          : undefined;
+      onDone(
+        references && today !== undefined
+          ? { ...references, today }
+          : references,
+      );
     },
     () => {
       if (!signal.aborted) onDone(null);
@@ -225,7 +242,8 @@ export function bodyExtensionsOf(
   },
 ): readonly MarkdownExtension[] {
   return [
-    ...DOCUMENT_BODY_EXTENSIONS,
+    // DG-596: a publication's `TODAY()` is the day it was published.
+    ...documentBodyExtensions(references?.today),
     documentBodyExtension(text, references, {
       under,
       include: bodyExtensionsOf,

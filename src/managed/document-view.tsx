@@ -764,15 +764,18 @@ export function ManagedDocumentPage({
   const documentKind = document?.kind;
   const headId = head?.id;
   const publicationId = published?.id;
+  // DG-596: `TODAY()` in a publication is the day it was published; the references carry it.
+  const publishedAt = published?.createdAt;
   const references = useMemo<ReferencesSource | undefined>(() => {
     // DG-145: an Image asset pins nothing, so its page never asks the references route.
     if (documentKind === undefined || !asksReferences(documentKind))
       return undefined;
-    if (publicationId) return { client: managedClient(), publicationId };
+    if (publicationId)
+      return { client: managedClient(), publicationId, publishedAt };
     if (documentId && headId)
       return { client: managedClient(), documentId, revisionId: headId };
     return undefined;
-  }, [documentId, documentKind, headId, publicationId]);
+  }, [documentId, documentKind, headId, publicationId, publishedAt]);
   // DG-143 reader marks: a signed-in reader's visit for the source the references read uses,
   // once for each source (never on a save). Presenting and the canvas-only preview show no
   // header, so the canvas-only preview records nothing and presenting records source=presentation.

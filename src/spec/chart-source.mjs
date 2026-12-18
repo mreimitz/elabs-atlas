@@ -19,7 +19,7 @@
  *       - { key: month, label: Month, type: date }
  *       - { key: region, label: Region, type: text }
  *       - { key: on_time, label: On-time delivery, type: number, unit: "%" }
- *         # a number column may have `formula: revenue - cost` (chart-formula.mjs): its values
+ *         # a number column may have `formula: "{revenue} - {cost}"` (chart-formula.mjs): its values
  *         # are worked out, and the rows have no cell for it
  *     rows:                       # one list per row, one cell per column, in column order
  *       - [2026-01, North, 91]

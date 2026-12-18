@@ -3410,8 +3410,9 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
     // DG-554: the chart facade (group charts).
     "chart",
   ]);
-  // DG-227 folded the six story tools into the story facade: the major bump.
-  assert.equal(SERVER_INFO.version.split(".")[0], "4");
+  // DG-227 folded the six story tools into the story facade: the major bump to 4.
+  // DG-596 refuses chart formulas in the old chart language: the major bump to 5.
+  assert.equal(SERVER_INFO.version.split(".")[0], "5");
   const offeredNames = offeredTools.map((tool) => tool.name);
   for (const removed of ["reference_search", "catalog_search", "spec_guide"]) {
     assert.ok(!offeredNames.includes(removed), removed);

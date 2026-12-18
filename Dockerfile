@@ -56,6 +56,8 @@ FROM build AS ops-build
 COPY scripts/admin-managed.mjs scripts/backup-managed.mjs scripts/backup-nightly.mjs scripts/convert-charts-managed.mjs scripts/db-roles-managed.mjs ./scripts/
 COPY scripts/export-managed.mjs scripts/import-managed.mjs scripts/managed-output.mjs scripts/migrate-managed.mjs ./scripts/
 COPY scripts/restore-job.mjs scripts/restore-managed.mjs scripts/restore-test.mjs ./scripts/
+# DG-596 M4: the chart formula conversion command.
+COPY scripts/convert-chart-formulas.mjs ./scripts/
 COPY infra/azure/sql/ ./infra/azure/sql/
 RUN node scripts/build-managed.mjs --stage-ops /ops
 
@@ -117,6 +119,8 @@ COPY schema/arch-diagram.v2.schema.json schema/story-template.v1.json ./schema/
 COPY scripts/admin-managed.mjs scripts/backup-managed.mjs scripts/backup-nightly.mjs scripts/convert-charts-managed.mjs scripts/db-roles-managed.mjs ./scripts/
 COPY scripts/export-managed.mjs scripts/import-managed.mjs scripts/managed-output.mjs scripts/migrate-managed.mjs ./scripts/
 COPY scripts/restore-job.mjs scripts/restore-managed.mjs scripts/restore-test.mjs ./scripts/
+# DG-596 M4: the chart formula conversion command.
+COPY scripts/convert-chart-formulas.mjs ./scripts/
 COPY infra/azure/sql/ ./infra/azure/sql/
 # The atlas command and its imports; the Dockerfile names the runtime base `atlas version` prints.
 COPY Dockerfile ./

@@ -33,6 +33,7 @@ import {
   uuid,
 } from "./schemas.mjs";
 import { MCP_BODY_BYTES } from "./transport.mjs";
+import { markdownFormulaWarnings } from "../formula-diagnostics.mjs";
 
 /**
  * DG-144 step 3: the hosted MCP tools that write Markdown documents (kind
@@ -348,6 +349,17 @@ function positioner(text) {
   };
 }
 
+/**
+ * DG-596 (M7): a saved text's `:value` and `:calc` problems, as warnings (the save went
+ * through; the reader sees "—"), or nothing when it has none.
+ */
+function formulaWarningsOf(text) {
+  const warnings = markdownFormulaWarnings(text);
+  return warnings.length === 0
+    ? {}
+    : diagnosticSummary(warnings, text, VALIDATE_DIAGNOSTICS);
+}
+
 /** At most `max` diagnostics, positioned in `text`, with their meanings. */
 function diagnosticSummary(diagnostics, text, max) {
   const position = positioner(text);
@@ -624,7 +636,10 @@ function documentWriteTools({
         dryRun: true,
         valid: saved?.valid !== false,
         ...diagnosticSummary(
-          Array.isArray(saved?.diagnostics) ? saved.diagnostics : [],
+          [
+            ...(Array.isArray(saved?.diagnostics) ? saved.diagnostics : []),
+            ...markdownFormulaWarnings(prepared),
+          ],
           prepared,
           VALIDATE_DIAGNOSTICS,
         ),
@@ -633,6 +648,7 @@ function documentWriteTools({
     return {
       revision: revisionOf(saved.value),
       etag: saved.etag,
+      ...formulaWarningsOf(prepared),
       ...changes,
       ...addresses(documentId, DOCUMENT_KIND),
       ...keyExtra(state),
@@ -1017,7 +1033,12 @@ function documentWriteTools({
             dryRun: true,
             valid: created?.valid !== false,
             ...diagnosticSummary(
-              Array.isArray(created?.diagnostics) ? created.diagnostics : [],
+              [
+                ...(Array.isArray(created?.diagnostics)
+                  ? created.diagnostics
+                  : []),
+                ...markdownFormulaWarnings(prepared),
+              ],
               prepared,
               VALIDATE_DIAGNOSTICS,
             ),
@@ -1029,6 +1050,7 @@ function documentWriteTools({
           document: value,
           // DG-343: what the first document_write needs, without a read.
           ...createdPins(created),
+          ...formulaWarningsOf(prepared),
           headingIdsAdded: changes.headingIdsAdded,
           headingIdsAddedCount: changes.headingIdsAddedCount,
           ...addresses(value.id, DOCUMENT_KIND),
@@ -1270,7 +1292,12 @@ function documentWriteTools({
           valid,
           checked,
           referencesResolved: checked !== "text",
-          ...diagnosticSummary(diagnostics, prepared, VALIDATE_DIAGNOSTICS),
+          // DG-596 (M7): the text's `:value` and `:calc` problems follow, as warnings.
+          ...diagnosticSummary(
+            [...diagnostics, ...markdownFormulaWarnings(prepared)],
+            prepared,
+            VALIDATE_DIAGNOSTICS,
+          ),
           ...information,
           headingIdsAdded,
           headingIdsAddedCount,

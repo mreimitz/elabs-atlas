@@ -565,6 +565,10 @@ test("staged runtime contains only the allowlist and the runtime package closure
       "node_modules/pg/test/a.js": "",
       "node_modules/pg-types/package.json": pkg("pg-types"),
       "node_modules/yaml/package.json": pkg("yaml"),
+      // DG-596: the formula evaluator.
+      "node_modules/@formulajs/formulajs/package.json": pkg(
+        "@formulajs/formulajs",
+      ),
       "node_modules/openid-client/package.json": pkg("openid-client", {
         dependencies: { jose: "1" },
       }),
@@ -592,6 +596,7 @@ test("staged runtime contains only the allowlist and the runtime package closure
         "@better-auth/passkey@1.0.0",
         "@better-auth/scim@1.0.0",
         "@better-auth/sso@1.0.0",
+        "@formulajs/formulajs@1.0.0",
         "ajv-formats@1.0.0",
         "ajv@1.0.0",
         "better-auth@1.0.0",
@@ -611,6 +616,7 @@ test("staged runtime contains only the allowlist and the runtime package closure
       "node_modules/@better-auth/passkey/package.json",
       "node_modules/@better-auth/scim/package.json",
       "node_modules/@better-auth/sso/package.json",
+      "node_modules/@formulajs/formulajs/package.json",
       "node_modules/ajv-formats/package.json",
       "node_modules/ajv/package.json",
       "node_modules/better-auth/package.json",
@@ -1116,6 +1122,41 @@ test("ops CLIs: the import closure stays in the ops allowlist and needs exactly 
   for (const command of commands) assert.ok(OPS_SCRIPTS.includes(command));
 });
 
+test("ops CLIs: the chart formula conversion (DG-596 M4) ships with the job and the formula language it runs", async () => {
+  const cli = "scripts/convert-chart-formulas.mjs";
+  assert.ok(OPS_SCRIPTS.includes(cli));
+  const graph = await runtimeImportGraph(pathOf("./"), OPS_SCRIPTS, {
+    artifacts: [".managed/content-engine.mjs"],
+  });
+  for (const file of [
+    cli,
+    "server/managed/chart-formula-conversion.mjs",
+    // The revision hooks the job registers for its own process.
+    "server/managed/lock-services.mjs",
+    "server/managed/search-text.mjs",
+    "server/managed/revision-digest.mjs",
+    "server/managed/block-pins.mjs",
+    // Both languages: the proof reads the old one and the new one.
+    "src/spec/chart-formula-dg559.mjs",
+    "src/spec/chart-formula.mjs",
+    "src/spec/formula/index.mjs",
+    "src/spec/formula/engine-adapter.mjs",
+  ])
+    assert.ok(graph.files.includes(file), `${file} is not staged`);
+  // The formula library the engine adapter imports is an ops package.
+  assert.ok(OPS_DEPENDENCIES.includes("@formulajs/formulajs"));
+  const dockerfile = await readFile(pathOf("Dockerfile"), "utf8");
+  assert.equal(
+    dockerfile.match(
+      /^COPY scripts\/convert-chart-formulas\.mjs \.\/scripts\/$/gm,
+    )?.length,
+    2,
+    "copied into the ops build and the builder",
+  );
+  const ignore = await readFile(pathOf(".dockerignore"), "utf8");
+  assert.match(ignore, /^!scripts\/convert-chart-formulas\.mjs$/m);
+});
+
 test("Dockerfile and .dockerignore: the ops target copies exactly the ops CLIs; runtime stays last", async () => {
   const dockerfile = await readFile(pathOf("Dockerfile"), "utf8");
   const stages = [...dockerfile.matchAll(/^FROM (\S+) AS ([a-z-]+)$/gm)].map(
@@ -1335,6 +1376,10 @@ test("staged ops tree holds only the CLIs, their imports, the data files and the
       "node_modules/pg/index.js": "",
       "node_modules/pg-types/package.json": pkg("pg-types"),
       "node_modules/yaml/package.json": pkg("yaml"),
+      // DG-596: the formula evaluator.
+      "node_modules/@formulajs/formulajs/package.json": pkg(
+        "@formulajs/formulajs",
+      ),
       "node_modules/openid-client/package.json": pkg("openid-client"),
       "node_modules/ajv/package.json": pkg("ajv"),
       "node_modules/ajv-formats/package.json": pkg("ajv-formats"),
@@ -1353,6 +1398,7 @@ test("staged ops tree holds only the CLIs, their imports, the data files and the
         ".managed/content-engine.mjs",
         "infra/azure/sql/10-database-and-schema.sql",
         "infra/azure/sql/20-runtime-grants.sql",
+        "node_modules/@formulajs/formulajs/package.json",
         "node_modules/ajv-formats/package.json",
         "node_modules/ajv/package.json",
         "node_modules/nodemailer/package.json",
@@ -1463,6 +1509,7 @@ test("the runtime package closure is exactly the pinned list, without optional p
       "@better-auth/telemetry",
       "@better-auth/utils",
       "@better-fetch/fetch",
+      "@formulajs/formulajs",
       "@hexagon/base64",
       "@levischuck/tiny-cbor",
       "@noble/ciphers",
@@ -1491,6 +1538,7 @@ test("the runtime package closure is exactly the pinned list, without optional p
       "ajv-formats",
       "anynum",
       "asn1js",
+      "bessel",
       "better-auth",
       "better-call",
       "defu",
@@ -1502,6 +1550,7 @@ test("the runtime package closure is exactly the pinned list, without optional p
       "is-unsafe",
       "jose",
       "json-schema-traverse",
+      "jstat",
       "kysely",
       "nanostores",
       "nodemailer",

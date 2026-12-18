@@ -29,7 +29,7 @@ export const CHART_LIMITS = Object.freeze({
   /** Columns worked out from a formula (DG-559). */
   computed: 10,
   /** Characters of a formula. */
-  formula: 200,
+  formula: 1000,
   /** Series drawn (values of the series column, or number columns on y). */
   series: 50,
   marks: 30,

@@ -1,0 +1,4396 @@
+{
+ "about": "DG-596 M1 Excel conformance cases. Each case sits on its own row of excel-conformance.xlsx (sheet cases): inputs in C..G, the formula in H. Expected values are provisional (hand-written from Excel's documented behaviour) until the owner saves the workbook once in Microsoft Excel and the values are re-read from its cache. Values: number, string, boolean, {error: code}; date inputs are serial numbers with {date:[y,m,d]}.",
+ "generator": "planning/Research/RS-45-user-tables/notes/evidence/formula-conformance-generator.mjs",
+ "caseCount": 385,
+ "groups": {
+  "operators": 18,
+  "percent": 6,
+  "concat-op": 7,
+  "comparison": 11,
+  "coercion": 8,
+  "empty": 10,
+  "errors": 8,
+  "IF": 10,
+  "IFS": 4,
+  "AND": 6,
+  "OR": 4,
+  "NOT": 4,
+  "XOR": 4,
+  "SWITCH": 4,
+  "IFERROR": 4,
+  "IFNA": 3,
+  "ISBLANK": 3,
+  "ISNUMBER": 4,
+  "ISTEXT": 3,
+  "ISERROR": 3,
+  "SUM": 8,
+  "AVERAGE": 5,
+  "MIN": 4,
+  "MAX": 4,
+  "COUNT": 3,
+  "COUNTA": 3,
+  "COUNTBLANK": 3,
+  "MEDIAN": 4,
+  "PRODUCT": 3,
+  "SUMIF": 7,
+  "COUNTIF": 6,
+  "AVERAGEIF": 4,
+  "ROUND": 8,
+  "ROUNDUP": 4,
+  "ROUNDDOWN": 4,
+  "INT": 4,
+  "ABS": 4,
+  "MOD": 5,
+  "POWER": 5,
+  "SQRT": 4,
+  "CEILING": 6,
+  "FLOOR": 6,
+  "CONCAT": 4,
+  "TEXTJOIN": 4,
+  "LEFT": 5,
+  "RIGHT": 4,
+  "MID": 4,
+  "LEN": 5,
+  "UPPER": 3,
+  "LOWER": 2,
+  "PROPER": 3,
+  "TRIM": 3,
+  "SUBSTITUTE": 5,
+  "REPLACE": 4,
+  "FIND": 5,
+  "SEARCH": 5,
+  "TEXT": 10,
+  "VALUE": 7,
+  "REPT": 4,
+  "EXACT": 4,
+  "TODAY": 3,
+  "DATE": 8,
+  "YEAR": 5,
+  "MONTH": 3,
+  "DAY": 3,
+  "WEEKDAY": 6,
+  "WEEKNUM": 5,
+  "DAYS": 4,
+  "DATEDIF": 8,
+  "EDATE": 4,
+  "EOMONTH": 4,
+  "WORKDAY": 5,
+  "NETWORKDAYS": 4,
+  "acceptance": 6,
+  "nested": 8
+ },
+ "cases": [
+  {
+   "id": "c001",
+   "group": "operators",
+   "template": "1+2*3",
+   "row": 2,
+   "formula": "1+2*3",
+   "inputs": {},
+   "expected": 7,
+   "provisional": true
+  },
+  {
+   "id": "c002",
+   "group": "operators",
+   "template": "(1+2)*3",
+   "row": 3,
+   "formula": "(1+2)*3",
+   "inputs": {},
+   "expected": 9,
+   "provisional": true
+  },
+  {
+   "id": "c003",
+   "group": "operators",
+   "template": "2^3^2",
+   "row": 4,
+   "formula": "2^3^2",
+   "inputs": {},
+   "expected": 64,
+   "provisional": true
+  },
+  {
+   "id": "c004",
+   "group": "operators",
+   "template": "-2^2",
+   "row": 5,
+   "formula": "-2^2",
+   "inputs": {},
+   "expected": 4,
+   "provisional": true
+  },
+  {
+   "id": "c005",
+   "group": "operators",
+   "template": "0-2^2",
+   "row": 6,
+   "formula": "0-2^2",
+   "inputs": {},
+   "expected": -4,
+   "provisional": true
+  },
+  {
+   "id": "c006",
+   "group": "operators",
+   "template": "2*-3",
+   "row": 7,
+   "formula": "2*-3",
+   "inputs": {},
+   "expected": -6,
+   "provisional": true
+  },
+  {
+   "id": "c007",
+   "group": "operators",
+   "template": "10/4",
+   "row": 8,
+   "formula": "10/4",
+   "inputs": {},
+   "expected": 2.5,
+   "provisional": true
+  },
+  {
+   "id": "c008",
+   "group": "operators",
+   "template": "7-2-1",
+   "row": 9,
+   "formula": "7-2-1",
+   "inputs": {},
+   "expected": 4,
+   "provisional": true
+  },
+  {
+   "id": "c009",
+   "group": "operators",
+   "template": "8/2/2",
+   "row": 10,
+   "formula": "8/2/2",
+   "inputs": {},
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c010",
+   "group": "operators",
+   "template": "1+2&3",
+   "row": 11,
+   "formula": "1+2&3",
+   "inputs": {},
+   "expected": "33",
+   "provisional": true
+  },
+  {
+   "id": "c011",
+   "group": "operators",
+   "template": "1&2+3",
+   "row": 12,
+   "formula": "1&2+3",
+   "inputs": {},
+   "expected": "15",
+   "provisional": true
+  },
+  {
+   "id": "c012",
+   "group": "operators",
+   "template": "1+1=2",
+   "row": 13,
+   "formula": "1+1=2",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c013",
+   "group": "operators",
+   "template": "2>1=TRUE",
+   "row": 14,
+   "formula": "2>1=TRUE",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c014",
+   "group": "operators",
+   "template": "0.1+0.2",
+   "row": 15,
+   "formula": "0.1+0.2",
+   "inputs": {},
+   "expected": 0.3,
+   "provisional": true
+  },
+  {
+   "id": "c015",
+   "group": "operators",
+   "template": "{a}*{b}",
+   "row": 16,
+   "formula": "C16*D16",
+   "inputs": {
+    "C16": 6,
+    "D16": 7
+   },
+   "expected": 42,
+   "provisional": true
+  },
+  {
+   "id": "c016",
+   "group": "operators",
+   "template": "{a}/{b}",
+   "row": 17,
+   "formula": "C17/D17",
+   "inputs": {
+    "C17": 1,
+    "D17": 0
+   },
+   "expected": {
+    "error": "#DIV/0!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c017",
+   "group": "operators",
+   "template": "{a}-{b}",
+   "row": 18,
+   "formula": "C18-D18",
+   "inputs": {
+    "C18": 2.5,
+    "D18": 0.5
+   },
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c018",
+   "group": "operators",
+   "template": "1E3+1",
+   "row": 19,
+   "formula": "1E3+1",
+   "inputs": {},
+   "expected": 1001,
+   "provisional": true
+  },
+  {
+   "id": "c019",
+   "group": "percent",
+   "template": "50%",
+   "row": 20,
+   "formula": "50%",
+   "inputs": {},
+   "expected": 0.5,
+   "provisional": true
+  },
+  {
+   "id": "c020",
+   "group": "percent",
+   "template": "10*50%",
+   "row": 21,
+   "formula": "10*50%",
+   "inputs": {},
+   "expected": 5,
+   "provisional": true
+  },
+  {
+   "id": "c021",
+   "group": "percent",
+   "template": "{a}%",
+   "row": 22,
+   "formula": "C22%",
+   "inputs": {
+    "C22": 19
+   },
+   "expected": 0.19,
+   "provisional": true
+  },
+  {
+   "id": "c022",
+   "group": "percent",
+   "template": "200%%",
+   "row": 23,
+   "formula": "200%%",
+   "inputs": {},
+   "expected": 0.02,
+   "provisional": true
+  },
+  {
+   "id": "c023",
+   "group": "percent",
+   "template": "-50%",
+   "row": 24,
+   "formula": "-50%",
+   "inputs": {},
+   "expected": -0.5,
+   "provisional": true
+  },
+  {
+   "id": "c024",
+   "group": "percent",
+   "template": "1+10%*2",
+   "row": 25,
+   "formula": "1+10%*2",
+   "inputs": {},
+   "expected": 1.2,
+   "provisional": true
+  },
+  {
+   "id": "c025",
+   "group": "concat-op",
+   "template": "\"a\"&\"b\"",
+   "row": 26,
+   "formula": "\"a\"&\"b\"",
+   "inputs": {},
+   "expected": "ab",
+   "provisional": true
+  },
+  {
+   "id": "c026",
+   "group": "concat-op",
+   "template": "\"a\"&1",
+   "row": 27,
+   "formula": "\"a\"&1",
+   "inputs": {},
+   "expected": "a1",
+   "provisional": true
+  },
+  {
+   "id": "c027",
+   "group": "concat-op",
+   "template": "TRUE&\"x\"",
+   "row": 28,
+   "formula": "TRUE&\"x\"",
+   "inputs": {},
+   "expected": "TRUEx",
+   "provisional": true
+  },
+  {
+   "id": "c028",
+   "group": "concat-op",
+   "template": "1/4&\"\"",
+   "row": 29,
+   "formula": "1/4&\"\"",
+   "inputs": {},
+   "expected": "0.25",
+   "provisional": true
+  },
+  {
+   "id": "c029",
+   "group": "concat-op",
+   "template": "1/3&\"\"",
+   "row": 30,
+   "formula": "1/3&\"\"",
+   "inputs": {},
+   "expected": "0.333333333333333",
+   "provisional": true
+  },
+  {
+   "id": "c030",
+   "group": "concat-op",
+   "template": "{a}&{b}",
+   "row": 31,
+   "formula": "C31&D31",
+   "inputs": {
+    "C31": "x",
+    "D31": 5
+   },
+   "expected": "x5",
+   "provisional": true
+  },
+  {
+   "id": "c031",
+   "group": "concat-op",
+   "template": "\"Q\"&{a}",
+   "row": 32,
+   "formula": "\"Q\"&C32",
+   "inputs": {
+    "C32": 2
+   },
+   "expected": "Q2",
+   "provisional": true
+  },
+  {
+   "id": "c032",
+   "group": "comparison",
+   "template": "\"a\"=\"A\"",
+   "row": 33,
+   "formula": "\"a\"=\"A\"",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c033",
+   "group": "comparison",
+   "template": "\"a\"<\"b\"",
+   "row": 34,
+   "formula": "\"a\"<\"b\"",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c034",
+   "group": "comparison",
+   "template": "\"10\">9",
+   "row": 35,
+   "formula": "\"10\">9",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c035",
+   "group": "comparison",
+   "template": "1<\"a\"",
+   "row": 36,
+   "formula": "1<\"a\"",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c036",
+   "group": "comparison",
+   "template": "TRUE>1",
+   "row": 37,
+   "formula": "TRUE>1",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c037",
+   "group": "comparison",
+   "template": "\"z\"<TRUE",
+   "row": 38,
+   "formula": "\"z\"<TRUE",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c038",
+   "group": "comparison",
+   "template": "1<>1",
+   "row": 39,
+   "formula": "1<>1",
+   "inputs": {},
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c039",
+   "group": "comparison",
+   "template": "2<=2",
+   "row": 40,
+   "formula": "2<=2",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c040",
+   "group": "comparison",
+   "template": "3>=4",
+   "row": 41,
+   "formula": "3>=4",
+   "inputs": {},
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c041",
+   "group": "comparison",
+   "template": "\"abc\"<>\"ABC\"",
+   "row": 42,
+   "formula": "\"abc\"<>\"ABC\"",
+   "inputs": {},
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c042",
+   "group": "comparison",
+   "template": "{a}={b}",
+   "row": 43,
+   "formula": "C43=D43",
+   "inputs": {
+    "C43": 1,
+    "D43": "1"
+   },
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c043",
+   "group": "coercion",
+   "template": "1+\"2\"",
+   "row": 44,
+   "formula": "1+\"2\"",
+   "inputs": {},
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c044",
+   "group": "coercion",
+   "template": "1+\"a\"",
+   "row": 45,
+   "formula": "1+\"a\"",
+   "inputs": {},
+   "expected": {
+    "error": "#VALUE!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c045",
+   "group": "coercion",
+   "template": "TRUE+1",
+   "row": 46,
+   "formula": "TRUE+1",
+   "inputs": {},
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c046",
+   "group": "coercion",
+   "template": "\"50%\"+0",
+   "row": 47,
+   "formula": "\"50%\"+0",
+   "inputs": {},
+   "expected": 0.5,
+   "provisional": true
+  },
+  {
+   "id": "c047",
+   "group": "coercion",
+   "template": "{a}+1",
+   "row": 48,
+   "formula": "C48+1",
+   "inputs": {
+    "C48": true
+   },
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c048",
+   "group": "coercion",
+   "template": "{a}*2",
+   "row": 49,
+   "formula": "C49*2",
+   "inputs": {
+    "C49": "3"
+   },
+   "expected": 6,
+   "provisional": true
+  },
+  {
+   "id": "c049",
+   "group": "coercion",
+   "template": "-\"4\"",
+   "row": 50,
+   "formula": "-\"4\"",
+   "inputs": {},
+   "expected": -4,
+   "provisional": true
+  },
+  {
+   "id": "c050",
+   "group": "coercion",
+   "template": "\"2026-12-17\"+1",
+   "row": 51,
+   "formula": "\"2026-12-17\"+1",
+   "inputs": {},
+   "expected": 46374,
+   "provisional": true
+  },
+  {
+   "id": "c051",
+   "group": "empty",
+   "template": "{a}+1",
+   "row": 52,
+   "formula": "C52+1",
+   "inputs": {},
+   "expected": 1,
+   "provisional": true
+  },
+  {
+   "id": "c052",
+   "group": "empty",
+   "template": "{a}&\"x\"",
+   "row": 53,
+   "formula": "C53&\"x\"",
+   "inputs": {},
+   "expected": "x",
+   "provisional": true
+  },
+  {
+   "id": "c053",
+   "group": "empty",
+   "template": "{a}=0",
+   "row": 54,
+   "formula": "C54=0",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c054",
+   "group": "empty",
+   "template": "{a}=\"\"",
+   "row": 55,
+   "formula": "C55=\"\"",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c055",
+   "group": "empty",
+   "template": "{a}",
+   "row": 56,
+   "formula": "C56",
+   "inputs": {},
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c056",
+   "group": "empty",
+   "template": "{a}*5",
+   "row": 57,
+   "formula": "C57*5",
+   "inputs": {},
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c057",
+   "group": "empty",
+   "template": "IF({a}, \"yes\", \"no\")",
+   "row": 58,
+   "formula": "IF(C58, \"yes\", \"no\")",
+   "inputs": {},
+   "expected": "no",
+   "provisional": true
+  },
+  {
+   "id": "c058",
+   "group": "empty",
+   "template": "LEN({a})",
+   "row": 59,
+   "formula": "LEN(C59)",
+   "inputs": {},
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c059",
+   "group": "empty",
+   "template": "{a}<1",
+   "row": 60,
+   "formula": "C60<1",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c060",
+   "group": "empty",
+   "template": "-{a}",
+   "row": 61,
+   "formula": "-C61",
+   "inputs": {},
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c061",
+   "group": "errors",
+   "template": "1/0",
+   "row": 62,
+   "formula": "1/0",
+   "inputs": {},
+   "expected": {
+    "error": "#DIV/0!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c062",
+   "group": "errors",
+   "template": "1+#N/A",
+   "row": 63,
+   "formula": "1+#N/A",
+   "inputs": {},
+   "expected": {
+    "error": "#N/A"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c063",
+   "group": "errors",
+   "template": "\"a\"&1/0",
+   "row": 64,
+   "formula": "\"a\"&1/0",
+   "inputs": {},
+   "expected": {
+    "error": "#DIV/0!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c064",
+   "group": "errors",
+   "template": "IF(1/0,1,2)",
+   "row": 65,
+   "formula": "IF(1/0,1,2)",
+   "inputs": {},
+   "expected": {
+    "error": "#DIV/0!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c065",
+   "group": "errors",
+   "template": "#VALUE!=#VALUE!",
+   "row": 66,
+   "formula": "#VALUE!=#VALUE!",
+   "inputs": {},
+   "expected": {
+    "error": "#VALUE!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c066",
+   "group": "errors",
+   "template": "(1/0)+#N/A",
+   "row": 67,
+   "formula": "(1/0)+#N/A",
+   "inputs": {},
+   "expected": {
+    "error": "#DIV/0!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c067",
+   "group": "errors",
+   "template": "SQRT(-1)",
+   "row": 68,
+   "formula": "SQRT(-1)",
+   "inputs": {},
+   "expected": {
+    "error": "#NUM!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c068",
+   "group": "errors",
+   "template": "-(1/0)",
+   "row": 69,
+   "formula": "-(1/0)",
+   "inputs": {},
+   "expected": {
+    "error": "#DIV/0!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c069",
+   "group": "IF",
+   "template": "IF(TRUE,1,2)",
+   "row": 70,
+   "formula": "IF(TRUE,1,2)",
+   "inputs": {},
+   "expected": 1,
+   "provisional": true
+  },
+  {
+   "id": "c070",
+   "group": "IF",
+   "template": "IF(FALSE,1,2)",
+   "row": 71,
+   "formula": "IF(FALSE,1,2)",
+   "inputs": {},
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c071",
+   "group": "IF",
+   "template": "IF(FALSE,1)",
+   "row": 72,
+   "formula": "IF(FALSE,1)",
+   "inputs": {},
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c072",
+   "group": "IF",
+   "template": "IF(0,\"a\",\"b\")",
+   "row": 73,
+   "formula": "IF(0,\"a\",\"b\")",
+   "inputs": {},
+   "expected": "b",
+   "provisional": true
+  },
+  {
+   "id": "c073",
+   "group": "IF",
+   "template": "IF(-1,\"a\",\"b\")",
+   "row": 74,
+   "formula": "IF(-1,\"a\",\"b\")",
+   "inputs": {},
+   "expected": "a",
+   "provisional": true
+  },
+  {
+   "id": "c074",
+   "group": "IF",
+   "template": "IF(\"x\",1,2)",
+   "row": 75,
+   "formula": "IF(\"x\",1,2)",
+   "inputs": {},
+   "expected": {
+    "error": "#VALUE!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c075",
+   "group": "IF",
+   "template": "IF({a}>{b},{a}-{b},0)",
+   "row": 76,
+   "formula": "IF(C76>D76,C76-D76,0)",
+   "inputs": {
+    "C76": 9,
+    "D76": 4
+   },
+   "expected": 5,
+   "provisional": true
+  },
+  {
+   "id": "c076",
+   "group": "IF",
+   "template": "IF({a}>{b},{a}-{b},0)",
+   "row": 77,
+   "formula": "IF(C77>D77,C77-D77,0)",
+   "inputs": {
+    "C77": 2,
+    "D77": 4
+   },
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c077",
+   "group": "IF",
+   "template": "IF(TRUE,1,1/0)",
+   "row": 78,
+   "formula": "IF(TRUE,1,1/0)",
+   "inputs": {},
+   "expected": 1,
+   "provisional": true
+  },
+  {
+   "id": "c078",
+   "group": "IF",
+   "template": "IF(\"TRUE\",1,2)",
+   "row": 79,
+   "formula": "IF(\"TRUE\",1,2)",
+   "inputs": {},
+   "expected": 1,
+   "provisional": true
+  },
+  {
+   "id": "c079",
+   "group": "IFS",
+   "template": "IFS(FALSE,1,TRUE,2)",
+   "row": 80,
+   "formula": "IFS(FALSE,1,TRUE,2)",
+   "inputs": {},
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c080",
+   "group": "IFS",
+   "template": "IFS({a}>90,\"A\",{a}>80,\"B\",TRUE,\"C\")",
+   "row": 81,
+   "formula": "IFS(C81>90,\"A\",C81>80,\"B\",TRUE,\"C\")",
+   "inputs": {
+    "C81": 85
+   },
+   "expected": "B",
+   "provisional": true
+  },
+  {
+   "id": "c081",
+   "group": "IFS",
+   "template": "IFS(FALSE,1)",
+   "row": 82,
+   "formula": "IFS(FALSE,1)",
+   "inputs": {},
+   "expected": {
+    "error": "#N/A"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c082",
+   "group": "IFS",
+   "template": "IFS(1,\"one\")",
+   "row": 83,
+   "formula": "IFS(1,\"one\")",
+   "inputs": {},
+   "expected": "one",
+   "provisional": true
+  },
+  {
+   "id": "c083",
+   "group": "AND",
+   "template": "AND(TRUE,1)",
+   "row": 84,
+   "formula": "AND(TRUE,1)",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c084",
+   "group": "AND",
+   "template": "AND(TRUE,0)",
+   "row": 85,
+   "formula": "AND(TRUE,0)",
+   "inputs": {},
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c085",
+   "group": "AND",
+   "template": "AND({a:e})",
+   "row": 86,
+   "formula": "AND(C86:G86)",
+   "inputs": {
+    "C86": 1,
+    "D86": 2,
+    "E86": "x"
+   },
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c086",
+   "group": "AND",
+   "template": "AND({a:e})",
+   "row": 87,
+   "formula": "AND(C87:G87)",
+   "inputs": {
+    "C87": 1,
+    "D87": 0
+   },
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c087",
+   "group": "AND",
+   "template": "AND(\"x\")",
+   "row": 88,
+   "formula": "AND(\"x\")",
+   "inputs": {},
+   "expected": {
+    "error": "#VALUE!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c088",
+   "group": "AND",
+   "template": "AND({a}>1,{b}<5)",
+   "row": 89,
+   "formula": "AND(C89>1,D89<5)",
+   "inputs": {
+    "C89": 2,
+    "D89": 3
+   },
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c089",
+   "group": "OR",
+   "template": "OR(FALSE,0)",
+   "row": 90,
+   "formula": "OR(FALSE,0)",
+   "inputs": {},
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c090",
+   "group": "OR",
+   "template": "OR(FALSE,2)",
+   "row": 91,
+   "formula": "OR(FALSE,2)",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c091",
+   "group": "OR",
+   "template": "OR({a:e})",
+   "row": 92,
+   "formula": "OR(C92:G92)",
+   "inputs": {
+    "C92": 0,
+    "D92": 0,
+    "E92": 1
+   },
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c092",
+   "group": "OR",
+   "template": "OR(1/0,TRUE)",
+   "row": 93,
+   "formula": "OR(1/0,TRUE)",
+   "inputs": {},
+   "expected": {
+    "error": "#DIV/0!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c093",
+   "group": "NOT",
+   "template": "NOT(TRUE)",
+   "row": 94,
+   "formula": "NOT(TRUE)",
+   "inputs": {},
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c094",
+   "group": "NOT",
+   "template": "NOT(0)",
+   "row": 95,
+   "formula": "NOT(0)",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c095",
+   "group": "NOT",
+   "template": "NOT({a})",
+   "row": 96,
+   "formula": "NOT(C96)",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c096",
+   "group": "NOT",
+   "template": "NOT(\"a\")",
+   "row": 97,
+   "formula": "NOT(\"a\")",
+   "inputs": {},
+   "expected": {
+    "error": "#VALUE!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c097",
+   "group": "XOR",
+   "template": "XOR(TRUE,TRUE)",
+   "row": 98,
+   "formula": "XOR(TRUE,TRUE)",
+   "inputs": {},
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c098",
+   "group": "XOR",
+   "template": "XOR(TRUE,FALSE)",
+   "row": 99,
+   "formula": "XOR(TRUE,FALSE)",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c099",
+   "group": "XOR",
+   "template": "XOR(TRUE,FALSE,TRUE)",
+   "row": 100,
+   "formula": "XOR(TRUE,FALSE,TRUE)",
+   "inputs": {},
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c100",
+   "group": "XOR",
+   "template": "XOR(1,0,0)",
+   "row": 101,
+   "formula": "XOR(1,0,0)",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c101",
+   "group": "SWITCH",
+   "template": "SWITCH(2,1,\"a\",2,\"b\")",
+   "row": 102,
+   "formula": "SWITCH(2,1,\"a\",2,\"b\")",
+   "inputs": {},
+   "expected": "b",
+   "provisional": true
+  },
+  {
+   "id": "c102",
+   "group": "SWITCH",
+   "template": "SWITCH(3,1,\"a\",\"none\")",
+   "row": 103,
+   "formula": "SWITCH(3,1,\"a\",\"none\")",
+   "inputs": {},
+   "expected": "none",
+   "provisional": true
+  },
+  {
+   "id": "c103",
+   "group": "SWITCH",
+   "template": "SWITCH(3,1,\"a\")",
+   "row": 104,
+   "formula": "SWITCH(3,1,\"a\")",
+   "inputs": {},
+   "expected": {
+    "error": "#N/A"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c104",
+   "group": "SWITCH",
+   "template": "SWITCH({a},\"x\",10,\"y\",20)",
+   "row": 105,
+   "formula": "SWITCH(C105,\"x\",10,\"y\",20)",
+   "inputs": {
+    "C105": "Y"
+   },
+   "expected": 20,
+   "provisional": true
+  },
+  {
+   "id": "c105",
+   "group": "IFERROR",
+   "template": "IFERROR(1/0,\"x\")",
+   "row": 106,
+   "formula": "IFERROR(1/0,\"x\")",
+   "inputs": {},
+   "expected": "x",
+   "provisional": true
+  },
+  {
+   "id": "c106",
+   "group": "IFERROR",
+   "template": "IFERROR(5,\"x\")",
+   "row": 107,
+   "formula": "IFERROR(5,\"x\")",
+   "inputs": {},
+   "expected": 5,
+   "provisional": true
+  },
+  {
+   "id": "c107",
+   "group": "IFERROR",
+   "template": "IFERROR(#N/A,0)",
+   "row": 108,
+   "formula": "IFERROR(#N/A,0)",
+   "inputs": {},
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c108",
+   "group": "IFERROR",
+   "template": "IFERROR({a}/{b},\"-\")",
+   "row": 109,
+   "formula": "IFERROR(C109/D109,\"-\")",
+   "inputs": {
+    "C109": 1,
+    "D109": 0
+   },
+   "expected": "-",
+   "provisional": true
+  },
+  {
+   "id": "c109",
+   "group": "IFNA",
+   "template": "IFNA(#N/A,\"x\")",
+   "row": 110,
+   "formula": "IFNA(#N/A,\"x\")",
+   "inputs": {},
+   "expected": "x",
+   "provisional": true
+  },
+  {
+   "id": "c110",
+   "group": "IFNA",
+   "template": "IFNA(1/0,\"x\")",
+   "row": 111,
+   "formula": "IFNA(1/0,\"x\")",
+   "inputs": {},
+   "expected": {
+    "error": "#DIV/0!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c111",
+   "group": "IFNA",
+   "template": "IFNA(3,\"x\")",
+   "row": 112,
+   "formula": "IFNA(3,\"x\")",
+   "inputs": {},
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c112",
+   "group": "ISBLANK",
+   "template": "ISBLANK({a})",
+   "row": 113,
+   "formula": "ISBLANK(C113)",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c113",
+   "group": "ISBLANK",
+   "template": "ISBLANK(\"\")",
+   "row": 114,
+   "formula": "ISBLANK(\"\")",
+   "inputs": {},
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c114",
+   "group": "ISBLANK",
+   "template": "ISBLANK({a})",
+   "row": 115,
+   "formula": "ISBLANK(C115)",
+   "inputs": {
+    "C115": 0
+   },
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c115",
+   "group": "ISNUMBER",
+   "template": "ISNUMBER(1)",
+   "row": 116,
+   "formula": "ISNUMBER(1)",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c116",
+   "group": "ISNUMBER",
+   "template": "ISNUMBER(\"1\")",
+   "row": 117,
+   "formula": "ISNUMBER(\"1\")",
+   "inputs": {},
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c117",
+   "group": "ISNUMBER",
+   "template": "ISNUMBER({a})",
+   "row": 118,
+   "formula": "ISNUMBER(C118)",
+   "inputs": {},
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c118",
+   "group": "ISNUMBER",
+   "template": "ISNUMBER(DATE(2026,1,1))",
+   "row": 119,
+   "formula": "ISNUMBER(DATE(2026,1,1))",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c119",
+   "group": "ISTEXT",
+   "template": "ISTEXT(\"a\")",
+   "row": 120,
+   "formula": "ISTEXT(\"a\")",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c120",
+   "group": "ISTEXT",
+   "template": "ISTEXT(1)",
+   "row": 121,
+   "formula": "ISTEXT(1)",
+   "inputs": {},
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c121",
+   "group": "ISTEXT",
+   "template": "ISTEXT({a})",
+   "row": 122,
+   "formula": "ISTEXT(C122)",
+   "inputs": {},
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c122",
+   "group": "ISERROR",
+   "template": "ISERROR(1/0)",
+   "row": 123,
+   "formula": "ISERROR(1/0)",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c123",
+   "group": "ISERROR",
+   "template": "ISERROR(#N/A)",
+   "row": 124,
+   "formula": "ISERROR(#N/A)",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c124",
+   "group": "ISERROR",
+   "template": "ISERROR(1)",
+   "row": 125,
+   "formula": "ISERROR(1)",
+   "inputs": {},
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c125",
+   "group": "SUM",
+   "template": "SUM(1,2,3)",
+   "row": 126,
+   "formula": "SUM(1,2,3)",
+   "inputs": {},
+   "expected": 6,
+   "provisional": true
+  },
+  {
+   "id": "c126",
+   "group": "SUM",
+   "template": "SUM({a:e})",
+   "row": 127,
+   "formula": "SUM(C127:G127)",
+   "inputs": {
+    "C127": 1,
+    "D127": 2,
+    "E127": "x",
+    "F127": true
+   },
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c127",
+   "group": "SUM",
+   "template": "SUM({a:e})",
+   "row": 128,
+   "formula": "SUM(C128:G128)",
+   "inputs": {},
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c128",
+   "group": "SUM",
+   "template": "SUM(\"3\",4)",
+   "row": 129,
+   "formula": "SUM(\"3\",4)",
+   "inputs": {},
+   "expected": 7,
+   "provisional": true
+  },
+  {
+   "id": "c129",
+   "group": "SUM",
+   "template": "SUM(\"a\",1)",
+   "row": 130,
+   "formula": "SUM(\"a\",1)",
+   "inputs": {},
+   "expected": {
+    "error": "#VALUE!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c130",
+   "group": "SUM",
+   "template": "SUM(TRUE,1)",
+   "row": 131,
+   "formula": "SUM(TRUE,1)",
+   "inputs": {},
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c131",
+   "group": "SUM",
+   "template": "SUM(1,1/0)",
+   "row": 132,
+   "formula": "SUM(1,1/0)",
+   "inputs": {},
+   "expected": {
+    "error": "#DIV/0!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c132",
+   "group": "SUM",
+   "template": "SUM({a:e})",
+   "row": 133,
+   "formula": "SUM(C133:G133)",
+   "inputs": {
+    "C133": 0.1,
+    "D133": 0.2,
+    "E133": 0.3
+   },
+   "expected": 0.6,
+   "provisional": true
+  },
+  {
+   "id": "c133",
+   "group": "AVERAGE",
+   "template": "AVERAGE(1,2,3,4)",
+   "row": 134,
+   "formula": "AVERAGE(1,2,3,4)",
+   "inputs": {},
+   "expected": 2.5,
+   "provisional": true
+  },
+  {
+   "id": "c134",
+   "group": "AVERAGE",
+   "template": "AVERAGE({a:e})",
+   "row": 135,
+   "formula": "AVERAGE(C135:G135)",
+   "inputs": {
+    "C135": 2,
+    "D135": 4,
+    "E135": "x"
+   },
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c135",
+   "group": "AVERAGE",
+   "template": "AVERAGE({a:e})",
+   "row": 136,
+   "formula": "AVERAGE(C136:G136)",
+   "inputs": {},
+   "expected": {
+    "error": "#DIV/0!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c136",
+   "group": "AVERAGE",
+   "template": "AVERAGE({a:e})",
+   "row": 137,
+   "formula": "AVERAGE(C137:G137)",
+   "inputs": {
+    "C137": 10,
+    "E137": 20
+   },
+   "expected": 15,
+   "provisional": true
+  },
+  {
+   "id": "c137",
+   "group": "AVERAGE",
+   "template": "AVERAGE(TRUE,3)",
+   "row": 138,
+   "formula": "AVERAGE(TRUE,3)",
+   "inputs": {},
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c138",
+   "group": "MIN",
+   "template": "MIN(3,1,2)",
+   "row": 139,
+   "formula": "MIN(3,1,2)",
+   "inputs": {},
+   "expected": 1,
+   "provisional": true
+  },
+  {
+   "id": "c139",
+   "group": "MIN",
+   "template": "MIN({a:e})",
+   "row": 140,
+   "formula": "MIN(C140:G140)",
+   "inputs": {
+    "C140": 5,
+    "D140": -2,
+    "E140": "x"
+   },
+   "expected": -2,
+   "provisional": true
+  },
+  {
+   "id": "c140",
+   "group": "MIN",
+   "template": "MIN({a:e})",
+   "row": 141,
+   "formula": "MIN(C141:G141)",
+   "inputs": {},
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c141",
+   "group": "MIN",
+   "template": "MIN({a:e})",
+   "row": 142,
+   "formula": "MIN(C142:G142)",
+   "inputs": {
+    "C142": true,
+    "D142": 3
+   },
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c142",
+   "group": "MAX",
+   "template": "MAX(3,1,2)",
+   "row": 143,
+   "formula": "MAX(3,1,2)",
+   "inputs": {},
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c143",
+   "group": "MAX",
+   "template": "MAX({a:e})",
+   "row": 144,
+   "formula": "MAX(C144:G144)",
+   "inputs": {
+    "C144": -5,
+    "D144": -2
+   },
+   "expected": -2,
+   "provisional": true
+  },
+  {
+   "id": "c144",
+   "group": "MAX",
+   "template": "MAX(TRUE,0)",
+   "row": 145,
+   "formula": "MAX(TRUE,0)",
+   "inputs": {},
+   "expected": 1,
+   "provisional": true
+  },
+  {
+   "id": "c145",
+   "group": "MAX",
+   "template": "MAX({a:e})",
+   "row": 146,
+   "formula": "MAX(C146:G146)",
+   "inputs": {
+    "C146": true,
+    "D146": 0
+   },
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c146",
+   "group": "COUNT",
+   "template": "COUNT(1,\"a\",TRUE)",
+   "row": 147,
+   "formula": "COUNT(1,\"a\",TRUE)",
+   "inputs": {},
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c147",
+   "group": "COUNT",
+   "template": "COUNT({a:e})",
+   "row": 148,
+   "formula": "COUNT(C148:G148)",
+   "inputs": {
+    "C148": 1,
+    "D148": "x",
+    "E148": true,
+    "F148": 4
+   },
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c148",
+   "group": "COUNT",
+   "template": "COUNT({a:e})",
+   "row": 149,
+   "formula": "COUNT(C149:G149)",
+   "inputs": {},
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c149",
+   "group": "COUNTA",
+   "template": "COUNTA({a:e})",
+   "row": 150,
+   "formula": "COUNTA(C150:G150)",
+   "inputs": {
+    "C150": 1,
+    "D150": "x",
+    "E150": true
+   },
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c150",
+   "group": "COUNTA",
+   "template": "COUNTA({a:e})",
+   "row": 151,
+   "formula": "COUNTA(C151:G151)",
+   "inputs": {},
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c151",
+   "group": "COUNTA",
+   "template": "COUNTA(1,\"\",FALSE)",
+   "row": 152,
+   "formula": "COUNTA(1,\"\",FALSE)",
+   "inputs": {},
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c152",
+   "group": "COUNTBLANK",
+   "template": "COUNTBLANK({a:e})",
+   "row": 153,
+   "formula": "COUNTBLANK(C153:G153)",
+   "inputs": {
+    "C153": 1,
+    "E153": "x"
+   },
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c153",
+   "group": "COUNTBLANK",
+   "template": "COUNTBLANK({a:e})",
+   "row": 154,
+   "formula": "COUNTBLANK(C154:G154)",
+   "inputs": {},
+   "expected": 5,
+   "provisional": true
+  },
+  {
+   "id": "c154",
+   "group": "COUNTBLANK",
+   "template": "COUNTBLANK({a:e})",
+   "row": 155,
+   "formula": "COUNTBLANK(C155:G155)",
+   "inputs": {
+    "C155": 0,
+    "D155": 0,
+    "E155": 0,
+    "F155": 0,
+    "G155": 0
+   },
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c155",
+   "group": "MEDIAN",
+   "template": "MEDIAN(1,3,2)",
+   "row": 156,
+   "formula": "MEDIAN(1,3,2)",
+   "inputs": {},
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c156",
+   "group": "MEDIAN",
+   "template": "MEDIAN(1,2,3,4)",
+   "row": 157,
+   "formula": "MEDIAN(1,2,3,4)",
+   "inputs": {},
+   "expected": 2.5,
+   "provisional": true
+  },
+  {
+   "id": "c157",
+   "group": "MEDIAN",
+   "template": "MEDIAN({a:e})",
+   "row": 158,
+   "formula": "MEDIAN(C158:G158)",
+   "inputs": {
+    "C158": 7,
+    "D158": "x",
+    "E158": 1,
+    "F158": 3
+   },
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c158",
+   "group": "MEDIAN",
+   "template": "MEDIAN({a:e})",
+   "row": 159,
+   "formula": "MEDIAN(C159:G159)",
+   "inputs": {},
+   "expected": {
+    "error": "#NUM!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c159",
+   "group": "PRODUCT",
+   "template": "PRODUCT(2,3,4)",
+   "row": 160,
+   "formula": "PRODUCT(2,3,4)",
+   "inputs": {},
+   "expected": 24,
+   "provisional": true
+  },
+  {
+   "id": "c160",
+   "group": "PRODUCT",
+   "template": "PRODUCT({a:e})",
+   "row": 161,
+   "formula": "PRODUCT(C161:G161)",
+   "inputs": {
+    "C161": 2,
+    "D161": "x",
+    "E161": 5
+   },
+   "expected": 10,
+   "provisional": true
+  },
+  {
+   "id": "c161",
+   "group": "PRODUCT",
+   "template": "PRODUCT({a:e})",
+   "row": 162,
+   "formula": "PRODUCT(C162:G162)",
+   "inputs": {},
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c162",
+   "group": "SUMIF",
+   "template": "SUMIF({a:e},\">2\")",
+   "row": 163,
+   "formula": "SUMIF(C163:G163,\">2\")",
+   "inputs": {
+    "C163": 1,
+    "D163": 2,
+    "E163": 3,
+    "F163": 4
+   },
+   "expected": 7,
+   "provisional": true
+  },
+  {
+   "id": "c163",
+   "group": "SUMIF",
+   "template": "SUMIF({a:e},\"<>2\")",
+   "row": 164,
+   "formula": "SUMIF(C164:G164,\"<>2\")",
+   "inputs": {
+    "C164": 1,
+    "D164": 2,
+    "E164": 3
+   },
+   "expected": 4,
+   "provisional": true
+  },
+  {
+   "id": "c164",
+   "group": "SUMIF",
+   "template": "SUMIF({a:e},2)",
+   "row": 165,
+   "formula": "SUMIF(C165:G165,2)",
+   "inputs": {
+    "C165": 2,
+    "D165": 2,
+    "E165": 3
+   },
+   "expected": 4,
+   "provisional": true
+  },
+  {
+   "id": "c165",
+   "group": "SUMIF",
+   "template": "SUMIF({a:e},\">=\"&{e})",
+   "row": 166,
+   "formula": "SUMIF(C166:G166,\">=\"&G166)",
+   "inputs": {
+    "C166": 1,
+    "D166": 5,
+    "E166": 9,
+    "G166": 5
+   },
+   "expected": 19,
+   "provisional": true
+  },
+  {
+   "id": "c166",
+   "group": "SUMIF",
+   "template": "SUMIF({a:b},\"x\",{c:d})",
+   "row": 167,
+   "formula": "SUMIF(C167:D167,\"x\",E167:F167)",
+   "inputs": {
+    "C167": "x",
+    "D167": "y",
+    "E167": 10,
+    "F167": 20
+   },
+   "expected": 10,
+   "provisional": true
+  },
+  {
+   "id": "c167",
+   "group": "SUMIF",
+   "template": "SUMIF({a:b},\"a*\",{c:d})",
+   "row": 168,
+   "formula": "SUMIF(C168:D168,\"a*\",E168:F168)",
+   "inputs": {
+    "C168": "apple",
+    "D168": "Avocado",
+    "E168": 1,
+    "F168": 2
+   },
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c168",
+   "group": "SUMIF",
+   "template": "SUMIF({a:e},\"<0\")",
+   "row": 169,
+   "formula": "SUMIF(C169:G169,\"<0\")",
+   "inputs": {
+    "C169": 1,
+    "D169": 2
+   },
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c169",
+   "group": "COUNTIF",
+   "template": "COUNTIF({a:e},\"apple\")",
+   "row": 170,
+   "formula": "COUNTIF(C170:G170,\"apple\")",
+   "inputs": {
+    "C170": "apple",
+    "D170": "APPLE",
+    "E170": "pear"
+   },
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c170",
+   "group": "COUNTIF",
+   "template": "COUNTIF({a:e},\">1\")",
+   "row": 171,
+   "formula": "COUNTIF(C171:G171,\">1\")",
+   "inputs": {
+    "C171": 1,
+    "D171": 2,
+    "E171": 3,
+    "F171": "9"
+   },
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c171",
+   "group": "COUNTIF",
+   "template": "COUNTIF({a:e},\"<>\")",
+   "row": 172,
+   "formula": "COUNTIF(C172:G172,\"<>\")",
+   "inputs": {
+    "C172": 1,
+    "E172": "x"
+   },
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c172",
+   "group": "COUNTIF",
+   "template": "COUNTIF({a:e},\"\")",
+   "row": 173,
+   "formula": "COUNTIF(C173:G173,\"\")",
+   "inputs": {
+    "C173": 1,
+    "E173": "x"
+   },
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c173",
+   "group": "COUNTIF",
+   "template": "COUNTIF({a:e},\"?ear\")",
+   "row": 174,
+   "formula": "COUNTIF(C174:G174,\"?ear\")",
+   "inputs": {
+    "C174": "pear",
+    "D174": "bear",
+    "E174": "ear"
+   },
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c174",
+   "group": "COUNTIF",
+   "template": "COUNTIF({a:e},TRUE)",
+   "row": 175,
+   "formula": "COUNTIF(C175:G175,TRUE)",
+   "inputs": {
+    "C175": true,
+    "D175": 1,
+    "E175": "x"
+   },
+   "expected": 1,
+   "provisional": true
+  },
+  {
+   "id": "c175",
+   "group": "AVERAGEIF",
+   "template": "AVERAGEIF({a:e},\">1\")",
+   "row": 176,
+   "formula": "AVERAGEIF(C176:G176,\">1\")",
+   "inputs": {
+    "C176": 1,
+    "D176": 2,
+    "E176": 4
+   },
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c176",
+   "group": "AVERAGEIF",
+   "template": "AVERAGEIF({a:e},\">10\")",
+   "row": 177,
+   "formula": "AVERAGEIF(C177:G177,\">10\")",
+   "inputs": {
+    "C177": 1,
+    "D177": 2
+   },
+   "expected": {
+    "error": "#DIV/0!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c177",
+   "group": "AVERAGEIF",
+   "template": "AVERAGEIF({a:b},\"x\",{c:d})",
+   "row": 178,
+   "formula": "AVERAGEIF(C178:D178,\"x\",E178:F178)",
+   "inputs": {
+    "C178": "x",
+    "D178": "x",
+    "E178": 4,
+    "F178": 8
+   },
+   "expected": 6,
+   "provisional": true
+  },
+  {
+   "id": "c178",
+   "group": "AVERAGEIF",
+   "template": "AVERAGEIF({a:e},\"<>0\")",
+   "row": 179,
+   "formula": "AVERAGEIF(C179:G179,\"<>0\")",
+   "inputs": {
+    "C179": 0,
+    "D179": 3,
+    "E179": 6
+   },
+   "expected": 4.5,
+   "provisional": true
+  },
+  {
+   "id": "c179",
+   "group": "ROUND",
+   "template": "ROUND(2.5,0)",
+   "row": 180,
+   "formula": "ROUND(2.5,0)",
+   "inputs": {},
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c180",
+   "group": "ROUND",
+   "template": "ROUND(-2.5,0)",
+   "row": 181,
+   "formula": "ROUND(-2.5,0)",
+   "inputs": {},
+   "expected": -3,
+   "provisional": true
+  },
+  {
+   "id": "c181",
+   "group": "ROUND",
+   "template": "ROUND(2.345,2)",
+   "row": 182,
+   "formula": "ROUND(2.345,2)",
+   "inputs": {},
+   "expected": 2.35,
+   "provisional": true
+  },
+  {
+   "id": "c182",
+   "group": "ROUND",
+   "template": "ROUND(1.005,2)",
+   "row": 183,
+   "formula": "ROUND(1.005,2)",
+   "inputs": {},
+   "expected": 1.01,
+   "provisional": true
+  },
+  {
+   "id": "c183",
+   "group": "ROUND",
+   "template": "ROUND(1234.567,-2)",
+   "row": 184,
+   "formula": "ROUND(1234.567,-2)",
+   "inputs": {},
+   "expected": 1200,
+   "provisional": true
+  },
+  {
+   "id": "c184",
+   "group": "ROUND",
+   "template": "ROUND(1234.5678,2)",
+   "row": 185,
+   "formula": "ROUND(1234.5678,2)",
+   "inputs": {},
+   "expected": 1234.57,
+   "provisional": true
+  },
+  {
+   "id": "c185",
+   "group": "ROUND",
+   "template": "ROUND(-0.0049,2)",
+   "row": 186,
+   "formula": "ROUND(-0.0049,2)",
+   "inputs": {},
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c186",
+   "group": "ROUND",
+   "template": "ROUND(\"3.7\",0)",
+   "row": 187,
+   "formula": "ROUND(\"3.7\",0)",
+   "inputs": {},
+   "expected": 4,
+   "provisional": true
+  },
+  {
+   "id": "c187",
+   "group": "ROUNDUP",
+   "template": "ROUNDUP(3.2,0)",
+   "row": 188,
+   "formula": "ROUNDUP(3.2,0)",
+   "inputs": {},
+   "expected": 4,
+   "provisional": true
+  },
+  {
+   "id": "c188",
+   "group": "ROUNDUP",
+   "template": "ROUNDUP(-3.2,0)",
+   "row": 189,
+   "formula": "ROUNDUP(-3.2,0)",
+   "inputs": {},
+   "expected": -4,
+   "provisional": true
+  },
+  {
+   "id": "c189",
+   "group": "ROUNDUP",
+   "template": "ROUNDUP(3.14159,3)",
+   "row": 190,
+   "formula": "ROUNDUP(3.14159,3)",
+   "inputs": {},
+   "expected": 3.142,
+   "provisional": true
+  },
+  {
+   "id": "c190",
+   "group": "ROUNDUP",
+   "template": "ROUNDUP(31415.9,-2)",
+   "row": 191,
+   "formula": "ROUNDUP(31415.9,-2)",
+   "inputs": {},
+   "expected": 31500,
+   "provisional": true
+  },
+  {
+   "id": "c191",
+   "group": "ROUNDDOWN",
+   "template": "ROUNDDOWN(3.7,0)",
+   "row": 192,
+   "formula": "ROUNDDOWN(3.7,0)",
+   "inputs": {},
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c192",
+   "group": "ROUNDDOWN",
+   "template": "ROUNDDOWN(-3.7,0)",
+   "row": 193,
+   "formula": "ROUNDDOWN(-3.7,0)",
+   "inputs": {},
+   "expected": -3,
+   "provisional": true
+  },
+  {
+   "id": "c193",
+   "group": "ROUNDDOWN",
+   "template": "ROUNDDOWN(3.14159,3)",
+   "row": 194,
+   "formula": "ROUNDDOWN(3.14159,3)",
+   "inputs": {},
+   "expected": 3.141,
+   "provisional": true
+  },
+  {
+   "id": "c194",
+   "group": "ROUNDDOWN",
+   "template": "ROUNDDOWN(31415.9,-2)",
+   "row": 195,
+   "formula": "ROUNDDOWN(31415.9,-2)",
+   "inputs": {},
+   "expected": 31400,
+   "provisional": true
+  },
+  {
+   "id": "c195",
+   "group": "INT",
+   "template": "INT(3.9)",
+   "row": 196,
+   "formula": "INT(3.9)",
+   "inputs": {},
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c196",
+   "group": "INT",
+   "template": "INT(-3.5)",
+   "row": 197,
+   "formula": "INT(-3.5)",
+   "inputs": {},
+   "expected": -4,
+   "provisional": true
+  },
+  {
+   "id": "c197",
+   "group": "INT",
+   "template": "INT({a})",
+   "row": 198,
+   "formula": "INT(C198)",
+   "inputs": {
+    "C198": 7
+   },
+   "expected": 7,
+   "provisional": true
+  },
+  {
+   "id": "c198",
+   "group": "INT",
+   "template": "INT(\"x\")",
+   "row": 199,
+   "formula": "INT(\"x\")",
+   "inputs": {},
+   "expected": {
+    "error": "#VALUE!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c199",
+   "group": "ABS",
+   "template": "ABS(-3)",
+   "row": 200,
+   "formula": "ABS(-3)",
+   "inputs": {},
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c200",
+   "group": "ABS",
+   "template": "ABS(2.5)",
+   "row": 201,
+   "formula": "ABS(2.5)",
+   "inputs": {},
+   "expected": 2.5,
+   "provisional": true
+  },
+  {
+   "id": "c201",
+   "group": "ABS",
+   "template": "ABS({a})",
+   "row": 202,
+   "formula": "ABS(C202)",
+   "inputs": {},
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c202",
+   "group": "ABS",
+   "template": "ABS(\"-4\")",
+   "row": 203,
+   "formula": "ABS(\"-4\")",
+   "inputs": {},
+   "expected": 4,
+   "provisional": true
+  },
+  {
+   "id": "c203",
+   "group": "MOD",
+   "template": "MOD(10,3)",
+   "row": 204,
+   "formula": "MOD(10,3)",
+   "inputs": {},
+   "expected": 1,
+   "provisional": true
+  },
+  {
+   "id": "c204",
+   "group": "MOD",
+   "template": "MOD(-10,3)",
+   "row": 205,
+   "formula": "MOD(-10,3)",
+   "inputs": {},
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c205",
+   "group": "MOD",
+   "template": "MOD(10,-3)",
+   "row": 206,
+   "formula": "MOD(10,-3)",
+   "inputs": {},
+   "expected": -2,
+   "provisional": true
+  },
+  {
+   "id": "c206",
+   "group": "MOD",
+   "template": "MOD(5,0)",
+   "row": 207,
+   "formula": "MOD(5,0)",
+   "inputs": {},
+   "expected": {
+    "error": "#DIV/0!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c207",
+   "group": "MOD",
+   "template": "MOD(5.5,2)",
+   "row": 208,
+   "formula": "MOD(5.5,2)",
+   "inputs": {},
+   "expected": 1.5,
+   "provisional": true
+  },
+  {
+   "id": "c208",
+   "group": "POWER",
+   "template": "POWER(2,10)",
+   "row": 209,
+   "formula": "POWER(2,10)",
+   "inputs": {},
+   "expected": 1024,
+   "provisional": true
+  },
+  {
+   "id": "c209",
+   "group": "POWER",
+   "template": "POWER(4,0.5)",
+   "row": 210,
+   "formula": "POWER(4,0.5)",
+   "inputs": {},
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c210",
+   "group": "POWER",
+   "template": "POWER(-8,1/3)",
+   "row": 211,
+   "formula": "POWER(-8,1/3)",
+   "inputs": {},
+   "expected": {
+    "error": "#NUM!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c211",
+   "group": "POWER",
+   "template": "POWER(2,-1)",
+   "row": 212,
+   "formula": "POWER(2,-1)",
+   "inputs": {},
+   "expected": 0.5,
+   "provisional": true
+  },
+  {
+   "id": "c212",
+   "group": "POWER",
+   "template": "POWER(0,0)",
+   "row": 213,
+   "formula": "POWER(0,0)",
+   "inputs": {},
+   "expected": {
+    "error": "#NUM!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c213",
+   "group": "SQRT",
+   "template": "SQRT(16)",
+   "row": 214,
+   "formula": "SQRT(16)",
+   "inputs": {},
+   "expected": 4,
+   "provisional": true
+  },
+  {
+   "id": "c214",
+   "group": "SQRT",
+   "template": "SQRT(2)",
+   "row": 215,
+   "formula": "SQRT(2)",
+   "inputs": {},
+   "expected": 1.4142135623730951,
+   "provisional": true
+  },
+  {
+   "id": "c215",
+   "group": "SQRT",
+   "template": "SQRT(-4)",
+   "row": 216,
+   "formula": "SQRT(-4)",
+   "inputs": {},
+   "expected": {
+    "error": "#NUM!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c216",
+   "group": "SQRT",
+   "template": "SQRT({a})",
+   "row": 217,
+   "formula": "SQRT(C217)",
+   "inputs": {},
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c217",
+   "group": "CEILING",
+   "template": "CEILING(2.5,1)",
+   "row": 218,
+   "formula": "CEILING(2.5,1)",
+   "inputs": {},
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c218",
+   "group": "CEILING",
+   "template": "CEILING(4.42,0.05)",
+   "row": 219,
+   "formula": "CEILING(4.42,0.05)",
+   "inputs": {},
+   "expected": 4.45,
+   "provisional": true
+  },
+  {
+   "id": "c219",
+   "group": "CEILING",
+   "template": "CEILING(-2.5,-1)",
+   "row": 220,
+   "formula": "CEILING(-2.5,-1)",
+   "inputs": {},
+   "expected": -3,
+   "provisional": true
+  },
+  {
+   "id": "c220",
+   "group": "CEILING",
+   "template": "CEILING(-2.5,1)",
+   "row": 221,
+   "formula": "CEILING(-2.5,1)",
+   "inputs": {},
+   "expected": -2,
+   "provisional": true
+  },
+  {
+   "id": "c221",
+   "group": "CEILING",
+   "template": "CEILING(2.5,-1)",
+   "row": 222,
+   "formula": "CEILING(2.5,-1)",
+   "inputs": {},
+   "expected": {
+    "error": "#NUM!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c222",
+   "group": "CEILING",
+   "template": "CEILING(5,0)",
+   "row": 223,
+   "formula": "CEILING(5,0)",
+   "inputs": {},
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c223",
+   "group": "FLOOR",
+   "template": "FLOOR(2.5,1)",
+   "row": 224,
+   "formula": "FLOOR(2.5,1)",
+   "inputs": {},
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c224",
+   "group": "FLOOR",
+   "template": "FLOOR(-2.5,1)",
+   "row": 225,
+   "formula": "FLOOR(-2.5,1)",
+   "inputs": {},
+   "expected": -3,
+   "provisional": true
+  },
+  {
+   "id": "c225",
+   "group": "FLOOR",
+   "template": "FLOOR(-2.5,-1)",
+   "row": 226,
+   "formula": "FLOOR(-2.5,-1)",
+   "inputs": {},
+   "expected": -2,
+   "provisional": true
+  },
+  {
+   "id": "c226",
+   "group": "FLOOR",
+   "template": "FLOOR(2.5,-1)",
+   "row": 227,
+   "formula": "FLOOR(2.5,-1)",
+   "inputs": {},
+   "expected": {
+    "error": "#NUM!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c227",
+   "group": "FLOOR",
+   "template": "FLOOR(5,0)",
+   "row": 228,
+   "formula": "FLOOR(5,0)",
+   "inputs": {},
+   "expected": {
+    "error": "#DIV/0!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c228",
+   "group": "FLOOR",
+   "template": "FLOOR(17,5)",
+   "row": 229,
+   "formula": "FLOOR(17,5)",
+   "inputs": {},
+   "expected": 15,
+   "provisional": true
+  },
+  {
+   "id": "c229",
+   "group": "CONCAT",
+   "template": "CONCAT(\"a\",1,TRUE)",
+   "row": 230,
+   "formula": "CONCAT(\"a\",1,TRUE)",
+   "inputs": {},
+   "expected": "a1TRUE",
+   "provisional": true
+  },
+  {
+   "id": "c230",
+   "group": "CONCAT",
+   "template": "CONCAT({a:e})",
+   "row": 231,
+   "formula": "CONCAT(C231:G231)",
+   "inputs": {
+    "C231": "x",
+    "E231": 2,
+    "G231": "y"
+   },
+   "expected": "x2y",
+   "provisional": true
+  },
+  {
+   "id": "c231",
+   "group": "CONCAT",
+   "template": "CONCAT({a:e})",
+   "row": 232,
+   "formula": "CONCAT(C232:G232)",
+   "inputs": {},
+   "expected": "",
+   "provisional": true
+  },
+  {
+   "id": "c232",
+   "group": "CONCAT",
+   "template": "CONCAT(\"Net \",{a})",
+   "row": 233,
+   "formula": "CONCAT(\"Net \",C233)",
+   "inputs": {
+    "C233": 1.5
+   },
+   "expected": "Net 1.5",
+   "provisional": true
+  },
+  {
+   "id": "c233",
+   "group": "TEXTJOIN",
+   "template": "TEXTJOIN(\", \",TRUE,{a:e})",
+   "row": 234,
+   "formula": "TEXTJOIN(\", \",TRUE,C234:G234)",
+   "inputs": {
+    "C234": "a",
+    "E234": "b",
+    "G234": "c"
+   },
+   "expected": "a, b, c",
+   "provisional": true
+  },
+  {
+   "id": "c234",
+   "group": "TEXTJOIN",
+   "template": "TEXTJOIN(\"-\",FALSE,{a:e})",
+   "row": 235,
+   "formula": "TEXTJOIN(\"-\",FALSE,C235:G235)",
+   "inputs": {
+    "C235": "a",
+    "E235": "b"
+   },
+   "expected": "a--b--",
+   "provisional": true
+  },
+  {
+   "id": "c235",
+   "group": "TEXTJOIN",
+   "template": "TEXTJOIN(\"\",TRUE,1,2,3)",
+   "row": 236,
+   "formula": "TEXTJOIN(\"\",TRUE,1,2,3)",
+   "inputs": {},
+   "expected": "123",
+   "provisional": true
+  },
+  {
+   "id": "c236",
+   "group": "TEXTJOIN",
+   "template": "TEXTJOIN(\"/\",TRUE,\"x\",\"\",\"y\")",
+   "row": 237,
+   "formula": "TEXTJOIN(\"/\",TRUE,\"x\",\"\",\"y\")",
+   "inputs": {},
+   "expected": "x/y",
+   "provisional": true
+  },
+  {
+   "id": "c237",
+   "group": "LEFT",
+   "template": "LEFT(\"Atlas\")",
+   "row": 238,
+   "formula": "LEFT(\"Atlas\")",
+   "inputs": {},
+   "expected": "A",
+   "provisional": true
+  },
+  {
+   "id": "c238",
+   "group": "LEFT",
+   "template": "LEFT(\"Atlas\",2)",
+   "row": 239,
+   "formula": "LEFT(\"Atlas\",2)",
+   "inputs": {},
+   "expected": "At",
+   "provisional": true
+  },
+  {
+   "id": "c239",
+   "group": "LEFT",
+   "template": "LEFT(\"Atlas\",10)",
+   "row": 240,
+   "formula": "LEFT(\"Atlas\",10)",
+   "inputs": {},
+   "expected": "Atlas",
+   "provisional": true
+  },
+  {
+   "id": "c240",
+   "group": "LEFT",
+   "template": "LEFT(\"abc\",-1)",
+   "row": 241,
+   "formula": "LEFT(\"abc\",-1)",
+   "inputs": {},
+   "expected": {
+    "error": "#VALUE!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c241",
+   "group": "LEFT",
+   "template": "LEFT(12345,3)",
+   "row": 242,
+   "formula": "LEFT(12345,3)",
+   "inputs": {},
+   "expected": "123",
+   "provisional": true
+  },
+  {
+   "id": "c242",
+   "group": "RIGHT",
+   "template": "RIGHT(\"Atlas\")",
+   "row": 243,
+   "formula": "RIGHT(\"Atlas\")",
+   "inputs": {},
+   "expected": "s",
+   "provisional": true
+  },
+  {
+   "id": "c243",
+   "group": "RIGHT",
+   "template": "RIGHT(\"Atlas\",3)",
+   "row": 244,
+   "formula": "RIGHT(\"Atlas\",3)",
+   "inputs": {},
+   "expected": "las",
+   "provisional": true
+  },
+  {
+   "id": "c244",
+   "group": "RIGHT",
+   "template": "RIGHT(\"Atlas\",0)",
+   "row": 245,
+   "formula": "RIGHT(\"Atlas\",0)",
+   "inputs": {},
+   "expected": "",
+   "provisional": true
+  },
+  {
+   "id": "c245",
+   "group": "RIGHT",
+   "template": "RIGHT({a},2)",
+   "row": 246,
+   "formula": "RIGHT(C246,2)",
+   "inputs": {
+    "C246": "2026-Q4"
+   },
+   "expected": "Q4",
+   "provisional": true
+  },
+  {
+   "id": "c246",
+   "group": "MID",
+   "template": "MID(\"Atlas\",2,3)",
+   "row": 247,
+   "formula": "MID(\"Atlas\",2,3)",
+   "inputs": {},
+   "expected": "tla",
+   "provisional": true
+  },
+  {
+   "id": "c247",
+   "group": "MID",
+   "template": "MID(\"abc\",5,2)",
+   "row": 248,
+   "formula": "MID(\"abc\",5,2)",
+   "inputs": {},
+   "expected": "",
+   "provisional": true
+  },
+  {
+   "id": "c248",
+   "group": "MID",
+   "template": "MID(\"abc\",0,1)",
+   "row": 249,
+   "formula": "MID(\"abc\",0,1)",
+   "inputs": {},
+   "expected": {
+    "error": "#VALUE!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c249",
+   "group": "MID",
+   "template": "MID(\"abcdef\",3,100)",
+   "row": 250,
+   "formula": "MID(\"abcdef\",3,100)",
+   "inputs": {},
+   "expected": "cdef",
+   "provisional": true
+  },
+  {
+   "id": "c250",
+   "group": "LEN",
+   "template": "LEN(\"Atlas\")",
+   "row": 251,
+   "formula": "LEN(\"Atlas\")",
+   "inputs": {},
+   "expected": 5,
+   "provisional": true
+  },
+  {
+   "id": "c251",
+   "group": "LEN",
+   "template": "LEN(\"\")",
+   "row": 252,
+   "formula": "LEN(\"\")",
+   "inputs": {},
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c252",
+   "group": "LEN",
+   "template": "LEN(123.5)",
+   "row": 253,
+   "formula": "LEN(123.5)",
+   "inputs": {},
+   "expected": 5,
+   "provisional": true
+  },
+  {
+   "id": "c253",
+   "group": "LEN",
+   "template": "LEN(\" a \")",
+   "row": 254,
+   "formula": "LEN(\" a \")",
+   "inputs": {},
+   "expected": 3,
+   "provisional": true
+  },
+  {
+   "id": "c254",
+   "group": "LEN",
+   "template": "LEN(TRUE)",
+   "row": 255,
+   "formula": "LEN(TRUE)",
+   "inputs": {},
+   "expected": 4,
+   "provisional": true
+  },
+  {
+   "id": "c255",
+   "group": "UPPER",
+   "template": "UPPER(\"abc Def\")",
+   "row": 256,
+   "formula": "UPPER(\"abc Def\")",
+   "inputs": {},
+   "expected": "ABC DEF",
+   "provisional": true
+  },
+  {
+   "id": "c256",
+   "group": "UPPER",
+   "template": "UPPER(1)",
+   "row": 257,
+   "formula": "UPPER(1)",
+   "inputs": {},
+   "expected": "1",
+   "provisional": true
+  },
+  {
+   "id": "c257",
+   "group": "UPPER",
+   "template": "UPPER(\"éa\")",
+   "row": 258,
+   "formula": "UPPER(\"éa\")",
+   "inputs": {},
+   "expected": "ÉA",
+   "provisional": true
+  },
+  {
+   "id": "c258",
+   "group": "LOWER",
+   "template": "LOWER(\"ABC Def\")",
+   "row": 259,
+   "formula": "LOWER(\"ABC Def\")",
+   "inputs": {},
+   "expected": "abc def",
+   "provisional": true
+  },
+  {
+   "id": "c259",
+   "group": "LOWER",
+   "template": "LOWER(TRUE)",
+   "row": 260,
+   "formula": "LOWER(TRUE)",
+   "inputs": {},
+   "expected": "true",
+   "provisional": true
+  },
+  {
+   "id": "c260",
+   "group": "PROPER",
+   "template": "PROPER(\"hello wORLD\")",
+   "row": 261,
+   "formula": "PROPER(\"hello wORLD\")",
+   "inputs": {},
+   "expected": "Hello World",
+   "provisional": true
+  },
+  {
+   "id": "c261",
+   "group": "PROPER",
+   "template": "PROPER(\"it's\")",
+   "row": 262,
+   "formula": "PROPER(\"it's\")",
+   "inputs": {},
+   "expected": "It'S",
+   "provisional": true
+  },
+  {
+   "id": "c262",
+   "group": "PROPER",
+   "template": "PROPER(\"2-way street\")",
+   "row": 263,
+   "formula": "PROPER(\"2-way street\")",
+   "inputs": {},
+   "expected": "2-Way Street",
+   "provisional": true
+  },
+  {
+   "id": "c263",
+   "group": "TRIM",
+   "template": "TRIM(\"  a   b  \")",
+   "row": 264,
+   "formula": "TRIM(\"  a   b  \")",
+   "inputs": {},
+   "expected": "a b",
+   "provisional": true
+  },
+  {
+   "id": "c264",
+   "group": "TRIM",
+   "template": "TRIM(\"x\")",
+   "row": 265,
+   "formula": "TRIM(\"x\")",
+   "inputs": {},
+   "expected": "x",
+   "provisional": true
+  },
+  {
+   "id": "c265",
+   "group": "TRIM",
+   "template": "TRIM(\"   \")",
+   "row": 266,
+   "formula": "TRIM(\"   \")",
+   "inputs": {},
+   "expected": "",
+   "provisional": true
+  },
+  {
+   "id": "c266",
+   "group": "SUBSTITUTE",
+   "template": "SUBSTITUTE(\"a-b-c\",\"-\",\"+\")",
+   "row": 267,
+   "formula": "SUBSTITUTE(\"a-b-c\",\"-\",\"+\")",
+   "inputs": {},
+   "expected": "a+b+c",
+   "provisional": true
+  },
+  {
+   "id": "c267",
+   "group": "SUBSTITUTE",
+   "template": "SUBSTITUTE(\"a-b-c\",\"-\",\"+\",2)",
+   "row": 268,
+   "formula": "SUBSTITUTE(\"a-b-c\",\"-\",\"+\",2)",
+   "inputs": {},
+   "expected": "a-b+c",
+   "provisional": true
+  },
+  {
+   "id": "c268",
+   "group": "SUBSTITUTE",
+   "template": "SUBSTITUTE(\"aaa\",\"a\",\"\")",
+   "row": 269,
+   "formula": "SUBSTITUTE(\"aaa\",\"a\",\"\")",
+   "inputs": {},
+   "expected": "",
+   "provisional": true
+  },
+  {
+   "id": "c269",
+   "group": "SUBSTITUTE",
+   "template": "SUBSTITUTE(\"Abc\",\"a\",\"x\")",
+   "row": 270,
+   "formula": "SUBSTITUTE(\"Abc\",\"a\",\"x\")",
+   "inputs": {},
+   "expected": "Abc",
+   "provisional": true
+  },
+  {
+   "id": "c270",
+   "group": "SUBSTITUTE",
+   "template": "SUBSTITUTE(\"abc\",\"\",\"x\")",
+   "row": 271,
+   "formula": "SUBSTITUTE(\"abc\",\"\",\"x\")",
+   "inputs": {},
+   "expected": "abc",
+   "provisional": true
+  },
+  {
+   "id": "c271",
+   "group": "REPLACE",
+   "template": "REPLACE(\"abcdef\",2,3,\"X\")",
+   "row": 272,
+   "formula": "REPLACE(\"abcdef\",2,3,\"X\")",
+   "inputs": {},
+   "expected": "aXef",
+   "provisional": true
+  },
+  {
+   "id": "c272",
+   "group": "REPLACE",
+   "template": "REPLACE(\"abc\",1,0,\"X\")",
+   "row": 273,
+   "formula": "REPLACE(\"abc\",1,0,\"X\")",
+   "inputs": {},
+   "expected": "Xabc",
+   "provisional": true
+  },
+  {
+   "id": "c273",
+   "group": "REPLACE",
+   "template": "REPLACE(\"abc\",10,1,\"X\")",
+   "row": 274,
+   "formula": "REPLACE(\"abc\",10,1,\"X\")",
+   "inputs": {},
+   "expected": "abcX",
+   "provisional": true
+  },
+  {
+   "id": "c274",
+   "group": "REPLACE",
+   "template": "REPLACE(\"abc\",0,1,\"X\")",
+   "row": 275,
+   "formula": "REPLACE(\"abc\",0,1,\"X\")",
+   "inputs": {},
+   "expected": {
+    "error": "#VALUE!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c275",
+   "group": "FIND",
+   "template": "FIND(\"b\",\"abcb\")",
+   "row": 276,
+   "formula": "FIND(\"b\",\"abcb\")",
+   "inputs": {},
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c276",
+   "group": "FIND",
+   "template": "FIND(\"b\",\"abcb\",3)",
+   "row": 277,
+   "formula": "FIND(\"b\",\"abcb\",3)",
+   "inputs": {},
+   "expected": 4,
+   "provisional": true
+  },
+  {
+   "id": "c277",
+   "group": "FIND",
+   "template": "FIND(\"B\",\"abc\")",
+   "row": 278,
+   "formula": "FIND(\"B\",\"abc\")",
+   "inputs": {},
+   "expected": {
+    "error": "#VALUE!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c278",
+   "group": "FIND",
+   "template": "FIND(\"\",\"abc\")",
+   "row": 279,
+   "formula": "FIND(\"\",\"abc\")",
+   "inputs": {},
+   "expected": 1,
+   "provisional": true
+  },
+  {
+   "id": "c279",
+   "group": "FIND",
+   "template": "FIND(\"x\",\"abc\")",
+   "row": 280,
+   "formula": "FIND(\"x\",\"abc\")",
+   "inputs": {},
+   "expected": {
+    "error": "#VALUE!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c280",
+   "group": "SEARCH",
+   "template": "SEARCH(\"B\",\"abc\")",
+   "row": 281,
+   "formula": "SEARCH(\"B\",\"abc\")",
+   "inputs": {},
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c281",
+   "group": "SEARCH",
+   "template": "SEARCH(\"?c\",\"abc\")",
+   "row": 282,
+   "formula": "SEARCH(\"?c\",\"abc\")",
+   "inputs": {},
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c282",
+   "group": "SEARCH",
+   "template": "SEARCH(\"b*d\",\"abcde\")",
+   "row": 283,
+   "formula": "SEARCH(\"b*d\",\"abcde\")",
+   "inputs": {},
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c283",
+   "group": "SEARCH",
+   "template": "SEARCH(\"x\",\"abc\")",
+   "row": 284,
+   "formula": "SEARCH(\"x\",\"abc\")",
+   "inputs": {},
+   "expected": {
+    "error": "#VALUE!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c284",
+   "group": "SEARCH",
+   "template": "SEARCH(\"c\",\"abcabc\",4)",
+   "row": 285,
+   "formula": "SEARCH(\"c\",\"abcabc\",4)",
+   "inputs": {},
+   "expected": 6,
+   "provisional": true
+  },
+  {
+   "id": "c285",
+   "group": "TEXT",
+   "template": "TEXT(1234.567,\"#,##0.00\")",
+   "row": 286,
+   "formula": "TEXT(1234.567,\"#,##0.00\")",
+   "inputs": {},
+   "expected": "1,234.57",
+   "provisional": true
+  },
+  {
+   "id": "c286",
+   "group": "TEXT",
+   "template": "TEXT(0.256,\"0.0%\")",
+   "row": 287,
+   "formula": "TEXT(0.256,\"0.0%\")",
+   "inputs": {},
+   "expected": "25.6%",
+   "provisional": true
+  },
+  {
+   "id": "c287",
+   "group": "TEXT",
+   "template": "TEXT(5,\"000\")",
+   "row": 288,
+   "formula": "TEXT(5,\"000\")",
+   "inputs": {},
+   "expected": "005",
+   "provisional": true
+  },
+  {
+   "id": "c288",
+   "group": "TEXT",
+   "template": "TEXT(DATE(2026,12,17),\"yyyy-mm-dd\")",
+   "row": 289,
+   "formula": "TEXT(DATE(2026,12,17),\"yyyy-mm-dd\")",
+   "inputs": {},
+   "expected": "2026-12-17",
+   "provisional": true
+  },
+  {
+   "id": "c289",
+   "group": "TEXT",
+   "template": "TEXT(DATE(2026,12,17),\"mmm d, yyyy\")",
+   "row": 290,
+   "formula": "TEXT(DATE(2026,12,17),\"mmm d, yyyy\")",
+   "inputs": {},
+   "expected": "Dec 17, 2026",
+   "provisional": true
+  },
+  {
+   "id": "c290",
+   "group": "TEXT",
+   "template": "TEXT(DATE(2026,12,17),\"dddd\")",
+   "row": 291,
+   "formula": "TEXT(DATE(2026,12,17),\"dddd\")",
+   "inputs": {},
+   "expected": "Thursday",
+   "provisional": true
+  },
+  {
+   "id": "c291",
+   "group": "TEXT",
+   "template": "TEXT(0.5,\"0.00\")",
+   "row": 292,
+   "formula": "TEXT(0.5,\"0.00\")",
+   "inputs": {},
+   "expected": "0.50",
+   "provisional": true
+  },
+  {
+   "id": "c292",
+   "group": "TEXT",
+   "template": "TEXT(-1234.5,\"#,##0\")",
+   "row": 293,
+   "formula": "TEXT(-1234.5,\"#,##0\")",
+   "inputs": {},
+   "expected": "-1,235",
+   "provisional": true
+  },
+  {
+   "id": "c293",
+   "group": "TEXT",
+   "template": "TEXT(1234567,\"0.0,,\")",
+   "row": 294,
+   "formula": "TEXT(1234567,\"0.0,,\")",
+   "inputs": {},
+   "expected": "1.2",
+   "provisional": true
+  },
+  {
+   "id": "c294",
+   "group": "TEXT",
+   "template": "TEXT(\"abc\",\"0.00\")",
+   "row": 295,
+   "formula": "TEXT(\"abc\",\"0.00\")",
+   "inputs": {},
+   "expected": "abc",
+   "provisional": true
+  },
+  {
+   "id": "c295",
+   "group": "VALUE",
+   "template": "VALUE(\"1,234.5\")",
+   "row": 296,
+   "formula": "VALUE(\"1,234.5\")",
+   "inputs": {},
+   "expected": 1234.5,
+   "provisional": true
+  },
+  {
+   "id": "c296",
+   "group": "VALUE",
+   "template": "VALUE(\"12%\")",
+   "row": 297,
+   "formula": "VALUE(\"12%\")",
+   "inputs": {},
+   "expected": 0.12,
+   "provisional": true
+  },
+  {
+   "id": "c297",
+   "group": "VALUE",
+   "template": "VALUE(\"abc\")",
+   "row": 298,
+   "formula": "VALUE(\"abc\")",
+   "inputs": {},
+   "expected": {
+    "error": "#VALUE!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c298",
+   "group": "VALUE",
+   "template": "VALUE(\"  42  \")",
+   "row": 299,
+   "formula": "VALUE(\"  42  \")",
+   "inputs": {},
+   "expected": 42,
+   "provisional": true
+  },
+  {
+   "id": "c299",
+   "group": "VALUE",
+   "template": "VALUE(\"1e3\")",
+   "row": 300,
+   "formula": "VALUE(\"1e3\")",
+   "inputs": {},
+   "expected": 1000,
+   "provisional": true
+  },
+  {
+   "id": "c300",
+   "group": "VALUE",
+   "template": "VALUE(\"-7.5\")",
+   "row": 301,
+   "formula": "VALUE(\"-7.5\")",
+   "inputs": {},
+   "expected": -7.5,
+   "provisional": true
+  },
+  {
+   "id": "c301",
+   "group": "VALUE",
+   "template": "VALUE(\"$1,000\")",
+   "row": 302,
+   "formula": "VALUE(\"$1,000\")",
+   "inputs": {},
+   "expected": 1000,
+   "provisional": true
+  },
+  {
+   "id": "c302",
+   "group": "REPT",
+   "template": "REPT(\"ab\",3)",
+   "row": 303,
+   "formula": "REPT(\"ab\",3)",
+   "inputs": {},
+   "expected": "ababab",
+   "provisional": true
+  },
+  {
+   "id": "c303",
+   "group": "REPT",
+   "template": "REPT(\"a\",0)",
+   "row": 304,
+   "formula": "REPT(\"a\",0)",
+   "inputs": {},
+   "expected": "",
+   "provisional": true
+  },
+  {
+   "id": "c304",
+   "group": "REPT",
+   "template": "REPT(\"a\",2.9)",
+   "row": 305,
+   "formula": "REPT(\"a\",2.9)",
+   "inputs": {},
+   "expected": "aa",
+   "provisional": true
+  },
+  {
+   "id": "c305",
+   "group": "REPT",
+   "template": "REPT(\"a\",-1)",
+   "row": 306,
+   "formula": "REPT(\"a\",-1)",
+   "inputs": {},
+   "expected": {
+    "error": "#VALUE!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c306",
+   "group": "EXACT",
+   "template": "EXACT(\"a\",\"A\")",
+   "row": 307,
+   "formula": "EXACT(\"a\",\"A\")",
+   "inputs": {},
+   "expected": false,
+   "provisional": true
+  },
+  {
+   "id": "c307",
+   "group": "EXACT",
+   "template": "EXACT(\"a\",\"a\")",
+   "row": 308,
+   "formula": "EXACT(\"a\",\"a\")",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c308",
+   "group": "EXACT",
+   "template": "EXACT(1,\"1\")",
+   "row": 309,
+   "formula": "EXACT(1,\"1\")",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c309",
+   "group": "EXACT",
+   "template": "EXACT({a},\"\")",
+   "row": 310,
+   "formula": "EXACT(C310,\"\")",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c310",
+   "group": "TODAY",
+   "template": "ISNUMBER(TODAY())",
+   "row": 311,
+   "formula": "ISNUMBER(TODAY())",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c311",
+   "group": "TODAY",
+   "template": "TODAY()=INT(TODAY())",
+   "row": 312,
+   "formula": "TODAY()=INT(TODAY())",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c312",
+   "group": "TODAY",
+   "template": "TODAY()>DATE(2026,1,1)",
+   "row": 313,
+   "formula": "TODAY()>DATE(2026,1,1)",
+   "inputs": {},
+   "expected": true,
+   "provisional": true
+  },
+  {
+   "id": "c313",
+   "group": "DATE",
+   "template": "DATE(2026,12,17)",
+   "row": 314,
+   "formula": "DATE(2026,12,17)",
+   "inputs": {},
+   "expected": 46373,
+   "provisional": true
+  },
+  {
+   "id": "c314",
+   "group": "DATE",
+   "template": "DATE(2026,13,1)",
+   "row": 315,
+   "formula": "DATE(2026,13,1)",
+   "inputs": {},
+   "expected": 46388,
+   "provisional": true
+  },
+  {
+   "id": "c315",
+   "group": "DATE",
+   "template": "DATE(2026,3,0)",
+   "row": 316,
+   "formula": "DATE(2026,3,0)",
+   "inputs": {},
+   "expected": 46081,
+   "provisional": true
+  },
+  {
+   "id": "c316",
+   "group": "DATE",
+   "template": "DATE(2024,2,29)",
+   "row": 317,
+   "formula": "DATE(2024,2,29)",
+   "inputs": {},
+   "expected": 45351,
+   "provisional": true
+  },
+  {
+   "id": "c317",
+   "group": "DATE",
+   "template": "DATE(2026,1,-1)",
+   "row": 318,
+   "formula": "DATE(2026,1,-1)",
+   "inputs": {},
+   "expected": 46021,
+   "provisional": true
+  },
+  {
+   "id": "c318",
+   "group": "DATE",
+   "template": "DATE(26,1,1)",
+   "row": 319,
+   "formula": "DATE(26,1,1)",
+   "inputs": {},
+   "expected": 9498,
+   "provisional": true
+  },
+  {
+   "id": "c319",
+   "group": "DATE",
+   "template": "DATE(2026,12,17)+7",
+   "row": 320,
+   "formula": "DATE(2026,12,17)+7",
+   "inputs": {},
+   "expected": 46380,
+   "provisional": true
+  },
+  {
+   "id": "c320",
+   "group": "DATE",
+   "template": "DATE(-1,1,1)",
+   "row": 321,
+   "formula": "DATE(-1,1,1)",
+   "inputs": {},
+   "expected": {
+    "error": "#NUM!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c321",
+   "group": "YEAR",
+   "template": "YEAR(DATE(2026,12,17))",
+   "row": 322,
+   "formula": "YEAR(DATE(2026,12,17))",
+   "inputs": {},
+   "expected": 2026,
+   "provisional": true
+  },
+  {
+   "id": "c322",
+   "group": "YEAR",
+   "template": "YEAR({a})",
+   "row": 323,
+   "formula": "YEAR(C323)",
+   "inputs": {
+    "C323": {
+     "date": [
+      2027,
+      1,
+      8
+     ],
+     "serial": 46395
+    }
+   },
+   "expected": 2027,
+   "provisional": true
+  },
+  {
+   "id": "c323",
+   "group": "YEAR",
+   "template": "YEAR(\"2026-12-17\")",
+   "row": 324,
+   "formula": "YEAR(\"2026-12-17\")",
+   "inputs": {},
+   "expected": 2026,
+   "provisional": true
+  },
+  {
+   "id": "c324",
+   "group": "YEAR",
+   "template": "YEAR(\"x\")",
+   "row": 325,
+   "formula": "YEAR(\"x\")",
+   "inputs": {},
+   "expected": {
+    "error": "#VALUE!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c325",
+   "group": "YEAR",
+   "template": "YEAR(-1)",
+   "row": 326,
+   "formula": "YEAR(-1)",
+   "inputs": {},
+   "expected": {
+    "error": "#NUM!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c326",
+   "group": "MONTH",
+   "template": "MONTH(DATE(2026,12,17))",
+   "row": 327,
+   "formula": "MONTH(DATE(2026,12,17))",
+   "inputs": {},
+   "expected": 12,
+   "provisional": true
+  },
+  {
+   "id": "c327",
+   "group": "MONTH",
+   "template": "MONTH({a})",
+   "row": 328,
+   "formula": "MONTH(C328)",
+   "inputs": {
+    "C328": {
+     "date": [
+      2024,
+      2,
+      29
+     ],
+     "serial": 45351
+    }
+   },
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c328",
+   "group": "MONTH",
+   "template": "MONTH(DATE(2026,12,17)+15)",
+   "row": 329,
+   "formula": "MONTH(DATE(2026,12,17)+15)",
+   "inputs": {},
+   "expected": 1,
+   "provisional": true
+  },
+  {
+   "id": "c329",
+   "group": "DAY",
+   "template": "DAY(DATE(2026,12,17))",
+   "row": 330,
+   "formula": "DAY(DATE(2026,12,17))",
+   "inputs": {},
+   "expected": 17,
+   "provisional": true
+  },
+  {
+   "id": "c330",
+   "group": "DAY",
+   "template": "DAY({a})",
+   "row": 331,
+   "formula": "DAY(C331)",
+   "inputs": {
+    "C331": {
+     "date": [
+      2024,
+      2,
+      29
+     ],
+     "serial": 45351
+    }
+   },
+   "expected": 29,
+   "provisional": true
+  },
+  {
+   "id": "c331",
+   "group": "DAY",
+   "template": "DAY(EOMONTH(DATE(2026,2,1),0))",
+   "row": 332,
+   "formula": "DAY(EOMONTH(DATE(2026,2,1),0))",
+   "inputs": {},
+   "expected": 28,
+   "provisional": true
+  },
+  {
+   "id": "c332",
+   "group": "WEEKDAY",
+   "template": "WEEKDAY(DATE(2026,12,17))",
+   "row": 333,
+   "formula": "WEEKDAY(DATE(2026,12,17))",
+   "inputs": {},
+   "expected": 5,
+   "provisional": true
+  },
+  {
+   "id": "c333",
+   "group": "WEEKDAY",
+   "template": "WEEKDAY(DATE(2026,12,17),2)",
+   "row": 334,
+   "formula": "WEEKDAY(DATE(2026,12,17),2)",
+   "inputs": {},
+   "expected": 4,
+   "provisional": true
+  },
+  {
+   "id": "c334",
+   "group": "WEEKDAY",
+   "template": "WEEKDAY(DATE(2026,12,20),1)",
+   "row": 335,
+   "formula": "WEEKDAY(DATE(2026,12,20),1)",
+   "inputs": {},
+   "expected": 1,
+   "provisional": true
+  },
+  {
+   "id": "c335",
+   "group": "WEEKDAY",
+   "template": "WEEKDAY(DATE(2026,12,20),2)",
+   "row": 336,
+   "formula": "WEEKDAY(DATE(2026,12,20),2)",
+   "inputs": {},
+   "expected": 7,
+   "provisional": true
+  },
+  {
+   "id": "c336",
+   "group": "WEEKDAY",
+   "template": "WEEKDAY(DATE(2026,12,20),3)",
+   "row": 337,
+   "formula": "WEEKDAY(DATE(2026,12,20),3)",
+   "inputs": {},
+   "expected": 6,
+   "provisional": true
+  },
+  {
+   "id": "c337",
+   "group": "WEEKDAY",
+   "template": "WEEKDAY(DATE(2026,12,17),9)",
+   "row": 338,
+   "formula": "WEEKDAY(DATE(2026,12,17),9)",
+   "inputs": {},
+   "expected": {
+    "error": "#NUM!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c338",
+   "group": "WEEKNUM",
+   "template": "WEEKNUM(DATE(2026,12,17))",
+   "row": 339,
+   "formula": "WEEKNUM(DATE(2026,12,17))",
+   "inputs": {},
+   "expected": 51,
+   "provisional": true
+  },
+  {
+   "id": "c339",
+   "group": "WEEKNUM",
+   "template": "WEEKNUM(DATE(2026,12,17),2)",
+   "row": 340,
+   "formula": "WEEKNUM(DATE(2026,12,17),2)",
+   "inputs": {},
+   "expected": 51,
+   "provisional": true
+  },
+  {
+   "id": "c340",
+   "group": "WEEKNUM",
+   "template": "WEEKNUM(DATE(2026,1,1))",
+   "row": 341,
+   "formula": "WEEKNUM(DATE(2026,1,1))",
+   "inputs": {},
+   "expected": 1,
+   "provisional": true
+  },
+  {
+   "id": "c341",
+   "group": "WEEKNUM",
+   "template": "WEEKNUM(DATE(2027,1,4),21)",
+   "row": 342,
+   "formula": "WEEKNUM(DATE(2027,1,4),21)",
+   "inputs": {},
+   "expected": 1,
+   "provisional": true
+  },
+  {
+   "id": "c342",
+   "group": "WEEKNUM",
+   "template": "WEEKNUM(DATE(2027,1,1),21)",
+   "row": 343,
+   "formula": "WEEKNUM(DATE(2027,1,1),21)",
+   "inputs": {},
+   "expected": 53,
+   "provisional": true
+  },
+  {
+   "id": "c343",
+   "group": "DAYS",
+   "template": "DAYS(DATE(2027,1,8),DATE(2026,12,17))",
+   "row": 344,
+   "formula": "DAYS(DATE(2027,1,8),DATE(2026,12,17))",
+   "inputs": {},
+   "expected": 22,
+   "provisional": true
+  },
+  {
+   "id": "c344",
+   "group": "DAYS",
+   "template": "DAYS({a},{b})",
+   "row": 345,
+   "formula": "DAYS(C345,D345)",
+   "inputs": {
+    "C345": {
+     "date": [
+      2026,
+      12,
+      17
+     ],
+     "serial": 46373
+    },
+    "D345": {
+     "date": [
+      2027,
+      1,
+      8
+     ],
+     "serial": 46395
+    }
+   },
+   "expected": -22,
+   "provisional": true
+  },
+  {
+   "id": "c345",
+   "group": "DAYS",
+   "template": "DAYS(\"2027-01-08\",\"2026-12-17\")",
+   "row": 346,
+   "formula": "DAYS(\"2027-01-08\",\"2026-12-17\")",
+   "inputs": {},
+   "expected": 22,
+   "provisional": true
+  },
+  {
+   "id": "c346",
+   "group": "DAYS",
+   "template": "DAYS(DATE(2024,3,1),DATE(2024,2,1))",
+   "row": 347,
+   "formula": "DAYS(DATE(2024,3,1),DATE(2024,2,1))",
+   "inputs": {},
+   "expected": 29,
+   "provisional": true
+  },
+  {
+   "id": "c347",
+   "group": "DATEDIF",
+   "template": "DATEDIF(DATE(2020,1,15),DATE(2026,12,17),\"Y\")",
+   "row": 348,
+   "formula": "DATEDIF(DATE(2020,1,15),DATE(2026,12,17),\"Y\")",
+   "inputs": {},
+   "expected": 6,
+   "provisional": true
+  },
+  {
+   "id": "c348",
+   "group": "DATEDIF",
+   "template": "DATEDIF(DATE(2020,1,15),DATE(2026,12,17),\"M\")",
+   "row": 349,
+   "formula": "DATEDIF(DATE(2020,1,15),DATE(2026,12,17),\"M\")",
+   "inputs": {},
+   "expected": 83,
+   "provisional": true
+  },
+  {
+   "id": "c349",
+   "group": "DATEDIF",
+   "template": "DATEDIF(DATE(2020,1,15),DATE(2026,12,17),\"D\")",
+   "row": 350,
+   "formula": "DATEDIF(DATE(2020,1,15),DATE(2026,12,17),\"D\")",
+   "inputs": {},
+   "expected": 2528,
+   "provisional": true
+  },
+  {
+   "id": "c350",
+   "group": "DATEDIF",
+   "template": "DATEDIF(DATE(2020,1,15),DATE(2026,12,17),\"YM\")",
+   "row": 351,
+   "formula": "DATEDIF(DATE(2020,1,15),DATE(2026,12,17),\"YM\")",
+   "inputs": {},
+   "expected": 11,
+   "provisional": true
+  },
+  {
+   "id": "c351",
+   "group": "DATEDIF",
+   "template": "DATEDIF(DATE(2020,1,15),DATE(2026,12,17),\"MD\")",
+   "row": 352,
+   "formula": "DATEDIF(DATE(2020,1,15),DATE(2026,12,17),\"MD\")",
+   "inputs": {},
+   "expected": 2,
+   "provisional": true
+  },
+  {
+   "id": "c352",
+   "group": "DATEDIF",
+   "template": "DATEDIF(DATE(2020,1,15),DATE(2026,12,17),\"YD\")",
+   "row": 353,
+   "formula": "DATEDIF(DATE(2020,1,15),DATE(2026,12,17),\"YD\")",
+   "inputs": {},
+   "expected": 336,
+   "provisional": true
+  },
+  {
+   "id": "c353",
+   "group": "DATEDIF",
+   "template": "DATEDIF(DATE(2026,12,17),DATE(2020,1,15),\"D\")",
+   "row": 354,
+   "formula": "DATEDIF(DATE(2026,12,17),DATE(2020,1,15),\"D\")",
+   "inputs": {},
+   "expected": {
+    "error": "#NUM!"
+   },
+   "provisional": true
+  },
+  {
+   "id": "c354",
+   "group": "DATEDIF",
+   "template": "DATEDIF(DATE(2026,1,31),DATE(2026,2,28),\"M\")",
+   "row": 355,
+   "formula": "DATEDIF(DATE(2026,1,31),DATE(2026,2,28),\"M\")",
+   "inputs": {},
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c355",
+   "group": "EDATE",
+   "template": "EDATE(DATE(2026,1,31),1)",
+   "row": 356,
+   "formula": "EDATE(DATE(2026,1,31),1)",
+   "inputs": {},
+   "expected": 46081,
+   "provisional": true
+  },
+  {
+   "id": "c356",
+   "group": "EDATE",
+   "template": "EDATE(DATE(2026,12,17),-12)",
+   "row": 357,
+   "formula": "EDATE(DATE(2026,12,17),-12)",
+   "inputs": {},
+   "expected": 46008,
+   "provisional": true
+  },
+  {
+   "id": "c357",
+   "group": "EDATE",
+   "template": "EDATE(DATE(2024,2,29),12)",
+   "row": 358,
+   "formula": "EDATE(DATE(2024,2,29),12)",
+   "inputs": {},
+   "expected": 45716,
+   "provisional": true
+  },
+  {
+   "id": "c358",
+   "group": "EDATE",
+   "template": "EDATE({a},3)",
+   "row": 359,
+   "formula": "EDATE(C359,3)",
+   "inputs": {
+    "C359": {
+     "date": [
+      2026,
+      11,
+      30
+     ],
+     "serial": 46356
+    }
+   },
+   "expected": 46446,
+   "provisional": true
+  },
+  {
+   "id": "c359",
+   "group": "EOMONTH",
+   "template": "EOMONTH(DATE(2026,12,17),0)",
+   "row": 360,
+   "formula": "EOMONTH(DATE(2026,12,17),0)",
+   "inputs": {},
+   "expected": 46387,
+   "provisional": true
+  },
+  {
+   "id": "c360",
+   "group": "EOMONTH",
+   "template": "EOMONTH(DATE(2026,12,17),-1)",
+   "row": 361,
+   "formula": "EOMONTH(DATE(2026,12,17),-1)",
+   "inputs": {},
+   "expected": 46356,
+   "provisional": true
+  },
+  {
+   "id": "c361",
+   "group": "EOMONTH",
+   "template": "EOMONTH(DATE(2024,1,15),1)",
+   "row": 362,
+   "formula": "EOMONTH(DATE(2024,1,15),1)",
+   "inputs": {},
+   "expected": 45351,
+   "provisional": true
+  },
+  {
+   "id": "c362",
+   "group": "EOMONTH",
+   "template": "EOMONTH({a},2)",
+   "row": 363,
+   "formula": "EOMONTH(C363,2)",
+   "inputs": {
+    "C363": {
+     "date": [
+      2026,
+      12,
+      17
+     ],
+     "serial": 46373
+    }
+   },
+   "expected": 46446,
+   "provisional": true
+  },
+  {
+   "id": "c363",
+   "group": "WORKDAY",
+   "template": "WORKDAY(DATE(2026,12,17),5)",
+   "row": 364,
+   "formula": "WORKDAY(DATE(2026,12,17),5)",
+   "inputs": {},
+   "expected": 46380,
+   "provisional": true
+  },
+  {
+   "id": "c364",
+   "group": "WORKDAY",
+   "template": "WORKDAY(DATE(2026,12,17),5,{a})",
+   "row": 365,
+   "formula": "WORKDAY(DATE(2026,12,17),5,C365)",
+   "inputs": {
+    "C365": {
+     "date": [
+      2026,
+      12,
+      21
+     ],
+     "serial": 46377
+    }
+   },
+   "expected": 46381,
+   "provisional": true
+  },
+  {
+   "id": "c365",
+   "group": "WORKDAY",
+   "template": "WORKDAY(DATE(2026,12,17),0)",
+   "row": 366,
+   "formula": "WORKDAY(DATE(2026,12,17),0)",
+   "inputs": {},
+   "expected": 46373,
+   "provisional": true
+  },
+  {
+   "id": "c366",
+   "group": "WORKDAY",
+   "template": "WORKDAY(DATE(2026,12,19),1)",
+   "row": 367,
+   "formula": "WORKDAY(DATE(2026,12,19),1)",
+   "inputs": {},
+   "expected": 46377,
+   "provisional": true
+  },
+  {
+   "id": "c367",
+   "group": "WORKDAY",
+   "template": "WORKDAY(DATE(2026,12,17),-3)",
+   "row": 368,
+   "formula": "WORKDAY(DATE(2026,12,17),-3)",
+   "inputs": {},
+   "expected": 46370,
+   "provisional": true
+  },
+  {
+   "id": "c368",
+   "group": "NETWORKDAYS",
+   "template": "NETWORKDAYS(DATE(2026,12,1),DATE(2026,12,31))",
+   "row": 369,
+   "formula": "NETWORKDAYS(DATE(2026,12,1),DATE(2026,12,31))",
+   "inputs": {},
+   "expected": 23,
+   "provisional": true
+  },
+  {
+   "id": "c369",
+   "group": "NETWORKDAYS",
+   "template": "NETWORKDAYS(DATE(2026,12,1),DATE(2026,12,31),{a:b})",
+   "row": 370,
+   "formula": "NETWORKDAYS(DATE(2026,12,1),DATE(2026,12,31),C370:D370)",
+   "inputs": {
+    "C370": {
+     "date": [
+      2026,
+      12,
+      25
+     ],
+     "serial": 46381
+    },
+    "D370": {
+     "date": [
+      2026,
+      12,
+      26
+     ],
+     "serial": 46382
+    }
+   },
+   "expected": 22,
+   "provisional": true
+  },
+  {
+   "id": "c370",
+   "group": "NETWORKDAYS",
+   "template": "NETWORKDAYS(DATE(2026,12,19),DATE(2026,12,20))",
+   "row": 371,
+   "formula": "NETWORKDAYS(DATE(2026,12,19),DATE(2026,12,20))",
+   "inputs": {},
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c371",
+   "group": "NETWORKDAYS",
+   "template": "NETWORKDAYS(DATE(2026,12,31),DATE(2026,12,1))",
+   "row": 372,
+   "formula": "NETWORKDAYS(DATE(2026,12,31),DATE(2026,12,1))",
+   "inputs": {},
+   "expected": -23,
+   "provisional": true
+  },
+  {
+   "id": "c372",
+   "group": "acceptance",
+   "template": "IF(AND({a}<{c}+7,{b}<>\"Done\"),\"Soon\",\"\")",
+   "row": 373,
+   "formula": "IF(AND(C373<E373+7,D373<>\"Done\"),\"Soon\",\"\")",
+   "inputs": {
+    "C373": {
+     "date": [
+      2026,
+      12,
+      22
+     ],
+     "serial": 46378
+    },
+    "D373": "In progress",
+    "E373": {
+     "date": [
+      2026,
+      12,
+      17
+     ],
+     "serial": 46373
+    }
+   },
+   "expected": "Soon",
+   "provisional": true
+  },
+  {
+   "id": "c373",
+   "group": "acceptance",
+   "template": "IF(AND({a}<{c}+7,{b}<>\"Done\"),\"Soon\",\"\")",
+   "row": 374,
+   "formula": "IF(AND(C374<E374+7,D374<>\"Done\"),\"Soon\",\"\")",
+   "inputs": {
+    "C374": {
+     "date": [
+      2026,
+      12,
+      22
+     ],
+     "serial": 46378
+    },
+    "D374": "Done",
+    "E374": {
+     "date": [
+      2026,
+      12,
+      17
+     ],
+     "serial": 46373
+    }
+   },
+   "expected": "",
+   "provisional": true
+  },
+  {
+   "id": "c374",
+   "group": "acceptance",
+   "template": "DAYS({a},{c})",
+   "row": 375,
+   "formula": "DAYS(C375,E375)",
+   "inputs": {
+    "C375": {
+     "date": [
+      2027,
+      1,
+      8
+     ],
+     "serial": 46395
+    },
+    "E375": {
+     "date": [
+      2026,
+      12,
+      17
+     ],
+     "serial": 46373
+    }
+   },
+   "expected": 22,
+   "provisional": true
+  },
+  {
+   "id": "c375",
+   "group": "acceptance",
+   "template": "{a}*(1+{b})",
+   "row": 376,
+   "formula": "C376*(1+D376)",
+   "inputs": {
+    "C376": 1000,
+    "D376": 0.19
+   },
+   "expected": 1190,
+   "provisional": true
+  },
+  {
+   "id": "c376",
+   "group": "acceptance",
+   "template": "{a}/SUM({a:e})*100",
+   "row": 377,
+   "formula": "C377/SUM(C377:G377)*100",
+   "inputs": {
+    "C377": 25,
+    "D377": 25,
+    "E377": 50
+   },
+   "expected": 25,
+   "provisional": true
+  },
+  {
+   "id": "c377",
+   "group": "acceptance",
+   "template": "{a}+{b}",
+   "row": 378,
+   "formula": "C378+D378",
+   "inputs": {
+    "C378": 12,
+    "D378": 8
+   },
+   "expected": 20,
+   "provisional": true
+  },
+  {
+   "id": "c378",
+   "group": "nested",
+   "template": "ROUND(AVERAGE({a:e})*1.19,2)",
+   "row": 379,
+   "formula": "ROUND(AVERAGE(C379:G379)*1.19,2)",
+   "inputs": {
+    "C379": 10,
+    "D379": 20,
+    "E379": 33
+   },
+   "expected": 24.99,
+   "provisional": true
+  },
+  {
+   "id": "c379",
+   "group": "nested",
+   "template": "IF(ISERROR(FIND(\"@\",{a})),\"no\",\"yes\")",
+   "row": 380,
+   "formula": "IF(ISERROR(FIND(\"@\",C380)),\"no\",\"yes\")",
+   "inputs": {
+    "C380": "a@b.c"
+   },
+   "expected": "yes",
+   "provisional": true
+  },
+  {
+   "id": "c380",
+   "group": "nested",
+   "template": "UPPER(LEFT({a},1))&LOWER(MID({a},2,100))",
+   "row": 381,
+   "formula": "UPPER(LEFT(C381,1))&LOWER(MID(C381,2,100))",
+   "inputs": {
+    "C381": "aTLAS"
+   },
+   "expected": "Atlas",
+   "provisional": true
+  },
+  {
+   "id": "c381",
+   "group": "nested",
+   "template": "TEXT(SUM({a:e}),\"#,##0\")&\" units\"",
+   "row": 382,
+   "formula": "TEXT(SUM(C382:G382),\"#,##0\")&\" units\"",
+   "inputs": {
+    "C382": 1200,
+    "D382": 34
+   },
+   "expected": "1,234 units",
+   "provisional": true
+  },
+  {
+   "id": "c382",
+   "group": "nested",
+   "template": "IFERROR(VALUE(SUBSTITUTE({a},\"CHF \",\"\")),0)",
+   "row": 383,
+   "formula": "IFERROR(VALUE(SUBSTITUTE(C383,\"CHF \",\"\")),0)",
+   "inputs": {
+    "C383": "CHF 12.50"
+   },
+   "expected": 12.5,
+   "provisional": true
+  },
+  {
+   "id": "c383",
+   "group": "nested",
+   "template": "YEAR({a})&\"-Q\"&ROUNDUP(MONTH({a})/3,0)",
+   "row": 384,
+   "formula": "YEAR(C384)&\"-Q\"&ROUNDUP(MONTH(C384)/3,0)",
+   "inputs": {
+    "C384": {
+     "date": [
+      2026,
+      8,
+      3
+     ],
+     "serial": 46237
+    }
+   },
+   "expected": "2026-Q3",
+   "provisional": true
+  },
+  {
+   "id": "c384",
+   "group": "nested",
+   "template": "MAX(0,{a}-{b})",
+   "row": 385,
+   "formula": "MAX(0,C385-D385)",
+   "inputs": {
+    "C385": 3,
+    "D385": 5
+   },
+   "expected": 0,
+   "provisional": true
+  },
+  {
+   "id": "c385",
+   "group": "nested",
+   "template": "COUNTIF({a:e},\">\"&AVERAGE({a:e}))",
+   "row": 386,
+   "formula": "COUNTIF(C386:G386,\">\"&AVERAGE(C386:G386))",
+   "inputs": {
+    "C386": 1,
+    "D386": 2,
+    "E386": 3,
+    "F386": 10
+   },
+   "expected": 1,
+   "provisional": true
+  }
+ ]
+}

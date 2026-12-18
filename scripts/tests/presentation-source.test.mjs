@@ -243,6 +243,8 @@ test("in Markdown the sanitizer keeps code spans and escapes a lone <", () => {
 
 /** The one module outside server/managed/ the compiler may import. */
 const PAIRING = "../../src/spec/story-pairing.mjs";
+/** DG-596: the formula language the compiler works document values out with. */
+const FORMULAS = "../../src/spec/document-formulas.mjs";
 test("the presentation modules run in a browser bundle: no Node APIs, only yaml and siblings", async () => {
   for (const name of [
     "story-source.mjs",
@@ -263,7 +265,9 @@ test("the presentation modules run in a browser bundle: no Node APIs, only yaml 
           // DG-366: the one pairing function the compiler (L-010) shares with the player's stage.
           specifier === PAIRING ||
           // DG-441: the YAML write bounds the front matter is held to before it is parsed.
-          specifier === "./safe-yaml.mjs",
+          specifier === "./safe-yaml.mjs" ||
+          // DG-596: a document card's :calc[] value is worked out by the shared formula language.
+          specifier === FORMULAS,
         `${name} imports ${specifier}`,
       );
     assert.doesNotMatch(
@@ -316,4 +320,37 @@ test("the presentation modules run in a browser bundle: no Node APIs, only yaml 
       name,
     );
   }
+});
+
+test("DG-596: the formula language the story compiler imports stays browser-safe", async () => {
+  // Walk every module document-formulas.mjs reaches: each is a relative sibling under src/spec/
+  // or the formula library, and no code (comments aside) reaches a Node API.
+  const seen = new Set();
+  const queue = [
+    new URL(FORMULAS, new URL("../../server/managed/", import.meta.url)),
+  ];
+  const external = new Set();
+  while (queue.length) {
+    const url = queue.shift();
+    if (seen.has(url.href)) continue;
+    seen.add(url.href);
+    const source = await readFile(fileURLToPath(url), "utf8");
+    const code = source
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+    assert.doesNotMatch(
+      code,
+      /\bimport\(|\brequire\(|\bprocess\.|\bBuffer\b|"node:/,
+      url.pathname,
+    );
+    for (const m of code.matchAll(
+      /^\s*(?:import|export)\s[^;]*?from\s+"([^"]+)"/gm,
+    )) {
+      if (m[1].startsWith(".")) queue.push(new URL(m[1], url));
+      else external.add(m[1]);
+    }
+  }
+  assert.deepEqual([...external].sort(), ["@formulajs/formulajs"]);
+  assert.ok(seen.size > 3, `walked ${seen.size} modules`);
+  for (const href of seen) assert.match(href, /\/src\/spec\//, href);
 });

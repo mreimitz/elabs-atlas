@@ -256,7 +256,8 @@ body {
   margin: 0;
 }
 /* Monaco's brand highlight uses the accent fill; suggestions need the readable text token. */
-[data-slot="diagram-yaml-editor"] .suggest-widget {
+[data-slot="diagram-yaml-editor"] .suggest-widget,
+[data-formula-widget-host] .suggest-widget {
   --vscode-editorSuggestWidget-highlightForeground: var(--primary-text);
   --vscode-editorSuggestWidget-focusHighlightForeground: var(--primary-text);
 }

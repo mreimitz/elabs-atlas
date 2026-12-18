@@ -93,7 +93,8 @@ instructions and the `author-diagram` prompt. The packaged skill adds the detail
 mapping. `references/kinds.md` contains validating YAML examples; `references/sketches.md`
 contains conversation illustrations; `references/documents.md` the whitepaper blocks and the
 page-by-page workflow for documents (DG-179); `references/charts.md` the story-first chart
-workflow with validating chart examples (DG-554). Hosted tool details are in [managed MCP](../docs/managed-mcp.md).
+workflow with validating chart examples (DG-554); `references/formulas.md` the formula language
+for charts, documents, stories and whiteboards (DG-596). Hosted tool details are in [managed MCP](../docs/managed-mcp.md).
 These instructions guide an external session; Atlas does not run a model or guarantee that
 an arbitrary client will follow every instruction.
 

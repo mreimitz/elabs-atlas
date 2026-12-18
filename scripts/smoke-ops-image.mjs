@@ -579,6 +579,33 @@ try {
       /atlas-backup-git-read-key.*\(git-read-key-required\)/,
     ],
   ];
+  // DG-596 M4: the chart formula conversion.
+  cliCases.push(
+    [
+      "convert usage",
+      ["scripts/convert-chart-formulas.mjs", "--json"],
+      {},
+      2,
+      /^\{"conversion":"failed","code":"usage"\}$/,
+    ],
+    [
+      "convert without configuration",
+      ["scripts/convert-chart-formulas.mjs", "--dry-run", "--json"],
+      {},
+      1,
+      /^\{"conversion":"failed","code":"database-config-required"\}$/,
+    ],
+    [
+      "convert with an unknown TLS mode",
+      ["scripts/convert-chart-formulas.mjs", "--dry-run"],
+      {
+        ATLAS_ADMIN_DATABASE_URL: `postgresql://atlas_runtime:${sentinel}@db.invalid/atlas`,
+        ATLAS_ADMIN_DATABASE_TLS: "off",
+      },
+      1,
+      /^ATLAS_ADMIN_DATABASE_TLS must be verify or disable\.$/,
+    ],
+  );
   for (const [title, command, env, code, pattern] of cliCases)
     usage(await inOps(name, env, "node", ...command), code, pattern, title);
   assert.equal(
@@ -758,6 +785,52 @@ try {
   checks.push(
     "db-roles-grants-phase-10-20-30-40-at-latest-schema",
     "db-roles-idempotent",
+  );
+
+  // 3b. DG-596 M4: the chart formula conversion as atlas_runtime (the credential the runbook
+  //     names) on the migrated database: the dry run reads every chart (none) and writes
+  //     nothing; --apply refuses an actor who is not an Atlas administrator.
+  const convertEnv = {
+    ATLAS_ADMIN_DATABASE_URL: url("atlas_runtime", passwords.runtime, "atlas"),
+    ATLAS_ADMIN_DATABASE_TLS: "disable",
+  };
+  const converted = await inOps(
+    ops,
+    convertEnv,
+    "node",
+    "scripts/convert-chart-formulas.mjs",
+    "--dry-run",
+    "--json",
+  );
+  assert.equal(converted.code, 0, converted.stderr);
+  // The report is indented JSON (terminalJson), not one line.
+  const conversion = JSON.parse(converted.stdout);
+  assert.equal(conversion.mode, "dry-run");
+  assert.deepEqual(conversion.counts, {
+    charts: 0,
+    converted: 0,
+    wrapped: 0,
+    skipped: 0,
+    failed: 0,
+  });
+  usage(
+    await inOps(
+      ops,
+      convertEnv,
+      "node",
+      "scripts/convert-chart-formulas.mjs",
+      "--apply",
+      "--actor",
+      actor,
+      "--json",
+    ),
+    1,
+    /^\{"conversion":"failed","code":"administrator-required"\}$/,
+    "convert --apply without an administrator",
+  );
+  checks.push(
+    "convert-chart-formulas-dry-run-as-atlas-runtime",
+    "convert-chart-formulas-apply-needs-administrator",
   );
 
   // 4. The backup export as atlas_backup into a new directory in the

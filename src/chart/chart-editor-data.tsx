@@ -221,6 +221,8 @@ export function ChartDataView({ chart, apply }: ChartDataViewProps) {
   // The column whose formula is open, and whether the list of types has just opened it.
   const [formulaAt, setFormulaAt] = useState<number | null>(null);
   const formulaChosen = useRef(false);
+  // DG-596 M3: the row a formula is tried on, the one last clicked or reached.
+  const [sampleRow, setSampleRow] = useState(0);
   const roles = columnRoles(chart);
   const [shownRow, setShownRow] = useState(0);
   const shown = rowPage(rows.length, columns.length, CELLS, shownRow);
@@ -491,6 +493,9 @@ export function ChartDataView({ chart, apply }: ChartDataViewProps) {
                     <div className="px-1 pb-1">
                       <ColumnFormulaMenu
                         columns={columns}
+                        rows={rows}
+                        language={chart.language}
+                        sample={sampleRow}
                         at={at}
                         open={formulaAt === at}
                         errors={errors.filter((error) => error.column === at)}
@@ -559,10 +564,19 @@ export function ChartDataView({ chart, apply }: ChartDataViewProps) {
               const r = shown.from + down;
               return (
                 // Rows have no identity of their own in the format; their place is it.
-                <tr key={r} className="border-b last:border-b-0">
+                <tr
+                  key={r}
+                  data-sample={
+                    r === sampleRow && formulaAt !== null ? "" : undefined
+                  }
+                  className="border-b last:border-b-0 data-[sample]:bg-muted/40"
+                  onFocus={() => setSampleRow(r)}
+                >
                   <th
                     scope="row"
-                    className="px-2 text-end text-xs font-normal tabular-nums text-muted-foreground"
+                    data-sample-row={r}
+                    className="cursor-default px-2 text-end text-xs font-normal tabular-nums text-muted-foreground"
+                    onPointerDown={() => setSampleRow(r)}
                   >
                     {r + 1}
                   </th>

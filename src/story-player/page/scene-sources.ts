@@ -20,6 +20,7 @@ import type { ContentThemeInput } from "../../themes/content-root.mjs";
 import type { TemplateManifest } from "../../../server/managed/story-template.mjs";
 import type { PresentationTreeNode } from "../../../server/managed/story-compile.mjs";
 import { compilePresentation } from "../../../server/managed/story-compile.mjs";
+import { publicationDay } from "../../managed/publication-today";
 import { slideIconRefs } from "../../../server/managed/story-render.mjs";
 import {
   waitingScreenSource,
@@ -79,7 +80,7 @@ export interface SceneSourceClient {
     publicationId: string,
     signal?: AbortSignal,
   ): Promise<{
-    publication: { documentId: string };
+    publication: { documentId: string; createdAt?: string };
     snapshot: { root: { yaml: string } };
   }>;
 }
@@ -325,6 +326,8 @@ export function createHostedSceneSources(
    * shared and carries no caller's signal (one scene's abort must not fail another's load); each
    * caller's own signal is raced against it.
    */
+  // DG-596: the day each publication read here was published (its slides' `TODAY()`).
+  const publishedDays = new Map<string, number>();
   const text = (at: Readable, signal?: AbortSignal): Promise<string> => {
     // An already aborted caller starts no shared read that nobody would wait for.
     if (signal?.aborted) return Promise.reject(signal.reason);
@@ -335,6 +338,9 @@ export function createHostedSceneSources(
         ? options.client.getPublicationSnapshot(at.publicationId).then((r) => {
             if (r.publication.documentId !== at.documentId)
               throw new Error("publication is of another document");
+            const day = publicationDay(r.publication.createdAt);
+            if (at.publicationId && day !== undefined)
+              publishedDays.set(at.publicationId, day);
             return r.snapshot.root.yaml;
           })
         : options.client
@@ -690,8 +696,13 @@ export function createHostedSceneSources(
           );
       if (!body.contract || !(design || body.publicationId))
         throw new Error("template contract unavailable");
+      const today = scene.publicationId
+        ? publishedDays.get(scene.publicationId)
+        : undefined;
       const compiled = compilePresentation(source, body.contract, null, {
         defaultTemplate: named === null,
+        // DG-596: a publication's slides read `TODAY()` as the day it was published.
+        ...(today === undefined ? {} : { today }),
       });
       const template = design
         ? design.manifest

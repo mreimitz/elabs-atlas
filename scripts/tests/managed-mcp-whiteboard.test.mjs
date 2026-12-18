@@ -818,6 +818,122 @@ test("DG-534 G: write brings a deleted object back when it names the revision th
   assert.match(JSON.stringify(saves[1]), /id: n5\b/);
 });
 
+test("DG-596 M7: whiteboard insert takes name on stickies, text and shapes; :calc problems come back as warnings", async () => {
+  const { call, board, first, saves, tag } = await whiteboardWorld();
+  const written = await call({
+    verb: "write",
+    documentId: board,
+    etag: tag(first),
+    expectedRevisionId: first,
+    operations: [
+      {
+        op: "insert",
+        type: "sticky",
+        box: { x: 0, y: 300, w: 100, h: 100 },
+        text: "8",
+        name: "Hours",
+        ref: "hours",
+      },
+      {
+        op: "insert",
+        type: "shape",
+        box: { x: 200, y: 300, w: 100, h: 60 },
+        text: "120",
+        name: "Rate",
+        style: { shape: "rect" },
+      },
+      {
+        op: "insert",
+        type: "text",
+        box: { x: 400, y: 300, w: 200, h: 40 },
+        text: "Cost :calc[{hours} * {Rate}] :calc[{Days} * 2] :calc[RUNNING({Rate})]",
+        name: "Cost",
+      },
+    ],
+  });
+  assert.equal(written.ok, true, JSON.stringify(written.value));
+  assert.equal(saves.length, 1);
+  const { loadWhiteboard } =
+    await import("../../src/spec/whiteboard-source.mjs");
+  const objects = loadWhiteboard(saves[0]).board.objects;
+  const byName = (name) => objects.find((o) => o.name === name);
+  assert.equal(byName("Hours").type, "sticky");
+  assert.equal(byName("Rate").type, "shape");
+  assert.equal(byName("Rate").label, "120");
+  assert.equal(byName("Cost").type, "text");
+  // The save went through; each problem is a warning on the text that holds it. {hours}
+  // reads Hours: the board reads names case-insensitively.
+  assert.equal(written.value.valid, true);
+  const warnings = written.value.diagnostics.filter(
+    (item) => item.severity === "warning",
+  );
+  const at = `objects[${objects.indexOf(byName("Cost"))}].text`;
+  assert.deepEqual(
+    warnings.map((item) => [item.code, item.path]),
+    [
+      ["unknown-reference", at],
+      ["order-function", at],
+    ],
+  );
+  assert.match(warnings[0].message, /\{Days\}/);
+  // name on a type without text is refused, and so is a name in style beside the argument.
+  const live = saves.length;
+  for (const [operation, words] of [
+    [
+      {
+        op: "insert",
+        type: "image",
+        box: { x: 0, y: 0, w: 10, h: 10 },
+        name: "X",
+      },
+      /takes no name/,
+    ],
+    [
+      {
+        op: "insert",
+        type: "sticky",
+        box: { x: 0, y: 0, w: 10, h: 10 },
+        name: "X",
+        style: { name: "Y" },
+      },
+      /style cannot set name/,
+    ],
+    [
+      {
+        op: "insert",
+        type: "sticky",
+        box: { x: 0, y: 0, w: 10, h: 10 },
+        name: "",
+      },
+      /name must be a non-empty text/,
+    ],
+  ]) {
+    const refused = await call({
+      verb: "validate",
+      documentId: board,
+      operations: [operation],
+    });
+    assert.equal(refused.ok, false, JSON.stringify(refused.value));
+    assert.match(JSON.stringify(refused.value), words);
+  }
+  assert.equal(saves.length, live);
+  // validate on a text reports the same warning and stays valid; a circle is named.
+  const checked = await call({
+    verb: "validate",
+    text: "title: B\nwhiteboard: 1\nobjects:\n  - { id: a, type: sticky, box: { x: 0, y: 0, w: 100, h: 100 }, text: ':calc[{Loop} + 1]', name: Loop }\n",
+  });
+  assert.equal(checked.ok, true, JSON.stringify(checked.value));
+  assert.equal(checked.value.valid, true);
+  assert.deepEqual(
+    checked.value.diagnostics.map((item) => [
+      item.code,
+      item.severity,
+      item.path,
+    ]),
+    [["circle", "warning", "objects[0].text"]],
+  );
+});
+
 test("DG-534: whiteboard write's typed operations answer refs, and a new ID is never one getRevision retired", async () => {
   const { call, board, first, saves, docs, tag, retired } =
     await whiteboardWorld();

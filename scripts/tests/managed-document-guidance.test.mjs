@@ -134,10 +134,10 @@ test("the preview draws an empty section's guidance as a note and hides a filled
   assert.match(note, /State the <strong>goal<\/strong> in three sentences\./);
   assert.ok(!markup.includes("Describe the systems"), "filled section");
   assert.match(markup, /We run SAP today/);
-  // The shared list is the guidance extension, then the heading-id extension (DG-137), then the
-  // highlight (DG-194).
-  assert.equal(ui.DOCUMENT_BODY_EXTENSIONS.length, 3);
-  assert.equal(ui.DOCUMENT_BODY_EXTENSIONS[0], ui.guidanceExtension);
+  // The shared list is the formula values (DG-596, first so it reads the whole tree), then the
+  // guidance extension, then the heading-id extension (DG-137), then the highlight (DG-194).
+  assert.equal(ui.DOCUMENT_BODY_EXTENSIONS.length, 4);
+  assert.equal(ui.DOCUMENT_BODY_EXTENSIONS[1], ui.guidanceExtension);
 });
 
 test("once the empty section gets a paragraph its guidance is gone; emptying it shows it again", () => {

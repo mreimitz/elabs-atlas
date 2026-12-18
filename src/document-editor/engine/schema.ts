@@ -19,6 +19,7 @@ import { $markSchema, $nodeSchema, $remark } from "@milkdown/kit/utils";
 import type { MilkdownPlugin } from "@milkdown/kit/ctx";
 import { Fragment, type Node as ProseNode } from "@milkdown/kit/prose/model";
 import { remarkAtlasDirectives, remarkAtlasHeadingIds } from "./remark-atlas";
+import { formulaPlugins } from "./formula-node";
 import { brandBlockPlugins } from "../blocks/editor-node";
 import { HIGHLIGHT_CLASS, HIGHLIGHT_NAME } from "./highlight";
 
@@ -311,6 +312,8 @@ export const atlasSchemaPlugins: MilkdownPlugin[] = [
   atlasHeadingSchema,
   atlasImageSchema,
   atlasHighlightSchema,
+  // DG-596: `:value` and `:calc`.
+  ...formulaPlugins,
   // DG-162: `:::hero`, `:::chart`, `:::datatable` with their raw body.
   ...brandBlockPlugins,
 ].flat() as MilkdownPlugin[];

@@ -727,7 +727,7 @@ test("a column is added, worked out from the others, changed and removed", () =>
     {
       op: "addColumn",
       column: "margin",
-      set: { label: "Margin", unit: "%", formula: "gain / revenue * 100" },
+      set: { label: "Margin", unit: "%", formula: "{gain} / {revenue} * 100" },
     },
     {
       op: "setColumn",
@@ -736,7 +736,7 @@ test("a column is added, worked out from the others, changed and removed", () =>
     },
     { op: "setColumn", column: "cost", set: { label: "Costs", unit: null } },
   );
-  assert.equal(column(chart, "margin").formula, "gain / revenue * 100");
+  assert.equal(column(chart, "margin").formula, "{gain} / {revenue} * 100");
   assert.equal(column(chart, "margin").unit, "%");
   assert.deepEqual(column(chart, "margin").format, {
     style: "plain",
@@ -858,7 +858,10 @@ test("data operations that cannot be applied are refused with their reason, neve
     ["invalid", { op: "setData", rows: [["2026-01", "North", "a", 2]] }],
     ["invalid", { op: "setCell", row: 0, column: "gain", value: 1 }],
     ["invalid", { op: "addColumn", column: "Not A Key", set: { label: "X" } }],
-    ["invalid", { op: "setColumn", column: "gain", set: { formula: "gain" } }],
+    [
+      "invalid",
+      { op: "setColumn", column: "gain", set: { formula: "{gain}" } },
+    ],
     ["invalid", { op: "setColumn", column: "region", set: { unit: "EUR" } }],
     [
       "invalid",
@@ -878,6 +881,46 @@ test("data operations that cannot be applied are refused with their reason, neve
   }
 });
 
+test("DG-596 M7: a formula in the old chart language is refused with its conversion", () => {
+  const result = refusal(TABLE, {
+    op: "setColumn",
+    column: "gain",
+    set: { formula: "revenue / total(revenue, month) * 100" },
+  });
+  assert.equal(result.reason, "old-formula-syntax");
+  assert.equal(result.index, 0);
+  assert.equal(
+    result.suggestion,
+    "{revenue} / SUM(ALLROWS({revenue}, {month})) * 100",
+  );
+  assert.match(result.message, /old chart language/);
+  // Neither language reads it: refused as invalid, without a suggestion.
+  const neither = refusal(TABLE, {
+    op: "setColumn",
+    column: "gain",
+    set: { formula: "revenue -" },
+  });
+  assert.equal(neither.reason, "invalid");
+  assert.equal(neither.suggestion, undefined);
+});
+
+test("DG-596 M7: an old formula whose conversion names no column gets no suggestion, only the language's refusal", () => {
+  for (const operation of [
+    { op: "setColumn", column: "gain", set: { formula: "foo - 1" } },
+    { op: "addColumn", column: "more", set: { formula: "foo - 1" } },
+    // Conversions the column's own rules refuse: a text column in arithmetic, its own result.
+    { op: "setColumn", column: "gain", set: { formula: "region + 1" } },
+    { op: "setColumn", column: "gain", set: { formula: "gain + 1" } },
+  ]) {
+    const result = refusal(TABLE, operation);
+    assert.notEqual(result.reason, "old-formula-syntax", operation.op);
+    assert.equal(result.suggestion, undefined, operation.op);
+    assert.equal(result.reason, "invalid", operation.op);
+    if (operation.set.formula === "foo - 1")
+      assert.match(JSON.stringify(result), /foo/, operation.op);
+  }
+});
+
 test("a formula over the length limit is refused, however many terms it has", () => {
   const formula = Array(5000).fill("cost").join("+");
   for (const operation of [
@@ -886,7 +929,7 @@ test("a formula over the length limit is refused, however many terms it has", ()
   ]) {
     const result = refusal(TABLE, operation);
     assert.equal(result.reason, "invalid");
-    assert.match(result.message, /24,999 characters; the limit is 200/);
+    assert.match(result.message, /24,999 characters; the limit is 1,000/);
   }
   // The digest of a stored chart nobody has checked: its cells are empty, the others stay.
   assert.deepEqual(
@@ -917,7 +960,7 @@ test("a card chart's data changes like a drawn chart's, for every card starter",
       { op: "addRows", rows: [stored.at(-1)] },
       { op: "removeRow", row: 0 },
       { op: "setCell", row: 0, column, value: 5 },
-      { op: "addColumn", column: "twice", set: { formula: `${column} * 2` } },
+      { op: "addColumn", column: "twice", set: { formula: `{${column}} * 2` } },
     );
     assert.equal(chart.data.rows.length, rows.length, name);
     assert.equal(chart.data.rows[0][at], 5, name);

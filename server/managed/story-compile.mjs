@@ -65,6 +65,7 @@ import {
   storyDuration,
 } from "./story-envelope.mjs";
 import { pairDescriptors } from "../../src/spec/story-pairing.mjs";
+import { resolveFormulas } from "../../src/spec/document-formulas.mjs";
 import { STORY_STAMP_MAX, stampProblem, storyStamp } from "./story-stamp.mjs";
 import {
   SECTION_DEPTH_BUDGET,
@@ -524,6 +525,11 @@ export function compilePresentation(text, contract, resolver, options = {}) {
   // approval is refused (review-services.mjs reads the warning the save stored).
   const emptyRequired = purpose === "save" ? "warn" : "error";
   const parsed = parsePresentation(text);
+  // DG-596 (M5): `:value` and `:calc` drawn as their results, the story's values read as one.
+  const withResults = resolveFormulas(text, {
+    kind: "story",
+    ...(Number.isFinite(options?.today) ? { today: options.today } : {}),
+  });
   const diagnostics = [];
   const report = (code, severity, message, at = {}) =>
     diagnostics.push({
@@ -1032,7 +1038,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
       for (const node of joinOpenHtml(nodes)) {
         if (node.type === "heading") {
           const isSlot = node === slide.title || node === slide.subtitle;
-          const text = node.text.trim();
+          const text = withResults(node.text.trim());
           if (!isSlot)
             claim(node.id, { ...where, line: node.line }, state.claimed);
           scanColour(text, { ...where, region: ctx.region, line: node.line });
@@ -1116,17 +1122,18 @@ export function compilePresentation(text, contract, resolver, options = {}) {
             words: true,
           });
       }
+      const shown = html ? source : withResults(source);
       if (!c)
         return {
           node: {
             type: html ? "html" : "markdown",
-            [html ? "html" : "text"]: source,
+            [html ? "html" : "text"]: shown,
           },
-          plain: plainText(source),
+          plain: plainText(shown),
           lines: [],
           listItems: 0,
         };
-      const result = sanitizeHtml(source, {
+      const result = sanitizeHtml(shown, {
         vocabulary: c.vocabulary,
         markdown: !html,
         icon: iconProblem,
@@ -1138,7 +1145,7 @@ export function compilePresentation(text, contract, resolver, options = {}) {
         for (const name of element.classes)
           if (name.startsWith("t-")) state.scales.add(name);
       checkContrast(result.elements, at(0));
-      const rows = source.split("\n");
+      const rows = shown.split("\n");
       let listItems = 0;
       let fragments = 0;
       for (const row of rows)

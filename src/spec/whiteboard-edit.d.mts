@@ -139,6 +139,17 @@ export declare function updateObjects(
   options?: EditOptions,
 ): EditResult;
 
+/** Types that can be used as a named value (DG-596). */
+export declare const VALUE_TYPES: readonly ObjectType[];
+
+/** Uses a sticky, text or shape as a named value; null or blank stops using it. */
+export declare function setValueName(
+  text: string,
+  id: string,
+  name: string | null,
+  options?: EditOptions,
+): EditResult;
+
 export declare function removeObjects(
   text: string,
   ids: readonly string[],

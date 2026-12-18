@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "One formula language for all Atlas assets"
 description: "One Excel-syntax formula language and one engine, on an open-source function library, used by charts, tables, documents and whiteboards in the browser and on the server."
 tags: ["roadmap", "DG-596"]
-timestamp: "2026-12-18T09:35:41Z"
-status: "planned"
+timestamp: "2026-12-18T17:10:00Z"
+status: "active"
 depends_on: []
 mcp: "in-item"
 ---
@@ -54,7 +54,7 @@ Preferred order when several pass: the smallest that passes 3 and 4. **Fallback*
 
 **Stored form.** English function names in capitals, `,` between arguments, `.` for decimals, references by key (`{revenue}`), no leading `=`. The editor shows and takes labels (`{Revenue}`), accepts a leading `=`, `×` and `÷`, and stores the canonical form. Renaming a column or value changes no stored formula.
 
-**Operators**, with Excel's precedence: `^`, unary `-`, `%` (postfix), `* /`, `+ -`, `&` (text), `= <> < > <= >=`. Literals: numbers, `"text"` with `""` for a quote, `TRUE`, `FALSE`.
+**Operators**, with Excel's precedence, tightest first: unary `-`, `%` (postfix), `^` (left to right, so `2^3^2` is 64), `* /`, `+ -`, `&` (text), `= <> < > <= >=`. As in Excel, `-2^2` is 4. Literals: numbers, `"text"` with `""` for a quote, `TRUE`, `FALSE`.
 
 **References** (decision 47):
 
@@ -80,7 +80,7 @@ Preferred order when several pass: the smallest that passes 3 and 4. **Fallback*
 
 **Values and empties: Excel semantics.** An empty cell is 0 in arithmetic and `""` in text, as in Excel and Airtable (a change from DG-559, where an empty input made the result empty; see the conversion). Dates are typed values with Excel arithmetic (date ± number is a date, date − date a number of days); the adapter converts to and from serials where the library needs them. Lists (several links, `ALLROWS`) go into the aggregating functions; a list where one value is expected is `#VALUE!`.
 
-**Errors** are values: `#DIV/0!`, `#VALUE!`, `#NUM!`, `#N/A`, `#NAME?`, `#REF!`. Tables show the code muted with a plain tooltip ("Divided by 0"). Charts draw an error as an empty point and list it in `errors`, as today. Documents, stories and whiteboards show "—" with the reason on hover; the author sees the reason in the editor.
+**Errors** are values: `#DIV/0!`, `#VALUE!`, `#NUM!`, `#N/A`, `#NAME?`, `#REF!`. Tables show the code muted with a plain tooltip ("Divided by zero"). Charts draw an error as an empty point and list it in `errors`, as today. Documents, stories and whiteboards show "—" with the reason on hover; the author sees the reason in the editor.
 
 **Checker codes** (the editors show the words in brackets): `bad-formula` ("Not complete yet"), `unknown-function`, `not-available`, `unknown-reference`, `order-function`, `circle` ("This calculation uses itself"), `wrong-arguments`.
 
@@ -98,7 +98,7 @@ Preferred order when several pass: the smallest that passes 3 and 4. **Fallback*
 | `running(x[, g])`, `previous(x[, g])`, `first(x[, g])` | `RUNNING(…)`, `PREVIOUS(…)`, `FIRSTVALUE(…)` |
 | `round abs min max` | `ROUND ABS MIN MAX` |
 
-Empties: where a converted formula reads a column that has an empty cell in the chart's current data, the converter keeps today's result by wrapping it (`IF(OR(ISBLANK({a}), ISBLANK({b})), "", …)`) and the report lists the chart. The job is idempotent, resumable at any chart, touches head revisions only (published revisions and pins keep drawing from what they hold), and lists failures for the next run.
+Empties: where a converted formula reads a column that has an empty cell in the chart's current data, the converter keeps today's result by wrapping it (`IF(OR({a} = "", {b} = "", …), "", …)`, `IF(ISBLANK({a}), "", …)` for one column) and the report lists the chart. Until the job has rewritten a chart, its stored old formula is drawn by the DG-559 language unchanged (`src/spec/chart-formula-dg559.mjs`), so no chart changes before the proof. A chart whose values the new formula does not reproduce on its current data (an error inside the formula next to an empty cell, text groups that differ only in case, a converted formula over the 1,000-character limit) is counted as failed, keeps its old formula and is listed in the report. The job is idempotent, resumable at any chart, touches head revisions only (published revisions and pins keep drawing from what they hold), and lists failures for the next run.
 
 **Proof on a copy of production**: for every chart, the computed values before and after are equal (an old empty-and-reported cell equals a new error cell); the report counts converted, wrapped, skipped and failed. It runs in production only after the owner has seen it.
 

@@ -2,6 +2,7 @@ import { compilePresentation } from "./story-compile.mjs";
 import { SECTION_CODES } from "./story-diagnostics.mjs";
 import { compileStory } from "./story-envelope.mjs";
 import { parsePresentation } from "./story-source.mjs";
+import { storyFormulaWarnings } from "./formula-diagnostics.mjs";
 
 /**
  * DG-227: the story validation the hosted MCP story tools answer with (`story` (verb validate),
@@ -24,7 +25,7 @@ export function validateStory(
 ) {
   if (typeof text !== "string") throw new TypeError("Story text is required.");
   // DG-329: `contract` is the tenant's default design, the text names none (as a save compiles).
-  const { slides, diagnostics } = compilePresentation(
+  const { slides, diagnostics: compiled } = compilePresentation(
     text,
     contract,
     resolver,
@@ -39,6 +40,9 @@ export function validateStory(
         ? (link) => resolver.resolveSection(link)
         : undefined,
   });
+  // DG-596 (M7): the `:value` and `:calc` problems of the text follow, as warnings: a save with
+  // a broken calculation goes through, as the browser's does, and the reader sees "—".
+  const diagnostics = [...compiled, ...storyFormulaWarnings(text)];
   const errorCount = diagnostics.filter((d) => d.severity === "error").length;
   return {
     valid: errorCount === 0,

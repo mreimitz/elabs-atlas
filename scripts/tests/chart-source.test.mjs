@@ -449,7 +449,7 @@ test("one over each limit is refused with the diagnostic naming the limit", () =
           v.data.columns.push({
             key: `twice_${n}`,
             type: "number",
-            formula: "orders * 2",
+            formula: 'IF(ISBLANK({orders}), "", {orders} * 2)',
           });
       },
     ],

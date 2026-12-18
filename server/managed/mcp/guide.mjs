@@ -20,6 +20,7 @@ import {
   MOTION_RULES,
 } from "./dialect-guide.mjs";
 import { DOCUMENT_GUIDE } from "./document-guide.mjs";
+import { FORMULA_GUIDE } from "./formula-guide.mjs";
 import { PROJECT_GUIDE } from "./project-guide.mjs";
 import { PRODUCT_GUIDE } from "./product-guide.mjs";
 import { STORY_GUIDE, STORY_GUIDE_OPERATIONS_EXAMPLE } from "./story-guide.mjs";
@@ -53,6 +54,7 @@ export const GUIDE_TOPICS = Object.freeze([
   "media-and-people",
   "design",
   "collaboration",
+  "formulas",
   "errors",
 ]);
 
@@ -709,7 +711,7 @@ const RULES_OUTPUT = (extra = {}) => ({
 const TOPIC_SPECS = {
   start: {
     summary:
-      "Where to begin: the session rules (intake, reuse order, live view, reconciliation), the kinds with sketches, the steps, and a worked example of real calls for the kind.",
+      "Where to begin: the session rules (intake, reuse order, live view, reconciliation), the kinds with sketches, the steps, and a worked example of real calls.",
     example: {},
     output: {
       type: "object",
@@ -772,18 +774,25 @@ const TOPIC_SPECS = {
   },
   "media-and-people": {
     summary:
-      "A document's Media (folders and pictures: list, upload, rename, move, delete) and looking people up for mentions and sharing.",
+      "A document's Media (folders and pictures: list, upload, rename, move, delete) and people lookup for mentions and sharing.",
     example: {},
   },
   design: {
     summary:
-      "The Design area (themes, story designs, document designs, theme packages): reading it, starting a design draft, proposing and reviewing it with its impact report, and a theme's artwork pieces.",
+      "The Design area (themes, story and document designs, theme packages): reading it, starting a draft, proposing and reviewing it with its impact report, and a theme's artwork pieces.",
     example: {},
   },
   collaboration: {
     summary:
-      "Comment entries (edit, delete, pictures, your threads), a proposal's snapshot, merge and reconcile, one publication's record, a folder access preview and a shared document's owner, your notification choices, document activity and visits, and the folders in the Trash.",
+      "Comments (edit, delete, pictures, your threads), proposal snapshots, merge and reconcile, a publication's record, folder access previews, a shared document's owner, notification choices, activity and visits, folders in the Trash.",
     example: {},
+  },
+  formulas: {
+    summary:
+      "Formula syntax (computed columns, :calc), references, errors, checker codes and every function.",
+    example: {},
+    // DG-596: also functions and notAvailable; the default tools/list budget holds no more here.
+    output: RULES_OUTPUT(),
   },
   errors: {
     summary:
@@ -865,6 +874,12 @@ export function guideTool({
     "media-and-people": (chosen) => ({ rules: pick(MEDIA_AND_PEOPLE, chosen) }),
     design: (chosen) => ({ rules: pick(DESIGN, chosen) }),
     collaboration: (chosen) => ({ rules: pick(COLLABORATION, chosen) }),
+    // DG-596 (M7): the same for every kind; the function list is the language's own.
+    formulas: () => ({
+      rules: FORMULA_GUIDE.rules,
+      functions: FORMULA_GUIDE.functions,
+      notAvailable: FORMULA_GUIDE.notAvailable,
+    }),
     errors: (chosen) => ({
       rules: RETRY,
       codes: Object.fromEntries(
@@ -929,7 +944,7 @@ export function guideTool({
     operation: "none: static text (the served guidance)",
     title: "Atlas guide",
     summary:
-      "Atlas's guidance, served by this server: for one kind, the rules of one step of a session. Static text, saves nothing; call start first, then write before you write.",
+      "Atlas's guidance for one kind: the rules of one step of a session. Static text, saves nothing; call start first, then write before you write.",
     group: "core",
     verbs,
     mapError,
@@ -970,7 +985,7 @@ function skillVerbs({ skills, sessions }) {
   return {
     skills: {
       summary:
-        "The Atlas skill package for your client: each skill with its description and files (path, bytes), stamped with the tool contract version and the server's build. The same files the settings MCP tab downloads; read each with skill-file and install it in the skill's own folder, keeping the paths.",
+        "The Atlas skill package: each skill with its description and files (path, bytes), stamped with the tool contract and server build, as the settings MCP tab downloads it. Read each file with skill-file and install it in the skill's folder, keeping the paths.",
       hint: "read",
       properties: {},
       example: {},

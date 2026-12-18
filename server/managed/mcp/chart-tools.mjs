@@ -47,7 +47,8 @@ import {
   UNIT_KINDS,
 } from "../../../src/spec/chart-card-schema.mjs";
 import { chartDataCsv } from "../../../src/chart/chart-frame.mjs";
-import { FORMULA_FUNCTIONS } from "../../../src/spec/chart-formula.mjs";
+import { chartFormulaWarnings } from "../formula-diagnostics.mjs";
+import { CHART_FORMULA_FUNCTIONS } from "../../../src/spec/chart-formula.mjs";
 import CHART_JSON_SCHEMA from "../../../src/spec/chart-json-schema.mjs";
 import {
   loadChart,
@@ -231,10 +232,9 @@ function formatAnswer() {
       date: [...DATE_FORMATS],
       decimals: FORMAT_DECIMALS,
     },
-    formulaFunctions: FORMULA_FUNCTIONS.map(([, usage, gives]) => ({
-      usage,
-      gives,
-    })),
+    // DG-596 (M7): the names of the formula language's functions a chart may use; guide verb
+    // formulas gives each one's signature and meaning (the answer budget holds no more here).
+    formulaFunctions: CHART_FORMULA_FUNCTIONS.map(({ name }) => name),
     markKinds: [...MARK_KINDS],
     partKinds: [...PART_KINDS],
     emphasisModes: [...EMPHASIS_MODES],
@@ -344,6 +344,18 @@ const listed = (diagnostics) => ({
 });
 const hasError = (diagnostics) =>
   diagnostics.some((d) => d.severity === "error");
+
+/**
+ * `loadChart` with the warnings of its formulas (DG-596 M7): `diagnostics` holds the format's
+ * problems and then `old-formula-syntax` warnings, which never block a save.
+ */
+function checkedChart(text) {
+  const read = loadChart(text);
+  const warnings = chartFormulaWarnings(read.chart);
+  return warnings.length === 0
+    ? read
+    : { ...read, diagnostics: [...read.diagnostics, ...warnings] };
+}
 
 /** A refused save's problems (whiteboardProblem's shape) as diagnostics. */
 const refusedDiagnostics = (error) =>
@@ -783,7 +795,7 @@ export function chartTools({
               args.title,
             );
           checkSize(yaml);
-          const local = loadChart(yaml).diagnostics;
+          const local = checkedChart(yaml).diagnostics;
           try {
             const created = await writes.createDocument({
               actor,
@@ -829,7 +841,7 @@ export function chartTools({
         mapError: writeError,
         run: ({ args }) => {
           checkSize(args.text);
-          const { diagnostics } = loadChart(args.text);
+          const { diagnostics } = checkedChart(args.text);
           return { valid: !hasError(diagnostics), ...listed(diagnostics) };
         },
       },
@@ -901,7 +913,7 @@ export function chartTools({
           const head = base?.yaml;
           const yaml = args.text ?? applied(state, head ?? "", args.operations);
           checkSize(yaml);
-          const local = loadChart(yaml).diagnostics;
+          const local = checkedChart(yaml).diagnostics;
           const rebased =
             args.reviewBasePublicationId !== undefined &&
             args.reviewBasePublicationId !==

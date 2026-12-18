@@ -282,6 +282,20 @@ export const EDITOR_LABELS = Object.freeze({
     `Cell ${at} of ${of}${full ? "" : ", empty"}`,
   /** The in-place text field's accessible name. */
   textField: "Text",
+  /** DG-596: named values and calculations. */
+  valueNamed: (name: string) => `Use as the value ${name}`,
+  valueUnnamed: "Stop using as a value",
+  calcChanged: "Change a calculation",
+  useAsValue: "Use as a value",
+  valueName: "Name",
+  valueCardLabel: "Value",
+  calculation: "Calculation",
+  calcFormula: "Formula",
+  calcResult: "Result",
+  calcCancel: "Cancel",
+  calcDone: "Done",
+  valueNamePlaceholder: "Team A",
+  valueNameTaken: "Another object already has this name.",
   /** History names of the menu's Lock and Unlock. */
   lock: (on: boolean, n: number) =>
     `${on ? "Lock" : "Unlock"} ${n === 1 ? "1 object" : `${n} objects`}`,
@@ -331,6 +345,7 @@ export const BOARD_MENU: readonly {
     keys: ["Enter"],
     keymap: "whiteboard-edit-text",
   },
+  { command: "use-as-value", group: "edit", label: "Use as a value…" },
   {
     command: "open-asset",
     group: "edit",

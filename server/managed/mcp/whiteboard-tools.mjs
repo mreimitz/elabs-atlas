@@ -44,6 +44,7 @@ import { LAYOUT_PRESETS } from "../../../src/spec/whiteboard-layout.mjs";
 import { stepCamera } from "../../../src/spec/whiteboard-steps.mjs";
 import { WHITEBOARD_STICKY_SPLITS } from "../../../src/spec/whiteboard-stickies.mjs";
 import { WHITEBOARD_STARTERS } from "../../../src/spec/whiteboard-starters.mjs";
+import { whiteboardFormulaWarnings } from "../formula-diagnostics.mjs";
 import { createdPins, keyedOptions } from "./documents.mjs";
 import { ToolArgumentError } from "./errors.mjs";
 import { facade } from "./facades.mjs";
@@ -153,6 +154,18 @@ const storeCode = (error) =>
 function checkSize(text) {
   if (Buffer.byteLength(text, "utf8") > WHITEBOARD_LIMITS.bytes)
     throw new StoreError("content-too-large");
+}
+
+/**
+ * DG-596 (M7): a board's own diagnostics, then the warnings of its calculations (`:calc[...]`
+ * checked with the names the board offers). Warnings never make a board invalid.
+ */
+function checkedBoard(yaml) {
+  const read = loadWhiteboard(yaml);
+  const warnings = whiteboardFormulaWarnings(read.board?.objects);
+  return warnings.length === 0
+    ? read
+    : { ...read, diagnostics: [...read.diagnostics, ...warnings] };
 }
 
 /** At most DIAGNOSTICS_MAX diagnostics with the full count. */
@@ -802,6 +815,7 @@ export function whiteboardTools({
         type: { type: "string" },
         box: { type: "object" },
         text: { type: "string" },
+        name: { type: "string" },
         style: { type: "object" },
         frameId: { type: "string" },
         ref: { type: "string" },
@@ -857,7 +871,7 @@ export function whiteboardTools({
       required: ["op"],
     },
     description:
-      "Changes, applied in order to expectedRevisionId's text (validate: the head's). Generic, by ID: {op: add, list, item, index?}, {op: update, id, set} (null removes a key; not id or type; set {locked} locks; a placement's version: set {resolution: live|approved}), {op: remove, id}, {op: reorder, id, index}; these do not check locks. Typed, as the browser editor edits (groups, bindings; new IDs are made for you, never a deleted one): {op: insert, type, box, text?, style?, frameId?, ref?}, {op: arrange, ids, to: front|back|forward|backward}, {op: group, ids, ref?}, {op: ungroup, ids}, {op: frame, id? (omit: new), title?, box?, members?, ref?}, {op: connect, from, to, style?, ref?} (an end: an ID, {object, anchor?} or {point: {x, y}}), {op: place, assetId, part?, resolution?, box or at, frameId?, ref?} (a saved document as a tile; resolution: live (default) shows its latest state, approved its last approved version; part: a story scene's key; at {x, y}: top-left corner, default size), {op: image, mediaId, box or at, crop?, alt?, frameId?, ref?} (a picture of this board's Media: the assetId of media upload, stage or list; at: 480x360, so give a box in its own proportion when you know its size; crop {x, y, w, h}: the part the box shows, in fractions of the picture; alt defaults to its name) or {op: image, mediaId, replace: id, crop?, alt?} (another picture in that image object, which keeps its place but not its crop), {op: stickies, text, at, split?: lines|cells, columns?, frameId?} (the browser's Paste as stickies: one note per line or per tab-separated cell, boxes in the answer lists them in order; validate shows them first). A document that place or insert names must be one you can read, else not-found; approved is refused while it has no approved version. An update of a placement's asset, part or resolution is checked the same if the placement is approved after the last operation. A ref names the new object to later operations; write answers refs {ref: id}. arrange, group and ungroup refuse a locked object, ungroup also a group in a locked group, image a locked replace, insert, place, image, stickies and frame a locked frame (or taking its member; deleting an object or ungrouping in it is allowed); connect may attach to a locked object. Precision: arrange with align (left|centre|right|top|middle|bottom) or distribute (horizontal|vertical) instead of to; tidy {ids, layout, gap?, columns?} (columns for grid); connected {from, direction, text?, type?} (type is a shape kind, default the source); style {board:true or ids, line?, pattern?, follow?} (follow clears both object overrides); guide {action, axis, at} (board units), or remove with id. Remove by ID from read. Arrange and tidy leave locked units in place. Ink: {op: ink, points: [[x, y, pressure?], ...], brush?, width?, color?, assist?, ref?} draws one freehand stroke (board units; pressure 0 to 1; default pen, 3, ink-1); assist: true stores the line, arrow or shape it resembles instead, and assist in the answer says which (fitted null: it stayed a stroke). {op: erase, ids} or {op: erase, rect: {x, y, w, h}, mode?} removes whole strokes (rect: touching (default) or enclosing, never a locked one); erased lists what went. Layouts: {op: layout, box or at, preset? or columns, rows (track sizes: proportions), gap?, cells?: [{id?, column, row, columnSpan?, rowSpan?}], title?, frameId?, ref?} adds one; {op: layout, id, ...} changes it and refits what its cells hold. {op: cell, layoutId, cellId, content, ref?} puts an object (ID) or a new one ({type, ...}, box optional) into an empty cell; null takes it out. cellId: an ID, or the cell's number from 1. place and image take cell: {layoutId, cellId} instead of box or at. {op: remove, id, keepContent: true|false} removes a layout without or with its content. layouts in the answer lists the cells. The first failure refuses the call. Instead of text.",
+      "Changes, applied in order to expectedRevisionId's text (validate: the head's). Generic, by ID: {op: add, list, item, index?}, {op: update, id, set} (null removes a key; not id or type; set {locked} locks; a placement's version: set {resolution: live|approved}), {op: remove, id}, {op: reorder, id, index}; these do not check locks. Typed, as the browser editor edits (groups, bindings; new IDs are made for you, never a deleted one): {op: insert, type, box, text?, name? (for :calc), style?, frameId?, ref?}, {op: arrange, ids, to: front|back|forward|backward}, {op: group, ids, ref?}, {op: ungroup, ids}, {op: frame, id? (omit: new), title?, box?, members?, ref?}, {op: connect, from, to, style?, ref?} (an end: an ID, {object, anchor?} or {point: {x, y}}), {op: place, assetId, part?, resolution?, box or at, frameId?, ref?} (a saved document as a tile; resolution: live (default) shows its latest state, approved its last approved version; part: a story scene's key; at {x, y}: top-left corner, default size), {op: image, mediaId, box or at, crop?, alt?, frameId?, ref?} (a picture of this board's Media: the assetId of media upload, stage or list; at: 480x360, so give a box in its own proportion when you know its size; crop {x, y, w, h}: the part the box shows, in fractions of the picture; alt defaults to its name) or {op: image, mediaId, replace: id, crop?, alt?} (another picture in that image object, which keeps its place but not its crop), {op: stickies, text, at, split?: lines|cells, columns?, frameId?} (the browser's Paste as stickies: one note per line or per tab-separated cell, boxes in the answer lists them in order; validate shows them first). A document that place or insert names must be one you can read, else not-found; approved is refused while it has no approved version. An update of a placement's asset, part or resolution is checked the same if the placement is approved after the last operation. A ref names the new object to later operations; write answers refs {ref: id}. arrange, group and ungroup refuse a locked object, ungroup also a group in a locked group, image a locked replace, insert, place, image, stickies and frame a locked frame (or taking its member; deleting an object or ungrouping in it is allowed); connect may attach to a locked object. Precision: arrange with align (left|centre|right|top|middle|bottom) or distribute (horizontal|vertical) instead of to; tidy {ids, layout, gap?, columns?} (columns for grid); connected {from, direction, text?, type?} (type is a shape kind, default the source); style {board:true or ids, line?, pattern?, follow?} (follow clears both object overrides); guide {action, axis, at} (board units), or remove with id. Remove by ID from read. Arrange and tidy leave locked units in place. Ink: {op: ink, points: [[x, y, pressure?], ...], brush?, width?, color?, assist?, ref?} draws one freehand stroke (board units; pressure 0 to 1; default pen, 3, ink-1); assist: true stores the line, arrow or shape it resembles instead, and assist in the answer says which (fitted null: it stayed a stroke). {op: erase, ids} or {op: erase, rect: {x, y, w, h}, mode?} removes whole strokes (rect: touching (default) or enclosing, never a locked one); erased lists what went. Layouts: {op: layout, box or at, preset? or columns, rows (track sizes: proportions), gap?, cells?: [{id?, column, row, columnSpan?, rowSpan?}], title?, frameId?, ref?} adds one; {op: layout, id, ...} changes it and refits what its cells hold. {op: cell, layoutId, cellId, content, ref?} puts an object (ID) or a new one ({type, ...}, box optional) into an empty cell; null takes it out. cellId: an ID, or the cell's number from 1. place and image take cell: {layoutId, cellId} instead of box or at. {op: remove, id, keepContent: true|false} removes a layout without or with its content. layouts in the answer lists the cells. The first failure refuses the call. Instead of text.",
   };
   const returnedFromRevisionIds = contractField(
     "SaveRevision",
@@ -1256,7 +1270,7 @@ export function whiteboardTools({
             args.text ??
             retitled(WHITEBOARD_STARTERS[args.starter], args.title);
           checkSize(yaml);
-          const local = loadWhiteboard(yaml).diagnostics;
+          const local = checkedBoard(yaml).diagnostics;
           try {
             const created = await writes.createDocument({
               actor,
@@ -1321,7 +1335,7 @@ export function whiteboardTools({
                 "Give text, or documentId with operations.",
               ]);
             checkSize(args.text);
-            const { diagnostics } = loadWhiteboard(args.text);
+            const { diagnostics } = checkedBoard(args.text);
             return {
               valid: !hasError(diagnostics),
               checked: "text",
@@ -1342,8 +1356,7 @@ export function whiteboardTools({
             board.highestRetiredIds,
           );
           const yaml = change.text;
-          const { board: resultBoard, diagnostics: local } =
-            loadWhiteboard(yaml);
+          const { board: resultBoard, diagnostics: local } = checkedBoard(yaml);
           try {
             await writes.saveRevision({
               actor,
@@ -1430,8 +1443,7 @@ export function whiteboardTools({
               ? { refs: change.refs }
               : {};
           checkSize(yaml);
-          const { board: resultBoard, diagnostics: local } =
-            loadWhiteboard(yaml);
+          const { board: resultBoard, diagnostics: local } = checkedBoard(yaml);
           const precision = operationsResult(resultBoard, change);
           // A new review base is a change of its own: a proposal needs a revision that has it.
           const unchanged =

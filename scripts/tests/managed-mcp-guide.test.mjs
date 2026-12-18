@@ -13,6 +13,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
 import {
+  FORMULA_FUNCTIONS,
+  NOT_AVAILABLE,
+} from "../../src/spec/formula/index.mjs";
+import {
   createMcpProtocol,
   instructionsFor,
   unknownMethodName,
@@ -130,7 +134,7 @@ const strings = (value) =>
       ? Object.values(value).flatMap(strings)
       : [];
 
-test("guide is a core facade with the thirteen topics, offered and in the contract", () => {
+test("guide is a core facade with the fourteen topics, offered and in the contract", () => {
   assert.deepEqual(facadeProblems(guide), []);
   assert.equal(guide.group, "core");
   // DG-333 "Served skill" (owner decision 2026-11-24, "Assistants too"): after the
@@ -158,6 +162,8 @@ test("guide is a core facade with the thirteen topics, offered and in the contra
     // DG-335: the collaboration topic, with the comment, proposal and access
     // facades.
     "collaboration",
+    // DG-596 (M7): the formula language and its function list.
+    "formulas",
     "errors",
   ]);
   // DG-335 added the lock, thread, inbox, history, media, people, design,
@@ -189,6 +195,43 @@ test("guide is a core facade with the thirteen topics, offered and in the contra
   assert.equal(byName.has("spec_guide"), false);
   for (const kind of ["architecture", "illustration", "doc", "story"])
     assert.ok(kinds.includes(kind), kind);
+});
+
+test("DG-596 M7: guide formulas lists exactly the language's functions, the refused names and the codes", async () => {
+  for (const kind of ["architecture", "doc", "story"]) {
+    const value = await run({ verb: "formulas", kind });
+    assert.equal(value.kind, kind);
+    assert.deepEqual(
+      value.functions.map(({ name }) => name),
+      FORMULA_FUNCTIONS.map(({ name }) => name),
+    );
+    assert.equal(value.functions.length, 70);
+    for (const [index, fn] of value.functions.entries()) {
+      const own = FORMULA_FUNCTIONS[index];
+      assert.deepEqual(fn, {
+        name: own.name,
+        group: own.group,
+        signature: own.signature,
+        meaning: own.meaning,
+        availableIn: own.availableIn,
+      });
+    }
+    assert.deepEqual(value.notAvailable, NOT_AVAILABLE);
+    const rules = value.rules.join("\n");
+    for (const words of [
+      "{revenue}",
+      ":calc[",
+      ":value[",
+      "old-formula-syntax",
+      "suggestion",
+      "1,000 characters",
+      "unknown-reference",
+      "order-function",
+      "circle",
+      "warnings",
+    ])
+      assert.ok(rules.includes(words), words);
+  }
 });
 
 test("every kind's worked example replays against the registry", async () => {

@@ -10,3 +10,5 @@ export * as blocks from "../../../src/document-editor/engine/blocks";
 export { DocumentationMarkdown } from "../../../src/documentation/documentation-markdown";
 export { DOCUMENT_BODY_EXTENSIONS } from "../../../src/managed/document-guidance-extension";
 export { bodyExtensionsOf } from "../../../src/managed/use-document-references";
+export * as formulaNode from "../../../src/document-editor/engine/formula-node";
+export * as publicationToday from "../../../src/managed/publication-today";

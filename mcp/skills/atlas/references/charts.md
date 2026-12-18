@@ -164,10 +164,14 @@ Rules worth knowing:
 - `data.columns` are `{key, type, label?, unit?, format?, formula?}`; `type` is `date` (`YYYY`,
   `YYYY-MM`, `YYYY-MM-DD`), `number` or `text`. A row is a list with one cell per column, in column
   order; `null` is a gap in a number column.
-- `formula` works a number column out from the others: numbers, column keys, `+ - * /`, brackets
-  and `contract`'s `formulaFunctions`. `(revenue - cost) / revenue * 100` is a margin;
-  `revenue / total(revenue, month) * 100` the share of each month. Such a column has no cell in
-  the rows. Prefer it to numbers you worked out yourself: it stays right when the data changes.
+- `formula` works a number column out from the others in the Atlas formula language (Excel
+  syntax, a column key in braces, `references/formulas.md`): `({revenue} - {cost}) / {revenue} * 100`
+  is a margin; `{revenue} / SUM(ALLROWS({revenue}, {month})) * 100` the share of each month;
+  `RUNNING({revenue})` a running total. `contract`'s `formulaFunctions` names the functions a chart
+  may use, `guide` verb `formulas` gives each one's signature. Such a column has no cell in the
+  rows. Prefer it to numbers you worked out yourself: it stays right when the data changes. The
+  old chart language (`revenue - cost`, `total(revenue)`) is refused with
+  `reason: old-formula-syntax` and the converted formula in `suggestion`: send that instead.
 - `format`: `{style, decimals?}`, `style` one of `contract`'s `formats`: `grouped` writes `1,234`,
   `short` `1.2K`; a date column takes `day`, `month`, `quarter` or `year`. It changes how a value is
   written, never the data.
@@ -486,7 +490,7 @@ target and draws that instead:
     {
       "op": "addColumn",
       "column": "gap",
-      "set": { "label": "Distance to the target", "formula": "on_time - 90" }
+      "set": { "label": "Distance to the target", "formula": "{on_time} - 90" }
     },
     { "op": "setRole", "column": "gap", "role": "y" }
   ]
@@ -511,14 +515,14 @@ target and draws that instead:
   its measures name the columns. A column a measure reads cannot be removed.
 
 At most 32 operations. The first that cannot be applied refuses the call with `invalid-request`
-and `operation {index, op, reason, message, diagnostics?}`; nothing is saved. `index` counts from 0.
+and `operation {index, op, reason, message, diagnostics?, suggestion?}`; nothing is saved. `index` counts from 0.
 Data past a limit is refused with `reason: too-large` and the limit.
 The title, form, panels, design and measures change with `text`.
 
 ## Limits
 
 `contract`'s `limits` and `cards.limits` are the source. In short: 1,000,000 bytes of text,
-5,000 rows, 50 columns (10 with a `formula` of at most 200 characters), 200 characters per cell, 50 series, 30 marks, 6 parts (16 cards and texts
+5,000 rows, 50 columns (10 with a `formula` of at most 1,000 characters), 200 characters per cell, 50 series, 30 marks, 6 parts (16 cards and texts
 in a card chart), 30 steps, 600 characters for a headline, subheader, source,
 description, note or text part, 2,000 for a narration, 12 measures. One past a limit is `capacity-exceeded` naming the limit.
 Keep a chart far below them: a reader takes in a handful of series, not fifty.

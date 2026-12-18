@@ -1,12 +1,10 @@
-/** Types of chart-formula.mjs: the computed column of a chart (DG-559). */
+/** Types of chart-formula.mjs: the computed column of a chart (DG-559), in the Atlas formula language (DG-596). */
 import type { ChartCell, ChartColumn } from "./chart-source.mjs";
 
-/** `[name, how it is written, what it gives]`. */
-export declare const FORMULA_FUNCTIONS: readonly (readonly [
-  name: string,
-  usage: string,
-  gives: string,
-])[];
+import type { FormulaFunctionDef, FormulaNameDef } from "./formula/index.mjs";
+
+/** The functions of the formula language a chart's formula may use (also MCP `formulaFunctions`). */
+export declare const CHART_FORMULA_FUNCTIONS: readonly FormulaFunctionDef[];
 export declare function isComputed(column: unknown): boolean;
 export interface FormulaProblem {
   index: number;
@@ -55,3 +53,17 @@ export declare function formulaWithKeys(
   columns: readonly ChartColumn[],
   text: string,
 ): { formula: string; problem: null } | { formula: null; problem: string };
+export declare function drawnFormula(formula: string): string | null;
+/** The text to store for a formula: a DG-559 one as the chart draws it (DG-596 M4 writes this). */
+export declare function storedFormulaFor(formula: string): string | null;
+/** A DG-559 formula being written now: its formula in the language to suggest; null otherwise. */
+export declare function oldFormulaSuggestion(
+  formula: unknown,
+  columns?: readonly Pick<ChartColumn, "key" | "label" | "type">[],
+  index?: number,
+): string | null;
+/** True for a formula written in the DG-559 language (the language does not read it). */
+export declare function isOldFormula(formula: unknown): boolean;
+export declare function formulaNames(
+  columns: readonly Pick<ChartColumn, "key" | "label" | "type">[],
+): FormulaNameDef[];

@@ -21,7 +21,11 @@ import {
 } from "../spec/whiteboard-source.mjs";
 import { inkReach } from "../spec/whiteboard-ink.mjs";
 import { cellBounds, layoutCells } from "../spec/whiteboard-layout.mjs";
+import { calculateBoard, drawnText } from "../spec/whiteboard-formulas.mjs";
 import type { TileSource } from "./tiles/tile-model";
+
+/** The calculations of a board's objects (DG-596): see `spec/whiteboard-formulas.mjs`. */
+export type BoardFormulas = ReturnType<typeof calculateBoard>;
 
 /** The stroke (and text) colour of a colour role, as a CSS value of theme tokens. */
 export function roleStroke(role: string): string {
@@ -152,6 +156,8 @@ export interface Scene {
   readonly home: Rect | null;
   /** DG-534 (D2c-2): the board drawn, for the view's Outline panel and selection. */
   readonly board?: WhiteboardBoard;
+  /** DG-596: the board's named values and calculations; the drawn text already shows them. */
+  readonly formulas?: BoardFormulas;
 }
 
 export type SceneResult =
@@ -174,13 +180,24 @@ export const WHITEBOARD_DASHES: Record<string, string | null> = {
   dotted: "2 5",
 };
 
-/** The scene of a normalized board, in its z-order (first drawn first). */
-export function sceneOf(board: WhiteboardBoard): Scene {
+/**
+ * The scene of a normalized board, in its z-order (first drawn first). A `:calc[...]` in a
+ * sticky, text or shape is drawn as its result. `previous` is the calculations of the board
+ * before a change (only what depends on the change is calculated again); `formulas` is a
+ * finished calculation to draw as it is (a gesture that moves boxes changes no text).
+ */
+export function sceneOf(
+  board: WhiteboardBoard,
+  options: { previous?: BoardFormulas | null; formulas?: BoardFormulas } = {},
+): Scene {
+  const formulas =
+    options.formulas ??
+    calculateBoard(board.objects, { previous: options.previous ?? undefined });
   const byId = new Map<string, WhiteboardObject>();
   for (const object of board.objects) byId.set(object.id, object);
   const items: SceneItem[] = [];
   for (const object of board.objects) {
-    const item = itemOf(object, byId);
+    const item = itemOf(object, byId, formulas);
     if (item) items.push(item);
   }
   const bounds = boundsOf(items);
@@ -190,12 +207,14 @@ export function sceneOf(board: WhiteboardBoard): Scene {
     bounds,
     home: board.overview ?? bounds,
     board,
+    formulas,
   };
 }
 
 function itemOf(
   object: WhiteboardObject,
   byId: ReadonlyMap<string, WhiteboardObject>,
+  formulas: BoardFormulas,
 ): SceneItem | null {
   switch (object.type) {
     case "frame":
@@ -220,7 +239,7 @@ function itemOf(
         kind: "sticky",
         id: object.id,
         box: object.box,
-        text: object.text,
+        text: drawnText(formulas, object.id, object.text),
         stroke: roleStroke(object.color),
         fill: roleFill(object.color),
       };
@@ -229,7 +248,7 @@ function itemOf(
         kind: "text",
         id: object.id,
         box: object.box,
-        text: object.text,
+        text: drawnText(formulas, object.id, object.text),
         color: roleStroke(object.color),
       };
     case "shape":
@@ -238,7 +257,7 @@ function itemOf(
         id: object.id,
         shape: object.shape,
         box: object.box,
-        label: object.label,
+        label: drawnText(formulas, object.id, object.label),
         stroke: roleStroke(object.color),
         fill: roleFill(object.color),
         dash: WHITEBOARD_DASHES[object.pattern] ?? null,

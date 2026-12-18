@@ -49,6 +49,7 @@ import { editChartText } from "../../src/chart/chart-text.mjs";
 import {
   filledRows,
   isComputed,
+  oldFormulaSuggestion,
   storedRows,
 } from "../../src/spec/chart-formula.mjs";
 import {
@@ -200,10 +201,11 @@ const isPlainObject = (value) =>
   Object.getPrototypeOf(value) === Object.prototype;
 
 class OperationRefusal extends Error {
-  constructor(reason, message, diagnostics) {
+  constructor(reason, message, diagnostics, suggestion) {
     super(message);
     this.reason = reason;
     this.diagnostics = diagnostics;
+    this.suggestion = suggestion;
   }
 }
 
@@ -521,6 +523,21 @@ function withColumnFields(chart, index, set) {
   const type = set.type ?? now.type;
   if ((set.formula ?? null) !== null && set.type && set.type !== "number")
     refuse("bad-argument", "only a number column has a formula.");
+  // DG-596 (M7): a new formula is written in the formula language; one in the DG-559 language
+  // is refused with its conversion to send instead (a stored one still draws until converted),
+  // when the conversion reads the chart's columns; one that does not meets the language's own refusal.
+  const suggestion = oldFormulaSuggestion(
+    set.formula,
+    chart.data.columns,
+    index,
+  );
+  if (suggestion !== null)
+    throw new OperationRefusal(
+      "old-formula-syntax",
+      `the formula is written in the old chart language; formulas now use the Atlas formula language (Excel syntax, columns in braces): send ${JSON.stringify(suggestion)} (suggestion).`,
+      undefined,
+      suggestion,
+    );
   let next = chart;
   // The same type again is no change: as an edit it would take the formula away.
   if (type !== now.type) next = done(setColumnType(next, index, type));
@@ -866,10 +883,11 @@ const refused = (reason, message) => ({
 
 /**
  * `operations` applied in order to the chart `text`: `{ok: true, text}`, or `{ok: false, index,
- * op, reason, message, diagnostics?}` for the first that cannot be applied. Reasons: `unknown-op`,
- * `bad-argument`, `not-found`, `duplicate-id`, `no-room`, `too-large`, `invalid` (the format refuses the chart
- * it would leave, with its `diagnostics`) and `unreadable` (the text is no valid chart). Never
- * throws on user input.
+ * op, reason, message, diagnostics?, suggestion?}` for the first that cannot be applied. Reasons:
+ * `unknown-op`, `bad-argument`, `not-found`, `duplicate-id`, `no-room`, `too-large`, `invalid` (the
+ * format refuses the chart it would leave, with its `diagnostics`), `old-formula-syntax` (DG-596 M7:
+ * an `addColumn` or `setColumn` formula in the DG-559 language, with its conversion in
+ * `suggestion`) and `unreadable` (the text is no valid chart). Never throws on user input.
  */
 export function applyChartOperations(text, operations) {
   if (!Array.isArray(operations) || operations.length === 0)
@@ -915,6 +933,9 @@ export function applyChartOperations(text, operations) {
         reason: error.reason,
         message: `Operation ${index}: ${error.message}`,
         ...(error.diagnostics ? { diagnostics: error.diagnostics } : {}),
+        ...(error.suggestion === undefined
+          ? {}
+          : { suggestion: error.suggestion }),
       };
     }
   }

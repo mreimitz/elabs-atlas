@@ -19,6 +19,7 @@ import {
   createMcpProtocol,
 } from "../../server/managed/mcp/protocol.mjs";
 import { readFileSync } from "node:fs";
+import { chartFormulaWarnings } from "../../server/managed/formula-diagnostics.mjs";
 import { MCP_BUDGETS } from "../../server/managed/mcp/budgets.mjs";
 import CHART_JSON_SCHEMA from "../../src/spec/chart-json-schema.mjs";
 import { CHART_CARD_DIAGNOSTIC_CODES } from "../../src/spec/chart-card-schema.mjs";
@@ -31,9 +32,11 @@ import {
   FORMAT_DECIMALS,
   NUMBER_FORMATS,
 } from "../../src/spec/chart-schema.mjs";
-import { FORMULA_FUNCTIONS } from "../../src/spec/chart-formula.mjs";
+import { CHART_FORMULA_FUNCTIONS } from "../../src/spec/chart-formula.mjs";
+import { FORMULA_FUNCTIONS } from "../../src/spec/formula/index.mjs";
+import { convertChartFormula } from "../../src/spec/formula/convert-chart.mjs";
 import { chartDataCsv } from "../../src/chart/chart-frame.mjs";
-import { loadChart } from "../../src/spec/chart-source.mjs";
+import { loadChart, serializeChart } from "../../src/spec/chart-source.mjs";
 import { headlineSuggestions } from "../../src/spec/chart-values.mjs";
 import {
   CHART_CARD_STARTERS,
@@ -559,7 +562,7 @@ data:
   columns:
     - { key: team, label: Team, type: text }
     - { key: orders, label: "Orders, all", type: number, unit: pcs }
-    - { key: twice, label: Twice, type: number, formula: "orders * 2" }
+    - { key: twice, label: Twice, type: number, formula: 'IF(ISBLANK({orders}), "", {orders} * 2)' }
   rows:
     - ["North, east", 4]
     - ["=1+1", 2.5]
@@ -699,7 +702,7 @@ test("DG-560: a csv past the chart's byte limit is refused with the way out", as
   const computed = Array.from(
     { length: 10 },
     (_, at) =>
-      `    - { key: c${at}, label: C${at}, type: number, formula: "orders / 7" }`,
+      `    - { key: c${at}, label: C${at}, type: number, formula: 'IF(ISBLANK({orders}), "", {orders} / 7)' }`,
   ).join("\n");
   const yaml = `chart: 1
 title: Orders
@@ -1012,7 +1015,10 @@ test("DG-562: contract lists the operations with their arguments and the maximum
   const { value } = await call({ verb: "contract" });
   assert.deepEqual(value.operations, CHART_OPERATION_ARGUMENTS);
   assert.equal(value.limits.operations, CHART_OPERATIONS_MAX);
-  assert.ok(answerBytes(value) <= MCP_BUDGETS.guideSectionBytes);
+  assert.ok(
+    answerBytes(value) <= MCP_BUDGETS.guideSectionBytes,
+    `${answerBytes(value)} bytes`,
+  );
   // Every argument an operation takes is in the tool's input schema.
   const { items } = tools.find((tool) => tool.name === "chart").inputSchema
     .properties.operations;
@@ -1039,7 +1045,11 @@ test("DG-559: write sets data, a computed column, roles and the language; the ro
       { op: "setCell", row: 1, column: number, value: 12.5 },
       { op: "setCell", row: 1, column: columns[1].key, value: "North" },
       { op: "addRows", rows: [["2027-01", "North", 99]] },
-      { op: "addColumn", column: "gap", set: { formula: `${number} - 90` } },
+      {
+        op: "addColumn",
+        column: "gap",
+        set: { formula: `IF(ISBLANK({${number}}), "", {${number}} - 90)` },
+      },
       { op: "setRole", column: "gap", role: "y", on: true },
       { op: "setRole", column: number, role: "y", on: false },
       { op: "setLanguage", language: "de" },
@@ -1090,9 +1100,223 @@ test("DG-559: contract answers the languages, the formats and the functions of a
     date: [...DATE_FORMATS],
     decimals: FORMAT_DECIMALS,
   });
+  // DG-596 (M7): the names of the formula language's functions a chart may use, in its order;
+  // guide verb formulas gives their signatures and meanings.
   assert.deepEqual(
     value.formulaFunctions,
-    FORMULA_FUNCTIONS.map(([, usage, gives]) => ({ usage, gives })),
+    CHART_FORMULA_FUNCTIONS.map(({ name }) => name),
+  );
+  assert.deepEqual(
+    value.formulaFunctions,
+    FORMULA_FUNCTIONS.filter((fn) => fn.availableIn.includes("chart")).map(
+      (fn) => fn.name,
+    ),
+  );
+  for (const name of ["SUM", "ALLROWS", "RUNNING", "PREVIOUS", "FIRSTVALUE"])
+    assert.ok(value.formulaFunctions.includes(name), name);
+});
+
+test("DG-596 M7: addColumn and setColumn take a formula of the language; an old one is refused with old-formula-syntax and its conversion", async () => {
+  const { call, chart, first, saves, tag } = await chartWorld();
+  const { columns } = loadChart(STARTER).chart.data;
+  const number = columns.find((item) => item.type === "number").key;
+  const base = {
+    verb: "write",
+    documentId: chart,
+    etag: tag(first),
+    expectedRevisionId: first,
+  };
+  for (const op of [
+    {
+      op: "addColumn",
+      column: "share",
+      set: { formula: `${number} / total(${number}) * 100` },
+    },
+    { op: "addColumn", column: "gap", set: { formula: `${number} - 90` } },
+  ]) {
+    const old = op.set.formula;
+    const refused = await call({
+      ...base,
+      operations: [{ op: "setText", slot: "note", text: "x" }, op],
+    });
+    assert.equal(refused.ok, false, old);
+    assert.equal(refused.value.code, "invalid-request", old);
+    assert.equal(refused.value.operation.index, 1, old);
+    assert.equal(refused.value.operation.op, "addColumn", old);
+    assert.equal(refused.value.operation.reason, "old-formula-syntax", old);
+    assert.equal(
+      refused.value.operation.suggestion,
+      convertChartFormula(old).formula,
+      old,
+    );
+    assert.ok(refused.value.operation.suggestion.includes(`{${number}}`), old);
+    assert.doesNotMatch(refused.value.operation.message, /Read as an old/);
+  }
+  assert.equal(saves.length, 0);
+  // setColumn on a computed column: the same refusal.
+  const made = await call({
+    ...base,
+    operations: [
+      {
+        op: "addColumn",
+        column: "gap",
+        set: { formula: `{${number}} - 90` },
+      },
+    ],
+  });
+  assert.equal(made.ok, true, JSON.stringify(made.value));
+  assert.equal(saves.length, 1);
+  assert.equal(
+    loadChart(saves[0]).chart.data.columns.at(-1).formula,
+    `{${number}} - 90`,
+  );
+  const next = made.value.revision.id;
+  const again = await call({
+    ...base,
+    etag: tag(next),
+    expectedRevisionId: next,
+    operations: [
+      {
+        op: "setColumn",
+        column: "gap",
+        set: { formula: `round(${number}, 1)` },
+      },
+    ],
+  });
+  assert.equal(again.ok, false);
+  assert.equal(again.value.operation.reason, "old-formula-syntax");
+  assert.equal(
+    again.value.operation.suggestion,
+    convertChartFormula(`round(${number}, 1)`).formula,
+  );
+  assert.equal(saves.length, 1);
+  // The suggestion is taken as it is.
+  const taken = await call({
+    ...base,
+    etag: tag(next),
+    expectedRevisionId: next,
+    operations: [
+      {
+        op: "setColumn",
+        column: "gap",
+        set: { formula: again.value.operation.suggestion },
+      },
+    ],
+  });
+  assert.equal(taken.ok, true, JSON.stringify(taken.value));
+  assert.equal(
+    loadChart(saves[1]).chart.data.columns.at(-1).formula,
+    `ROUND({${number}}, 1)`,
+  );
+  // A formula neither language reads is the format's refusal, without a suggestion.
+  const broken = await call({
+    ...base,
+    etag: tag(next),
+    expectedRevisionId: next,
+    operations: [
+      { op: "setColumn", column: "gap", set: { formula: `{${number}} +` } },
+    ],
+  });
+  assert.equal(broken.ok, false);
+  assert.notEqual(broken.value.operation?.reason, "old-formula-syntax");
+  assert.equal(broken.value.operation?.suggestion, undefined);
+});
+
+test("DG-596 M7: a whole text holding an old-language formula is saved, with an old-formula-syntax warning carrying its conversion", async () => {
+  const { call, chart, first, saves, tag, docs } = await chartWorld();
+  const read = loadChart(STARTER).chart;
+  const number = read.data.columns.find((item) => item.type === "number").key;
+  const text = serializeChart({
+    ...read,
+    data: {
+      ...read.data,
+      columns: [
+        ...read.data.columns,
+        {
+          key: "gap",
+          label: "Gap",
+          type: "number",
+          formula: `${number} - 90`,
+        },
+      ],
+      rows: read.data.rows.map((row) => [...row, null]),
+    },
+  });
+  const warned = (value) => {
+    assert.equal(value.valid, true, JSON.stringify(value));
+    const [warning, ...rest] = value.diagnostics.filter(
+      (item) => item.code === "old-formula-syntax",
+    );
+    assert.equal(rest.length, 0);
+    assert.equal(warning.severity, "warning");
+    assert.match(warning.path, /^data\.columns\[\d+\]\.formula$/);
+    assert.equal(warning.suggestion, `{${number}} - 90`);
+    assert.equal(value.diagnosticCount, value.diagnostics.length);
+  };
+  const checked = await call({ verb: "validate", text });
+  assert.equal(checked.ok, true, JSON.stringify(checked.value));
+  warned(checked.value);
+  const made = await call({
+    verb: "create",
+    folderId: ID(1),
+    title: "Old",
+    text,
+  });
+  assert.equal(made.ok, true, JSON.stringify(made.value));
+  warned(made.value);
+  const written = await call({
+    verb: "write",
+    documentId: chart,
+    etag: tag(first),
+    expectedRevisionId: first,
+    text,
+  });
+  assert.equal(written.ok, true, JSON.stringify(written.value));
+  warned(written.value);
+  assert.equal(saves.length, 1);
+  // The stored text is the text sent: the warning is never stored.
+  assert.equal(saves[0], text);
+  // An operations write on a chart still holding the old formula carries the warning too, and
+  // the old formula is kept as it was.
+  const head = docs.get(chart).headRevisionId;
+  const operated = await call({
+    verb: "write",
+    documentId: chart,
+    etag: tag(head),
+    expectedRevisionId: head,
+    operations: [{ op: "setText", slot: "subheader", show: false }],
+  });
+  assert.equal(operated.ok, true, JSON.stringify(operated.value));
+  warned(operated.value);
+  assert.equal(saves.length, 2);
+  assert.match(saves[1], new RegExp(`formula: ${number} - 90`));
+  // An old formula whose conversion the column's own rules refuse (its own result) gets the
+  // warning with no suggestion. No chart that loads holds one (the old checker refuses it as
+  // well), so the warning is asked of the chart object itself.
+  const [unsuggested, ...others] = chartFormulaWarnings({
+    data: {
+      columns: [
+        ...read.data.columns,
+        { key: "gap", label: "Gap", type: "number", formula: "gap - 90" },
+      ],
+    },
+  });
+  assert.equal(others.length, 0);
+  assert.equal(unsuggested.code, "old-formula-syntax");
+  assert.equal(unsuggested.severity, "warning");
+  assert.equal("suggestion" in unsuggested, false);
+  assert.doesNotMatch(unsuggested.message, /\(suggestion\)/);
+  // A formula of the language draws no such warning.
+  const clean = await call({
+    verb: "validate",
+    text: text.replace(`${number} - 90`, `{${number}} - 90`),
+  });
+  assert.equal(clean.ok, true, JSON.stringify(clean.value));
+  assert.deepEqual(
+    clean.value.diagnostics.filter(
+      (item) => item.code === "old-formula-syntax",
+    ),
+    [],
   );
 });
 

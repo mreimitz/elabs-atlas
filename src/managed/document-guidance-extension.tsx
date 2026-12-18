@@ -10,6 +10,7 @@ import type {
   MarkdownNode,
 } from "../documentation/documentation-markdown";
 import { headingIdsExtension } from "./document-heading-ids-extension";
+import { formulaExtensionFor } from "./document-formula-extension";
 import { highlightExtension } from "./document-highlight-extension";
 import { GuidanceBlock } from "./document-guidance-block";
 import { presentGuidance, type MdNode } from "./document-guidance";
@@ -25,10 +26,29 @@ export const guidanceExtension: MarkdownExtension = {
   },
 };
 
-/** The extensions a document body is drawn with: one stable array, so the text is parsed once. */
-export const DOCUMENT_BODY_EXTENSIONS: readonly MarkdownExtension[] = [
-  guidanceExtension,
-  headingIdsExtension,
-  // DG-194: `:mark[text]`.
-  highlightExtension,
-];
+const byToday = new Map<number, readonly MarkdownExtension[]>();
+
+/**
+ * The extensions a document body is drawn with: one stable array (per day), so the text is
+ * parsed once. DG-596: `today` is the day a publication was published, for its `TODAY()`.
+ */
+export function documentBodyExtensions(
+  today?: number,
+): readonly MarkdownExtension[] {
+  const kept = today === undefined ? undefined : byToday.get(today);
+  if (kept) return kept;
+  const list: readonly MarkdownExtension[] = [
+    // DG-596: `:value` and `:calc`; first, so it reads the whole tree before anything is cut.
+    formulaExtensionFor(today),
+    guidanceExtension,
+    headingIdsExtension,
+    // DG-194: `:mark[text]`.
+    highlightExtension,
+  ];
+  if (today !== undefined) byToday.set(today, list);
+  return list;
+}
+
+/** The extensions of a head's body (the real day). */
+export const DOCUMENT_BODY_EXTENSIONS: readonly MarkdownExtension[] =
+  documentBodyExtensions();

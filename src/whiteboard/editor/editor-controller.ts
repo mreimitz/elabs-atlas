@@ -43,12 +43,15 @@ import {
   group,
   insertObjects,
   removeGuide,
+  setValueName as setValueNameCommand,
   ungroup,
   updateObjects,
+  VALUE_TYPES,
   type ArrangeTarget,
   type ConnectEnd,
   type NewObject,
 } from "../../spec/whiteboard-edit.mjs";
+import { replaceCalc } from "../../spec/whiteboard-formulas.mjs";
 import {
   boundsOf,
   scaleObjects,
@@ -294,6 +297,8 @@ export interface EditorHost {
    * when other documents show one of them. DG-539: a walkthrough step too.
    */
   beforeRemoval?(parts: readonly RemovedPart[], remove: () => void): void;
+  /** DG-596: opens the card to name an object as a value or to change one of its calculations. */
+  openValueCard?(card: ValueCard): void;
   /** DG-535: Smart assist made a shape of a stroke; `keepStroke` gives the stroke back. */
   strokeFitted?(kind: "line" | "shape"): void;
   /** The board changed after that: the offer to keep the stroke ends. */
@@ -472,9 +477,14 @@ export interface BoardMenuTarget {
   locked: boolean;
 }
 
+/** A card the host shows over an object: its value name, or one calculation in its text. */
+export type ValueCard =
+  { mode: "name"; id: string } | { mode: "calc"; id: string; index: number };
+
 /** The context menu's entries (`EDITOR_LABELS.menu` names them, `BOARD_MENU` orders them). */
 export type BoardMenuCommand =
   | "edit-text"
+  | "use-as-value"
   | "open-asset"
   | "crop"
   | "choose-scene"
@@ -1447,8 +1457,10 @@ export class EditorController {
         if (gesture.touch) {
           // A tap: the object under it alone, or nothing (a locked one flashes its badge).
           this.flash(gesture.lockedHit);
-          if (!this.enterCellAt(gesture.inside, gesture.start))
+          if (!this.enterCellAt(gesture.inside, gesture.start)) {
             this.select(gesture.unit ? [gesture.unit] : []);
+            if (gesture.unit) this.openCalcCard(gesture.unit);
+          }
           return;
         }
         if (this.enterCellAt(gesture.inside, gesture.start)) return;
@@ -1456,6 +1468,7 @@ export class EditorController {
         if (!gesture.unit) this.select([]);
         else if (this.store.getSelection().length > 1)
           this.select([gesture.unit]);
+        if (gesture.unit) this.openCalcCard(gesture.unit);
         return;
       }
       case "move":
@@ -3009,6 +3022,44 @@ export class EditorController {
     };
   }
 
+  /** A plain click on a sticky, text or shape that draws a calculation opens its card. */
+  private openCalcCard(id: string): void {
+    if (this.tool !== "select" || !this.host.openValueCard) return;
+    const object = this.store.board?.objects.find((o) => o.id === id);
+    if (!object || object.locked || !VALUE_TYPES.includes(object.type)) return;
+    const drawn = this.store.getFormulas()?.drawn.get(id);
+    if (drawn && drawn.calcs.length > 0)
+      this.host.openValueCard({ mode: "calc", id, index: 0 });
+  }
+
+  /** Names an object as a value (or stops, with null): one history step. */
+  setValueName(id: string, name: string | null): boolean {
+    return this.run(
+      name ? EDITOR_LABELS.valueNamed(name) : EDITOR_LABELS.valueUnnamed,
+      setValueNameCommand(this.store.text, id, name, this.options()),
+      [id],
+    );
+  }
+
+  /** Writes calculation `index` of an object's text as `formula`: one history step. */
+  setCalcFormula(id: string, index: number, formula: string): boolean {
+    const object = this.store.board?.objects.find((o) => o.id === id);
+    const field = textFieldOf(object);
+    if (!object || !field) return false;
+    const text = String((object as Record<string, unknown>)[field] ?? "");
+    const next = replaceCalc(text, index, formula);
+    if (next === text) return true;
+    return this.run(
+      EDITOR_LABELS.calcChanged,
+      updateObjects(
+        this.store.text,
+        [{ id, set: { [field]: next } }],
+        this.options(),
+      ),
+      [id],
+    );
+  }
+
   /** The header of the menu: the object's words or kind, the count, or the board. */
   menuLabel(target: BoardMenuTarget): string {
     return pickLabel(this.store.board, target.ids);
@@ -3039,6 +3090,8 @@ export class EditorController {
     switch (command) {
       case "edit-text":
         return objects.length === 1 && textFieldOf(objects[0]) !== null;
+      case "use-as-value":
+        return objects.length === 1 && VALUE_TYPES.includes(objects[0]!.type);
       case "open-asset": {
         const placement =
           objects.length === 1 ? this.placementOf(objects[0]!.id) : null;
@@ -3081,6 +3134,10 @@ export class EditorController {
     switch (command) {
       case "edit-text":
         return this.beginText(target.ids[0]!);
+      case "use-as-value":
+        if (!this.host.openValueCard) return false;
+        this.host.openValueCard({ mode: "name", id: target.ids[0]! });
+        return true;
       case "tidy":
         return this.openTidy();
       case "line-style":

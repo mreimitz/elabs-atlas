@@ -1089,10 +1089,20 @@ async function runUpload(
       await shot(author, "chart-language");
     },
   );
-  // DG-559: a column worked out from the others, written with their labels.
+  // DG-559: a column worked out from the others, written with their labels. DG-596 M3: in the
+  // formula language (labels in braces), in the formula editor (Monaco: typed, not filled).
   await editor.locator('[data-data-action="add-column"]').click();
   const formula = author.locator('[data-part="chart-column-formula"]');
   const formulaField = formula.locator("[data-formula-field]");
+  // Monaco's own input surface; the <textarea> beside it is read-only.
+  const formulaInput = formulaField.locator(".native-edit-context").first();
+  const typeFormula = async (text) => {
+    await formulaInput.focus();
+    await author.keyboard.press("ControlOrMeta+a");
+    await author.keyboard.press("Backspace");
+    // Inserted as one piece: typed key by key, Monaco would close each brace itself.
+    await author.keyboard.insertText(text);
+  };
   await verify(
     `${who}: the type Formula opens the formula, and a wrong one is refused in words`,
     async () => {
@@ -1100,23 +1110,23 @@ async function runUpload(
         editor.locator('[data-column-type="3"]'),
         author.getByRole("option", { name: "Formula", exact: true }),
       );
-      await expect(formulaField).toBeFocused();
-      await formulaField.fill("Profit * 2");
-      await formulaField.press("Enter");
+      await expect(formulaInput).toBeFocused({ timeout: 15000 });
+      await typeFormula("{Profit} * 2");
+      await author.keyboard.press("Enter");
       await expect(
-        formula.locator('[data-part="chart-formula-problem"]'),
-      ).toHaveText("There is no column “Profit”.");
+        formulaField.locator('[data-slot="formula-problem"]'),
+      ).toContainText("Nothing here is called {Profit}.");
       await shot(author, "chart-formula-refused");
     },
   );
   await verify(
     `${who}: the formula fills its column, and a cell without a result says why`,
     async () => {
-      await formulaField.fill("Cost / (Gain - 7)");
-      await formulaField.press("Enter");
+      await typeFormula("{Cost} / ({Gain} - 7)");
+      await author.keyboard.press("Enter");
       await expect(formula).toHaveCount(0);
       await expect(editor.locator('[data-column-formula="3"]')).toHaveText(
-        "Cost / (Gain - 7)",
+        "{Cost} / ({Gain} - 7)",
       );
       await expect(editor.locator('[data-cell="r0c3"]')).toHaveText(
         "Division by 0",
@@ -1141,10 +1151,36 @@ async function runUpload(
         "Division by 0",
       );
       await editor.locator('[data-column-formula="3"]').click();
-      await formulaField.fill("Gain - Cost");
+      await typeFormula("{Gain} - {Cost}");
       await editor.locator('[data-cell="r0c0"]').click();
       await expect(formula).toHaveCount(0);
       await expect(editor.locator('[data-cell="r0c3"]')).toHaveText("0.5");
+      await expect(editor.locator('[data-cell="r1c3"]')).toHaveText("-1.75");
+    },
+  );
+  // DG-596 scenario 12 of the formula prototype: a running total, tried on a chosen row. The
+  // formula is tried only (Escape leaves the column as it was), so the saved chart is unchanged.
+  await verify(
+    `${who}: a running total is tried on the row the author chooses, named by its words`,
+    async () => {
+      await editor.locator('[data-column-formula="3"]').click();
+      await expect(formulaInput).toBeFocused({ timeout: 15000 });
+      await typeFormula("RUNNING({Cost})");
+      const tried = formulaField.locator('[data-slot="formula-value"]');
+      // The first row is tried to begin with: Cost 6.5, written in the chart's German.
+      await expect(tried).toContainText("Elm: 6,5");
+      // The second row, chosen by its number: 6.5 + 4 = 10.5.
+      await editor.locator('[data-sample-row="1"]').click();
+      await expect(tried).toContainText("Fir: 10,5");
+      await shot(author, "chart-formula-running-total");
+      // Escape closes the card without applying; a list that is open takes the first one.
+      await expect(async () => {
+        if ((await formula.count()) > 0) await author.keyboard.press("Escape");
+        await expect(formula).toHaveCount(0, { timeout: 1000 });
+      }).toPass({ timeout: 15000 });
+      await expect(editor.locator('[data-column-formula="3"]')).toHaveText(
+        "{Gain} - {Cost}",
+      );
       await expect(editor.locator('[data-cell="r1c3"]')).toHaveText("-1.75");
     },
   );
@@ -1207,7 +1243,7 @@ async function runUpload(
                   ["Elm", 6.5, 7, 0.5],
                   ["Fir", 4, 2.25, -1.75],
                 ]) &&
-              chart?.data?.columns?.[3]?.formula === "gain - cost" &&
+              chart?.data?.columns?.[3]?.formula === "{gain} - {cost}" &&
               !saved.includes("-1.75") &&
               chart?.encoding?.x === "name" &&
               chart?.encoding?.y?.join() === "cost,gain" &&

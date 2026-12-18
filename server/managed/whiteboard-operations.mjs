@@ -410,7 +410,7 @@ const OPERATIONS = {
 
 /** The keys each typed operation takes; any other key is refused, never ignored. */
 const TYPED_KEYS = {
-  insert: ["type", "box", "text", "style", "frameId", "ref"],
+  insert: ["type", "box", "text", "name", "style", "frameId", "ref"],
   arrange: ["ids", "to", "align", "distribute"],
   tidy: ["ids", "layout", "gap", "columns"],
   connected: ["from", "direction", "text", "type", "ref"],
@@ -985,8 +985,26 @@ function typed(name, text, op, call) {
           refuse("bad-argument", `A ${op.type} takes no text; use style.`);
         object[TEXT_KEY[op.type]] = op.text;
       }
+      // DG-596 (M7): a sticky, text or shape may be a named value a `:calc[{Name}]` reads; the
+      // board's validation refuses a name with braces or one the board already uses.
+      if (op.name !== undefined) {
+        if (!TEXT_KEY[op.type])
+          refuse(
+            "bad-argument",
+            `A ${op.type} takes no name; a sticky, text or shape does.`,
+          );
+        if (typeof op.name !== "string" || op.name.trim() === "")
+          refuse("bad-argument", "name must be a non-empty text.");
+        object.name = op.name;
+      }
       const textKey = TEXT_KEY[op.type];
-      Object.assign(object, style(textKey ? { [textKey]: "text" } : {}));
+      Object.assign(
+        object,
+        style({
+          ...(textKey ? { [textKey]: "text" } : {}),
+          ...(op.name === undefined ? {} : { name: "name" }),
+        }),
+      );
       result = insertObjects(text, [object], {
         ...options,
         ...(op.frameId === undefined ? {} : { frame: named(op.frameId) }),

@@ -43,6 +43,7 @@
  */
 import { toast } from "@elabs-ai/components-ui";
 import { Lock } from "lucide-react";
+import { ValueCardView } from "./value-card";
 import {
   memo,
   Suspense,
@@ -127,6 +128,7 @@ import { recallCamera, rememberCamera } from "../camera-memory";
 import {
   EditorController,
   type BoardMenuCommand,
+  type ValueCard,
   type BoardMenuTarget,
   type EditorHost,
   type PickerRequest,
@@ -249,6 +251,7 @@ export function WhiteboardEditor({
   // A command that opens a text runs once the menu has closed and let go of focus.
   const pending = useRef<(() => void) | null>(null);
   const [picking, setPicking] = useState<PickerRequest | null>(null);
+  const [valueCard, setValueCard] = useState<ValueCard | null>(null);
   const [selectionPanel, setSelectionPanel] = useState<SelectionPanel | null>(
     null,
   );
@@ -297,6 +300,7 @@ export function WhiteboardEditor({
       fitMs: glideMs,
       tidyMotion: tidyTiming,
       openTidy: (selection) => setSelectionPanel({ kind: "tidy", selection }),
+      openValueCard: setValueCard,
       openLineStyle: (selection) =>
         setSelectionPanel({ kind: "style", selection }),
       frame:
@@ -525,6 +529,8 @@ export function WhiteboardEditor({
             setSelectionPanel={setSelectionPanel}
             cellMenu={cellMenu}
             setCellMenu={setCellMenu}
+            valueCard={valueCard}
+            setValueCard={setValueCard}
             uploads={uploads}
             paste={paste}
             notices={notices}
@@ -848,6 +854,7 @@ const EditorZoom = memo(function EditorZoom({
 /** Commands that open a text field, a dialog or another page: they run after the menu has closed. */
 const OPENS_LATER = new Set<BoardMenuCommand>([
   "edit-text",
+  "use-as-value",
   "add-sticky",
   "add-text",
   "add-frame",
@@ -975,6 +982,8 @@ const EditorCanvas = memo(function EditorCanvas({
   setSelectionPanel,
   cellMenu,
   setCellMenu,
+  valueCard,
+  setValueCard,
   uploads,
   paste,
   notices,
@@ -991,6 +1000,8 @@ const EditorCanvas = memo(function EditorCanvas({
   /** The empty cell whose menu is open. */
   cellMenu: CellRef | null;
   setCellMenu: (cell: CellRef | null) => void;
+  valueCard: ValueCard | null;
+  setValueCard: (card: ValueCard | null) => void;
   uploads: ImageUploads;
   paste: BoardPaste;
   notices: ClipNoticeBox;
@@ -1551,6 +1562,14 @@ const EditorCanvas = memo(function EditorCanvas({
         focusCanvas={focusCanvas}
       />
 
+      {valueCard && (
+        <ValueCardView
+          controller={controller}
+          card={valueCard}
+          close={() => setValueCard(null)}
+          focusCanvas={focusCanvas}
+        />
+      )}
       <EditorTiles controller={controller} pointed={pointed} />
       <InkBar controller={controller} focusCanvas={focusCanvas} />
       <PendingBar controller={controller} focusCanvas={focusCanvas} />

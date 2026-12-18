@@ -1329,6 +1329,30 @@ export function updateObjects(text, updates, options = {}) {
   });
 }
 
+/** Types that can be used as a named value (DG-596). */
+export const VALUE_TYPES = Object.freeze(["sticky", "text", "shape"]);
+
+/**
+ * Uses a sticky, text or shape as a named value (`name` a text) or stops using it (`name` null
+ * or blank). A name another object has is refused as `invalid` (`duplicate-name`); a type that
+ * cannot hold a value, as `wrong-type`. A locked object refuses, as for any change.
+ */
+export function setValueName(text, id, name, options = {}) {
+  return run(text, common(options), (model) => {
+    const object = model.get(id, {
+      types: VALUE_TYPES,
+      verb: "use as a value",
+    });
+    const clear = name === null || (typeof name === "string" && !name.trim());
+    if (!clear && typeof name !== "string")
+      refuse("bad-argument", "A name is a text.");
+    model.unlocked([object.id], "change");
+    if (clear) delete object.name;
+    else object.name = name.trim();
+    return { ids: [object.id] };
+  });
+}
+
 /**
  * Removes objects (P5). A group, frame or layout goes with its members. Connectors bound to a
  * removed object, or to a cell of a removed layout, go too; removed IDs leave every member list; a group left with fewer than two
@@ -1730,6 +1754,8 @@ export function duplicate(text, ids, options = {}) {
       if (!copies.has(object.id)) continue;
       const copy = clone(object);
       copy.id = copies.get(object.id);
+      // A name is unique in the board: the copy is no second value (DG-596).
+      delete copy.name;
       shift(copy, offset, offset);
       if (Array.isArray(copy.members)) copy.members = copy.members.map(mapId);
       if (copy.type === "connector")

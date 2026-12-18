@@ -49,6 +49,8 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 import { blocksOf } from "./engine/blocks";
+import { FormulaCard, type FormulaCardTarget } from "./formula-card";
+import { formulaAtoms, insertFormulaAtom } from "./formula-card-model";
 import {
   createAtlasEditor,
   type AtlasEditorHandle,
@@ -350,6 +352,11 @@ function Surface({
     href: string;
     existing: boolean;
   } | null>(null);
+  // DG-596 (M5): the card of a value or calculation (a click on its result, or just inserted).
+  const [formulaCard, setFormulaCard] = useState<FormulaCardTarget | null>(
+    null,
+  );
+  const closeFormulaCard = useCallback(() => setFormulaCard(null), []);
   const [copied, setCopied] = useState(false);
   const linkFormId = useId();
   // DG-194: the Search and replace panel, opened from the top bar.
@@ -595,21 +602,26 @@ function Surface({
   // A save (and every other document operation) first takes a change the engine has not
   // reported yet, so the text it writes back (new heading ids) never replaces that change: a
   // block inserted just before an autosave stays.
+  // DG-596: a formula card's edit is reported the same way as soon as it is made.
+  const reportNow = useCallback(() => {
+    if (!handle || readOnly) return;
+    const doc = handle.view().state.doc;
+    if (reported.current !== null && doc.eq(reported.current)) return;
+    reported.current = doc;
+    const merged = mergeWriteBack(valueRef.current, handle.markdown(), {
+      blocksOf,
+      normalize: handle.normalize,
+    });
+    known.current = merged;
+    if (merged !== valueRef.current) onChangeRef.current(merged);
+  }, [handle, readOnly]);
   useLayoutEffect(() => {
     if (!handle || readOnly) return;
     return registerAuthoringFlush(() => {
-      const doc = handle.view().state.doc;
-      if (reported.current !== null && doc.eq(reported.current)) return true;
-      reported.current = doc;
-      const merged = mergeWriteBack(valueRef.current, handle.markdown(), {
-        blocksOf,
-        normalize: handle.normalize,
-      });
-      known.current = merged;
-      if (merged !== valueRef.current) onChangeRef.current(merged);
+      reportNow();
       return true;
     });
-  }, [handle, readOnly]);
+  }, [handle, readOnly, reportNow]);
 
   // DG-178: the Insert menu lists the current design pieces, so it is built again when an
   // administrator adds or retires one.
@@ -702,6 +714,35 @@ function Surface({
   }, [handle, hooks]);
   const openCaption = useCallback(() => openMediaOn("caption"), [openMediaOn]);
   const openSearch = useCallback(() => setSearching(true), []);
+  const insertFormula = useCallback(
+    (kind: "calc" | "value") => {
+      if (!handle) return;
+      const view = handle.view();
+      const made = insertFormulaAtom(view.state, kind);
+      if (!made) return;
+      view.dispatch(made.tr);
+      setFormulaCard({ pos: made.pos, fresh: true });
+    },
+    [handle],
+  );
+  // A click on a drawn value or result opens its card (not in a read-only document).
+  useEffect(() => {
+    if (!handle || readOnly) return;
+    const view = handle.view();
+    const onClick = (event: MouseEvent) => {
+      const hit = (event.target as Element | null)?.closest?.(
+        "[data-atlas-formula]",
+      );
+      if (!hit || !view.dom.contains(hit)) return;
+      const order = Array.from(
+        view.dom.querySelectorAll("[data-atlas-formula]"),
+      ).indexOf(hit);
+      const at = formulaAtoms(view.state.doc)[order];
+      if (at) setFormulaCard({ pos: at.pos, fresh: false });
+    };
+    view.dom.addEventListener("click", onClick);
+    return () => view.dom.removeEventListener("click", onClick);
+  }, [handle, readOnly]);
   const slot = useToolbarSlot();
   /** The bar's Search button; the bar itself when the button is folded into More. */
   const searchAnchor = useCallback(() => {
@@ -735,6 +776,7 @@ function Surface({
               : {}),
             openSearch,
             openCaption,
+            ...(readOnly ? {} : { insertFormula }),
           }
         : null,
     [
@@ -748,6 +790,7 @@ function Surface({
       replacePicture,
       openSearch,
       openCaption,
+      insertFormula,
     ],
   );
   const anchor = useMemo(
@@ -956,6 +999,15 @@ function Surface({
           hooks={hooks}
           startStep={media.step}
           onClose={() => setMedia(null)}
+        />
+      ) : null}
+      {formulaCard && handle && state ? (
+        <FormulaCard
+          handle={handle}
+          state={state}
+          target={formulaCard}
+          close={closeFormulaCard}
+          report={reportNow}
         />
       ) : null}
       {searching && handle && state ? (

@@ -699,11 +699,11 @@ test("internal: an :::internal block and an internal=true embed carry the mark, 
   assert.ok(plain.includes("Only for us."));
 });
 
-test("wiring: the preview's extensions draw the internal blocks, six extensions with DG-139's attached images, DG-169's footnotes and DG-194's highlight", () => {
+test("wiring: the preview's extensions draw the internal blocks, seven extensions with DG-139's attached images, DG-169's footnotes, DG-194's highlight and DG-596's formula values", () => {
   const build = M.createBodyExtensions();
   const body = text(":::internal", "Ours", ":::");
   const extensions = build(body, null);
-  assert.equal(extensions.length, 6);
+  assert.equal(extensions.length, 7);
   const html = renderToStaticMarkup(
     h(M.DocumentationMarkdown, { text: body, extensions }),
   );

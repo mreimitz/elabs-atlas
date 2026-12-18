@@ -999,6 +999,23 @@ test("every managed write transaction site is gated or a reviewed identity exemp
         exempted.push("operator chart conversion");
         continue;
       }
+      // DG-596: the operator command that rewrites a chart's old-language
+      // formulas in the formula language (scripts/convert-chart-formulas.mjs,
+      // run as atlas_runtime), like the DG-557 conversion above. No person or
+      // session, so nothing to authenticate or revoke. Each append is audited
+      // as chart.formulas.convert in the name of the old head's author, takes
+      // the row lock and refuses a chart someone holds an editing lock on,
+      // changes no rights, publishes nothing and notifies nobody; it appends
+      // one revision per chart. Matched by its exact opening.
+      if (
+        file === "chart-formula-conversion.mjs" &&
+        /^\s*async\s*\(tx\)\s*=>\s*\{\s*(?:\/\/[^\n]*\n\s*)*await tx\.documents\.lockIds\(\[id\]\);\s*await refuseLockedRevision\(tx, \{ documentId: id, actorId \}\);\s*const d = await tx\.documents\.append\(\{/.test(
+          args,
+        )
+      ) {
+        exempted.push("operator chart formula conversion");
+        continue;
+      }
       // DG-401: the setup wizard before any person exists. No person,
       // session or identity exists yet, so there is nothing for the gate to
       // authenticate or revoke: every write first checks, in the same
@@ -1263,6 +1280,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // DG-557: the operator's chart conversion, one document per transaction
     // (reviewed exemption above); its preview is a read.
     "chart-conversion-services.mjs": 1,
+    // DG-596: the operator's chart formula conversion, one chart per
+    // transaction (reviewed exemption above); its dry run is a read.
+    "chart-formula-conversion.mjs": 1,
     // DG-401: the setup token's issue and exchange, the organization step
     // and its settings write, each behind the open-setup check (reviewed
     // exemption above). Slice B added seven: the test sign-in's failure
@@ -1425,8 +1445,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   // DG-401 slice C1 one more: completion and the first administrator.
   // DG-399 sign-in settings two more: the test sign-in return's probe spend
   // and result record, which no session reaches. DG-521 one more: the
-  // daily request answer pruning.
-  assert.equal(exempted.length, 57);
+  // daily request answer pruning. DG-596 one more: the operator's chart
+  // formula conversion.
+  assert.equal(exempted.length, 58);
 });
 
 test("evidence time is taken before the first directory request", async () => {

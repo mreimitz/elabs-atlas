@@ -50,8 +50,13 @@ interface Construct {
   tokenize: (this: unknown, effects: Effects, ok: State, nok: State) => State;
 }
 
-/** The highlight's opening, `:mark[`, as character codes. */
-const MARK_OPEN = Array.from(":mark[", (ch) => ch.charCodeAt(0));
+/**
+ * The text directives the editor reads, each opening as character codes: the highlight and,
+ * DG-596, the value `:value[` and the calculation `:calc[`.
+ */
+const OPENINGS = [":mark[", ":value[", ":calc["].map((text) =>
+  Array.from(text, (ch) => ch.charCodeAt(0)),
+);
 
 const BACKSLASH = 92;
 const OPEN_BRACKET = 91;
@@ -66,6 +71,7 @@ const markAhead: Construct = {
   partial: true,
   tokenize(effects, ok, nok) {
     let index = 0;
+    let open = OPENINGS;
     let depth = 0;
     let escaped = false;
     const label: State = (code) => {
@@ -85,8 +91,9 @@ const markAhead: Construct = {
       return label;
     };
     const step: State = (code) => {
-      if (index === MARK_OPEN.length) return label(code);
-      if (code !== MARK_OPEN[index]) return nok(code);
+      if (open.some((word) => word.length === index)) return label(code);
+      open = open.filter((word) => word[index] === code);
+      if (open.length === 0) return nok(code);
       index += 1;
       effects.consume(code);
       return step;
@@ -114,7 +121,7 @@ function markTextConstruct(text: Construct): Construct {
 }
 
 /** remark plugin: block directives in and out, and the `:mark[text]` highlight. */
-export function remarkAtlasDirectives(this: ProcessorLike): void {
+export function remarkAtlasDirectives(this: ProcessorLike) {
   const data = this.data();
   const micromark = (data.micromarkExtensions ??= []);
   const from = (data.fromMarkdownExtensions ??= []);
@@ -141,9 +148,40 @@ export function remarkAtlasDirectives(this: ProcessorLike): void {
           !rule.atBreak
         ),
     ),
-    { character: ":", after: "mark\\[" },
+    { character: ":", after: "(?:mark|value|calc)\\[" },
   ];
   to.push(serializer);
+  return liftFormulaSources;
+}
+
+/** The node shape with a position, as the transformer reads it. */
+interface PositionedNode extends MdNode {
+  name?: string;
+  position?: { start?: { offset?: number }; end?: { offset?: number } };
+}
+
+/**
+ * DG-596: a `:value` or `:calc` is written back exactly as the author typed it, so its source
+ * text (from the parser's offsets) is kept on `data.source`; the stock serializer would escape
+ * the `*` of a formula.
+ */
+function liftFormulaSources(tree: MdNode, file: { value?: unknown }) {
+  const text = typeof file?.value === "string" ? file.value : null;
+  if (text === null) return;
+  const walk = (node: PositionedNode) => {
+    if (
+      node.type === "textDirective" &&
+      (node.name === "value" || node.name === "calc")
+    ) {
+      const from = node.position?.start?.offset;
+      const to = node.position?.end?.offset;
+      if (typeof from === "number" && typeof to === "number")
+        node.data = { ...(node.data ?? {}), source: text.slice(from, to) };
+      return;
+    }
+    (node.children as PositionedNode[] | undefined)?.forEach(walk);
+  };
+  walk(tree);
 }
 
 /** The heading id the grammar reads from `text`, and the text without it. */

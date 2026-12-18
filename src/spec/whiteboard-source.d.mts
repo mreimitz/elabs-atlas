@@ -112,8 +112,22 @@ export type ConnectorEnd =
  * and `locked` (false unless the source says true).
  */
 export type WhiteboardObject = (
-  | { id: string; type: "sticky"; box: Rect; text: string; color: ColorRole }
-  | { id: string; type: "text"; box: Rect; text: string; color: ColorRole }
+  | {
+      id: string;
+      type: "sticky";
+      box: Rect;
+      text: string;
+      color: ColorRole;
+      name?: string;
+    }
+  | {
+      id: string;
+      type: "text";
+      box: Rect;
+      text: string;
+      color: ColorRole;
+      name?: string;
+    }
   | {
       id: string;
       type: "shape";
@@ -123,6 +137,7 @@ export type WhiteboardObject = (
       color: ColorRole;
       line: LineStyle;
       pattern: Pattern;
+      name?: string;
     }
   | {
       id: string;

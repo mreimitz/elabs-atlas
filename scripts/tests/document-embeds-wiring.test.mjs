@@ -272,5 +272,5 @@ test("the extensions keep their identity for the same text and references", () =
   assert.equal(body(TEXT, r), first);
   assert.notEqual(body(TEXT, refs()), first);
   assert.notEqual(body(TEXT + "x", r), first);
-  assert.equal(first.length, 6); // guidance, heading ids, highlight, embeds, attached images, footnotes
+  assert.equal(first.length, 7); // formula values, guidance, heading ids, highlight, embeds, attached images, footnotes
 });

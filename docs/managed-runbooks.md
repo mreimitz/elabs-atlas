@@ -430,11 +430,59 @@ Every secret is in [Key Vault secrets](managed-deployment.md#key-vault-secrets).
 
 **Not verified live.** The tool is tested against a disposable PostgreSQL only (`scripts/integration/managed-trash-purge.test.mjs`), as the test database's owner in place of the migration role. It has never run on Azure.
 
+## 12. Convert chart formulas (DG-596)
+
+**What it does.** `scripts/convert-chart-formulas.mjs` moves every saved chart's formulas from the chart language of DG-559 (`revenue / total(revenue, month)`) to the Atlas formula language (`{revenue} / SUM(ALLROWS({revenue}, {month}))`; the table is in `planning/Roadmap/DG-596-formula-language/item.md`, "Chart conversion"). It reads each chart, in the Trash too, at its **head revision only**; published revisions and pins keep drawing from what they hold. Before it writes anything for a chart it proves, on the chart's current data, that the old language and the new formulas compute the same values (an empty cell the old language reported may become an error cell). A chart that passes gets **one** new revision, message "Formulas moved to the Atlas formula language". Where a formula reads an empty cell, the stored formula is wrapped to keep today's result, and the chart is listed as `wrapped`. A chart that fails the proof, or changed or was being edited while the run read it, **keeps its old formulas** and is listed with a reason. Until a chart is converted, the server keeps drawing its old formula with the old language, so nothing changes for anyone before the run.
+
+**Rule of the item (decision 48).** The dry run on a **copy of production** comes first, and the owner reads its report before the command runs in production.
+
+**Preconditions.**
+
+- The server runs a release that carries this command; use that release's **atlas-ops** image (the image the `atlas-migrate` job runs: `az containerapp job show --resource-group <rg> --name atlas-migrate --query 'properties.template.containers[0].image' -o tsv`). No Azure job runs the conversion: you run the image yourself, with Docker, on a machine that reaches the private database (as for 8a without the job); pull it first with `az acr login --name <registry>`, which needs the AcrPull role on the registry.
+- The database credential: the runtime credential, `atlas-database-url` in Key Vault (the one `atlas-admin` uses as `ATLAS_ADMIN_DATABASE_URL`). TLS is verified unless `ATLAS_ADMIN_DATABASE_TLS=disable`; for a private CA, mount its certificate read-only and name the file in `ATLAS_ADMIN_DATABASE_CA`. The command never falls back to `PG*` variables or defaults.
+- For `--apply`, your own Atlas person ID (`GET /api/v1/admin/users`), holding an active **Atlas administrator grant**, not suspended and not ineligible. Membership of the company administrator group alone is not enough: the command cannot see groups.
+
+**Command.** Put the database URL in your shell's environment without typing it into the history (`read -rs ATLAS_ADMIN_DATABASE_URL; export ATLAS_ADMIN_DATABASE_URL`, then paste it) and pass it to the container by name, never as a value on the command line:
+
+```sh
+docker run --rm --read-only --cap-drop=ALL --env ATLAS_ADMIN_DATABASE_URL \
+  <atlas-ops image> node scripts/convert-chart-formulas.mjs --dry-run
+```
+
+| Argument          | Meaning                                                                                                                            |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `--dry-run`       | The proof: works out every chart, writes nothing. Exactly one of `--dry-run` and `--apply` is required; there is no default.       |
+| `--apply`         | Writes the revisions. Needs `--actor`.                                                                                             |
+| `--actor <uuid>`  | The Atlas administrator the audit rows carry (each revision keeps its author). Refused with `--dry-run`.                           |
+| `--json`          | Prints the full report as JSON on standard output (redirect it to a file on your machine: `… --dry-run --json > report.json`).     |
+| `--report <path>` | Writes the full JSON report to a new file inside the container (never overwrites one); needs a writable mount, so prefer `--json`. |
+
+Exit codes: 0 done and no chart failed, 1 refused or at least one chart failed (the report is still printed), 2 usage. A refusal prints only a code and a fixed message, never the connection string.
+
+**The report.** One line of counts, `Charts <n>: converted <n>, wrapped <n>, skipped <n>, failed <n>`, then the skipped charts by reason (`no-formulas`, `already-new` from an earlier run, `unchanged` when the formulas read the same in both languages, `gone`) and the number of old reported cells that become error cells, then one line per wrapped chart (its wrapped columns) and per failed chart (reason and message). Failure reasons: `values-differ` (with the first differing cells), `too-long` (over the chart format's 1,000-character formula limit), `unreadable-formula`, `mixed-formulas`, `text-rewrite`, `invalid-result`, `proof-failed`, `plan-failed`; with `--apply` also `changed-during-run`, `locked` (someone was editing: the next run tries again) and `write-failed`. The JSON report adds the run ID (`run`), each converted chart's ID and its old and new revision, and the ID and title of each wrapped and failed chart. It holds production content (titles and cell values): give it to the owner, not to a shared channel.
+
+**Steps.**
+
+1. **Copy production.** Restore the production database into a new, isolated server as of now, as in 8b step 3 (`az postgres flexible-server restore … --restore-time <now>`). Its roles and passwords are production's; point the URL's host at the copy's FQDN.
+2. **Proof on the copy.** `--dry-run --json > copy-dry-run.json` against the copy, and once more without `--json` for the readable summary. Optionally rehearse the writes on the copy: `--apply --actor <your person ID>`, then a second `--dry-run`, which must report `converted 0` (every converted chart is now `already-new`) and fail only the charts the first run listed.
+3. **The owner reads the copy's report** and agrees to the production run. Charts listed as failed stay in the old language after the run; the item decides what happens to them.
+4. **Production, dry run.** The same dry run against production. Its counts should match the copy's, apart from charts saved since the copy; read any new failure before you go on.
+5. **Production, apply.** `--apply --actor <your person ID>`, keeping the report (`--json > production-apply.json`). Each chart is its own transaction, so an interruption leaves every chart fully old or fully new.
+6. **Rerun** the same command whenever it stopped half way or listed `changed-during-run` or `locked`: converted charts are skipped as `already-new`, failed ones are tried again, and nothing is written twice. A run that converts nothing writes nothing.
+7. Remove the copy of production once the owner agrees; it holds production data.
+
+**Expected audit record.** One row per converted chart, with you as actor (the revision itself keeps the chart's author), action `chart.formulas.convert`, the chart's ID as `resource_id` and `chart-formula-conversion:<run ID>` as `request_id` (the run ID is the first line of the text report, and the `run` field of the JSON report).
+
+**Verify.** `SELECT count(*) FROM audit WHERE action = 'chart.formulas.convert' AND request_id = 'chart-formula-conversion:<run ID>'` equals the report's `converted`; each converted chart's history shows one revision "Formulas moved to the Atlas formula language"; a dry run after the run reports `converted 0`.
+
+**Not verified live.** The command is tested with a stand-in database (`scripts/tests/chart-formula-conversion.test.mjs`) and against a disposable PostgreSQL (`scripts/integration/managed-chart-formula-conversion.test.mjs`); `pnpm smoke:ops` runs its dry run in the atlas-ops image as `atlas_runtime` on an empty database. It has never run against a copy of production or on Azure: that run is part of the item's acceptance.
+
 ## What these runbooks do not cover
 
 - Fleet-wide session revocation, a group-level "revoke" route, reading audit rows through Atlas (DG-499; today through the reader role above), and break-glass access to content: not implemented.
 - A scheduled Trash purge, and any retention period for it (runbook 11, switched off until G-RETENTION).
 - A maintenance mode, an Azure job for the restore tool, and rebuilding an empty server from the git backup: not implemented (runbook 8).
+- An Azure job for the chart formula conversion: the operator runs the atlas-ops image by hand (runbook 12).
 - A rehearsed alert: no alert has fired on a deployment yet, and no owner or escalation path is named (DG-456).
 - Measured restore times, and a restore run by an operator other than the runbook's author: DG-456 (pilot acceptance).
 - The agreed revocation window, deleted-document retention and the real administrator group: owner decisions and live Entra checks in DG-456 (pilot acceptance) and G-IDENTITY.

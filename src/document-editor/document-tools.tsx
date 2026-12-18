@@ -83,6 +83,8 @@ import {
   Blocks,
   Link as Reference,
   MessageSquarePlus,
+  Calculator,
+  Hash,
 } from "lucide-react";
 import type { Ctx } from "@milkdown/kit/ctx";
 import {
@@ -240,6 +242,11 @@ export interface DocumentToolContext {
    * chart block with its starter content, as before (a page that saves no charts).
    */
   insertChart?(): void;
+  /**
+   * DG-596 (M5): Insert › Calculation and Value: puts a starter directive at the caret and opens
+   * its card. Absent: the page has no card (a story slide's text), and neither choice is shown.
+   */
+  insertFormula?(kind: "calc" | "value"): void;
   /** DG-161: opens the media editor for the selected picture or figure (DG-177: any reference). */
   openMedia(): void;
   /**
@@ -307,6 +314,12 @@ export const DOCUMENT_TOOL_LABELS = {
   reference: "Diagram or reference…",
   /** DG-165: one of the document's blocks (a chart, a table, a pricing table…). */
   documentBlock: "Block…",
+  calculation: "Calculation",
+  calculationSubtext:
+    "A result worked out from values, such as a total with VAT.",
+  formulaValue: "Value",
+  formulaValueSubtext:
+    "A named number, date or text other calculations can use.",
   insertMedia: "Media",
   insertText: "Text blocks",
   insertLayout: "Bands and layout",
@@ -1440,6 +1453,31 @@ export function documentToolGroups(
                   ? c.insertChart()
                   : dispatch(c, insertBrandBlock(c.state, name)),
             })),
+            // DG-596 (M5): after the other Data choices, a calculation and a value in running text, each with its card.
+            {
+              id: "formula-calc",
+              label: t.calculation,
+              icon: Calculator,
+              group: t.insertData,
+              aliases: ["calc", "formula", "sum", "total", "result"],
+              subtext: t.calculationSubtext,
+              isShown: (c) => c.insertFormula !== undefined,
+              isEnabled: (c) =>
+                !c.readOnly && c.state.selection.$from.parent.inlineContent,
+              run: (c) => c.insertFormula?.("calc"),
+            },
+            {
+              id: "formula-value",
+              label: t.formulaValue,
+              icon: Hash,
+              group: t.insertData,
+              aliases: ["number", "variable", "constant", "name"],
+              subtext: t.formulaValueSubtext,
+              isShown: (c) => c.insertFormula !== undefined,
+              isEnabled: (c) =>
+                !c.readOnly && c.state.selection.$from.parent.inlineContent,
+              run: (c) => c.insertFormula?.("value"),
+            },
           ],
         },
       ],

@@ -475,6 +475,8 @@ import { whiteboardPrecisionWalk } from "./helpers/whiteboard-precision-walk.mjs
 import { runChartCreateWalk } from "./helpers/chart-create-walk.mjs";
 import { runChartInsertWalk } from "./helpers/chart-insert-walk.mjs";
 import { runDocumentPercentAreaWalk } from "./helpers/document-percent-area-walk.mjs";
+import { runDocumentFormulaWalk } from "./helpers/document-formula-walk.mjs";
+import { runWhiteboardFormulaWalk } from "./helpers/whiteboard-formula-walk.mjs";
 import { runOwnedChartWalk } from "./helpers/owned-chart-walk.mjs";
 import { runChartPlaceWalk } from "./helpers/chart-place-walk.mjs";
 import { runChartFormsWalk } from "./helpers/chart-forms-walk.mjs";
@@ -100540,6 +100542,41 @@ async function chartEditWalk(origin, people) {
 }
 
 /**
+ * DG-596: values and calculations in a document. Insert > Value and Calculation write the
+ * directives, Escape closes a list before the card, a published copy keeps its results, and the
+ * formula editor's IntelliSense scenarios run in the calculation card
+ * (scripts/tests/helpers/document-formula-walk.mjs).
+ */
+async function documentFormulaWalk(origin, people) {
+  await runDocumentFormulaWalk(origin, people, {
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    headOf,
+    personalRootId,
+    openDocumentEditor,
+    toolShown,
+    chooseSourceEditor,
+    saveSettles,
+  });
+}
+
+/**
+ * DG-596: named stickies and a calculation on a whiteboard follow a changed value without a
+ * reload; a calculation that needs itself shows a dash (scripts/tests/helpers/whiteboard-formula-walk.mjs).
+ */
+async function whiteboardFormulaWalk(origin, people) {
+  await runWhiteboardFormulaWalk(origin, people, {
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    personalRootId,
+  });
+}
+
+/**
  * DG-556: the author edits on the chart itself: texts typed where they stand, a note, a range and a
  * reference line added, dragged, moved by key and removed on the drawing, a series made the story,
  * and the period set on the bar below. Done saves every position as a value of the data. The
@@ -105117,6 +105154,8 @@ function walkSteps(origin) {
     admin(chartPlaceWalk),
     admin(chartFormsWalk),
     adminAndReader(chartEditWalk),
+    admin(documentFormulaWalk),
+    admin(whiteboardFormulaWalk),
     admin(chartOnChartWalk),
     // Its story names the corporate design, release starter content: without it the create is 422.
     adminAndReader(chartStoryWalk, starter),

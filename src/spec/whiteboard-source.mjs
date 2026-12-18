@@ -12,10 +12,12 @@
  *   style: { line: clean, pattern: solid }          # board defaults by role; optional
  *   overview: { x: -400, y: -300, w: 1600, h: 900 } # saved overview, board units; optional
  *   objects:                      # required; list order is the z-order (first is bottom)
- *     - { id, type: sticky, box, text?, color? }
- *     - { id, type: text, box, text, color? }
+ *     - { id, type: sticky, box, text?, color?, name? }
+ *     - { id, type: text, box, text, color?, name? }
  *     - { id, type: shape, shape: rect|rounded|ellipse|diamond|triangle|cylinder, box, label?,
- *         color?, line?, pattern? }      # rounded is a rounded rectangle
+ *         color?, line?, pattern?, name? }      # rounded is a rounded rectangle
+ *     # `name` (sticky, text, shape) makes the object a named value a `:calc[{Name}]` can read;
+ *     # unique in the board (`duplicate-name`), no braces
  *     - { id, type: connector, from: <end>, to: <end>, label?, color?, line?, pattern?,
  *         arrow?: none|start|end|both }
  *         # <end> is { object: <object or layout cell id>, anchor: top|right|bottom|left|center } or
@@ -279,11 +281,14 @@ const ROOT_KEYS = [
 ];
 /** Per object type: required keys, then optional keys (besides `id` and `type`). */
 const OBJECT_FIELDS = {
-  sticky: [["box"], ["text", "color"]],
-  text: [["box", "text"], ["color"]],
+  sticky: [["box"], ["text", "color", "name"]],
+  text: [
+    ["box", "text"],
+    ["color", "name"],
+  ],
   shape: [
     ["shape", "box"],
-    ["label", "color", "line", "pattern"],
+    ["label", "color", "line", "pattern", "name"],
   ],
   connector: [
     ["from", "to"],
@@ -658,6 +663,27 @@ function checkName(report, value, segments) {
     );
 }
 
+/** A value name: a non-empty text without braces (it is written `{Name}` in a calculation). */
+function checkValueName(report, value, segments) {
+  if (typeof value !== "string" || value.trim() === "") {
+    report.add(
+      "wrong-type",
+      segments,
+      `Expected a non-empty name, got ${describe(value)}.`,
+    );
+    return false;
+  }
+  if (/[{}]/u.test(value)) {
+    report.add(
+      "out-of-range",
+      segments,
+      "A name cannot hold `{` or `}`; a calculation writes it as `{Name}`.",
+    );
+    return false;
+  }
+  return true;
+}
+
 function checkEnum(report, value, segments, choices) {
   if (typeof value !== "string")
     report.add(
@@ -873,6 +899,8 @@ export function validateWhiteboard(value, options = {}) {
   /** [source id, target id, path, expected ("bindable" | type | "area" | "any")] */
   const references = [];
   const layouts = [];
+  /** Lower-cased names of the objects used as values (DG-596). */
+  const valueNames = new Set();
   let placements = 0;
 
   const objects = value.objects;
@@ -942,7 +970,18 @@ export function validateWhiteboard(value, options = {}) {
           report.add("out-of-range", fieldAt, "`gap` cannot be below zero.");
       } else if (key in ENUMS && !(type === "layout" && key === "title"))
         checkEnum(report, field, fieldAt, ENUMS[key]);
-      else if (TEXT_KEYS.has(key)) checkText(report, field, fieldAt);
+      else if (key === "name") {
+        if (checkValueName(report, field, fieldAt)) {
+          const folded = field.trim().toLowerCase();
+          if (valueNames.has(folded))
+            report.add(
+              "duplicate-name",
+              fieldAt,
+              `Another object is named ${describe(field)}; a calculation names a value by its name.`,
+            );
+          valueNames.add(folded);
+        }
+      } else if (TEXT_KEYS.has(key)) checkText(report, field, fieldAt);
       else if (key === "media" || key === "asset" || key === "part")
         checkName(report, field, fieldAt);
       else if (key === "members")
@@ -1532,6 +1571,8 @@ export function normalizeWhiteboard(value) {
           out[key] = key === "gap" ? (field ?? LAYOUT_GAP) : clone(field);
         continue;
       }
+      // A name is stated only when the author gave one.
+      if (key === "name" && (field === undefined || field === null)) continue;
       out[key] =
         field === undefined || field === null
           ? (defaults[key] ?? inherited?.[key] ?? null)

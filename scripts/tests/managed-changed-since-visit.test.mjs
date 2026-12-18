@@ -310,6 +310,11 @@ test("the MCP docs and the skill reference document the tool at contract 3.10.0"
   );
   assert.ok(
     mcp.includes(
+      "`5.0.0` (API contract 1.99.0, DG-596) is a breaking change: one formula language now serves charts, documents, stories and whiteboards",
+    ),
+  );
+  assert.ok(
+    mcp.includes(
       "`4.77.0` (API contract 1.97.0, DG-542) lets an assistant export a whiteboard",
     ),
   );

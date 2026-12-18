@@ -26,6 +26,12 @@ import {
 const ref = (name) => ({ $ref: `#/$defs/${name}` });
 const text = { type: "string" };
 const name = { type: "string", pattern: "\\S" };
+const valueName = {
+  description:
+    "Makes the object a named value that a calculation reads as `{Name}`; unique in the board, no braces.",
+  type: "string",
+  pattern: "^[^{}]*\\S[^{}]*$",
+};
 
 /** Every object type takes `locked` (default false): a locked object stays put. */
 const locked = {
@@ -250,19 +256,25 @@ const schema = {
         objectType(
           "sticky",
           ["box"],
-          { box: ref("rect"), text, color: ref("color") },
+          { box: ref("rect"), text, color: ref("color"), name: valueName },
           "A sticky note.",
         ),
         objectType(
           "text",
           ["box", "text"],
-          { box: ref("rect"), text, color: ref("color") },
+          { box: ref("rect"), text, color: ref("color"), name: valueName },
           "Free text.",
         ),
         objectType(
           "shape",
           ["shape", "box"],
-          { shape: { enum: SHAPES }, box: ref("rect"), label: text, ...drawn },
+          {
+            shape: { enum: SHAPES },
+            box: ref("rect"),
+            label: text,
+            ...drawn,
+            name: valueName,
+          },
           "A shape with an optional label; `rounded` is a rounded rectangle.",
         ),
         objectType(

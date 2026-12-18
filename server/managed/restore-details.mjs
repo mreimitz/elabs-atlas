@@ -49,6 +49,7 @@ export const RESTORE_DETAIL_PARTS = Object.freeze({
   comments: "comments",
   contentDetails: "Media and imported files",
   themeArtwork: "theme artwork",
+  reviewHistory: "publications and proposals",
 });
 /** The record files one run reads into memory; pictures are read one at a time. */
 export const RESTORE_DETAIL_MAX_BYTES = 256 * 1024 * 1024;
@@ -134,6 +135,15 @@ function blocksOf(value) {
       deleted,
       pinned,
       latest,
+      // Under their own ids only where the document's history comes back with them.
+      pinnedRevisionId: shown,
+      headRevisionId: head,
+      revisions: list(b.revisions).map((r) => ({
+        revisionId: r.revisionId,
+        number: r.number,
+        contentHash: text(r.contentHash),
+        definition: r.definitionYaml,
+      })),
     };
   });
 }
@@ -195,9 +205,11 @@ function parentsFirst(folders) {
  * Reads what the backup holds about the documents of `locals` (each
  * `{sourceDocumentId, kind, text}`). `details` is `{sections, read}`: the
  * manifest's sections by name, and the caller's reader of one listed file.
- * Returns `{lacks, of, artwork, read}`: the parts the backup does not have,
- * each document's parts, the theme artwork by bare hash, and a reader that
- * checks length and hash. Pictures are only listed, never read here.
+ * Returns `{lacks, of, artwork, read, section, readRecord}`: the parts the
+ * backup does not have, each document's parts, the theme artwork by bare hash,
+ * a reader that checks length and hash, and for restore-history.mjs the same
+ * access to a section and to one record file. Pictures are only listed, never
+ * read here.
  */
 export async function readRestoreDetails(details, locals) {
   const sections = details?.sections ?? {};
@@ -294,6 +306,11 @@ export async function readRestoreDetails(details, locals) {
       mediaFolders: [],
       mediaItems: [],
       importedFrom: null,
+      // What the document is to others; an older backup does not say.
+      copiedFrom: null,
+      publishedAs: null,
+      memberOfPackage: null,
+      packageDraftMembers: [],
     };
     if (contentFiles.has(id)) {
       const c = await readRecord(
@@ -324,6 +341,25 @@ export async function readRestoreDetails(details, locals) {
           assetId: uuid(c.importedFrom.assetId),
           file: storedFile(c.importedFrom),
         };
+      if (c.copiedFrom)
+        d.copiedFrom = {
+          documentId: uuid(object(c.copiedFrom).documentId),
+          publicationId: uuid(c.copiedFrom.publicationId),
+          revisionId: uuid(c.copiedFrom.revisionId),
+        };
+      if (c.publishedAs) d.publishedAs = uuid(c.publishedAs);
+      if (c.memberOfPackage)
+        d.memberOfPackage = {
+          packageDocumentId: uuid(object(c.memberOfPackage).packageDocumentId),
+          kind: text(c.memberOfPackage.kind),
+          name: text(c.memberOfPackage.name),
+          joinedAt: time(c.memberOfPackage.joinedAt),
+        };
+      d.packageDraftMembers = list(c.packageDraftMembers ?? []).map((m) => ({
+        documentId: uuid(object(m).documentId),
+        draftDocumentId: uuid(m.draftDocumentId),
+        createdAt: time(m.createdAt),
+      }));
     }
     // What the text shows: the blocks it names, each at the version the document showed.
     const named = new Set(kind === "doc" ? blockIdsOf(source) : []);
@@ -367,6 +403,8 @@ export async function readRestoreDetails(details, locals) {
       ]),
     ),
     read,
+    section,
+    readRecord: (f, format) => readRecord(file(f), format),
   };
 }
 function tagsOf(labels) {
@@ -534,7 +572,11 @@ async function storeObject(tx, byteStore, { id, file: f, bytes }) {
  * the result says so). An object already stored with these bytes is used as
  * it is; `alone` asks for one nothing else refers to.
  */
-async function storePicture(tx, { byteStore, read }, { id, file: f, alone }) {
+export async function storePicture(
+  tx,
+  { byteStore, read },
+  { id, file: f, alone },
+) {
   const held = (await tx.restores.assetObjects([id])).get(id);
   if (held && !alone) {
     if (!held.validated || held.contentHash !== f.contentHash)
@@ -598,7 +640,7 @@ export async function storeThemeArtwork(
 }
 
 /** A title no live block of `titles` (lower-case titles) holds; takes it. */
-function freeTitle(titles, title) {
+export function freeTitle(titles, title) {
   for (let n = 1; ; n++) {
     const candidate = suffixedBlockTitle(title, n);
     if (isBlockTitle(candidate) && !titles.has(candidate.toLowerCase())) {
@@ -612,12 +654,13 @@ function freeTitle(titles, title) {
  * Before a version is stored, inside its transaction: the pictures and blocks
  * it names, so the version's own rules link the one and pin the other.
  * Returns `{assetIds, refused}`: the pictures to link to the version, and how
- * many the picture rules refused.
+ * many the picture rules refused. `history` is whether the document's earlier
+ * versions are there already, with their blocks (restore-history-write.mjs).
  */
 export async function writeBeforeVersion(
   tx,
   io,
-  { plan, details: d, documentId, create, actorId, at },
+  { plan, details: d, documentId, create, history = false, actorId, at },
 ) {
   const assetIds = [],
     refusedIds = new Set();
@@ -634,7 +677,7 @@ export async function writeBeforeVersion(
     if (!stored) refusedIds.add(id);
     else if (plan.pictures.includes(id)) assetIds.push(id);
   }
-  if (create) {
+  if (create && !history) {
     // Live blocks first: a deleted one may share a title with a live one.
     const titles = new Set();
     for (const b of [...plan.blocks].sort((x, y) => x.deleted - y.deleted))
@@ -648,7 +691,7 @@ export async function writeBeforeVersion(
         actorId,
         createdAt: at,
       });
-  } else if (plan.blocks.length) await reviseBlocks();
+  } else if (!create && plan.blocks.length) await reviseBlocks();
   return { assetIds, refused: refusedIds };
 
   // A live document's blocks take the backed-up version as their next one; nothing is lost.
@@ -712,6 +755,7 @@ export async function writeAfterVersion(
     documentId,
     revisionId,
     create,
+    history = false,
     keepsId,
     assetIds,
     refused,
@@ -720,7 +764,7 @@ export async function writeAfterVersion(
   },
 ) {
   if (create) {
-    for (const b of plan.blocks) {
+    for (const b of history ? [] : plan.blocks) {
       if (b.deleted)
         await tx.documentBlocks.remove({
           documentId,

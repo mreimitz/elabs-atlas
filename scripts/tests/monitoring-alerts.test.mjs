@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { logRequestFailed } from "../../server/managed/http.mjs";
+import { recordRestoreTestStatus } from "../../server/managed/restore-test-status.mjs";
+import { restoreTestLine } from "../restore-test.mjs";
 
 /**
  * DG-81 acceptance, "injected failures generate actionable alerts": the log
@@ -305,6 +307,47 @@ const loginRefusedRows = (count, minutesAgo = 3) =>
     }),
   );
 
+/** The app's daily line on the restore tests, as the job itself writes it. */
+async function restoreStatusRow(
+  minutesAgo,
+  { documents = {}, database = {}, limitDays = 90 },
+) {
+  const DAY = 24 * 60 * MINUTE;
+  const at = NOW - minutesAgo * MINUTE;
+  const kind = ({ failing = false, passedDaysAgo = null }) => ({
+    failing,
+    lastPassAt:
+      passedDaysAgo === null ? null : new Date(at - passedDaysAgo * DAY),
+  });
+  let row = null;
+  await recordRestoreTestStatus({
+    store: {
+      read: (work) =>
+        work({
+          scheduledJobs: {
+            restoreTests: async () => ({
+              documents: kind(documents),
+              database: kind(database),
+              installedAt: new Date(at - 400 * DAY),
+            }),
+          },
+        }),
+    },
+    tenantId: "a7a50000-0000-4000-8000-000000000001",
+    log: (entry) => (row = consoleRow(minutesAgo, entry)),
+    limitDays,
+    clock: () => at,
+  });
+  return row;
+}
+/** The line a restore test of the job leaves. */
+const restoreTestRow = (minutesAgo, test) =>
+  consoleRow(
+    minutesAgo,
+    restoreTestLine({ kind: "documents", recorded: true, ...test }),
+    { app: "", job: "atlas-restore" },
+  );
+
 /** A healthy day: a backup 3 hours ago, answered checks, ordinary requests, a ready probe. */
 const BASELINE = [
   consoleRow(
@@ -329,6 +372,14 @@ const BASELINE = [
   ...requestFailedRows(20, { status: 409 }),
   ...requestFailedRows(1),
   consoleRow(5, { event: "server-started", version: "1.0.0" }),
+  await restoreStatusRow(60 * 11, {
+    documents: { passedDaysAgo: 12 },
+    database: { passedDaysAgo: 90 },
+  }),
+  restoreTestRow(60 * 12, {
+    outcome: "passed",
+    counts: { restorable: 40, heldBack: 2, unusable: 0 },
+  }),
   systemRow(10, "Probe of StartUp succeeded"),
   systemRow(
     10,
@@ -338,13 +389,14 @@ const BASELINE = [
 
 // ---- tests ----------------------------------------------------------------
 
-test("the rules read from the module are the six log alerts with resolved text", () => {
+test("the rules read from the module are the seven log alerts with resolved text", () => {
   assert.deepEqual(ALERTS.map((alert) => alert.key).sort(), [
     "backup-stale",
     "directory-unavailable",
     "job-failed",
     "login-refused",
     "probe-failed",
+    "restore-test",
     "server-errors",
   ]);
   for (const alert of ALERTS) {
@@ -439,6 +491,56 @@ const INJECTIONS = [
     ],
     ["probe-failed"],
   ],
+  [
+    "a restore test fails",
+    [restoreTestRow(2, { outcome: "failed", code: "backup-integrity-failed" })],
+    ["restore-test"],
+  ],
+  [
+    "a restore test fails and cannot be recorded",
+    [
+      restoreTestRow(2, {
+        outcome: "failed",
+        code: "git-fetch-failed",
+        recorded: false,
+      }),
+    ],
+    ["restore-test"],
+  ],
+  [
+    "the last restore test of a kind is still a failed one",
+    [
+      await restoreStatusRow(60 * 11, {
+        documents: { passedDaysAgo: 1 },
+        database: { failing: true, passedDaysAgo: 1 },
+      }),
+    ],
+    ["restore-test"],
+  ],
+  [
+    "a restore test was missed: the last one of the database passed 91 days ago",
+    [
+      await restoreStatusRow(60 * 11, {
+        documents: { passedDaysAgo: 12 },
+        database: { passedDaysAgo: 91 },
+      }),
+    ],
+    ["restore-test"],
+  ],
+  [
+    "a restore test was missed: the documents pass, the database was never tested",
+    [
+      await restoreStatusRow(60 * 11, {
+        documents: { passedDaysAgo: 12 },
+      }),
+    ],
+    ["restore-test"],
+  ],
+  [
+    "a restore test was missed: none ever passed",
+    [await restoreStatusRow(60 * 11, {})],
+    ["restore-test"],
+  ],
 ];
 
 for (const [name, rows, expected] of INJECTIONS)
@@ -465,7 +567,7 @@ test("injected failure: no backup succeeded for 26 hours fires backup-stale", ()
   );
 });
 
-test("near misses fire nothing", () => {
+test("near misses fire nothing", async () => {
   for (const [name, rows] of [
     [
       "one 5xx short of the threshold",
@@ -489,6 +591,19 @@ test("near misses fire nothing", () => {
         (n) => directoryRows(n, "unavailable"),
         1,
       ),
+    ],
+    [
+      "no restore test ever, and no limit set",
+      [await restoreStatusRow(60 * 11, { limitDays: null })],
+    ],
+    [
+      "a restore test that failed two days ago and passed since",
+      [
+        restoreTestRow(60 * 27, {
+          outcome: "failed",
+          code: "backup-integrity-failed",
+        }),
+      ],
     ],
     ["a successful probe", [systemRow(1, "Probe of Readiness succeeded")]],
   ])

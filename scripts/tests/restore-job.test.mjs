@@ -73,6 +73,47 @@ test("arguments: a full commit ID, the restore's own checks, no --backup or --js
     );
 });
 
+test("arguments: --test needs a commit, --record-database-test takes none", () => {
+  const base = ["--commit", COMMIT, "--actor", A, "--all"];
+  assert.equal(parseRestoreJobArgs(base).test, undefined);
+  const tested = parseRestoreJobArgs([...base, "--test"]);
+  assert.equal(tested.test, true);
+  assert.deepEqual(tested.restoreArgs, ["--actor", A, "--all", "--test"]);
+  const record = ["--actor", A, "--record-database-test", "passed"];
+  assert.deepEqual(parseRestoreJobArgs(record), {
+    commit: null,
+    restoreArgs: record,
+  });
+  for (const argv of [
+    ["--actor", A, "--all", "--test"],
+    [...base, "--test", "--apply", "--expect-plan", `sha256:${"a".repeat(64)}`],
+    ["--commit", COMMIT, ...record],
+    [...record, "--all"],
+    ["--actor", A, "--record-database-test", "perhaps"],
+  ])
+    assert.throws(
+      () => parseRestoreJobArgs(argv),
+      code("usage"),
+      argv.join(" "),
+    );
+});
+
+test("a recorded database test needs no git setting and starts no git", async () => {
+  const argv = ["--actor", A, "--record-database-test", "failed"];
+  const calls = [];
+  await runRestoreJob({
+    argv,
+    env: { ATLAS_RESTORE_SESSION_TOKEN: "t", ATLAS_BACKUP_GIT_SSH_KEY: KEY },
+    deps: {
+      createGitRunner: () => assert.fail("no git"),
+      runRestore: async (input) => void calls.push(input),
+    },
+  });
+  assert.deepEqual(calls, [
+    { argv, env: { ATLAS_RESTORE_SESSION_TOKEN: "t" } },
+  ]);
+});
+
 test("environment: the read-only key is required and the push key is never read", () => {
   const url = "git@github.com:example/atlas-backup.git";
   assert.equal(
@@ -252,6 +293,25 @@ test(
         }),
         code("git-fetch-failed"),
       );
+      assert.deepEqual(await readdir(work), []);
+
+      // A restore test is told instead: that fault is what it looks for.
+      const tests = [];
+      for (const commit of [older, "f".repeat(40)])
+        await runRestoreJob({
+          argv: ["--commit", commit, "--actor", A, "--all", "--test"],
+          env,
+          deps: {
+            tmpRoot: work,
+            allowFileRemote: true,
+            runRestore: async (input) =>
+              void tests.push([input.commit, input.failure?.code ?? null]),
+          },
+        });
+      assert.deepEqual(tests, [
+        [older, null],
+        ["f".repeat(40), "git-fetch-failed"],
+      ]);
       assert.deepEqual(await readdir(work), []);
 
       // A failing restore still removes the checkout.

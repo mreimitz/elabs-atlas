@@ -1349,8 +1349,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     "reader-marks-services.mjs": 1,
     // DG-80 operator restore: one item per transaction (gates directly with
     // c.authenticate(tx, actor), then the administrator check, before the
-    // source lock and any repository call).
-    "restore-services.mjs": 1,
+    // source lock and any repository call). DG-572 recordTest, the record of
+    // one restore test, gates the same way (c.authenticate(tx, actor), then
+    // the administrator check) before its one write, an audit row.
+    "restore-services.mjs": 2,
     "review-services.mjs": 1,
     // DG-245 search index backfill: missing rows and the repair of
     // unextracted rows (reviewed exemption).

@@ -11,6 +11,8 @@ import { requireUuid } from "../facts.mjs";
  */
 export const RESTORE_CREATE_ACTION = "operator.restore.create";
 export const RESTORE_APPEND_ACTION = "operator.restore.append";
+// DG-572: one restore test and how it ended; its resource is the tenant.
+export const RESTORE_TEST_ACTION = "operator.restore.test";
 // Advisory lock class of a restore of one backed-up document (by its id).
 export const RESTORE_LOCK_CLASS = 742913047;
 // One read names at most this many documents.

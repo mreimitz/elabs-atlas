@@ -311,6 +311,11 @@ param alertDirectoryUnavailableThreshold int = 5
 param alertPostgresStoragePercent int = 80
 
 @minValue(0)
+@maxValue(3650)
+@description('Days within which a restore test of each kind (documents, database) must have passed (ATLAS_RESTORE_TEST_DAYS); later than that the restore-test alert fires. 0: no reminder, a failed test still raises the alert.')
+param alertRestoreTestDays int = 90
+
+@minValue(0)
 @description('Monthly budget of the resource group in its billing currency. 0 (the default): no budget. A budget also needs alertEmails and budgetStartDate.')
 param budgetAmount int = 0
 
@@ -977,6 +982,7 @@ var appEnv = concat(
     // public addresses only; an identity provider or SMTP relay here is
     // public, so private networks and loopback stay refused.
     { name: 'ATLAS_PROBE_PRIVATE_NETWORKS', value: 'deny' }
+    { name: 'ATLAS_RESTORE_TEST_DAYS', value: string(alertRestoreTestDays) }
   ],
   identitySettings,
   // The render service's internal HTTPS origin and the shared token.

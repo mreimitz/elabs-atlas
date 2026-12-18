@@ -817,7 +817,14 @@ test("no privilege beyond what the server and its triggers use", () => {
     if (uses.UPDATE.has(table) && !grants.tables[table]?.has("UPDATE"))
       assert.ok(upsert || set, `column UPDATE ${column} is granted but unused`);
   }
-  // EXECUTE only for functions in CHECK constraints or called by the server.
+  // EXECUTE only for functions in CHECK constraints, in the condition of a trigger (DG-572:
+  // it runs as whoever writes the row) or called by the server.
+  const conditions = new Set(
+    [...migrationText.matchAll(/WHEN \(NOT public\.([a-z_]+)\(\)\)/g)].map(
+      (m) => m[1],
+    ),
+  );
+  assert.deepEqual([...conditions], ["atlas_restoring_history"]);
   const checks = new Set(
     [...migrationText.matchAll(/CHECK\s*\(\s*([a-z_]+)\(/g)]
       .map((m) => m[1])
@@ -833,13 +840,17 @@ test("no privilege beyond what the server and its triggers use", () => {
     "valid_catalog_metadata",
   ]);
   for (const name of grants.functions.map((f) => f.split("(")[0]))
-    assert.ok(checks.has(name) || code.includes(`${name}(`), name);
-  for (const name of checks)
+    assert.ok(
+      checks.has(name) || conditions.has(name) || code.includes(`${name}(`),
+      name,
+    );
+  for (const name of [...checks, ...conditions])
     assert.ok(
       grants.functions.some((f) => f.startsWith(`${name}(`)),
       name,
     );
   assert.deepEqual(grants.functions, [
+    "atlas_restoring_history()",
     "canonical_catalog_json(jsonb)",
     "prune_idempotency_results(integer)",
     "valid_catalog_descriptor(text,text)",

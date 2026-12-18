@@ -12,6 +12,7 @@ import {
   requireRow,
   precondition,
   historySchema,
+  insertDocumentRow,
 } from "./common.mjs";
 import { StoreError } from "../store-errors.mjs";
 import { assetKind } from "../asset-kinds.mjs";
@@ -198,7 +199,14 @@ export function contentRepositories(tx) {
       throw new StoreError("invalid-input");
     // A copy is reviewed against its source; a document published into a
     // folder (DG-128) against the document its approval created.
-    const targetId = doc.lineage?.sourceDocumentId ?? doc.publishedAs ?? doc.id;
+    // DG-572: a restore names it where the link to that document follows later in the
+    // transaction (the database compares the two at the commit); trusted callers only.
+    if (input.reviewTargetId !== undefined) requireUuid(input.reviewTargetId);
+    const targetId =
+      input.reviewTargetId ??
+      doc.lineage?.sourceDocumentId ??
+      doc.publishedAs ??
+      doc.id;
     let base = input.reviewBasePublicationId;
     // DG-181: a document a folder publication copied to Public keeps its
     // Personal folder as the draft of that copy, which every later folder
@@ -442,6 +450,8 @@ export function contentRepositories(tx) {
     // here or never (migration 136); the caller holds the parent's row.
     parentDocumentId = null,
     catalogSource = null,
+    // DG-572: only an operator restore passes the date its backup recorded.
+    createdAt = null,
     revision: input,
     audit,
   }) {
@@ -457,22 +467,17 @@ export function contentRepositories(tx) {
     if (origin && visibility !== "private")
       throw new StoreError("invalid-input");
     if (parentDocumentId !== null) requireUuid(parentDocumentId);
-    // A library document names no parent, as before migration 136.
-    await tx.query(
-      parentDocumentId === null
-        ? "INSERT INTO documents(id,folder_id,owner_id,title,kind,visibility,head_revision_id) VALUES($1,$2,$3,$4,$5,$6,$7)"
-        : "INSERT INTO documents(id,folder_id,owner_id,title,kind,visibility,head_revision_id,parent_document_id) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
-      [
-        id,
-        folderId,
-        ownerId,
-        title,
-        kind,
-        visibility,
-        revisionId,
-        ...(parentDocumentId === null ? [] : [parentDocumentId]),
-      ],
-    );
+    await insertDocumentRow(tx, {
+      id,
+      folderId,
+      ownerId,
+      title,
+      kind,
+      visibility,
+      headRevisionId: revisionId,
+      parentDocumentId,
+      createdAt,
+    });
     if (origin)
       await tx.query(
         "INSERT INTO copy_origins(document_id,source_document_id,source_publication_id,source_revision_id) VALUES($1,$2,$3,$4)",
@@ -494,6 +499,57 @@ export function contentRepositories(tx) {
     documents: {
       createWithRevision,
       create: createWithRevision,
+      /**
+       * DG-572: the newest version of a document whose row and earlier versions an operator
+       * restore has just written (restore-history.mjs), on top of `parentRevisionId`, or the
+       * first when there is none. The row already names `revision.id` as its head.
+       */
+      async addRestoredHead({
+        documentId,
+        revision: input,
+        parentRevisionId,
+        audit,
+      }) {
+        tx.write();
+        const doc = await document(documentId, true);
+        if (doc.headRevisionId !== input.id)
+          throw new StoreError("precondition-failed");
+        await insertRevision(doc, input, {
+          id: input.id,
+          parentRevisionId,
+          audit,
+        });
+        return audited(doc, audit);
+      },
+      /**
+       * DG-572: the same for a document whose newest version is one of those it already had:
+       * nothing is added, and what follows every version (the blocks it shows, the search
+       * text, what it changed) follows this one.
+       */
+      async keepRestoredHead({ documentId, audit }) {
+        tx.write();
+        const doc = await document(documentId, true);
+        const head = await revision(doc.headRevisionId);
+        await runAfterRevision(tx, {
+          documentId,
+          kind: doc.kind,
+          visibility: doc.visibility,
+          title: doc.title,
+          actorId: head.actorId,
+          parentRevisionId: head.parentRevisionId,
+          restoredFromRevisionId: null,
+          pinsFromRevisionId: null,
+          pinsRefIds: null,
+          sourceBytes: head.sourceBytes,
+          revisionKind: head.revisionKind,
+          audit: Object.freeze({
+            actorId: audit.actorId,
+            requestId: audit.requestId,
+          }),
+          revisionId: head.id,
+        });
+        return audited(doc, audit);
+      },
       get: document,
       /**
        * Owner decision 2026-11-04: the live shared originals below the

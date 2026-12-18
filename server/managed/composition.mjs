@@ -91,6 +91,7 @@ import { createScheduler } from "./scheduler.mjs";
 import { pruneAccessMarks } from "./access-mark-prune.mjs";
 import { pruneRequestAnswers } from "./request-answer-prune.mjs";
 import { recordDatabaseTelemetry } from "./db-telemetry.mjs";
+import { recordRestoreTestStatus } from "./restore-test-status.mjs";
 import { announceRelease as announceReleaseOnce } from "./release-announcement.mjs";
 import { locksAdapter } from "./routes/locks.mjs";
 // Also registers the DG-204 `editing.lock` revision hook.
@@ -1843,6 +1844,17 @@ function composeWith({
           ...result,
         });
       });
+      // DG-572: one line a day on how the operator's restore tests stand; the
+      // recovery-test alert reads it (restore-test-status.mjs).
+      dailyJobs.register("restore-test", () =>
+        recordRestoreTestStatus({
+          store,
+          tenantId,
+          clock,
+          limitDays: services?.restoreTestDays ?? null,
+          log: (event) => logSafely(logger ?? (() => {}), event),
+        }),
+      );
       // DG-308 user feedback: always saved; filed to GitHub by the worker
       // once an administrator set a repository and token. A GitHub API base
       // other than the default or a loopback test server disables filing

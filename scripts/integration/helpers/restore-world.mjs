@@ -28,25 +28,222 @@ if (
   throw Error("Disposable harness required");
 
 /**
- * One migrated throwaway database with people, folders, the nightly backup
- * and the restore CLI, for the restore suites. Calls `run` with the helpers
- * and removes everything afterwards.
+ * The nightly backup and the restore CLI over one migrated database, for a suite that builds its
+ * content in a world of its own. `client` is a connection to that database, `settings` the
+ * services' settings there, `members` a group id. `close` after the database is gone.
  */
-export async function withRestoreWorld(run) {
-  const admin = new pg.Client({ connectionString: url });
-  await admin.connect();
-  const db = `atlas_restore_${randomUUID().replaceAll("-", "")}`,
-    connection = new URL(url);
-  connection.pathname = `/${db}`;
-  let client, store, temp;
+export async function restoreTools({
+  databaseUrl,
+  client,
+  temp,
+  tenantId,
+  members,
+  settings,
+}) {
   // DG-80: the CLI connects as a runtime role holding exactly the reviewed
   // production grants (infra/azure/sql/20-runtime-grants.sql), as the Azure
   // restore job does with the runtime credential.
   const runtimeRole = `atlas_rt_${randomUUID().replaceAll("-", "").slice(0, 16)}`,
     runtimePassword = randomUUID();
-  let runtimeCreated = false;
+  await client.query(
+    `CREATE ROLE ${runtimeRole} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${runtimePassword}'`,
+  );
+  const close = async () => {
+    const admin = new pg.Client({ connectionString: url });
+    await admin.connect();
+    await admin.query(`DROP ROLE IF EXISTS ${runtimeRole}`);
+    await admin.end();
+  };
+  const grantsSql = (
+    await readFile(
+      new URL(
+        "../../../infra/azure/sql/20-runtime-grants.sql",
+        import.meta.url,
+      ),
+      "utf8",
+    )
+  ).replaceAll("atlas_runtime", runtimeRole);
+  await client.query(`BEGIN; ${grantsSql}; COMMIT;`);
+  const runtimeConnection = new URL(databaseUrl);
+  runtimeConnection.username = runtimeRole;
+  runtimeConnection.password = runtimePassword;
+  const exportBackup = async (name) => {
+    const out = join(temp, name),
+      backupStore = createBackupStore({
+        connectionString: databaseUrl,
+        ssl: false,
+      });
+    try {
+      await createBackupExportServices({
+        store: backupStore,
+        tenantId,
+      }).exportBackup({ writer: createBackupWriter(out) });
+    } finally {
+      await backupStore.close();
+    }
+    return out;
+  };
+  // --- The CLI: identity and database from explicit configuration. ---
+  // The identity settings as JSON, as the Azure restore job passes them.
+  const identityJson = JSON.stringify({
+    tenantId,
+    clientId: "44444444-4444-4444-8444-444444444444",
+    origin: "https://atlas.example.test",
+    callbackUrl: "https://atlas.example.test/api/auth/callback",
+    eligibilityGroupIds: [members],
+    membershipMode: "direct",
+    readinessObjectId: "66666666-6666-4666-8666-666666666666",
+    absoluteSessionMs: 3600000,
+    idleSessionMs: 1800000,
+    evidenceMaxAgeMs: 300000,
+    attemptTtlMs: 600000,
+    networkTimeoutMs: 5000,
+    maxGraphPages: 10,
+    maxGraphResults: 1000,
+    maxGraphResponseBytes: 1048576,
+  });
+  const env = {
+    ATLAS_RESTORE_DATABASE_URL: runtimeConnection.href,
+    ATLAS_RESTORE_DATABASE_TLS: "disable",
+    ATLAS_RESTORE_IDENTITY_CONFIG_JSON: identityJson,
+    ATLAS_RESTORE_CLIENT_SECRET: "secret",
+    ATLAS_RESTORE_SESSION_TOKEN: "token",
+  };
+  // `dir` null: a run without a backup; `rest`: what the restore job adds.
+  const cli = (who, argv, dir, rest = {}) =>
+    runRestoreCli({
+      ...rest,
+      argv: [
+        ...(dir === null ? [] : ["--backup", dir]),
+        "--actor",
+        who.id,
+        ...argv,
+      ],
+      env,
+      deps: {
+        createIdentity: () => ({ authenticate: async () => who }),
+        administratorEvidence: settings.administratorEvidence,
+        createRestoreServices: (config) =>
+          createRestoreServices({
+            ...settings,
+            ...config,
+            store: config.store,
+          }),
+      },
+    });
+
+  /**
+   * The documents `list` as if they had never been stored, with everything that is about them:
+   * every row that names a lost row by a foreign key is lost as well, and so is a copy made from
+   * a lost document. `assetIds` and `artwork` (theme pictures, bare hashes) name stored files to
+   * lose with them. Returns the ids of all documents that are gone.
+   */
+  const lose = async (list, { assetIds = [], artwork = [] } = {}) => {
+    const { rows: keys } = await client.query(
+      `SELECT k.conrelid::regclass::text AS child, k.confrelid::regclass::text AS parent,
+         (SELECT array_agg(quote_ident(a.attname) ORDER BY c.n) FROM unnest(k.conkey) WITH ORDINALITY c(num, n)
+            JOIN pg_attribute a ON a.attrelid=k.conrelid AND a.attnum=c.num)::text[] AS names,
+         (SELECT array_agg(quote_ident(a.attname) ORDER BY c.n) FROM unnest(k.confkey) WITH ORDINALITY c(num, n)
+            JOIN pg_attribute a ON a.attrelid=k.confrelid AND a.attnum=c.num)::text[] AS of
+         FROM pg_constraint k WHERE k.contype='f' AND k.connamespace='public'::regnamespace`,
+    );
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(
+      "CREATE TEMP TABLE lost(tbl text, place tid, PRIMARY KEY(tbl, place)) ON COMMIT DROP",
+    );
+    await client.query(
+      "INSERT INTO lost SELECT 'documents', ctid FROM documents WHERE id=ANY($1::uuid[])",
+      [list.map((d) => d.id)],
+    );
+    for (let more = 1; more > 0;) {
+      more = 0;
+      for (const { child, parent, names, of } of keys)
+        more += (
+          await client.query(
+            `INSERT INTO lost SELECT $1, c.ctid FROM ${child} c JOIN ${parent} p ON (${names.map((n) => `c.${n}`).join(",")})=(${of.map((n) => `p.${n}`).join(",")})
+               JOIN lost l ON l.tbl=$2 AND l.place=p.ctid ON CONFLICT DO NOTHING`,
+            [child, parent],
+          )
+        ).rowCount;
+      more += (
+        await client.query(
+          "INSERT INTO lost SELECT 'documents', d.ctid FROM documents d JOIN copy_origins o ON o.document_id=d.id JOIN lost l ON l.tbl='copy_origins' AND l.place=o.ctid ON CONFLICT DO NOTHING",
+        )
+      ).rowCount;
+    }
+    const documentIds = (
+      await client.query(
+        "SELECT d.id FROM documents d JOIN lost l ON l.tbl='documents' AND l.place=d.ctid",
+      )
+    ).rows.map((r) => r.id);
+    // Tables that name a document or a version without a foreign key.
+    const revisionIds = (
+      await client.query(
+        "SELECT id FROM revisions WHERE document_id=ANY($1::uuid[])",
+        [documentIds],
+      )
+    ).rows.map((r) => r.id);
+    const { rows: columns } = await client.query(
+      `SELECT c.table_name, c.column_name FROM information_schema.columns c
+         JOIN information_schema.tables t USING (table_schema, table_name)
+        WHERE c.table_schema='public' AND t.table_type='BASE TABLE' AND c.data_type='uuid'
+          AND c.column_name IN ('document_id','revision_id') AND c.table_name<>'documents'`,
+    );
+    const { rows: tables } = await client.query(
+      "SELECT DISTINCT tbl FROM lost",
+    );
+    for (const { tbl } of tables)
+      await client.query(
+        `DELETE FROM ${tbl} t USING lost l WHERE l.tbl=$1 AND l.place=t.ctid`,
+        [tbl],
+      );
+    for (const { table_name: table, column_name: column } of columns)
+      await client.query(
+        `DELETE FROM "${table}" WHERE "${column}"=ANY($1::uuid[])`,
+        [column === "document_id" ? documentIds : revisionIds],
+      );
+    await client.query(
+      "DELETE FROM reference_edges WHERE source_document_id=ANY($1::uuid[]) OR target_document_id=ANY($1::uuid[])",
+      [documentIds],
+    );
+    await client.query(
+      "DELETE FROM asset_bytes b USING asset_objects o WHERE o.object_key=b.object_key AND o.id=ANY($1::uuid[])",
+      [assetIds],
+    );
+    await client.query("DELETE FROM asset_objects WHERE id=ANY($1::uuid[])", [
+      assetIds,
+    ]);
+    await client.query(
+      "DELETE FROM theme_artwork WHERE content_hash=ANY($1::text[])",
+      [artwork],
+    );
+    await client.query("COMMIT");
+    return documentIds;
+  };
+  return {
+    exportBackup,
+    cli,
+    lose,
+    close,
+    // The same database as the app connects to it.
+    runtimeUrl: runtimeConnection.href,
+  };
+}
+
+/**
+ * One migrated throwaway database with people, folders, the nightly backup
+ * and the restore CLI, for the restore suites. Calls `run` with the helpers
+ * and removes everything afterwards.
+ */
+export async function withRestoreWorld(run, { tenantId = randomUUID() } = {}) {
+  const admin = new pg.Client({ connectionString: url });
+  await admin.connect();
+  const db = `atlas_restore_${randomUUID().replaceAll("-", "")}`,
+    connection = new URL(url);
+  connection.pathname = `/${db}`;
+  let client, store, temp, tools;
   const now = Date.now(),
-    tenantId = randomUUID(),
     members = randomUUID(),
     administrators = randomUUID();
   try {
@@ -57,23 +254,6 @@ export async function withRestoreWorld(run) {
       await migrateManaged({ connectionString: connection.href, ssl: false }),
       FRESH_MIGRATION,
     );
-    await admin.query(
-      `CREATE ROLE ${runtimeRole} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE PASSWORD '${runtimePassword}'`,
-    );
-    runtimeCreated = true;
-    const grantsSql = (
-      await readFile(
-        new URL(
-          "../../../infra/azure/sql/20-runtime-grants.sql",
-          import.meta.url,
-        ),
-        "utf8",
-      )
-    ).replaceAll("atlas_runtime", runtimeRole);
-    await client.query(`BEGIN; ${grantsSql}; COMMIT;`);
-    const runtimeConnection = new URL(connection.href);
-    runtimeConnection.username = runtimeRole;
-    runtimeConnection.password = runtimePassword;
     store = createPostgresStore({
       connectionString: connection.href,
       ssl: false,
@@ -99,6 +279,14 @@ export async function withRestoreWorld(run) {
         groupObjectId: administrators,
       }),
     };
+    tools = await restoreTools({
+      databaseUrl: connection.href,
+      client,
+      temp,
+      tenantId,
+      members,
+      settings,
+    });
     async function person(name, groups = [members]) {
       const s = await store.transaction((tx) =>
           tx.subjects.upsert({
@@ -183,7 +371,7 @@ export async function withRestoreWorld(run) {
             actorId: who.id,
             valid: extra.valid ?? true,
             schemaVersion: "1",
-            rendererVersion: "fixture",
+            rendererVersion: extra.rendererVersion ?? "fixture",
             assetIds: extra.assetIds ?? [],
             // What the first version shows, written before it is pinned (blocks).
             ...(extra.before
@@ -202,64 +390,6 @@ export async function withRestoreWorld(run) {
           },
         }),
       );
-    const exportBackup = async (name) => {
-      const out = join(temp, name),
-        backupStore = createBackupStore({
-          connectionString: connection.href,
-          ssl: false,
-        });
-      try {
-        await createBackupExportServices({
-          store: backupStore,
-          tenantId,
-        }).exportBackup({ writer: createBackupWriter(out) });
-      } finally {
-        await backupStore.close();
-      }
-      return out;
-    };
-    // --- The CLI: identity and database from explicit configuration. ---
-    // The identity settings as JSON, as the Azure restore job passes them.
-    const identityJson = JSON.stringify({
-      tenantId,
-      clientId: "44444444-4444-4444-8444-444444444444",
-      origin: "https://atlas.example.test",
-      callbackUrl: "https://atlas.example.test/api/auth/callback",
-      eligibilityGroupIds: [members],
-      membershipMode: "direct",
-      readinessObjectId: "66666666-6666-4666-8666-666666666666",
-      absoluteSessionMs: 3600000,
-      idleSessionMs: 1800000,
-      evidenceMaxAgeMs: 300000,
-      attemptTtlMs: 600000,
-      networkTimeoutMs: 5000,
-      maxGraphPages: 10,
-      maxGraphResults: 1000,
-      maxGraphResponseBytes: 1048576,
-    });
-    const env = {
-      ATLAS_RESTORE_DATABASE_URL: runtimeConnection.href,
-      ATLAS_RESTORE_DATABASE_TLS: "disable",
-      ATLAS_RESTORE_IDENTITY_CONFIG_JSON: identityJson,
-      ATLAS_RESTORE_CLIENT_SECRET: "secret",
-      ATLAS_RESTORE_SESSION_TOKEN: "token",
-    };
-    const cli = (who, argv, dir) =>
-      runRestoreCli({
-        argv: ["--backup", dir, "--actor", who.id, ...argv],
-        env,
-        deps: {
-          createIdentity: () => ({ authenticate: async () => who }),
-          administratorEvidence: settings.administratorEvidence,
-          createRestoreServices: (config) =>
-            createRestoreServices({
-              ...settings,
-              ...config,
-              store: config.store,
-            }),
-        },
-      });
-
     const edit = (d, who, text) =>
       store.transaction(async (tx) => {
         const cur = await tx.documents.get(d.id);
@@ -293,58 +423,6 @@ export async function withRestoreWorld(run) {
         },
         { policyMutation: true },
       );
-    /**
-     * The documents `list` as if they had never been stored: every row of a table that names
-     * one of them or one of their revisions is gone, and so is the document. `assetIds` and
-     * `artwork` (theme pictures, bare hashes) name stored files to lose with them.
-     */
-    const lose = async (list, { assetIds = [], artwork = [] } = {}) => {
-      const documentIds = list.map((d) => d.id);
-      await client.query("BEGIN");
-      await client.query("SET LOCAL session_replication_role = replica");
-      const revisionIds = (
-        await client.query(
-          "SELECT id FROM revisions WHERE document_id=ANY($1::uuid[])",
-          [documentIds],
-        )
-      ).rows.map((r) => r.id);
-      const columns = (
-        await client.query(
-          `SELECT c.table_name, c.column_name FROM information_schema.columns c
-             JOIN information_schema.tables t USING (table_schema, table_name)
-            WHERE c.table_schema='public' AND t.table_type='BASE TABLE' AND c.data_type='uuid'
-              AND c.column_name IN ('document_id','revision_id') AND c.table_name<>'documents'`,
-        )
-      ).rows;
-      for (const { table_name: table, column_name: column } of columns)
-        await client.query(
-          `DELETE FROM "${table}" WHERE "${column}"=ANY($1::uuid[])`,
-          [column === "document_id" ? documentIds : revisionIds],
-        );
-      await client.query(
-        "DELETE FROM reference_edges WHERE source_document_id=ANY($1::uuid[]) OR target_document_id=ANY($1::uuid[])",
-        [documentIds],
-      );
-      await client.query("DELETE FROM documents WHERE id=ANY($1::uuid[])", [
-        documentIds,
-      ]);
-      for (const table of ["comment_entries", "comment_participants"])
-        await client.query(
-          `DELETE FROM ${table} e WHERE NOT EXISTS(SELECT 1 FROM comment_threads t WHERE t.id=e.thread_id)`,
-        );
-      await client.query(
-        "DELETE FROM asset_bytes b USING asset_objects o WHERE o.object_key=b.object_key AND o.id=ANY($1::uuid[])",
-        [assetIds],
-      );
-      await client.query("DELETE FROM asset_objects WHERE id=ANY($1::uuid[])", [
-        assetIds,
-      ]);
-      await client.query(
-        "DELETE FROM theme_artwork WHERE content_hash=ANY($1::text[])",
-        [artwork],
-      );
-      await client.query("COMMIT");
-    };
     await run({
       client,
       store,
@@ -363,16 +441,14 @@ export async function withRestoreWorld(run) {
       create,
       edit,
       remove,
-      lose,
-      exportBackup,
-      cli,
+      ...tools,
     });
   } finally {
     await store?.close();
     await client?.end();
     if (temp) await rm(temp, { recursive: true, force: true });
     await admin.query(`DROP DATABASE IF EXISTS ${db} WITH (FORCE)`);
-    if (runtimeCreated) await admin.query(`DROP ROLE IF EXISTS ${runtimeRole}`);
+    await tools?.close();
     await admin.end();
   }
 }

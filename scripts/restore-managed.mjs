@@ -18,6 +18,11 @@ import { RESTORE_DETAIL_PARTS } from "../server/managed/restore-details.mjs";
 import { createEntraIdentity } from "../server/managed/identity.mjs";
 import { validateIdentityConfig } from "../server/managed/identity-config.mjs";
 import { readBoundedFile, terminalJson } from "./import-managed.mjs";
+import {
+  restoreTestFailure,
+  restoreTestLine,
+  restoreTestOutcome,
+} from "./restore-test.mjs";
 
 /**
  * DG-80 operator restore CLI (owner decision 2026-11-24, Q2; operator-only
@@ -28,14 +33,26 @@ import { readBoundedFile, terminalJson } from "./import-managed.mjs";
  *
  *   node scripts/restore-managed.mjs --backup <dir> --actor <subject uuid> \
  *     (--document <uuid>... | --path <backup path>... | --all) \
- *     [--fallback-folder <uuid>] [--json]
+ *     [--fallback-folder <uuid>] [--skip-review-history] [--json]
  *   node scripts/restore-managed.mjs ... --apply --expect-plan <sha256:...>
+ *   node scripts/restore-managed.mjs ... --test
+ *   node scripts/restore-managed.mjs --actor <subject uuid> \
+ *     --record-database-test passed|failed
  *
  * Before anything is planned, every file the backup manifest lists is read and
  * checked against its hash; any mismatch, missing file, symlink or path outside
  * the backup refuses the whole run. The operator must be a signed-in Atlas
  * administrator (the session belongs to --actor); the database credential and
  * that session are the authority. The CLI never writes local files.
+ *
+ * A document comes back with its published versions and proposals;
+ * --skip-review-history restores the texts and their parts alone.
+ *
+ * DG-572: --test is a restore test: the same checks and the same plan as a
+ * preview, no content written, and how it ended recorded (scripts/
+ * restore-test.mjs). --record-database-test records a test restore of the
+ * database that the operator did into a separate server
+ * (docs/managed-runbooks.md, 8b), which this CLI cannot see.
  */
 export class RestoreCliError extends Error {
   constructor(code, message) {
@@ -46,7 +63,7 @@ export class RestoreCliError extends Error {
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA256 = /^sha256:[a-f0-9]{64}$/;
 const USAGE =
-  "Usage: node scripts/restore-managed.mjs --backup <dir> --actor <uuid> (--document <uuid>... | --path <path>... | --all) [--fallback-folder <uuid>] [--apply --expect-plan <digest>] [--json]";
+  "Usage: node scripts/restore-managed.mjs --backup <dir> --actor <uuid> (--document <uuid>... | --path <path>... | --all) [--fallback-folder <uuid>] [--skip-review-history] [--test | --apply --expect-plan <digest>] [--json]\n       node scripts/restore-managed.mjs --actor <uuid> --record-database-test passed|failed [--json]";
 // A backup manifest lists every file; 64 MiB covers the largest supported backup.
 const MANIFEST_MAX_BYTES = 64 * 1024 * 1024;
 /**
@@ -68,12 +85,16 @@ export function parseRestoreArgs(argv) {
     all: false,
     apply: false,
     json: false,
+    skipReviewHistory: false,
+    test: false,
+    recordDatabaseTest: null,
   };
   const valued = {
     "--backup": "backup",
     "--actor": "actorId",
     "--fallback-folder": "fallbackFolderId",
     "--expect-plan": "expectPlan",
+    "--record-database-test": "recordDatabaseTest",
   };
   const repeated = { "--document": "documentIds", "--path": "paths" };
   for (let i = 0; i < argv.length; i++) {
@@ -81,6 +102,8 @@ export function parseRestoreArgs(argv) {
     if (arg === "--apply") out.apply = true;
     else if (arg === "--json") out.json = true;
     else if (arg === "--all") out.all = true;
+    else if (arg === "--skip-review-history") out.skipReviewHistory = true;
+    else if (arg === "--test") out.test = true;
     else if (Object.hasOwn(valued, arg) || Object.hasOwn(repeated, arg)) {
       const value = argv[++i];
       if (value === undefined || value.startsWith("--"))
@@ -100,6 +123,39 @@ export function parseRestoreArgs(argv) {
     } else
       throw new RestoreCliError("usage", `Unknown argument ${arg}. ${USAGE}`);
   }
+  if (out.recordDatabaseTest !== null) {
+    if (!["passed", "failed"].includes(out.recordDatabaseTest))
+      throw new RestoreCliError(
+        "usage",
+        "--record-database-test must be passed or failed.",
+      );
+    const given = argv.filter((arg) => arg.startsWith("--"));
+    if (
+      given.some(
+        (arg) => !["--record-database-test", "--actor", "--json"].includes(arg),
+      )
+    )
+      throw new RestoreCliError(
+        "usage",
+        `--record-database-test only takes --actor and --json: it records a test that is already done. ${USAGE}`,
+      );
+    if (!uuid.test(out.actorId ?? ""))
+      throw new RestoreCliError(
+        "usage",
+        `--actor must be a lowercase UUID. ${USAGE}`,
+      );
+    return out;
+  }
+  if (out.test && out.apply)
+    throw new RestoreCliError(
+      "usage",
+      "--test writes no content: it cannot be combined with --apply.",
+    );
+  if (out.test && out.skipReviewHistory)
+    throw new RestoreCliError(
+      "usage",
+      "--test checks everything a document comes back with: it cannot be combined with --skip-review-history.",
+    );
   if (out.backup === null)
     throw new RestoreCliError("usage", `--backup is required. ${USAGE}`);
   if (!uuid.test(out.actorId ?? ""))
@@ -376,6 +432,48 @@ const DETAIL_LABELS = Object.freeze({
   commentsLeftOut: "comments left out",
 });
 
+// The same for its published versions and the proposals made for it.
+const HISTORY_LABELS = Object.freeze({
+  publications: "published versions",
+  proposals: "proposals",
+  openProposals: "of them open",
+  draftsBeside: "drafts back beside it, private to their authors",
+});
+const LINK_LABELS = Object.freeze({
+  "copied-from": "what it was copied from",
+  "published-as": "the document it was published as",
+  "theme-package": "its theme package",
+  "theme-package-members": "designs of its draft package",
+});
+const inWords = (reason) => reason.replaceAll("-", " ");
+// Refusals that need more than their code to be acted on, in words.
+const REASON_WORDS = Object.freeze({
+  "fallback-unreadable-by-author":
+    "its author cannot read the fallback folder and has no Personal area here; Atlas grants nobody a folder, so give them access or let them sign in once, then preview again",
+});
+const leftOut = (what, reasons) =>
+  Object.entries(reasons ?? {}).map(
+    ([reason, count]) =>
+      `${count} ${what} left out: ${inWords(String(reason))}`,
+  );
+function historyWords(history) {
+  if (!history) return [];
+  return [
+    ...Object.entries(HISTORY_LABELS)
+      .filter(([key]) => history[key])
+      .map(([key, label]) => `${history[key]} ${label}`),
+    history.keepsNewestVersion ? "keeps its newest version" : null,
+    history.backBeside
+      ? `back beside document ${printable(String(history.backBeside.documentId))}, private to its author: ${inWords(history.backBeside.reason)}`
+      : null,
+    ...leftOut("published versions", history.publicationsLeftOut),
+    ...leftOut("proposals", history.proposalsLeftOut),
+    ...(history.linksLeftOut ?? []).map(
+      (link) => `not linked to ${LINK_LABELS[link] ?? "another document"}`,
+    ),
+  ];
+}
+
 /**
  * The terminal report. `{ titles: false }` (the Azure restore job, whose
  * console log goes to Log Analytics) names each item by its document ID
@@ -404,10 +502,12 @@ export function formatRestoreReport(report, { titles = true } = {}) {
       where,
       item.disposition === "private-draft" ? "private draft" : null,
       item.reason,
+      REASON_WORDS[item.reason],
       item.valid === false ? `${item.diagnosticCount} diagnostics` : null,
       ...Object.entries(DETAIL_LABELS)
         .filter(([key]) => item.details?.[key])
         .map(([key, label]) => `${item.details[key]} ${label}`),
+      ...historyWords(item.history),
       item.picturesRefused ? `${item.picturesRefused} pictures refused` : null,
       item.code,
     ]
@@ -425,7 +525,8 @@ export function formatRestoreReport(report, { titles = true } = {}) {
     lines.push(
       `${report.mode === "preview" ? "Will not be restored" : "Not restored"} (${left.length}):`,
       ...left.map(
-        (i) => `  ${i.code ?? i.reason ?? "unavailable"}  ${nameOf(i)}`,
+        (i) =>
+          `  ${i.code ?? i.reason ?? "unavailable"}  ${nameOf(i)}${REASON_WORDS[i.reason] ? `: ${REASON_WORDS[i.reason]}` : ""}`,
       ),
     );
   lines.push(
@@ -434,6 +535,14 @@ export function formatRestoreReport(report, { titles = true } = {}) {
     ...(report.backupLacks?.length
       ? [
           `This backup holds no ${report.backupLacks.join(", no ")}: there was none, or an older release made it.`,
+        ]
+      : []),
+    ...(report.historySkipped
+      ? ["Published versions and proposals were left out, as asked."]
+      : []),
+    ...(report.historyNeeds?.length
+      ? [
+          `Some published versions or proposals need documents that are not restored here. Add them if the backup has them, or use --all: ${report.historyNeeds.map((id) => printable(id)).join(", ")}`,
         ]
       : []),
     "Nothing existing was overwritten or deleted; every write is a new version or a new document.",
@@ -445,15 +554,32 @@ export function formatRestoreReport(report, { titles = true } = {}) {
   return lines.join("\n");
 }
 
-export async function runRestoreCli({
-  argv,
-  env,
-  cwd = process.cwd(),
-  deps = {},
-  now = () => Date.now(),
-}) {
-  const args = parseRestoreArgs(argv);
-  const config = loadRestoreEnvironment(env);
+/**
+ * The terminal report of a restore test: the preview it made, when it came so
+ * far, and the line the alert reads.
+ */
+export function formatRestoreTest({ test, report }, options) {
+  const failed = test.outcome === "failed";
+  return [
+    ...(report ? [formatRestoreReport(report, options)] : []),
+    test.kind === "database"
+      ? `Recorded: the database restore test ${test.outcome}.`
+      : `Restore test ${test.outcome}${test.code ? ` (${test.code})` : ""}: ${
+          test.counts
+            ? `${test.counts.restorable} documents can be restored, ${test.counts.heldBack} are held back by this server, ${test.counts.unusable} are unusable in the backup. `
+            : ""
+        }No content was written${test.recorded ? "; the result is recorded" : ""}.`,
+    ...(failed && !test.recorded
+      ? [
+          "The result could not be recorded: only this line says that the test failed.",
+        ]
+      : []),
+    restoreTestLine(test),
+  ].join("\n");
+}
+
+/** What a restore reads of the backup before it opens the database. */
+async function readRestoreRequest(args, cwd) {
   const { rootReal, manifest, manifestHash } = await readVerifiedBackup(
     args.backup,
     cwd,
@@ -474,6 +600,25 @@ export async function runRestoreCli({
     );
   }
   const items = await readSelectedItems(rootReal, selected);
+  return {
+    backup: {
+      format: manifest.format,
+      formatVersion: manifest.formatVersion,
+      tenantId: manifest.tenantId,
+      manifestHash,
+      areas: manifest.areas,
+      items,
+      details: backupDetails(rootReal, manifest),
+    },
+    ...(args.fallbackFolderId
+      ? { fallbackFolderId: args.fallbackFolderId }
+      : {}),
+    ...(args.skipReviewHistory ? { skipReviewHistory: true } : {}),
+  };
+}
+
+/** Opens the database, proves the operator's fresh session and runs `work`. */
+async function withOperator({ args, config, cwd, deps, now }, work) {
   let identityInput;
   try {
     identityInput = JSON.parse(
@@ -545,32 +690,102 @@ export async function runRestoreCli({
         ? { administratorEvidence: deps.administratorEvidence }
         : {}),
     });
-    const request = {
+    return await work(restores, {
       actor,
-      backup: {
-        format: manifest.format,
-        formatVersion: manifest.formatVersion,
-        tenantId: manifest.tenantId,
-        manifestHash,
-        areas: manifest.areas,
-        items,
-        details: backupDetails(rootReal, manifest),
-      },
-      ...(args.fallbackFolderId
-        ? { fallbackFolderId: args.fallbackFolderId }
-        : {}),
       requestId: `restore-${randomUUID()}`,
-    };
-    return args.apply
-      ? await restores.apply({
-          ...request,
-          expectedPlanDigest: args.expectPlan,
-        })
-      : await restores.preview(request);
+    });
   } finally {
     await store.close();
   }
 }
+
+/**
+ * One restore test of a backup commit. `failure` is an error that already
+ * ended it (the restore job could not fetch the commit). A test that failed
+ * says so even when it cannot be recorded; one that passed counts only once
+ * it is recorded.
+ */
+async function runRestoreTest(operator, { commit, failure = null }) {
+  const { args, cwd } = operator;
+  const failed = (error) => {
+    const code = restoreTestFailure(error);
+    if (code === null) throw error;
+    return { outcome: "failed", code };
+  };
+  let request = null,
+    report = null,
+    ended = failure === null ? null : failed(failure);
+  if (ended === null)
+    try {
+      request = await readRestoreRequest(args, cwd);
+    } catch (error) {
+      ended = failed(error);
+    }
+  let recorded = false;
+  try {
+    await withOperator(operator, async (restores, who) => {
+      if (ended === null)
+        try {
+          report = await restores.preview({ ...request, ...who });
+          ended = restoreTestOutcome(report);
+        } catch (error) {
+          ended = failed(error);
+        }
+      await restores.recordTest({
+        ...who,
+        test: {
+          kind: "documents",
+          ...ended,
+          ...(commit ? { commit } : {}),
+          ...(request ? { manifestHash: request.backup.manifestHash } : {}),
+        },
+      });
+      recorded = true;
+    });
+  } catch (error) {
+    if (!recorded && ended?.outcome !== "failed") throw error;
+  }
+  return { test: { kind: "documents", ...ended, recorded }, report };
+}
+
+/** Returns the report of a preview or a restore, or `{test, report}` of a restore test. */
+export async function runRestoreCli({
+  argv,
+  env,
+  cwd = process.cwd(),
+  deps = {},
+  now = () => Date.now(),
+  commit = null,
+  failure = null,
+}) {
+  const args = parseRestoreArgs(argv);
+  const config = loadRestoreEnvironment(env);
+  const operator = { args, config, cwd, deps, now };
+  if (args.recordDatabaseTest !== null) {
+    const test = { kind: "database", outcome: args.recordDatabaseTest };
+    await withOperator(operator, (restores, who) =>
+      restores.recordTest({ ...who, test }),
+    );
+    return { test: { ...test, recorded: true }, report: null };
+  }
+  if (args.test) return runRestoreTest(operator, { commit, failure });
+  const request = await readRestoreRequest(args, cwd);
+  return withOperator(operator, (restores, who) =>
+    args.apply
+      ? restores.apply({
+          ...request,
+          ...who,
+          expectedPlanDigest: args.expectPlan,
+        })
+      : restores.preview({ ...request, ...who }),
+  );
+}
+
+/** Whether the run ends in a failure: a failed test, or an item a restore could not write. */
+export const restoreFailed = (result) =>
+  result.test
+    ? result.test.outcome === "failed"
+    : result.items.some((item) => item.result === "failed");
 
 if (
   process.argv[1] &&
@@ -582,8 +797,14 @@ if (
       argv: process.argv.slice(2),
       env: process.env,
     });
-    console.log(json ? terminalJson(report) : formatRestoreReport(report));
-    if (report.items.some((i) => i.result === "failed")) process.exitCode = 1;
+    console.log(
+      json
+        ? terminalJson(report)
+        : report.test
+          ? formatRestoreTest(report)
+          : formatRestoreReport(report),
+    );
+    if (restoreFailed(report)) process.exitCode = 1;
   } catch (error) {
     // Codes and fixed messages only: never echo connection strings, tokens or YAML.
     const code =

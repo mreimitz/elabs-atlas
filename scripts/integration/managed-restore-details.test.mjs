@@ -600,6 +600,7 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
       "tags",
       "blocks",
       "contentDetails",
+      "reviewHistory",
     ])
       delete manifest[part];
     await writeFile(path, JSON.stringify(manifest));
@@ -613,6 +614,7 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
       "comments",
       "Media and imported files",
       "theme artwork",
+      "publications and proposals",
     ]);
     assert.deepEqual(detailsOf(poorer, own.d.id), { picturesMissing: 1 });
     const plain = await cli(

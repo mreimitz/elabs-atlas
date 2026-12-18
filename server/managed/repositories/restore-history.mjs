@@ -1,0 +1,550 @@
+import { StoreError } from "../store-errors.mjs";
+import { requireUuid } from "../facts.mjs";
+import { assetKind } from "../asset-kinds.mjs";
+import { whiteboardIdSets } from "../whiteboard-ids.mjs";
+import { placementIndex } from "../whiteboard-placement-index.mjs";
+import { exactBytes, hashBytes, insertDocumentRow } from "./common.mjs";
+
+/**
+ * DG-572 part C3: the rows of what was proposed, approved and published, written as a backup
+ * recorded them: their own ids, dates and people. Internal, like `restores.mjs`: only the
+ * operator restore's service calls these, after it has proved the actor is an administrator.
+ *
+ * Ten of the database's checks compare a row with the present state of its document and
+ * cannot hold for an approval of last month. They step aside for the transaction that `open`
+ * marks (migration 143: an audit row of `RESTORE_HISTORY_ACTION` this transaction wrote,
+ * named in `atlas.restore_run`) until `close`. Every other check stays in force: what a
+ * decision may become, what a version pins, what is sealed, who approved.
+ */
+export const RESTORE_HISTORY_ACTION = "operator.restore.history";
+// One read names at most this many ids.
+const MAX_IDS = 1000;
+const ids = (values) => {
+  for (const v of values) requireUuid(v);
+  return values;
+};
+const at = (value) => {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) throw new StoreError("invalid-input");
+  return date;
+};
+const authorityOf = (pin) =>
+  pin.sourcePublicationId === null
+    ? { type: "direct" }
+    : {
+        type: "publication",
+        publicationId: pin.sourcePublicationId,
+        targetDocumentId: pin.sourceTargetDocumentId,
+      };
+
+export function restoreHistoryRepositories(tx) {
+  /** Rows of one `SELECT … WHERE id = ANY($1)`, however many ids there are. */
+  async function rowsOf(sql, values) {
+    const out = [];
+    const list = ids([...new Set(values)]);
+    for (let from = 0; from < list.length; from += MAX_IDS)
+      out.push(
+        ...(await tx.query(sql, [list.slice(from, from + MAX_IDS)])).rows,
+      );
+    return out;
+  }
+  const audited = (audit, resourceId, resourceVersion = null) =>
+    tx.audit.append({ ...audit, resourceId, resourceVersion });
+
+  return {
+    restoreHistory: {
+      /**
+       * What the server already holds of the rows a backup's history names: publications and
+       * revisions with the document they belong to, proposals, the people of the tenant, and
+       * documents, with whether each is in the Trash. A row that is there satisfies whatever
+       * needs it and is never written again.
+       */
+      async present({
+        publicationIds,
+        revisionIds,
+        proposalIds,
+        documentIds,
+        personIds,
+        tenantId,
+      }) {
+        requireUuid(tenantId);
+        const people = (
+          await rowsOf(
+            "SELECT id,tenant_id FROM subjects WHERE id=ANY($1::uuid[])",
+            personIds,
+          )
+        ).filter((r) => r.tenant_id === tenantId);
+        const documents = await rowsOf(
+          "SELECT id,deleted_at FROM documents WHERE id=ANY($1::uuid[])",
+          documentIds,
+        );
+        const publications = await rowsOf(
+          "SELECT id,document_id,revision_document_id,revision_id,number FROM publications WHERE id=ANY($1::uuid[])",
+          publicationIds,
+        );
+        const revisions = await rowsOf(
+          "SELECT id,document_id,content_hash FROM revisions WHERE id=ANY($1::uuid[])",
+          revisionIds,
+        );
+        const proposals = await rowsOf(
+          "SELECT id,status FROM proposals WHERE id=ANY($1::uuid[])",
+          proposalIds,
+        );
+        return {
+          publications: new Map(
+            publications.map((r) => [
+              r.id,
+              {
+                documentId: r.document_id,
+                revisionDocumentId: r.revision_document_id,
+                revisionId: r.revision_id,
+                number: String(r.number),
+              },
+            ]),
+          ),
+          revisions: new Map(
+            revisions.map((r) => [
+              r.id,
+              { documentId: r.document_id, contentHash: r.content_hash },
+            ]),
+          ),
+          proposals: new Map(proposals.map((r) => [r.id, r.status])),
+          people: new Set(people.map((r) => r.id)),
+          documents: new Set(documents.map((r) => r.id)),
+          trashed: new Set(
+            documents.filter((r) => r.deleted_at !== null).map((r) => r.id),
+          ),
+        };
+      },
+      /**
+       * Marks this transaction as one that restores history: the audit row is the record of it.
+       * Returns the row's id.
+       */
+      async open({ audit, resourceId, details }) {
+        const entry = await tx.audit.append({
+          ...audit,
+          action: RESTORE_HISTORY_ACTION,
+          resourceId,
+          resourceVersion: null,
+          details,
+        });
+        await tx.query("SELECT set_config('atlas.restore_run',$1,true)", [
+          entry.id,
+        ]);
+        return entry.id;
+      },
+      /** Marks the same transaction again after `close`, with the record `open` wrote. */
+      async resume(id) {
+        requireUuid(id);
+        await tx.query("SELECT set_config('atlas.restore_run',$1,true)", [id]);
+      },
+      /** Back under every check: what follows is written as a save is. */
+      async close() {
+        await tx.query("SELECT set_config('atlas.restore_run','',true)");
+      },
+      /** A document's row alone; its versions follow in this transaction. */
+      async insertDocument({
+        id,
+        folderId,
+        ownerId,
+        title,
+        kind,
+        visibility,
+        headRevisionId,
+        parentDocumentId,
+        catalogSource,
+        createdAt = null,
+      }) {
+        tx.write();
+        ids([id, folderId, ownerId, headRevisionId]);
+        if (parentDocumentId !== null) requireUuid(parentDocumentId);
+        if ((assetKind(kind)?.catalog === true) !== (catalogSource !== null))
+          throw new StoreError("invalid-input");
+        await insertDocumentRow(tx, {
+          id,
+          folderId,
+          ownerId,
+          title,
+          kind,
+          visibility,
+          headRevisionId,
+          parentDocumentId,
+          createdAt,
+        });
+        if (catalogSource)
+          await tx.catalogs.attachDescriptor(id, catalogSource);
+      },
+      async insertOrigin({ documentId, origin }) {
+        tx.write();
+        ids([
+          documentId,
+          origin.documentId,
+          origin.publicationId,
+          origin.revisionId,
+        ]);
+        await tx.query(
+          "INSERT INTO copy_origins(document_id,source_document_id,source_publication_id,source_revision_id) VALUES($1,$2,$3,$4)",
+          [
+            documentId,
+            origin.documentId,
+            origin.publicationId,
+            origin.revisionId,
+          ],
+        );
+      },
+      /**
+       * One version a document had; `insertRevisionParts` adds what it was saved with.
+       * `chainRevisionId` is the version a whiteboard's set of every id it ever held goes on
+       * from (DG-533).
+       */
+      async insertRevision({
+        record: r,
+        bytes,
+        parentRevisionId,
+        chainRevisionId,
+      }) {
+        tx.write();
+        ids([r.revisionId, r.documentId, r.actorId, r.reviewTargetId]);
+        const source = exactBytes(bytes);
+        if (hashBytes(source) !== r.contentHash)
+          throw new StoreError("backup-integrity-failed");
+        let boardIds = null,
+          placements = null;
+        if (assetKind(r.kind)?.format === "whiteboard") {
+          const text = source.toString("utf8");
+          const chain = chainRevisionId
+            ? (
+                await tx.query(
+                  "SELECT whiteboard_ids FROM revisions WHERE id=$1",
+                  [chainRevisionId],
+                )
+              ).rows[0]
+            : null;
+          boardIds = whiteboardIdSets(
+            chain?.whiteboard_ids ?? null,
+            text,
+          ).everSeen;
+          placements = JSON.stringify(placementIndex(text));
+        }
+        await tx.query(
+          `INSERT INTO revisions(id,document_id,parent_revision_id,actor_id,source_bytes,content_hash,schema_version,renderer_version,summary,valid,diagnostics,review_target_id,review_base_publication_id,revision_kind,created_at,whiteboard_ids,whiteboard_placements)
+           VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,$12,$13,$14,$15,$16::text[],$17::jsonb)`,
+          [
+            r.revisionId,
+            r.documentId,
+            parentRevisionId,
+            r.actorId,
+            source,
+            r.contentHash,
+            r.schemaVersion,
+            r.rendererVersion,
+            r.summary,
+            r.valid,
+            JSON.stringify(r.diagnostics),
+            r.reviewTargetId,
+            r.reviewBasePublicationId,
+            r.savedAs,
+            at(r.createdAt),
+            boardIds,
+            placements,
+          ],
+        );
+      },
+      /**
+       * What a version was saved with: the exact versions it pins, its catalog parts, pictures
+       * and blocks. `blocks` is false for the version that stays the newest: the block rules pin
+       * that one's blocks when it is settled.
+       */
+      async insertRevisionParts({ record: r, manifest, blocks }) {
+        tx.write();
+        ids([r.revisionId, r.documentId]);
+        for (const pin of r.dependencies)
+          await tx.dependencies.add(r.revisionId, {
+            kind: pin.kind,
+            reference: pin.reference,
+            documentId: pin.documentId,
+            revisionId: pin.revisionId,
+            contentHash: pin.contentHash,
+            authority: authorityOf(pin),
+          });
+        for (const base of r.overrideBases)
+          await tx.overrideBases.add(r.revisionId, base);
+        if (manifest) await tx.catalogs.addManifest(r.revisionId, manifest);
+        for (const { assetId } of r.images)
+          await tx.assets.linkRevision(r.revisionId, assetId);
+        if (blocks)
+          await tx.documentBlocks.pin(
+            r.revisionId,
+            r.documentId,
+            r.blocks.map(({ blockId, blockRevisionId }) => ({
+              blockId,
+              blockRevisionId,
+            })),
+          );
+      },
+      /**
+       * A block with its versions under their own ids and numbers. `headRevisionId` is the
+       * version the document showed, so that the document's newest version pins it; `settleBlock`
+       * then says what became of the block. One only older versions name comes back deleted.
+       */
+      async insertBlock({
+        documentId,
+        blockId,
+        kind,
+        title,
+        headRevisionId,
+        actorId,
+        createdAt,
+        deleted,
+        revisions,
+      }) {
+        tx.write();
+        ids([documentId, blockId, headRevisionId, actorId]);
+        await tx.query(
+          "INSERT INTO document_blocks(id,document_id,kind,title,head_revision_id,created_by,created_at,deleted_by,deleted_at) VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $8::boolean THEN $6::uuid END,CASE WHEN $8::boolean THEN $7::timestamptz END)",
+          [
+            blockId,
+            documentId,
+            kind,
+            title,
+            headRevisionId,
+            actorId,
+            at(createdAt),
+            deleted,
+          ],
+        );
+        for (const v of revisions)
+          await tx.query(
+            "INSERT INTO document_block_revisions(id,document_id,block_id,number,definition_yaml,content_hash,actor_id,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+            [
+              v.revisionId,
+              documentId,
+              blockId,
+              v.number,
+              v.definition,
+              v.contentHash,
+              actorId,
+              at(createdAt),
+            ],
+          );
+      },
+      /** The block as the backup last saw it: its newest version, or deleted. */
+      async settleBlock({
+        documentId,
+        blockId,
+        headRevisionId,
+        title,
+        deletedBy,
+        deletedAt,
+      }) {
+        tx.write();
+        ids([documentId, blockId, headRevisionId]);
+        const done = await tx.query(
+          "UPDATE document_blocks SET head_revision_id=$3,title=$4,deleted_by=$5,deleted_at=$6,version=version+1 WHERE document_id=$1 AND id=$2 RETURNING id",
+          [
+            documentId,
+            blockId,
+            headRevisionId,
+            title,
+            deletedBy,
+            deletedAt === null ? null : at(deletedAt),
+          ],
+        );
+        if (!done.rows[0]) throw new StoreError("precondition-failed");
+      },
+      /** A proposal as it was sent in; `decideProposal` then gives it its outcome. */
+      async insertProposal({ record: p, tenantId, audit }) {
+        tx.write();
+        ids([
+          p.proposalId,
+          p.submittedDocumentId,
+          p.submittedRevisionId,
+          p.authorId,
+          tenantId,
+        ]);
+        await tx.query(
+          "INSERT INTO proposals(id,target_document_id,target_folder_id,submitted_document_id,submitted_revision_id,expected_publication_id,author_id,status,comment,resealed_revision_id,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,'submitted',$8,$9,$10)",
+          [
+            p.proposalId,
+            p.targetDocumentId,
+            p.targetFolderId,
+            p.submittedDocumentId,
+            p.submittedRevisionId,
+            p.expectedPublicationId,
+            p.authorId,
+            p.comment,
+            p.resealedRevisionId,
+            at(p.createdAt),
+          ],
+        );
+        await tx.query(
+          "INSERT INTO proposal_display_metadata(proposal_id,tenant_id,status,submitted_title,submitted_kind,submission_summary) VALUES($1,$2,'recorded',$3,$4,$5)",
+          [p.proposalId, tenantId, p.title, p.kind, p.summary],
+        );
+        for (const s of p.reviewedStories)
+          await tx.query(
+            "INSERT INTO template_review_stories(proposal_id,position,document_id,created_at) VALUES($1,$2,$3,$4)",
+            [p.proposalId, s.position, s.documentId, at(s.createdAt)],
+          );
+        for (const m of p.packageMembers)
+          await tx.query(
+            "INSERT INTO design_package_proposal_members(proposal_id,member_document_id,submitted_document_id,submitted_revision_id,expected_publication_id,created_at) VALUES($1,$2,$3,$4,$5,$6)",
+            [
+              p.proposalId,
+              m.documentId,
+              m.submittedDocumentId,
+              m.submittedRevisionId,
+              m.expectedPublicationId,
+              at(m.createdAt),
+            ],
+          );
+        await audited(audit, p.proposalId, "1");
+      },
+      /** The decision with the person, the time and the words it had. */
+      async decideProposal({ record: p, audit }) {
+        tx.write();
+        const done = await tx.query(
+          "UPDATE proposals SET status=$2,decision_actor_id=$3,decision_at=$4,decision_comment=$5,approved_revision_id=$6,created_document_id=$7,created_revision_id=$8,version=2 WHERE id=$1 AND status='submitted' AND version=1 RETURNING id",
+          [
+            p.proposalId,
+            p.status,
+            p.decision.actorId,
+            at(p.decision.decidedAt),
+            p.decision.comment,
+            p.approvedRevisionId,
+            p.createdDocumentId,
+            p.createdRevisionId,
+          ],
+        );
+        if (!done.rows[0]) throw new StoreError("precondition-failed");
+        await audited(audit, p.proposalId, "2");
+      },
+      /**
+       * One published version under its own number, with what it was published with: the pins of
+       * the version it shows and the template, designs and package it was approved against.
+       */
+      async insertPublication({ record: p, documentId, tenantId, audit }) {
+        tx.write();
+        // As a publication does (DG-339): who may read the document can widen.
+        tx.markAccess();
+        ids([
+          p.publicationId,
+          documentId,
+          p.revisionDocumentId,
+          p.revisionId,
+          p.proposalId,
+          p.authorId,
+          p.approverId,
+          tenantId,
+        ]);
+        const createdAt = at(p.createdAt);
+        await tx.query(
+          "INSERT INTO publications(id,document_id,number,revision_document_id,revision_id,proposal_id,author_id,approver_id,renderer_version,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)",
+          [
+            p.publicationId,
+            documentId,
+            p.number,
+            p.revisionDocumentId,
+            p.revisionId,
+            p.proposalId,
+            p.authorId,
+            p.approverId,
+            p.rendererVersion,
+            createdAt,
+          ],
+        );
+        await tx.query(
+          "INSERT INTO publication_dependencies(publication_id,reference,kind,document_id,revision_id,content_hash,hash_meaning,source_publication_id,source_target_document_id) SELECT $1,reference,kind,document_id,dependency_revision_id,content_hash,hash_meaning,source_publication_id,source_target_document_id FROM revision_dependencies WHERE revision_id=$2",
+          [p.publicationId, p.revisionId],
+        );
+        const captured = await tx.query(
+          "INSERT INTO publication_display_metadata(publication_id,tenant_id,source_reviewed_proposal_id,status,title,kind) SELECT $1,$2,proposal_id,'recorded',submitted_title,submitted_kind FROM proposal_display_metadata WHERE proposal_id=$3 AND tenant_id=$2 AND status='recorded' RETURNING publication_id",
+          [p.publicationId, tenantId, p.sourceReviewedProposalId],
+        );
+        if (captured.rowCount !== 1) throw new StoreError("invalid-input");
+        const shown = [
+          ["story_publication_templates", "template", p.storyTemplate],
+          ["content_theme_publications", "theme", p.theme],
+          ["document_publication_designs", "design", p.documentDesign],
+        ];
+        for (const [table, what, v] of shown)
+          if (v)
+            await tx.query(
+              `INSERT INTO ${table}(publication_id,document_id,${what}_document_id,${what}_publication_id,${what}_name,${what}_version,pinned,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,
+              [
+                p.publicationId,
+                documentId,
+                v.documentId,
+                v.publicationId,
+                v.name,
+                v.version,
+                v.pinned,
+                at(v.createdAt),
+              ],
+            );
+        if (p.designPackage) {
+          const v = p.designPackage;
+          await tx.query(
+            "INSERT INTO content_package_publications(publication_id,document_id,package_document_id,package_publication_id,name,version,pinned,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+            [
+              p.publicationId,
+              documentId,
+              v.documentId,
+              v.publicationId,
+              v.name,
+              v.version,
+              v.pinned,
+              at(v.createdAt),
+            ],
+          );
+        }
+        for (const m of p.packageMembers)
+          await tx.query(
+            "INSERT INTO design_package_members(publication_id,package_document_id,member_document_id,member_publication_id,kind,name,version,changed,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)",
+            [
+              p.publicationId,
+              documentId,
+              m.documentId,
+              m.publicationId,
+              m.kind,
+              m.name,
+              m.version,
+              m.changed,
+              at(m.createdAt),
+            ],
+          );
+        await audited(audit, p.publicationId);
+        tx.outbox.enqueue({
+          type: "publication.created",
+          resourceId: documentId,
+          requestId: audit.requestId,
+        });
+      },
+      /** The design package a design belongs to, since when and under which name. */
+      async insertPackageMembership({ documentId, tenantId, membership: m }) {
+        tx.write();
+        ids([documentId, tenantId, m.packageDocumentId]);
+        await tx.query(
+          "INSERT INTO design_package_memberships(member_document_id,tenant_id,package_document_id,kind,name,joined_at) VALUES($1,$2,$3,$4,$5,$6)",
+          [
+            documentId,
+            tenantId,
+            m.packageDocumentId,
+            m.kind,
+            m.name,
+            at(m.joinedAt),
+          ],
+        );
+      },
+      /** A design a package's draft is changing, with the private copy that holds the change. */
+      async insertPackageDraftMember({ draftId, member: m }) {
+        tx.write();
+        ids([draftId, m.documentId, m.draftDocumentId]);
+        await tx.query(
+          "INSERT INTO design_package_draft_members(package_draft_document_id,member_document_id,member_draft_document_id,created_at) VALUES($1,$2,$3,$4)",
+          [draftId, m.documentId, m.draftDocumentId, at(m.createdAt)],
+        );
+      },
+    },
+  };
+}

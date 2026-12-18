@@ -125,6 +125,7 @@ test("no server or app module imports the Git history reader", () => {
 const RESTORE_ONLY = "server/managed/restore-services.mjs";
 // What belongs to a restored document beside its text: part of the same service.
 const RESTORE_DETAILS = "server/managed/restore-details.mjs";
+const RESTORE_HISTORY_WRITE = "server/managed/restore-history-write.mjs";
 
 test("no server or app module imports the operator restore service", () => {
   const violations = [];
@@ -148,6 +149,7 @@ test("only the operator restore service uses the restore repository", () => {
   const allowed = new Set([
     RESTORE_ONLY,
     RESTORE_DETAILS,
+    RESTORE_HISTORY_WRITE,
     "server/managed/repositories/restores.mjs",
   ]);
   const violations = [];
@@ -175,19 +177,41 @@ test("only the operator restore service pins what it does not ask the reader for
 });
 
 test("only the operator restore tool writes what belongs to a restored document", () => {
-  const importers = [
+  const importers = (target) =>
+    [...sources(join(root, "server")), ...sources(join(root, "src"))]
+      .filter((file) =>
+        [...readFileSync(file, "utf8").matchAll(SPECIFIER)].some(
+          ([, specifier]) =>
+            specifier.startsWith(".") && resolved(file, specifier) === target,
+        ),
+      )
+      .map((file) => relative(root, file).split("\\").join("/"))
+      .sort();
+  assert.deepEqual(importers(RESTORE_DETAILS), [
+    RESTORE_HISTORY_WRITE,
+    RESTORE_ONLY,
+  ]);
+  assert.deepEqual(importers(RESTORE_HISTORY_WRITE), [RESTORE_ONLY]);
+});
+
+// Its writes unlock the integrity triggers of published versions and proposals
+// (migration restore-history), so nothing else may reach them.
+test("only the operator restore tool writes history", () => {
+  const callers = [
     ...sources(join(root, "server")),
     ...sources(join(root, "src")),
   ]
     .filter((file) =>
-      [...readFileSync(file, "utf8").matchAll(SPECIFIER)].some(
-        ([, specifier]) =>
-          specifier.startsWith(".") &&
-          resolved(file, specifier) === RESTORE_DETAILS,
+      /\.restoreHistory\b|operator\.restore\.history|atlas\.restore_run/.test(
+        readFileSync(file, "utf8"),
       ),
     )
-    .map((file) => relative(root, file).split("\\").join("/"));
-  assert.deepEqual(importers, [RESTORE_ONLY]);
+    .map((file) => relative(root, file).split("\\").join("/"))
+    .sort();
+  assert.deepEqual(callers, [
+    "server/managed/repositories/restore-history.mjs",
+    RESTORE_HISTORY_WRITE,
+  ]);
 });
 
 // DG-125 permanent Trash purge (owner decision 2026-12-01: built and switched

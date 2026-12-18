@@ -6,6 +6,7 @@ import { readModelRepositories } from "./read-models.mjs";
 import { movePreviewRepositories } from "./move-previews.mjs";
 import { importRepositories } from "./imports.mjs";
 import { restoreRepositories } from "./restores.mjs";
+import { restoreHistoryRepositories } from "./restore-history.mjs";
 import { operatorExportRepositories } from "./operator-exports.mjs";
 import { administrationRepositories } from "./administration.mjs";
 import { apiKeyRepositories } from "./api-keys.mjs";
@@ -45,6 +46,7 @@ export function attachRepositories(tx) {
     movePreviewRepositories(tx),
     importRepositories(tx),
     restoreRepositories(tx),
+    restoreHistoryRepositories(tx),
     operatorExportRepositories(tx),
     administrationRepositories(tx),
     apiKeyRepositories(tx),

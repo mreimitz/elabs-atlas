@@ -12,9 +12,17 @@
 #   bash scripts/deploy/start-restore.sh --resource-group <rg> \
 #     --actor <your Atlas subject ID> --commit <40-character backup commit> \
 #     (--document <id>... | --path <backup path>... | --all) \
-#     [--fallback-folder <folder ID>] \
+#     [--fallback-folder <folder ID>] [--skip-review-history] \
 #     [--apply --expect-plan <sha256:...> --confirm <app> --confirm <app>] \
 #     [--app atlas] [--job atlas-restore]
+#
+# A restore test (docs/managed-runbooks.md, "9h. Restore test"): with --test
+# instead of --apply the job checks and plans the same restore, writes no
+# content and records how the test ended. After a test restore of the database
+# into a separate server (8b), record how that one ended, without a commit:
+#
+#   bash scripts/deploy/start-restore.sh --resource-group <rg> \
+#     --actor <your Atlas subject ID> --record-database-test passed|failed
 #
 # Without --apply the job previews and writes nothing; its log shows the plan
 # digest to pass with --apply --expect-plan. Applying also needs the app's
@@ -47,8 +55,11 @@ usage() {
 Usage: start-restore.sh --resource-group <rg> --actor <Atlas subject ID>
   --commit <40-character backup commit>
   (--document <id>... | --path <backup path>... | --all) [--fallback-folder <folder ID>]
-  [--apply --expect-plan <sha256:...> --confirm <app> --confirm <app>]
+  [--skip-review-history]
+  [--test | --apply --expect-plan <sha256:...> --confirm <app> --confirm <app>]
   [--app atlas] [--job atlas-restore]
+Or: start-restore.sh --resource-group <rg> --actor <Atlas subject ID>
+  --record-database-test passed|failed [--job atlas-restore]
 The session cookie value is read from a hidden prompt or standard input.
 EOF
 }
@@ -58,7 +69,10 @@ actor=""
 commit=""
 fallback=""
 all=false
+skip_history=false
 apply=false
+run_test=false
+database_test=""
 expect_plan=""
 app="atlas"
 job="atlas-restore"
@@ -74,7 +88,7 @@ value_of() {
 }
 while (($# > 0)); do
   case "$1" in
-    --resource-group | --actor | --commit | --fallback-folder | --expect-plan | --app | --job | --document | --path | --confirm)
+    --resource-group | --actor | --commit | --fallback-folder | --expect-plan | --record-database-test | --app | --job | --document | --path | --confirm)
       value_of "$@"
       case "$1" in
         --resource-group) rg="$2" ;;
@@ -82,6 +96,7 @@ while (($# > 0)); do
         --commit) commit="$2" ;;
         --fallback-folder) fallback="$2" ;;
         --expect-plan) expect_plan="$2" ;;
+        --record-database-test) database_test="$2" ;;
         --app) app="$2" ;;
         --job) job="$2" ;;
         --document) documents+=("$2") ;;
@@ -92,6 +107,14 @@ while (($# > 0)); do
       ;;
     --all)
       all=true
+      shift
+      ;;
+    --skip-review-history)
+      skip_history=true
+      shift
+      ;;
+    --test)
+      run_test=true
       shift
       ;;
     --apply)
@@ -116,13 +139,27 @@ name='^[a-z][a-z0-9-]{0,30}[a-z0-9]$'
 [[ "${job}" =~ ${name} ]] || fail "--job must be a Container Apps job name."
 [[ "${app}" =~ ${name} ]] || fail "--app must be a Container App name."
 [[ "${actor}" =~ ${uuid} ]] || fail "--actor must be your Atlas subject ID, a lowercase UUID (Settings > Access > Identity)."
-[[ "${commit}" =~ ^[0-9a-f]{40}$ ]] || fail "--commit must be the full 40-character lowercase SHA of the backup commit to restore from."
+if [[ -n "${database_test}" ]]; then
+  [[ "${database_test}" == passed || "${database_test}" == failed ]] || fail "--record-database-test must be passed or failed."
+else
+  [[ "${commit}" =~ ^[0-9a-f]{40}$ ]] || fail "--commit must be the full 40-character lowercase SHA of the backup commit to restore from."
+fi
 [[ -z "${fallback}" || "${fallback}" =~ ${uuid} ]] || fail "--fallback-folder must be a lowercase UUID."
 selections=0
 ((${#documents[@]} > 0)) && selections=$((selections + 1))
 ((${#paths[@]} > 0)) && selections=$((selections + 1))
 [[ "${all}" == true ]] && selections=$((selections + 1))
-((selections == 1)) || fail "Choose exactly one of --document, --path or --all."
+if [[ -n "${database_test}" ]]; then
+  if [[ -n "${commit}" || -n "${fallback}" || "${skip_history}" == true || "${apply}" == true || "${run_test}" == true ]] || ((selections > 0)); then
+    fail "--record-database-test only records a test that is already done: it takes no commit, no selection and no other option."
+  fi
+else
+  ((selections == 1)) || fail "Choose exactly one of --document, --path or --all."
+fi
+if [[ "${run_test}" == true ]]; then
+  [[ "${apply}" == false ]] || fail "--test writes no content: it cannot be combined with --apply."
+  [[ "${skip_history}" == false ]] || fail "--test checks everything a document comes back with: it cannot be combined with --skip-review-history."
+fi
 for document in ${documents[@]+"${documents[@]}"}; do
   [[ "${document}" =~ ${uuid} ]] || fail "--document must be a lowercase UUID."
 done
@@ -200,11 +237,16 @@ image="$(jq -r '.properties.template.containers[0].image // empty' "${work}/imag
 
 # The restore CLI's arguments, without the backup directory (restore-job.mjs
 # adds its own checkout).
-args=(--commit "${commit}" --actor "${actor}")
+args=()
+[[ -n "${commit}" ]] && args+=(--commit "${commit}")
+args+=(--actor "${actor}")
+[[ -n "${database_test}" ]] && args+=(--record-database-test "${database_test}")
 for document in ${documents[@]+"${documents[@]}"}; do args+=(--document "${document}"); done
 for path in ${paths[@]+"${paths[@]}"}; do args+=(--path "${path}"); done
 [[ "${all}" == true ]] && args+=(--all)
 [[ -n "${fallback}" ]] && args+=(--fallback-folder "${fallback}")
+[[ "${skip_history}" == true ]] && args+=(--skip-review-history)
+[[ "${run_test}" == true ]] && args+=(--test)
 [[ "${apply}" == true ]] && args+=(--apply --expect-plan "${expect_plan}")
 
 # One argument per line (every value was checked to hold no control
@@ -237,7 +279,9 @@ token=""
 
 mode="preview"
 [[ "${apply}" == true ]] && mode="apply"
-log "Starting one ${mode} execution of ${job} (backup commit ${commit}, image ${image})."
+[[ "${run_test}" == true ]] && mode="restore test"
+[[ -n "${database_test}" ]] && mode="record-only"
+log "Starting one ${mode} execution of ${job} (${commit:+backup commit ${commit}, }image ${image})."
 az containerapp job start --name "${job}" --resource-group "${rg}" \
   --yaml "${work}/execution.yaml" --output json >"${work}/start.json" ||
   fail "Job ${job} did not start."

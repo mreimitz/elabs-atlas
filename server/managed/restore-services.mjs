@@ -8,6 +8,7 @@ import {
   requireUuid,
 } from "./facts.mjs";
 import { createServiceContext, commandAudit } from "./service-context.mjs";
+import { storedFolderRole } from "./policy.mjs";
 import {
   createSourceSelection,
   CONTENT_RENDERER,
@@ -40,10 +41,26 @@ import {
   writeAfterVersion,
   writeBeforeVersion,
 } from "./restore-details.mjs";
+import { namedDesign, withReturningDesign } from "./restore-designs.mjs";
+import { designNameOf } from "./design-names.mjs";
+import {
+  correctHistory,
+  freshDocument,
+  planRestoreHistory,
+  readRestoreHistory,
+  reportHistory,
+  reportHistoryOfAnother,
+  historyRounds,
+  sameHistory,
+  untilHistorySettles,
+} from "./restore-history.mjs";
+import { readHere, restoreHistoryWriter } from "./restore-history-write.mjs";
 import {
   RESTORE_APPEND_ACTION,
   RESTORE_CREATE_ACTION,
+  RESTORE_TEST_ACTION,
 } from "./repositories/restores.mjs";
+import { RESTORE_TEST_KINDS } from "./restore-test-status.mjs";
 
 /**
  * DG-80 operator restore (owner decision 2026-11-24, Q2; supervisor decision
@@ -82,7 +99,14 @@ import {
  * does not, is the register in `content-coverage.mjs`. A catalog entry comes
  * back as a document of its folder; it claims no slot of the Catalog. Its
  * pictures, blocks, tags, comments, Media and theme artwork come back with it
- * (`restore-details.mjs`). Publications, proposals and grants are not restored.
+ * (`restore-details.mjs`).
+ *
+ * A document that comes back under its own id, as it was, brings its releases with it: its
+ * published versions, the proposals made for it and their decisions, each with the people and
+ * dates it had (`restore-history.mjs`, `restore-history-write.mjs`). A restore approves nothing:
+ * an open proposal comes back open. With its releases a document may return to the curated
+ * folder it was published in. A live document's own history is never touched. Grants, folder
+ * owners and folder publication requests are not restored.
  *
  * The caller (`scripts/restore-managed.mjs`) verifies every file of the
  * backup against its manifest before calling; this module re-checks each
@@ -108,7 +132,7 @@ export const RESTORE_SUMMARY = "Restored from a backup";
 export const RESTORE_SCOPE = Object.freeze({
   kinds: RESTORABLE_KINDS,
   writes: "append-only",
-  notRestored: ["publications", "proposals", "grants"],
+  notRestored: ["folder-publication-requests", "grants"],
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -173,7 +197,11 @@ export function selectBackupItems(manifest, { documentIds, paths, all } = {}) {
  * fallback folder under the same rules, which must not be another person's
  * Personal area. An item of a Personal area (`areaOwnerId`, that person) goes
  * only into that area: its original folder while that still lies there, else
- * the top of the area (`personalRootId`), never the fallback folder. Pure.
+ * the top of the area (`personalRootId`), never the fallback folder. A
+ * private draft goes into the fallback folder only when its author reads it
+ * (`authorReadsFallback`); else to the top of the author's Personal area
+ * (`authorRootId`), or nowhere (`fallback-unreadable-by-author`): a restore
+ * never grants anyone a folder (DG-572). Pure.
  */
 export function chooseRestoreFolder({
   ownerId,
@@ -184,6 +212,10 @@ export function chooseRestoreFolder({
   personalRoot = null,
   fallbackFolderId,
   fallback,
+  authorId = null,
+  authorReadsFallback = true,
+  authorRootId = null,
+  authorRoot = null,
 }) {
   const usable = (p) => p !== null && !p.trashed && !p.curated;
   if (
@@ -202,6 +234,12 @@ export function chooseRestoreFolder({
   if (!usable(fallback)) return { reason: "fallback-folder-unusable" };
   if (fallback.personalOwnerId !== null && fallback.personalOwnerId !== ownerId)
     return { reason: "fallback-folder-not-owners-area" };
+  if (!authorReadsFallback)
+    return authorRootId !== null &&
+      usable(authorRoot) &&
+      authorRoot.personalOwnerId === authorId
+      ? { folderId: authorRootId, folderSource: "personal-area" }
+      : { reason: "fallback-unreadable-by-author" };
   return { folderId: fallbackFolderId, folderSource: "fallback" };
 }
 
@@ -346,6 +384,7 @@ export function restorePlanDigest({
           restoredFromRevisionId: i.restoredFromRevisionId ?? null,
           parentDocumentId: i.parentDocumentId ?? null,
           details: i.details ?? null,
+          history: i.history ?? null,
         })),
       }),
     )
@@ -415,6 +454,14 @@ function localItem({ entry, bytes }, areas) {
       (entry.kind === OWNED_KIND &&
         isUuid(entry.parentDocumentId) &&
         entry.parentDocumentId !== entry.documentId)
+    ) ||
+    !(
+      entry.basePublicationId === undefined || isUuid(entry.basePublicationId)
+    ) ||
+    !(
+      entry.createdAt === undefined ||
+      (typeof entry.createdAt === "string" &&
+        Number.isFinite(Date.parse(entry.createdAt)))
     )
   )
     throw new StoreError("backup-manifest-invalid");
@@ -438,6 +485,8 @@ function localItem({ entry, bytes }, areas) {
     originalFolderId: entry.folderId,
     originalVisibility: entry.visibility,
     parentDocumentId: entry.parentDocumentId ?? null,
+    basePublicationId: entry.basePublicationId ?? null,
+    createdAt: entry.createdAt ?? null,
     catalogSource: null,
     refs: [],
   };
@@ -530,6 +579,38 @@ const chunks = (values, size = 1000) => {
   return out;
 };
 
+/** What the audit row of a restore test holds: closed, and never a title or a path. */
+function testDetails(test) {
+  closedInput(test ?? {}, [
+    "kind",
+    "outcome",
+    "code",
+    "commit",
+    "manifestHash",
+    "counts",
+  ]);
+  const { kind, outcome, code, commit, manifestHash, counts } = test;
+  if (
+    !RESTORE_TEST_KINDS.includes(kind) ||
+    !["passed", "failed"].includes(outcome) ||
+    !(code === undefined || /^[a-z][a-z0-9-]{0,63}$/.test(code)) ||
+    !(commit === undefined || /^[0-9a-f]{40}$/.test(commit)) ||
+    !(manifestHash === undefined || SHA256.test(manifestHash)) ||
+    (counts !== undefined &&
+      (closedInput(counts, ["restorable", "heldBack", "unusable"]),
+      !Object.values(counts).every((n) => Number.isSafeInteger(n) && n >= 0)))
+  )
+    throw new StoreError("invalid-input");
+  return {
+    kind,
+    outcome,
+    ...(code === undefined ? {} : { code }),
+    ...(commit === undefined ? {} : { commit }),
+    ...(manifestHash === undefined ? {} : { manifestHash }),
+    ...(counts === undefined ? {} : { counts: { ...counts } }),
+  };
+}
+
 export function createRestoreServices(config) {
   const c = createServiceContext(config),
     sources = createSourceSelection({ ...config, context: c }),
@@ -568,7 +649,7 @@ export function createRestoreServices(config) {
    * whether that folder takes the kind, the live document a chart belongs to,
    * and the live documents its text names.
    */
-  async function gather(tx, state, locals, fallbackFolderId, backed) {
+  async function gather(tx, state, actor, locals, fallbackFolderId, backed) {
     const tenantId = c.settings.tenantId,
       places = new Map(),
       people = new Map(),
@@ -594,6 +675,43 @@ export function createRestoreServices(config) {
           (await tx.folders.personalRoot(ownerId))?.id ?? null,
         );
       return personalRoots.get(ownerId);
+    };
+    const readers = new Map();
+    /**
+     * Whether person `id` reads `folderId` by what is stored: their own grants and grants to
+     * everyone signed in. A group's members are known only at their sign-in, so a group grant
+     * proves nothing here (`storedFolderRole`).
+     */
+    const reads = async (folderId, id) => {
+      const key = `${folderId}\n${id}`;
+      if (!readers.has(key)) {
+        let read = false;
+        try {
+          const subject = await tx.subjects.get(id);
+          if (subject?.id === id && subject.objectId) {
+            const facts = await sources.load(
+              tx,
+              actor,
+              fresh(state),
+              "folder.read",
+              { kind: "folder", id: folderId },
+            );
+            const stored = storedFolderRole({
+              actor,
+              facts,
+              now: state.now,
+              folderId,
+              objectId: subject.objectId,
+            });
+            read = stored.allowed && stored.role !== null;
+          }
+        } catch (error) {
+          // Unknown or unreadable counts as not reading: the draft goes to the author's own area.
+          refusal(error);
+        }
+        readers.set(key, read);
+      }
+      return readers.get(key);
     };
     const personKnown = async (id) => {
       if (!people.has(id)) {
@@ -741,22 +859,47 @@ export function createRestoreServices(config) {
         folder: { reason: "not-needed" },
         placeable: false,
         placementRefusal: null,
+        releasedFolder: null,
         named,
         parent: parent ? await standing(parent) : null,
       };
       if (!existing && !l.parentDocumentId) {
         const rootId =
-          l.areaOwnerId === null ? null : await personalRootId(l.areaOwnerId);
-        facts.folder = chooseRestoreFolder({
+            l.areaOwnerId === null ? null : await personalRootId(l.areaOwnerId),
+          original = await place(l.originalFolderId);
+        // Where the document stood with its releases; only they may take it back there.
+        if (l.areaOwnerId === null && original?.curated && !original.trashed)
+          facts.releasedFolder = {
+            folderId: l.originalFolderId,
+            folderSource: "original",
+            personalOwnerId: null,
+          };
+        const choice = {
           ownerId: l.ownerId,
           areaOwnerId: l.areaOwnerId,
           originalFolderId: l.originalFolderId,
-          original: await place(l.originalFolderId),
+          original,
           personalRootId: rootId,
           personalRoot: await place(rootId),
           fallbackFolderId,
           fallback: await place(fallbackFolderId),
-        });
+        };
+        facts.folder = chooseRestoreFolder(choice);
+        // A private draft is readable by its author alone, so it goes only where they can open it.
+        if (
+          facts.folder.folderSource === "fallback" &&
+          l.originalVisibility === "private" &&
+          !(await reads(fallbackFolderId, l.authorId))
+        ) {
+          const authorRootId = await personalRootId(l.authorId);
+          facts.folder = chooseRestoreFolder({
+            ...choice,
+            authorId: l.authorId,
+            authorReadsFallback: false,
+            authorRootId,
+            authorRoot: await place(authorRootId),
+          });
+        }
         if (facts.folder.folderId) {
           facts.folder.personalOwnerId = (
             await place(facts.folder.folderId)
@@ -801,7 +944,7 @@ export function createRestoreServices(config) {
   }
 
   /** The report row (and digest input) of one item from its decision and facts. */
-  function reportItem(l, facts, decision, inspection, parent) {
+  function reportItem(l, facts, decision, inspection, parent, history) {
     const r = {
       path: l.path,
       sourceDocumentId: l.sourceDocumentId,
@@ -867,22 +1010,31 @@ export function createRestoreServices(config) {
       });
     if (["create", "append"].includes(decision.action) && facts.details.summary)
       r.details = facts.details.summary;
+    if (decision.action === "create" && history) r.history = history;
+    // A copy its release brings back all the same says where, whatever became of the item.
+    else if (history?.backBeside)
+      r.history = { backBeside: history.backBeside };
     return r;
   }
 
-  /** Whether the actor may work in `folderId`, so also read what others share there unpublished. */
-  async function mayAuthor(tx, actor, state, folderId, memo) {
-    if (!memo.has(folderId))
+  /**
+   * Whether the actor may read what is shared in `folderId`: what has a release by reading the
+   * folder (`released`), what others left unpublished there only by working in it.
+   */
+  async function mayRead(tx, actor, state, folderId, released, memo) {
+    const action = released ? "folder.read" : "document.create",
+      key = `${action} ${folderId}`;
+    if (!memo.has(key))
       memo.set(
-        folderId,
+        key,
         await sources
           .load(
             tx,
             actor,
             fresh(state),
-            "document.create",
+            action,
             { kind: "folder", id: folderId },
-            { contentValidated: true },
+            released ? {} : { contentValidated: true },
           )
           .then(
             () => true,
@@ -892,8 +1044,23 @@ export function createRestoreServices(config) {
             },
           ),
       );
-    return memo.get(folderId);
+    return memo.get(key);
   }
+  /** The same outside a transaction, one read each time a folder is new. */
+  const readableBy = (actor) => {
+    const memo = new Map();
+    return (folderId, released) =>
+      c.store.read(async (tx) =>
+        mayRead(
+          tx,
+          actor,
+          await c.authenticate(tx, actor),
+          folderId,
+          released,
+          memo,
+        ),
+      );
+  };
 
   /** The document a run item becomes, as its own charts and what names it see it. */
   const becomes = (run) => ({
@@ -905,7 +1072,7 @@ export function createRestoreServices(config) {
     visibility: run.report.visibility,
     personalOwnerId: run.parent
       ? run.parent.personalOwnerId
-      : (run.facts.folder.personalOwnerId ?? null),
+      : (run.folder?.personalOwnerId ?? null),
     curated: false,
   });
 
@@ -954,12 +1121,26 @@ export function createRestoreServices(config) {
       if (
         sameReader(t) ||
         peer.local.parentDocumentId === l.sourceDocumentId ||
-        (t.visibility === "shared" && (await readable(t.folderId)))
+        (t.visibility === "shared" &&
+          ((await readable(t.folderId, false)) ||
+            (hasReleases(peer) && (await readable(t.folderId, true)))))
       )
         planned.set(id, offered(peer, t));
     }
     return { self, trusted, planned };
   }
+  const hasReleases = (run) => Boolean(run.history?.publicationId);
+  const keepsHead = (run) => run.history?.head.kept === true;
+  /** Whether the design `run` names comes back, with its releases, in this restore. */
+  const designReturns = (run, runs) =>
+    run.named !== null &&
+    [...runs.values()].some(
+      (r) =>
+        r.designName === run.named.name &&
+        r.local.kind === run.named.kind &&
+        hasReleases(r) &&
+        r.report?.action === "create",
+    );
   /** A chart comes after the document it belongs to. */
   const chartsLast = (unit) => [
     ...unit.filter((r) => r.local.parentDocumentId === null),
@@ -1073,6 +1254,15 @@ export function createRestoreServices(config) {
       if (file.contentHash === contentHash) return { assetId, file };
     return null;
   }
+  /** What the backup recorded of a version that stays its document's newest. */
+  const recorded = (run) => {
+    const r = run.releases.revisions.get(run.local.sourceRevisionId);
+    return {
+      valid: r.valid,
+      diagnostics: r.diagnostics,
+      schemaVersion: r.schemaVersion,
+    };
+  };
   async function derive(actor, run, context) {
     const { local: l } = run;
     Object.assign(run, { handle: null, inspection: null, refused: null });
@@ -1103,6 +1293,11 @@ export function createRestoreServices(config) {
       // selection) is reported for this item; it never stops the others.
       if (!(error instanceof StoreError) || PROPAGATED.has(error.code))
         throw error;
+      // A version that is only put back was judged when it was made.
+      if (keepsHead(run)) {
+        run.inspection = recorded(run);
+        return;
+      }
       run.refused =
         error.code === "image-file-missing"
           ? error.code
@@ -1111,9 +1306,18 @@ export function createRestoreServices(config) {
     }
     const data = sources.get(run.handle);
     run.inputs = data.inputs;
+    if (keepsHead(run)) {
+      run.inspection = recorded(run);
+      return;
+    }
+    const found = { valid: data.valid === true, diagnostics: data.diagnostics };
     run.inspection = {
-      valid: data.valid === true,
-      diagnostics: data.diagnostics,
+      ...(context.designReturns
+        ? withReturningDesign(run.named, {
+            ...found,
+            issues: data.inspection.issues ?? data.inspection.diagnostics ?? [],
+          })
+        : found),
       schemaVersion: safeVersion(
         assetKind(l.kind)?.schemaVersion ??
           data.inspection.dialectVersion ??
@@ -1142,6 +1346,14 @@ export function createRestoreServices(config) {
     else {
       run.parent = facts.existing ? undefined : parentOf(run, runs);
       const { parent: _, ...known } = facts;
+      // The document's releases take it back to the curated folder they were made in.
+      if (hasReleases(run) && facts.releasedFolder)
+        Object.assign(known, {
+          folder: facts.releasedFolder,
+          placeable: true,
+          placementRefusal: null,
+        });
+      run.folder = known.folder;
       decision = planRestoreItem({
         kind: l.kind,
         contentHash: l.contentHash,
@@ -1153,7 +1365,14 @@ export function createRestoreServices(config) {
         valid: run.valid,
       });
     }
-    run.report = reportItem(l, facts, decision, run.inspection, run.parent);
+    run.report = reportItem(
+      l,
+      facts && { ...facts, folder: run.folder ?? facts.folder },
+      decision,
+      run.inspection,
+      run.parent,
+      run.historyReport,
+    );
   }
   const identical = (run) =>
     run.facts?.existing?.headContentHash === run.local.contentHash;
@@ -1168,6 +1387,7 @@ export function createRestoreServices(config) {
   async function decideUnit(unit, runs, peersOf, check, readable) {
     const ordered = chartsLast(unit);
     const decideAll = () => ordered.forEach((run) => decide(run, runs));
+    const checks = (run) => keepsHead(run) || run.inspection?.valid === true;
     for (const run of unit)
       Object.assign(run, { valid: true, inspection: null, refused: null });
     decideAll();
@@ -1180,8 +1400,10 @@ export function createRestoreServices(config) {
           // Nothing is checked for an item its place or people already refuse.
           if (run.report.action === "rejected" && !run.inspection) continue;
           const context = await contextOf(run, peersOf(run), readable);
+          context.designReturns = designReturns(run, runs);
           const key = JSON.stringify([
             context.self,
+            context.designReturns,
             [...context.trusted].sort(),
             [...context.planned.values()].map(({ d, r }) => [
               d.id,
@@ -1194,7 +1416,7 @@ export function createRestoreServices(config) {
           seen.set(run, key);
           changed = true;
           await check(run, context);
-          if (sticky) run.valid &&= run.inspection?.valid === true;
+          if (sticky) run.valid &&= checks(run);
           decideAll();
         }
         if (!changed) return true;
@@ -1202,12 +1424,182 @@ export function createRestoreServices(config) {
       return false;
     };
     await settle(false);
-    for (const run of open) run.valid = run.inspection?.valid === true;
+    for (const run of open) run.valid = checks(run);
     decideAll();
     if (await settle(true)) return;
     // Never seen; it must not stop the items outside this unit.
     for (const run of open) run.refused ??= "content-unsettled";
     decideAll();
+  }
+
+  /**
+   * A run's history report, plus, for a draft its approval brings back all the same (live and
+   * private beside the document its release is of), which document that is and why, so the
+   * operator sees where it went whatever became of the item itself (DG-572).
+   */
+  function besideRelease(history, id, report) {
+    const standIn = history.standIns.find((d) => d.documentId === id);
+    return standIn
+      ? {
+          ...report,
+          backBeside: {
+            documentId: standIn.ofDocumentId,
+            reason: "release-needs-its-text",
+          },
+        }
+      : report;
+  }
+
+  /**
+   * The history of the new documents among `runs` as this server can hold it: what each gets
+   * (`run.history`, and for the report `run.historyReport`), and the plan that writes it. A run
+   * whose document does not come back as the one the history is about (`run.another`) gets none.
+   */
+  async function assignHistory(tx, runs, releases) {
+    const fresh = new Map(
+      runs
+        .filter((r) => r.releases && !r.another)
+        .map((r) => [
+          r.local.sourceDocumentId,
+          freshDocument(
+            r.local,
+            r.backed.of.get(r.local.sourceDocumentId),
+            r.atOriginalFolder,
+          ),
+        ]),
+    );
+    const history = planRestoreHistory({
+      history: releases,
+      fresh,
+      here: await readHere(tx, {
+        history: releases,
+        fresh,
+        tenantId: c.settings.tenantId,
+        maxDepth: maxDepth(),
+      }),
+    });
+    for (const run of runs) {
+      const { local: l } = run,
+        id = l.sourceDocumentId,
+        own = history.documents.get(id) ?? null;
+      run.history = own;
+      run.historyReport = besideRelease(
+        history,
+        id,
+        own
+          ? reportHistory({
+              id,
+              history: own,
+              details: run.backed.of.get(id),
+              standIns: history.standIns,
+            })
+          : reportHistoryOfAnother(releases, id),
+      );
+      run.revisionId = keepsHead(run) ? l.sourceRevisionId : run.newRevisionId;
+    }
+    return history;
+  }
+
+  /**
+   * Decides every item, with the history each brings. A document that turns out not to come back
+   * as it was (its text does not check, or its folder is another one) loses its history or the
+   * part of it that belongs to the folder, and everything is decided again without that.
+   * Returns the units and the ids of documents more history needs.
+   */
+  async function decideRuns(actor, planned, releases) {
+    const runs = new Map(planned.map((r) => [r.local.sourceDocumentId, r])),
+      position = new Map(planned.map((r, i) => [r.local.sourceDocumentId, i])),
+      readable = readableBy(actor);
+    const named = (run) => run.local.refs.flatMap((id) => runs.get(id) ?? []);
+    const unitsOf = (history) => {
+      const charts = new Map();
+      for (const [i, { local: l }] of planned.entries())
+        if (l.parentDocumentId !== null)
+          charts.set(l.parentDocumentId, [
+            ...(charts.get(l.parentDocumentId) ?? []),
+            i,
+          ]);
+      const designs = new Map();
+      for (const [i, run] of planned.entries())
+        if (run.designName && hasReleases(run)) {
+          const key = `${run.local.kind} ${run.designName}`;
+          designs.set(key, [...(designs.get(key) ?? []), i]);
+        }
+      return restoreUnits(
+        planned.map((run) => {
+          const { local: l, facts: f } = run;
+          const needs = [];
+          if (run.history) {
+            for (const id of history.edges.get(l.sourceDocumentId) ?? [])
+              needs.push(position.get(id));
+            // Its charts go where its releases take it.
+            if (hasReleases(run))
+              needs.push(...(charts.get(l.sourceDocumentId) ?? []));
+          }
+          if (run.named)
+            needs.push(
+              ...(designs.get(`${run.named.kind} ${run.named.name}`) ?? []),
+            );
+          run.needs = needs.length > 0;
+          return {
+            refs: l.refs.flatMap((id) => position.get(id) ?? []),
+            parent: position.get(l.parentDocumentId) ?? null,
+            exists: Boolean(f?.existing),
+            needs,
+          };
+        }),
+      ).map((unit) => unit.map((i) => planned[i]));
+    };
+    if (releases)
+      for (const run of chartsLast(planned)) {
+        const { local: l, facts: f } = run,
+          parent = runs.get(l.parentDocumentId);
+        run.releases = f?.absent && !f.existing ? releases : null;
+        run.atOriginalFolder =
+          l.parentDocumentId !== null
+            ? f?.parent
+              ? f.parent.folderId === l.originalFolderId
+              : parent?.atOriginalFolder === true
+            : f?.folder.folderSource === "original" ||
+              Boolean(
+                f?.releasedFolder &&
+                releases.ofDocument.publications.get(l.sourceDocumentId)
+                  ?.length,
+              );
+      }
+    // Every round either settles or changes a mark for good, so it ends (DG-572).
+    return untilHistorySettles(async () => {
+      const history = releases
+        ? await c.store.read(async (tx) => {
+            await c.authenticate(tx, actor);
+            return assignHistory(tx, planned, releases);
+          })
+        : null;
+      if (history) {
+        // What people and folders alone decide, before any text is checked.
+        for (const run of chartsLast(planned)) {
+          Object.assign(run, { valid: true, inspection: null, refused: null });
+          decide(run, runs);
+        }
+        if (correctHistory(planned)) return undefined;
+      }
+      const units = unitsOf(history);
+      for (const unit of units)
+        await decideUnit(
+          unit,
+          runs,
+          named,
+          (run, context) => derive(actor, run, context),
+          readable,
+        );
+      if (history && correctHistory(planned)) return undefined;
+      return {
+        units,
+        runs,
+        // Of the documents this run was not given.
+        wanted: (history?.wanted ?? []).filter((id) => !runs.has(id)),
+      };
+    }, historyRounds(planned));
   }
 
   async function plan(args, keys) {
@@ -1224,7 +1616,15 @@ export function createRestoreServices(config) {
     const restorable = locals.filter(
         (l) => l.ok && RESTORABLE_KINDS.includes(l.kind),
       ),
-      backed = await readRestoreDetails(backup.details, restorable);
+      backed = await readRestoreDetails(backup.details, restorable),
+      releases =
+        args.skipReviewHistory === true
+          ? null
+          : await readRestoreHistory({
+              section: backed.section("reviewHistory"),
+              readRecord: backed.readRecord,
+              read: backed.read,
+            });
     // A block that draws a diagram names that document as the text does.
     for (const l of restorable)
       l.refs = [
@@ -1239,46 +1639,19 @@ export function createRestoreServices(config) {
     const facts = await c.store.read(async (tx) => {
       const state = await c.authenticate(tx, actor);
       await requireAdministrator(tx, actor, state);
-      return gather(tx, state, locals, fallbackFolderId, backed);
+      return gather(tx, state, actor, locals, fallbackFolderId, backed);
     });
-    const folders = new Map();
-    const readable = (folderId) =>
-      folders.has(folderId)
-        ? folders.get(folderId)
-        : c.store.read(async (tx) =>
-            mayAuthor(
-              tx,
-              actor,
-              await c.authenticate(tx, actor),
-              folderId,
-              folders,
-            ),
-          );
     const planned = locals.map((local) => ({
       local,
       facts: facts.get(local.sourceDocumentId) ?? null,
       // The version a new document gets, known before it is written: others name it.
-      revisionId: randomUUID(),
+      newRevisionId: randomUUID(),
       backed,
+      named: local.text ? namedDesign(local.kind, local.text) : null,
+      designName: designNameOf(local.kind, local.text),
     }));
-    const runs = new Map(planned.map((r) => [r.local.sourceDocumentId, r])),
-      position = new Map(planned.map((r, i) => [r.local.sourceDocumentId, i]));
-    const units = restoreUnits(
-      planned.map(({ local: l, facts: f }) => ({
-        refs: l.refs.flatMap((id) => position.get(id) ?? []),
-        parent: position.get(l.parentDocumentId) ?? null,
-        exists: Boolean(f?.existing),
-      })),
-    ).map((unit) => unit.map((i) => planned[i]));
-    const named = (run) => run.local.refs.flatMap((id) => runs.get(id) ?? []);
-    for (const unit of units)
-      await decideUnit(
-        unit,
-        runs,
-        named,
-        (run, context) => derive(actor, run, context),
-        readable,
-      );
+    for (const run of planned) run.revisionId = run.newRevisionId;
+    const { units, runs, wanted } = await decideRuns(actor, planned, releases);
     const items = planned.map((p) => p.report);
     const summary = {};
     for (const i of items) summary[i.action] = (summary[i.action] ?? 0) + 1;
@@ -1287,6 +1660,7 @@ export function createRestoreServices(config) {
       units,
       runs,
       backed,
+      releases,
       fallbackFolderId,
       report: {
         version: RESTORE_REPORT_VERSION,
@@ -1298,6 +1672,9 @@ export function createRestoreServices(config) {
         scope: RESTORE_SCOPE,
         // Parts the backup does not have: it is an older one, or there were none.
         backupLacks: backed.lacks.map((name) => RESTORE_DETAIL_PARTS[name]),
+        // Documents that are not restored here but that releases left out here were made with.
+        ...(wanted.length ? { historyNeeds: wanted } : {}),
+        ...(args.skipReviewHistory === true ? { historySkipped: true } : {}),
         planDigest: restorePlanDigest({
           tenantId: c.settings.tenantId,
           manifestHash: backup.manifestHash,
@@ -1327,6 +1704,7 @@ export function createRestoreServices(config) {
     ].every((k) => (now[k] ?? null) === (planned[k] ?? null)) &&
     JSON.stringify(now.details ?? null) ===
       JSON.stringify(planned.details ?? null) &&
+    sameHistory(now.history, planned.history) &&
     (!planned.parentDocumentId ||
       planned.parentDocumentId === now.parentDocumentId);
 
@@ -1342,16 +1720,26 @@ export function createRestoreServices(config) {
     unit,
     runs,
     backed,
+    releases,
     fallbackFolderId,
     audits,
   }) {
     const plannedReports = new Map(unit.map((r) => [r, r.report])),
       folders = new Map(),
       locals = unit.map((r) => r.local);
+    let history = null;
     const refresh = async (tx, state) => {
-      const facts = await gather(tx, state, locals, fallbackFolderId, backed);
+      const facts = await gather(
+        tx,
+        state,
+        actor,
+        locals,
+        fallbackFolderId,
+        backed,
+      );
       for (const run of unit)
         run.facts = facts.get(run.local.sourceDocumentId) ?? null;
+      if (releases) history = await assignHistory(tx, unit, releases);
     };
     const unchanged = () => {
       for (const run of unit)
@@ -1362,13 +1750,15 @@ export function createRestoreServices(config) {
     const together = new Map(unit.map((r) => [r.local.sourceDocumentId, r]));
     const peers = (run) =>
       run.local.refs.flatMap((id) => together.get(id) ?? []);
-    const readable = (tx, state) => (folderId) =>
-      mayAuthor(tx, actor, state, folderId, folders);
+    const readable = (tx, state) => (folderId, released) =>
+      mayRead(tx, actor, state, folderId, released, folders);
     if (
-      unit.some((run) =>
-        [...run.local.refs, run.local.parentDocumentId].some(
-          (id) => id !== run.local.sourceDocumentId && runs.has(id),
-        ),
+      unit.some(
+        (run) =>
+          run.needs ||
+          [...run.local.refs, run.local.parentDocumentId].some(
+            (id) => id !== run.local.sourceDocumentId && runs.has(id),
+          ),
       )
     ) {
       await c.store.read(async (tx) =>
@@ -1379,16 +1769,7 @@ export function createRestoreServices(config) {
         together,
         peers,
         (run, context) => derive(actor, run, context),
-        (folderId) =>
-          c.store.read(async (tx) =>
-            mayAuthor(
-              tx,
-              actor,
-              await c.authenticate(tx, actor),
-              folderId,
-              folders,
-            ),
-          ),
+        readableBy(actor),
       );
       unchanged();
     }
@@ -1406,7 +1787,13 @@ export function createRestoreServices(config) {
             .filter((r) => r.report.action === "create")
             .map((r) => r.local.sourceDocumentId),
         ),
-        data = new Map(unit.map((r) => [r, sources.get(r.handle)])),
+        // A version that is only put back pins what it pinned, not what a check derived now.
+        data = new Map(
+          unit.map((r) => [
+            r,
+            keepsHead(r) ? { documentIds: [] } : sources.get(r.handle),
+          ]),
+        ),
         // The live document a new chart belongs to must stay as it is until the write ends.
         liveParents = new Set(
           ordered
@@ -1426,6 +1813,7 @@ export function createRestoreServices(config) {
         ].filter((id) => !own.has(id));
       if (locked.length) await lockSourceDocuments(c, tx, locked, actor, state);
       for (const run of unit) {
+        if (keepsHead(run)) continue;
         const checked = fresh(state);
         sources.restoring(
           checked,
@@ -1437,7 +1825,7 @@ export function createRestoreServices(config) {
           prepared: run.handle,
         });
         // Text that does not check is stored in a private draft only.
-        if (data.get(run).valid !== true && run.report.visibility === "shared")
+        if (!run.inspection.valid && run.report.visibility === "shared")
           throw new StoreError("precondition-failed");
       }
       for (const id of liveParents)
@@ -1454,6 +1842,35 @@ export function createRestoreServices(config) {
       const results = new Map(),
         io = { byteStore, read: backed.read },
         at = new Date(state.now).toISOString();
+      const parentIdOf = (run) => {
+        if (!run.parent) return null;
+        const parent = together.get(run.local.parentDocumentId);
+        return parent ? ids.get(parent) : run.parent.documentId;
+      };
+      const rowOf = (run) => ({
+        id: ids.get(run),
+        folderId: run.report.folderId,
+        ownerId: run.report.ownerId,
+        title: run.local.title,
+        kind: run.local.kind,
+        visibility: run.report.visibility,
+        catalogSource: run.local.catalogSource,
+        parentDocumentId: parentIdOf(run),
+        // The date its backup recorded; a backup of an older release has none (now).
+        createdAt: run.local.createdAt,
+      });
+      const writer = historyWriter({
+        tx,
+        io,
+        at,
+        actor,
+        ordered,
+        history,
+        releases,
+        backed,
+        rowOf,
+        audit: audits.get(ordered[0]),
+      });
       const write = async (position) => {
         const run = ordered[position],
           { local: l, report } = run,
@@ -1466,11 +1883,11 @@ export function createRestoreServices(config) {
           summary: RESTORE_SUMMARY,
           kind: "restore",
           restoredFromRevisionId: report.restoredFromRevisionId ?? null,
-          valid: d.valid === true,
-          diagnostics: d.diagnostics,
+          valid: run.inspection.valid,
+          diagnostics: run.inspection.diagnostics,
           dependencies: d.dependencies,
           overrideBases: d.overrideBases ?? [],
-          manifest: d.manifest.version === 2 ? d.manifest : undefined,
+          manifest: d.manifest?.version === 2 ? d.manifest : undefined,
           // Filled before they are linked, once the pictures are stored (`before`).
           assetIds: [],
         };
@@ -1482,6 +1899,7 @@ export function createRestoreServices(config) {
             kind: l.kind,
             documentId: create ? ids.get(run) : report.targetDocumentId,
             create,
+            history: Boolean(run.history?.revisionIds.length),
             keepsId: create && report.targetDocumentId !== null,
             // As the version itself: its author's on a new document, the operator's otherwise.
             actorId: create ? report.authorId : actor.id,
@@ -1500,7 +1918,7 @@ export function createRestoreServices(config) {
           const written = await writeBeforeVersion(tx, io, what);
           what.refused = written.refused;
           what.assetIds = written.assetIds;
-          if (run.image)
+          if (run.image && !keepsHead(run))
             what.assetIds.push(await storeImageAsset(tx, io, run.image));
           revision.assetIds.push(...what.assetIds);
         };
@@ -1509,6 +1927,7 @@ export function createRestoreServices(config) {
             ...what,
             revisionId: written.headRevisionId,
           });
+          await writer?.settleBlocks(written.id);
           return what.refused.size
             ? { picturesRefused: what.refused.size }
             : {};
@@ -1538,39 +1957,53 @@ export function createRestoreServices(config) {
           });
           return;
         }
-        const parent = run.parent && together.get(l.parentDocumentId);
-        const written = await tx.documents.createWithRevision({
-          id: ids.get(run),
-          folderId: report.folderId,
-          ownerId: report.ownerId,
-          title: l.title,
-          kind: l.kind,
-          visibility: report.visibility,
-          catalogSource: l.catalogSource,
-          parentDocumentId: run.parent
-            ? parent
-              ? ids.get(parent)
-              : run.parent.documentId
-            : null,
-          // The document's author, from the verified backup; the audit row names the operator.
-          revision: {
-            ...revision,
-            id: run.revisionId,
-            actorId: report.authorId,
-            restoredFromRevisionId: null,
-            // Documents that name each other: the next one's first version is stored before
-            // the pins to it are written.
-            dependencies: async () => {
-              await before();
-              if (position + 1 < ordered.length) await write(position + 1);
-              return revision.dependencies;
+        const audit = {
+          ...commandAudit(actor, RESTORE_CREATE_ACTION, requestId),
+          details,
+        };
+        // Documents that name each other: the next one's first version is stored before the
+        // pins to it are written.
+        const beforePins = async () => {
+          await before();
+          if (position + 1 < ordered.length) await write(position + 1);
+        };
+        // The document's author, from the verified backup; the audit row names the operator.
+        const first = {
+          ...revision,
+          id: run.revisionId,
+          actorId: report.authorId,
+          restoredFromRevisionId: null,
+          dependencies: async () => {
+            await beforePins();
+            return revision.dependencies;
+          },
+        };
+        let written;
+        if (!writer)
+          written = await tx.documents.createWithRevision({
+            ...rowOf(run),
+            revision: first,
+            audit,
+          });
+        else if (keepsHead(run)) {
+          await beforePins();
+          written = await tx.documents.keepRestoredHead({
+            documentId: ids.get(run),
+            audit,
+          });
+        } else
+          written = await tx.documents.addRestoredHead({
+            documentId: ids.get(run),
+            revision: {
+              ...first,
+              ...(run.history && {
+                reviewTargetId: run.history.head.targetId,
+                reviewBasePublicationId: run.history.head.basePublicationId,
+              }),
             },
-          },
-          audit: {
-            ...commandAudit(actor, RESTORE_CREATE_ACTION, requestId),
-            details,
-          },
-        });
+            parentRevisionId: run.history?.revisionIds.at(-1) ?? null,
+            audit,
+          });
         results.set(run, {
           result: "created",
           documentId: written.id,
@@ -1578,16 +2011,117 @@ export function createRestoreServices(config) {
           ...(await after(written)),
         });
       };
+      await writer?.before();
       await write(0);
+      await writer?.after();
+      if (writer?.picturesRefused()) {
+        const first = results.get(ordered[0]);
+        first.picturesRefused =
+          (first.picturesRefused ?? 0) + writer.picturesRefused();
+      }
       return results;
     });
   }
 
-  const KEYS = ["actor", "backup", "fallbackFolderId", "requestId"];
+  /** The writer of the history a unit brings, or null when none of its documents has any. */
+  function historyWriter({
+    tx,
+    io,
+    at,
+    actor,
+    ordered,
+    history,
+    releases,
+    backed,
+    rowOf,
+    audit: { requestId, details },
+  }) {
+    const bringsAny =
+      history &&
+      (history.steps.length > 0 ||
+        history.standIns.length > 0 ||
+        [...history.documents.values()].some((d) => d.publishedAs !== null));
+    if (!bringsAny) return null;
+    const documents = new Map();
+    for (const run of ordered) {
+      if (run.report.action !== "create") continue;
+      const { blocks, copiedFrom, publishedAs, ...parts } = backed.of.get(
+        run.local.sourceDocumentId,
+      );
+      const row = rowOf(run);
+      documents.set(row.id, {
+        row: { ...row, headRevisionId: run.revisionId },
+        authorId: run.report.authorId,
+        blocks,
+        copiedFrom,
+        publishedAs,
+        memberOfPackage: parts.memberOfPackage,
+        packageDraftMembers: parts.packageDraftMembers,
+      });
+    }
+    const writer = restoreHistoryWriter(tx, io, {
+      history: releases,
+      plan: history,
+      documents,
+      artwork: backed.artwork,
+      tenantId: c.settings.tenantId,
+      actorId: actor.id,
+      at,
+      audit: (action) => commandAudit(actor, action, requestId),
+    });
+    const count = (kind) => history.steps.filter((s) => s.kind === kind).length;
+    return {
+      ...writer,
+      before: () =>
+        writer.before({
+          resourceId: [...documents.keys()][0],
+          details: {
+            receiptVersion: RESTORE_RECEIPT_VERSION,
+            manifestHash: details.manifestHash,
+            planDigest: details.planDigest,
+            documents: documents.size,
+            versions: count("version"),
+            publications: count("publication"),
+            proposals: count("proposal"),
+          },
+        }),
+    };
+  }
+
+  const KEYS = [
+    "actor",
+    "backup",
+    "fallbackFolderId",
+    "requestId",
+    "skipReviewHistory",
+  ];
   return {
     /** Dry run: proves the administrator, checks every item and plans. Writes nothing. */
     async preview(args) {
       return (await plan(args, KEYS)).report;
+    },
+    /**
+     * DG-572: records one restore test and how it ended, as an audit row of
+     * the tenant (nothing else is written). `documents` is a preview of a git
+     * backup commit that this CLI ran; `database` is a test restore of the
+     * database into a separate server, which the operator did and reports.
+     * The daily restore test line reads the newest of each kind
+     * (restore-test-status.mjs). Administrators only, as every restore.
+     */
+    async recordTest(args) {
+      closedInput(args ?? {}, ["actor", "requestId", "test"]);
+      const { actor, requestId, test } = args;
+      const details = testDetails(test);
+      const audit = commandAudit(actor ?? {}, RESTORE_TEST_ACTION, requestId);
+      await c.store.transaction(async (tx) => {
+        await requireAdministrator(tx, actor, await c.authenticate(tx, actor));
+        await tx.audit.append({
+          ...audit,
+          resourceId: c.settings.tenantId,
+          details,
+        });
+      });
+      return details;
     },
     /** Re-plans and refuses unless the plan digest equals the reviewed preview's. */
     async apply(args) {
@@ -1597,8 +2131,15 @@ export function createRestoreServices(config) {
         !SHA256.test(expectedPlanDigest)
       )
         throw new StoreError("invalid-input");
-      const { planned, units, runs, backed, fallbackFolderId, report } =
-        await plan(rest, KEYS);
+      const {
+        planned,
+        units,
+        runs,
+        backed,
+        releases,
+        fallbackFolderId,
+        report,
+      } = await plan(rest, KEYS);
       if (expectedPlanDigest !== report.planDigest)
         throw new StoreError("precondition-failed");
       const outcomes = new Map(),
@@ -1632,6 +2173,7 @@ export function createRestoreServices(config) {
             unit: writing,
             runs,
             backed,
+            releases,
             fallbackFolderId,
             audits,
           });

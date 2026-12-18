@@ -9,6 +9,56 @@ export function row(value) {
     ]),
   );
 }
+/**
+ * The one INSERT of a `documents` row, for a new document and an operator restore alike
+ * (DG-572). A restore passes `createdAt`, the date its backup recorded, so the document is
+ * as old as it was; without one the column's default dates it now. The identity guard
+ * (migrations 001, 005) refuses any later change, so the date is written here or never.
+ * A column left at its default is not named: a library document names no parent, as before
+ * migration 136.
+ */
+export async function insertDocumentRow(
+  tx,
+  {
+    id,
+    folderId,
+    ownerId,
+    title,
+    kind,
+    visibility,
+    headRevisionId,
+    parentDocumentId = null,
+    createdAt = null,
+  },
+) {
+  const columns = [
+      "id",
+      "folder_id",
+      "owner_id",
+      "title",
+      "kind",
+      "visibility",
+      "head_revision_id",
+    ],
+    values = [id, folderId, ownerId, title, kind, visibility, headRevisionId];
+  if (parentDocumentId !== null) {
+    columns.push("parent_document_id");
+    values.push(parentDocumentId);
+  }
+  if (createdAt !== null) {
+    const date = typeof createdAt === "string" ? new Date(createdAt) : null;
+    if (!date || Number.isNaN(date.getTime()))
+      throw new StoreError("invalid-input");
+    columns.push("created_at");
+    values.push(date.toISOString());
+  }
+  const places = values.map((_, i) => "$" + (i + 1)).join(",");
+  await tx.query(
+    "INSERT INTO documents(" + columns.join(",") + ") VALUES(" + places + ")",
+    values,
+  );
+}
+
 export function requireRow(value) {
   if (!value) throw new StoreError("not-found");
   return row(value);

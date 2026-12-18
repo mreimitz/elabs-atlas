@@ -1,0 +1,782 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
+import {
+  HISTORY_OF_ANOTHER,
+  HISTORY_REASONS,
+  correctHistory,
+  historyRounds,
+  namedByHistory,
+  planRestoreHistory,
+  readRestoreHistory,
+  reportHistory,
+  reportHistoryOfAnother,
+  sameHistory,
+  untilHistorySettles,
+} from "../../server/managed/restore-history.mjs";
+import {
+  namedDesign,
+  withReturningDesign,
+} from "../../server/managed/restore-designs.mjs";
+import { restoreUnits } from "../../server/managed/restore-order.mjs";
+import { formatRestoreReport, parseRestoreArgs } from "../restore-managed.mjs";
+
+// DG-572 part C3b: reading and planning what was published, proposed and approved.
+const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const sha = (value) =>
+  `sha256:${createHash("sha256").update(value).digest("hex")}`;
+const at = (minute) =>
+  new Date(Date.UTC(2026, 11, 1, 10, minute)).toISOString();
+const ANN = id(901),
+  BEN = id(902),
+  GONE = id(909),
+  DOC = id(1),
+  FOLDER = id(800);
+
+const version = (n, documentId, minute, over = {}) => ({
+  revisionId: id(n),
+  documentId,
+  kind: "theme",
+  actorId: ANN,
+  contentHash: sha(`text ${n}`),
+  byteLength: 6,
+  createdAt: at(minute),
+  summary: "",
+  savedAs: "manual",
+  schemaVersion: "1",
+  rendererVersion: "r",
+  valid: true,
+  diagnostics: [],
+  reviewTargetId: DOC,
+  reviewBasePublicationId: null,
+  dependencies: [],
+  overrideBases: [],
+  catalog: null,
+  images: [],
+  blocks: [],
+  ...over,
+});
+const proposal = (n, over = {}) => ({
+  proposalId: id(n),
+  status: "approved",
+  targetDocumentId: DOC,
+  targetFolderId: null,
+  submittedDocumentId: DOC,
+  submittedRevisionId: id(n),
+  submittedCopyOf: null,
+  expectedPublicationId: null,
+  resealedRevisionId: null,
+  approvedRevisionId: null,
+  createdDocumentId: null,
+  createdRevisionId: null,
+  authorId: ANN,
+  createdAt: at(0),
+  displayStatus: "recorded",
+  title: "Blue",
+  kind: "theme",
+  summary: "",
+  comment: "",
+  decision: { actorId: BEN, decidedAt: at(1), comment: "Good" },
+  reviewedStories: [],
+  packageMembers: [],
+  ...over,
+});
+const publication = (n, number, over = {}) => ({
+  publicationId: id(n),
+  number,
+  proposalId: id(n),
+  revisionDocumentId: DOC,
+  revisionId: id(n),
+  authorId: ANN,
+  approverId: BEN,
+  rendererVersion: "r",
+  createdAt: at(1),
+  displayStatus: "recorded",
+  sourceReviewedProposalId: id(n),
+  storyTemplate: null,
+  theme: null,
+  documentDesign: null,
+  designPackage: null,
+  packageMembers: [],
+  ...over,
+});
+
+/** The backup's record of one or more documents, in memory. */
+function section(records, { scope, stored = [], extra = [] } = {}) {
+  const contents = new Map(),
+    files = [];
+  const put = (kind, name, value) => {
+    const f = { path: `review-history/${name}.json`, kind };
+    contents.set(f.path, value);
+    files.push(f);
+  };
+  for (const r of records) put("document", r.documentId, r);
+  for (const e of extra) put(e.kind, e.kind, e.value);
+  return {
+    section: {
+      scope: {
+        revisions: scope ?? "published-proposed-or-pinned-by-one-of-them",
+      },
+      files,
+      storedFiles: stored.map(([directory, bytes]) => ({
+        path: `review-history/${directory}/${sha(bytes).slice(7)}`,
+        contentHash: sha(bytes),
+        byteLength: bytes.length,
+      })),
+    },
+    readRecord: async (f) => contents.get(f.path),
+    read: async (f) =>
+      Buffer.from(stored.find(([, b]) => sha(b) === f.contentHash)[1]),
+  };
+}
+const record = (over = {}) => ({
+  documentId: DOC,
+  publications: [],
+  proposals: [],
+  revisions: [],
+  ...over,
+});
+const fresh = (over = {}) => ({
+  visibility: "shared",
+  authorId: ANN,
+  atOriginalFolder: true,
+  headRevisionId: id(999),
+  contentHash: sha("head"),
+  copiedFrom: null,
+  publishedAs: null,
+  basePublicationId: null,
+  memberOfPackage: null,
+  packageDraftMembers: [],
+  ...over,
+});
+const server = (over = {}) => ({
+  people: new Set([ANN, BEN]),
+  documents: new Set(),
+  trashed: new Set(),
+  folders: new Set(),
+  publications: new Map(),
+  revisions: new Map(),
+  proposals: new Map(),
+  pictures: () => true,
+  ...over,
+});
+const plan = async (records, { documents, here, ...options } = {}) => {
+  const history = await readRestoreHistory(section(records, options));
+  return planRestoreHistory({
+    history,
+    fresh: new Map(documents ?? [[DOC, fresh()]]),
+    here: server(here),
+  });
+};
+const named = (steps) =>
+  steps.map((s) => `${s.kind} ${Number(s.id.slice(-12))}`);
+
+/**
+ * `count` releases of one document: the first from itself, each later one from a copy its
+ * author made of the release before and has since deleted.
+ */
+function releases(count, kind = "theme") {
+  const out = record();
+  for (let i = 0; i < count; i++) {
+    const n = 100 + i,
+      copy = i ? id(300 + i) : DOC,
+      before = i ? id(n - 1) : null;
+    out.revisions.push(
+      version(n, copy, i * 3, { kind, reviewBasePublicationId: before }),
+    );
+    out.proposals.push(
+      proposal(n, {
+        kind,
+        submittedDocumentId: copy,
+        submittedCopyOf: i
+          ? {
+              documentId: DOC,
+              publicationId: before,
+              revisionId: id(n - 1),
+            }
+          : null,
+        expectedPublicationId: before,
+        createdAt: at(i * 3 + 1),
+        decision: { actorId: BEN, decidedAt: at(i * 3 + 2), comment: "" },
+      }),
+    );
+    out.publications.push(
+      publication(n, i + 1, {
+        revisionDocumentId: copy,
+        createdAt: at(i * 3 + 2),
+      }),
+    );
+  }
+  return out;
+}
+
+test("a backup that does not record all a restore needs has no history to restore", async () => {
+  const none = async () => assert.fail("nothing is read");
+  assert.equal(
+    await readRestoreHistory({ section: null, readRecord: none, read: none }),
+    null,
+  );
+  assert.equal(
+    await readRestoreHistory({
+      ...section([releases(1)], { scope: "published-or-proposed" }),
+      readRecord: none,
+    }),
+    null,
+  );
+});
+
+test("the record is read strictly: shapes, repeats and files that are not listed", async () => {
+  const text = "name: Blue\n";
+  const r = releases(1);
+  r.revisions[0].contentHash = sha(text);
+  const history = await readRestoreHistory(
+    section([r], { stored: [["revisions", text]] }),
+  );
+  const only = history.revisions.get(id(100));
+  assert.equal((await history.sourceText(only)).toString(), text);
+  assert.equal(await history.manifest(only), null);
+  assert.throws(
+    () => history.image({ contentHash: sha("x"), contentType: "image/png" }),
+    { code: "backup-manifest-invalid" },
+  );
+  for (const broken of [
+    record({ proposals: [proposal(5), proposal(5)] }),
+    record({ proposals: [proposal(5, { status: "maybe" })] }),
+    record({ publications: [publication(5, 1, { approverId: "Ben" })] }),
+    record({ revisions: [version(5, DOC, 0, { contentHash: "sha256:1" })] }),
+  ])
+    await assert.rejects(readRestoreHistory(section([broken])), {
+      code: "backup-manifest-invalid",
+    });
+});
+
+test("a version's catalog parts come back with who supplied them", async () => {
+  const entry = JSON.stringify({ name: "Server" });
+  const source = {
+    role: "entry",
+    vendor: null,
+    documentId: id(50),
+    revisionId: id(51),
+    contentHash: sha("part"),
+    sourcePublicationId: id(52),
+    sourceTargetDocumentId: id(50),
+  };
+  const registration = sha("registration");
+  const r = record({
+    revisions: [
+      version(5, DOC, 0, {
+        catalog: {
+          registration,
+          parts: [
+            {
+              reference: "server",
+              requestedReferences: ["server"],
+              metadataHash: sha(entry),
+              byteLength: entry.length,
+              adapterVersion: "1",
+              iconIndexHash: null,
+              provenance: "hosted",
+              sources: [
+                source,
+                {
+                  ...source,
+                  sourcePublicationId: null,
+                  sourceTargetDocumentId: null,
+                },
+              ],
+            },
+          ],
+        },
+      }),
+    ],
+  });
+  const read = (registrations) =>
+    readRestoreHistory(
+      section([r], {
+        stored: [["catalog-parts", entry]],
+        extra: [{ kind: "catalog-registrations", value: { registrations } }],
+      }),
+    );
+  const history = await read({ [registration]: { icons: [] } });
+  const manifest = await history.manifest(history.revisions.get(id(5)));
+  assert.deepEqual(manifest.registrationSnapshot, { icons: [] });
+  assert.deepEqual(manifest.catalogSnapshots[0].catalogEntry, {
+    name: "Server",
+  });
+  assert.deepEqual(
+    manifest.catalogSnapshots[0].sources.map((s) => s.authority),
+    [
+      {
+        type: "publication",
+        publicationId: id(52),
+        targetDocumentId: id(50),
+      },
+      { type: "direct" },
+    ],
+  );
+  // Without the registration the version cannot be written as it was.
+  const without = await read({});
+  assert.equal(without.hasRegistration(without.revisions.get(id(5))), false);
+});
+
+test("releases come back in their order, each after its text, proposal and approval", async () => {
+  const p = await plan([releases(3)]);
+  const steps = named(p.steps);
+  const place = (s) => {
+    assert.ok(steps.includes(s), s);
+    return steps.indexOf(s);
+  };
+  for (const n of [100, 101, 102]) {
+    assert.ok(place(`version ${n}`) < place(`proposal ${n}`));
+    assert.ok(place(`proposal ${n}`) < place(`decision ${n}`));
+    assert.ok(place(`decision ${n}`) < place(`publication ${n}`));
+  }
+  // A copy is made of a release that is there.
+  assert.ok(place("publication 100") < place("origin 301"));
+  assert.ok(place("origin 301") < place("version 101"));
+  // The copies the approvals name, which the backup holds only as texts, come back to their
+  // author beside the document.
+  assert.deepEqual(
+    p.standIns.map((d) => [d.documentId, d.ofDocumentId, d.authorId]),
+    [
+      [id(301), DOC, ANN],
+      [id(302), DOC, ANN],
+    ],
+  );
+  const d = p.documents.get(DOC);
+  assert.equal(d.publicationId, id(102));
+  assert.equal(d.publications, 3);
+  assert.equal(d.proposals, 3);
+  assert.equal(d.openProposals, 0);
+  assert.deepEqual(d.leftOut, { publications: {}, proposals: {} });
+  assert.equal(p.documents.get(id(301)).head.targetId, DOC);
+  assert.deepEqual(p.wanted, []);
+});
+
+test("a long chain of releases is planned whole", async () => {
+  const p = await plan([releases(60)]);
+  assert.equal(p.documents.get(DOC).publications, 60);
+  assert.equal(p.standIns.length, 59);
+});
+
+test(
+  "a release copy that cannot come back is decided once, returns as a draft beside its release, and the restore ends",
+  { timeout: 5_000 },
+  async () => {
+    // DG-572: the copies are in the restore but refused (their author has no Personal area here).
+    // Left out of the history, each is planned as a draft beside its release, so it has history again;
+    // that is no new change, or the restore decides for ever.
+    const history = await readRestoreHistory(section([releases(3)]));
+    const copies = [id(301), id(302)];
+    const runs = [DOC, ...copies].map((documentId) => ({
+      local: {
+        sourceDocumentId: documentId,
+        originalVisibility: documentId === DOC ? "shared" : "private",
+        authorId: ANN,
+        originalFolderId: FOLDER,
+      },
+      report:
+        documentId === DOC
+          ? {
+              action: "create",
+              visibility: "shared",
+              authorId: ANN,
+              folderId: FOLDER,
+            }
+          : { action: "rejected", reason: "personal-area-missing" },
+      another: false,
+      atOriginalFolder: true,
+      history: null,
+    }));
+    let rounds = 0;
+    const p = await untilHistorySettles(() => {
+      rounds++;
+      const plan = planRestoreHistory({
+        history,
+        fresh: new Map(
+          runs
+            .filter((r) => !r.another)
+            .map((r) => [
+              r.local.sourceDocumentId,
+              fresh({ visibility: r.local.originalVisibility }),
+            ]),
+        ),
+        here: server(),
+      });
+      for (const run of runs)
+        run.history = plan.documents.get(run.local.sourceDocumentId) ?? null;
+      return correctHistory(runs) ? undefined : plan;
+    }, historyRounds(runs));
+    assert.equal(rounds, 2);
+    assert.deepEqual(
+      runs.map((r) => r.another),
+      [false, true, true],
+    );
+    assert.equal(p.documents.get(DOC).publications, 3);
+    assert.deepEqual(
+      p.standIns.map((d) => d.documentId),
+      copies,
+    );
+    // A mark that changes again is a fault: the restore stops with a code, not for ever.
+    let tries = 0;
+    await assert.rejects(
+      untilHistorySettles(() => {
+        tries++;
+        return undefined;
+      }, 3),
+      { name: "StoreError", code: "restore-history-unsettled" },
+    );
+    assert.equal(tries, 3);
+    assert.equal(historyRounds(runs), 8);
+  },
+);
+
+test("one release that cannot stand leaves out every release, with the reason", async () => {
+  const r = releases(3);
+  r.publications[1].approverId = GONE;
+  const p = await plan([r]);
+  assert.deepEqual(p.standIns, []);
+  const d = p.documents.get(DOC);
+  assert.equal(d.publicationId, null);
+  assert.equal(d.publications, 0);
+  assert.equal(d.proposals, 0);
+  assert.deepEqual(d.leftOut, {
+    publications: { [HISTORY_REASONS.person]: 3 },
+    proposals: { [HISTORY_REASONS.person]: 3 },
+  });
+  assert.ok(!p.steps.some((s) => ["proposal", "publication"].includes(s.kind)));
+});
+
+test("a release whose record is incomplete is never made up", async () => {
+  for (const over of [
+    { displayStatus: "unavailable" },
+    { sourceReviewedProposalId: null },
+    { number: 4 },
+  ]) {
+    const r = releases(1);
+    Object.assign(r.publications[0], over);
+    const d = (await plan([r])).documents.get(DOC);
+    assert.deepEqual(d.leftOut.publications, {
+      [HISTORY_REASONS.incomplete]: 1,
+    });
+  }
+});
+
+test("an open proposal comes back open, and only to the reviewers it was shown to", async () => {
+  const draft = id(400);
+  const r = releases(1);
+  r.revisions.push(
+    version(200, draft, 10, { reviewBasePublicationId: id(100) }),
+  );
+  r.proposals.push(
+    proposal(200, {
+      status: "submitted",
+      submittedDocumentId: draft,
+      expectedPublicationId: id(100),
+      decision: null,
+      createdAt: at(11),
+    }),
+  );
+  const copy = fresh({
+    visibility: "private",
+    copiedFrom: {
+      documentId: DOC,
+      publicationId: id(100),
+      revisionId: id(100),
+    },
+  });
+  const at_ = (atOriginalFolder) =>
+    plan([r], {
+      documents: [
+        [DOC, fresh({ atOriginalFolder })],
+        [draft, copy],
+      ],
+    });
+  const there = await at_(true);
+  assert.equal(there.documents.get(DOC).openProposals, 1);
+  assert.ok(named(there.steps).includes("proposal 200"));
+  // Open: no decision is written for it.
+  assert.ok(!named(there.steps).includes("decision 200"));
+  const elsewhere = await at_(false);
+  assert.equal(elsewhere.documents.get(DOC).openProposals, 0);
+  assert.equal(elsewhere.documents.get(DOC).publications, 1);
+  assert.deepEqual(elsewhere.documents.get(DOC).leftOut.proposals, {
+    [HISTORY_REASONS.folder]: 1,
+  });
+});
+
+test("a proposal whose draft is gone comes back only once it was approved", async () => {
+  const r = record({
+    revisions: [version(200, id(400), 0)],
+    proposals: [
+      proposal(200, { status: "rejected", submittedDocumentId: id(400) }),
+    ],
+  });
+  const p = await plan([r]);
+  assert.deepEqual(p.standIns, []);
+  assert.deepEqual(p.documents.get(DOC).leftOut.proposals, {
+    [HISTORY_REASONS.missing]: 1,
+  });
+});
+
+test("a draft for a folder waits for that folder", async () => {
+  const draft = fresh({ visibility: "private" });
+  const r = record({
+    revisions: [version(200, DOC, 0)],
+    proposals: [
+      proposal(200, {
+        status: "submitted",
+        targetDocumentId: null,
+        targetFolderId: FOLDER,
+        decision: null,
+      }),
+    ],
+  });
+  const p = (folders) =>
+    plan([r], {
+      documents: [[DOC, draft]],
+      here: { folders: new Set(folders) },
+    });
+  assert.equal((await p([FOLDER])).documents.get(DOC).openProposals, 1);
+  assert.deepEqual((await p([])).documents.get(DOC).leftOut.proposals, {
+    [HISTORY_REASONS.folder]: 1,
+  });
+});
+
+test("a private document's first version decides who reads it, so it must be its author's", async () => {
+  const r = record({
+    revisions: [version(200, DOC, 0, { actorId: BEN }), version(201, DOC, 5)],
+  });
+  const p = (over) => plan([r], { documents: [[DOC, fresh(over)]] });
+  assert.deepEqual(
+    (await p({ visibility: "private" })).documents.get(DOC).revisionIds,
+    [],
+  );
+  assert.deepEqual((await p({})).documents.get(DOC).revisionIds, [
+    id(200),
+    id(201),
+  ]);
+});
+
+test("the newest version stays as it was when it is itself in the history", async () => {
+  const r = releases(1);
+  const head = (over = {}) =>
+    plan([r], {
+      documents: [
+        [
+          DOC,
+          fresh({
+            headRevisionId: id(100),
+            contentHash: sha("text 100"),
+            ...over,
+          }),
+        ],
+      ],
+    }).then((p) => p.documents.get(DOC).head.kept);
+  assert.equal(await head(), true);
+  assert.equal(await head({ contentHash: sha("other") }), false);
+  assert.equal(await head({ headRevisionId: id(101) }), false);
+  // It would be reviewed against something else than the record says.
+  assert.equal(await head({ basePublicationId: id(100) }), false);
+});
+
+test("history that needs another document says which, and takes it along", async () => {
+  const THEME = id(2);
+  const r = releases(1, "story");
+  r.publications[0].theme = {
+    documentId: THEME,
+    publicationId: id(500),
+    name: "Blue",
+    version: 1,
+    pinned: true,
+    createdAt: at(0),
+  };
+  const theme = {
+    ...record(),
+    documentId: THEME,
+    revisions: [version(500, THEME, 0, { reviewTargetId: THEME })],
+    proposals: [
+      proposal(500, { targetDocumentId: THEME, submittedDocumentId: THEME }),
+    ],
+    publications: [publication(500, 1, { revisionDocumentId: THEME })],
+  };
+  const alone = await plan([r, theme]);
+  assert.deepEqual(alone.wanted, [THEME]);
+  assert.deepEqual(alone.documents.get(DOC).leftOut.publications, {
+    [HISTORY_REASONS.missing]: 1,
+  });
+  const both = await plan([r, theme], {
+    documents: [
+      [DOC, fresh()],
+      [THEME, fresh()],
+    ],
+  });
+  assert.deepEqual(both.wanted, []);
+  assert.equal(both.documents.get(DOC).publications, 1);
+  assert.deepEqual([...both.edges.get(DOC)], [THEME]);
+  assert.deepEqual([...both.edges.get(THEME)], []);
+  const steps = named(both.steps);
+  assert.ok(
+    steps.indexOf("publication 500") < steps.indexOf("publication 100"),
+  );
+  // The theme is live here with that version: nothing more is needed.
+  const live = await plan([r], {
+    here: {
+      documents: new Set([THEME]),
+      publications: new Map([[id(500), { documentId: THEME }]]),
+    },
+  });
+  assert.equal(live.documents.get(DOC).publications, 1);
+});
+
+test("everything the history names is asked for in one read", async () => {
+  const history = await readRestoreHistory(section([releases(2)]));
+  const asked = namedByHistory(history, new Map([[DOC, fresh()]]));
+  assert.deepEqual([...asked.people].sort(), [ANN, BEN]);
+  assert.deepEqual([...asked.documents].sort(), [DOC, id(301)]);
+  assert.deepEqual([...asked.publications].sort(), [id(100), id(101)]);
+  assert.deepEqual([...asked.revisions].sort(), [id(100), id(101)]);
+});
+
+test("the design a text names, and the errors that only say it is missing", () => {
+  assert.deepEqual(namedDesign("doc", "---\ndesign: Letter\n---\n\n# A\n"), {
+    kind: "document-design",
+    name: "Letter",
+  });
+  assert.equal(namedDesign("doc", "# A\n"), null);
+  assert.equal(namedDesign("diagram", "nodes: []\n"), null);
+  const design = { kind: "document-design", name: "Letter" };
+  const missing = { code: "not-in-enum", path: "design", severity: "error" },
+    other = { code: "not-in-enum", path: "lang", severity: "error" };
+  const check = (issues) =>
+    withReturningDesign(design, {
+      valid: false,
+      issues,
+      diagnostics: [
+        ...issues.map(({ code, severity }) => ({ code, severity })),
+        { code: "note", severity: "info" },
+      ],
+    });
+  assert.deepEqual(check([missing]), {
+    valid: true,
+    diagnostics: [{ code: "note", severity: "info" }],
+  });
+  assert.equal(check([missing, other]).valid, false);
+  assert.equal(check([other]).diagnostics.length, 2);
+  const story = { kind: "story-template", name: "Blue" };
+  const says = (message) =>
+    withReturningDesign(story, {
+      valid: false,
+      issues: [{ code: "L-001", severity: "error", message }],
+      diagnostics: [{ code: "L-001", severity: "error" }],
+    }).valid;
+  assert.equal(
+    says("Template Blue does not exist or has no publication."),
+    true,
+  );
+  assert.equal(
+    says("Template Red does not exist or has no publication."),
+    false,
+  );
+});
+
+test("what a document's history needs is written before it", () => {
+  const item = (needs = [], over = {}) => ({
+    refs: [],
+    parent: null,
+    exists: false,
+    needs,
+    ...over,
+  });
+  assert.deepEqual(restoreUnits([item([1]), item()]), [[1], [0]]);
+  assert.deepEqual(restoreUnits([item([1]), item([0])]), [[0, 1]]);
+});
+
+test("the report names what comes back, what does not and what it needs", async () => {
+  const r = releases(2);
+  const p = await plan([r]);
+  const history = reportHistory({
+    id: DOC,
+    history: p.documents.get(DOC),
+    details: { packageDraftMembers: [], publishedAs: null, copiedFrom: null },
+    standIns: p.standIns,
+  });
+  assert.deepEqual(history, {
+    versions: 1,
+    publications: 2,
+    proposals: 2,
+    draftsBeside: 1,
+  });
+  assert.equal(sameHistory(history, { ...history }), true);
+  assert.equal(sameHistory(history, { ...history, publications: 1 }), false);
+  const backup = await readRestoreHistory(section([r]));
+  assert.deepEqual(reportHistoryOfAnother(backup, DOC), {
+    publicationsLeftOut: { [HISTORY_OF_ANOTHER]: 2 },
+    proposalsLeftOut: { [HISTORY_OF_ANOTHER]: 2 },
+  });
+  const report = {
+    mode: "preview",
+    planDigest: sha("plan"),
+    manifestHash: sha("manifest"),
+    scope: { notRestored: [] },
+    backupLacks: [],
+    summary: { create: 1 },
+    items: [
+      {
+        path: "team/Blue.yaml",
+        sourceDocumentId: DOC,
+        action: "create",
+        title: "Blue",
+        history: {
+          ...history,
+          openProposals: 1,
+          proposalsLeftOut: { [HISTORY_REASONS.person]: 4 },
+          linksLeftOut: ["theme-package"],
+        },
+      },
+      {
+        path: "personal/Blue copy.yaml",
+        sourceDocumentId: id(301),
+        action: "rejected",
+        reason: "folder-missing",
+        title: "Blue copy",
+        history: {
+          backBeside: { documentId: DOC, reason: "release-needs-its-text" },
+        },
+      },
+    ],
+    historyNeeds: [id(2)],
+  };
+  const text = formatRestoreReport(report);
+  assert.match(text, /2 published versions, 2 proposals, 1 of them open/);
+  assert.match(text, /1 drafts back beside it, private to their authors/);
+  // DG-572: a copy its release brings back says, per copy, where it went and why.
+  assert.match(
+    text,
+    new RegExp(
+      `back beside document ${DOC}, private to its author: release needs its text`,
+    ),
+  );
+  assert.match(
+    text,
+    /4 proposals left out: names a person this server does not know/,
+  );
+  assert.match(text, /not linked to its theme package/);
+  assert.match(text, new RegExp(`use --all: ${id(2)}`));
+  assert.doesNotMatch(text, /left out, as asked/);
+  assert.match(
+    formatRestoreReport({ ...report, historySkipped: true }),
+    /Published versions and proposals were left out, as asked\./,
+  );
+  // The job's log names documents by id only.
+  assert.doesNotMatch(formatRestoreReport(report, { titles: false }), /Blue/);
+});
+
+test("the history can be left out on request", () => {
+  const argv = ["--backup", "b", "--actor", ANN, "--all"];
+  assert.equal(parseRestoreArgs(argv).skipReviewHistory, false);
+  assert.equal(
+    parseRestoreArgs([...argv, "--skip-review-history"]).skipReviewHistory,
+    true,
+  );
+});

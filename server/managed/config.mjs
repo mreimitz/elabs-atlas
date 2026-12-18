@@ -1,5 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
+import { RESTORE_TEST_DAYS_MAX } from "./restore-test-status.mjs";
 
 const defaultDist = fileURLToPath(new URL("../../dist/", import.meta.url));
 
@@ -225,6 +226,16 @@ export const SCHEDULER_ENVIRONMENT = Object.freeze({
   adapter: "ATLAS_SCHEDULER",
   token: "ATLAS_SCHEDULER_TOKEN",
 });
+/**
+ * DG-572: within how many days a restore test of each kind (documents,
+ * database) must have passed (a whole number, at most 3650). Older than that,
+ * the daily restore test line says `overdue` and the alert fires
+ * (server/managed/restore-test-status.mjs).
+ * Unset, empty or 0: nothing is ever overdue, and a failed test is still
+ * reported. Any other value stops the server: a typo must not switch the
+ * reminder off.
+ */
+export const RESTORE_TEST_DAYS_ENVIRONMENT = "ATLAS_RESTORE_TEST_DAYS";
 /**
  * DG-403 storage port (contract E3, server/managed/byte-store.mjs): where
  * uploaded image bytes live. Only `database` exists (owner decision
@@ -487,6 +498,7 @@ function servicesFrom(env) {
         token: env[SCHEDULER_ENVIRONMENT.token] ?? "",
       }
     : null;
+  const restoreTestDays = restoreTestDaysFrom(env);
   const storage = present(env[STORAGE_ENVIRONMENT])
     ? { adapter: env[STORAGE_ENVIRONMENT] }
     : null;
@@ -525,6 +537,7 @@ function servicesFrom(env) {
   });
   return Object.freeze({
     ...(scheduler ? { scheduler } : {}),
+    ...(restoreTestDays ? { restoreTestDays } : {}),
     ...(mail ? { mail } : {}),
     ...(storage ? { storage } : {}),
     store,
@@ -545,6 +558,16 @@ function servicesFrom(env) {
     renderService,
     convertService,
   });
+}
+
+// The restore test limit in days: null when there is none, undefined when the
+// setting is not one Atlas accepts (loadManagedConfig refuses it).
+function restoreTestDaysFrom(env) {
+  const value = env[RESTORE_TEST_DAYS_ENVIRONMENT];
+  if (!present(value) || value === "0") return null;
+  return /^[1-9][0-9]{0,3}$/.test(value) && +value <= RESTORE_TEST_DAYS_MAX
+    ? +value
+    : undefined;
 }
 
 // The mail settings; the SMTP password is non-enumerable, as `services`.
@@ -716,6 +739,13 @@ export function loadManagedConfig(
     throw new ManagedConfigError(
       `${PROBE_PRIVATE_NETWORKS_ENVIRONMENT} is set to ${JSON.stringify(value)}, which Atlas does not know. Set it to allow or deny, or unset it for the default (allow).`,
       { setting: PROBE_PRIVATE_NETWORKS_ENVIRONMENT, value },
+    );
+  }
+  if (restoreTestDaysFrom(env) === undefined) {
+    const value = String(env[RESTORE_TEST_DAYS_ENVIRONMENT]).slice(0, 64);
+    throw new ManagedConfigError(
+      `${RESTORE_TEST_DAYS_ENVIRONMENT} is set to ${JSON.stringify(value)}. Set it to a whole number of days from 1 to ${RESTORE_TEST_DAYS_MAX}, or to 0 for no reminder.`,
+      { setting: RESTORE_TEST_DAYS_ENVIRONMENT, value },
     );
   }
   // DG-397 (owner 2026-11-29): Google sign-in needs both of its keys; one

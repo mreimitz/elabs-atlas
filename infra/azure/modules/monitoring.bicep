@@ -68,6 +68,12 @@ var backupDoneLines = [
   '"backup":"pushed"'
   '"backup":"unchanged"'
 ]
+// The restore test itself (scripts/restore-test.mjs) and the app's daily line
+// on how the tests stand (server/managed/restore-test-status.mjs).
+var restoreTestLines = [
+  '"restoreTest":"failed"'
+  '"restoreTest":"overdue"'
+]
 func kqlAny(lines string[]) string => join(map(lines, line => 'Log_s contains \'${line}\''), ' or ')
 
 resource actionGroup 'Microsoft.Insights/actionGroups@2023-01-01' = {
@@ -109,6 +115,18 @@ var logAlerts = [
     window: 'P2D'
     operator: 'LessThan'
     threshold: 1
+  }
+  {
+    // The daily line repeats while a test stays failed or overdue, so the
+    // alert stays up until a test passed.
+    key: 'restore-test'
+    severity: 1
+    description: 'A restore test failed, or none has passed within the set number of days. Runbook: docs/managed-runbooks.md, 9h.'
+    query: 'ContainerAppConsoleLogs_CL | where TimeGenerated > ago(26h) | where ${kqlAny(restoreTestLines)}'
+    frequency: 'PT1H'
+    window: 'P2D'
+    operator: 'GreaterThan'
+    threshold: 0
   }
   {
     key: 'server-errors'

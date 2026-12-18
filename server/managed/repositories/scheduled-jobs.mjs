@@ -1,4 +1,7 @@
 import { StoreError } from "../store-errors.mjs";
+import { requireUuid } from "../facts.mjs";
+import { RESTORE_TEST_KINDS } from "../restore-test-status.mjs";
+import { RESTORE_TEST_ACTION } from "./restores.mjs";
 
 /**
  * Scheduled job days (migration 102, DG-403 contract E2): the last UTC day
@@ -83,6 +86,34 @@ export function scheduledJobRepositories(tx) {
           databaseBytes: number(rows[0].database_bytes),
           tables: Object.fromEntries(
             TELEMETRY_TABLES.map((table) => [table, tables.get(table)]),
+          ),
+        };
+      },
+      /**
+       * DG-572: how the tenant's restore tests stand, for the daily status
+       * line: for each kind whether its newest test failed and when one last
+       * passed, and when this database was first set up. Times only: no
+       * person and no detail of a test leaves this read.
+       */
+      async restoreTests(tenantId) {
+        requireUuid(tenantId);
+        const { rows } = await tx.query(
+          `SELECT k.kind,
+             COALESCE((array_agg(a.details->>'outcome' ORDER BY a.created_at DESC, a.id DESC))[1]='failed', false) AS failing,
+             max(a.created_at) FILTER (WHERE a.details->>'outcome'='passed') AS last_pass_at,
+             (SELECT min(applied_at) FROM schema_migrations) AS installed_at
+           FROM unnest($3::text[]) AS k(kind)
+           LEFT JOIN audit a ON a.resource_id=$1 AND a.action=$2 AND a.details->>'kind'=k.kind
+           GROUP BY k.kind`,
+          [tenantId, RESTORE_TEST_ACTION, RESTORE_TEST_KINDS],
+        );
+        return {
+          installedAt: rows[0].installed_at,
+          ...Object.fromEntries(
+            rows.map((r) => [
+              r.kind,
+              { failing: r.failing, lastPassAt: r.last_pass_at },
+            ]),
           ),
         };
       },

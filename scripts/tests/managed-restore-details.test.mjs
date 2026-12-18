@@ -52,6 +52,12 @@ function backup(parts) {
     },
   };
 }
+const version = (n, definitionYaml) => ({
+  revisionId: id(n),
+  number: n - 39,
+  contentHash: sha(definitionYaml),
+  definitionYaml,
+});
 const block = (blockId, over = {}) => ({
   blockId,
   kind: "chart",
@@ -59,7 +65,7 @@ const block = (blockId, over = {}) => ({
   deleted: false,
   pinnedRevisionId: id(40),
   headRevisionId: id(40),
-  revisions: [{ revisionId: id(40), definitionYaml: "type: bar\n" }],
+  revisions: [version(40, "type: bar\n")],
   ...over,
 });
 const entry = (n, over = {}) => ({
@@ -257,10 +263,7 @@ test("blocks: all on a new document, only the shown ones on a live one", async (
     blocks: blocksFile(put, [
       block(CHART, {
         headRevisionId: id(41),
-        revisions: [
-          { revisionId: id(40), definitionYaml: "type: bar\n" },
-          { revisionId: id(41), definitionYaml: "type: line\n" },
-        ],
+        revisions: [version(40, "type: bar\n"), version(41, "type: line\n")],
       }),
       // Live, and not named by the text.
       block(TABLE, { title: "Costs", pinnedRevisionId: null }),

@@ -15,8 +15,10 @@ import {
 import { CliError, writeExclusive } from "./managed-output.mjs";
 import {
   formatRestoreReport,
+  formatRestoreTest,
   parseRestoreArgs,
   RestoreCliError,
+  restoreFailed,
   runRestoreCli,
 } from "./restore-managed.mjs";
 
@@ -29,7 +31,15 @@ import {
  *
  *   node scripts/restore-job.mjs --commit <40-hex backup commit> \
  *     --actor <subject uuid> (--document <uuid>... | --path <path>... | --all) \
- *     [--fallback-folder <uuid>] [--apply --expect-plan <digest>]
+ *     [--fallback-folder <uuid>] [--skip-review-history] \
+ *     [--test | --apply --expect-plan <digest>]
+ *   node scripts/restore-job.mjs --actor <subject uuid> \
+ *     --record-database-test passed|failed
+ *
+ * --test is a restore test (DG-572): it writes no content and records how it
+ * ended, also when the commit cannot be fetched. --record-database-test only
+ * records a test restore of the database, so it takes no commit and runs no
+ * git.
  *
  * Environment:
  * - ATLAS_RESTORE_GIT_URL: the backup repository's SSH URL (the same rules
@@ -49,10 +59,11 @@ import {
  */
 const COMMIT = /^[0-9a-f]{40}$/;
 const USAGE =
-  "Usage: node scripts/restore-job.mjs --commit <40-hex commit> --actor <uuid> (--document <uuid>... | --path <path>... | --all) [--fallback-folder <uuid>] [--apply --expect-plan <digest>]";
+  "Usage: node scripts/restore-job.mjs --commit <40-hex commit> --actor <uuid> (--document <uuid>... | --path <path>... | --all) [--fallback-folder <uuid>] [--skip-review-history] [--test | --apply --expect-plan <digest>]\n       node scripts/restore-job.mjs --actor <uuid> --record-database-test passed|failed";
 const SHELL_SAFE_PATH = /^\/[A-Za-z0-9/._-]+$/;
 const NETWORK_TIMEOUT_MS = 900000;
 const WORK_PREFIX = "atlas-restore-";
+const FETCH_FAULTS = new Set(["git-fetch-failed", "git-commit-mismatch"]);
 // The restore's own variables: nothing else of the job's environment reaches it.
 const RESTORE_VARIABLES = [
   "ATLAS_RESTORE_DATABASE_URL",
@@ -80,14 +91,22 @@ export function parseRestoreJobArgs(argv) {
       );
     else rest.push(arg);
   }
+  if (commit === null && rest.includes("--record-database-test")) {
+    parseRestoreArgs(rest);
+    return Object.freeze({ commit, restoreArgs: Object.freeze(rest) });
+  }
   if (!COMMIT.test(commit ?? ""))
     throw new RestoreCliError(
       "usage",
       `--commit must be a full 40-character commit ID of the backup repository. ${USAGE}`,
     );
   // The restore's own checks, against a stand-in for the checkout.
-  parseRestoreArgs([...rest, "--backup", "checkout"]);
-  return Object.freeze({ commit, restoreArgs: Object.freeze(rest) });
+  const { test } = parseRestoreArgs([...rest, "--backup", "checkout"]);
+  return Object.freeze({
+    commit,
+    restoreArgs: Object.freeze(rest),
+    ...(test ? { test } : {}),
+  });
 }
 
 /** The read-only Git settings; the push key's variable is never read. */
@@ -221,19 +240,27 @@ export function cleanupActiveRestoreJobs() {
  * console log goes to Log Analytics.
  */
 export const formatRestoreJobReport = (report) =>
-  formatRestoreReport(report, { titles: false });
+  (report.test ? formatRestoreTest : formatRestoreReport)(report, {
+    titles: false,
+  });
 
 export async function runRestoreJob({ argv, env, deps = {} }) {
   const args = parseRestoreJobArgs(argv);
-  const config = loadRestoreJobEnvironment(env, {
-    allowFileRemote: deps.allowFileRemote === true,
-  });
+  const config =
+    args.commit === null
+      ? null
+      : loadRestoreJobEnvironment(env, {
+          allowFileRemote: deps.allowFileRemote === true,
+        });
   const restoreEnv = Object.fromEntries(
     RESTORE_VARIABLES.filter((name) => env[name] !== undefined).map((name) => [
       name,
       env[name],
     ]),
   );
+  const runRestore = deps.runRestore ?? runRestoreCli;
+  if (args.commit === null)
+    return runRestore({ argv: args.restoreArgs, env: restoreEnv });
   const run = { work: null, keyPath: null, groups: new Set() };
   try {
     run.work = await mkdtemp(join(deps.tmpRoot ?? tmpdir(), WORK_PREFIX));
@@ -281,19 +308,27 @@ export async function runRestoreJob({ argv, env, deps = {} }) {
       groups: run.groups,
     });
     const repo = join(work, "backup");
-    await fetchBackupCommit({
-      git,
-      work,
-      repo,
-      remote: config.remote,
-      commit: args.commit,
-    });
+    let failure = null;
+    try {
+      await fetchBackupCommit({
+        git,
+        work,
+        repo,
+        remote: config.remote,
+        commit: args.commit,
+      });
+    } catch (error) {
+      // A backup that cannot be fetched is what a restore test is there to find.
+      if (!args.test || !FETCH_FAULTS.has(error?.code)) throw error;
+      failure = error;
+    }
     // The key is not needed once the commit is checked out.
     if (run.keyPath) await rm(run.keyPath, { force: true });
-    return await (deps.runRestore ?? runRestoreCli)({
+    return await runRestore({
       argv: [...args.restoreArgs, "--backup", repo],
       env: restoreEnv,
       cwd: work,
+      ...(args.test ? { commit: args.commit, failure } : {}),
     });
   } finally {
     ACTIVE.delete(run);
@@ -321,7 +356,7 @@ if (
       env: process.env,
     });
     console.log(formatRestoreJobReport(report));
-    if (report.items.some((i) => i.result === "failed")) process.exitCode = 1;
+    if (restoreFailed(report)) process.exitCode = 1;
   } catch (error) {
     // Codes and fixed messages only: never a connection string, key, token or YAML.
     const code =

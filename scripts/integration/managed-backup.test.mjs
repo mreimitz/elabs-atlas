@@ -92,7 +92,7 @@ test("nightly backup of every live document as the atlas_backup role against act
       .split(";")
       .map((s) => s.trim().replace(/\s+/g, " "))
       .filter(Boolean);
-    assert.equal(statements.length, 67);
+    assert.equal(statements.length, 68);
     for (const s of statements)
       assert.match(s, /^(?:GRANT|REVOKE) .* (?:TO|FROM) atlas_backup$/, s);
     assert.equal(
@@ -1052,6 +1052,7 @@ test("nightly backup of every live document as the atlas_backup role against act
       "document_tags.label",
       "document_tags.position",
       "document_tags.tag_key",
+      "documents.created_at",
       "documents.deleted_at",
       "documents.folder_id",
       "documents.head_revision_id",

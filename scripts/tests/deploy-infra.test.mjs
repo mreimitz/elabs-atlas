@@ -1945,7 +1945,7 @@ test("monitoring (DG-81): off without recipients, email only, log alerts on the 
   const queries = [...monitoring.matchAll(/^ {4}query: '(.+)'$/gm)].map(
     (m) => m[1],
   );
-  assert.equal(queries.length, 6);
+  assert.equal(queries.length, 7);
   for (const query of queries)
     assert.match(
       query,
@@ -1963,6 +1963,8 @@ test("monitoring (DG-81): off without recipients, email only, log alerts on the 
     "server/managed/app.mjs",
     "server/managed/start.mjs",
     "server/managed/db-telemetry.mjs",
+    "server/managed/restore-test-status.mjs",
+    "scripts/restore-test.mjs",
   ].map(read);
   const lines = [...monitoring.matchAll(/"(\w+)":"([a-z-]+)"/g)].map((m) => [
     m[1],
@@ -1982,6 +1984,8 @@ test("monitoring (DG-81): off without recipients, email only, log alerts on the 
     "event:server-started",
     "migration:failed",
     "outcome:unavailable",
+    "restoreTest:failed",
+    "restoreTest:overdue",
   ]);
   // DG-81: the session directory check logs its outcome as an argument of
   // logCheck (identity.mjs), not as a `key: "value"` literal.
@@ -2003,6 +2007,13 @@ test("monitoring (DG-81): off without recipients, email only, log alerts on the 
   assert.match(
     main,
     /directoryUnavailableThreshold: alertDirectoryUnavailableThreshold\n/,
+  );
+  // DG-572: the number of days a restore test stays good reaches the app,
+  // which says `overdue`.
+  assert.match(main, /param alertRestoreTestDays int = 90\n/);
+  assert.match(
+    main.match(/^var appEnv = [\s\S]*?^\)$/m)[0],
+    /name: 'ATLAS_RESTORE_TEST_DAYS', value: string\(alertRestoreTestDays\)/,
   );
   // The contract documents the switch.
   assert.match(contract, /alertEmails/);

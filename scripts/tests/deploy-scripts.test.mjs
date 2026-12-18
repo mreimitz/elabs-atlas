@@ -1623,6 +1623,7 @@ test(
         [
           ...restoreArgs,
           "--all",
+          "--skip-review-history",
           "--apply",
           "--expect-plan",
           PLAN,
@@ -1652,6 +1653,7 @@ test(
         "--actor",
         ACTOR,
         "--all",
+        "--skip-review-history",
         "--apply",
         "--expect-plan",
         PLAN,
@@ -1659,6 +1661,39 @@ test(
       assert.match(result.stdout, /: Failed\./);
     } finally {
       h.close();
+    }
+  },
+);
+
+test(
+  "start-restore.sh: a restore test and the record of a database test run the same job",
+  { skip: !hasTools },
+  () => {
+    const operator = ["--resource-group", "rg-atlas", "--actor", ACTOR];
+    for (const [given, args] of [
+      [
+        [...restoreArgs, "--all", "--test"],
+        ["--commit", COMMIT, "--actor", ACTOR, "--all", "--test"],
+      ],
+      [
+        [...operator, "--record-database-test", "passed"],
+        ["--actor", ACTOR, "--record-database-test", "passed"],
+      ],
+    ]) {
+      const h = harness(restoreJob());
+      try {
+        const result = h.run("start-restore.sh", given, {}, `${TOKEN}\n`);
+        assert.equal(result.status, 0, result.stderr);
+        assertTokenContained(h, result);
+        const [execution] = h.state().jobs["atlas-restore"].executions;
+        assert.deepEqual(execution.template.containers[0].args, args);
+        // Neither writes content, so neither asks for the app's name.
+        assert.ok(
+          !azCalls(h.state()).some((c) => c.startsWith("containerapp show")),
+        );
+      } finally {
+        h.close();
+      }
     }
   },
 );
@@ -1768,6 +1803,47 @@ test(
         }),
       ],
       ["no migrate image", all, `${TOKEN}\n`, restoreJob({}, { image: "" })],
+      [
+        "a test that applies",
+        [...apply, "--confirm", "atlas", "--confirm", "atlas", "--test"],
+        `${TOKEN}\n`,
+        restoreJob(),
+      ],
+      [
+        "a test without the history",
+        [...all, "--test", "--skip-review-history"],
+        `${TOKEN}\n`,
+        restoreJob(),
+      ],
+      [
+        "a database test with a commit",
+        [...restoreArgs, "--record-database-test", "passed"],
+        `${TOKEN}\n`,
+        restoreJob(),
+      ],
+      [
+        "a database test with a selection",
+        [
+          ...restoreArgs.slice(0, 4),
+          "--all",
+          "--record-database-test",
+          "passed",
+        ],
+        `${TOKEN}\n`,
+        restoreJob(),
+      ],
+      [
+        "a database test with another word",
+        [...restoreArgs.slice(0, 4), "--record-database-test", "fine"],
+        `${TOKEN}\n`,
+        restoreJob(),
+      ],
+      [
+        "a database test without a result",
+        [...restoreArgs.slice(0, 4), "--record-database-test", ""],
+        `${TOKEN}\n`,
+        restoreJob(),
+      ],
     ];
     for (const [title, args, input, state] of cases) {
       const h = harness(state);

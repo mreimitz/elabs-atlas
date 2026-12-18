@@ -231,3 +231,6 @@ GRANT SELECT (document_id, file_name, media_type, asset_id) ON public.document_i
 GRANT SELECT (id, tenant_id, kind, document_id, actor_id, created_at) ON public.design_defaults TO atlas_backup;
 GRANT SELECT (tenant_id, name, media_type, revision, image_bytes) ON public.hosted_catalog_images TO atlas_backup;
 GRANT SELECT (id, tenant_id, version, action, role, vendor, old_revision, new_revision, old_text, new_text, actor_id, created_at) ON public.hosted_catalog_history TO atlas_backup;
+-- When each document was made (DG-572, schema 143): a restore keeps that
+-- date instead of dating every document to the restore.
+GRANT SELECT (created_at) ON public.documents TO atlas_backup;

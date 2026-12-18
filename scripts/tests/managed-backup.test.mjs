@@ -95,6 +95,7 @@ function world() {
       authorId: ada,
       kind: "diagram",
       visibility: "shared",
+      createdAt: "2026-01-01T00:00:00.000Z",
       ...extra,
     };
   };
@@ -401,6 +402,7 @@ test("the manifest is deterministic, carries no YAML and marks private drafts", 
       "folderId",
       "folderPath",
       "catalogSource",
+      "createdAt",
       "pathAdjustments",
     ]);
 });
@@ -809,6 +811,7 @@ function fakeStore(
               byte_length: String(d.byteLength),
               root_actor_ids: [d.authorId],
               parent_document_id: d.parentDocumentId ?? null,
+              created_at: new Date(d.createdAt ?? "2026-01-01T00:00:00Z"),
             })),
         };
       if (sql.includes("FROM subjects"))
@@ -886,7 +889,10 @@ test("an export writes documents in path order, the manifest last, verifies, and
     idFactory: () => id(500),
   });
   const exported = await backups.exportBackup({ writer: memoryWriter(log) });
-  const docs = log.filter((l) => l[0] === "document");
+  const written = log.filter((l) => l[0] === "document");
+  // The review history's people file, empty here, follows the documents (DG-572).
+  assert.deepEqual(written.at(-1)?.[1], "review-history/people.json");
+  const docs = written.slice(0, -1);
   assert.equal(docs.length, w.documents.length);
   assert.ok(docs.every((l) => l[2]));
   assert.deepEqual(
@@ -896,7 +902,7 @@ test("an export writes documents in path order, the manifest last, verifies, and
   assert.deepEqual(log.at(-2), ["manifest", BACKUP_MANIFEST_NAME, true]);
   assert.deepEqual(log.at(-1), [
     "verify",
-    w.documents.length,
+    w.documents.length + 1,
     BACKUP_MANIFEST_NAME,
   ]);
   // One snapshot and bounded byte pages; no write: nothing is recorded yet.
@@ -919,6 +925,9 @@ test("an export writes documents in path order, the manifest last, verifies, and
       teamDocumentCount: 7,
       personalAreaCount: 3,
       manifestDigest: "",
+      // The empty review history's people file (DG-572).
+      historyFileCount: 1,
+      reusedFileCount: 0,
     },
   );
   // The summary names no titles, paths or YAML.
@@ -1379,6 +1388,7 @@ test("the backup CLI writes a safe, verified tree and leaves nothing on a refuse
     assert.deepEqual((await readdir(out)).sort(), [
       BACKUP_MANIFEST_NAME,
       "personal",
+      "review-history",
       "team",
     ]);
   } finally {
@@ -1528,7 +1538,8 @@ test("hosted catalog exact UTF-8 sources share snapshot, limits, manifest and ve
     files.has("team/catalog/Platform/Vendor parts.yaml"),
     "document catalog and hosted catalog paths do not collide",
   );
-  assert.equal(verified.length, w.documents.length + 3);
+  // The 3 catalog sources and the empty review history's people file (DG-572).
+  assert.equal(verified.length, w.documents.length + 4);
   assert.equal(
     manifest.totalBytes,
     [...files.values()].reduce((sum, bytes) => sum + bytes.length, 0),
@@ -1919,6 +1930,8 @@ test("a database without comments or marker colours keeps the manifest without a
     false,
   );
   const plan = planBackup({ tenantId: tenant, ...world() });
+  // Besides the review history every backup has, empty here (DG-572).
+  assert.equal(manifest.reviewHistory.proposalCount, 0);
   assert.ok(
     files.get(BACKUP_MANIFEST_NAME).equals(
       manifestBytes(
@@ -1926,6 +1939,7 @@ test("a database without comments or marker colours keeps the manifest without a
           tenantId: tenant,
           sourceSchemaVersion: SUPPORTED_SCHEMA_VERSION,
           ...plan,
+          reviewHistory: manifest.reviewHistory,
         }),
       ),
     ),
@@ -4272,16 +4286,29 @@ test("every publication, proposal and folder request exports with its people, de
   assert.equal(a.exported.reusedFileCount, 0);
 });
 
-test("an organization that never proposed or added anything keeps the manifest without the two sections", async () => {
+test("an organization that never proposed anything still has an empty review history, and no details without any", async () => {
   const { files, exported } = await exportHistory(world());
   const manifest = JSON.parse(files.get(BACKUP_MANIFEST_NAME));
-  assert.equal(Object.hasOwn(manifest, "reviewHistory"), false);
-  assert.equal(Object.hasOwn(manifest, "contentDetails"), false);
-  assert.equal(Object.hasOwn(exported, "historyFileCount"), false);
-  assert.equal(
-    [...files.keys()].some((p) => SECTION_PATH.test(p)),
-    false,
+  // Present though empty, so a restore can tell "none" from "an older release made it".
+  const history = manifest.reviewHistory;
+  assert.deepEqual(
+    [
+      history.publicationCount,
+      history.proposalCount,
+      history.folderRequestCount,
+      history.revisionCount,
+    ],
+    [0, 0, 0, 0],
   );
+  assert.deepEqual(history.files, []);
+  assert.deepEqual(history.storedFiles, []);
+  assert.equal(Object.hasOwn(manifest, "contentDetails"), false);
+  // Its people file names nobody, and is the only file the two sections have.
+  assert.deepEqual(
+    [...files.keys()].filter((p) => SECTION_PATH.test(p)),
+    [history.people.path],
+  );
+  assert.equal(exported.historyFileCount, 1);
 });
 
 test("unchanged history is taken from the previous backup, and only new texts are read from the database", async () => {

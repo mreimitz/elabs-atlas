@@ -629,6 +629,11 @@ GRANT EXECUTE ON FUNCTION public.valid_catalog_metadata(jsonb) TO atlas_runtime;
 -- idempotency_results, and the invoker trigger guard_idempotency_result_delete
 -- (no EXECUTE needed) refuses deleting a younger row for every role.
 GRANT EXECUTE ON FUNCTION public.prune_idempotency_results(integer) TO atlas_runtime;
+-- DG-572 (schema 143): ten integrity triggers ask this function in their WHEN
+-- condition whether the transaction restores history from a backup. It answers
+-- yes only after the transaction wrote its own operator.restore.history audit
+-- row. It reads; it grants nothing. Whoever writes those tables needs EXECUTE.
+GRANT EXECUTE ON FUNCTION public.atlas_restoring_history() TO atlas_runtime;
 
 -- The Better Auth identity engine's schema "auth" (DG-397, schema 105,
 -- server/managed/identity-port/better-auth.mjs). The engine connects as

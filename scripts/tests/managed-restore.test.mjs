@@ -35,6 +35,9 @@ import {
   parseRestoreArgs,
   readSelectedItems,
   readVerifiedBackup,
+  RESTORE_SESSION_MAX_AGE_MS,
+  formatRestoreTest,
+  restoreFailed,
   runRestoreCli,
   validBackupPath,
 } from "../restore-managed.mjs";
@@ -273,6 +276,48 @@ test("folder choice: original while usable, else a fallback that is not another 
   );
 });
 
+test("folder choice: a private draft goes into the fallback folder only if its author reads it", () => {
+  const usable = { trashed: false, curated: false, personalOwnerId: null };
+  const authorArea = { ...usable, personalOwnerId: B };
+  const base = {
+    ownerId: A,
+    originalFolderId: F,
+    original: null,
+    fallbackFolderId: G,
+    fallback: usable,
+    authorId: B,
+    authorRootId: R,
+    authorRoot: authorArea,
+  };
+  assert.deepEqual(chooseRestoreFolder(base), {
+    folderId: G,
+    folderSource: "fallback",
+  });
+  // Atlas never grants the author the folder: the draft goes to the top of their own area.
+  assert.deepEqual(
+    chooseRestoreFolder({ ...base, authorReadsFallback: false }),
+    { folderId: R, folderSource: "personal-area" },
+  );
+  for (const root of [
+    { authorRootId: null, authorRoot: null },
+    { authorRoot: { ...authorArea, trashed: true } },
+    { authorRoot: { ...authorArea, personalOwnerId: A } },
+  ])
+    assert.deepEqual(
+      chooseRestoreFolder({ ...base, authorReadsFallback: false, ...root }),
+      { reason: "fallback-unreadable-by-author" },
+    );
+  // Only the fallback folder is checked: the original folder is where the draft lived.
+  assert.deepEqual(
+    chooseRestoreFolder({
+      ...base,
+      original: usable,
+      authorReadsFallback: false,
+    }),
+    { folderId: F, folderSource: "original" },
+  );
+});
+
 test("folder choice: a Personal area's content goes back into that area or nowhere", () => {
   const team = { trashed: false, curated: false, personalOwnerId: null },
     mine = { ...team, personalOwnerId: A },
@@ -420,11 +465,10 @@ test("item decision: append, skip, create, private draft and every refusal", () 
     }).reason,
     "only-a-story-belongs-here",
   );
-  for (const kind of ["presentation", "design-package"])
-    assert.equal(
-      planRestoreItem({ ...item, kind }).reason,
-      "kind-not-restorable",
-    );
+  assert.equal(
+    planRestoreItem({ ...item, kind: "presentation" }).reason,
+    "kind-not-restorable",
+  );
   // A draft that does not check comes back as the draft it was.
   assert.deepEqual(
     planRestoreItem({ ...item, originalVisibility: "private", valid: false }),
@@ -685,6 +729,42 @@ test("CLI arguments: preview by default, apply only with a plan digest", () => {
     );
 });
 
+test("CLI arguments: a restore test writes nothing, a recorded database test takes nothing else", () => {
+  const base = ["--backup", "b", "--actor", A, "--all"];
+  const tested = parseRestoreArgs([...base, "--fallback-folder", F, "--test"]);
+  assert.equal(tested.test, true);
+  assert.equal(tested.apply, false);
+  assert.equal(parseRestoreArgs(base).test, false);
+  const record = ["--actor", A, "--record-database-test"];
+  for (const outcome of ["passed", "failed"])
+    assert.equal(
+      parseRestoreArgs([...record, outcome, "--json"]).recordDatabaseTest,
+      outcome,
+    );
+  for (const argv of [
+    [...base, "--test", "--apply", "--expect-plan", DIGEST],
+    [...base, "--test", "--expect-plan", DIGEST],
+    [...base, "--test", "--skip-review-history"],
+    ["--backup", "b", "--actor", A, "--test"],
+    ["--actor", A, "--all", "--test"],
+    record,
+    [...record, "ok"],
+    [...record, "passed", "--backup", "b"],
+    [...record, "passed", "--all"],
+    [...record, "passed", "--document", B],
+    [...record, "passed", "--test"],
+    [...record, "passed", "--apply"],
+    [...record, "passed", "--fallback-folder", F],
+    ["--record-database-test", "passed"],
+    ["--actor", "A", "--record-database-test", "passed"],
+  ])
+    assert.throws(
+      () => parseRestoreArgs(argv),
+      { code: "usage" },
+      argv.join(" "),
+    );
+});
+
 test("CLI environment: explicit database and identity only", () => {
   const env = {
     ATLAS_RESTORE_DATABASE_URL: "postgres://x",
@@ -898,6 +978,29 @@ test("the terminal report escapes control and bidi characters and names the reru
   assert.match(text, new RegExp(`--apply --expect-plan ${DIGEST}`));
 });
 
+test("the terminal report says in words why a private draft finds no folder its author reads", () => {
+  const text = formatRestoreReport({
+    mode: "preview",
+    manifestHash: DIGEST,
+    planDigest: DIGEST,
+    scope: { notRestored: [] },
+    summary: { rejected: 1 },
+    items: [
+      {
+        action: "rejected",
+        path: "team/Draft.yaml",
+        title: "Draft",
+        reason: "fallback-unreadable-by-author",
+      },
+    ],
+  });
+  const why =
+    /fallback-unreadable-by-author[ ,:].*its author cannot read the fallback folder and has no Personal area here; Atlas grants nobody a folder/;
+  const [items, left] = text.split("Will not be restored");
+  assert.match(items, why);
+  assert.match(left, why);
+});
+
 // DG-80: the CLI with every seam stubbed: the session's age decides.
 const IDENTITY_JSON = JSON.stringify({
   tenantId: T,
@@ -916,12 +1019,24 @@ const IDENTITY_JSON = JSON.stringify({
   maxGraphResults: 1000,
   maxGraphResponseBytes: 1048576,
 });
-async function stubbedRestore(t, { createdAt, at }) {
-  const b = writeBackup({ "team/a.yaml": "a\n" });
+async function stubbedRestore(
+  t,
+  {
+    createdAt,
+    at,
+    args = null,
+    backup = { "team/a.yaml": "a\n" },
+    preview = () => ({ mode: "preview", items: [] }),
+    recordTest = () => {},
+    ...rest
+  },
+) {
+  const b = writeBackup(backup);
   t.after(() => rmSync(b.dir, { recursive: true, force: true }));
-  const calls = { sessions: [], previews: 0, closed: 0 };
+  const calls = { sessions: [], previews: 0, tests: [], closed: 0 };
   const run = runRestoreCli({
-    argv: ["--backup", b.dir, "--actor", A, "--all"],
+    ...rest,
+    argv: args?.(b.dir) ?? ["--backup", b.dir, "--actor", A, "--all"],
     env: {
       ATLAS_RESTORE_DATABASE_URL: "postgres://x",
       ATLAS_RESTORE_IDENTITY_CONFIG_JSON: IDENTITY_JSON,
@@ -957,7 +1072,14 @@ async function stubbedRestore(t, { createdAt, at }) {
       createRestoreServices: () => ({
         preview: async () => {
           calls.previews++;
-          return { mode: "preview", items: [] };
+          return preview();
+        },
+        apply: async () => assert.fail("nothing was applied"),
+        recordTest: async ({ actor, requestId, test }) => {
+          assert.equal(actor.id, A);
+          assert.match(requestId, /^restore-/);
+          calls.tests.push(test);
+          return recordTest();
         },
       }),
     },
@@ -982,6 +1104,172 @@ test("a restore refuses a session signed in more than 15 minutes ago", async (t)
     assert.equal(old.calls.previews, 0);
     assert.equal(old.calls.closed, 1);
   }
+});
+
+// DG-572: the same seams, with --test and --record-database-test.
+const AT = Date.parse("2026-12-01T10:00:00Z");
+const TEST_COMMIT = "c".repeat(40);
+const restoreTest = (t, options = {}) =>
+  stubbedRestore(t, {
+    createdAt: AT,
+    at: AT,
+    commit: TEST_COMMIT,
+    args: (dir) => ["--backup", dir, "--actor", A, "--all", "--test"],
+    ...options,
+  });
+const fault = (code) => Object.assign(new Error("a secret"), { code });
+
+test("a restore test plans the restore, writes no content and records how it ended", async (t) => {
+  const items = [
+    { action: "create" },
+    { action: "rejected", reason: "folder-missing" },
+  ];
+  const passed = await restoreTest(t, { preview: () => ({ items }) });
+  const result = await passed.run;
+  const counts = { restorable: 1, heldBack: 1, unusable: 0 };
+  assert.deepEqual(result.test, {
+    kind: "documents",
+    outcome: "passed",
+    counts,
+    recorded: true,
+  });
+  assert.equal(result.report.items, items);
+  assert.equal(restoreFailed(result), false);
+  assert.equal(passed.calls.previews, 1);
+  assert.equal(passed.calls.closed, 1);
+  assert.equal(passed.calls.tests.length, 1);
+  const [{ manifestHash, ...recorded }] = passed.calls.tests;
+  assert.match(manifestHash, /^sha256:[a-f0-9]{64}$/);
+  assert.deepEqual(recorded, {
+    kind: "documents",
+    outcome: "passed",
+    counts,
+    commit: TEST_COMMIT,
+  });
+
+  // A document whose own file can never be restored fails the test.
+  const unusable = await restoreTest(t, {
+    preview: () => ({
+      items: [...items, { action: "rejected", reason: "not-utf8" }],
+    }),
+  });
+  const failed = await unusable.run;
+  assert.equal(failed.test.code, "documents-unusable");
+  assert.equal(failed.test.counts.unusable, 1);
+  assert.equal(restoreFailed(failed), true);
+  assert.equal(unusable.calls.tests[0].outcome, "failed");
+});
+
+test("a backup that fails its checks or cannot be fetched is a recorded, failed restore test", async (t) => {
+  const tampered = await restoreTest(t, {
+    args: (dir) => {
+      writeFileSync(join(dir, "team", "a.yaml"), "b\n");
+      return ["--backup", dir, "--actor", A, "--all", "--test"];
+    },
+  });
+  assert.deepEqual((await tampered.run).test, {
+    kind: "documents",
+    outcome: "failed",
+    code: "backup-integrity-failed",
+    recorded: true,
+  });
+  assert.equal(tampered.calls.previews, 0);
+  assert.deepEqual(tampered.calls.tests, [
+    {
+      kind: "documents",
+      outcome: "failed",
+      code: "backup-integrity-failed",
+      commit: TEST_COMMIT,
+    },
+  ]);
+
+  const unfetched = await restoreTest(t, {
+    failure: fault("git-fetch-failed"),
+  });
+  assert.equal((await unfetched.run).test.code, "git-fetch-failed");
+  assert.equal(unfetched.calls.previews, 0);
+  assert.equal(unfetched.calls.tests[0].code, "git-fetch-failed");
+
+  const refused = await restoreTest(t, {
+    preview: () => {
+      throw fault("backup-tenant-mismatch");
+    },
+  });
+  assert.equal((await refused.run).test.code, "backup-tenant-mismatch");
+  assert.equal(refused.calls.tests.length, 1);
+});
+
+test("a restore test that did not run is an error, never a failed or a passed test", async (t) => {
+  // A fault outside the backup, and a session that is too old.
+  const unavailable = await restoreTest(t, {
+    preview: () => {
+      throw fault("store-unavailable");
+    },
+  });
+  await assert.rejects(unavailable.run, { code: "store-unavailable" });
+  assert.deepEqual(unavailable.calls.tests, []);
+  const old = await restoreTest(t, { createdAt: null });
+  await assert.rejects(old.run, { code: "session-too-old" });
+  assert.deepEqual(old.calls.tests, []);
+
+  // A pass counts only once it is recorded ...
+  const recordTest = () => {
+    throw fault("store-unavailable");
+  };
+  const lost = await restoreTest(t, { recordTest });
+  await assert.rejects(lost.run, { code: "store-unavailable" });
+  // ... but a failure is said even when nobody could record it.
+  const unrecorded = await restoreTest(t, {
+    recordTest,
+    failure: fault("git-fetch-failed"),
+  });
+  const { test: ended } = await unrecorded.run;
+  assert.equal(ended.outcome, "failed");
+  assert.equal(ended.recorded, false);
+});
+
+test("a test restore of the database is recorded as the operator says, without a backup", async (t) => {
+  for (const outcome of ["passed", "failed"]) {
+    const recorded = await restoreTest(t, {
+      args: () => ["--actor", A, "--record-database-test", outcome],
+    });
+    const result = await recorded.run;
+    assert.deepEqual(result, {
+      test: { kind: "database", outcome, recorded: true },
+      report: null,
+    });
+    assert.equal(restoreFailed(result), outcome === "failed");
+    assert.deepEqual(recorded.calls.tests, [{ kind: "database", outcome }]);
+    assert.equal(recorded.calls.previews, 0);
+  }
+  const old = await restoreTest(t, {
+    createdAt: AT - RESTORE_SESSION_MAX_AGE_MS - 1,
+    args: () => ["--actor", A, "--record-database-test", "passed"],
+  });
+  await assert.rejects(old.run, { code: "session-too-old" });
+  assert.deepEqual(old.calls.tests, []);
+});
+
+test("the last line of a restore test is the one the alert reads, and says nothing about a document", async (t) => {
+  const { run } = await restoreTest(t, {
+    preview: () => ({
+      mode: "preview",
+      manifestHash: DIGEST,
+      planDigest: DIGEST,
+      scope: { notRestored: [] },
+      summary: {},
+      items: [],
+    }),
+  });
+  const text = formatRestoreTest(await run);
+  assert.deepEqual(JSON.parse(text.trimEnd().split("\n").at(-1)), {
+    restoreTest: "passed",
+    kind: "documents",
+    restorable: 0,
+    heldBack: 0,
+    unusable: 0,
+    recorded: true,
+  });
 });
 
 test("the job's report names documents by ID, never by path or title", () => {

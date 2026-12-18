@@ -294,6 +294,7 @@ export function planBackup({
       catalogSource: catalog,
       parentDocumentId: parentOf(d),
       basePublicationId: d.basePublicationId ?? null,
+      createdAt: d.createdAt ?? null,
     };
     if (!byArea.has(area)) byArea.set(area, []);
     byArea.get(area).push(item);
@@ -343,6 +344,9 @@ export function planBackup({
         ...(allocated.basePublicationId
           ? { basePublicationId: allocated.basePublicationId }
           : {}),
+        // When the document was made (DG-572): a restore keeps the date. A backup of an
+        // older release lacks it, and its restore dates the document to the restore.
+        ...(allocated.createdAt ? { createdAt: allocated.createdAt } : {}),
         pathAdjustments: allocated.pathAdjustments,
       });
   }
@@ -437,7 +441,7 @@ export function buildBackupManifest({
     ...(reviews ? { reviews } : {}),
     // Present only when the tenant holds a theme picture (DG-328).
     ...(themeArtwork ? { themeArtwork } : {}),
-    // Present only when something was ever proposed or requested (DG-572).
+    // Present, if empty, in every backup this release writes (DG-572).
     ...(reviewHistory ? { reviewHistory } : {}),
     // Present only when there are such details (DG-572).
     ...(contentDetails ? { contentDetails } : {}),
@@ -1956,7 +1960,7 @@ async function readSnapshot(tx, { limits, tenantId }) {
   for (let after = null; ;) {
     const rows = (
       await tx.query(
-        "SELECT d.id, d.folder_id, d.owner_id, d.title, d.kind, d.visibility, d.head_revision_id, d.parent_document_id, r.review_base_publication_id, r.content_hash, octet_length(r.source_bytes)::bigint AS byte_length, ARRAY(SELECT a.actor_id::text FROM revisions a WHERE a.document_id=d.id AND a.parent_revision_id IS NULL ORDER BY a.id LIMIT 2) AS root_actor_ids FROM documents d JOIN revisions r ON r.id=d.head_revision_id AND r.document_id=d.id WHERE d.deleted_at IS NULL AND ($1::uuid IS NULL OR d.id>$1) ORDER BY d.id LIMIT $2",
+        "SELECT d.id, d.folder_id, d.owner_id, d.title, d.kind, d.visibility, d.head_revision_id, d.parent_document_id, d.created_at, r.review_base_publication_id, r.content_hash, octet_length(r.source_bytes)::bigint AS byte_length, ARRAY(SELECT a.actor_id::text FROM revisions a WHERE a.document_id=d.id AND a.parent_revision_id IS NULL ORDER BY a.id LIMIT 2) AS root_actor_ids FROM documents d JOIN revisions r ON r.id=d.head_revision_id AND r.document_id=d.id WHERE d.deleted_at IS NULL AND ($1::uuid IS NULL OR d.id>$1) ORDER BY d.id LIMIT $2",
         [after, BACKUP_PAGE.metadataRows],
       )
     ).rows;
@@ -1967,6 +1971,9 @@ async function readSnapshot(tx, { limits, tenantId }) {
       )
         throw inconsistent();
       const byteLength = asCount(r.byte_length);
+      const createdAt = new Date(r.created_at);
+      if (r.created_at === null || Number.isNaN(createdAt.getTime()))
+        throw inconsistent();
       totalBytes += byteLength;
       documents.push({
         id: asId(r.id),
@@ -1980,6 +1987,7 @@ async function readSnapshot(tx, { limits, tenantId }) {
         parentDocumentId:
           r.parent_document_id === null ? null : asId(r.parent_document_id),
         basePublicationId: asIdOrNull(r.review_base_publication_id),
+        createdAt: createdAt.toISOString(),
         contentHash: r.content_hash,
         byteLength,
       });

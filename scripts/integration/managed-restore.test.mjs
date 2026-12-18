@@ -5,6 +5,8 @@ import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import { BACKUP_MANIFEST_NAME } from "../../server/managed/backup-export-services.mjs";
 import { RESTORE_AUDIT_ACTIONS } from "../../server/managed/restore-services.mjs";
+import { createPostgresStore } from "../../server/managed/postgres.mjs";
+import { recordRestoreTestStatus } from "../../server/managed/restore-test-status.mjs";
 import { withRestoreWorld } from "./helpers/restore-world.mjs";
 
 const sha = (b) => `sha256:${createHash("sha256").update(b).digest("hex")}`;
@@ -433,4 +435,110 @@ test("operator restore of a nightly backup into a running server against actual 
       [refused.items[0].action, refused.items[0].reason],
       ["rejected", "invalid-content-on-shared-document"],
     );
+  }));
+
+test("a restore test is recorded without writing content, and the daily line of the app reads it", () =>
+  withRestoreWorld(async (world) => {
+    const { client, members, administrators, person, folder, yaml } = world;
+    const operator = await person("Operator", [members, administrators]),
+      carol = await person("Carol");
+    const platform = await folder("Platform", carol);
+    await world.create(carol, platform, "Kept", yaml("Kept"));
+    const backup = await world.exportBackup("tested");
+    const commit = "c".repeat(40);
+
+    // The line as the running server writes it: its own role, its own read.
+    const app = createPostgresStore({
+      connectionString: world.runtimeUrl,
+      ssl: false,
+    });
+    const status = async (days = 0) => {
+      const lines = [];
+      await recordRestoreTestStatus({
+        store: app,
+        tenantId: world.tenantId,
+        log: (line) => lines.push(line),
+        limitDays: 90,
+        clock: () => Date.now() + days * 86400000,
+      });
+      const [{ restoreTest, kinds, documentsPassDays, databasePassDays }] =
+        lines;
+      return [restoreTest, kinds, documentsPassDays, databasePassDays];
+    };
+    const content = async () =>
+      (
+        await client.query(
+          "SELECT (SELECT count(*) FROM documents)::int AS documents, (SELECT count(*) FROM revisions)::int AS revisions, (SELECT count(*) FROM event_outbox)::int AS events",
+        )
+      ).rows[0];
+    const recorded = async () =>
+      (
+        await client.query(
+          "SELECT actor_id, resource_id, details FROM audit WHERE action='operator.restore.test' ORDER BY created_at, id",
+        )
+      ).rows;
+    try {
+      // No test yet: the days count from the first migration.
+      const both = ["documents", "database"];
+      assert.deepEqual(await status(), ["never", both, null, null]);
+      assert.deepEqual(await status(91), ["overdue", both, null, null]);
+
+      const before = await content();
+      const passed = await world.cli(operator, ["--all", "--test"], backup, {
+        commit,
+      });
+      assert.deepEqual(passed.test, {
+        kind: "documents",
+        outcome: "passed",
+        counts: { restorable: 1, heldBack: 0, unusable: 0 },
+        recorded: true,
+      });
+      assert.deepEqual(await content(), before);
+      const [first] = await recorded();
+      assert.equal(first.actor_id, operator.id);
+      assert.equal(first.resource_id, world.tenantId);
+      assert.deepEqual(first.details, {
+        kind: "documents",
+        outcome: "passed",
+        commit,
+        manifestHash: passed.report.manifestHash,
+        counts: passed.test.counts,
+      });
+      // The documents passed; the database was never tested.
+      assert.deepEqual(await status(), ["never", ["database"], 0, null]);
+      assert.deepEqual(await status(91), ["overdue", both, 91, null]);
+
+      // A failed database test stays failed until one of the same kind passes.
+      const database = (outcome) =>
+        world.cli(operator, ["--record-database-test", outcome], null);
+      await database("failed");
+      assert.deepEqual(await status(), ["failed", ["database"], 0, null]);
+      await world.cli(operator, ["--all", "--test"], backup, { commit });
+      assert.deepEqual(await status(), ["failed", ["database"], 0, null]);
+      await database("passed");
+      assert.deepEqual(await status(), ["passed", both, 0, 0]);
+
+      // A damaged backup is a recorded, failed test.
+      const { items } = JSON.parse(
+        await readFile(join(backup, BACKUP_MANIFEST_NAME), "utf8"),
+      );
+      await writeFile(join(backup, ...items[0].path.split("/")), "changed\n");
+      const damaged = await world.cli(operator, ["--all", "--test"], backup, {
+        commit,
+      });
+      assert.equal(damaged.test.code, "backup-integrity-failed");
+      assert.equal(damaged.test.recorded, true);
+      assert.deepEqual(await status(), ["failed", ["documents"], 0, 0]);
+
+      // Nobody but an administrator records one.
+      const rows = (await recorded()).length;
+      assert.equal(rows, 5);
+      await assert.rejects(
+        world.cli(carol, ["--record-database-test", "passed"], null),
+      );
+      assert.equal((await recorded()).length, rows);
+      assert.deepEqual(await content(), before);
+    } finally {
+      await app.close();
+    }
   }));

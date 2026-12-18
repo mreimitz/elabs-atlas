@@ -159,6 +159,18 @@ test("a restore brings back every kind of content, readable by the same people",
       },
       theme: { text: () => stringify(CORPORATE_THEME) },
       "document-design": { text: () => stringify(PLAIN_DOCUMENT_DESIGN) },
+      // DG-547: the generic create refuses a package (the server makes it), so it is stored as
+      // its backfill would; its versions and proposals: managed-restore-history.
+      "design-package": {
+        text: () =>
+          stringify({
+            package: "sample",
+            label: "Sample",
+            version: "1.0.0",
+            theme: "corporate",
+            "theme-version": "1.0.0",
+          }),
+      },
       whiteboard: { text: () => board },
       chart: { text: () => chart },
       project: { text: (t) => project(t), personalOnly: true },

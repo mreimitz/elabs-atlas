@@ -56,7 +56,7 @@ export const BACKUP_REVIEW_HISTORY_SCOPE = Object.freeze({
   revisions: "published-proposed-or-pinned-by-one-of-them",
   otherSavedVersions: "not-exported",
   permissions: "not-exported",
-  restore: "not-supported",
+  restore: "publications-and-proposals",
 });
 // Titles, summaries, comments and IDs are kept in memory until the records are
 // written; texts and pictures are not.
@@ -716,11 +716,12 @@ function proposalRevisions(record, documentId) {
 /**
  * The files of the history: record files (bytes ready) and stored files (bytes
  * read later by `writeStoredFiles`). Deterministic: sorted, no run ID or time,
- * no path of a current document. Null when nothing was ever proposed.
+ * no path of a current document. Empty when nothing was ever proposed: the part is
+ * there all the same, so a restore can tell an empty history apart from the backup of an
+ * older release, which has none.
  */
 export function planReviewHistory({ tenantId, history, subjects }) {
-  if (!history || (!history.proposals.length && !history.requests.length))
-    return null;
+  if (!history) return null;
   const stored = storedFiles();
   const textsOf = (ids) =>
     [...new Set(ids.filter((id) => id !== null))].sort().map((id) => {

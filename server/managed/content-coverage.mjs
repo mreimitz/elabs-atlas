@@ -33,10 +33,7 @@ export const KIND_COVERAGE = Object.freeze({
   "story-template": { restore: "restored" },
   theme: { restore: "restored" },
   "document-design": { restore: "restored" },
-  "design-package": {
-    restore: "open",
-    reason: "DG-572, with the designs it names and the versions it froze",
-  },
+  "design-package": { restore: "restored" },
   project: { restore: "restored" },
   product: { restore: "restored" },
   whiteboard: { restore: "restored" },
@@ -50,8 +47,6 @@ export const RESTORABLE_KINDS = Object.freeze(
     .map(([kind]) => kind),
 );
 
-const CATALOG_OF_A_VERSION =
-  "the catalog parts a published or proposed version was saved with (DG-572); for a current text they are captured as it is restored";
 const WHEN = "when the row was written; the restore writes its own time",
   WHO = "who wrote the row; the restore's audit rows name the operator",
   LOCKING = "a counter or transaction mark the running server sets itself";
@@ -233,9 +228,7 @@ export const TABLE_COVERAGE = Object.freeze({
   // Review: publications, proposals and folder requests.
   publications: {
     backup: "carried",
-    restore: "open",
-    reason:
-      "every publication of a live document, with the exact text it showed (DG-572)",
+    restore: "restored",
     omits: {
       "the rendered copy; it is rendered again from the published text": [
         "artifact_asset_id",
@@ -245,27 +238,22 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   publication_dependencies: {
     backup: "carried",
-    restore: "open",
-    reason: "the exact versions a publication used (DG-572)",
+    restore: "restored",
   },
   publication_display_metadata: {
     backup: "carried",
-    restore: "open",
-    reason: "the title a publication was recorded with (DG-572)",
+    restore: "restored",
   },
   proposals: {
     backup: "carried",
-    restore: "open",
-    reason:
-      "every proposal of a live document or folder, with the text it proposed and its decision (DG-572)",
+    restore: "restored",
     omits: {
       [LOCKING]: ["creation_xid"],
     },
   },
   proposal_display_metadata: {
     backup: "carried",
-    restore: "open",
-    reason: "the title and summary of a proposal (DG-572)",
+    restore: "restored",
   },
   folder_publications: {
     backup: "carried",
@@ -276,6 +264,7 @@ export const TABLE_COVERAGE = Object.freeze({
       "a reader list; sharing is not part of the content backup": [
         "reader_ids",
       ],
+      "read when folder requests come back (DG-572)": ["named_audience"],
     },
   },
   folder_publication_folders: {
@@ -290,28 +279,23 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   story_publication_templates: {
     backup: "carried",
-    restore: "open",
-    reason: "the template version a published story used (DG-572)",
+    restore: "restored",
   },
   content_theme_publications: {
     backup: "carried",
-    restore: "open",
-    reason: "the theme version published content used (DG-572)",
+    restore: "restored",
   },
   document_publication_designs: {
     backup: "carried",
-    restore: "open",
-    reason: "the design version a published document used (DG-572)",
+    restore: "restored",
   },
   template_review_stories: {
     backup: "carried",
-    restore: "open",
-    reason: "the stories a template review showed (DG-572)",
+    restore: "restored",
   },
   review_approval_receipts: {
     backup: "carried",
-    restore: "open",
-    reason: "the record of an approval's decision (DG-572)",
+    restore: "restored",
   },
 
   // Catalog and design.
@@ -342,28 +326,23 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   design_package_memberships: {
     backup: "carried",
-    restore: "open",
-    reason: "which theme package a design belongs to (DG-572)",
+    restore: "restored",
   },
   design_package_members: {
     backup: "carried",
-    restore: "open",
-    reason: "the design versions each package version froze (DG-572)",
+    restore: "restored",
   },
   design_package_draft_members: {
     backup: "carried",
-    restore: "open",
-    reason: "the design drafts opened inside a package draft (DG-572)",
+    restore: "restored",
   },
   design_package_proposal_members: {
     backup: "carried",
-    restore: "open",
-    reason: "the design versions a package proposal submitted (DG-572)",
+    restore: "restored",
   },
   content_package_publications: {
     backup: "carried",
-    restore: "open",
-    reason: "the package version published content used (DG-572)",
+    restore: "restored",
   },
   theme_artwork: {
     backup: "carried",
@@ -441,21 +420,15 @@ export const TABLE_COVERAGE = Object.freeze({
   // History details of a revision or copy.
   copy_origins: {
     backup: "carried",
-    restore: "open",
-    reason:
-      "which publication a document was copied from; it links the releases of a design (DG-572)",
+    restore: "restored",
   },
   revision_override_bases: {
     backup: "carried",
-    restore: "open",
-    reason:
-      "what the overrides of a published or proposed version started from (DG-572); for a current text it is worked out as it is restored",
+    restore: "restored",
   },
   revision_dependencies: {
     backup: "carried",
-    restore: "open",
-    reason:
-      "the exact versions a published or proposed version pins (DG-572); for a current text they are worked out as it is restored",
+    restore: "restored",
   },
   revision_digests: {
     backup: "derived",
@@ -472,8 +445,7 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   revision_catalog_manifests: {
     backup: "carried",
-    restore: "open",
-    reason: CATALOG_OF_A_VERSION,
+    restore: "restored",
     omits: {
       "the format of the record; the server writes one format only": [
         "version",
@@ -482,16 +454,14 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   revision_catalog_snapshots: {
     backup: "carried",
-    restore: "open",
-    reason: CATALOG_OF_A_VERSION,
+    restore: "restored",
     omits: {
       "the same part as canonical_metadata, parsed": ["catalog_entry"],
     },
   },
   revision_catalog_sources: {
     backup: "carried",
-    restore: "open",
-    reason: CATALOG_OF_A_VERSION,
+    restore: "restored",
   },
   catalog_registrations: {
     backup: "derived",

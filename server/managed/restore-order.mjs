@@ -73,7 +73,9 @@ function components(nodes, edges) {
  *
  * - `items[i].refs`: the positions of the items its text names;
  * - `items[i].parent`: the position of the item it belongs to (an owned chart), or null;
- * - `items[i].exists`: whether it is restored onto a live document.
+ * - `items[i].exists`: whether it is restored onto a live document;
+ * - `items[i].needs`: the positions of other new items that must be there with or before it, for
+ *   its history or the design its text names; may be absent.
  *
  * What a text names comes before it, so that it can be pinned; a chart comes after the document
  * it belongs to. Documents that name each other in a ring are one unit when all of them are new:
@@ -83,6 +85,7 @@ function components(nodes, edges) {
 export function restoreUnits(items) {
   const targets = (i) => [
     ...items[i].refs.filter((t) => t !== i),
+    ...(items[i].needs ?? []).filter((t) => t !== i),
     ...(items[i].parent === null || items[items[i].parent].exists
       ? []
       : [items[i].parent]),

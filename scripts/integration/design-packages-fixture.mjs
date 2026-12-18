@@ -168,9 +168,17 @@ export async function publishStored(
 
 /**
  * The design released once more per text, each from a private copy of the release before it, as
- * the Design area releases: written directly, for speed. Not for a design of a package.
+ * the Design area releases: written directly, for speed. Not for a design of a package. The copies
+ * stand in the design's folder unless `draftFolderId` names another: the editor puts a draft in
+ * its author's Personal area, where a test that restores them needs them (DG-572).
  */
-export const releaseStored = (store, actor, documentId, texts) =>
+export const releaseStored = (
+  store,
+  actor,
+  documentId,
+  texts,
+  { draftFolderId = null } = {},
+) =>
   store.transaction(async (tx) => {
     const design = await tx.documents.get(documentId);
     let publicationId = design.publicationId;
@@ -182,7 +190,7 @@ export const releaseStored = (store, actor, documentId, texts) =>
       const draft = await stored(
         tx,
         actor,
-        design.folderId,
+        draftFolderId ?? design.folderId,
         design.kind,
         `${design.title} (draft)`,
         source,

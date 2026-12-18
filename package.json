@@ -42,7 +42,7 @@
     "format:check": "prettier --check .",
     "words:check": "node scripts/check-organization-words.mjs",
     "fork:check": "node scripts/fork-check.mjs",
-    "build:managed": "node scripts/build-managed.mjs",
+    "build:managed": "node --max-old-space-size=8192 scripts/build-managed.mjs",
     "start:managed": "node scripts/start-managed-local.mjs",
     "image:managed": "node scripts/local-image.mjs managed",
     "load:managed": "node scripts/load-managed.mjs",

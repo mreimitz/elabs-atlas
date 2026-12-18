@@ -4,7 +4,7 @@
 # in-tree build (`build`) and the edition build tool (`builder`) both start here.
 FROM node:22-bookworm-slim@sha256:43ac6c60b8f89723f746e8a92ce91abd5017e627ce1ddfe4238355d3a30b772c AS source
 WORKDIR /app
-ENV NODE_OPTIONS=--max-old-space-size=4096
+ENV NODE_OPTIONS=--max-old-space-size=8192
 RUN corepack enable
 COPY package.json pnpm-lock.yaml ./
 COPY patches/ ./patches/

@@ -794,7 +794,13 @@ try {
     "import fs from 'node:fs'; import { createHash } from 'node:crypto'; const dir = '/tmp/smoke-export'; const bytes = fs.readFileSync(dir + '/atlas-backup-manifest.json'); const manifest = JSON.parse(bytes); console.log(JSON.stringify({ files: fs.readdirSync(dir, { recursive: true }), dirMode: (fs.statSync(dir).mode & 0o777).toString(8), fileMode: (fs.statSync(dir + '/atlas-backup-manifest.json').mode & 0o777).toString(8), owner: fs.statSync(dir).uid === process.getuid(), digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex') === process.env.SMOKE_DIGEST, format: manifest.format, version: manifest.formatVersion, documents: manifest.documentCount }));",
   );
   assert.deepEqual(json(tree.stdout), {
-    files: ["atlas-backup-manifest.json"],
+    // DG-572: every backup carries the review history; an empty tenant still
+    // writes its people file.
+    files: [
+      "atlas-backup-manifest.json",
+      "review-history",
+      "review-history/people.json",
+    ],
     dirMode: "700",
     fileMode: "600",
     owner: true,

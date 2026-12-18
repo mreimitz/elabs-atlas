@@ -37,11 +37,11 @@ jobs:
       # developer machine after the README's setup.
       - run: node scripts/build-managed-engine.mjs
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=8192
       - run: pnpm exec playwright install --with-deps chromium
       - run: pnpm check
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=8192
   compat-corpus:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -74,7 +74,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:managed
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=8192
       - name: PostgreSQL integration suites
         run: node scripts/test-managed-db.mjs
   managed-e2e:
@@ -95,7 +95,7 @@ jobs:
       - run: docker pull postgres:16
       - run: pnpm build:managed
         env:
-          NODE_OPTIONS: --max-old-space-size=4096
+          NODE_OPTIONS: --max-old-space-size=8192
       - run: pnpm exec playwright install --with-deps chromium
       - name: Hosted end-to-end browser proof
         run: node scripts/tests/managed-e2e-browser.mjs --evidence "$RUNNER_TEMP/managed-e2e"

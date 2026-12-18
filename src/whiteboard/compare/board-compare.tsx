@@ -242,7 +242,7 @@ export default function BoardCompare({
           <div className="flex flex-wrap items-center gap-3">
             <Button
               size="sm"
-              variant="secondary"
+              // DG-541 craft review: the one action here, so it is the primary one.
               data-slot="board-compare-restore"
               disabled={picked.size === 0 || busy}
               onClick={() =>

@@ -190,7 +190,8 @@ export type AccessTarget =
       document: Pick<
         ManagedDocument,
         "id" | "title" | "folderId" | "visibility" | "ownerId" | "owner"
-      >;
+      > &
+        Partial<Pick<ManagedDocument, "kind">>;
       /** DG-541: a link to one place on this whiteboard is what is shared. */
       place?: boolean;
     };
@@ -212,10 +213,21 @@ function inDesignFolder(
   return nearestSlot(folderId, folders)?.startsWith("design") ?? false;
 }
 
+/**
+ * DG-541 craft review: what the dialog calls the asset. A whiteboard says so; every other kind
+ * keeps the diagram wording it has always had.
+ */
+export function accessNoun(target: AccessTarget | null): string {
+  return target?.kind === "document" && target.document.kind === "whiteboard"
+    ? "whiteboard"
+    : "diagram";
+}
+
 export const ACCESS_LABELS = {
   documentTitle: (title: string) => `Access to “${title}”`,
   folderTitle: (name: string) => `Access to “${name}”`,
-  documentDescription: "Who can open a diagram is decided by its folder.",
+  documentDescription: (noun = "diagram") =>
+    `Who can open a ${noun} is decided by its folder.`,
   folderDescription:
     "Access is granted per folder and applies to everything in it.",
   publicDescription:
@@ -233,8 +245,8 @@ export const ACCESS_LABELS = {
   loading: "Checking access…",
   failed: "Access could not be checked",
   retry: "Try again",
-  inFolder: (name: string) =>
-    `This diagram is in “${name}”. People and groups with access to that folder can open its published diagrams; contributors and co-owners can also work on its drafts.`,
+  inFolder: (name: string, noun = "diagram") =>
+    `This ${noun} is in “${name}”. People and groups with access to that folder can open its published ${noun}s; contributors and co-owners can also work on its drafts.`,
   privateDraft:
     "This is a private draft: only its author can see it until it is submitted for publication.",
   restricted:
@@ -250,9 +262,11 @@ export const ACCESS_LABELS = {
     "Only the folder’s owners can see who has access and change it. Ask an owner if someone else needs access.",
   ownedBy: (name: string) => `Owner: ${name}`,
   folderOwners: (names: string) => `Folder owners: ${names}`,
-  youOwnDiagram: "You are this diagram’s owner.",
-  diagramOwner: (name: string) => `This diagram’s owner is ${name}.`,
-  diagramOwnerUnnamed: "This diagram is owned by someone else.",
+  youOwnDiagram: (noun = "diagram") => `You are this ${noun}’s owner.`,
+  diagramOwner: (name: string, noun = "diagram") =>
+    `This ${noun}’s owner is ${name}.`,
+  diagramOwnerUnnamed: (noun = "diagram") =>
+    `This ${noun} is owned by someone else.`,
   close: "Close",
   done: SHARE_LABELS.save,
   saving: SHARE_LABELS.saving,
@@ -980,7 +994,7 @@ export function AccessDialog({
     target?.kind === "document"
       ? assetMode
         ? ASSET_ACCESS_LABELS.description
-        : ACCESS_LABELS.documentDescription
+        : ACCESS_LABELS.documentDescription(accessNoun(target))
       : inPublic
         ? editable
           ? ready?.hidden === "here"
@@ -1832,11 +1846,12 @@ function OwnerFact({
 }) {
   const self = selfId !== null && document.ownerId === selfId;
   const named = !self && document.owner?.id === document.ownerId;
+  const noun = accessNoun({ kind: "document", document });
   const line = self
-    ? ACCESS_LABELS.youOwnDiagram
+    ? ACCESS_LABELS.youOwnDiagram(noun)
     : named && document.owner
-      ? ACCESS_LABELS.diagramOwner(document.owner.displayName)
-      : ACCESS_LABELS.diagramOwnerUnnamed;
+      ? ACCESS_LABELS.diagramOwner(document.owner.displayName, noun)
+      : ACCESS_LABELS.diagramOwnerUnnamed(noun);
   if (!self && !(named && document.owner))
     return <Text tone="muted">{line}</Text>;
   return (
@@ -1881,7 +1896,9 @@ function AccessFacts({
   return (
     <>
       {target.kind === "document" && !load.folderUnreadable ? (
-        <Text>{ACCESS_LABELS.inFolder(load.folder.name)}</Text>
+        <Text>
+          {ACCESS_LABELS.inFolder(load.folder.name, accessNoun(target))}
+        </Text>
       ) : null}
       {target.kind === "document" &&
       target.document.visibility === "private" ? (

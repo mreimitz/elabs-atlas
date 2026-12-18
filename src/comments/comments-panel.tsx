@@ -47,7 +47,7 @@ import {
   ToggleGroupItem,
   cn,
 } from "@elabs-ai/components-ui";
-import { ListFilter, Search } from "lucide-react";
+import { ListFilter, Search, TriangleAlert } from "lucide-react";
 import { InspectorPanel } from "../compat/flow/inspector-panel";
 import {
   PANEL_OVERLAY_CLASS,
@@ -69,7 +69,7 @@ import {
   type ThreadSort,
 } from "./model";
 import { panelThreads } from "./panel-list";
-import { comments, orphanedList } from "./store";
+import { accessLost, comments, orphanedList } from "./store";
 import { CARD_CLASS, ParticipantStack, ThreadCard } from "./thread-card";
 import { ThreadView, THREAD_LABELS } from "./thread-view";
 import { useComments } from "./use-comments";
@@ -245,6 +245,10 @@ const BAND_CLASS = "flex shrink-0 flex-col gap-3 px-3 pt-3 pb-3";
 /** A notice in the fixed rows. */
 const NOTICE_CLASS =
   "border-border bg-card flex items-start gap-2 rounded-md border px-3 py-2";
+
+/** DG-541: a notice that access was lost reads as an alert, not as a note. */
+const ALERT_CLASS =
+  "border-destructive bg-destructive/10 flex items-start gap-2 rounded-md border px-3 py-2";
 
 /** The list's own scroll container, under the fixed rows. */
 const TRACK_CLASS =
@@ -565,6 +569,7 @@ export function CommentsPanelBody({
   const composer = useComments((s) => s.composer);
   const host = useComments((s) => s.host);
   const notice = useComments((s) => s.notice);
+  const lost = useComments(accessLost);
   const reattaching = useComments((s) => s.reattaching);
   const busy = useComments((s) => s.busy);
   const query = useSearch(host?.documentId ?? "");
@@ -586,14 +591,25 @@ export function CommentsPanelBody({
         )}
       >
         {notice ? (
-          <div role="status" className={NOTICE_CLASS}>
-            <Text variant="caption" className="flex-1">
+          <div
+            role={lost ? "alert" : "status"}
+            data-slot={lost ? "comments-access-lost" : undefined}
+            className={lost ? ALERT_CLASS : NOTICE_CLASS}
+          >
+            {lost ? (
+              <TriangleAlert
+                aria-hidden
+                className="text-destructive-text mt-0.5 size-4 shrink-0"
+              />
+            ) : null}
+            <Text variant="caption" className="min-w-0 flex-1">
               {notice}
             </Text>
             <Button
               type="button"
               variant="ghost"
               size="sm"
+              className="shrink-0"
               onClick={() => comments.dismissNotice()}
             >
               {PANEL_LABELS.dismiss}

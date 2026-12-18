@@ -793,6 +793,16 @@ export async function runWhiteboardReviewWalk(
             comments(page).getByText(NO_ACCESS, { exact: true }),
           ).toBeVisible();
           await expect(field).toHaveValue(text);
+          // The craft review: an alert, and Post stays off while it stands.
+          await expect(
+            comments(page).locator('[data-slot="comments-access-lost"]'),
+          ).toHaveAttribute("role", "alert");
+          await expect(
+            page.locator(NEW_COMMENT).getByRole("button", {
+              name: "Post",
+              exact: true,
+            }),
+          ).toBeDisabled();
         },
       );
       await shot(page, `whiteboard-comment-no-access-${light}`);

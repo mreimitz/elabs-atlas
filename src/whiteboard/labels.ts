@@ -67,6 +67,8 @@ function recoveryTime(at: number): string {
 export const RECOVERY_LABELS = Object.freeze({
   offer: (at: number) => `You have unsaved changes from ${recoveryTime(at)}.`,
   moved: "This whiteboard has changed since then.",
+  /** DG-541 craft review: the board on screen is not the unsaved one. */
+  shown: "The board below is the saved version.",
   noAccess: "You can no longer edit this whiteboard.",
   restore: "Restore my changes",
   compare: "Compare",

@@ -56,7 +56,7 @@ import {
   type CommentPeople,
   type CommentPicture,
 } from "./model";
-import { comments } from "./store";
+import { accessLost, comments } from "./store";
 import { useComments } from "./use-comments";
 import { holdFocus } from "./hold-focus";
 import { PersonAvatar } from "../managed/person-avatar";
@@ -176,6 +176,8 @@ export function CommentComposer({
   // A feedback mark is no comment thread: the Comments panel's draft does not reach it.
   const panelDraft = useComments((s) => s.composer);
   const draft = feedback ? null : panelDraft;
+  // DG-541: once the asset may not be read any more, the store's composer posts nothing.
+  const lost = useComments(accessLost) && !onSubmit && !feedback;
   const modes = composerModes(
     kind === "thread" && !onSubmit && draft?.suggestable === true,
   );
@@ -480,7 +482,7 @@ export function CommentComposer({
           <Button
             type="button"
             size="sm"
-            disabled={empty || posting || uploading}
+            disabled={empty || posting || uploading || lost}
             onClick={() => void post()}
           >
             {feedback ? COMPOSER_LABELS.feedbackSave : COMPOSER_LABELS.post}

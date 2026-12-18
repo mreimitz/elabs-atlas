@@ -6,6 +6,7 @@ import { runnerImport } from "vite";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const {
   module: {
+    accessLost,
     createCommentsController,
     drawnThreads,
     listedThreads,
@@ -846,8 +847,16 @@ test("DG-541: a new comment on an asset that may not be read any more says so an
   assert.equal(get().notice, denied);
   assert.deepEqual(get().composer?.anchor, anchor);
   assert.equal(get().busy, false);
-  // Any other refusal keeps its own sentence.
+  // The craft review: the panel shows it as an alert and the composer posts nothing.
+  assert.equal(accessLost(get()), true);
+  // Any other refusal keeps its own sentence, and is no alert.
   refuse("session-read-only");
   assert.equal(await controller.post({ body: "Why?", mode: "comment" }), null);
   assert.match(get().notice, /read-only for a moment/);
+  assert.equal(accessLost(get()), false);
+  // A host without the sentence never reads as lost.
+  assert.equal(
+    accessLost({ notice: denied, host: { ...get().host, denied: undefined } }),
+    false,
+  );
 });

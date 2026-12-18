@@ -195,7 +195,8 @@ export function CommentCluster({
         CHIP_FRAME,
         "flex items-center rounded-full ps-1",
         focused && CHIP_FOCUSED,
-        gone && "border-dashed border-muted-foreground bg-surface-muted",
+        // DG-541 craft review: a removed target's pin must read as such in both themes.
+        gone && "border-2 border-dashed border-foreground/70 bg-surface-muted",
       )}
       style={{ left: x, top: y, width, height }}
       onClick={() => onOpenMany(threads.map((thread) => thread.id))}

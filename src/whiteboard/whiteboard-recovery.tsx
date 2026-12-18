@@ -13,7 +13,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { Download } from "lucide-react";
+import { Download, TriangleAlert } from "lucide-react";
 import {
   Button,
   ConfirmDialog,
@@ -93,10 +93,14 @@ export function WhiteboardRecovery({
     <div
       data-slot="whiteboard-recovery"
       data-moved={moved || undefined}
-      className="mx-4 mt-2 flex flex-wrap items-center gap-3 rounded-md border border-warning bg-muted px-3 py-2"
+      className="mx-4 mt-2 flex flex-wrap items-center gap-3 rounded-md border border-warning bg-warning/10 px-3 py-2"
     >
-      <Text variant="meta" role="status" className="min-w-0 flex-1">
-        {RECOVERY_LABELS.offer(offer.changedAt)}
+      <TriangleAlert
+        aria-hidden="true"
+        className="size-4 shrink-0 text-warning-text"
+      />
+      <Text variant="body" role="status" className="min-w-0 flex-1">
+        {RECOVERY_LABELS.offer(offer.changedAt)} {RECOVERY_LABELS.shown}
         {canEdit ? (
           moved ? (
             <> {RECOVERY_LABELS.moved}</>
@@ -109,7 +113,6 @@ export function WhiteboardRecovery({
         {canEdit ? (
           <Button
             size="sm"
-            variant="secondary"
             disabled={restoring && !asking}
             onClick={() => {
               setRestoring(true);
@@ -119,21 +122,26 @@ export function WhiteboardRecovery({
             {RECOVERY_LABELS.restore}
           </Button>
         ) : (
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => exportYaml(offer.text, title)}
-          >
+          <Button size="sm" onClick={() => exportYaml(offer.text, title)}>
             <Download aria-hidden="true" />
             {RECOVERY_LABELS.download}
           </Button>
         )}
         {canEdit ? (
-          <Button size="sm" variant="ghost" onClick={() => setComparing(true)}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => setComparing(true)}
+          >
             {RECOVERY_LABELS.compare}
           </Button>
         ) : null}
-        <Button size="sm" variant="ghost" onClick={() => setConfirming(true)}>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="text-destructive-text"
+          onClick={() => setConfirming(true)}
+        >
           {RECOVERY_LABELS.discard}
         </Button>
       </div>

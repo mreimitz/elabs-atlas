@@ -9,6 +9,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@elabs-ai/components-ui";
+import { ChevronLeft } from "lucide-react";
 import { useEffect, useState } from "react";
 import { kindIcon } from "../../managed/asset-kinds";
 import { USED_IN_LABELS, usedInRow } from "../../managed/used-in";
@@ -88,12 +89,20 @@ export function PartUsedIn({ part }: { part: string }) {
           variant="secondary"
           size="sm"
           data-slot="whiteboard-used-in"
-          className="mt-3"
+          className="mt-3 gap-1"
         >
           {labels.usedIn(placesOf(uses))}
+          <ChevronLeft aria-hidden className="size-4" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-72 p-2">
+      {/* Beside the panel, over the canvas: never over the fields above the line. */}
+      <PopoverContent
+        side="left"
+        align="end"
+        sideOffset={8}
+        collisionPadding={8}
+        className="w-72 p-2"
+      >
         <PlacesList uses={uses} />
       </PopoverContent>
     </Popover>

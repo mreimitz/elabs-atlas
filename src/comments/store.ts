@@ -71,6 +71,20 @@ export interface CommentsHost {
   denied?: string;
 }
 
+/**
+ * DG-541: the notice says the asset may not be read any more. The panel shows it as an alert,
+ * and the composer posts nothing while it stands.
+ */
+export function accessLost(
+  state: Pick<CommentsState, "notice" | "host">,
+): boolean {
+  return (
+    state.notice !== null &&
+    state.host?.denied !== undefined &&
+    state.notice === state.host.denied
+  );
+}
+
 /** Whether a thread belongs to what the host shows (one catalog entry, or the whole asset). */
 export function inHostScope(
   host: Pick<CommentsHost, "entryKey">,

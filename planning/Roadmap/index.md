@@ -57,7 +57,6 @@
 * [Combine a stale whiteboard proposal](DG-567-whiteboard-stale-proposal-combine/) - Browse combine a stale whiteboard proposal.
 * [Backup restore covers every content kind](DG-572-backup-restore-covers-every/) - Browse backup restore covers every content kind.
 * [Convert service image in every release](DG-578-convert-service-image-in/) - Browse convert service image in every release.
-* [Sharing changes get their turn under load](DG-582-sharing-changes-turn-under-load/) - Browse sharing changes get their turn under load.
 * [Formula columns in tables](DG-583-table-formula-module/) - Browse formula columns in tables.
 * [Table row store and table kind](DG-584-table-row-store/) - Browse table row store and table kind.
 * [Table editor](DG-585-table-editor/) - Browse table editor.

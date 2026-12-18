@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-18T10:57:43Z"
+timestamp: "2026-12-18T16:23:33Z"
 status: "current"
 ---
 
@@ -3435,6 +3435,22 @@ Completed 2026-10-27. Roadmap item: [DG-58](/Roadmap/completed/DG-58-hosted-publ
 - `src/io/download-stamp.ts`
 - `server/managed/export-records.mjs`
 - `server/managed/migrations/054-diagram-download-records.sql`
+
+### DG-582 — Sharing changes get their turn under load
+
+Completed 2026-12-18. Roadmap item: [DG-582](/Roadmap/completed/DG-582-sharing-changes-turn-under-load/item.md).
+
+**Shipped:** A sharing change succeeds within two seconds while others keep saving: a fair queue (transaction advisory lock atlas.policy-queue in the policy-lock statement, shared for ordinary transactions, alone for changes), a policy pool of 2 connections with 500 ms per attempt and 10 attempts, the DB suite managed-sharing-under-load with its harness and measuring CLI, and the removed-right and revoked-session guards under load
+
+**Planned vs delivered:** Owner decision 2026-12-18: the 60 saves a second target counts with two server processes; one process is held to 40 a second, the most its save pool sustains
+
+**Known gaps:** More than two concurrent policy changes in one process queue for the policy pool's two connections and are not retried after the 3 s connection wait; untested; A rolling deploy with processes of an earlier release starves changes as before until every process runs this release; not tested with mixed processes; The load tool's rare sign-in refusal (1 in 780 saves) is unexplained
+
+**Where the code lives:**
+
+- `server/managed/postgres.mjs`
+- `scripts/integration/managed-sharing-under-load.test.mjs`
+- `scripts/integration/helpers/sharing-load.mjs`
 
 ### DG-60 — YAML and API compatibility, migrations, and frozen corpus
 

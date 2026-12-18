@@ -3,7 +3,7 @@ type: "Research Output"
 title: "User tables: one concept"
 description: "Tables in Atlas as one concept: edited in place like Airtable, connected to each other by an offer and one click, one home per table, rows that exist once, and publishing that moves a table instead of copying it. Joins studies of the backend, scale, governance, experience and market, after an independent attempt to break it."
 tags: ["research", "output", "RS-45"]
-timestamp: "2026-12-17T17:45:00Z"
+timestamp: "2026-12-18T16:23:33Z"
 status: "review"
 ---
 
@@ -332,4 +332,4 @@ It also needs three changes to rules Atlas has today: lists in a published docum
 - [Ten testers try to break it](../notes/2026-12-17-study-9-break-it.md)
 - [The Create window, templates and workbooks](2026-12-17-create-templates-workbooks.md)
 - [Forms and polls](2026-12-17-forms-and-polls.md)
-- [DG-582](/Roadmap/DG-582-sharing-changes-turn-under-load/item.md), the repair of decision 7
+- [DG-582](/Roadmap/completed/DG-582-sharing-changes-turn-under-load/item.md), the repair of decision 7

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "User tables: delivery order, dependencies, mockups and the prototype"
 description: "Delivery order of DG-583 to DG-596 after DG-582 (one formula language for all assets, formula columns, row store and table kind, editor, links and colour, workbooks and Create, publishing, live changes, forms and polls, downloads, Excel import, tables in other assets, history and erasure, launch acceptance), with the mockup index, how to use the prototype and its checks, and the decisions still open."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-18T11:30:00Z"
+timestamp: "2026-12-18T16:23:33Z"
 status: "planned"
 ---
 
@@ -17,7 +17,7 @@ Research: [RS-45](../../Research/RS-45-user-tables/topic.md), above all the [dra
 
 | Level | Item | Needs | What it delivers | MCP |
 | --- | --- | --- | --- | --- |
-| 0 | [DG-582](../DG-582-sharing-changes-turn-under-load/item.md) Sharing changes under load | none | Sharing changes succeed under steady saves | n/a |
+| 0 | [DG-582](../completed/DG-582-sharing-changes-turn-under-load/item.md) Sharing changes under load | none | Sharing changes succeed under steady saves | n/a |
 | 0 | [DG-596](../DG-596-formula-language/item.md) One formula language | none | Excel syntax and one engine for charts, documents, stories and whiteboards; chart formulas converted | in-item |
 | 1 | [DG-584](../DG-584-table-row-store/item.md) Row store and table kind | DG-582 | Kind `table`, row store, rows API, rights, measured at one million rows | in-item |
 | 2 | [DG-583](../DG-583-table-formula-module/item.md) Formula columns in tables | DG-596, DG-584 | Formula columns, lists from links, sorting and filtering by them in the database | in-item |

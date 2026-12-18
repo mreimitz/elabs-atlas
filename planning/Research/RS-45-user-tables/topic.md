@@ -3,7 +3,7 @@ type: "Research Topic"
 title: "User tables: the data layer under lists, polls, forms and calculations"
 description: "Decide how Atlas stores and manages tables that people define themselves, whether an open-source product, the existing PostgreSQL or an automatic hidden layer carries them, and how every asset kind uses them."
 tags: ["research", "RS-45"]
-timestamp: "2026-12-17T17:50:00Z"
+timestamp: "2026-12-18T16:23:33Z"
 status: "active"
 ---
 
@@ -47,4 +47,4 @@ The owner can choose between adopting, building and hiding on evidence; the risk
 - [Storage benchmark](./outputs/2026-12-17-table-storage-bench.mjs), [contract probe](./outputs/2026-12-17-table-contract-probe.mjs) and [page to table probe](./outputs/2026-12-17-page-to-table-probe.mjs): the evidence, each runnable against an empty database.
 - [Market facts](./sources/2026-12-17-table-products-and-engines.md), each with its evidence grade.
 
-Leads to [DG-582](/Roadmap/DG-582-sharing-changes-turn-under-load/item.md), the repair of refused sharing changes, which comes before tables. Then [the user tables plan](/Roadmap/plans/2026-12-18-user-tables-plan.md): DG-583 to DG-595, created on 2026-12-18, and [DG-596](/Roadmap/DG-596-formula-language/item.md), one formula language for all assets after the [engine research](./outputs/2026-12-18-formula-engines.md), with the [mockups](./outputs/mockups/index.md) and the [prototype](./outputs/prototype/index.md) they point to. Continues [RS-44](/Research/RS-44-artifact-type-coverage/topic.md).
+Leads to [DG-582](/Roadmap/completed/DG-582-sharing-changes-turn-under-load/item.md), the repair of refused sharing changes, which comes before tables. Then [the user tables plan](/Roadmap/plans/2026-12-18-user-tables-plan.md): DG-583 to DG-595, created on 2026-12-18, and [DG-596](/Roadmap/DG-596-formula-language/item.md), one formula language for all assets after the [engine research](./outputs/2026-12-18-formula-engines.md), with the [mockups](./outputs/mockups/index.md) and the [prototype](./outputs/prototype/index.md) they point to. Continues [RS-44](/Research/RS-44-artifact-type-coverage/topic.md).

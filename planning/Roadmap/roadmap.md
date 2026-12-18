@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-18T15:25:47Z"
+timestamp: "2026-12-18T16:23:33Z"
 status: "active"
 ---
 
@@ -92,7 +92,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-567-whiteboard-stale-proposal-combine](DG-567-whiteboard-stale-proposal-combine/item.md) — Combine a stale whiteboard proposal · `planned`
 * [DG-572-backup-restore-covers-every](DG-572-backup-restore-covers-every/item.md) — Backup restore covers every content kind · `active`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `active`
-* [DG-582-sharing-changes-turn-under-load](DG-582-sharing-changes-turn-under-load/item.md) — Sharing changes get their turn under load · `planned`
 * [DG-583-table-formula-module](DG-583-table-formula-module/item.md) — Formula columns in tables · `planned`
 * [DG-584-table-row-store](DG-584-table-row-store/item.md) — Table row store and table kind · `planned`
 * [DG-585-table-editor](DG-585-table-editor/item.md) — Table editor · `planned`
@@ -588,6 +587,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-58-hosted-publishing](completed/DG-58-hosted-publishing/item.md) — Authenticated published diagrams and ungoverned downloads · `done`
 * [DG-580-create-window-the-live](completed/DG-580-create-window-the-live/item.md) — Create window: the live sheet · `done`
 * [DG-581-closing-band-artwork](completed/DG-581-closing-band-artwork/item.md) — A document design decorates the closing band · `done`
+* [DG-582-sharing-changes-turn-under-load](completed/DG-582-sharing-changes-turn-under-load/item.md) — Sharing changes get their turn under load · `done`
 * [DG-60-dialect-compatibility](completed/DG-60-dialect-compatibility/item.md) — YAML and API compatibility, migrations, and frozen corpus · `done`
 * [DG-61-product-ci](completed/DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `done`
 * [DG-64-security-hardening](completed/DG-64-security-hardening/item.md) — Managed threat model and cross-surface security hardening · `done`

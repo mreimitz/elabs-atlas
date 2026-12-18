@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Sharing changes get their turn under load"
 description: "A change to who may open something succeeds within two seconds while other people keep saving, at 60 saves a second and while everyone types without pause."
 tags: ["roadmap", "DG-582"]
-timestamp: "2026-12-18T16:00:27Z"
-status: "active"
+timestamp: "2026-12-18T16:23:33Z"
+status: "done"
 mcp: "n/a: performance and reliability fix, no new capability"
 ---
 

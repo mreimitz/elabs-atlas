@@ -201,9 +201,11 @@ const personalArea = async (w, who) =>
     }).ensurePersonalArea({ actor: who.actor, requestId: randomUUID() })
   ).value.id;
 /**
- * That `who` sees nothing of `id`, a private draft in `folderId`, while its author `author` reads
- * it: the folder's listing and its drafts list answer without it (or are refused, for a folder
- * `who` may not open), search finds it for its author only, and a direct read is refused (DG-572).
+ * That `who` sees nothing of `id`, a private release copy in `folderId`, while its author `author`
+ * reads it: the folder's listing and its drafts list answer without it (or are refused, for a
+ * folder `who` may not open), and a direct read is refused (DG-572). The copy's head is the
+ * revision an approved proposal submitted, so it is an archived design draft: its author opens it
+ * by id, and nobody's search lists it, its author's included (DG-570).
  */
 async function onlyItsAuthorSees(w, { id, folderId, author, who }) {
   const { title } = (
@@ -222,7 +224,11 @@ async function onlyItsAuthorSees(w, { id, folderId, author, who }) {
     200,
     "its author reads it",
   );
-  assert.equal(await names(author, search), true, "its author finds it");
+  assert.equal(
+    await names(author, search),
+    false,
+    "an archived design draft is not in its author's search either",
+  );
   for (const path of [
     `/api/v1/folders/${folderId}`,
     `/api/v1/documents?view=shared-drafts&folderId=${folderId}&limit=100`,

@@ -641,6 +641,8 @@ export function createOperatorExportServices(config) {
               ...(scoped ? { folderId: scoped } : {}),
               // DG-574: a document's own charts are exported with it.
               owned: true,
+              // DG-570: so are archived design drafts.
+              archived: true,
               after,
               limit: pageSize,
             }),

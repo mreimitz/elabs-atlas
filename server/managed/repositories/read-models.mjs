@@ -24,6 +24,7 @@ import {
   PERSONAL_ROOT_MARK,
 } from "../asset-kinds.mjs";
 import { OWNED_IDS_SQL, inLibrarySql } from "../owned-charts.mjs";
+import { OPEN_PROPOSAL_SQL, notArchivedDraftSql } from "../archived-drafts.mjs";
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 // The additive counters of a read budget and of its consumption (`depth`,
 // the seventh, is a maximum, not a sum). The scan ledger and its prefetch
@@ -3321,6 +3322,10 @@ export function readModelRepositories(
           ).rows[0],
         );
         await subject(d.ownerId, v.tenantId);
+        // DG-570: a design draft's open proposal, if any (null otherwise),
+        // which keeps the draft out of the Trash (`proposal-open`).
+        const open =
+          (await tx.query(OPEN_PROPOSAL_SQL, [v.documentId])).rows[0] ?? null;
         return {
           complete: true,
           hasRetainedForeignPublication: (
@@ -3329,6 +3334,14 @@ export function readModelRepositories(
               [v.documentId],
             )
           ).rows[0].found,
+          openProposal:
+            open === null
+              ? null
+              : {
+                  id: open.id,
+                  authorId: open.author_id,
+                  designTitle: open.design_title ?? null,
+                },
         };
       },
       listCandidates(v) {
@@ -3348,6 +3361,7 @@ export function readModelRepositories(
           "ids",
           "order",
           "owned",
+          "archived",
           "after",
           "limit",
           "prefetch",
@@ -3355,6 +3369,10 @@ export function readModelRepositories(
         // DG-574: `owned: true` keeps the charts that belong to a document,
         // story or whiteboard; every list leaves them out.
         if (v.owned !== undefined && v.owned !== true) bad();
+        // DG-570: `archived: true` keeps the archived design drafts (a
+        // private draft whose head an approved proposal submitted); every
+        // list and search leaves them out.
+        if (v.archived !== undefined && v.archived !== true) bad();
         // DG-480: `ids` (1 to 100 distinct document IDs) keeps only those
         // documents: the ranked search's page, read and checked as any scan.
         if (v.ids !== undefined) {
@@ -3515,9 +3533,11 @@ export function readModelRepositories(
             ids: "ids",
           },
           document,
-          v.owned
-            ? "deleted_at IS NULL"
-            : `deleted_at IS NULL AND ${inLibrarySql("documents")}`,
+          [
+            "deleted_at IS NULL",
+            ...(v.owned ? [] : [inLibrarySql("documents")]),
+            ...(v.archived ? [] : [notArchivedDraftSql("documents")]),
+          ].join(" AND "),
           prefetchBudget
             ? {
                 prepare: async (ids) =>

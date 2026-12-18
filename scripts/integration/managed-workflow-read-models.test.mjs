@@ -833,7 +833,11 @@ test("workflow metadata and bounded read repositories on real PostgreSQL", async
               documentId: copied.id,
             }),
           ),
-          { complete: true, hasRetainedForeignPublication: true },
+          {
+            complete: true,
+            hasRetainedForeignPublication: true,
+            openProposal: null,
+          },
         );
         assert.deepEqual(
           await store.read((tx) =>
@@ -842,7 +846,11 @@ test("workflow metadata and bounded read repositories on real PostgreSQL", async
               documentId: doc.id,
             }),
           ),
-          { complete: true, hasRetainedForeignPublication: false },
+          {
+            complete: true,
+            hasRetainedForeignPublication: false,
+            openProposal: null,
+          },
         );
       },
     );

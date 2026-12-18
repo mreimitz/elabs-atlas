@@ -67,9 +67,10 @@ import { inputObject } from "./schemas.mjs";
 // 4.69.0: DG-552 V4 (preview lists the picture addresses a personal API key now opens; owner 2026-12-18).
 // 4.70.0: DG-540 (::whiteboard in documents: find writes its line, document_read answers each board embed's scope, view, resolved revision and access).
 // 4.71.0: DG-549 (design verbs font-list, font-add and font-retire: a theme's own font files).
+// 4.72.0: DG-570 (find and folder listings leave approved design drafts out; trash refuses a draft under an open proposal).
 // 4.65.0: DG-551 (design verbs upload-links, bundle-import and bundle-export; packageDraftId on draft; JPEG and WebP artwork with a kind).
 // 4.64.0: DG-536 (whiteboard operation stickies, crop on image; 60 MB of pictures on a board).
-export const MCP_CONTRACT_VERSION = "4.71.0";
+export const MCP_CONTRACT_VERSION = "4.72.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

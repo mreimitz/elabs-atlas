@@ -2763,6 +2763,12 @@ export function evaluatePolicy({
           references.hasRetainedForeignPublication === false,
           "document-in-use",
         );
+        // DG-570: a design draft under an open proposal stays until the
+        // proposal is withdrawn or decided (a missing fact is none).
+        requireFact(
+          (references.openProposal ?? null) === null,
+          "proposal-open",
+        );
         return;
       }
       case "document.owner.manage": {

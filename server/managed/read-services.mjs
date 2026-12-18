@@ -3267,8 +3267,10 @@ export function createManagedReadServices(config) {
         const found = await reads.documents.listCandidates({
           tenantId: settings.tenantId,
           ids: [id],
-          // DG-574: "used in" is asked of an owned chart too.
+          // DG-574: "used in" is asked of an owned chart too; DG-570: and
+          // of an archived design draft, which its author still opens by id.
           owned: true,
+          archived: true,
           after: null,
           limit: 1,
           prefetch: { budget: prefetchBudget(ledger.remaining), sets: true },

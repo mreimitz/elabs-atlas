@@ -11,6 +11,7 @@ import {
   OWNED_CHART_REFUSALS,
   ownedByParentMessage,
 } from "../owned-charts.mjs";
+import { proposalOpenMessage } from "../archived-drafts.mjs";
 import {
   TransportError,
   clearedSessionCookies,
@@ -539,6 +540,10 @@ export function writeError(error) {
       // DG-574: only someone who may do this to the chart's parent gets this
       // far (everyone else 404).
       return new TransportError(409, "conflict", ownedByParentMessage(error));
+    case "proposal-open":
+      // DG-570: only someone who may trash the draft gets this far; the
+      // design is named for the proposal's author only.
+      return new TransportError(409, "conflict", proposalOpenMessage(error));
     case "owned-chart-refused":
       return Object.hasOwn(OWNED_CHART_REFUSALS, error.refusal ?? "")
         ? new TransportError(

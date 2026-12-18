@@ -63,6 +63,8 @@ const BLOCKING = Object.freeze([
   "forbidden",
   "not-found",
   "document-in-use",
+  // DG-570: a design draft under an open proposal.
+  "proposal-open",
   "fixed-folder",
   "personal-root",
   "invalid-scope",
@@ -148,7 +150,12 @@ export function folderBlockedMessage(details) {
         : `${count(d.hiddenFolders, "folder", "folders")} inside it ${d.hiddenFolders === 1 ? "is" : "are"} not open to you`,
     );
   const inUse = (d.documents ?? []).filter((x) => x.inUse).map((x) => x.title),
-    others = (d.documents ?? []).filter((x) => !x.inUse).map((x) => x.title);
+    proposed = (d.documents ?? [])
+      .filter((x) => !x.inUse && x.proposed)
+      .map((x) => x.title),
+    others = (d.documents ?? [])
+      .filter((x) => !x.inUse && !x.proposed)
+      .map((x) => x.title);
   if (others.length)
     parts.push(
       `you can't delete the ${others.length === 1 ? "document" : "documents"} ${quoted(others)}`,
@@ -156,6 +163,11 @@ export function folderBlockedMessage(details) {
   if (inUse.length)
     parts.push(
       `${quoted(inUse)} ${inUse.length === 1 ? "is" : "are"} still used by a published document elsewhere`,
+    );
+  // DG-570: a design draft whose proposal is still open.
+  if (proposed.length)
+    parts.push(
+      `${quoted(proposed)} ${proposed.length === 1 ? "is a design draft" : "are design drafts"} still proposed; withdraw ${proposed.length === 1 ? "its proposal" : "their proposals"} first`,
     );
   if (d.unrestorable?.length)
     parts.push(
@@ -294,6 +306,10 @@ export async function trashFolderTree(
       found.documents.push({
         title: doc.title,
         inUse: outcome.decision.code === "document-in-use",
+        // DG-570: only on a draft under an open proposal.
+        ...(outcome.decision.code === "proposal-open"
+          ? { proposed: true }
+          : {}),
       });
   }
   // An open folder publication reaching into the tree: its source, its

@@ -8,6 +8,7 @@ import { createFolderServices } from "../../server/managed/folder-services.mjs";
 import { packReservedThemeNames } from "../../server/managed/organization.mjs";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
 import { createMcpProtocol } from "../../server/managed/mcp/protocol.mjs";
+import { createMoveServices } from "../../server/managed/move-services.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
 import { createManagedReadServices } from "../../server/managed/read-services.mjs";
@@ -1831,4 +1832,356 @@ test("DG-571: a Basic design's print roles written over MCP validate and are sto
     assert.equal((await w.record(documentId)).headRevisionId, head);
     assert.equal(await headText(w, documentId), roles);
   }
+});
+
+/**
+ * DG-570: what Theo sees of his design drafts, over HTTP and over MCP, and the Trash commands.
+ * `drafts` are the design drafts the answers are checked for.
+ */
+function draftLists(d) {
+  const { w } = d;
+  const deps = w.dependencies;
+  const protocol = createMcpProtocol({
+    tools: createManagedTools({
+      reads: deps.reads,
+      writes: deps.writes,
+      deletions: deps.deletions,
+      proposals: deps.proposals,
+      // The document tools (`find` among them), as composition passes them.
+      references: deps.references,
+    }),
+  });
+  const mcp = async (who, name, args) => {
+    const response = await protocol.request(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      },
+      {
+        actor: who.actor,
+        bodyBytes: 1024,
+        requestId: randomUUID(),
+        logger: { info() {}, error() {} },
+      },
+    );
+    assert.ok(response.result, JSON.stringify(response));
+    return {
+      isError: response.result.isError === true,
+      value: JSON.parse(response.result.content[0].text),
+    };
+  };
+  const ids = (items) => items.map((item) => item.id);
+  /** The person's private documents over HTTP, in their Personal root or all. */
+  const listed = async (who, folderId) => {
+    const page = await w.get(
+      who,
+      `/api/v1/documents?view=mine&limit=100${folderId ? `&folderId=${folderId}` : ""}`,
+    );
+    assert.equal(page.status, 200, page.body);
+    return ids(page.json.items);
+  };
+  const searched = async (who, query) => {
+    const page = await w.get(
+      who,
+      `/api/v1/search?query=${encodeURIComponent(query)}&kinds=theme&limit=50`,
+    );
+    assert.equal(page.status, 200, page.body);
+    return ids(page.json.items);
+  };
+  const found = async (who, query) => {
+    const answer = await mcp(who, "find", {
+      verb: "search",
+      kind: "theme",
+      query,
+    });
+    assert.equal(answer.isError, false, JSON.stringify(answer.value));
+    return ids(answer.value.items);
+  };
+  const folderListed = async (who, folderId) => {
+    const answer = await mcp(who, "document_list", {
+      view: "mine",
+      folderId,
+      limit: 100,
+    });
+    assert.equal(answer.isError, false, JSON.stringify(answer.value));
+    return ids(answer.value.items);
+  };
+  const etag = (record) =>
+    aggregateEtag({
+      tenantId,
+      kind: "document",
+      id: record.id,
+      version: record.version,
+    });
+  const trash = async (who, documentId) =>
+    call(w.port, `/api/v1/documents/${documentId}`, {
+      method: "DELETE",
+      headers: w.headers(who, {
+        "If-Match": etag(await w.record(documentId)),
+      }),
+    });
+  /** Trashes `documentId` and restores it, both answered as success. */
+  const trashAndRestore = async (who, documentId) => {
+    const removed = await trash(who, documentId);
+    assert.equal(removed.status, 204, removed.body);
+    const restored = await call(
+      w.port,
+      `/api/v1/documents/${documentId}/restore-deleted`,
+      {
+        method: "POST",
+        headers: w.headers(who, {
+          "Content-Type": "application/json",
+          "If-Match": removed.headers.etag,
+        }),
+        body: "{}",
+      },
+    );
+    assert.equal(restored.status, 200, restored.body);
+  };
+  const decide = async (who, proposalId, decision) => {
+    const current = await w.get(who, `/api/v1/proposals/${proposalId}`);
+    assert.equal(current.status, 200, current.body);
+    const answer = await call(
+      w.port,
+      `/api/v1/proposals/${proposalId}/decision`,
+      {
+        method: "POST",
+        headers: w.headers(who, {
+          "Content-Type": "application/json",
+          "If-Match": current.headers.etag,
+        }),
+        body: JSON.stringify({ decision, comment: "Decided." }),
+      },
+    );
+    assert.equal(answer.status, 200, answer.body);
+    return answer.json;
+  };
+  return {
+    mcp,
+    listed,
+    searched,
+    found,
+    folderListed,
+    etag,
+    trash,
+    trashAndRestore,
+    decide,
+  };
+}
+
+test("DG-570 H1: an approved design draft leaves its author's list and search, still opens, and comes back when edited", async (t) => {
+  const d = await designWorld(t);
+  const { w, theo } = d;
+  const l = draftLists(d);
+  const theme = await d.theme();
+  const drafts = [];
+  const inLists = async (root) => {
+    const [mine, inRoot, viaMcp, search, find] = await Promise.all([
+      l.listed(theo),
+      l.listed(theo, root),
+      l.folderListed(theo, root),
+      l.searched(theo, "Corporate"),
+      l.found(theo, "Corporate"),
+    ]);
+    // H4: MCP answers what HTTP answers.
+    assert.deepEqual(viaMcp, inRoot);
+    const of = (list) => drafts.filter((id) => list.includes(id));
+    assert.deepEqual(of(find), of(search));
+    assert.ok(search.includes(theme.id) && find.includes(theme.id));
+    return { mine: of(mine), root: of(inRoot), search: of(search) };
+  };
+  for (let round = 1; round <= 3; round++) {
+    const current = await w.record(theme.id);
+    const draft = await d.draftOf(theo, current.publicationId);
+    drafts.push(draft.documentId);
+    await d.saveDraft(
+      theo,
+      draft.documentId,
+      themeText(`1.${round}.0`, `#00808${round}`),
+    );
+    const root = (await w.record(draft.documentId)).folderId;
+    const submitted = await d.submit(theo, theme.id, draft.documentId);
+    // Proposed and not yet approved, the draft is listed and found.
+    const open = await inLists(root);
+    assert.deepEqual(open.mine, [draft.documentId], `round ${round}`);
+    assert.deepEqual(open.root, [draft.documentId], `round ${round}`);
+    assert.deepEqual(open.search, [draft.documentId], `round ${round}`);
+    const approved = await w.approve(theo, submitted);
+    assert.equal(approved.status, 201, approved.body);
+    const after = await inLists(root);
+    assert.deepEqual(
+      after,
+      { mine: [], root: [], search: [] },
+      `round ${round}`,
+    );
+  }
+  // Each proposal still reads its draft, and the draft opens by id.
+  for (const documentId of drafts) {
+    const opened = await w.get(theo, `/api/v1/documents/${documentId}`);
+    assert.equal(opened.status, 200, opened.body);
+  }
+  const proposals = (
+    await w.db.query(
+      "SELECT id,submitted_document_id,submitted_revision_id FROM proposals WHERE submitted_document_id=ANY($1::uuid[]) AND status='approved' ORDER BY created_at",
+      [drafts],
+    )
+  ).rows;
+  assert.deepEqual(
+    proposals.map((p) => p.submitted_document_id),
+    drafts,
+  );
+  for (const p of proposals) {
+    const read = await w.get(theo, `/api/v1/proposals/${p.id}`);
+    assert.equal(read.status, 200, read.body);
+    assert.equal(read.json.status, "approved");
+    assert.equal(read.json.submittedRevisionId, p.submitted_revision_id);
+    const submitted = await w.get(
+      theo,
+      `/api/v1/documents/${p.submitted_document_id}/revisions/${p.submitted_revision_id}`,
+    );
+    assert.equal(submitted.status, 200, submitted.body);
+  }
+  // An approved draft edited again is a draft again.
+  const last = drafts[2];
+  await d.saveDraft(theo, last, themeText("1.4.0", "#008090"));
+  const root = (await w.record(last)).folderId;
+  const edited = await inLists(root);
+  assert.deepEqual(edited, { mine: [last], root: [last], search: [last] });
+});
+
+test("DG-570 H2: a design draft never proposed, rejected or withdrawn goes to the Trash and comes back", async (t) => {
+  const d = await designWorld(t);
+  const { theo } = d;
+  const l = draftLists(d);
+  const theme = await d.theme();
+  const never = await d.draftOf(theo, theme.publicationId);
+  await l.trashAndRestore(theo, never.documentId);
+  for (const [decision, round] of [
+    ["reject", 1],
+    ["withdraw", 2],
+  ]) {
+    const draft = await d.draftOf(theo, theme.publicationId);
+    await d.saveDraft(
+      theo,
+      draft.documentId,
+      themeText("1.1.0", `#00707${round}`),
+    );
+    const submitted = await d.submit(theo, theme.id, draft.documentId);
+    const decided = await l.decide(theo, submitted.id, decision);
+    assert.equal(
+      decided.status,
+      decision === "reject" ? "rejected" : "withdrawn",
+    );
+    await l.trashAndRestore(theo, draft.documentId);
+  }
+});
+
+test("DG-570 H3: a design draft under an open proposal is refused the Trash, alone and in a folder, until it is withdrawn; changes requested let it go", async (t) => {
+  const d = await designWorld(t);
+  const { w, theo } = d;
+  const l = draftLists(d);
+  const theme = await d.theme();
+  const draft = await d.draftOf(theo, theme.publicationId);
+  await d.saveDraft(theo, draft.documentId, themeText("1.1.0", "#006060"));
+  const submitted = await d.submit(theo, theme.id, draft.documentId);
+  const SENTENCE =
+    "This draft is proposed as a change to Corporate. Withdraw the proposal first, then move the draft to the Trash.";
+  const refused = async (documentId) => {
+    const before = await w.record(documentId);
+    const answer = await l.trash(theo, documentId);
+    assertError(answer, 409, "conflict");
+    assert.equal(answer.json.error, SENTENCE);
+    // Over MCP the trash tool is refused the same way.
+    const viaMcp = await l.mcp(theo, "diagram_trash", {
+      documentId,
+      etag: l.etag(before),
+    });
+    assert.equal(viaMcp.isError, true);
+    assert.ok(
+      JSON.stringify(viaMcp.value).includes(SENTENCE),
+      JSON.stringify(viaMcp.value),
+    );
+    assert.equal((await w.record(documentId)).version, before.version);
+  };
+  await refused(draft.documentId);
+  // In a folder of his Personal area, the folder is refused and names the draft.
+  const settings = {
+    store: w.store,
+    tenantId,
+    directory: w.directory,
+    clock: Date.now,
+    administratorEvidence: w.administratorEvidence,
+  };
+  const folders = createFolderServices(settings);
+  const moves = createMoveServices(settings);
+  const reads = createManagedReadServices(settings);
+  const root = (await w.record(draft.documentId)).folderId;
+  const box = await folders.create({
+    actor: theo.actor,
+    input: { parentId: root, name: "Box", accessMode: "inherited", grants: [] },
+    requestId: randomUUID(),
+  });
+  const preview = await moves.preview({
+    actor: theo.actor,
+    kind: "document",
+    resourceId: draft.documentId,
+    destinationFolderId: box.value.id,
+    requestId: randomUUID(),
+  });
+  await moves.commit({
+    actor: theo.actor,
+    kind: "document",
+    resourceId: draft.documentId,
+    input: {
+      previewId: preview.id,
+      destinationFolderId: box.value.id,
+      expectedDestinationEtag: preview.destinationEtag,
+      acknowledgeExposure: preview.broadensAccess,
+    },
+    ifMatch: preview.sourceEtag,
+    requestId: randomUUID(),
+  });
+  const trashBox = async () =>
+    call(w.port, `/api/v1/folders/${box.value.id}`, {
+      method: "DELETE",
+      headers: w.headers(theo, {
+        "If-Match": (
+          await reads.folder({ actor: theo.actor, folderId: box.value.id })
+        ).etag,
+      }),
+    });
+  const blocked = await trashBox();
+  assertError(blocked, 409, "conflict");
+  const { title } = await w.record(draft.documentId);
+  assert.ok(
+    blocked.json.error.includes(
+      `“${title}” is a design draft still proposed; withdraw its proposal first`,
+    ),
+    blocked.json.error,
+  );
+  assert.equal(
+    (
+      await w.db.query("SELECT deleted_at FROM folders WHERE id=$1", [
+        box.value.id,
+      ])
+    ).rows[0].deleted_at,
+    null,
+  );
+  // Withdrawn, the draft and its folder go.
+  const withdrawn = await l.decide(theo, submitted.id, "withdraw");
+  assert.equal(withdrawn.status, "withdrawn");
+  const gone = await trashBox();
+  assert.equal(gone.status, 204, gone.body);
+  // Changes requested: the proposal can no longer be decided or withdrawn,
+  // so it no longer holds its draft, which goes to the Trash.
+  const second = await d.draftOf(theo, theme.publicationId);
+  await d.saveDraft(theo, second.documentId, themeText("1.1.0", "#006070"));
+  const again = await d.submit(theo, theme.id, second.documentId);
+  await refused(second.documentId);
+  const asked = await l.decide(theo, again.id, "request-changes");
+  assert.equal(asked.status, "changes-requested");
+  const released = await l.trash(theo, second.documentId);
+  assert.equal(released.status, 204, released.body);
 });

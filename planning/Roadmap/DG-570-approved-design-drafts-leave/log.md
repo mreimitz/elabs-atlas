@@ -1,5 +1,21 @@
 # Approved design drafts leave the Personal list Update Log
 
+## 2026-12-18
+
+* **Plan**: Base `fee484ce2`. Working contract numbers API 1.93.0 / MCP 4.72.0 (renumbered at the landing rebase if the charts stack lands first); no migration.
+* **Cause found**: an approved proposal's publication points at the draft's revision (`publications.revision_document_id`), so `document.delete` answers `document-in-use` (409) for every approved draft, and nothing takes the draft out of any list. A draft whose proposal is still open can be trashed today, which leaves that proposal without its document.
+* **Design call (mine, inside the item's goal)**: "archived" is derived, not stored. A private draft of a design kind (`story-template`, `theme`, `document-design`) whose head revision is the submitted revision of an approved proposal is archived. Option compared: an `archived_at` column set by the approval (migration 148 plus a backfill of every approved draft already in production, and one more state for backup, restore and the content coverage list to carry). The derived rule needs no migration, clears the drafts already piled up the moment it ships, and brings a draft back by itself if its author edits it again after the approval. Cost: one `EXISTS` over `proposals` in the listing queries, limited to private design rows.
+* **Design call**: a proposal still open (`submitted` or `changes-requested`) blocks the draft's trash with a new refusal `proposal-open` (409 `conflict`), whose message names the design the draft proposes a change to and says to withdraw the proposal first. The check sits in the `document.delete` decision, so a folder trash that holds such a draft is refused naming it too.
+* **Pass/fail**:
+  * H1: after three approvals of one design, the author's Personal listing, `GET /api/v1/documents` and search show none of the three drafts; each proposal still opens its draft by id; editing one approved draft again brings it back. Fails if any approved, unedited draft is listed or any proposal read breaks.
+  * H2: a draft of a rejected proposal, a withdrawn one and a never-proposed one each go to the Trash and restore. Fails on any 409.
+  * H3: trashing a draft with a `submitted` or `changes-requested` proposal answers 409 naming the design; a folder holding it is refused too. Fails if the draft reaches the Trash. Fail-without-fix proof required.
+  * H4: MCP `find` and the MCP folder listing give the same set as the HTTP listing and search for the same person. Fails on any difference.
+  * Contract: API 1.93.0 and MCP 4.72.0 rows in `docs/managed-mcp.md`, the skill reference regenerated, `mcp:reference --check` 0.
+* **Build**: one commit on `fee484ce2` by a builder. The list, search and Home queries leave archived drafts out (helper beside `inLibrarySql`; operator export and the reference check opt out). `document.delete` and the folder Trash refuse `proposal-open`. Contract API 1.93.0 / MCP 4.72.0. Fail-without-fix proof on the unit file: 5 of 7 fail with the server change reverted, and 7 of 7 pass with it restored.
+* **Design call (mine, revises the plan above)**: only a `submitted` proposal holds its draft out of the Trash. A proposal with changes requested can no longer be decided or withdrawn: `proposal.decide` accepts only `submitted`, and the same holds for approve. Under the plan, a draft that once had changes requested could never have been trashed, and the refusal's advice ("withdraw the proposal first") could not be followed. This matches `folder-publications` and `design-records`, which count only `submitted` as open. Option compared: allowing a withdraw from `changes-requested`, which would be a wider policy and contract change outside this item's goal. H3 now proves a draft is refused while its proposal is submitted, and goes to the Trash once changes are requested.
+* **Restore interaction (lead's product call)**: a restored release copy (DG-572) is a private design draft whose head an approved proposal submitted, so it is an archived draft like any other: its author reads it by id and nobody's search lists it, its author's included. No special case for restores; `scripts/integration/managed-restore-history.test.mjs` (`onlyItsAuthorSees`) now expects the copy absent from its author's search too.
+
 ## 2026-12-06
 
 * **Initialization**: Created roadmap item [item.md](item.md).

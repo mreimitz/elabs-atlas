@@ -115,9 +115,10 @@ const LATER_EDGES = [
 /**
  * What 134 (DG-554) adds: the chart pin to the dependency checks, the
  * reference index triggers and reference_edges_of(), and the `chart-asset`
- * part to the export part names.
+ * part to the export part names; and what 144 (DG-539) adds: the whiteboard
+ * pin to the same checks, triggers and function.
  */
-const LATER_PINS = ["chart"];
+const LATER_PINS = ["chart", "whiteboard"];
 const STORED = former(
   ASSET_KIND_IDS.filter(
     (kind) => kind !== "product" && !LATER_KINDS.includes(kind),

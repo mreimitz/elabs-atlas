@@ -87,8 +87,8 @@ const PINS = [
   "story",
   "product",
 ];
-/** The pin kind a later migration adds (134: chart, DG-554). */
-const LATER_PINS = ["chart"];
+/** The pin kinds later migrations add (134: chart, DG-554; 144: whiteboard, DG-539). */
+const LATER_PINS = ["chart", "whiteboard"];
 
 /** The values the check `constraint` takes, probed on a temporary table. */
 async function accepted(db, table, column, constraint, values) {

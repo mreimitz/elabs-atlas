@@ -11,7 +11,8 @@ export default [
       "dist/**",
       "node_modules/**",
       ".viewer/**",
-      ".local/evidence/**",
+      // Machine-local and never tracked (.gitignore): evidence, hand-offs, run logs, scratch.
+      ".local/**",
       ".managed/**",
       ".superpowers/**",
       ".worktrees/**",

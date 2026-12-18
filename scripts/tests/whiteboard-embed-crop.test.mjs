@@ -122,6 +122,21 @@ test("a picture keeps its part's shape between twice as tall and four times as w
   assert.equal(pictureAspect({ x: 0, y: 0, w: 0, h: 10 }), EMPTY_ASPECT);
 });
 
+test("the picker's picture is no wider than lets it fit, whole, in its preview", () => {
+  const { pictureFitWidth, LEAST_FIT_WIDTH, EMPTY_ASPECT } = aspects;
+  // wb-small's overview is 1360 by 560: in a preview 230 high it may be 558 wide, not the
+  // dialog's whole width, where it would stand 400 high and hide the Storage frame's lower part.
+  const overview = { x: -200, y: -100, w: 1360, h: 560 };
+  assert.equal(pictureFitWidth(overview, 230), 558);
+  assert.ok((pictureFitWidth(overview, 230) * 560) / 1360 <= 230);
+  assert.equal(pictureFitWidth(null, 180), 320);
+  assert.equal(pictureFitWidth(null, 180), Math.floor(180 * EMPTY_ASPECT));
+  // A very short preview keeps a picture that can be used, and scrolls.
+  assert.equal(pictureFitWidth(overview, 20), LEAST_FIT_WIDTH);
+  assert.equal(pictureFitWidth(overview, null), null);
+  assert.equal(pictureFitWidth(overview, 0), null);
+});
+
 test("the page's choice follows the scope, and each choice starts from a scope", () => {
   const { scopeMode, defaultScope } = choices;
   assert.equal(scopeMode(undefined), "whole");

@@ -16,3 +16,20 @@ export function pictureAspect(box: Rect | null): number {
   if (!box || box.w <= 0 || box.h <= 0) return EMPTY_ASPECT;
   return Math.min(MAX_ASPECT, Math.max(MIN_ASPECT, box.w / box.h));
 }
+
+/** The narrowest a picture in a short box gets, in pixels: below it, the box scrolls instead. */
+export const LEAST_FIT_WIDTH = 240;
+
+/**
+ * The widest a picture of `box` may be to fit, whole, in a box `height` pixels high: the picker's
+ * preview, which is as wide as its dialog, would otherwise draw the board taller than the box and
+ * hide its lower part (DG-540 closing). Never narrower than `LEAST_FIT_WIDTH`; null while the
+ * height is not known.
+ */
+export function pictureFitWidth(
+  box: Rect | null,
+  height: number | null,
+): number | null {
+  if (height === null || !(height > 0)) return null;
+  return Math.max(LEAST_FIT_WIDTH, Math.floor(height * pictureAspect(box)));
+}

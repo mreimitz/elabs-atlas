@@ -141,6 +141,71 @@ export async function runWhiteboardEmbedClosingWalk(
     await expect(prose).toBeVisible({ timeout: 60000 });
   };
   const picker = author.locator('[data-slot="reference-picker"]');
+  /**
+   * How much of the picker's picture is below its preview's fold, in pixels (0: the whole board
+   * is in view, so every part of it can be dragged over), with the sizes for the check's detail.
+   */
+  const previewFold = (dialog) =>
+    dialog.locator('[data-slot="whiteboard-scope-preview"]').evaluate((box) => {
+      const picture = box.querySelector('[data-slot="board-crop-picture"]');
+      if (!picture) return { hidden: Infinity, detail: "no picture" };
+      const room = box.getBoundingClientRect();
+      const drawn = picture.getBoundingClientRect();
+      const pad = parseFloat(getComputedStyle(box).paddingBottom) || 0;
+      const hidden = Math.max(
+        box.scrollHeight - box.clientHeight,
+        Math.round(drawn.bottom - (room.bottom - pad)),
+        0,
+      );
+      return {
+        hidden,
+        detail: `picture ${Math.round(drawn.width)}x${Math.round(drawn.height)} in preview ${Math.round(room.width)}x${Math.round(room.height)}, ${hidden}px hidden`,
+      };
+    });
+  const fits = async (label, dialog) => {
+    let last = { hidden: Infinity, detail: "not measured" };
+    const ok = await expect
+      .poll(
+        async () => {
+          last = await previewFold(dialog);
+          return last.hidden;
+        },
+        { timeout: 10000 },
+      )
+      .toBeLessThanOrEqual(1)
+      .then(
+        () => true,
+        () => false,
+      );
+    check(label, ok, last.detail);
+  };
+  // The fixture's placement p-schema names `doc-7f3a91`, no hosted document's ID: its tile
+  // cannot load anywhere, so the picker must draw it as the board does.
+  const SCHEMA_TILE = '[data-whiteboard-item="tile"][data-id="p-schema"]';
+  const FAILED = "This preview could not be loaded.";
+  const tileSays = async (scope) => {
+    const tile = scope.locator(SCHEMA_TILE).first();
+    let said = "";
+    const ok = await expect
+      .poll(
+        async () => {
+          said = `${await tile.getAttribute("data-tile-state").catch(() => null)}: ${(
+            await tile
+              .locator("[data-tile-message] tspan")
+              .allTextContents()
+              .catch(() => [])
+          ).join(" ")}`;
+          return said;
+        },
+        { timeout: 30000 },
+      )
+      .toBe(`error: ${FAILED}`)
+      .then(
+        () => true,
+        () => false,
+      );
+    return { ok, said };
+  };
   /** Insert / Reference, the Whiteboards view, the board: with the pointer. */
   const pickBoard = async () => {
     await author.locator('[data-tool="insert"]:visible').first().click();
@@ -611,6 +676,16 @@ export async function runWhiteboardEmbedClosingWalk(
         ).toBeEnabled();
       },
     );
+    await fits(
+      `${who} (D3, Dark): Insert's preview holds the whole board, nothing below its fold`,
+      picker,
+    );
+    const inPicker = await tileSays(picker);
+    check(
+      `${who} (D3, Dark): the preview draws the placement p-schema as its tile, "${FAILED}"`,
+      inPicker.ok,
+      inPicker.said,
+    );
     await shot(author, "whiteboard-embed-area-picker-dark");
     await press(
       '[data-slot="reference-picker"] [data-slot="reference-insert"]',
@@ -752,9 +827,28 @@ export async function runWhiteboardEmbedClosingWalk(
           );
       },
     );
+    await fits(
+      `${who} (D3, Light): Edit reference…'s wider preview holds the whole board, nothing below its fold`,
+      edit,
+    );
     await shot(author, "whiteboard-embed-area-picker-light");
     await author.keyboard.press("Escape");
     await expect(edit).toBeHidden({ timeout: 30000 });
+
+    // The board itself draws p-schema as the picker did: its asset is no hosted document.
+    const asked = await api(author, "GET", "/api/v1/documents/doc-7f3a91");
+    await author.goto(`${origin}/#m/doc/${boardId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    const canvas = author.locator('[data-slot="whiteboard-canvas"]').first();
+    await expect(canvas).toBeVisible({ timeout: 60000 });
+    const onBoard = await tileSays(canvas);
+    check(
+      `${who} (D3): the board draws p-schema as the picker does (its asset doc-7f3a91 is answered ${asked.status} ${asked.body?.code ?? ""})`,
+      onBoard.ok && asked.status >= 400,
+      onBoard.said,
+    );
+    await shot(author, "whiteboard-embed-board-failed-tile-light");
   } finally {
     await restoreTheme(author, kept);
   }

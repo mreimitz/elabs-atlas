@@ -25,9 +25,11 @@ import {
 } from "@elabs-ai/components-ui";
 import {
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type KeyboardEvent,
   type PointerEvent,
 } from "react";
@@ -35,6 +37,7 @@ import type { BoardScope } from "../../spec/whiteboard-embed-scope.mjs";
 import type { Point, Rect } from "../../spec/whiteboard-source.mjs";
 import { BoardCropPicture } from "../../whiteboard/board-crop-picture";
 import { embedCrop } from "../../whiteboard/embed-crop";
+import { pictureFitWidth } from "../../whiteboard/picture-aspect";
 import {
   CUSTOM_AREA,
   HANDLES,
@@ -133,6 +136,8 @@ export default function WhiteboardScope({
   const board = scene?.board ?? null;
   const choices = useMemo(() => (board ? areaChoices(board) : []), [board]);
   const [cropped, setCropped] = useState(false);
+  const [room, setRoom] = useState<HTMLDivElement | null>(null);
+  const roomHeight = useContentHeight(room);
   // Typed bounds that are not a rectangle yet (a field emptied while typing): shown as typed.
   const [typed, setTyped] = useState<Fields | null>(null);
   if (!scene || !board)
@@ -311,6 +316,7 @@ export default function WhiteboardScope({
         </div>
       ) : null}
       <div
+        ref={setRoom}
         className="min-h-0 flex-1 overflow-auto rounded-md border border-border bg-surface p-3"
         data-slot="whiteboard-scope-preview"
       >
@@ -323,6 +329,7 @@ export default function WhiteboardScope({
             <AreaPicture
               scene={scene}
               selected={selected}
+              roomHeight={roomHeight}
               onRect={(rect) => choose({ type: "rect", rect })}
             />
           ) : (
@@ -331,6 +338,7 @@ export default function WhiteboardScope({
               box={previewBox(scene, scope, selected)}
               label={title}
               className="rounded-md"
+              style={fitStyle(previewBox(scene, scope, selected), roomHeight)}
             />
           )}
         </TileProvider>
@@ -340,6 +348,40 @@ export default function WhiteboardScope({
 }
 
 const EMPTY: Rect = { x: 0, y: 0, w: 800, h: 450 };
+
+/**
+ * The height inside `element`'s padding, followed as it changes; null until measured. The preview
+ * takes the space the dialog leaves it (`flex-1 min-h-0`), so its height never follows the picture.
+ */
+function useContentHeight(element: HTMLElement | null): number | null {
+  const [height, setHeight] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    if (!element) return;
+    const measure = () => {
+      const style = getComputedStyle(element);
+      setHeight(
+        element.clientHeight -
+          (parseFloat(style.paddingTop) || 0) -
+          (parseFloat(style.paddingBottom) || 0),
+      );
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return height;
+}
+
+/** A picture of `box` no wider than lets it fit, whole, in the preview: centred, nothing below the fold. */
+function fitStyle(
+  box: Rect | null,
+  roomHeight: number | null,
+): CSSProperties | undefined {
+  const width = pictureFitWidth(box, roomHeight);
+  return width === null ? undefined : { maxWidth: width, marginInline: "auto" };
+}
 
 /** What the preview shows: the overview, the first ticked step, or the selected area. */
 function previewBox(
@@ -364,10 +406,13 @@ function previewBox(
 function AreaPicture({
   scene,
   selected,
+  roomHeight,
   onRect,
 }: {
   readonly scene: Scene;
   readonly selected: Rect | null;
+  /** The preview's height inside its padding, which the picture fits in; null until measured. */
+  readonly roomHeight: number | null;
   readonly onRect: (rect: Rect) => void;
 }) {
   // The view holds still while a drag runs, so the pointer and the board stay in step.
@@ -395,6 +440,7 @@ function AreaPicture({
       scene={scene}
       box={view}
       className="rounded-md"
+      style={fitStyle(view, roomHeight)}
       overlay={(transform) => (
         <div
           className="absolute inset-0 cursor-crosshair touch-none"

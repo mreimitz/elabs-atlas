@@ -39899,9 +39899,11 @@ async function designChangesWalk(
   await verify(
     `${who}: the old Document artwork address opens Design › Artwork`,
     () =>
-      admin.waitForFunction(() => location.hash === "#m/design/artwork", null, {
-        timeout: 30000,
-      }),
+      admin.waitForFunction(
+        () => /^#m\/design(\/[0-9a-f-]{36})?\/artwork$/.test(location.hash),
+        null,
+        { timeout: 30000 },
+      ),
   );
 
   // e. No page error and no server error (5xx).
@@ -109323,12 +109325,16 @@ async function designReviewWalk(
       { "If-Match": review.etag, "Idempotency-Key": randomUUID() },
     );
   };
-  const ready_ = (page) =>
-    page
+  const ready_ = async (page) => {
+    await page
       .locator("[data-design-hosted][data-design-ready]")
       .waitFor({ timeout: 15_000 });
-  const openSection = async (page, section) => {
-    await page.goto(`${origin}/#m/design/${section}`);
+    await systemSettled(page);
+  };
+  const openSection = async (page, section, design, expectation) => {
+    await page.goto(
+      `${origin}/${await designAddress(page, origin, section, design, expectation)}`,
+    );
     await ready_(page);
   };
   const newDrafts = (page) =>
@@ -109336,9 +109342,18 @@ async function designReviewWalk(
       "[data-design-area] main [data-create-draft], [data-slot=page-toolbar-actions] [data-create-draft]",
     );
 
-  /** New draft through the dialog, for the design named `title`; the draft's id. */
-  const startDraft = async (page, section, title) => {
-    await openSection(page, section);
+  /**
+   * New draft through the dialog, for the design shown as `title`; the draft's id. `design` is
+   * its name in the package's member list when the title differs from it.
+   */
+  const startDraft = async (
+    page,
+    section,
+    title,
+    expectation,
+    design = title,
+  ) => {
+    await openSection(page, section, design, expectation);
     await newDrafts(page).first().click();
     const dialog = page.locator('[data-dialog="new-draft"]');
     const picker = dialog.locator('[data-slot="new-draft-design"]');
@@ -109508,25 +109523,28 @@ async function designReviewWalk(
       admin.evaluate(() => location.hash.match(/^#m\/doc\/([^/?]+)/)?.[1]);
     const draftPage = admin.locator('[data-slot="package-draft"]');
     const submit = draftPage.locator('[data-slot="package-submit"]');
-    const group = (caption) =>
-      admin
-        .locator(`[data-design-package="${world.name}"]`)
-        .filter({ hasText: caption });
     try {
       await world.seed();
       const before = await world.backfill();
       // With nothing following the package, the report says so instead of listing its designs.
       await world.content("deck", `Package follower ${world.suffix}`);
-      await openSection(admin, "themes");
+      await openSection(admin, "themes", "corporate", "package");
       await admin.reload({ waitUntil: "domcontentloaded" });
       await verify(
         `${who}: Themes shows the package with its version and number of designs`,
         () =>
-          expect(group("Theme package · 1.0 · 5 designs")).toBeVisible({
-            timeout: 30_000,
+          systemShows(admin, origin, world.name, {
+            version: "1.0.0",
+            designs: 5,
           }),
       );
-      await startDraft(admin, "themes", world.of.theme.title);
+      await startDraft(
+        admin,
+        "themes",
+        world.of.theme.title,
+        "package",
+        world.of.theme.name,
+      );
       await expect(draftPage).toBeVisible({ timeout: 30_000 });
       const packageDraftId = await shownId();
       world.drafts.add(packageDraftId);
@@ -109837,14 +109855,15 @@ async function designReviewWalk(
           forPackage[0].id === proposalId,
         `${mine.status}${mine.code ? ` ${mine.code}` : ""}, ${mine.items.length} read: ${JSON.stringify(forPackage.map((item) => item.id))}`,
       );
-      await openSection(admin, "themes");
+      await openSection(admin, "themes", "corporate", "package");
       await admin.reload({ waitUntil: "domcontentloaded" });
       await verify(`${who}: Themes shows the package's new version`, () =>
-        expect(group("Theme package · 1.1 · 5 designs")).toBeVisible({
-          timeout: 30_000,
+        systemShows(admin, origin, world.name, {
+          version: "1.1.0",
+          designs: 5,
         }),
       );
-      await group("Theme package").scrollIntoViewIfNeeded();
+      await admin.locator("[data-system-heading]").scrollIntoViewIfNeeded();
       await shot(admin, "design-review-package-themes-light");
     } finally {
       await world.remove();
@@ -110099,17 +110118,17 @@ async function designReviewWalk(
 
     // New draft: where each person may draft, and nowhere else.
     for (const section of ["themes", "stories", "documents"]) {
-      await openSection(admin, section);
+      await openSection(admin, section, DESIGN_SUBJECT[section], "package");
       check(
         `${who}: the administrator sees New draft in ${section}`,
         (await newDrafts(admin).count()) > 0,
       );
-      await openSection(reader, section);
+      await openSection(reader, section, DESIGN_SUBJECT[section], "package");
       check(
         `${who}: ${readerName} sees no New draft in ${section}`,
         (await newDrafts(reader).count()) === 0,
       );
-      await openSection(owner, section);
+      await openSection(owner, section, DESIGN_SUBJECT[section], "package");
       const seen = await newDrafts(owner).count();
       check(
         `${who}: ${ownerName} sees New draft in ${section} only if it is Document designs`,
@@ -110117,7 +110136,7 @@ async function designReviewWalk(
         seen,
       );
     }
-    await openSection(admin, "artwork");
+    await openSection(admin, "artwork", null);
     check(
       `${who}: artwork has no New draft, for it has no versions`,
       (await newDrafts(admin).count()) === 0,
@@ -110136,7 +110155,7 @@ async function designReviewWalk(
       story: await view(storyPublication, "as-approved"),
       note: await view(notePublication, "as-approved"),
     };
-    const draftId = await startDraft(admin, "themes", TITLE.theme);
+    const draftId = await startDraft(admin, "themes", TITLE.theme, "unfiled");
     drafts.push([admin, draftId]);
     await saveAs(
       admin,
@@ -110623,7 +110642,12 @@ async function designReviewWalk(
     }
 
     // Dana, a design owner of one section, through New draft to her own approval.
-    const paperDraftId = await startDraft(owner, "documents", TITLE.paper);
+    const paperDraftId = await startDraft(
+      owner,
+      "documents",
+      TITLE.paper,
+      "unfiled",
+    );
     drafts.push([owner, paperDraftId]);
     await saveAs(
       owner,
@@ -111432,15 +111456,190 @@ async function designPickerWalk(origin, { admin, adminName }) {
   );
 }
 
+/**
+ * DG-603: where a section's list lives now. The lists are pages of a design system (colours for
+ * themes, slides for story designs, documents), so the address names the system whose members
+ * include the design the step is about to open (by name, label or document ID), read from the
+ * server, and `unfiled` when no system holds it. Artwork and Design home keep their bare addresses
+ * (Artwork redirects to the default system's).
+ */
+const DESIGN_LIST_PAGE = {
+  themes: ["colours", "theme"],
+  stories: ["slides", "story-template"],
+  documents: ["documents", "document-design"],
+};
+/** The design each section's steps open when they do not name another. */
+const DESIGN_SUBJECT = {
+  themes: "corporate",
+  stories: "corporate",
+  documents: "whitepaper",
+  artwork: null,
+};
+async function designHolder(page, origin, section, design, expectation) {
+  if (expectation !== "package" && expectation !== "unfiled")
+    throw new Error(
+      `designHolder: say whether "${design}" is expected in a "package" or "unfiled", not ${expectation}`,
+    );
+  const [, kind] = DESIGN_LIST_PAGE[section];
+  if (!page.url().startsWith(origin))
+    await page.goto(`${origin}/#m/design`, { waitUntil: "domcontentloaded" });
+  const read = await page.evaluate(
+    async ([wanted, design]) => {
+      const response = await fetch("/api/v1/design-area?limit=50", {
+        cache: "no-store",
+      });
+      if (!response.ok) return { status: response.status };
+      const area = await response.json();
+      const same = (text) =>
+        typeof text === "string" &&
+        text.toLowerCase() === String(design).toLowerCase();
+      const packages = area.packages ?? [];
+      const held = packages.find((pack) =>
+        (pack.members ?? []).some(
+          (member) =>
+            member.kind === wanted &&
+            (same(member.name) ||
+              same(member.label) ||
+              same(member.documentId)),
+        ),
+      );
+      return {
+        status: 200,
+        count: packages.length,
+        holder: held?.documentId ?? null,
+        names: packages.map((pack) => pack.name),
+      };
+    },
+    [kind, design],
+  );
+  if (read.status !== 200)
+    throw new Error(
+      `designHolder: the design area read answered ${read.status}`,
+    );
+  if (read.count >= 100)
+    throw new Error(
+      `designHolder: ${read.count} packages read, which may be cut off at the server's limit`,
+    );
+  if (expectation === "package" && !read.holder)
+    throw new Error(
+      `designHolder: expected the ${kind} "${design}" in a theme package, none holds it (packages: ${read.names.join(", ")})`,
+    );
+  if (expectation === "unfiled" && read.holder)
+    throw new Error(
+      `designHolder: expected the ${kind} "${design}" in no theme package, ${read.holder} holds it`,
+    );
+  return read.holder ?? "unfiled";
+}
+/** The list address of the system `designHolder` names (`expectation`: "package" or "unfiled"). */
+async function designAddress(page, origin, section, design, expectation) {
+  if (!section) return "#m/design";
+  if (section === "artwork") return "#m/design/artwork";
+  const holder = await designHolder(page, origin, section, design, expectation);
+  return `#m/design/${holder}/${DESIGN_LIST_PAGE[section][0]}`;
+}
+
+/**
+ * A design system's page is ready when its own read has settled: the area's `data-design-ready`
+ * is set by the area's read, which finishes first, while the page still says "Reading the design
+ * system". Resolves at once off a system page.
+ */
+const systemSettled = (page, timeout = 15_000) =>
+  page
+    .locator(
+      '[data-design-hosted] [data-surface="system"]:not([data-system-ready])',
+    )
+    .waitFor({ state: "detached", timeout });
+const SYSTEM_CARD = {
+  theme: "theme",
+  "story-template": "story",
+  "document-design": "document",
+};
+const SYSTEM_PAGE = {
+  theme: "colours",
+  "story-template": "slides",
+  "document-design": "documents",
+};
+/**
+ * DG-603: what a theme package shows as a design system (it was a group on the Themes list). The
+ * package is read by name from the Design area. Its colours, slides and documents pages are
+ * opened, and the unique cards across them must number `designs` (and, given `members`, each
+ * page's cards must be exactly that kind's members by name, no more and no fewer). Last, its
+ * overview heading must hold the package's label and exactly `Design system · <version>`.
+ */
+async function systemShows(page, origin, name, { version, designs, members }) {
+  await page.goto(`${origin}/#m/design`, { waitUntil: "domcontentloaded" });
+  const pack = await page.evaluate(async (wanted) => {
+    const response = await fetch("/api/v1/design-area?limit=50", {
+      cache: "no-store",
+    });
+    const area = response.ok ? await response.json() : null;
+    return (area?.packages ?? []).find((entry) => entry.name === wanted);
+  }, name);
+  expect(pack, `the design area lists the package ${name}`).toBeTruthy();
+  const shown = (view) =>
+    page.locator(
+      `[data-system="${pack.documentId}"][data-system-view="${view}"][data-system-ready]`,
+    );
+  let listed = 0;
+  const perPage = {};
+  for (const [kind, listPage] of Object.entries(SYSTEM_PAGE)) {
+    await page.goto(`${origin}/#m/design/${pack.documentId}/${listPage}`);
+    await expect(shown(listPage)).toBeVisible({ timeout: 30000 });
+    const cards = [
+      ...new Set(
+        await page
+          .locator("[data-open]")
+          .evaluateAll((all) => all.map((card) => card.dataset.open)),
+      ),
+    ].sort();
+    if (members)
+      expect(cards).toEqual(
+        pack.members
+          .filter((member) => member.kind === kind)
+          .map((member) => `${SYSTEM_CARD[member.kind]}-${member.name}`)
+          .sort(),
+      );
+    perPage[listPage] = cards;
+    listed += cards.length;
+  }
+  if (designs !== undefined)
+    expect(listed, `cards per page: ${JSON.stringify(perPage)}`).toBe(designs);
+  await page.goto(`${origin}/#m/design/${pack.documentId}`);
+  await expect(shown("overview")).toBeVisible({ timeout: 30000 });
+  const heading = page.locator(
+    `[data-system="${pack.documentId}"] [data-system-heading]`,
+  );
+  // The heading names the system by its label: the package's authored label, else the label the
+  // design system read gives it (its name made readable, "corporate" is "Corporate").
+  const system = await page.evaluate(async (id) => {
+    const response = await fetch(`/api/v1/design-systems/${id}`, {
+      cache: "no-store",
+    });
+    return response.ok ? await response.json() : { status: response.status };
+  }, pack.documentId);
+  expect(system.label, `the design system read names ${name}`).toBeTruthy();
+  if (pack.label) expect(system.label).toBe(pack.label);
+  await expect(heading.locator("p").first()).toHaveText(system.label);
+  // Exact: "1.0.0" is not "1.0.1", and "1.1.0" is not "1.10.0".
+  await expect(heading.locator("p").nth(1)).toHaveText(
+    `Design system · ${version ?? pack.version}`,
+  );
+  return pack;
+}
+
 /** DG-327: the Design area's section page, freshly read, once it has drawn. */
-async function designSection(page, origin, section) {
-  await page.goto(`${origin}/#m/design/${section}`, {
-    waitUntil: "domcontentloaded",
-  });
+async function designSection(page, origin, section, design, expectation) {
+  await page.goto(
+    `${origin}/${await designAddress(page, origin, section, design, expectation)}`,
+    {
+      waitUntil: "domcontentloaded",
+    },
+  );
   await page.reload({ waitUntil: "domcontentloaded" });
   await page
     .locator("[data-design-hosted][data-design-ready]")
     .waitFor({ timeout: 30000 });
+  await systemSettled(page, 30000);
 }
 
 /** DG-327: a design draft's page (`kind` theme or story-template) once its editor has drawn. */
@@ -112504,7 +112703,7 @@ async function themeEditorWalk(
     await starterPackages(admin, who);
 
     // 1. New theme: the dialog, the derived id, the draft's page in Personal.
-    await designSection(admin, origin, "themes");
+    await designSection(admin, origin, "themes", "corporate", "package");
     await admin.locator('[data-open^="theme-"]').first().waitFor({
       timeout: 30000,
     });
@@ -112736,7 +112935,7 @@ async function themeEditorWalk(
       themesBefore.length > 0 && moved.length === 0,
       moved.map((t) => t.title).join(", "),
     );
-    await designSection(admin, origin, "themes");
+    await designSection(admin, origin, "themes", name, "unfiled");
     const card = admin.locator(`[data-open="theme-${themeId}"]`);
     await verify(
       `${who}: Design › Themes lists the approved theme at 1.0, starting from Base`,
@@ -112789,7 +112988,7 @@ async function themeEditorWalk(
     await shot(admin, "theme-editor-corporate-draft");
 
     // 7. A reader who may not start themes sees no New theme.
-    await designSection(reader, origin, "themes");
+    await designSection(reader, origin, "themes", "corporate", "package");
     await reader.locator('[data-open^="theme-"]').first().waitFor({
       timeout: 30000,
     });
@@ -113018,7 +113217,7 @@ async function designStartsWalk(
     await preferTheme(admin, "system");
 
     // S1. An empty theme package.
-    await designSection(admin, origin, "themes");
+    await designSection(admin, origin, "themes", "corporate", "package");
     await admin.getByRole("button", { name: "New theme", exact: true }).click();
     const newTheme = dialogNamed("New theme");
     await expect(newTheme).toBeVisible({ timeout: 15000 });
@@ -113196,16 +113395,14 @@ async function designStartsWalk(
         emptyPack.members.length === 4,
       `${outcome(emptyApproved)} ${JSON.stringify(emptyPack)}`,
     );
-    await designSection(admin, origin, "themes");
+    await designSection(admin, origin, "themes", empty.name, "package");
     await verify(`${who}: Design › Themes lists the new package`, () =>
-      expect(
-        admin.locator(`[data-design-package="${empty.name}"]`),
-      ).toContainText("Theme package · 1.0 · 4 designs", { timeout: 30000 }),
+      systemShows(admin, origin, empty.name, { version: "1.0.0", designs: 4 }),
     );
     await shot(admin, "design-starts-empty-package-listed");
 
     // S2. An empty story design.
-    await designSection(admin, origin, "stories");
+    await designSection(admin, origin, "stories", "corporate", "package");
     await admin
       .getByRole("button", { name: "New story design", exact: true })
       .click();
@@ -113248,7 +113445,7 @@ async function designStartsWalk(
     });
     if (deckApproved.body?.documentId)
       published.push(deckApproved.body.documentId);
-    await designSection(admin, origin, "stories");
+    await designSection(admin, origin, "stories", deck.name, "unfiled");
     await verify(`${who}: approved, Design › Story designs lists it`, () =>
       expect(admin.locator(`[data-open="story-${deck.name}"]`)).toContainText(
         deck.label,
@@ -113269,7 +113466,7 @@ async function designStartsWalk(
       return JSON.stringify(ids);
     };
     const before = await publications();
-    await designSection(admin, origin, "themes");
+    await designSection(admin, origin, "themes", "corporate", "package");
     await admin.getByRole("button", { name: "New draft", exact: true }).click();
     const newDraft = dialogNamed("New theme draft");
     await expect(newDraft).toBeVisible({ timeout: 15000 });
@@ -113313,7 +113510,7 @@ async function designStartsWalk(
           "Choose another name.",
           { timeout: 30000 },
         );
-        expect(admin.url()).toContain("#m/design/themes");
+        expect(admin.url()).toMatch(/#m\/design\/[^/]+\/colours/);
       },
     );
     await newDraft
@@ -113367,17 +113564,20 @@ async function designStartsWalk(
         (await publications()) === before,
       `${original.version} then ${after?.version}`,
     );
-    await designSection(admin, origin, "themes");
+    await designSection(admin, origin, "themes", "corporate", "package");
     await verify(`${who}: Design › Themes lists both packages`, async () => {
-      for (const name of ["corporate", copy.name])
-        await expect(
-          admin.locator(`[data-design-package="${name}"]`),
-        ).toBeVisible({ timeout: 30000 });
+      for (const [name, entry] of [
+        ["corporate", original],
+        [copy.name, copyPack],
+      ])
+        await systemShows(admin, origin, name, {
+          designs: entry.members.length,
+        });
     });
     await shotBoth("design-starts-both-packages-listed");
 
     // A reader who may start no design sees no New story design.
-    await designSection(reader, origin, "stories");
+    await designSection(reader, origin, "stories", "corporate", "package");
     await reader
       .locator('[data-open^="story-"]')
       .first()
@@ -113494,7 +113694,7 @@ async function storyDesignEditorWalk(origin, { admin, adminName }) {
     await starterPackages(admin, who);
 
     // 1. New draft of Corporate: its package draft, then the story design editor on its own draft.
-    await designSection(admin, origin, "stories");
+    await designSection(admin, origin, "stories", "corporate", "package");
     await admin.getByRole("button", { name: "New draft", exact: true }).click();
     const dialog = admin.getByRole("dialog", {
       name: "New story design draft",
@@ -113987,7 +114187,7 @@ async function documentDesignEditorWalk(origin, { admin, adminName }) {
     await starterPackages(admin, who);
 
     // 1. New draft of Whitepaper: its package draft, then the document design editor on its own.
-    await designSection(admin, origin, "documents");
+    await designSection(admin, origin, "documents", "whitepaper", "package");
     await admin.getByRole("button", { name: "New draft", exact: true }).click();
     const dialog = admin.getByRole("dialog", {
       name: "New document design draft",
@@ -114838,10 +115038,12 @@ async function designAreaWalk(
   const SECTIONS = ["themes", "artwork", "stories", "documents"];
   const CREATE =
     /^(New theme|Add artwork|New story design|New document design|New draft)$/;
-  const ready = (page) =>
-    page
+  const ready = async (page) => {
+    await page
       .locator("[data-design-hosted][data-design-ready]")
       .waitFor({ timeout: 15_000 });
+    await systemSettled(page);
+  };
   // Off the Design area, and seen to be off: a page still showing it would pass `ready` at once.
   const leaveDesign = async (page) => {
     await page.goto(`${origin}/#home`);
@@ -114893,39 +115095,30 @@ async function designAreaWalk(
   // From another screen, so Themes is read after the move into packages.
   await leaveDesign(admin);
   const { body: designArea } = await starterPackages(admin, "designAreaWalk");
-  await admin.goto(`${origin}/#m/design/themes`);
+  await admin.goto(
+    `${origin}/${await designAddress(admin, origin, "themes", "corporate", "package")}`,
+  );
   await ready(admin);
   // DG-326: creating a draft has landed, so the administrator sees New draft here.
   check(
     "designAreaWalk: the administrator sees New draft",
     (await createActions(admin)) > 0,
   );
-  // DG-547: Themes groups the designs of each theme package under its name and version.
+  // DG-547 (DG-603): a theme package is a design system. Its overview header names it with its
+  // version, and its colours, slides and documents pages list its designs, each exactly its
+  // members of that kind (they were a group on the Themes list).
   const packages = designArea?.packages ?? [];
-  const CARD = {
-    theme: "theme",
-    "story-template": "story",
-    "document-design": "document",
-  };
   const packageGroups = (page, name) =>
     verify(
-      `designAreaWalk: ${name} sees every theme package in Themes, its version and its designs under it`,
+      `designAreaWalk: ${name} sees every theme package as a design system, its version and its designs on its pages`,
       async () => {
         expect(packages.map((pack) => pack.name)).toContain("corporate");
-        for (const pack of packages) {
-          const group = page.locator(`[data-design-package="${pack.name}"]`);
-          await expect(
-            group.locator(`[data-design-package-version="${pack.version}"]`),
-          ).toContainText(/^Theme package · .+ · \d+ designs?$/);
-          const cards = await group
-            .locator("[data-open]")
-            .evaluateAll((all) => all.map((card) => card.dataset.open));
-          expect([...new Set(cards)].sort()).toEqual(
-            pack.members
-              .map((member) => `${CARD[member.kind]}-${member.name}`)
-              .sort(),
-          );
-        }
+        for (const pack of packages)
+          await systemShows(page, origin, pack.name, {
+            version: pack.version,
+            designs: pack.members.length,
+            members: true,
+          });
       },
       JSON.stringify(packages.map((pack) => `${pack.name} ${pack.version}`)),
     );
@@ -114936,8 +115129,16 @@ async function designAreaWalk(
   for (const section of [null, ...SECTIONS]) {
     // From another screen, so the wait is for this section's own first view.
     await leaveDesign(reader);
+    // The address is the test's own lookup, read before the clock starts.
+    const address = await designAddress(
+      reader,
+      origin,
+      section,
+      DESIGN_SUBJECT[section],
+      "package",
+    );
     const opening = Date.now();
-    await reader.goto(`${origin}/#m/design${section ? `/${section}` : ""}`);
+    await reader.goto(`${origin}/${address}`);
     await ready(reader);
     const opened = Date.now() - opening;
     const where = section ?? "overview";
@@ -114962,7 +115163,9 @@ async function designAreaWalk(
   );
 
   // A card opens the read screen of the stored design, with nothing to change.
-  await reader.goto(`${origin}/#m/design/documents`);
+  await reader.goto(
+    `${origin}/${await designAddress(reader, origin, "documents", "whitepaper", "package")}`,
+  );
   await ready(reader);
   check(
     "designAreaWalk: Chris sees no Set as default",
@@ -114973,9 +115176,9 @@ async function designAreaWalk(
   await editor.waitFor({ timeout: 15_000 });
   check(
     "designAreaWalk: the Whitepaper card opens its read screen by document ID",
-    /^#m\/design\/documents\/[0-9a-f-]{36}$/.test(
-      await reader.evaluate(() => location.hash),
-    ),
+    new RegExp(
+      `^#m/design/${await designHolder(reader, origin, "documents", "whitepaper", "package")}/documents/[0-9a-f-]{36}$`,
+    ).test(await reader.evaluate(() => location.hash)),
   );
   check(
     "designAreaWalk: the read screen shows the stored settings and no edit control",
@@ -114990,7 +115193,9 @@ async function designAreaWalk(
   );
 
   // The administrator's "Set as default", then the default put back.
-  await admin.goto(`${origin}/#m/design/documents`);
+  await admin.goto(
+    `${origin}/${await designAddress(admin, origin, "documents", "whitepaper", "package")}`,
+  );
   await ready(admin);
   const setWhitepaper = admin.locator(
     '[data-set-default="documents-whitepaper"]',
@@ -115109,7 +115314,9 @@ async function designAreaWalk(
   );
   try {
     for (const section of ["themes", "stories", "documents"]) {
-      await owner.goto(`${origin}/#m/design/${section}`);
+      await owner.goto(
+        `${origin}/${await designAddress(owner, origin, section, DESIGN_SUBJECT[section], "package")}`,
+      );
       await ready(owner);
       const creates = await createActions(owner);
       check(
@@ -115232,7 +115439,9 @@ async function designAreaWalk(
   await ready(reader);
   check(
     "designAreaWalk: the old Catalog artwork address reaches Artwork",
-    (await reader.evaluate(() => location.hash)) === "#m/design/artwork",
+    /^#m\/design(\/[0-9a-f-]{36})?\/artwork$/.test(
+      await reader.evaluate(() => location.hash),
+    ),
   );
 
   // Phone, Dark. A preference applies on load, and an address with a new hash is no load.
@@ -115240,7 +115449,9 @@ async function designAreaWalk(
   await reader.setViewportSize(PHONE);
   await reader.reload({ waitUntil: "domcontentloaded" });
   for (const section of [null, ...SECTIONS]) {
-    await reader.goto(`${origin}/#m/design${section ? `/${section}` : ""}`);
+    await reader.goto(
+      `${origin}/${await designAddress(reader, origin, section, DESIGN_SUBJECT[section], "package")}`,
+    );
     await ready(reader);
     const sideways = await reader.evaluate(
       () => document.documentElement.scrollWidth - window.innerWidth,
@@ -115264,7 +115475,9 @@ async function designAreaWalk(
   );
 
   // Corporate's contrast chips, read from the real stored theme.
-  await reader.goto(`${origin}/#m/design/themes`);
+  await reader.goto(
+    `${origin}/${await designAddress(reader, origin, "themes", "corporate", "package")}`,
+  );
   await ready(reader);
   await reader.locator('[data-open^="theme-"]').first().click();
   const themeEditor = reader.locator('[data-surface="theme-editor"]');
@@ -115338,16 +115551,19 @@ async function designAreaWalk(
   // Last, so every other check of the step reports first: the release's corporate story design
   // reaches the Story designs section only with DG-323's story design move (until then the
   // section lists none and the card below is not there).
-  await reader.goto(`${origin}/#m/design/stories`);
+  await reader.goto(
+    `${origin}/${await designAddress(reader, origin, "stories", "corporate", "package")}`,
+  );
   await ready(reader);
   await reader.locator('[data-open^="story-"]').first().click();
   const story = reader.locator('[data-surface="story-design-editor"]');
   await story.waitFor({ timeout: 15_000 });
   check(
     "designAreaWalk: a story design opens read-only on its stored layouts",
-    /^#m\/design\/stories\/[0-9a-f-]{36}$/.test(
-      await reader.evaluate(() => location.hash),
-    ) && (await story.getByText("Cover", { exact: true }).count()) > 0,
+    new RegExp(
+      `^#m/design/${await designHolder(reader, origin, "stories", "corporate", "package")}/slides/[0-9a-f-]{36}$`,
+    ).test(await reader.evaluate(() => location.hash)) &&
+      (await story.getByText("Cover", { exact: true }).count()) > 0,
   );
   check(
     "designAreaWalk: no page error on the story design read screen",

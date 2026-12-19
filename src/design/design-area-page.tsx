@@ -16,7 +16,11 @@ import { useIsMobile } from "@elabs-ai/components-ui";
 import { designPieces } from "../catalog/design-catalog";
 import { rememberDesignCounts } from "../managed/design-count";
 import { managedClient } from "../managed/store";
-import { navigate as navigateHash, type Route } from "../routes/use-hash";
+import {
+  navigate as navigateHash,
+  UNFILED_DESIGN_SYSTEM,
+  type Route,
+} from "../routes/use-hash";
 import { DesignShell, EDITORS } from "./design-area";
 import { DesignDataProvider, type DesignSectionKey } from "./design-data";
 import type { DesignProposal } from "./design-fixtures";
@@ -37,16 +41,20 @@ import { NewDraftDialog } from "./new-draft-dialog";
 import { NewDocumentDesignDialog } from "./new-document-design-dialog";
 import { NewStoryDesignDialog } from "./new-story-design-dialog";
 import { NewThemeDialog } from "./new-theme-dialog";
-import type { DesignDefaults } from "../managed/guards";
+import type {
+  DesignDefaults,
+  DesignSystem,
+  DesignSystemSummary,
+} from "../managed/guards";
+import {
+  designRedirect,
+  pageSection,
+  screenAddress,
+  type DesignAddress,
+} from "./design-system-model";
 import { reviewsActions, useReviews } from "../reviews/reviews-store";
 
 type DesignHash = Extract<Route, { kind: "managed"; view: "design" }>;
-
-const ENTRY_SURFACES = {
-  themes: "theme",
-  stories: "story",
-  documents: "document",
-} as const;
 
 /** The section whose owners may change what a route shows (artwork belongs to the themes). */
 function changeSection(route: DesignRoute): DesignSectionKey | null {
@@ -61,48 +69,37 @@ function changeSection(route: DesignRoute): DesignSectionKey | null {
     case "documents":
     case "document":
       return "documents";
+    case "system":
+      return pageSection(route.page);
     default:
       return null;
   }
 }
 
-/** The screen of an address: an entry's editor once its document is known by name. */
-function screenRoute(
-  hash: DesignHash,
-  design: HostedDesign | null,
-  failed: boolean,
-): DesignRoute {
-  if (!hash.section) return { surface: "overview" };
-  if (!hash.id || hash.section === "artwork") return { surface: hash.section };
-  const section = hash.section;
-  const entry = [...(design?.entries.values() ?? [])].find(
-    (candidate) =>
-      candidate.section === section && candidate.document.id === hash.id,
-  );
-  // A read that failed has no entry to name, so the section says so. While it runs the entry's
-  // skeleton stands for the entry; an ID the area does not hold opens the editor's "could not
-  // open" state.
-  if (!design && failed) return { surface: section };
-  return { surface: ENTRY_SURFACES[section], name: entry?.name ?? "" };
-}
-
-function sectionHash(route: DesignRoute): DesignHash {
-  switch (route.surface) {
-    case "themes":
-    case "artwork":
-    case "stories":
-    case "documents":
-      return { kind: "managed", view: "design", section: route.surface };
-    default:
-      return { kind: "managed", view: "design" };
-  }
+/**
+ * The screen of an address (DG-603): a design system's overview or page, else Design home. A
+ * former address (`#m/design/themes/<id>`) shows Design home's loading state until its redirect
+ * is decided, so no old screen flashes.
+ */
+function screenRoute(hash: DesignHash): DesignRoute {
+  if (hash.system)
+    return {
+      surface: "system",
+      id: hash.system,
+      page: hash.page,
+      member: hash.member,
+    };
+  return { surface: "overview" };
 }
 
 export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
   const phone = useIsMobile();
   const [design, setDesign] = useState<HostedDesign | null>(null);
   const [failed, setFailed] = useState(false);
-  const route = screenRoute(hash, design, failed);
+  const route = screenRoute(hash);
+  const former =
+    hash.section !== undefined ||
+    (hash.system === UNFILED_DESIGN_SYSTEM && hash.page === undefined);
   const [generation, setGeneration] = useState(0);
   // A read again after a change of default: it keeps the screen (and focus) as it is.
   const [refresh, setRefresh] = useState(0);
@@ -157,6 +154,49 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
     return () => controller.abort();
   }, [proposalsAttempt]);
 
+  // DG-603: the design systems (one card each), a read of their own like the proposals.
+  const [systems, setSystems] = useState<{
+    state: "loading" | "error" | "ready";
+    list: readonly DesignSystemSummary[];
+  }>({ state: "loading", list: [] });
+  const [systemsAttempt, setSystemsAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    managedClient()
+      .getDesignSystems(controller.signal)
+      .then(
+        (next) => {
+          if (!controller.signal.aborted)
+            setSystems({ state: "ready", list: next.systems });
+        },
+        () => {
+          if (!controller.signal.aborted)
+            setSystems({ state: "error", list: [] });
+        },
+      );
+    return () => controller.abort();
+  }, [systemsAttempt, refresh]);
+  const loadSystem = useCallback(
+    (id: string, signal?: AbortSignal) =>
+      managedClient().getDesignSystem(id, signal),
+    [],
+  );
+
+  // DG-603: a former address (`#m/design/themes/<id>`, `…/artwork`) goes to its design system,
+  // replacing the history entry. An id no system holds goes to Design home.
+  useEffect(() => {
+    if (!former || !design || systems.state === "loading") return;
+    const next: DesignAddress = designRedirect(hash, {
+      packages: design.data.packages ?? [],
+      defaultSystem:
+        systems.list.find((system) => system.isDefault)?.id ??
+        systems.list.find((system) => system.official)?.id ??
+        null,
+      designIds: [...shown.entries.values()].map((entry) => entry.document.id),
+    }) ?? { kind: "managed", view: "design" };
+    navigateHash(next as DesignHash, { replace: true });
+  }, [former, design, systems, hash, shown]);
+
   // New draft (DG-326): the server's hint says who may draft where, and it decides again.
   const [drafting, setDrafting] = useState<DesignSectionKey | null>(null);
   const { remember, onCloseAutoFocus } = useReturnFocus();
@@ -180,10 +220,26 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
       documents: opens("documents"),
     };
   }, [remember]);
+  // DG-603: "Edit" on a system's overview starts the existing draft of its package's theme.
+  const [editing, setEditing] = useState<DesignSystem | null>(null);
+  const editSystem = useCallback(
+    (system: DesignSystem) => {
+      remember();
+      setEditing(system);
+    },
+    [remember],
+  );
   const draftEntries = useMemo(
     () =>
-      [...shown.entries.values()].filter((entry) => entry.section === drafting),
-    [shown, drafting],
+      [...shown.entries.values()].filter((entry) =>
+        editing
+          ? entry.section === "themes" &&
+            editing.members.some(
+              (member) => member.documentId === entry.document.id,
+            )
+          : entry.section === drafting,
+      ),
+    [shown, drafting, editing],
   );
   const draftable = useCallback(
     (where: DesignSectionKey | "artwork") =>
@@ -218,6 +274,22 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
       ...(shown.data.changes?.documents
         ? { createDocumentDesign: startNew.documents }
         : {}),
+      entryIds: new Map(
+        [...shown.entries.values()].map((entry) => [
+          `${entry.section}:${entry.name}`,
+          entry.document.id,
+        ]),
+      ),
+      systems: systems.list,
+      systemsState: systems.state,
+      retrySystems: () => {
+        setSystems({ state: "loading", list: [] });
+        setSystemsAttempt((value) => value + 1);
+      },
+      loadSystem,
+      ...(shown.data.changes?.themes
+        ? { startNewSystem: startNew.themes, editSystem }
+        : {}),
       proposals,
       proposalsFailed,
       retryProposals: () => setProposalsAttempt((value) => value + 1),
@@ -232,30 +304,21 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
       startNew,
       proposals,
       proposalsFailed,
+      systems,
+      loadSystem,
+      editSystem,
     ],
   );
 
   const navigate = useCallback(
-    (next: DesignRoute) => {
-      if ("name" in next) {
-        const section = (
-          Object.keys(ENTRY_SURFACES) as DesignSectionKey[]
-        ).find((key) => ENTRY_SURFACES[key] === next.surface);
-        const entry = section
-          ? shown.entries.get(`${section}:${next.name}`)
-          : undefined;
-        if (section && entry)
-          navigateHash({
-            kind: "managed",
-            view: "design",
-            section,
-            id: entry.document.id,
-          });
-        return;
-      }
-      navigateHash(sectionHash(next));
-    },
-    [shown],
+    (next: DesignRoute) =>
+      navigateHash(
+        screenAddress(next, hash.system, {
+          page: hash.page,
+          idOf: (kind, name) => data.entryIds?.get(`${kind}:${name}`),
+        }) as DesignHash,
+      ),
+    [hash.system, hash.page, data.entryIds],
   );
 
   const section = changeSection(route);
@@ -284,7 +347,7 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
   // are filled or empty, with each section's create action following `canEdit`.
   const state: DesignState = failed
     ? "error"
-    : !design
+    : !design || former
       ? "loading"
       : EDITORS.includes(route.surface)
         ? "readonly"
@@ -336,10 +399,13 @@ export function DesignAreaPage({ route: hash }: { route: DesignHash }) {
           entryPending={!design && !failed && EDITORS.includes(route.surface)}
         />
         <NewDraftDialog
-          section={drafting}
+          section={editing ? "themes" : drafting}
           entries={draftEntries}
           packages={shown.data.packages}
-          onClose={() => setDrafting(null)}
+          onClose={() => {
+            setDrafting(null);
+            setEditing(null);
+          }}
           onCloseAutoFocus={onCloseAutoFocus}
         />
         <NewThemeDialog

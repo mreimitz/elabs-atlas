@@ -40,14 +40,15 @@ import {
 import { themeLabelIn, useDesignData, type DesignData } from "./design-data";
 import {
   ArtworkList,
-  DesignOverview,
   DocumentDesignEditor,
   DocumentDesignEditorSkeleton,
   DocumentDesignsList,
   StoryDesignsList,
   ThemesList,
 } from "./design-overview";
+import { DesignHome } from "./design-home";
 import { DesignPicker } from "./design-picker";
+import { DesignSystemPage } from "./design-system-page";
 import {
   DESIGN_STATES,
   DesignViewProvider,
@@ -92,6 +93,7 @@ function readRoute(params: URLSearchParams): DesignRoute {
 }
 
 function routeId(route: DesignRoute): string {
+  if (route.surface === "system") return `system:${route.id}`;
   return "name" in route ? `${route.surface}:${route.name}` : route.surface;
 }
 
@@ -272,8 +274,19 @@ function Surface({ route }: { route: DesignRoute }) {
       return <DocumentDesignEditor key={route.name} name={route.name} />;
     case "picker":
       return <DesignPicker />;
+    case "system":
+      return (
+        <DesignSystemPage
+          key={route.id}
+          id={route.id}
+          page={route.page}
+          member={route.member}
+          renderScreen={(screen) => <Surface route={screen} />}
+          renderSkeleton={(screen) => <EntrySkeleton route={screen} />}
+        />
+      );
     default:
-      return <DesignOverview />;
+      return <DesignHome />;
   }
 }
 

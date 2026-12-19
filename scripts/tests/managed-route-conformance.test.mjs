@@ -122,6 +122,11 @@ const NON_ID_PARAMS = Object.freeze({
     reason:
       "A font file name, its content hash and extension (routes/catalog.mjs, DG-549), not a resource id; the foundation still refuses `..` and encoded slashes.",
   },
+  "GET design-system-get": {
+    params: ["system"],
+    reason:
+      "A theme package's document ID or base, the built-in design system (routes/personal.mjs, DG-603), checked against exactly those two forms after the session check; the foundation still refuses `..` and encoded slashes.",
+  },
   "GET mcp-skill-download": {
     params: ["skill"],
     reason:

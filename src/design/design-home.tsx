@@ -1,0 +1,374 @@
+/**
+ * DG-603: Design home (`#m/design`), one card per design system. A system holds the colours,
+ * type, logos, artwork, slide and document designs every story, document and diagram is drawn
+ * with (RS-50). The right column keeps what waits for review and who owns the designs.
+ *
+ * Controls follow the controls rule: one lime primary ("New design system", the existing new
+ * theme start), icon buttons named by their tooltip for the rest.
+ */
+import {
+  Badge,
+  Button,
+  Card,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  EmptyState,
+  ErrorState,
+  Heading,
+  IconButton,
+  LoadingState,
+  Text,
+} from "@elabs-ai/components-ui";
+import { Download, MoreHorizontal, Plus } from "lucide-react";
+import { PersonAvatar } from "../managed/person-avatar";
+import { WithTooltip } from "../shell/with-tooltip";
+import { useDesignData } from "./design-data";
+import {
+  DesignBar,
+  PartError,
+  PersonLine,
+  useDesignView,
+} from "./design-shared";
+import { downloadJson } from "./design-system-download";
+import {
+  systemCard,
+  unfiledSummary,
+  type SystemCard,
+} from "./design-system-model";
+
+/** Owners as overlapping faces, then how many. */
+export function OwnerFaces({
+  owners,
+  label,
+}: {
+  owners: readonly { id: string; name: string }[];
+  label: string | null;
+}) {
+  if (owners.length === 0) return null;
+  return (
+    <span
+      className="inline-flex items-center gap-2"
+      data-system-owners=""
+      title={owners.map((owner) => owner.name).join(", ")}
+    >
+      <span className="flex items-center gap-1">
+        {owners.slice(0, 3).map((owner) => (
+          <PersonAvatar
+            key={owner.id}
+            subjectId={owner.id}
+            name={owner.name}
+            className="size-6"
+          />
+        ))}
+      </span>
+      {label ? (
+        <span className="text-caption text-muted-foreground">{label}</span>
+      ) : null}
+    </span>
+  );
+}
+
+function Board({ card }: { card: SystemCard }) {
+  return (
+    <div
+      className="flex min-h-36 flex-col justify-between gap-3 bg-muted/50 p-4"
+      data-system-board=""
+    >
+      <div className="flex items-end gap-3">
+        <span
+          aria-hidden="true"
+          className="text-title leading-none text-foreground"
+          style={card.font ? { fontFamily: `"${card.font}", sans-serif` } : {}}
+        >
+          Aa
+        </span>
+        {card.font ? (
+          <span className="text-caption text-muted-foreground">
+            {card.font}
+          </span>
+        ) : null}
+      </div>
+      <div
+        className="flex h-10 gap-0 overflow-hidden rounded-sm"
+        aria-hidden="true"
+      >
+        {card.swatches.map((swatch) => (
+          <span
+            key={swatch.role}
+            className="h-full min-w-0 flex-1 border-y border-border first:border-s last:border-e"
+            style={{ backgroundColor: swatch.colour }}
+          />
+        ))}
+      </div>
+      <Text className="text-caption text-muted-foreground">{card.counts}</Text>
+    </div>
+  );
+}
+
+function SystemCardView({ card }: { card: SystemCard }) {
+  return (
+    <Card
+      className="relative gap-0 overflow-hidden py-0"
+      data-design-system={card.id}
+    >
+      <Board card={card} />
+      <div className="flex flex-col gap-2 p-4">
+        <div className="flex items-center gap-2">
+          <h2 className="min-w-0 truncate text-subtitle">
+            <a
+              href={card.href}
+              data-open={`system-${card.id}`}
+              className="focus-ring rounded-sm after:absolute after:inset-0"
+              data-design-system-link=""
+            >
+              {card.label}
+            </a>
+          </h2>
+          <Badge variant="secondary">{card.chip}</Badge>
+          {card.isDefault ? (
+            <Badge variant="secondary">Default for new work</Badge>
+          ) : null}
+          <div className="relative z-10 ms-auto">
+            <DropdownMenu>
+              <WithTooltip label={`More about ${card.label}`}>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon-sm">
+                    <MoreHorizontal aria-hidden="true" />
+                  </Button>
+                </DropdownMenuTrigger>
+              </WithTooltip>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem asChild>
+                  <a href={card.href}>Open</a>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <a href={`${card.href}/usage`}>Usage and export</a>
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-muted-foreground">
+          <OwnerFaces owners={card.owners} label={card.ownersLabel} />
+          <span>{card.usage}</span>
+          {card.note ? <span>{card.note}</span> : null}
+          {card.lastPublished ? (
+            <span className="inline-flex items-center gap-1.5">
+              <PersonAvatar
+                subjectId={card.lastPublished.id}
+                name={card.lastPublished.name}
+                className="size-5"
+              />
+              {card.lastPublished.label}
+            </span>
+          ) : null}
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function WaitingPanel() {
+  const data = useDesignData();
+  const { canEdit, state, navigate } = useDesignView();
+  const reviews = canEdit && state !== "restricted" && state !== "readonly";
+  const proposals = data.proposals;
+  return (
+    <Card className="gap-2 p-4" data-panel="waiting-for-review">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-subtitle">Waiting for review</h2>
+        {proposals.length > 0 ? (
+          <Badge variant="secondary">{proposals.length}</Badge>
+        ) : null}
+      </div>
+      {data.proposalsFailed ? (
+        <PartError
+          title="The proposals did not load"
+          description="Atlas could not reach the design store. The rest of the Design area is up to date."
+          onRetry={data.retryProposals}
+        />
+      ) : proposals.length === 0 ? (
+        <p className="text-caption text-muted-foreground">
+          Nothing waits for review.
+        </p>
+      ) : (
+        <ul
+          className="flex flex-col divide-y divide-border"
+          data-list="proposals"
+        >
+          {proposals.map((proposal) => (
+            <li key={proposal.id} className="py-2">
+              <button
+                type="button"
+                className="focus-ring flex w-full min-w-0 items-start gap-3 rounded-sm text-start"
+                data-review-proposal={proposal.id}
+                aria-label={`${reviews ? "Review" : "View"} ${proposal.subject}`}
+                onClick={() =>
+                  data.reviewProposal
+                    ? data.reviewProposal(proposal.id)
+                    : navigate({ surface: "overview" })
+                }
+              >
+                <PersonAvatar
+                  subjectId={proposal.by.id}
+                  name={proposal.by.name}
+                  className="mt-0.5 size-7"
+                />
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate text-body text-foreground">
+                    {proposal.subject}
+                    {proposal.version ? ` ${proposal.version}` : ""}
+                    {proposal.summary ? ` · ${proposal.summary}` : ""}
+                  </span>
+                  <span className="truncate text-caption text-muted-foreground">
+                    {proposal.by.name} · {proposal.when}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+function OwnersPanel() {
+  const { owners } = useDesignData();
+  return (
+    <Card className="gap-2 p-4" data-panel="design-owners">
+      <h2 className="text-subtitle">Design owners</h2>
+      {owners.length === 0 ? (
+        <p
+          className="text-caption text-muted-foreground"
+          data-design-owners-none=""
+        >
+          No one is named yet. Administrators change and publish every design.
+        </p>
+      ) : (
+        <ul className="flex flex-col divide-y divide-border">
+          {owners.map(({ person, scope }) => (
+            <li key={person.id} className="flex flex-col gap-0.5 py-2">
+              <PersonLine person={person} />
+              <span className="ps-8 text-caption text-muted-foreground">
+                {scope}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
+
+export function DesignHome() {
+  const data = useDesignData();
+  const { state, retry, phone } = useDesignView();
+  const reading = state === "loading" || data.systemsState === "loading";
+  const failed = state === "error" || data.systemsState === "error";
+  const cards = (data.systems ?? []).map((system) => systemCard(system));
+  const canStart = data.startNewSystem && !phone;
+  const unfiled = unfiledSummary(data.entryIds, data.packages ?? []);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col" data-surface="overview">
+      <DesignBar trail={[{ label: "Design" }]} />
+      <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4 md:p-6">
+        <header className="flex flex-wrap items-start justify-between gap-4">
+          <div className="flex max-w-prose flex-col gap-1">
+            <Heading level={1} className="text-title">
+              Design
+            </Heading>
+            <Text className="text-muted-foreground">
+              Each design system holds the colours, type, logos, artwork, slide
+              and document designs every story, document and diagram is drawn
+              with.
+            </Text>
+          </div>
+          <div className="flex items-center gap-2">
+            <IconButton
+              label="Download design systems"
+              icon={<Download />}
+              variant="ghost"
+              size="icon-sm"
+              disabled={reading || failed}
+              onClick={() =>
+                downloadJson("design-systems", { systems: data.systems ?? [] })
+              }
+            />
+            {canStart ? (
+              <Button data-create-theme="" onClick={data.startNewSystem}>
+                <Plus aria-hidden="true" />
+                New design system
+              </Button>
+            ) : null}
+          </div>
+        </header>
+        {reading ? (
+          <div className="flex flex-1 flex-col" data-home-loading="">
+            <LoadingState label="Reading the design systems" />
+          </div>
+        ) : failed ? (
+          <ErrorState
+            title="The design systems did not load"
+            description="Atlas could not read them. Try again in a moment."
+            actions={
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  retry();
+                  data.retrySystems?.();
+                }}
+              >
+                Try again
+              </Button>
+            }
+          />
+        ) : (
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+            <div className="flex min-w-0 flex-col gap-4">
+              {cards.length === 0 ? (
+                <EmptyState
+                  title="No design systems yet"
+                  description="Stories, documents and diagrams use the built-in look until a design system is published."
+                />
+              ) : (
+                <ul
+                  className="grid grid-cols-1 content-start gap-4 xl:grid-cols-2"
+                  aria-label="Design systems"
+                  data-section-cards=""
+                >
+                  {cards.map((card) => (
+                    <li key={card.id} className="min-w-0">
+                      <SystemCardView card={card} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {unfiled.count > 0 ? (
+                <p
+                  className="text-caption text-muted-foreground"
+                  data-unfiled=""
+                >
+                  <a
+                    href={`#m/design/unfiled/${unfiled.page}`}
+                    className="focus-ring rounded-sm underline"
+                  >
+                    {unfiled.count === 1
+                      ? "1 design not in a design system"
+                      : `${unfiled.count} designs not in a design system`}
+                  </a>
+                </p>
+              ) : null}
+            </div>
+            <div className="flex flex-col gap-4" data-overview-panels="">
+              <WaitingPanel />
+              <OwnersPanel />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

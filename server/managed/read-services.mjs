@@ -47,6 +47,13 @@ import {
   parsePackage,
 } from "./design-packages.mjs";
 import { MAX_DESIGN_PUBLICATIONS } from "./design-resolution.mjs";
+import { followerReader } from "./design-impact.mjs";
+import {
+  BASE_SYSTEM,
+  loadDesignSystems,
+  systemDetail,
+  systemSummary,
+} from "./design-systems.mjs";
 import { withPackageMembers } from "./package-plan.mjs";
 import {
   documentSharing,
@@ -2085,6 +2092,34 @@ export function createManagedReadServices(config) {
       );
     },
     /**
+     * DG-603: the design systems `actor` may read (`DesignSystemList`): every theme package whose
+     * current publication they may read, and the built-in `base`. Usage counts only content the
+     * actor may read.
+     */
+    designSystems(input) {
+      return execute(input, ["actor"], async (tx, actor, now) => ({
+        systems: (await designSystemsOf(tx, actor, now, null)).map(
+          ({ system, effective, usage }) =>
+            systemSummary(system, effective, usage),
+        ),
+      }));
+    },
+    /**
+     * DG-603: one design system's overview (`DesignSystem`); `system` is a package document ID
+     * or `base`. A package the actor may not read answers `not-found`, as an unknown one does.
+     */
+    designSystem(input) {
+      return execute(input, ["actor", "system"], async (tx, actor, now) => {
+        const only =
+          input.system === BASE_SYSTEM
+            ? BASE_SYSTEM
+            : requireUuid(input.system);
+        const [found] = await designSystemsOf(tx, actor, now, only);
+        if (!found) throw new ManagedReadError("not-found");
+        return systemDetail(found.system, found.effective, found.usage);
+      });
+    },
+    /**
      * The actor's Shared area: every top-most folder the actor can read (a
      * root, or a folder whose parent the actor cannot read) outside the
      * actor's own Personal tree and outside the Public area (which has its
@@ -3773,6 +3808,108 @@ export function createManagedReadServices(config) {
       defaults: await readableDefaults(tx, actor, now, ledger),
       packages: await readablePackages(tx, actor, now, ledger),
     }))();
+  }
+  /**
+   * DG-603: the design systems `actor` may read (`design-systems.mjs`), every decision charged
+   * to one scan ledger: packages by `publication.read` on their current publication, content
+   * by `followerReader`.
+   */
+  async function designSystemsOf(tx, actor, now, only) {
+    const ledger = scanLedger(tx);
+    const placed = new Map();
+    const mayRead = async (publicationId) => {
+      if (!placed.has(publicationId))
+        placed.set(
+          publicationId,
+          await publicationFactsFor(tx, actor, now, ledger, publicationId),
+        );
+      return placed.get(publicationId) !== null;
+    };
+    const authorized = async (action, resource) => {
+      const facts = await factsFor(
+        tx,
+        actor,
+        now,
+        action,
+        resource,
+        {},
+        ledger.remaining,
+      );
+      ledger.charge(facts.readConsumption);
+      requireAllowed(policyDecision(facts, actor, now, action, resource));
+    };
+    const defaults = await readableDefaults(tx, actor, now, ledger);
+    return loadDesignSystems(tx, {
+      tenantId: settings.tenantId,
+      only,
+      mayRead,
+      defaultThemeId: defaults.theme,
+      readsContent: followerReader(authorized),
+      place: async (entry) =>
+        systemPlace(actor, now, entry, placed.get(entry.publicationId)),
+    });
+  }
+  /** DG-603: where a package lives, its design owners and its last publication. */
+  function systemPlace(actor, now, entry, facts) {
+    const publication = facts?.publications?.[entry.publicationId];
+    const folderId = facts?.documents?.[entry.documentId]?.folderId ?? null;
+    const path = [];
+    let area = "folder";
+    for (
+      let folder = folderId ? facts.folders?.[folderId] : undefined;
+      folder && path.length < 32;
+      folder = folder.parentId ? facts.folders?.[folder.parentId] : undefined
+    ) {
+      path.unshift(folder.name);
+      if (folder.slot === "design-root") {
+        area = "design";
+        break;
+      }
+    }
+    let owners = [];
+    if (folderId) {
+      const v = designAreaViewer({ actor, facts, now, sectionIds: [folderId] });
+      const people = Object.values(facts.subjects ?? {});
+      owners = (v.owners[folderId] ?? []).flatMap((objectId) => {
+        const person = people.find((p) => p.objectId === objectId);
+        return person ? [subject(person)] : [];
+      });
+    }
+    return {
+      official: area === "design",
+      lives: { area, folderId, path },
+      owners,
+      lastPublished:
+        publication?.approver && publication.createdAt
+          ? {
+              by: subject(publication.approver),
+              at: new Date(publication.createdAt).toISOString(),
+            }
+          : null,
+    };
+  }
+  /** `readsPublication`, answering the loaded facts when readable, else null. */
+  async function publicationFactsFor(tx, actor, now, ledger, id) {
+    const resource = { kind: "publication", id };
+    try {
+      const facts = await factsFor(
+        tx,
+        actor,
+        now,
+        "publication.read",
+        resource,
+        {},
+        ledger.remaining,
+      );
+      ledger.charge(facts.readConsumption);
+      requireAllowed(
+        policyDecision(facts, actor, now, "publication.read", resource),
+      );
+      return facts;
+    } catch (e) {
+      if (e.code !== "not-found" && e.code !== "forbidden") throw e;
+      return null;
+    }
   }
   /** Whether `actor` may read publication `id`, charged to `ledger`; other failures propagate. */
   async function readsPublication(tx, actor, now, ledger, id) {

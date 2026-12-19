@@ -20,6 +20,8 @@ const load = (path) => server.ssrLoadModule(`/src/design/${path}`);
 const data = await load("design-data.tsx");
 const shared = await load("design-shared.tsx");
 const overview = await load("design-overview.tsx");
+const home = await load("design-home.tsx");
+const systemPage = await load("design-system-page.tsx");
 const source = await load("design-source.ts");
 const { TooltipProvider } = await server.ssrLoadModule(
   "@elabs-ai/components-ui",
@@ -164,12 +166,34 @@ test("New theme (DG-327): only on the Themes page, for its owner on a wide scree
     overview.ArtworkList,
     overview.StoryDesignsList,
     overview.DocumentDesignsList,
-    overview.DesignOverview,
   ])
     assert.doesNotMatch(
       render(createElement(screen), value, { canEdit: true }),
       /data-create-theme|New theme/,
     );
+});
+
+test("New design system (DG-603): on Design home only given a handler and on a wide screen", () => {
+  const value = hosted({ startNewSystem: () => {} });
+  const wide = render(createElement(home.DesignHome), value, { canEdit: true });
+  assert.match(wide, /data-create-theme=""/);
+  assert.match(wide, /New design system/);
+  assert.doesNotMatch(
+    render(createElement(home.DesignHome), value, {
+      canEdit: true,
+      phone: true,
+    }),
+    /data-create-theme|New design system/,
+  );
+  assert.doesNotMatch(
+    render(
+      createElement(home.DesignHome),
+      hosted({ startNewSystem: undefined }),
+      { canEdit: true },
+    ),
+    /data-create-theme|New design system/,
+    "no handler, no control",
+  );
 });
 
 test("DG-547: the Themes page groups a theme package's designs under its name and version", () => {
@@ -279,12 +303,16 @@ test("the empty sections and the overview offer no create control without a hand
   });
   const view = { canEdit: true, state: "empty" };
   for (const screen of [
-    overview.DesignOverview,
+    home.DesignHome,
     overview.ArtworkList,
     ...LISTS.map(([, List]) => List),
   ])
     assert.doesNotMatch(
-      render(createElement(screen), empty, view),
+      render(
+        createElement(screen),
+        { ...empty, startNewSystem: undefined },
+        view,
+      ),
       /data-create-draft|>(New [a-z ]+|Add artwork)</,
     );
 });
@@ -401,25 +429,13 @@ test("the Document designs intro promises only what stored designs show", () => 
   const markup = render(createElement(overview.DocumentDesignsList), hosted());
   assert.match(markup, /Cover, logo and chapter art for documents\./);
   assert.doesNotMatch(markup, /Page size, margins, headers and footers/);
-  const landing = render(createElement(overview.DesignOverview), hosted());
-  assert.match(landing, /Cover, logo and chapter art for documents\./);
-  assert.doesNotMatch(landing, /Pages, margins, headers and footers/);
 });
 
-test("the overview's loading screen has the loaded layout: four cards and two panels", () => {
-  const markup = render(createElement(overview.DesignOverview), hosted(), {
+test("Design home's loading screen uses the library loading state, not the old four-card skeleton", () => {
+  const markup = render(createElement(home.DesignHome), hosted(), {
     state: "loading",
   });
-  const start = markup.indexOf("data-overview-skeleton");
-  assert.ok(start >= 0, "the overview draws its own skeleton");
-  const list = markup.slice(
-    markup.indexOf("<ul", start),
-    markup.indexOf("</ul>", start),
-  );
-  assert.equal(list.match(/<li/g)?.length, 4, "four card blocks");
-  const panels = markup.slice(markup.indexOf("</ul>", start));
-  assert.match(panels, /lg:grid-cols-2/, "two panels side by side");
-  assert.equal(panels.match(/rounded-sm p-6/g)?.length, 2, "two panels");
+  assert.doesNotMatch(markup, /data-overview-skeleton/);
 });
 
 test("phone: a setting's label stays on one line and its value wraps beside it", () => {
@@ -933,4 +949,203 @@ test("a published document design read in Design draws its overrides as document
   assert.match(whitepaper, /--atlas-theme-font-display:(?:&quot;|[^;])*Inter/);
   assert.equal(coverLogo(whitepaper), "/icons/design/own-dark.svg");
   assert.equal(coverLogo(draw("brochure")), "/icons/design/own-light.svg");
+});
+
+// DG-603: the built-in design's list pages are never empty or silent: they say it cannot be
+// edited and offer one primary action, the draft New draft starts, only to those who may start it.
+for (const section of ["themes", "stories", "documents"]) {
+  test(`the built-in design's ${section} page says it can't be edited and starts a draft`, () => {
+    const markup = render(
+      createElement(systemPage.BuiltInDesignPage, { section }),
+      { ...hosted(), createDraft: () => {} },
+      { canEdit: true },
+    );
+    assert.match(markup, /The built-in design can&#x27;t be edited/);
+    assert.match(
+      markup,
+      /Start a design system from it to change colours, type and logos\./,
+    );
+    assert.equal(markup.match(/data-built-in-start/g)?.length, 1);
+  });
+}
+
+test("the built-in design's page offers no action to someone who may not change it, or on a phone", () => {
+  for (const view of [{ canEdit: false }, { canEdit: true, phone: true }]) {
+    const markup = render(
+      createElement(systemPage.BuiltInDesignPage, { section: "themes" }),
+      { ...hosted(), createDraft: () => {} },
+      view,
+    );
+    assert.match(markup, /The built-in design can&#x27;t be edited/);
+    assert.doesNotMatch(markup, /data-built-in-start/);
+  }
+});
+
+// A system page is ready only once its own read has settled: the area's read finishing first is
+// what let a test count cards on a page still saying "Reading the design system".
+const systemMarkup = (id, page) =>
+  render(
+    createElement(systemPage.DesignSystemPage, {
+      id,
+      page,
+      renderScreen: () => createElement("p", null, "screen"),
+    }),
+    { ...hosted(), loadSystem: () => new Promise(() => {}) },
+  );
+
+test("a system page still reading its system is busy and not ready", () => {
+  const markup = systemMarkup(
+    "6f1d2c34-5b7e-4a90-8c12-3d4e5f60718a",
+    "colours",
+  );
+  assert.match(markup, /Reading the design system/);
+  assert.match(markup, /aria-busy="true"/);
+  assert.doesNotMatch(markup, /data-system-ready/);
+});
+
+test("pages that wait for no system read are ready at once: unfiled and the built-in lists", () => {
+  for (const [id, page] of [
+    ["unfiled", "documents"],
+    ["base", "colours"],
+  ]) {
+    const markup = systemMarkup(id, page);
+    assert.match(markup, /data-system-ready=""/, id);
+    assert.doesNotMatch(markup, /aria-busy/, id);
+  }
+});
+
+test("a system's colours page lists only its theme members: no package group, no story or document cards", () => {
+  const base = hosted();
+  assert.ok(base.themeSummaries.length >= 2, "a theme outside the package too");
+  const [inside, outside] = base.themeSummaries.map((entry) => entry.name);
+  const ids = new Map([
+    [`themes:${inside}`, "d0000000-0000-4000-8000-000000000001"],
+    [`themes:${outside}`, "d0000000-0000-4000-8000-000000000002"],
+    ["stories:corporate", "d0000000-0000-4000-8000-000000000003"],
+    ["documents:plain", "d0000000-0000-4000-8000-000000000004"],
+    ["documents:whitepaper", "d0000000-0000-4000-8000-000000000005"],
+  ]);
+  const member = (kind, name, key) => ({
+    kind,
+    name,
+    label: name,
+    version: "1.0.0",
+    documentId: ids.get(key),
+  });
+  const system = "e0000000-0000-4000-8000-000000000001";
+  const value = {
+    ...base,
+    entryIds: ids,
+    packages: [
+      {
+        documentId: system,
+        name: "corporate",
+        label: "Corporate",
+        version: "1.0.0",
+        publicationId: "f0000000-0000-4000-8000-000000000001",
+        members: [
+          member("theme", inside, `themes:${inside}`),
+          member("story-template", "corporate", "stories:corporate"),
+          member("document-design", "plain", "documents:plain"),
+          member("document-design", "whitepaper", "documents:whitepaper"),
+        ],
+      },
+    ],
+  };
+  const markup = render(
+    createElement(overview.ThemesList),
+    systemPage.listedFor(value, system, "themes"),
+  );
+  const cards = [...markup.matchAll(/data-open="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepEqual([...new Set(cards)], [`theme-${inside}`]);
+  assert.doesNotMatch(markup, /data-design-package/);
+  assert.doesNotMatch(markup, /Theme package/);
+});
+
+test("a list page waits for the area's own read: busy and not ready while the entries are unread", () => {
+  for (const [id, page] of [
+    ["unfiled", "documents"],
+    ["unfiled", "colours"],
+  ]) {
+    const markup = render(
+      createElement(systemPage.DesignSystemPage, {
+        id,
+        page,
+        renderScreen: () => createElement("p", null, "screen"),
+      }),
+      { ...hosted(), loadSystem: () => new Promise(() => {}) },
+      { state: "loading" },
+    );
+    assert.match(markup, /Reading the design area/, `${id}/${page}`);
+    assert.match(markup, /aria-busy="true"/, `${id}/${page}`);
+    assert.doesNotMatch(markup, /data-system-ready/, `${id}/${page}`);
+    assert.doesNotMatch(markup, />screen</, `${id}/${page}`);
+  }
+});
+
+// DG-327: while the area is read, an address to one design holds its place with the editor's
+// skeleton. A member address of a design system is such an address too, and the skeleton stands
+// inside the system's own frame, beside its local navigation, so the editor lands where it stood.
+const SYSTEM_ID = "e0000000-0000-4000-8000-000000000001";
+const MEMBER_ID = "d0000000-0000-4000-8000-000000000001";
+
+test("a member address shows the editor's skeleton, in the system's frame, while the area is read", () => {
+  for (const [page, editor] of [
+    ["colours", "theme"],
+    ["slides", "story"],
+    ["documents", "document"],
+  ]) {
+    const markup = render(
+      createElement(systemPage.DesignSystemPage, {
+        id: SYSTEM_ID,
+        page,
+        member: MEMBER_ID,
+        renderScreen: () => createElement("p", null, "screen"),
+        renderSkeleton: (route) =>
+          createElement("div", {
+            "data-editor-skeleton": "",
+            "data-skeleton-for": route.surface,
+          }),
+      }),
+      { ...hosted(), loadSystem: () => new Promise(() => {}) },
+      { state: "loading" },
+    );
+    assert.match(markup, new RegExp(`data-skeleton-for="${editor}"`), page);
+    assert.match(markup, /Overview/, `${page}: local navigation is drawn`);
+    assert.doesNotMatch(markup, />screen</, page);
+    assert.doesNotMatch(markup, /data-system-ready/, page);
+  }
+});
+
+test("the built-in design's list pages draw a bar: Design, Base, then the page", () => {
+  for (const [page, label] of [
+    ["colours", "Colours"],
+    ["slides", "Slides"],
+    ["documents", "Documents"],
+  ]) {
+    const markup = render(
+      createElement(systemPage.DesignSystemPage, {
+        id: "base",
+        page,
+        renderScreen: () => createElement("p", null, "screen"),
+      }),
+      hosted(),
+    );
+    assert.match(
+      markup,
+      /data-slot="design-bar"|<nav[^>]*aria-label="breadcrumb"/i,
+      page,
+    );
+    const trail =
+      markup.match(/<nav[^>]*aria-label="breadcrumb"[\s\S]*?<\/nav>/i)?.[0] ??
+      "";
+    assert.match(trail, /Design/, page);
+    assert.match(trail, /Base/, page);
+    assert.match(trail, new RegExp(label), page);
+    assert.doesNotMatch(
+      trail,
+      /Built in/,
+      `${page}: the state is not drawn twice`,
+    );
+  }
 });

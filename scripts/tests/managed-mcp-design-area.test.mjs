@@ -184,6 +184,16 @@ function adapters({ answers = {}, text = DRAFT_TEXT } = {}) {
         defaults: { theme: "corporate" },
         items: [{ id: "themes", slot: "design-themes" }],
       })),
+      // DG-603: the design system reads behind read part overview.
+      designSystems: record("designSystems", () => ({
+        systems: [{ id: "base", name: "base", label: "Base" }],
+      })),
+      designSystem: record("designSystem", ({ system }) => ({
+        id: system,
+        name: "harbour",
+        colours: [],
+        health: [],
+      })),
     },
     copies: {
       createDesignDraft: record("createDesignDraft", () => ({
@@ -1166,6 +1176,9 @@ test("the contract lists the facade with its operations, actions and version", (
     "getDesignDraftPreview",
     "setDesignSamples",
     "uploadThemeFont",
+    // DG-603: read part overview.
+    "getDesignSystems",
+    "getDesignSystem",
   ]);
   assert.deepEqual(entry.actions, [
     "mcp.connect",
@@ -1665,4 +1678,67 @@ test("read gives a design's whole live text for any of the three kinds", async (
     name: "StoreError",
     code: "not-found",
   });
+});
+
+// DG-603: read part overview answers a design system through the same read service as
+// GET /api/v1/design-systems; any other part is invalid-request naming overview.
+test("read part overview gives a design system's overview or the list, through the route's service", async () => {
+  const { tool, calls } = await facadeOf();
+  const one = await run(tool, {
+    verb: "read",
+    documentId: PUBLISHED,
+    part: "overview",
+  });
+  assert.equal(one.id, PUBLISHED);
+  assert.deepEqual(calls.at(-1), [
+    "designSystem",
+    { actor: ACTOR, system: PUBLISHED },
+  ]);
+  const base = await run(tool, {
+    verb: "read",
+    documentId: "base",
+    part: "overview",
+  });
+  assert.equal(base.id, "base");
+  const list = await run(tool, { verb: "read", part: "overview" });
+  assert.equal(list.systems[0].id, "base");
+  assert.deepEqual(calls.at(-1), ["designSystems", { actor: ACTOR }]);
+  assert.ok(!names(calls).includes("getDocument"));
+});
+
+test("read refuses another part, base without part, and base on every other verb", async () => {
+  const { tool, calls } = await facadeOf();
+  await assert.rejects(
+    run(tool, { verb: "read", documentId: PUBLISHED, part: "colours" }),
+    (error) =>
+      error.name === "ToolArgumentError" &&
+      error.issues.some((d) => /supported value is overview/.test(d)),
+  );
+  await assert.rejects(run(tool, { verb: "read", documentId: "base" }), {
+    name: "ToolArgumentError",
+  });
+  assert.deepEqual(names(calls), []);
+  const write = tool.inputSchema.allOf.find(
+    (branch) => branch.if.properties.verb.const === "write",
+  );
+  assert.ok(!new RegExp(write.then.properties.documentId.pattern).test("base"));
+  const read = tool.inputSchema.allOf.find(
+    (branch) => branch.if.properties.verb.const === "read",
+  );
+  assert.equal(read.then.properties.documentId, undefined);
+  assert.match(
+    "base",
+    new RegExp(tool.inputSchema.properties.documentId.pattern),
+  );
+  assert.deepEqual(read.then.required, []);
+});
+
+test("read part overview maps an unreadable design system to not-found", async () => {
+  const { tool } = await facadeOf({
+    answers: { designSystem: new StoreError("not-found") },
+  });
+  await assert.rejects(
+    run(tool, { verb: "read", documentId: PUBLISHED, part: "overview" }),
+    { code: "not-found" },
+  );
 });

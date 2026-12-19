@@ -1,0 +1,399 @@
+// DG-603: the design system read model's pure shaping (server/managed/design-systems.mjs).
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  boardOf,
+  colourRows,
+  contrastRows,
+  countUses,
+  healthItems,
+  hexOf,
+  logoRows,
+  MAX_USAGE_CHECKS,
+  memberLabel,
+  membersInOrder,
+  roleGroup,
+  roleLabel,
+  systemDescription,
+  systemDetail,
+  typeRows,
+  usageSummary,
+} from "../../server/managed/design-systems.mjs";
+import { CONTRAST_PAIRS } from "../../src/spec/colour-contrast.mjs";
+import { mergeThemeLayers } from "../../src/spec/theme-resolution.mjs";
+
+const IMAGE = `sha256:${"a".repeat(64)}`;
+
+/** An effective theme with only the roles named, both schemes alike unless `dark` differs. */
+const theme = (light, dark = light, extra = {}) => ({
+  light: { roles: light },
+  dark: { roles: dark },
+  fonts: {
+    display: '"Harbour Sans", system-ui',
+    body: "system-ui, sans-serif",
+  },
+  logos: { primary: null, inverse: null },
+  artwork: {},
+  ...extra,
+});
+
+test("colours: resolved hex per mode, grouped by role name, labelled in words", () => {
+  const rows = colourRows(
+    theme(
+      {
+        "brand.surface-dark": "#102030",
+        "brand.ink": "rgb(0 0 0)",
+        "diagram.infra": "#ff0000",
+        "brand.ring": "var(--primary)",
+      },
+      { "brand.surface-dark": "#203040" },
+    ),
+  );
+  assert.deepEqual(
+    rows.map((r) => [r.role, r.group, r.label, r.light, r.dark]),
+    [
+      ["brand.surface-dark", "surfaces", "Surface dark", "#102030", "#203040"],
+      ["brand.ink", "text", "Ink", "#000000", "#000000"],
+      ["diagram.infra", "accents", "Infrastructure", "#ff0000", "#ff0000"],
+      ["brand.ring", "other", "Ring", "var(--primary)", "var(--primary)"],
+    ],
+  );
+  assert.equal(hexOf("#33669980"), "#33669980");
+  assert.equal(roleGroup("slide.highlight"), "accents");
+  assert.equal(roleLabel("document.heading-2"), "Heading 2");
+});
+
+test("contrast: every pair once per scheme, failing and unmeasurable pairs told apart", () => {
+  const rows = contrastRows(
+    theme(
+      { "diagram.typography": "#777777", "diagram.ground": "#888888" },
+      { "diagram.typography": "#ffffff", "diagram.ground": "#000000" },
+    ),
+  );
+  assert.equal(rows.length, CONTRAST_PAIRS.length * 2);
+  const infra = (scheme) =>
+    rows.find(
+      (r) =>
+        r.role === "diagram.typography" &&
+        r.on === "diagram.ground" &&
+        r.scheme === scheme,
+    );
+  assert.ok(infra("light"), "diagram.typography on diagram.ground is a pair");
+  assert.equal(infra("light").kind, "text");
+  assert.equal(infra("light").threshold, 4.5);
+  assert.equal(infra("light").passes, false);
+  assert.ok(infra("light").ratio < 4.5);
+  assert.equal(infra("dark").ratio, 21);
+  assert.equal(infra("dark").passes, true);
+  const unmeasured = rows.find((r) => r.role === "brand.ink");
+  assert.equal(unmeasured.ratio, null);
+  assert.equal(unmeasured.passes, null);
+});
+
+test("type and logos: embedded weights, light and dark grounds, artwork urls", () => {
+  const effective = theme(
+    {},
+    {},
+    {
+      typefaces: {
+        "Harbour Sans": {
+          files: [
+            { file: IMAGE, weight: 700, style: "normal" },
+            { file: IMAGE, weight: 400, style: "normal" },
+          ],
+        },
+      },
+      logos: { primary: "mark", inverse: null },
+      artwork: {
+        mark: { image: IMAGE, kind: "logo", label: "Harbour mark" },
+        badge: { image: IMAGE, kind: "logo", tone: "dark" },
+        wave: { image: IMAGE, kind: "background" },
+      },
+    },
+  );
+  assert.deepEqual(typeRows(effective), [
+    {
+      role: "heading",
+      family: "Harbour Sans",
+      weights: [400, 700],
+      embedded: true,
+    },
+    { role: "body", family: "system-ui", weights: [], embedded: false },
+  ]);
+  assert.deepEqual(logoRows(effective), [
+    {
+      id: "mark",
+      ground: "light",
+      label: "Harbour mark",
+      url: `/api/v1/theme-artwork?image=${IMAGE}`,
+    },
+    {
+      id: "badge",
+      ground: "dark",
+      label: "Badge",
+      url: `/api/v1/theme-artwork?image=${IMAGE}`,
+    },
+  ]);
+  const board = boardOf(effective);
+  assert.equal(board.font, "Harbour Sans");
+  assert.equal(board.counts.artwork, 3);
+});
+
+test("usage: by version (current marked, newest first) and by kind", () => {
+  const usage = usageSummary(
+    [
+      { version: "1.2.0", kind: "story" },
+      { version: "2.0.0", kind: "diagram" },
+      { version: "1.10.0", kind: "story" },
+      { version: "2.0.0", kind: "story" },
+    ],
+    "2.0.0",
+  );
+  assert.equal(usage.total, 4);
+  assert.deepEqual(usage.byVersion, [
+    { version: "2.0.0", count: 2, current: true },
+    { version: "1.10.0", count: 1, current: false },
+    { version: "1.2.0", count: 1, current: false },
+  ]);
+  assert.deepEqual(usage.byKind, [
+    { kind: "story", count: 3 },
+    { kind: "diagram", count: 1 },
+  ]);
+  assert.deepEqual(usageSummary([], "1.0.0").byVersion, [
+    { version: "1.0.0", count: 0, current: true },
+  ]);
+});
+
+test("health: ok items and warnings with their actions; base offers no upload or draft", () => {
+  const contrast = [
+    {
+      role: "diagram.infra",
+      on: "diagram.ground",
+      kind: "graphic",
+      scheme: "light",
+      ratio: 2.8,
+      threshold: 3,
+      passes: false,
+    },
+    {
+      role: "brand.ink",
+      on: "brand.surface",
+      kind: "text",
+      scheme: "light",
+      ratio: 12,
+      threshold: 4.5,
+      passes: true,
+    },
+  ];
+  const type = [
+    { role: "heading", family: "Harbour Sans", weights: [], embedded: false },
+  ];
+  const logos = [{ id: "mark", ground: "light", label: "Mark", url: "/x" }];
+  const usage = {
+    ...usageSummary([{ version: "1.0.0", kind: "story" }], "2.0.0"),
+    complete: true,
+  };
+  const items = healthItems({ contrast, type, logos, usage });
+  const byId = Object.fromEntries(items.map((i) => [i.id, i]));
+  assert.equal(byId.contrast.status, "warning");
+  assert.equal(
+    byId["contrast:diagram.infra:diagram.ground:light"].text,
+    "Infrastructure on Ground is 2.8:1 in light mode (graphics need 3:1).",
+  );
+  assert.deepEqual(byId["contrast:diagram.infra:diagram.ground:light"].action, {
+    kind: "fix-in-draft",
+    page: "colours",
+  });
+  assert.equal(byId["logo-light"].status, "ok");
+  assert.equal(byId["logo-light"].action, null);
+  assert.deepEqual(byId["logo-dark"].action, { kind: "upload", page: "logos" });
+  assert.deepEqual(byId.fonts.action, { kind: "upload", page: "type" });
+  assert.deepEqual(byId.adoption.action, { kind: "open", page: "usage" });
+  assert.equal(byId["usage-partial"], undefined);
+  const base = healthItems({
+    contrast: contrast.slice(1),
+    type: [],
+    logos: [],
+    usage: { ...usageSummary([], "1.0.0"), complete: false },
+    builtIn: true,
+  });
+  const baseById = Object.fromEntries(base.map((i) => [i.id, i]));
+  assert.equal(baseById.contrast.status, "ok");
+  assert.equal(baseById.fonts.status, "ok");
+  assert.equal(baseById.adoption.status, "ok");
+  assert.equal(baseById["logo-dark"].action, null);
+  assert.equal(baseById["usage-partial"].status, "warning");
+});
+
+test("detail: the built-in base resolves without a database and counts its members", () => {
+  const detail = systemDetail(
+    {
+      id: "base",
+      name: "base",
+      label: "Base",
+      official: true,
+      lives: { area: "built-in", folderId: null, path: [] },
+      isDefault: true,
+      members: [],
+    },
+    mergeThemeLayers([]),
+    { ...usageSummary([], "1.0.0"), complete: true },
+  );
+  assert.equal(detail.board.swatches.length, 6);
+  assert.ok(detail.colours.length > 50);
+  assert.deepEqual(detail.counts, {
+    slideLayouts: 0,
+    documentDesigns: 0,
+    storyDesigns: 0,
+  });
+  assert.equal(detail.usage.complete, undefined);
+  assert.deepEqual(detail.owners, []);
+  assert.equal(detail.lastPublished, null);
+});
+
+test("a package's members are listed theme first, then story and document designs", () => {
+  const stored = [
+    { kind: "document-design", name: "paper" },
+    { kind: "story-template", name: "deck" },
+    { kind: "theme", name: "house" },
+    { kind: "document-design", name: "brief" },
+  ];
+  assert.deepEqual(
+    membersInOrder(stored).map((m) => m.name),
+    ["house", "deck", "paper", "brief"],
+  );
+  assert.equal(stored[0].name, "paper", "the stored list is left as it was");
+});
+
+test("a system's description: the package's, else its theme's, else null", () => {
+  assert.equal(
+    systemDescription(
+      { description: "Package words" },
+      { description: "Theme words" },
+    ),
+    "Package words",
+  );
+  assert.equal(
+    systemDescription({ name: "house" }, { description: "Theme words" }),
+    "Theme words",
+  );
+  assert.equal(
+    systemDescription({ description: "  " }, { description: "Theme words" }),
+    "Theme words",
+    "a blank package description is not authored",
+  );
+  assert.equal(systemDescription({}, {}), null);
+  assert.equal(systemDescription({}, undefined), null);
+});
+
+test("a member's label: its manifest's authored label, else its humanized name", () => {
+  assert.equal(
+    memberLabel({ name: "house-notes" }, { label: "Meeting notes" }),
+    "Meeting notes",
+  );
+  assert.equal(memberLabel({ name: "house-notes" }, {}), "House notes");
+  assert.equal(memberLabel({ name: "white_paper" }, undefined), "White paper");
+  assert.equal(memberLabel({ name: "brief" }, { label: "" }), "Brief");
+});
+
+/** `countUses` over `count` stories that each resolve through package `pkg` 1.0.0. */
+const usesOf = (count, readsContent) => {
+  const pkg = {
+    documentId: "pkg",
+    publicationId: "pkg-1",
+    version: "1.0.0",
+    members: [],
+  };
+  return countUses({
+    designs: { packages: [pkg] },
+    loaded: null,
+    content: {
+      truncated: new Set(),
+      subjects: Array.from({ length: count }, (_, i) => ({
+        documentId: `story-${i}`,
+        kind: "story",
+        group: "stories",
+      })),
+    },
+    wanted: new Set(["pkg"]),
+    readsContent,
+    resolve: async () => ({ package: { publicationId: "pkg-1" } }),
+  });
+};
+const partialHealth = (uses) =>
+  healthItems({
+    contrast: [],
+    type: [],
+    logos: [],
+    usage: {
+      ...usageSummary(uses.of("pkg"), "1.0.0"),
+      complete: uses.complete,
+    },
+  }).find((item) => item.id === "usage-partial");
+
+test("usage within its bound is complete and has no usage-partial item", async () => {
+  const uses = await usesOf(3, async () => true);
+  assert.equal(uses.complete, true);
+  assert.equal(uses.of("pkg").length, 3);
+  assert.equal(partialHealth(uses), undefined);
+});
+
+test("usage past the check bound is partial and says so", async () => {
+  let asked = 0;
+  const uses = await usesOf(MAX_USAGE_CHECKS + 1, async () => {
+    asked += 1;
+    return true;
+  });
+  assert.equal(asked, MAX_USAGE_CHECKS, "no more than the bound is authorized");
+  assert.equal(uses.complete, false);
+  assert.equal(uses.of("pkg").length, MAX_USAGE_CHECKS);
+  assert.deepEqual(partialHealth(uses), {
+    id: "usage-partial",
+    status: "warning",
+    text: "Usage counts only part of the workspace: there was more content than one read counts.",
+    action: null,
+  });
+});
+
+test("usage that runs out of read budget is partial and says so", async () => {
+  let asked = 0;
+  const uses = await usesOf(5, async () => {
+    asked += 1;
+    if (asked === 3)
+      throw Object.assign(new Error("budget"), {
+        code: "read-budget-exceeded",
+      });
+    return true;
+  });
+  assert.equal(uses.complete, false);
+  assert.equal(uses.of("pkg").length, 2, "what was counted before it stopped");
+  assert.equal(partialHealth(uses)?.status, "warning");
+  // Any other failure is not swallowed.
+  await assert.rejects(
+    usesOf(1, async () => {
+      throw Object.assign(new Error("down"), { code: "unavailable" });
+    }),
+    { code: "unavailable" },
+  );
+});
+
+test("board: every swatch is #rrggbb; Base's variable alias is left out, not passed through", () => {
+  const base = mergeThemeLayers([]);
+  const swatches = boardOf(base).swatches;
+  assert.ok(swatches.length > 0);
+  for (const swatch of swatches) {
+    assert.match(swatch.light, /^#[0-9a-f]{6}$/, swatch.role);
+    assert.match(swatch.dark, /^#[0-9a-f]{6}$/, swatch.role);
+  }
+  const filled = boardOf(
+    theme({
+      "brand.surface": "#ffffff",
+      "brand.accent-2": "var(--primary)",
+      "brand.ring": "#336699",
+    }),
+  );
+  assert.deepEqual(
+    filled.swatches.map((s) => s.role),
+    ["brand.surface", "brand.ring"],
+  );
+});

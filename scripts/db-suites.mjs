@@ -59,6 +59,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-design-starts.test.mjs",
   // DG-551: a theme package in and out as one bundle over links; a database per server, as above.
   "scripts/integration/managed-design-bundles.test.mjs",
+  // DG-603: the design system reads over HTTP and MCP; its own database (template-versions-fixture).
+  "scripts/integration/hosted-design-systems.test.mjs",
   // DG-573: a hundred releases in a row, the second file those of a theme package.
   "scripts/integration/managed-design-releases.test.mjs",
   "scripts/integration/managed-design-package-releases.test.mjs",

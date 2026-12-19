@@ -21,7 +21,12 @@ import {
   type StoryDesignSummary,
   type ThemeSummary,
 } from "./design-fixtures";
+import type { DesignSystem, DesignSystemSummary } from "../managed/guards";
 import type { DesignPackage, ThemeLayer } from "./design-model";
+import {
+  FIXTURE_DESIGN_SYSTEMS,
+  fixtureDesignSystem,
+} from "./design-system-fixtures";
 
 /** The surfaces whose entries a design owner changes (Artwork lives inside each theme). */
 export type DesignSectionKey = "themes" | "stories" | "documents";
@@ -38,6 +43,30 @@ export interface DesignData {
    * Absent, as in the prototype: every design stands alone.
    */
   packages?: readonly DesignPackage[];
+  /**
+   * Hosted only (DG-603): the document ID of every design by `section:name`. A design system's
+   * pages list the designs of its package, and `unfiled` those of no package; absent, as in the
+   * prototype, no list is filtered.
+   */
+  entryIds?: ReadonlyMap<string, string>;
+  /**
+   * DG-603: set when a list is drawn as a page of a design system ("Design › Corporate ›
+   * Colours"). `id` is null for the designs in no system, which have no page to link to.
+   */
+  systemCrumb?: { label: string; id: string | null; page: string };
+  /**
+   * DG-603: the design systems the Design home draws, one card each (`GET /api/v1/design-systems`).
+   * `systemsState` is that read's own state: the rest of the area stays up when it fails.
+   */
+  systems?: readonly DesignSystemSummary[];
+  systemsState?: "loading" | "error" | "ready";
+  retrySystems?: () => void;
+  /** DG-603: one design system's read (`GET /api/v1/design-systems/{system}`). */
+  loadSystem?: (id: string, signal?: AbortSignal) => Promise<DesignSystem>;
+  /** DG-603: "New design system" (the existing new-theme start). Absent: no such control. */
+  startNewSystem?: () => void;
+  /** DG-603: "Edit" on a system's overview (the existing draft start for its package). */
+  editSystem?: (system: DesignSystem) => void;
   /** The named design owners and what each owns, for the restricted notice. */
   owners: readonly { person: Person; scope: string }[];
   proposals: readonly DesignProposal[];
@@ -92,6 +121,14 @@ export interface DesignData {
 /** The DG-322 fixtures: the prototype harness and the dev route draw these. */
 export const FIXTURE_DESIGN_DATA: DesignData = {
   themes: THEMES,
+  systems: FIXTURE_DESIGN_SYSTEMS.systems,
+  loadSystem: async (id) => {
+    const found = fixtureDesignSystem(id);
+    if (!found) throw new Error("not found");
+    return found;
+  },
+  startNewSystem: () => {},
+  editSystem: () => {},
   themeSummaries: THEME_SUMMARIES,
   artwork: ARTWORK,
   storyDesigns: STORY_DESIGNS,

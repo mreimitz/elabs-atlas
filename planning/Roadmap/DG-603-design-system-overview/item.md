@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Design system: routes, read model and overview page"
 description: "Show each DG-547 design package as one design system: Design home with one card per system, an overview page with local navigation, one read endpoint for the package, and redirects from today's theme, story-design and document-design addresses."
 tags: ["roadmap", "DG-603"]
-timestamp: "2026-12-19T11:36:32Z"
-status: "planned"
+timestamp: "2026-12-19T20:07:30Z"
+status: "active"
 mcp: "in-item"
 ---
 
@@ -20,11 +20,11 @@ Owner 2026-12-19: the Design area must be a first-class representation of the de
 
 ## Milestones
 
-- [ ] Package read endpoint: where the design system lives and whether it is official, members, resolved colours for both modes, contrast pairs, health items, usage counts by version and kind
-- [ ] Design home: one card per system with brand board, owners (avatars), usage and last publisher; reviews and owners panels
-- [ ] Overview page with local navigation and Health block; routes #m/design/<system>[/<page>] and redirects from old addresses
-- [ ] MCP design verb read gains part=overview; docs/managed-mcp.md row and contract bump
-- [ ] Browser walk step for home and overview in hosted mode
+- [x] Package read endpoint: where the design system lives and whether it is official, members, resolved colours for both modes, contrast pairs, health items, usage counts by version and kind
+- [x] Design home: one card per system with brand board, owners (avatars), usage and last publisher; reviews and owners panels
+- [x] Overview page with local navigation and Health block; routes #m/design/<system>[/<page>] and redirects from old addresses
+- [x] MCP design verb read gains part=overview; docs/managed-mcp.md row and contract bump
+- [x] Browser walk step for home and overview in hosted mode
 
 ## Linked research
 

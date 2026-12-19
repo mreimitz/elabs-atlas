@@ -1,0 +1,322 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { test } from "node:test";
+import { tenantId } from "../tests/helpers/identity-harness.mjs";
+import { packageWorld } from "./design-packages-fixture.mjs";
+import { mcpFacade } from "./mcp-facade-fixture.mjs";
+import { assertError } from "./template-versions-fixture.mjs";
+
+/**
+ * DG-603 slice (a): the design system reads `GET /api/v1/design-systems` and
+ * `GET /api/v1/design-systems/{system}` over HTTP on PostgreSQL, on `packageWorld` after the
+ * backfill made the corporate package (Design › Themes, 1.0.0). Owner reads the Brand folder,
+ * Stranger only their Hidden folder, Nick nothing but what everyone signed in reads. A package
+ * appears only to whoever may read its current publication; anyone else gets the same 404 as an
+ * unknown ID. `base` is readable by everyone signed in. Usage counts only content the caller
+ * may read. The MCP `design` read with part overview answers the route's body for the same
+ * person.
+ *
+ * Run: node scripts/test-managed-db.mjs --suite hosted-design-systems
+ */
+const HEX = /^#[0-9a-f]{6}$/;
+const names = (people) => people.map((p) => p.displayName).sort();
+
+test("DG-603 design systems over HTTP and MCP on PostgreSQL", async (t) => {
+  const d = await packageWorld(t);
+  const { w, nick, ids } = d;
+  await d.backfill();
+  const { design } = mcpFacade(w, {
+    store: w.store,
+    tenantId,
+    clock: Date.now,
+    administratorEvidence: w.administratorEvidence,
+  });
+  const ok = (response) => {
+    assert.equal(response.status, 200, response.body);
+    assert.equal(response.headers["cache-control"], "no-store");
+    return response.json;
+  };
+  const list = async (who) => ok(await w.get(who, "/api/v1/design-systems"));
+  const detail = async (who, id) =>
+    ok(await w.get(who, `/api/v1/design-systems/${id}`));
+  const packageId = (await d.packageRecord()).id;
+
+  // One readable piece of content following the package: a story the Owner published in
+  // Brand. One the Owner may not read: the Stranger's story in Hidden, never proposed.
+  await d.story("Readable story");
+  await w.presentation(
+    w.stranger,
+    w.hidden.id,
+    "Hidden story",
+    d.storyText("Hidden story"),
+  );
+
+  await t.test("the list: the package and base, official first", async () => {
+    const { systems } = await list(w.owner);
+    // Both are official; the default comes first, then the label (Base before Corporate).
+    const corporate = systems.find((s) => s.id === packageId);
+    assert.deepEqual(
+      systems.map((s) => s.id),
+      corporate?.isDefault ? [packageId, "base"] : ["base", packageId],
+    );
+    const [summary] = systems.filter((s) => s.id === packageId);
+    assert.equal(summary.name, "corporate");
+    assert.equal(summary.version, "1.0.0");
+    assert.equal(summary.official, true);
+    assert.equal("members" in summary, false, "a summary has no members");
+    const base = systems.find((s) => s.id === "base");
+    assert.deepEqual(
+      [base.name, base.version, base.publicationId, base.official, base.lives],
+      [
+        "base",
+        null,
+        null,
+        true,
+        { area: "built-in", folderId: null, path: [] },
+      ],
+    );
+    assert.deepEqual(base.owners, []);
+    assert.equal(base.lastPublished, null);
+    // Nick reads the Design area as everyone signed in does.
+    assert.deepEqual(
+      (await list(nick)).systems.map((s) => s.id).sort(),
+      [packageId, "base"].sort(),
+    );
+  });
+
+  await t.test("the overview of the seeded package", async () => {
+    const body = await detail(w.owner, packageId);
+    const record = await w.record(packageId);
+    assert.equal(body.id, packageId);
+    assert.equal(body.publicationId, record.publicationId);
+
+    // Members: the package version's designs, theme first.
+    assert.equal(body.members.length, 5);
+    assert.equal(body.members[0].kind, "theme");
+    assert.equal(body.members[0].documentId, ids.theme);
+    assert.deepEqual(
+      body.members.map((m) => m.documentId).sort(),
+      [ids.theme, ids.house, ids.notes, ids.whitepaper, ids.brief].sort(),
+    );
+    assert.deepEqual(body.counts, {
+      slideLayouts: body.counts.slideLayouts,
+      documentDesigns: 2,
+      storyDesigns: 2,
+    });
+    assert.ok(body.counts.slideLayouts > 0, "the story designs have layouts");
+
+    // Colours in both modes, resolved.
+    assert.ok(body.colours.length > 0);
+    for (const row of body.colours) {
+      assert.equal(typeof row.light, "string", row.role);
+      assert.equal(typeof row.dark, "string", row.role);
+    }
+    assert.ok(
+      body.colours.some((row) => HEX.test(row.light) && HEX.test(row.dark)),
+    );
+    // Every contrast pair once per scheme.
+    assert.ok(body.contrast.length > 0);
+    const pairs = new Map();
+    for (const row of body.contrast) {
+      const key = `${row.role}|${row.on}`;
+      pairs.set(key, [...(pairs.get(key) ?? []), row.scheme]);
+    }
+    for (const [key, schemes] of pairs)
+      assert.deepEqual(schemes.sort(), ["dark", "light"], key);
+    // Health has the contrast item, ok or warning.
+    const contrastItem = body.health.find((item) => item.id === "contrast");
+    assert.ok(contrastItem, JSON.stringify(body.health));
+    assert.ok(["ok", "warning"].includes(contrastItem.status));
+
+    // Where it lives: the real folder chain of Design › Themes.
+    const { rows: chain } = await w.db.query(
+      "WITH RECURSIVE up(id,parent_id,name,slot,depth) AS (SELECT f.id,f.parent_id,f.name,f.slot,0 FROM folders f JOIN documents d ON d.folder_id=f.id WHERE d.id=$1 UNION ALL SELECT f.id,f.parent_id,f.name,f.slot,up.depth+1 FROM folders f JOIN up ON f.id=up.parent_id) SELECT id,name,slot FROM up ORDER BY depth DESC",
+      [packageId],
+    );
+    assert.deepEqual(
+      chain.map((f) => f.slot),
+      ["design-root", "design-themes"],
+    );
+    assert.deepEqual(body.lives, {
+      area: "design",
+      folderId: d.sections["design-themes"].id,
+      path: chain.map((f) => f.name),
+    });
+    // Owners: the named design owners of Design › Themes, as the Design area's viewer names
+    // them: Paula and Theo. Erin owns the section too, through the administrator's provisioned
+    // grant, which names nobody (policy.mjs, designOwners).
+    const areaPage = await w.get(w.owner, "/api/v1/design-area");
+    assert.equal(areaPage.status, 200, areaPage.body);
+    const area = areaPage.json;
+    const byId = (people) =>
+      [...people].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    assert.deepEqual(names(body.owners), ["Paula", "Theo"]);
+    assert.deepEqual(
+      byId(body.owners),
+      byId(
+        area.viewer.sections.find(
+          (s) => s.folderId === d.sections["design-themes"].id,
+        ).owners,
+      ),
+    );
+    for (const person of body.owners)
+      assert.deepEqual(Object.keys(person).sort(), ["displayName", "id"]);
+    // The current publication's publisher and time.
+    const { rows: published } = await w.db.query(
+      "SELECT s.id,s.display_name,p.created_at FROM publications p JOIN subjects s ON s.id=p.approver_id WHERE p.id=$1",
+      [record.publicationId],
+    );
+    assert.deepEqual(body.lastPublished, {
+      by: { id: published[0].id, displayName: published[0].display_name },
+      at: published[0].created_at.toISOString(),
+    });
+
+    // The default flag agrees with the Design area's defaults for the same reader.
+    assert.equal(body.isDefault, area.defaults.theme === ids.theme);
+
+    // The list's summary is this overview's summary part.
+    const summary = (await list(w.owner)).systems.find(
+      (s) => s.id === packageId,
+    );
+    for (const [key, value] of Object.entries(summary))
+      if (key !== "usage") assert.deepEqual(body[key], value, key);
+    assert.deepEqual(summary.usage, { total: body.usage.total });
+  });
+
+  await t.test("usage counts only content the caller may read", async () => {
+    const owner = await detail(w.owner, packageId);
+    const stranger = await detail(w.stranger, packageId);
+    const nobody = await detail(nick, packageId);
+    assert.equal(owner.usage.total, 1, JSON.stringify(owner.usage));
+    assert.deepEqual(owner.usage.byKind, [{ kind: "story", count: 1 }]);
+    assert.deepEqual(owner.usage.byVersion, [
+      { version: "1.0.0", count: 1, current: true },
+    ]);
+    assert.equal(stranger.usage.total, 1, JSON.stringify(stranger.usage));
+    assert.equal(nobody.usage.total, 0, JSON.stringify(nobody.usage));
+    assert.deepEqual(nobody.usage.byVersion, [
+      { version: "1.0.0", count: 0, current: true },
+    ]);
+    // The summaries count the same.
+    const total = async (who) =>
+      (await list(who)).systems.find((s) => s.id === packageId).usage.total;
+    assert.deepEqual(
+      [await total(w.owner), await total(w.stranger), await total(nick)],
+      [1, 1, 0],
+    );
+  });
+
+  await t.test("base, unknown IDs and malformed IDs", async () => {
+    const base = await detail(nick, "base");
+    assert.equal(base.id, "base");
+    assert.deepEqual(base.members, []);
+    assert.ok(base.colours.length > 0);
+    assert.ok(base.health.some((item) => item.id === "contrast"));
+    assertError(
+      await w.get(nick, `/api/v1/design-systems/${randomUUID()}`),
+      404,
+      "not-found",
+    );
+    // A design that is not a package is no design system.
+    assertError(
+      await w.get(nick, `/api/v1/design-systems/${ids.theme}`),
+      404,
+      "not-found",
+    );
+    assertError(
+      await w.get(nick, "/api/v1/design-systems/themes"),
+      400,
+      "invalid-request",
+    );
+  });
+
+  await t.test("MCP read part overview answers the route's body", async () => {
+    for (const who of [w.owner, nick]) {
+      const one = await design(who, {
+        verb: "read",
+        part: "overview",
+        documentId: packageId,
+      });
+      assert.equal(one.ok, true, JSON.stringify(one.value));
+      const { verb, ...overview } = one.value;
+      assert.equal(verb, "read");
+      assert.deepEqual(overview, await detail(who, packageId));
+      const all = await design(who, { verb: "read", part: "overview" });
+      assert.equal(all.ok, true, JSON.stringify(all.value));
+      const { verb: listVerb, ...systems } = all.value;
+      assert.equal(listVerb, "read");
+      assert.deepEqual(systems, await list(who));
+    }
+    const base = await design(nick, {
+      verb: "read",
+      part: "overview",
+      documentId: "base",
+    });
+    assert.equal(base.ok, true, JSON.stringify(base.value));
+    const { verb: _verb, ...baseBody } = base.value;
+    assert.deepEqual(baseBody, await detail(nick, "base"));
+    const unknown = await design(nick, {
+      verb: "read",
+      part: "overview",
+      documentId: randomUUID(),
+    });
+    assert.equal(unknown.ok, false);
+    assert.equal(unknown.value.code, "not-found");
+  });
+
+  await t.test(
+    "a package the caller may not read is absent and 404, like an unknown one",
+    async () => {
+      // Every folder of the Design area is read by everyone signed in, so only a package
+      // outside it can be unreadable (DG-611 will place packages in any folder). Until then
+      // no service moves a package, so the test moves it through the repository: into Hidden,
+      // which only the Stranger reads.
+      await w.store.transaction(
+        async (tx) =>
+          tx.documents.move({
+            id: packageId,
+            expectedVersion: (await tx.documents.get(packageId)).version,
+            folderId: w.hidden.id,
+            audit: {
+              actorId: w.stranger.actor.id,
+              action: "design-systems.fixture",
+              requestId: randomUUID(),
+            },
+          }),
+        { policyMutation: true },
+      );
+      for (const who of [w.owner, nick]) {
+        assert.deepEqual(
+          (await list(who)).systems.map((s) => s.id),
+          ["base"],
+        );
+        const refused = await w.get(who, `/api/v1/design-systems/${packageId}`);
+        const unknown = await w.get(
+          who,
+          `/api/v1/design-systems/${randomUUID()}`,
+        );
+        assertError(refused, 404, "not-found");
+        assertError(unknown, 404, "not-found");
+        assert.equal(refused.json.error, unknown.json.error);
+        const mcp = await design(who, {
+          verb: "read",
+          part: "overview",
+          documentId: packageId,
+        });
+        assert.equal(mcp.ok, false);
+        assert.equal(mcp.value.code, "not-found");
+      }
+      // The Stranger reads Hidden, so the package and its place there.
+      const moved = await detail(w.stranger, packageId);
+      assert.equal(moved.official, false);
+      assert.deepEqual(moved.lives, {
+        area: "folder",
+        folderId: w.hidden.id,
+        path: ["Hidden"],
+      });
+      assert.ok(
+        (await list(w.stranger)).systems.some((s) => s.id === packageId),
+      );
+    },
+  );
+});

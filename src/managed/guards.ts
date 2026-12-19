@@ -2246,6 +2246,394 @@ export function parseDesignArea(
   return body;
 }
 
+/**
+ * DG-603: one design system (`GET /api/v1/design-systems[/{system}]`). `id` is the design
+ * package's document ID, or the literal `base` for the built-in base design.
+ */
+export interface DesignSystemSummary {
+  id: string;
+  name: string;
+  label: string;
+  description: string | null;
+  version: string | null;
+  publicationId: string | null;
+  official: boolean;
+  lives: {
+    area: "design" | "built-in" | "folder";
+    folderId: string | null;
+    path: string[];
+  };
+  isDefault: boolean;
+  owners: SubjectDisplay[];
+  lastPublished: { by: SubjectDisplay; at: string } | null;
+  usage: { total: number };
+  board: {
+    swatches: { role: string; light: string; dark: string }[];
+    font: string | null;
+    counts: { colours: number; fonts: number; artwork: number };
+  };
+}
+
+export interface DesignSystemList {
+  systems: DesignSystemSummary[];
+}
+
+export const DESIGN_SYSTEM_COLOUR_GROUPS = [
+  "surfaces",
+  "text",
+  "accents",
+  "status",
+  "other",
+] as const;
+export type DesignSystemColourGroup =
+  (typeof DESIGN_SYSTEM_COLOUR_GROUPS)[number];
+
+export type DesignSystemHealthAction = {
+  kind: "fix-in-draft" | "upload" | "open";
+  page: string | null;
+};
+
+export interface DesignSystem extends DesignSystemSummary {
+  members: {
+    kind: "theme" | "story-template" | "document-design";
+    documentId: string;
+    name: string;
+    label: string;
+    version: string;
+    publicationId: string;
+  }[];
+  colours: {
+    role: string;
+    group: DesignSystemColourGroup;
+    label: string;
+    light: string;
+    dark: string;
+  }[];
+  type: {
+    role: "heading" | "body" | "mono";
+    family: string;
+    weights: number[];
+    embedded: boolean;
+  }[];
+  logos: {
+    id: string;
+    ground: "light" | "dark" | "any";
+    label: string;
+    url: string;
+  }[];
+  contrast: {
+    role: string;
+    on: string;
+    kind: "text" | "large" | "graphic";
+    scheme: "light" | "dark";
+    ratio: number | null;
+    threshold: number;
+    passes: boolean | null;
+  }[];
+  health: {
+    id: string;
+    status: "ok" | "warning" | "error";
+    text: string;
+    action: DesignSystemHealthAction | null;
+  }[];
+  usage: {
+    total: number;
+    byVersion: { version: string; count: number; current: boolean }[];
+    byKind: { kind: string; count: number }[];
+  };
+  counts: {
+    slideLayouts: number;
+    documentDesigns: number;
+    storyDesigns: number;
+  };
+}
+
+const SUMMARY_KEYS = [
+  "id",
+  "name",
+  "label",
+  "description",
+  "version",
+  "publicationId",
+  "official",
+  "lives",
+  "isDefault",
+  "owners",
+  "lastPublished",
+  "usage",
+  "board",
+] as const;
+
+function systemText(value: unknown, where: string): string {
+  return string(value, where, { max: 2000 });
+}
+
+function count(value: unknown, where: string): number {
+  return integer(value, where, 0, 1_000_000_000);
+}
+
+function parseSystemSummaryFields(
+  v: Obj,
+  where: string,
+  usage: DesignSystemSummary["usage"],
+): DesignSystemSummary {
+  const lives = shape(v.lives, `${where}.lives`, ["area", "folderId", "path"]);
+  const board = shape(v.board, `${where}.board`, [
+    "swatches",
+    "font",
+    "counts",
+  ]);
+  const counts = shape(board.counts, `${where}.board.counts`, [
+    "colours",
+    "fonts",
+    "artwork",
+  ]);
+  return {
+    id: string(v.id, `${where}.id`, { min: 1, max: 36 }),
+    name: systemText(v.name, `${where}.name`),
+    label: systemText(v.label, `${where}.label`),
+    description: nullable(v.description, `${where}.description`, systemText),
+    version: nullable(v.version, `${where}.version`, systemText),
+    publicationId: nullable(v.publicationId, `${where}.publicationId`, (x, w) =>
+      uuid(x, w, 36),
+    ),
+    official: boolean(v.official, `${where}.official`),
+    lives: {
+      area: oneOf(lives.area, `${where}.lives.area`, [
+        "design",
+        "built-in",
+        "folder",
+      ]),
+      folderId: nullable(lives.folderId, `${where}.lives.folderId`, (x, w) =>
+        uuid(x, w, 36),
+      ),
+      path: array(lives.path, `${where}.lives.path`, 50, systemText),
+    },
+    isDefault: boolean(v.isDefault, `${where}.isDefault`),
+    owners: array(v.owners, `${where}.owners`, 1000, parseSubjectDisplay),
+    lastPublished: nullable(
+      v.lastPublished,
+      `${where}.lastPublished`,
+      (x, w) => {
+        const last = shape(x, w, ["by", "at"]);
+        return {
+          by: parseSubjectDisplay(last.by, `${w}.by`),
+          at: dateTime(last.at, `${w}.at`),
+        };
+      },
+    ),
+    usage,
+    board: {
+      swatches: array(board.swatches, `${where}.board.swatches`, 12, (x, w) => {
+        const sw = shape(x, w, ["role", "light", "dark"]);
+        return {
+          role: systemText(sw.role, `${w}.role`),
+          light: systemText(sw.light, `${w}.light`),
+          dark: systemText(sw.dark, `${w}.dark`),
+        };
+      }),
+      font: nullable(board.font, `${where}.board.font`, systemText),
+      counts: {
+        colours: count(counts.colours, `${where}.board.counts.colours`),
+        fonts: count(counts.fonts, `${where}.board.counts.fonts`),
+        artwork: count(counts.artwork, `${where}.board.counts.artwork`),
+      },
+    },
+  };
+}
+
+function summaryUsage(
+  value: unknown,
+  where: string,
+): DesignSystemSummary["usage"] {
+  const usage = shape(value, where, ["total"], ["byVersion", "byKind"]);
+  return { total: count(usage.total, `${where}.total`) };
+}
+
+export function parseDesignSystemSummary(
+  value: unknown,
+  where = "DesignSystemSummary",
+): DesignSystemSummary {
+  const v = shape(value, where, SUMMARY_KEYS);
+  return parseSystemSummaryFields(
+    v,
+    where,
+    summaryUsage(v.usage, `${where}.usage`),
+  );
+}
+
+export function parseDesignSystemList(
+  value: unknown,
+  where = "DesignSystemList",
+): DesignSystemList {
+  const v = shape(value, where, ["systems"]);
+  return {
+    systems: array(
+      v.systems,
+      `${where}.systems`,
+      200,
+      parseDesignSystemSummary,
+    ),
+  };
+}
+
+export function parseDesignSystem(
+  value: unknown,
+  where = "DesignSystem",
+): DesignSystem {
+  const v = shape(value, where, [
+    ...SUMMARY_KEYS,
+    "members",
+    "colours",
+    "type",
+    "logos",
+    "contrast",
+    "health",
+    "counts",
+  ]);
+  const usage = shape(v.usage, `${where}.usage`, [
+    "total",
+    "byVersion",
+    "byKind",
+  ]);
+  const counts = shape(v.counts, `${where}.counts`, [
+    "slideLayouts",
+    "documentDesigns",
+    "storyDesigns",
+  ]);
+  return {
+    ...parseSystemSummaryFields(v, where, {
+      total: count(usage.total, `${where}.usage.total`),
+    }),
+    members: array(v.members, `${where}.members`, 200, (x, w) => {
+      const m = shape(x, w, [
+        "kind",
+        "documentId",
+        "name",
+        "label",
+        "version",
+        "publicationId",
+      ]);
+      return {
+        kind: oneOf(m.kind, `${w}.kind`, [
+          "theme",
+          "story-template",
+          "document-design",
+        ]),
+        documentId: uuid(m.documentId, `${w}.documentId`, 36),
+        name: systemText(m.name, `${w}.name`),
+        label: systemText(m.label, `${w}.label`),
+        version: systemText(m.version, `${w}.version`),
+        publicationId: uuid(m.publicationId, `${w}.publicationId`, 36),
+      };
+    }),
+    colours: array(v.colours, `${where}.colours`, 500, (x, w) => {
+      const c = shape(x, w, ["role", "group", "label", "light", "dark"]);
+      return {
+        role: systemText(c.role, `${w}.role`),
+        group: oneOf(c.group, `${w}.group`, DESIGN_SYSTEM_COLOUR_GROUPS),
+        label: systemText(c.label, `${w}.label`),
+        light: systemText(c.light, `${w}.light`),
+        dark: systemText(c.dark, `${w}.dark`),
+      };
+    }),
+    type: array(v.type, `${where}.type`, 10, (x, w) => {
+      const t = shape(x, w, ["role", "family", "weights", "embedded"]);
+      return {
+        role: oneOf(t.role, `${w}.role`, ["heading", "body", "mono"]),
+        family: systemText(t.family, `${w}.family`),
+        weights: array(t.weights, `${w}.weights`, 20, (n, nw) =>
+          integer(n, nw, 1, 1000),
+        ),
+        embedded: boolean(t.embedded, `${w}.embedded`),
+      };
+    }),
+    logos: array(v.logos, `${where}.logos`, 100, (x, w) => {
+      const l = shape(x, w, ["id", "ground", "label", "url"]);
+      return {
+        id: systemText(l.id, `${w}.id`),
+        ground: oneOf(l.ground, `${w}.ground`, ["light", "dark", "any"]),
+        label: systemText(l.label, `${w}.label`),
+        url: string(l.url, `${w}.url`, { max: 2000 }),
+      };
+    }),
+    contrast: array(v.contrast, `${where}.contrast`, 500, (x, w) => {
+      const c = shape(x, w, [
+        "role",
+        "on",
+        "kind",
+        "scheme",
+        "ratio",
+        "threshold",
+        "passes",
+      ]);
+      const num = (n: unknown, nw: string): number => {
+        if (typeof n !== "number" || !Number.isFinite(n)) fail(nw);
+        return n;
+      };
+      return {
+        role: systemText(c.role, `${w}.role`),
+        on: systemText(c.on, `${w}.on`),
+        kind: oneOf(c.kind, `${w}.kind`, ["text", "large", "graphic"]),
+        scheme: oneOf(c.scheme, `${w}.scheme`, ["light", "dark"]),
+        ratio: nullable(c.ratio, `${w}.ratio`, num),
+        threshold: num(c.threshold, `${w}.threshold`),
+        passes: nullable(c.passes, `${w}.passes`, boolean),
+      };
+    }),
+    health: array(v.health, `${where}.health`, 500, (x, w) => {
+      const h = shape(x, w, ["id", "status", "text", "action"]);
+      return {
+        id: systemText(h.id, `${w}.id`),
+        status: oneOf(h.status, `${w}.status`, ["ok", "warning", "error"]),
+        text: systemText(h.text, `${w}.text`),
+        action: nullable(h.action, `${w}.action`, (a, aw) => {
+          const action = shape(a, aw, ["kind", "page"]);
+          return {
+            kind: oneOf(action.kind, `${aw}.kind`, [
+              "fix-in-draft",
+              "upload",
+              "open",
+            ]),
+            page: nullable(action.page, `${aw}.page`, systemText),
+          };
+        }),
+      };
+    }),
+    usage: {
+      total: count(usage.total, `${where}.usage.total`),
+      byVersion: array(
+        usage.byVersion,
+        `${where}.usage.byVersion`,
+        500,
+        (x, w) => {
+          const b = shape(x, w, ["version", "count", "current"]);
+          return {
+            version: systemText(b.version, `${w}.version`),
+            count: count(b.count, `${w}.count`),
+            current: boolean(b.current, `${w}.current`),
+          };
+        },
+      ),
+      byKind: array(usage.byKind, `${where}.usage.byKind`, 100, (x, w) => {
+        const b = shape(x, w, ["kind", "count"]);
+        return {
+          kind: systemText(b.kind, `${w}.kind`),
+          count: count(b.count, `${w}.count`),
+        };
+      }),
+    },
+    counts: {
+      slideLayouts: count(counts.slideLayouts, `${where}.counts.slideLayouts`),
+      documentDesigns: count(
+        counts.documentDesigns,
+        `${where}.counts.documentDesigns`,
+      ),
+      storyDesigns: count(counts.storyDesigns, `${where}.counts.storyDesigns`),
+    },
+  };
+}
+
 /** DG-325: `DesignDefaults`, the design area's `defaults` and `setDesignDefault`'s answer. */
 export function parseDesignDefaults(
   value: unknown,

@@ -1690,7 +1690,9 @@ function DesignBranch({
       icon={areaIcon("design")}
       labelId="managed-area-design"
       href={toHash({ kind: "managed", view: "design" })}
-      active={here !== null && here.section === undefined}
+      active={
+        here !== null && here.section === undefined && here.system === undefined
+      }
       open={open}
       onToggle={onToggle}
       onNavigate={() => isMobile && setOpenMobile(false)}
@@ -1739,7 +1741,7 @@ function ManagedLibrary({
   const route = useRoute();
   const designSection =
     route.kind === "managed" && route.view === "design"
-      ? (route.section ?? "overview")
+      ? (route.system ?? route.section ?? "overview")
       : null;
   const designId =
     route.kind === "managed" && route.view === "design" ? route.id : undefined;

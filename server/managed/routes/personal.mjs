@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { defineRoutes } from "./table.mjs";
 import { StoreError } from "../store-errors.mjs";
-import { paginate, protectedRead, queryValue } from "./domain.mjs";
+import {
+  invalid,
+  paginate,
+  protectedRead,
+  queryValue,
+  UUID,
+} from "./domain.mjs";
 import { AREA_COMPLETE } from "../read-services.mjs";
 
 // The most areas the adapter remembers as complete before it starts over.
@@ -290,6 +296,18 @@ export function personalAdapter({
         read,
       });
     },
+    /** DG-603: the design systems the actor may read; 503 without the read service. */
+    async designSystems({ actor }) {
+      if (typeof readServices.designSystems !== "function")
+        throw new StoreError("unavailable");
+      return readServices.designSystems({ actor });
+    },
+    /** DG-603: one design system's overview; 503 without the read service. */
+    async designSystem({ actor, system }) {
+      if (typeof readServices.designSystem !== "function")
+        throw new StoreError("unavailable");
+      return readServices.designSystem({ actor, system });
+    },
   });
 }
 
@@ -466,6 +484,26 @@ const getDesignArea = protectedRead(
   },
 );
 
+/**
+ * GET /api/v1/design-systems: `DesignSystemList` (DG-603), every theme package
+ * whose current publication the caller may read, and the built-in `base`.
+ */
+const listDesignSystems = protectedRead({}, async ({ actor, reads }) => ({
+  body: await reads.designSystems({ actor }),
+}));
+
+/**
+ * GET /api/v1/design-systems/{system}: one `DesignSystem` (DG-603). `system`
+ * is a package document ID or `base`; anything else is 400 after the session
+ * check, and an unknown or unreadable package is 404, never 403.
+ */
+const getDesignSystem = (context) =>
+  protectedRead({}, async ({ actor, reads }) => {
+    const system = context.params?.system;
+    if (system !== "base" && !UUID.test(system ?? "")) throw invalid();
+    return { body: await reads.designSystem({ actor, system }) };
+  })({ ...context, params: {} });
+
 /** Personal, Shared, Public, Catalog and Design area reads (DG-75 step 2, DG-126, DG-299, DG-320). */
 export const personalRoutes = defineRoutes([
   {
@@ -497,5 +535,17 @@ export const personalRoutes = defineRoutes([
     method: "GET",
     path: "/api/v1/design-area",
     handler: withPersonal(getDesignArea),
+  },
+  {
+    name: "design-systems-list",
+    method: "GET",
+    path: "/api/v1/design-systems",
+    handler: withPersonal(listDesignSystems),
+  },
+  {
+    name: "design-system-get",
+    method: "GET",
+    path: "/api/v1/design-systems/{system}",
+    handler: withPersonal(getDesignSystem),
   },
 ]);

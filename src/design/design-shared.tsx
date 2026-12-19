@@ -59,6 +59,7 @@ import {
 import { PersonAvatar } from "../managed/person-avatar";
 import { readMotion } from "../motion";
 import { WithTooltip } from "../shell/with-tooltip";
+import type { DesignPage } from "../routes/use-hash";
 import type { Person } from "./design-fixtures";
 import { useDesignData } from "./design-data";
 import {
@@ -109,7 +110,9 @@ export type DesignRoute =
   | { surface: "story"; name: string }
   | { surface: "documents" }
   | { surface: "document"; name: string }
-  | { surface: "picker" };
+  | { surface: "picker" }
+  /** DG-603: a design system's overview, or one of its pages (`#m/design/<system>[/<page>]`). */
+  | { surface: "system"; id: string; page?: DesignPage; member?: string };
 
 export interface DesignView {
   state: DesignState;

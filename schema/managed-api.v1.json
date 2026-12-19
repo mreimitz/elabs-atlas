@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.121.0",
+    "version": "1.122.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -7118,6 +7118,147 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DesignArea"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/design-systems": {
+      "get": {
+        "operationId": "getDesignSystems",
+        "summary": "list the design systems",
+        "description": "DG-603: the design systems the caller may read: every theme package (DG-547) whose current publication the caller may read (publication.read), and the built-in base, which everyone signed in reads. Ordered official first (in the Design area, or base), the tenant default first among them, then by label. usage.total counts only content the caller may read, at most 500 documents authorized per request (a health item usage-partial says when the count stopped short). Never 403 for a signed-in caller; a package the caller may not read is simply absent.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "publication.read",
+        "x-work-item": "DG-603",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignSystemList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/design-systems/{system}": {
+      "get": {
+        "operationId": "getDesignSystem",
+        "summary": "get one design system",
+        "description": "DG-603: one design system's overview: its members, every resolved colour role in both modes, type, logos (urls on GET /api/v1/theme-artwork), the contrast of every CONTRAST_PAIRS pair per mode, a health list (ok items too) and usage by version and kind. system is a theme package's document ID or base. A system that is neither is 400; an unknown package, or one whose current publication the caller may not read, is 404 not-found, never 403. Usage counts only content the caller may read.",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "publication.read",
+        "x-work-item": "DG-603",
+        "parameters": [
+          {
+            "name": "system",
+            "in": "path",
+            "required": true,
+            "description": "A theme package's document ID (a canonical UUID) or base, the built-in system.",
+            "schema": {
+              "type": "string",
+              "minLength": 4,
+              "maxLength": 36,
+              "pattern": "^(?:base|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DesignSystem"
                 }
               }
             }
@@ -52966,6 +53107,806 @@
         "required": ["administrator", "sections"],
         "additionalProperties": false
       },
+      "DesignSystemList": {
+        "type": "object",
+        "description": "DG-603: the design systems the caller may read, official first, the default first among them, then by label.",
+        "properties": {
+          "systems": {
+            "type": "array",
+            "maxItems": 101,
+            "items": {
+              "$ref": "#/components/schemas/DesignSystemSummary"
+            }
+          }
+        },
+        "required": ["systems"],
+        "additionalProperties": false
+      },
+      "DesignSystemSummary": {
+        "type": "object",
+        "description": "DG-603: one design system (a theme package at its current version, or the built-in base) as a card shows it.",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              {
+                "const": "base"
+              }
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              {
+                "const": "base"
+              }
+            ]
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 64,
+                "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publicationId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "official": {
+            "type": "boolean"
+          },
+          "lives": {
+            "type": "object",
+            "properties": {
+              "area": {
+                "enum": ["design", "built-in", "folder"]
+              },
+              "folderId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "maxLength": 36
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "path": {
+                "type": "array",
+                "maxItems": 32,
+                "items": {
+                  "type": "string",
+                  "maxLength": 256
+                }
+              }
+            },
+            "required": ["area", "folderId", "path"],
+            "additionalProperties": false
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "owners": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/SubjectDisplay"
+            }
+          },
+          "lastPublished": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "by": {
+                    "$ref": "#/components/schemas/SubjectDisplay"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "maxLength": 64
+                  }
+                },
+                "required": ["by", "at"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usage": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": ["total"],
+            "additionalProperties": false
+          },
+          "board": {
+            "type": "object",
+            "properties": {
+              "swatches": {
+                "type": "array",
+                "maxItems": 6,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "light": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "dark": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  },
+                  "required": ["role", "light", "dark"],
+                  "additionalProperties": false
+                }
+              },
+              "font": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "counts": {
+                "type": "object",
+                "properties": {
+                  "colours": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "fonts": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "artwork": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": ["colours", "fonts", "artwork"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["swatches", "font", "counts"],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "label",
+          "description",
+          "version",
+          "publicationId",
+          "official",
+          "lives",
+          "isDefault",
+          "owners",
+          "lastPublished",
+          "usage",
+          "board"
+        ],
+        "additionalProperties": false
+      },
+      "DesignSystem": {
+        "type": "object",
+        "description": "DG-603: one design system's overview: the summary plus members, colours, type, logos, contrast per mode, health and usage.",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              {
+                "const": "base"
+              }
+            ]
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9-]*$"
+              },
+              {
+                "const": "base"
+              }
+            ]
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 5,
+                "maxLength": 64,
+                "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publicationId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "official": {
+            "type": "boolean"
+          },
+          "lives": {
+            "type": "object",
+            "properties": {
+              "area": {
+                "enum": ["design", "built-in", "folder"]
+              },
+              "folderId": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "uuid",
+                    "maxLength": 36
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "path": {
+                "type": "array",
+                "maxItems": 32,
+                "items": {
+                  "type": "string",
+                  "maxLength": 256
+                }
+              }
+            },
+            "required": ["area", "folderId", "path"],
+            "additionalProperties": false
+          },
+          "isDefault": {
+            "type": "boolean"
+          },
+          "owners": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/SubjectDisplay"
+            }
+          },
+          "lastPublished": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "by": {
+                    "$ref": "#/components/schemas/SubjectDisplay"
+                  },
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "maxLength": 64
+                  }
+                },
+                "required": ["by", "at"],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "usage": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "byVersion": {
+                "type": "array",
+                "maxItems": 2000,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "version": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "minLength": 5,
+                          "maxLength": 64,
+                          "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+                        },
+                        {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 64
+                        }
+                      ]
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "current": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": ["version", "count", "current"],
+                  "additionalProperties": false
+                }
+              },
+              "byKind": {
+                "type": "array",
+                "maxItems": 32,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "kind": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": ["kind", "count"],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": ["total", "byVersion", "byKind"],
+            "additionalProperties": false
+          },
+          "board": {
+            "type": "object",
+            "properties": {
+              "swatches": {
+                "type": "array",
+                "maxItems": 6,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "role": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 128
+                    },
+                    "light": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "dark": {
+                      "type": "string",
+                      "maxLength": 200
+                    }
+                  },
+                  "required": ["role", "light", "dark"],
+                  "additionalProperties": false
+                }
+              },
+              "font": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 256
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "counts": {
+                "type": "object",
+                "properties": {
+                  "colours": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "fonts": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "artwork": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": ["colours", "fonts", "artwork"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["swatches", "font", "counts"],
+            "additionalProperties": false
+          },
+          "members": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "enum": ["theme", "story-template", "document-design"]
+                },
+                "documentId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "maxLength": 36
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                "version": {
+                  "type": "string",
+                  "minLength": 5,
+                  "maxLength": 64,
+                  "pattern": "^(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})\\.(0|[1-9][0-9]{0,5})(?:-[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$"
+                },
+                "publicationId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "maxLength": 36
+                }
+              },
+              "required": [
+                "kind",
+                "documentId",
+                "name",
+                "label",
+                "version",
+                "publicationId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "colours": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "group": {
+                  "enum": ["surfaces", "text", "accents", "status", "other"]
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "light": {
+                  "type": "string",
+                  "maxLength": 200
+                },
+                "dark": {
+                  "type": "string",
+                  "maxLength": 200
+                }
+              },
+              "required": ["role", "group", "label", "light", "dark"],
+              "additionalProperties": false
+            }
+          },
+          "type": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "enum": ["heading", "body", "mono"]
+                },
+                "family": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "weights": {
+                  "type": "array",
+                  "maxItems": 20,
+                  "items": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 1000
+                  }
+                },
+                "embedded": {
+                  "type": "boolean"
+                }
+              },
+              "required": ["role", "family", "weights", "embedded"],
+              "additionalProperties": false
+            }
+          },
+          "logos": {
+            "type": "array",
+            "maxItems": 20,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "ground": {
+                  "enum": ["light", "dark", "any"]
+                },
+                "label": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 256
+                },
+                "url": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512
+                }
+              },
+              "required": ["id", "ground", "label", "url"],
+              "additionalProperties": false
+            }
+          },
+          "contrast": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "type": "object",
+              "properties": {
+                "role": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "on": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
+                "kind": {
+                  "enum": ["text", "large", "graphic"]
+                },
+                "scheme": {
+                  "enum": ["light", "dark"]
+                },
+                "ratio": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 1,
+                      "maximum": 21
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "threshold": {
+                  "type": "number",
+                  "minimum": 1,
+                  "maximum": 21
+                },
+                "passes": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "role",
+                "on",
+                "kind",
+                "scheme",
+                "ratio",
+                "threshold",
+                "passes"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "health": {
+            "type": "array",
+            "maxItems": 600,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 400
+                },
+                "status": {
+                  "enum": ["ok", "warning", "error"]
+                },
+                "text": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                },
+                "action": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "kind": {
+                          "enum": ["fix-in-draft", "upload", "open"]
+                        },
+                        "page": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 32
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": ["kind", "page"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": ["id", "status", "text", "action"],
+              "additionalProperties": false
+            }
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "slideLayouts": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "documentDesigns": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "storyDesigns": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": ["slideLayouts", "documentDesigns", "storyDesigns"],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "label",
+          "description",
+          "version",
+          "publicationId",
+          "official",
+          "lives",
+          "isDefault",
+          "owners",
+          "lastPublished",
+          "usage",
+          "board",
+          "members",
+          "colours",
+          "type",
+          "logos",
+          "contrast",
+          "health",
+          "counts"
+        ],
+        "additionalProperties": false
+      },
       "DesignDefaultRequest": {
         "type": "object",
         "description": "DG-325: the design kind and the name its manifest gives the design (`theme:`, `template:` or `design:`).",
@@ -61354,7 +62295,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.25.0"
+      "version": "5.26.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -62434,7 +63375,9 @@
           "getDesignPreview",
           "getDesignDraftPreview",
           "setDesignSamples",
-          "uploadThemeFont"
+          "uploadThemeFont",
+          "getDesignSystems",
+          "getDesignSystem"
         ],
         "actions": [
           "mcp.connect",

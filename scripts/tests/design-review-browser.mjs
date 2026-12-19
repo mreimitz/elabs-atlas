@@ -189,6 +189,19 @@ const ROLES = {
   },
 };
 
+const SYSTEM_ID = "6f1d2c34-5b7e-4a90-8c12-3d4e5f60718a";
+const SYSTEM_PUBLICATION = "7a2e3d45-6c8f-4ba1-9d23-4e5f60718293";
+const PAGE_OF = {
+  themes: "colours",
+  stories: "slides",
+  documents: "documents",
+};
+/** A list of one kind of design: all of this harness's designs are in no system (`unfiled`). */
+const listHash = (section) =>
+  section === "artwork"
+    ? `#m/design/${SYSTEM_ID}/artwork`
+    : `#m/design/unfiled/${PAGE_OF[section]}`;
+
 const designArea = (role) =>
   valid("DesignArea", {
     root: folder("root", null, "Design", "design-root"),
@@ -214,6 +227,18 @@ const designArea = (role) =>
       "story-template": STORY_DESIGN.id,
       "document-design": byName("documents", "plain").id,
     },
+    // DG-603: one design system holds none of these designs, so every list is the `unfiled` one;
+    // Artwork needs a system to open under.
+    packages: [
+      {
+        documentId: SYSTEM_ID,
+        name: "corporate",
+        label: "Corporate",
+        version: "1.4.0",
+        publicationId: SYSTEM_PUBLICATION,
+        members: [],
+      },
+    ],
   });
 
 const item = (design) => ({
@@ -1050,6 +1075,17 @@ async function serve(page, options) {
       return json(route, 200, valid("CsrfToken", { token: "c".repeat(43) }));
     if (method === "GET" && path === "/api/v1/design-area")
       return json(route, 200, designArea(role));
+    if (method === "GET" && path.startsWith("/api/v1/design-systems")) {
+      const fixtures = await server.ssrLoadModule(
+        "/src/design/design-system-fixtures.ts",
+      );
+      const id = decodeURIComponent(path.split("/")[4] ?? "");
+      if (!id) return json(route, 200, fixtures.FIXTURE_DESIGN_SYSTEMS);
+      const found = fixtures.fixtureDesignSystem(id);
+      return found
+        ? json(route, 200, found)
+        : json(route, 404, refusal("not-found", "Not found."));
+    }
     if (method === "GET" && path === "/api/v1/library") {
       const folderId = url.searchParams.get("folderId");
       const items = DESIGNS.filter((d) => FOLDERS[d.section] === folderId).map(
@@ -1455,6 +1491,12 @@ async function open({
   await page
     .locator("[data-design-hosted][data-design-ready]")
     .waitFor({ timeout: 15_000 });
+  // A system page is ready when its own read has settled, not when the area's has.
+  await page
+    .locator(
+      '[data-design-hosted] [data-surface="system"]:not([data-system-ready])',
+    )
+    .waitFor({ state: "detached", timeout: 15_000 });
   return {
     page,
     api,
@@ -1554,7 +1596,10 @@ async function tabTo(page, target, limit = 80) {
 const reviewRow = (page) =>
   page.locator(`[data-review-proposal="${PROPOSAL}"]`);
 const reportTab = (page) => page.locator('[data-slot="design-impact-tab"]');
-/** Review stays on its person's line; it never drops to a line alone. */
+/**
+ * DG-603: a waiting row is one Review button holding two lines (the subject, then its person);
+ * Review never drops out of the row, and the person never leaves it.
+ */
 async function reviewBesidePerson(page, label) {
   const person = await page
     .locator('[data-list="proposals"] li')
@@ -1563,8 +1608,11 @@ async function reviewBesidePerson(page, label) {
     .boundingBox();
   const review = await reviewRow(page).boundingBox();
   assert.ok(
-    Math.abs(review.y + review.height / 2 - (person.y + person.height / 2)) < 8,
-    `${label}: Review sits at ${review.y}, its person at ${person.y}`,
+    person.y >= review.y - 1 &&
+      person.y + person.height <= review.y + review.height + 1 &&
+      person.x >= review.x - 1 &&
+      person.x + person.width <= review.x + review.width + 1,
+    `${label}: Review sits at ${review.y} (${review.height} high), its person at ${person.y}`,
   );
 }
 /** The Approve action opens a confirmation; this goes through both. */
@@ -1654,18 +1702,23 @@ async function shotEverywhere(name, options, reach) {
 // ── New draft ─────────────────────────────────────────────────────────────────────────────
 
 const SECTION_CRUMBS = {
-  themes: "Themes",
+  themes: "Colours",
   artwork: "Artwork",
-  stories: "Story designs",
-  documents: "Document designs",
+  stories: "Slides",
+  documents: "Documents",
 };
 const sectionShown = async (page, section) => {
   await page.waitForFunction(
     (label) =>
-      document.querySelector("[data-design-area] [aria-current=page]")
+      document.querySelector("[data-system-navigation] [aria-current=page]")
         ?.textContent === label,
     SECTION_CRUMBS[section],
   );
+  await page
+    .locator(
+      '[data-design-hosted] [data-surface="system"]:not([data-system-ready])',
+    )
+    .waitFor({ state: "detached", timeout: 15_000 });
   await page.waitForTimeout(100);
 };
 
@@ -1677,7 +1730,10 @@ const newDraft = (page) =>
 await check("a reader sees New draft nowhere", async () => {
   const run = await open({ role: "reader" });
   for (const section of ["themes", "artwork", "stories", "documents"]) {
-    await run.page.evaluate((s) => (location.hash = `#m/design/${s}`), section);
+    await run.page.evaluate(
+      (hash) => (location.hash = hash),
+      listHash(section),
+    );
     await sectionShown(run.page, section);
     assert.equal(await newDraft(run.page).count(), 0, section);
   }
@@ -1692,7 +1748,10 @@ await check("a section owner sees New draft only in that section", async () => {
     ["stories", 0],
     ["documents", 1],
   ]) {
-    await run.page.evaluate((s) => (location.hash = `#m/design/${s}`), section);
+    await run.page.evaluate(
+      (hash) => (location.hash = hash),
+      listHash(section),
+    );
     await sectionShown(run.page, section);
     assert.equal(await newDraft(run.page).count(), count, section);
   }
@@ -1702,12 +1761,18 @@ await check("a section owner sees New draft only in that section", async () => {
 await check("the administrator sees New draft in every section", async () => {
   const run = await open({ role: "admin" });
   for (const section of ["themes", "stories", "documents"]) {
-    await run.page.evaluate((s) => (location.hash = `#m/design/${s}`), section);
+    await run.page.evaluate(
+      (hash) => (location.hash = hash),
+      listHash(section),
+    );
     await sectionShown(run.page, section);
     await newDraft(run.page).first().waitFor();
   }
   // Artwork has no versions to start from: its pieces are added with a theme.
-  await run.page.evaluate(() => (location.hash = "#m/design/artwork"));
+  await run.page.evaluate(
+    (hash) => (location.hash = hash),
+    listHash("artwork"),
+  );
   await sectionShown(run.page, "artwork");
   assert.equal(await newDraft(run.page).count(), 0, "artwork");
   await run.finish();
@@ -1716,7 +1781,7 @@ await check("the administrator sees New draft in every section", async () => {
 await check("a phone does not offer New draft", async () => {
   const run = await open({
     role: "admin",
-    hash: "#m/design/themes",
+    hash: listHash("themes"),
     viewport: PHONE,
   });
   await run.page.waitForTimeout(200);
@@ -1725,7 +1790,7 @@ await check("a phone does not offer New draft", async () => {
 });
 
 await check("New draft by keyboard: starts, lands on the draft", async () => {
-  const run = await open({ role: "owner", hash: "#m/design/documents" });
+  const run = await open({ role: "owner", hash: listHash("documents") });
   const { page } = run;
   await tabTo(page, newDraft(page).first());
   const onNew = await focusRing(page);
@@ -1766,7 +1831,7 @@ await check("New draft by keyboard: starts, lands on the draft", async () => {
 await check("New draft: the versions' loading and failed states", async () => {
   const run = await open({
     role: "admin",
-    hash: "#m/design/themes",
+    hash: listHash("themes"),
     versions: "hold",
   });
   const { page, api } = run;
@@ -1798,7 +1863,7 @@ await check("New draft: the versions' loading and failed states", async () => {
 });
 
 await check("New draft: an earlier version says what that means", async () => {
-  const run = await open({ role: "admin", hash: "#m/design/themes" });
+  const run = await open({ role: "admin", hash: listHash("themes") });
   const { page, api } = run;
   await newDraft(page).first().click();
   const version = page.locator('[data-slot="new-draft-version"]');
@@ -1821,7 +1886,7 @@ await check(
   async () => {
     const run = await open({
       role: "admin",
-      hash: "#m/design/themes",
+      hash: listHash("themes"),
       drafts: "refused",
     });
     const { page } = run;
@@ -1883,7 +1948,11 @@ await check(
       for (const [what, target] of [
         ["the name", name],
         ["Review", reviewRow(page)],
-        ["the panel's sentence", page.getByText("before they publish.")],
+        // DG-603: the panel's heading stands alone now; the old sentence under it is gone.
+        [
+          "the panel's heading",
+          page.getByRole("heading", { name: "Waiting for review" }),
+        ],
         ["an owner's role", page.getByText("Whole area")],
       ]) {
         await target.scrollIntoViewIfNeeded();
@@ -3917,18 +3986,24 @@ await check(
       const { page } = run;
       const row = reviewRow(page);
       await row.waitFor();
+      // DG-603: the summary is part of the row's one line ("<design> <version> · <summary>"),
+      // which truncates inside its row; the row itself never runs past its list.
       const cut = await page.evaluate((proposal) => {
         const button = document.querySelector(
           `[data-review-proposal="${proposal}"]`,
         );
-        const summary = [
-          ...button.closest("li").querySelectorAll("span.text-caption"),
-        ].find((node) => /A warmer accent/.test(node.textContent));
-        return summary
-          ? summary.scrollWidth - summary.clientWidth
-          : "no summary";
+        const line = button.querySelector("span.truncate");
+        return {
+          summary: /A warmer accent/.test(line?.textContent ?? ""),
+          row: button.scrollWidth - button.clientWidth,
+        };
       }, PROPOSAL);
-      assert.equal(cut, 0, `${width}: the summary is not cut`);
+      assert.equal(
+        cut.summary,
+        true,
+        `${width}: the row line holds the summary`,
+      );
+      assert.equal(cut.row, 0, `${width}: the row is not cut`);
       await reviewBesidePerson(page, width);
       await run.finish();
     }
@@ -5085,7 +5160,7 @@ if (shots && (!only || only.test("new-draft-states"))) {
   const started = async (options, reach, name) => {
     const run = await open({
       role: "admin",
-      hash: "#m/design/themes",
+      hash: listHash("themes"),
       theme: "dark",
       ...options,
     });
@@ -5176,7 +5251,7 @@ await shotEverywhere(
 );
 for (const theme of ["light", "dark"]) {
   if (!shots || (only && !only.test("new-draft-filled"))) continue;
-  const run = await open({ role: "owner", hash: "#m/design/documents", theme });
+  const run = await open({ role: "owner", hash: listHash("documents"), theme });
   await newDraft(run.page).first().click();
   await run.page.locator('[data-dialog="new-draft"]').waitFor();
   await run.page.waitForTimeout(400);
@@ -5425,7 +5500,7 @@ for (const theme of ["light", "dark"]) {
     }
   });
   await check(`text contrast is AA in New draft, ${theme}`, async () => {
-    const run = await open({ role: "admin", hash: "#m/design/themes", theme });
+    const run = await open({ role: "admin", hash: listHash("themes"), theme });
     await newDraft(run.page).first().click();
     await run.page.locator('[data-slot="new-draft-version"]').waitFor();
     await run.page.waitForTimeout(300);

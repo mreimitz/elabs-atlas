@@ -7,13 +7,7 @@
 import {
   Badge,
   Button,
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
   EmptyState,
-  Heading,
   Skeleton,
   Text,
   cardVariants,
@@ -26,11 +20,9 @@ import { ROLES, type ArtworkPiece } from "./design-fixtures";
 import {
   themeLabelIn,
   useDesignData,
-  type DesignData,
   type DesignSectionKey,
 } from "./design-data";
 import {
-  artworkMosaic,
   packageGroups,
   packageLabel,
   plural,
@@ -42,8 +34,6 @@ import {
   DesignBar,
   type DesignCrumb,
   DesignError,
-  PartError,
-  PersonLine,
   RestrictedNotice,
   TextSkeleton,
   useDesignView,
@@ -420,73 +410,6 @@ function useCreateNew(
   );
 }
 
-/**
- * Four across only where four 13rem cards fit beside the rail; never one card alone on a row.
- * The 1180 px width is written in rem because a px variant sorts ahead of `sm`, which then wins.
- */
-const SECTION_CARDS =
-  "grid grid-cols-1 gap-5 sm:grid-cols-2 min-[73.75rem]:grid-cols-4";
-
-/** The overview while it loads: its four section cards and its two panels, in their grids. */
-function OverviewSkeleton() {
-  return (
-    <div
-      className="flex flex-col gap-8"
-      aria-busy="true"
-      aria-label="Loading"
-      data-overview-skeleton=""
-    >
-      <ul className={SECTION_CARDS}>
-        {Array.from({ length: 4 }, (_, index) => (
-          <li
-            key={index}
-            className={cn(
-              cardVariants(),
-              "flex flex-col overflow-hidden rounded-sm",
-            )}
-          >
-            <Skeleton className="aspect-video w-full rounded-none" />
-            {/* The loaded card's body: the steady title row, a two-line description, its count. */}
-            <span className="flex min-w-0 items-center px-3 pt-3">
-              <span
-                className="block h-control-sm w-0 flex-none"
-                aria-hidden="true"
-              />
-              <Skeleton className="h-4 w-1/2" />
-            </span>
-            <span className="flex flex-col gap-1 px-3 pt-1 pb-3">
-              <span className="flex flex-col text-caption">
-                <span className="flex h-lh items-center">
-                  <Skeleton className="h-3 w-5/6" />
-                </span>
-                <span className="flex h-lh items-center">
-                  <Skeleton className="h-3 w-2/3" />
-                </span>
-              </span>
-              <span className="flex h-lh items-center text-caption">
-                <Skeleton className="h-3 w-1/3" />
-              </span>
-            </span>
-          </li>
-        ))}
-      </ul>
-      <div className="grid gap-6 lg:grid-cols-2">
-        {[0, 1].map((index) => (
-          <div
-            key={index}
-            className={cn(cardVariants(), "flex flex-col gap-3 rounded-sm p-6")}
-          >
-            <Skeleton className="h-5 w-2/5" />
-            <Skeleton className="h-3 w-3/4" />
-            <Skeleton className="mt-2 h-8 w-full" />
-            <Skeleton className="h-8 w-full" />
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 function SectionPage({
   section,
   title,
@@ -512,7 +435,7 @@ function SectionPage({
   const { state, canEdit, phone } = useDesignView();
   const editable =
     canEdit && !phone && state !== "restricted" && state !== "readonly";
-  const { artworkDraftTheme } = useDesignData();
+  const { artworkDraftTheme, systemCrumb } = useDesignData();
   const { navigate } = useDesignView();
   // DG-328: artwork is edited in a theme draft; where a draft may start, "New draft" opens that
   // page. Without a create handler (or its permission) there is no control, as in every section.
@@ -539,7 +462,18 @@ function SectionPage({
       <DesignBar
         trail={[
           { label: "Design", route: { surface: "overview" } },
-          { label: title },
+          // A page of a design system names the system: Design › Corporate › Colours.
+          ...(systemCrumb
+            ? [
+                {
+                  label: systemCrumb.label,
+                  route: systemCrumb.id
+                    ? ({ surface: "system", id: systemCrumb.id } as const)
+                    : undefined,
+                },
+              ]
+            : []),
+          { label: systemCrumb?.page ?? title },
         ]}
         actions={
           (create || createNew) && state !== "loading" && state !== "error" ? (
@@ -1020,368 +954,3 @@ export function DocumentDesignEditorSkeleton({
 }
 
 export { DocumentDesignEditor } from "./document-design-editor";
-
-const SECTIONS = [
-  {
-    route: { surface: "themes" } as const,
-    title: "Themes",
-    icon: Palette,
-    text: "Brand colours for slides, documents, diagrams and illustrations.",
-    count: (d: DesignData) =>
-      plural(d.themeSummaries.length, "theme", "themes"),
-    empty: "Stories and documents use the Base theme until one is added.",
-    action: "New draft",
-    section: "themes" as DesignSectionKey,
-  },
-  {
-    route: { surface: "artwork" } as const,
-    title: "Artwork",
-    icon: Images,
-    text: "Covers, dividers, logos and line art.",
-    count: (d: DesignData) => plural(d.artwork.length, "piece", "pieces"),
-    empty: "Story designs draw without pictures until artwork is added.",
-    action: "Add artwork",
-    section: "themes" as DesignSectionKey,
-  },
-  {
-    route: { surface: "stories" } as const,
-    title: "Story designs",
-    icon: Presentation,
-    text: "Masters and layouts for story slides.",
-    count: (d: DesignData) =>
-      plural(d.storyDesigns.length, "design", "designs"),
-    empty: "Stories use the built-in slides until a story design is added.",
-    action: "New draft",
-    section: "stories" as DesignSectionKey,
-  },
-  {
-    route: { surface: "documents" } as const,
-    title: "Document designs",
-    icon: FileText,
-    text: "Cover, logo and chapter art for documents.",
-    count: (d: DesignData) =>
-      plural(d.documentDesigns.length, "design", "designs"),
-    empty: "Documents use plain pages until a document design is added.",
-    action: "New draft",
-    section: "documents" as DesignSectionKey,
-  },
-];
-
-/** The default entry of a list, else its first. */
-function lead<T extends { isDefault: boolean }>(
-  entries: readonly T[],
-): T | undefined {
-  return entries.find((entry) => entry.isDefault) ?? entries[0];
-}
-
-/** A section card's picture of a section that holds nothing (the empty card's picture). */
-function NoEntriesPicture({ icon: Icon }: { icon: typeof Palette }) {
-  return (
-    <span
-      className="grid aspect-video place-items-center text-muted-foreground"
-      aria-hidden="true"
-    >
-      <Icon className="size-8" />
-    </span>
-  );
-}
-
-/**
- * The overview's picture of a section, drawn from what it holds: the default theme's colours,
- * the artwork mosaic, the default story design's cover and the default document design's pages.
- */
-function SectionPicture({ title }: { title: string }) {
-  const {
-    artwork: ARTWORK,
-    themeSummaries,
-    storyDesigns,
-    documentDesigns,
-  } = useDesignData();
-  const story = lead(storyDesigns);
-  const document = lead(documentDesigns);
-  const theme = lead(themeSummaries)?.name ?? "corporate";
-  const storyVariables = useVariables(story?.theme ?? theme);
-  const documentVariables = useVariables(document?.theme ?? theme);
-  if (title === "Themes")
-    return themeSummaries.length ? (
-      <ThemeStrip theme={theme} />
-    ) : (
-      <NoEntriesPicture icon={Palette} />
-    );
-  // A mosaic with no empty band and whole pieces: a cover as it is used, on the dark surface,
-  // beside the logo on dark and the logo on light (round 3, finding 3).
-  if (title === "Artwork") {
-    const { lead, side } = artworkMosaic(ARTWORK);
-    return (
-      <span
-        className="grid aspect-video grid-cols-[2fr_1fr] grid-rows-2 gap-px bg-border"
-        aria-hidden="true"
-        data-artwork-mosaic=""
-      >
-        {lead ? (
-          <ArtworkPicture
-            piece={lead}
-            ground="dark"
-            inset="p-0"
-            className="row-span-2 aspect-auto h-full"
-          />
-        ) : null}
-        {side.map((piece) => (
-          <ArtworkPicture
-            key={piece.id}
-            piece={piece}
-            inset="p-2.5"
-            className="aspect-auto h-full"
-          />
-        ))}
-      </span>
-    );
-  }
-  if (title === "Story designs")
-    return story ? (
-      <StoryCover model={story.model} variables={storyVariables} label="" />
-    ) : (
-      <NoEntriesPicture icon={Presentation} />
-    );
-  if (!document) return <NoEntriesPicture icon={FileText} />;
-  return document.look ? (
-    <DocumentThumbnail look={document.look} variables={documentVariables} />
-  ) : (
-    <PageThumbnail variables={documentVariables} />
-  );
-}
-
-/**
- * §6 empty: a section with nothing in it shows an empty picture, one sentence and its one
- * action (design owners only), not a thumbnail of content that does not exist.
- */
-function EmptySectionCard({
-  section,
-  editable,
-}: {
-  section: (typeof SECTIONS)[number];
-  editable: boolean;
-}) {
-  const { navigate } = useDesignView();
-  const create = useCreate(
-    section.section,
-    editable,
-    section.route.surface === "artwork",
-  );
-  const Icon = section.icon;
-  return (
-    <li
-      className={cn(cardVariants(), "flex flex-col overflow-hidden rounded-sm")}
-      data-empty-section={section.route.surface}
-    >
-      <span
-        className="grid aspect-video place-items-center border-b border-border bg-muted/40 text-muted-foreground"
-        aria-hidden="true"
-      >
-        <Icon className="size-8" />
-      </span>
-      <span className="flex flex-1 flex-col items-start gap-2 p-3">
-        <button
-          type="button"
-          className="focus-ring rounded-sm text-body font-medium text-foreground hover:underline"
-          onClick={() => navigate(section.route)}
-        >
-          {section.title}
-        </button>
-        <span className="text-caption text-muted-foreground">
-          {section.empty}
-        </span>
-        {create ? (
-          <Button
-            size="sm"
-            variant="outline"
-            className="mt-auto"
-            onClick={create}
-            data-create-draft={section.section}
-          >
-            <Plus aria-hidden="true" />
-            {section.action}
-          </Button>
-        ) : null}
-      </span>
-    </li>
-  );
-}
-
-export function DesignOverview() {
-  const data = useDesignData();
-  const { owners: DESIGN_OWNERS, proposals: PROPOSALS } = data;
-  const { state, navigate, canEdit, phone } = useDesignView();
-  const editable = canEdit && !phone && state !== "readonly";
-  // Reviewing is a design owner's act; anyone else opening a proposal reads it.
-  const reviews = canEdit && state !== "restricted" && state !== "readonly";
-  const [partFailed, setPartFailed] = useState(state === "part-error");
-  const proposalsFailed = partFailed || data.proposalsFailed === true;
-  return (
-    <div className="flex min-h-0 flex-1 flex-col" data-surface="overview">
-      <DesignBar trail={[{ label: "Design" }]} />
-      <div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto p-4 md:p-6">
-        <header className="flex max-w-prose flex-col gap-1">
-          <Heading level={1} className="text-title">
-            Design
-          </Heading>
-          <Text className="text-muted-foreground">
-            The themes, artwork and designs every story and document in Atlas is
-            drawn with. Everyone can look; design owners change them through
-            reviewed versions.
-          </Text>
-        </header>
-        {state === "restricted" ? <RestrictedNotice /> : null}
-        {state === "loading" ? (
-          <OverviewSkeleton />
-        ) : state === "error" ? (
-          <DesignError what="The Design area" />
-        ) : (
-          <ul
-            className={SECTION_CARDS}
-            aria-label="Design sections"
-            data-section-cards=""
-          >
-            {SECTIONS.map((section) =>
-              state === "empty" ? (
-                <EmptySectionCard
-                  key={section.title}
-                  section={section}
-                  editable={editable}
-                />
-              ) : (
-                <OpenCard
-                  key={section.title}
-                  testId={`section-${section.route.surface}`}
-                  route={section.route}
-                  picture={<SectionPicture title={section.title} />}
-                  title={section.title}
-                  meta={section.text}
-                  detail={section.count(data)}
-                />
-              ),
-            )}
-          </ul>
-        )}
-        {state === "loading" || state === "error" ? null : (
-          <div
-            className="grid grid-cols-1 gap-6 lg:grid-cols-2"
-            data-overview-panels=""
-          >
-            <Card>
-              <CardHeader>
-                <CardTitle>
-                  <h2 className="text-subtitle">Waiting for review</h2>
-                </CardTitle>
-                <CardDescription>
-                  Proposed versions a design owner approves before they publish.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                {proposalsFailed ? (
-                  <PartError
-                    title="The proposals did not load"
-                    description="Atlas could not reach the design store. The rest of the Design area is up to date."
-                    onRetry={() => {
-                      setPartFailed(false);
-                      data.retryProposals?.();
-                    }}
-                  />
-                ) : state === "empty" || PROPOSALS.length === 0 ? (
-                  <p className="text-caption text-muted-foreground">
-                    Nothing waits for review.
-                  </p>
-                ) : (
-                  <ul
-                    className="flex flex-col divide-y divide-border"
-                    data-list="proposals"
-                  >
-                    {PROPOSALS.map((proposal) => (
-                      <li
-                        key={proposal.id}
-                        className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2.5"
-                      >
-                        <span className="flex min-w-0 grow basis-64 flex-col">
-                          <span
-                            className="truncate text-body text-foreground"
-                            title={proposal.subject}
-                          >
-                            {proposal.subject}
-                            {proposal.version
-                              ? ` ${shortVersion(proposal.version)}`
-                              : ""}
-                          </span>
-                          <span className="text-caption text-muted-foreground min-[640px]:truncate">
-                            {proposal.summary}
-                          </span>
-                        </span>
-                        <div className="flex min-w-0 max-w-full items-center gap-3">
-                          <PersonLine
-                            person={proposal.by}
-                            detail={proposal.when}
-                          />
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            data-review-proposal={proposal.id}
-                            onClick={() =>
-                              data.reviewProposal
-                                ? data.reviewProposal(proposal.id)
-                                : navigate(
-                                    proposal.kind === "theme"
-                                      ? { surface: "theme", name: "event" }
-                                      : { surface: "story", name: "corporate" },
-                                  )
-                            }
-                          >
-                            {reviews ? "Review" : "View"}
-                          </Button>
-                        </div>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>
-                  <h2 className="text-subtitle">Design owners</h2>
-                </CardTitle>
-                <CardDescription>
-                  The people who can change and publish designs.
-                </CardDescription>
-              </CardHeader>
-              <CardContent>
-                {DESIGN_OWNERS.length === 0 ? (
-                  <p
-                    className="text-caption text-muted-foreground"
-                    data-design-owners-none=""
-                  >
-                    No one is named yet. Administrators change and publish every
-                    design.
-                  </p>
-                ) : null}
-                <ul className="flex flex-col divide-y divide-border empty:hidden">
-                  {DESIGN_OWNERS.map(({ person, scope }) => (
-                    <li
-                      key={person.id}
-                      className="flex items-center justify-between gap-3 py-2.5"
-                    >
-                      <PersonLine person={person} />
-                      <span
-                        className={cn("text-caption text-muted-foreground")}
-                      >
-                        {scope}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </CardContent>
-            </Card>
-          </div>
-        )}
-      </div>
-    </div>
-  );
-}

@@ -69,6 +69,8 @@ import {
   parsePersonalArea,
   parseCatalogArea,
   parseDesignArea,
+  parseDesignSystem,
+  parseDesignSystemList,
   parseDesignDefaults,
   parsePublicArea,
   parseProposal,
@@ -105,6 +107,8 @@ import {
   type PersonalAreaBody,
   type CatalogAreaBody,
   type DesignAreaBody,
+  type DesignSystem,
+  type DesignSystemList,
   type DesignDefaults,
   type PublicAreaBody,
   type PrincipalDisplay,
@@ -1572,6 +1576,10 @@ export interface ManagedClient {
   getCatalogArea(options?: ListOptions): Promise<Tagged<CatalogAreaBody>>;
   /** DG-320/DG-325: `GET /api/v1/design-area`, the Design root, its sections and the viewer. */
   getDesignArea(options?: ListOptions): Promise<Tagged<DesignAreaBody>>;
+  /** DG-603: `GET /api/v1/design-systems`, every design system the caller may read. */
+  getDesignSystems(signal?: AbortSignal): Promise<DesignSystemList>;
+  /** DG-603: `GET /api/v1/design-systems/{system}` (a package's document ID, or `base`). */
+  getDesignSystem(system: string, signal?: AbortSignal): Promise<DesignSystem>;
   /**
    * DG-325: makes the published design of `kind` named `name` the tenant's default of its kind
    * (`PUT /api/v1/admin/design-defaults`, administrators only); the defaults after the change.
@@ -3565,6 +3573,14 @@ export function createManagedClient(
       getTagged(
         `${V1}/design-area${query({ cursor, limit })}`,
         parseDesignArea,
+        signal,
+      ),
+    getDesignSystems: async (signal) =>
+      get(`${V1}/design-systems`, parseDesignSystemList, signal),
+    getDesignSystem: async (system, signal) =>
+      get(
+        `${V1}/design-systems/${encodeURIComponent(system)}`,
+        parseDesignSystem,
         signal,
       ),
     setDesignDefault: async ({ kind, name }) =>

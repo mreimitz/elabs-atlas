@@ -215,6 +215,45 @@ export const DESIGN_SECTIONS = [
   "documents",
 ] as const;
 export type DesignSection = (typeof DESIGN_SECTIONS)[number];
+/**
+ * DG-603: the pages of one design system, `#m/design/<system>/<page>`. The section words above
+ * are the former addresses: reserved, they never name a system, and the Design area redirects
+ * them (`src/design/design-system-routes.ts`).
+ */
+export const DESIGN_PAGES = [
+  "colours",
+  "type",
+  "logos",
+  "artwork",
+  "slides",
+  "documents",
+  "diagrams",
+  "usage",
+  "versions",
+] as const;
+export type DesignPage = (typeof DESIGN_PAGES)[number];
+/** The literal that names the built-in base design as a design system. */
+export const BASE_DESIGN_SYSTEM = "base";
+/**
+ * The reserved id of the designs in no design system (drafts, and designs not yet in a package):
+ * `#m/design/unfiled/<colours|slides|documents>[/<id>]` lists them. It has no overview page.
+ */
+export const UNFILED_DESIGN_SYSTEM = "unfiled";
+/** The pages that list a kind of design, and open one design as `<page>/<memberId>`. */
+export const DESIGN_LIST_PAGES = [
+  "colours",
+  "type",
+  "logos",
+  "slides",
+  "documents",
+] as const;
+export function isDesignSystemId(value: string): boolean {
+  return (
+    value === BASE_DESIGN_SYSTEM ||
+    value === UNFILED_DESIGN_SYSTEM ||
+    isCanonicalUuid(value)
+  );
+}
 const MANAGED_REVIEW_PREFIX = "m/review/";
 const MANAGED_FOLDER_REVIEW_PREFIX = "m/folder-review/";
 const MANAGED_PUBLICATION_PREFIX = "m/pub/";
@@ -320,7 +359,18 @@ export type Route =
    * `#m/design/<section>` and `#m/design/<section>/<uuid>` (one theme, story design or document
    * design; Artwork has no entries of its own).
    */
-  | { kind: "managed"; view: "design"; section?: DesignSection; id?: string }
+  | {
+      kind: "managed";
+      view: "design";
+      /** The former addresses (`#m/design/themes/<id>`); the area redirects them. */
+      section?: DesignSection;
+      id?: string;
+      /** DG-603: a design system's document ID or `base`, and the page of it. */
+      system?: string;
+      page?: DesignPage;
+      /** DG-603: one design of the page, `#m/design/<system>/<page>/<designId>`. */
+      member?: string;
+    }
   | { kind: "managed"; view: "review"; id: string }
   /** DG-181: `#m/folder-review/<uuid>`, one folder publication (a request, or one published). */
   | { kind: "managed"; view: "folder-review"; id: string }
@@ -663,10 +713,36 @@ export function parseRoute(hash: string): Route {
     (head === MANAGED_DESIGN || head.startsWith(`${MANAGED_DESIGN}/`))
   ) {
     // `m/design/<section>/<id>`: the first two parts are the prefix.
-    const [, , section, id, ...rest] = head.split("/");
+    const [, , section, id, member, ...rest] = head.split("/");
     if (!section) return { kind: "managed", view: "design" };
+    if (isDesignSystemId(section) && rest.length === 0) {
+      if (id === undefined)
+        return { kind: "managed", view: "design", system: section };
+      if (
+        member !== undefined &&
+        (DESIGN_LIST_PAGES as readonly string[]).includes(id) &&
+        isCanonicalUuid(member)
+      )
+        return {
+          kind: "managed",
+          view: "design",
+          system: section,
+          page: id as DesignPage,
+          member,
+        };
+      if (member !== undefined) return { kind: "managed", view: "design" };
+      if ((DESIGN_PAGES as readonly string[]).includes(id))
+        return {
+          kind: "managed",
+          view: "design",
+          system: section,
+          page: id as DesignPage,
+        };
+      return { kind: "managed", view: "design", system: section };
+    }
     if (
       (DESIGN_SECTIONS as readonly string[]).includes(section) &&
+      member === undefined &&
       rest.length === 0
     ) {
       const known = section as DesignSection;
@@ -948,7 +1024,7 @@ export function toHash(route: Route): string {
         case "projects":
           return `#${MANAGED_PROJECTS}`;
         case "design":
-          return `#${MANAGED_DESIGN}${route.section ? `/${route.section}${route.id && route.section !== "artwork" ? `/${route.id}` : ""}` : ""}`;
+          return `#${MANAGED_DESIGN}${route.system ? `/${route.system}${route.page ? `/${route.page}${route.member ? `/${route.member}` : ""}` : ""}` : route.section ? `/${route.section}${route.id && route.section !== "artwork" ? `/${route.id}` : ""}` : ""}`;
         case "review":
           return `#${MANAGED_REVIEW_PREFIX}${route.id}`;
         case "folder-review":

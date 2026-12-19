@@ -495,12 +495,41 @@ const newThemeStart = (page) =>
 const newThemeError = (page) =>
   newThemeDialog(page).locator('[data-slot="new-theme-refused"]');
 
+/**
+ * DG-603: the colours page of the design system that holds the corporate theme (its list of
+ * themes, with New theme and New draft), or `unfiled` when no system holds it.
+ */
+async function themesAddress(page, origin) {
+  await page.goto(`${origin}/#m/design`, { waitUntil: "domcontentloaded" });
+  const systems = await api(page, "GET", "/api/v1/design-systems");
+  const items = Array.isArray(systems.body)
+    ? systems.body
+    : (systems.body?.items ?? systems.body?.systems ?? []);
+  for (const system of items) {
+    const id = system.documentId ?? system.id;
+    const detail = await api(page, "GET", `/api/v1/design-systems/${id}`);
+    if (
+      (detail.body?.members ?? []).some(
+        (member) => member.kind === "theme" && /corporate/i.test(member.name),
+      )
+    )
+      return `#m/design/${id}/colours`;
+  }
+  return "#m/design/unfiled/colours";
+}
+
 async function openThemes(page, origin) {
-  await page.goto(`${origin}/#m/design/themes`, {
+  const address = await themesAddress(page, origin);
+  await page.goto(`${origin}/${address}`, {
     waitUntil: "domcontentloaded",
   });
   await page.reload({ waitUntil: "domcontentloaded" });
   await page.locator("[data-design-ready]").waitFor({ timeout: 30000 });
+  await page
+    .locator(
+      '[data-design-hosted] [data-surface="system"]:not([data-system-ready])',
+    )
+    .waitFor({ state: "detached", timeout: 30000 });
 }
 
 /** Opens New theme from the keyboard: focus on the button, Enter. */
@@ -650,7 +679,7 @@ async function newThemeChecks(page, browser, context, origin) {
     "New theme: a taken name says so, and nothing opens",
     (await newThemeError(page).innerText()) ===
       "Another theme already uses the id corporate. Choose another name." &&
-      /#m\/design\/themes/.test(page.url()),
+      /#m\/design\/[^/]+\/colours/.test(page.url()),
     await newThemeError(page).innerText(),
   );
   await settled(page);

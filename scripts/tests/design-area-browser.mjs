@@ -211,6 +211,16 @@ function designArea(role, defaults) {
       })),
     },
     defaults,
+    packages: [
+      {
+        documentId: SYSTEM_ID,
+        name: "corporate",
+        label: "Corporate",
+        version: "1.4.0",
+        publicationId: SYSTEM_PUBLICATION,
+        members: systemMembers(),
+      },
+    ],
   });
 }
 
@@ -322,6 +332,25 @@ async function serve(page, { role, scenario = "filled" }) {
       if (scenario === "absent")
         return json(route, 404, refusal("not-found", "Not found."));
       return json(route, 200, designArea(role, state.defaults));
+    }
+    if (method === "GET" && path.startsWith("/api/v1/design-systems")) {
+      // DG-603: the design systems read, answered from the typed fixtures the unit tests use.
+      const fixtures = await server.ssrLoadModule(
+        "/src/design/design-system-fixtures.ts",
+      );
+      const id = decodeURIComponent(path.split("/")[4] ?? "");
+      if (!id) return json(route, 200, fixtures.FIXTURE_DESIGN_SYSTEMS);
+      const found = fixtures.fixtureDesignSystem(id);
+      if (found && id === SYSTEM_ID)
+        found.members = systemMembers().map(
+          ({ changed: _changed, ...member }) => ({
+            ...member,
+            label: member.name,
+          }),
+        );
+      return found
+        ? json(route, 200, found)
+        : json(route, 404, refusal("not-found", "Not found."));
     }
     if (method === "GET" && path === "/api/v1/library") {
       const folderId = url.searchParams.get("folderId");
@@ -472,10 +501,17 @@ async function open({
   return { page, errors, api, close: () => context.close() };
 }
 
-const ready = (page) =>
-  page
+const ready = async (page) => {
+  await page
     .locator("[data-design-hosted][data-design-ready]")
     .waitFor({ timeout: 15_000 });
+  // A system page is ready when its own read has settled, not when the area's has.
+  await page
+    .locator(
+      '[data-design-hosted] [data-surface="system"]:not([data-system-ready])',
+    )
+    .waitFor({ state: "detached", timeout: 15_000 });
+};
 
 async function go(page, hash) {
   await page.evaluate((next) => (location.hash = next), hash);
@@ -661,8 +697,46 @@ const COLOUR_FORMS = [
   "var(--foreground)",
 ];
 
+// DG-603: the harness's one design system holds the corporate theme, the corporate story design
+// and the whitepaper document design. Plain (and any other design) is in no package, so it is
+// reached through `unfiled`, which proves that path. A system's pages list its members; one
+// design opens at `<page>/<design id>`.
+const SYSTEM_ID = "6f1d2c34-5b7e-4a90-8c12-3d4e5f60718a";
+const SYSTEM_PUBLICATION = "7a2e3d45-6c8f-4ba1-9d23-4e5f60718293";
+const SYSTEM_MEMBERS = [
+  ["themes", "corporate", "theme", "colours"],
+  ["stories", "corporate", "story-template", "slides"],
+  ["documents", "whitepaper", "document-design", "documents"],
+];
+const systemMembers = () =>
+  SYSTEM_MEMBERS.map(([section, name, kind]) => ({
+    kind,
+    documentId: byName(section, name).id,
+    name,
+    version: "1.4.0",
+    publicationId: SYSTEM_PUBLICATION,
+    changed: false,
+  }));
+const PAGE_OF = {
+  themes: "colours",
+  stories: "slides",
+  documents: "documents",
+};
+const isMember = (section, name) =>
+  SYSTEM_MEMBERS.some(([s, n]) => s === section && n === name);
+/** A system's list page of one kind of design (`unfiled`: the designs in no package). */
+const listHash = (section, system = SYSTEM_ID) =>
+  `#m/design/${system}/${PAGE_OF[section]}`;
+const unfiledHash = (section) => listHash(section, "unfiled");
+/** The address of a section as the steps once visited it: Design home, a list, or Artwork. */
+const sectionHash = (section) =>
+  section === null || section === undefined
+    ? "#m/design"
+    : section === "artwork"
+      ? `#m/design/${SYSTEM_ID}/artwork`
+      : listHash(section);
 const entryHash = (section, name) =>
-  `#m/design/${section}/${byName(section, name).id}`;
+  `${listHash(section, isMember(section, name) ? SYSTEM_ID : "unfiled")}/${byName(section, name).id}`;
 
 // What a deep link's skeleton draws, against what lands: [label, skeleton, landed, axes, index].
 // On a phone a pane may not exist; `desktop` marks those.
@@ -787,8 +861,8 @@ try {
     const timings = [];
     for (const [n, target] of [
       "#m/design",
-      "#m/design/themes",
-      "#m/design/documents",
+      listHash("themes"),
+      listHash("documents"),
     ].entries()) {
       // A full load of the address (a new document, never a same-page hash change), with the
       // browser's cache warm from the load before, as a person opening Design again. The time
@@ -818,7 +892,7 @@ try {
     async () => {
       const { page, errors, api, close } = await open({ role: "reader" });
       for (const section of [null, ...SECTIONS]) {
-        await go(page, `#m/design${section ? `/${section}` : ""}`);
+        await go(page, sectionHash(section));
         const where = section ?? "overview";
         assert.equal(await createActions(page), 0, `${where}: create action`);
         assert.equal(
@@ -838,11 +912,17 @@ try {
           null,
         );
       }
-      await go(page, "#m/design/documents");
-      assert.equal(await page.locator("[data-open^=document-]").count(), 2);
-      await go(page, "#m/design/stories");
+      // Every document design is listed once: the system's members, and those in no package.
+      await go(page, listHash("documents"));
+      const filed = await page.locator("[data-open^=document-]").count();
+      await go(page, unfiledHash("documents"));
+      assert.equal(
+        filed + (await page.locator("[data-open^=document-]").count()),
+        2,
+      );
+      await go(page, listHash("stories"));
       assert.equal(await page.locator("[data-open^=story-]").count(), 1);
-      await go(page, "#m/design/themes");
+      await go(page, listHash("themes"));
       assert.ok((await page.locator("[data-open^=theme-]").count()) >= 1);
       for (const [section, name, surface] of ENTRIES) {
         await go(page, entryHash(section, name));
@@ -978,11 +1058,14 @@ try {
     "stored looks: the cards draw each design's own picture, not a shared stand-in",
     async () => {
       const { page, errors, close } = await open({ role: "reader" });
-      await go(page, "#m/design/documents");
+      await go(page, unfiledHash("documents"));
       const picture = (name) =>
         page.locator(`[data-document-thumbnail="${name}"]`);
       await picture("plain").waitFor({ timeout: 15_000 });
       assert.equal(await picture("plain").locator("[data-art]").count(), 0);
+      const plain = await picture("plain").screenshot();
+      await go(page, listHash("documents"));
+      await picture("whitepaper").waitFor({ timeout: 15_000 });
       assert.ok(
         (await picture("whitepaper")
           .locator('[data-art="streak-light"]')
@@ -993,16 +1076,13 @@ try {
           .locator('[data-art="data-lines"]')
           .count()) > 0,
       );
-      const [plain, whitepaper] = await Promise.all([
-        picture("plain").screenshot(),
-        picture("whitepaper").screenshot(),
-      ]);
+      const whitepaper = await picture("whitepaper").screenshot();
       assert.notEqual(
         Buffer.compare(plain, whitepaper),
         0,
         "Plain and Whitepaper draw the same picture",
       );
-      await go(page, "#m/design/stories");
+      await go(page, listHash("stories"));
       const cover = page.locator('[data-story-cover="cover"]').first();
       await cover.waitFor({ timeout: 15_000 });
       await cover
@@ -1032,7 +1112,7 @@ try {
     async () => {
       const { page, errors, close } = await open({ role: "owner" });
       for (const section of ["themes", "artwork", "stories", "documents"]) {
-        await go(page, `#m/design/${section}`);
+        await go(page, sectionHash(section));
         const creates = await page.locator("[data-create-draft]").count();
         if (section === "documents") assert.ok(creates > 0, "New draft");
         else assert.equal(creates, 0, `${section}: New draft`);
@@ -1054,7 +1134,7 @@ try {
     async () => {
       const { page, errors, api, close } = await open({
         role: "admin",
-        hash: "#m/design/documents",
+        hash: listHash("documents"),
       });
       assert.ok((await createActions(page)) > 0, "New draft");
       assert.equal(
@@ -1094,21 +1174,23 @@ try {
           ),
         );
       assert.equal(new Set(metaTops).size, 1, `title rows: ${metaTops}`);
+      // Plain is in no package: its list is `unfiled`, and the default carries no button there.
+      await go(page, unfiledHash("documents"));
       assert.equal(
         await page.locator('[data-set-default="documents-plain"]').count(),
         0,
       );
-      await go(page, "#m/design/themes");
+      await go(page, listHash("themes"));
       assert.equal(
         await page.locator('[data-set-default="themes-corporate"]').count(),
         0,
       );
-      await go(page, "#m/design/stories");
+      await go(page, listHash("stories"));
       assert.equal(
         await page.locator('[data-set-default="stories-corporate"]').count(),
         0,
       );
-      await go(page, "#m/design/documents");
+      await go(page, listHash("documents"));
       await shot(page, "admin-documents-light-1280-filled");
       const button = page.locator('[data-set-default="documents-whitepaper"]');
       // The button is a sibling of the card's open button, never nested in it.
@@ -1120,7 +1202,8 @@ try {
       );
       await button.click();
       await page
-        .locator('[data-set-default="documents-plain"]')
+        .locator('li:has([data-open="document-whitepaper"]) [data-card-action]')
+        .getByText("Default", { exact: true })
         .waitFor({ timeout: 15_000 });
       assert.deepEqual(api.state.puts, [
         { kind: "document-design", name: "whitepaper" },
@@ -1138,9 +1221,14 @@ try {
         .getByText("Whitepaper is now the default")
         .waitFor({ timeout: 5_000 });
       await shot(page, "state-set-default-done-light-1280");
+      // The former default (Plain, in no package) now offers the button, on its own list.
+      await go(page, unfiledHash("documents"));
+      await page
+        .locator('[data-set-default="documents-plain"]')
+        .waitFor({ timeout: 15_000 });
       const dark = await open({
         role: "admin",
-        hash: "#m/design/documents",
+        hash: listHash("documents"),
         theme: "dark",
       });
       assert.equal(await dark.page.locator("[data-set-default]").count(), 1);
@@ -1159,7 +1247,7 @@ try {
       const { page, errors, close } = await open({
         role: "admin",
         scenario: "default-fails",
-        hash: "#m/design/documents",
+        hash: listHash("documents"),
       });
       await page.locator('[data-set-default="documents-whitepaper"]').click();
       await page
@@ -1170,13 +1258,6 @@ try {
           .locator('[data-set-default="documents-whitepaper"]')
           .isEnabled(),
         true,
-      );
-      assert.equal(
-        await page
-          .locator('li:has([data-open="document-plain"]) [data-card-action]')
-          .getByText("Default", { exact: true })
-          .count(),
-        1,
       );
       await shot(page, "state-part-error-light-1280");
       // POLISH 7: a toast reads in the page's font, not Sonner's system font stack.
@@ -1203,6 +1284,19 @@ try {
         };
       });
       assert.equal(fonts.toast, fonts.page, JSON.stringify(fonts.rules));
+      // Plain, in no package, is still the default on its own list.
+      await go(page, unfiledHash("documents"));
+      await page
+        .locator('li:has([data-open="document-plain"]) [data-card-action]')
+        .getByText("Default", { exact: true })
+        .waitFor({ timeout: 15_000 });
+      assert.equal(
+        await page
+          .locator('li:has([data-open="document-plain"]) [data-card-action]')
+          .getByText("Default", { exact: true })
+          .count(),
+        1,
+      );
       assert.deepEqual(errors, []);
       await close();
     },
@@ -1213,7 +1307,7 @@ try {
     async () => {
       const { page, errors, close } = await open({
         role: "admin",
-        hash: "#m/design/documents",
+        hash: listHash("documents"),
         viewport: PHONE,
       });
       assert.equal(await page.locator("[data-set-default]").count(), 0);
@@ -1227,12 +1321,9 @@ try {
     async () => {
       const held = await open({ scenario: "hold", wait: false });
       await held.page
-        .locator('[aria-busy="true"][aria-label="Loading"]')
+        .locator('[data-home-loading] [role="status"]')
         .waitFor({ timeout: 15_000 });
-      assert.equal(
-        await held.page.locator("[data-overview-skeleton]").count(),
-        1,
-      );
+      assert.equal(await held.page.locator("[data-home-loading]").count(), 1);
       await shot(held.page, "state-loading-light-1280");
       held.api.state.release();
       await ready(held.page);
@@ -1245,7 +1336,7 @@ try {
         wait: false,
       });
       await heldDark.page
-        .locator('[aria-busy="true"][aria-label="Loading"]')
+        .locator('[data-home-loading] [role="status"]')
         .waitFor({ timeout: 15_000 });
       await shot(heldDark.page, "state-loading-dark-1280");
       heldDark.api.state.release();
@@ -1255,14 +1346,12 @@ try {
 
       for (const theme of ["light", "dark"]) {
         const failing = await open({ scenario: "error", wait: false, theme });
-        const panel = failing.page.locator("[data-design-error]");
+        // DG-603: Design home's own error state (title, "Try again").
+        const panel = failing.page.getByText("The design systems did not load");
         await panel.waitFor({ timeout: 15_000 });
-        assert.ok(
-          (await panel.getByText("The Design area did not load").count()) > 0,
-        );
         await shot(failing.page, `state-error-${theme}-1280`);
         failing.api.recover();
-        await panel.getByRole("button", { name: "Retry" }).click();
+        await failing.page.getByRole("button", { name: "Try again" }).click();
         await ready(failing.page);
         await failing.page.locator("[data-section-cards]").waitFor();
         assert.deepEqual(failing.errors, []);
@@ -2033,34 +2122,27 @@ try {
               .count(),
             1,
           );
-          await page.locator("[data-design-entry]").first().waitFor();
-          const themes = page.locator("#managed-design-themes");
-          await themes.focus();
-          await page.keyboard.press("ArrowLeft");
-          await page
-            .locator(
-              `[data-design-entry="${byName("themes", "corporate").id}"]`,
-            )
-            .waitFor({ state: "hidden" });
-          assert.equal(
-            await page
-              .locator(
-                `[data-design-entry="${byName("themes", "corporate").id}"]`,
-              )
-              .isVisible(),
-            false,
-          );
-          await page.keyboard.press("ArrowRight");
-          const entry = page.locator(
-            `[data-design-entry="${byName("themes", "corporate").id}"]`,
-          );
+          // DG-603: the sidebar lists design systems (one entry each); an entry opens the
+          // system's overview, and the toolbar's one breadcrumb row reads Design › the system.
+          const entry = page.locator("[data-design-system-entry]").first();
           await entry.waitFor();
+          const systemId = await entry.getAttribute("data-design-system-entry");
+          assert.match(
+            (await entry.innerText()).trim(),
+            /^Corporate$/,
+            "the entry is the system's label, not a kind of design",
+          );
+          assert.equal(
+            await page.locator("[data-design-entry]").count(),
+            0,
+            "no per-kind tree is left",
+          );
           await entry.click();
           await page.waitForFunction(
             (hash) => location.hash === hash,
-            entryHash("themes", "corporate"),
+            `#m/design/${systemId}`,
           );
-          await page.locator('[data-surface="theme-editor"]').waitFor();
+          await page.locator("[aria-label='Design system']").first().waitFor();
           assert.deepEqual(
             await openTabs(),
             tabs,
@@ -2071,10 +2153,7 @@ try {
             /\s+/g,
             " ",
           );
-          assert.match(
-            crumbs,
-            mobile ? /Corporate/ : /Design Themes Corporate/,
-          );
+          assert.match(crumbs, mobile ? /Corporate/ : /Design Corporate/);
           assert.equal(
             await page.locator("[data-design-area] [data-design-bar]").count(),
             0,
@@ -2126,10 +2205,19 @@ try {
             .getByRole("button", { name: "Toggle Sidebar", exact: true })
             .first()
             .click();
-        await page.locator("[data-design-entry]").first().waitFor();
+        await page.locator("[data-design-system-entry]").first().waitFor();
         await shot(page, `global-long-name-${viewport.width}`);
         if (viewport.width > 768) {
-          await go(page, "#m/design/themes");
+          // DG-603: Design home's action (New design system) and a system's Colours list (New
+          // theme, New draft) are both in the global toolbar.
+          await go(page, "#m/design");
+          await toolbar.locator("[data-create-theme]").waitFor();
+          assert.equal(
+            await toolbar.locator("[data-create-theme]").count(),
+            1,
+            "home's action uses the global toolbar",
+          );
+          await go(page, listHash("themes"));
           await toolbar.locator("[data-create-theme]").waitFor();
           assert.equal(
             await toolbar.locator("[data-create-draft]").count(),
@@ -2286,25 +2374,6 @@ try {
         },
       );
 
-  await check("the overview's card counts share one line", async () => {
-    for (const theme of ["light", "dark"]) {
-      const { page, errors, close } = await open({ theme });
-      await page.locator("[data-card-count]").first().waitFor();
-      const lines = await page
-        .locator("[data-card-count]")
-        .evaluateAll((all) =>
-          all.map((count) => Math.round(count.getBoundingClientRect().bottom)),
-        );
-      assert.ok(lines.length >= 4, "the four cards");
-      assert.ok(
-        Math.max(...lines) - Math.min(...lines) <= 1,
-        `${theme}: ${lines}`,
-      );
-      assert.deepEqual(errors, []);
-      await close();
-    }
-  });
-
   await check("the Layouts count ends with its thumbnails", async () => {
     for (const viewport of [DESKTOP, { width: 1024, height: 820 }, PHONE]) {
       const { page, errors, close } = await open({
@@ -2406,13 +2475,12 @@ try {
       const { page, errors, close } = await open({
         role: "admin",
         scenario: "long-name",
-        hash: "#m/design/documents",
+        hash: listHash("documents"),
       });
       const actions = page.locator("[data-card-action]");
       await actions.first().waitFor();
-      const gaps = await page
-        .locator("li:has([data-card-action])")
-        .evaluateAll((all) =>
+      const measure = () =>
+        page.locator("li:has([data-card-action])").evaluateAll((all) =>
           all.map((card) => {
             const title = card.querySelector("[data-card-title] .truncate");
             const action = card.querySelector("[data-card-action] > *");
@@ -2425,6 +2493,11 @@ try {
             };
           }),
         );
+      // Whitepaper (Set as default) is the system's; Plain (Default) is in no package.
+      const filedGaps = await measure();
+      await go(page, unfiledHash("documents"));
+      await actions.first().waitFor();
+      const gaps = [...filedGaps, ...(await measure())];
       assert.deepEqual(gaps.map(({ action }) => action).sort(), [
         "Default",
         "Set as default",
@@ -2938,12 +3011,11 @@ try {
         for (let i = 0; i < 30; i += 1) {
           await page.keyboard.press("Tab");
           ring = await focusRing(page);
-          if (ring.open === "section-themes") break;
+          if (ring.open?.startsWith("system-")) break;
         }
-        assert.equal(
-          ring?.open,
-          "section-themes",
-          "Tab reaches the Themes card",
+        assert.ok(
+          ring?.open?.startsWith("system-"),
+          "Tab reaches a design system card",
         );
         assert.ok(ring.visible, `${theme}: no focus ring`);
         assert.ok(
@@ -2952,8 +3024,11 @@ try {
         );
         await shot(page, `keyboard-focus-${theme}-1280`);
         await page.keyboard.press("Enter");
-        await page.waitForFunction(() => location.hash === "#m/design/themes");
-        await page.locator("[data-surface=section]").waitFor();
+        await page.waitForFunction(
+          (open) => location.hash === `#m/design/${open.slice(7)}`,
+          ring.open,
+        );
+        await page.locator('[aria-label="Design system"]').waitFor();
         assert.deepEqual(errors, []);
         await close();
       }
@@ -3228,7 +3303,7 @@ try {
     "an empty media slot: dashed on the canvas, absent from a card",
     async () => {
       const { page, errors, close } = await open();
-      await page.locator("[data-open=section-stories]").click();
+      await go(page, listHash("stories"));
       await ready(page);
       const card = page.locator("[data-card-title]").first();
       await card.waitFor();
@@ -3466,9 +3541,9 @@ try {
           viewport,
         });
         for (const [name, hash] of [
-          ["themes", "#m/design/themes"],
-          ["stories", "#m/design/stories"],
-          ["documents", "#m/design/documents"],
+          ["themes", listHash("themes")],
+          ["stories", listHash("stories")],
+          ["documents", listHash("documents")],
           ["themes-corporate", entryHash("themes", "corporate")],
           ["stories-corporate", entryHash("stories", "corporate")],
           ["documents-plain", entryHash("documents", "plain")],
@@ -3559,7 +3634,9 @@ try {
   await check(
     "artwork fills its tile, a logo keeps its clear space",
     async () => {
-      const { page, errors, close } = await open({ hash: "#m/design/artwork" });
+      const { page, errors, close } = await open({
+        hash: sectionHash("artwork"),
+      });
       await page.locator("[data-artwork] img").first().waitFor();
       await page.waitForFunction(() =>
         [...document.querySelectorAll("[data-artwork] img")].every(
@@ -3675,7 +3752,7 @@ try {
       `a panel is drawn at its own shape, on its anchor's side at ${label}`,
       async () => {
         const { page, errors, close } = await open({
-          hash: "#m/design/artwork",
+          hash: sectionHash("artwork"),
           viewport,
         });
         await page.locator("[data-artwork] img").first().waitFor();
@@ -3754,10 +3831,11 @@ try {
       },
     );
 
-  // DG-325 (critic r7): the overview's section cards settle in rows of two or four, never one card
-  // alone on a row, and four only where four fit beside the rail. Its skeleton shares the grid.
+  // DG-325 (critic r7), DG-603: Design home's system cards settle in one column, or two where two
+  // fit beside the review panels (`xl`), never one card alone on a row. While the read runs the
+  // home shows the library's loading state in the same place; the grid replaces it.
   await check(
-    "the overview's cards keep a settled grid around 1180, and its skeleton matches",
+    "Design home's cards keep a settled grid, and its loading state gives way to it",
     async () => {
       const columnsOf = (page, grid) =>
         grid.evaluate((node) => {
@@ -3774,29 +3852,23 @@ try {
         });
       for (const [width, columns] of [
         [390, 1],
-        [640, 2],
-        [1024, 2],
-        [1100, 2],
-        [1179, 2],
-        [1180, 4],
-        [1181, 4],
-        [1280, 4],
-        [1920, 4],
+        [640, 1],
+        [1024, 1],
+        [1100, 1],
+        [1279, 1],
+        [1280, 2],
+        [1281, 2],
+        [1920, 2],
       ]) {
         const { page, errors, close } = await open({
           viewport: { width, height: 820 },
         });
-        const grid = page.locator("ul:has(> li > [data-open^=section-])");
+        const grid = page.locator("[data-section-cards]");
         const loaded = await columnsOf(page, grid);
         assert.equal(loaded.columns, columns, `${width}: cards across`);
-        assert.equal(loaded.cards, 4, `${width}: four cards`);
+        assert.equal(loaded.cards, 2, `${width}: a card for each system`);
         assert.equal(loaded.overflow, 0, `${width}: the grid overflows`);
-        if (columns === 4)
-          assert.ok(
-            loaded.narrowest >= 207.5,
-            `${width}: a card is ${loaded.narrowest} px wide`,
-          );
-        await noSidewaysScroll(page, `the overview at ${width}`);
+        await noSidewaysScroll(page, `Design home at ${width}`);
         assert.deepEqual(errors, []);
         await close();
       }
@@ -3807,20 +3879,16 @@ try {
           viewport: { width, height: 820 },
         });
         await held.page
-          .locator("[data-overview-skeleton]")
+          .locator("[data-home-loading]")
           .waitFor({ timeout: 15_000 });
-        const skeleton = await columnsOf(
-          held.page,
-          held.page.locator("[data-overview-skeleton] > ul").first(),
-        );
-        assert.equal(skeleton.columns, width === 1024 ? 2 : 4, `${width}`);
-        assert.equal(skeleton.cards, 4);
         held.api.state.release();
         await ready(held.page);
-        const grid = held.page.locator("ul:has(> li > [data-open^=section-])");
-        const loaded = await columnsOf(held.page, grid);
-        assert.equal(loaded.columns, skeleton.columns, `${width}`);
-        assert.ok(Math.abs(loaded.narrowest - skeleton.narrowest) <= 1);
+        await held.page.locator("[data-section-cards]").waitFor();
+        assert.equal(
+          await held.page.locator("[data-home-loading]").count(),
+          0,
+          `${width}: the loading state gives way to the cards`,
+        );
         assert.deepEqual(held.errors, []);
         await held.close();
       }
@@ -3885,7 +3953,7 @@ try {
   await check("artwork at 1024, and the agenda tile on a phone", async () => {
     for (const theme of ["light", "dark"]) {
       const wide = await open({
-        hash: "#m/design/artwork",
+        hash: sectionHash("artwork"),
         theme,
         viewport: { width: 1024, height: 820 },
       });
@@ -3895,7 +3963,7 @@ try {
       assert.deepEqual(wide.errors, []);
       await wide.close();
       const phone = await open({
-        hash: "#m/design/artwork",
+        hash: sectionHash("artwork"),
         theme,
         viewport: PHONE,
       });
@@ -3911,7 +3979,7 @@ try {
   await check("reduced motion: the cards do not move", async () => {
     const { page, errors, close } = await open({ reducedMotion: "reduce" });
     const motion = await page
-      .locator("[data-open^=section-]")
+      .locator("[data-open^=system-]")
       .first()
       .evaluate((node) => {
         const style = getComputedStyle(node);
@@ -3933,7 +4001,7 @@ try {
   // scroll on a phone, and the screenshot set.
   const SCREENS = [
     ["overview", "#m/design", true],
-    ...SECTIONS.map((s) => [s, `#m/design/${s}`, s !== "artwork"]),
+    ...SECTIONS.map((s) => [s, sectionHash(s), s !== "artwork"]),
     ...ENTRIES.map(([section, name]) => [
       `${section}-${name}`,
       entryHash(section, name),
@@ -3977,6 +4045,134 @@ try {
             await close();
           },
         );
+  // DG-603 slice b: Design home (`#m/design`) and a system's overview (`#m/design/<system>`), and the
+  // former addresses that now redirect.
+  await check(
+    "design systems: home, overview, pages and redirects",
+    async () => {
+      const { page, errors, api, close } = await open({ role: "admin" });
+      const fixtures = await server.ssrLoadModule(
+        "/src/design/design-system-fixtures.ts",
+      );
+      const id = fixtures.FIXTURE_CORPORATE_ID;
+      // Home: one lime primary, a download icon button, a card per system with its chips.
+      await page.locator("[data-design-system]").first().waitFor();
+      assert.equal(await page.locator("[data-create-theme]").count(), 1);
+      assert.equal(
+        await page.getByRole("button", { name: "New design system" }).count(),
+        1,
+      );
+      const cards = (await page.locator("[data-design-system]").allInnerTexts())
+        .join(" ")
+        .replace(/\s+/g, " ");
+      assert.match(cards, /Corporate/);
+      assert.match(cards, /Published 1\.4\.0/);
+      assert.match(cards, /Default for new work/);
+      assert.match(cards, /Used by 142 assets/);
+      assert.match(
+        await page.locator("body").innerText(),
+        /Waiting for review[\s\S]*Design owners/,
+      );
+      // The designs in no package (Plain at least) are one quiet line, and `unfiled` lists them.
+      const quiet = page.locator("[data-unfiled] a");
+      assert.match(
+        await quiet.innerText(),
+        /^\d+ designs? not in a design system$/,
+      );
+      await quiet.click();
+      await page.waitForFunction(() =>
+        location.hash.startsWith("#m/design/unfiled/"),
+      );
+      await page.locator("[aria-label='Design system']").first().waitFor();
+      await go(page, unfiledHash("documents"));
+      await page.locator('[data-open="document-plain"]').waitFor();
+      assert.equal(
+        await page.locator('[data-open="document-whitepaper"]').count(),
+        0,
+      );
+      // A system's colours page lists its theme members alone: no package group, and no story or
+      // document card of the same package; the trail names the system.
+      await go(page, listHash("themes"));
+      await page.locator('[data-open^="theme-"]').first().waitFor();
+      assert.equal(await page.locator("[data-design-package]").count(), 0);
+      assert.equal(
+        await page
+          .locator('[data-open^="story-"], [data-open^="document-"]')
+          .count(),
+        0,
+      );
+      assert.match(
+        await page.locator("[data-design-bar]").innerText(),
+        /Design[\s\S]*Corporate[\s\S]*Colours/,
+      );
+      await go(page, "#m/design");
+
+      await shot(page, "design-systems-home");
+      // Overview: one Edit primary, header actions named by tooltip, the blocks of the page.
+      await page
+        .locator(`[data-design-system] a[href="#m/design/${id}"]`)
+        .first()
+        .click();
+      await page.waitForFunction(
+        (hash) => location.hash === hash,
+        `#m/design/${id}`,
+      );
+      await page.locator("[data-system-edit]").waitFor();
+      assert.equal(await page.locator("[data-system-edit]").count(), 1);
+      const text = (await page.locator("body").innerText()).replace(
+        /\s+/g,
+        " ",
+      );
+      for (const word of [
+        "Published 1.4.0",
+        "All 16 colours",
+        "Health",
+        "Type",
+        "Logos",
+      ])
+        assert.ok(text.includes(word), `overview shows ${word}`);
+      assert.equal(
+        (await page.locator("[data-health-item]").count()) > 0,
+        true,
+      );
+      await shot(page, "design-systems-overview");
+      // A page draws the existing screen; there is no "coming soon".
+      await go(page, `#m/design/${id}/artwork`);
+      await page
+        .locator('[data-surface="artwork"], [data-design-ready]')
+        .first()
+        .waitFor();
+      assert.doesNotMatch(
+        await page.locator("body").innerText(),
+        /coming soon/i,
+      );
+      // Former addresses redirect and replace history (`go` waits for its own hash, so these
+      // set the address and wait for where it lands).
+      const theme = byName("themes", "corporate").id;
+      const plain = byName("documents", "plain").id;
+      const stranger = "11111111-2222-4333-8444-555555555555";
+      for (const [from, to] of [
+        ["#m/design/themes", "#m/design"],
+        ["#m/design/stories", "#m/design"],
+        ["#m/design/documents", "#m/design"],
+        ["#m/design/artwork", `#m/design/${id}/artwork`],
+        [`#m/design/themes/${theme}`, `#m/design/${id}/colours/${theme}`],
+        [
+          `#m/design/documents/${plain}`,
+          `#m/design/unfiled/documents/${plain}`,
+        ],
+        [`#m/design/documents/${stranger}`, "#m/design"],
+        ["#m/design/unfiled", "#m/design"],
+      ]) {
+        await page.evaluate(() => (location.hash = "#m/design"));
+        await page.evaluate((next) => (location.hash = next), from);
+        await page.waitForFunction((hash) => location.hash === hash, to);
+      }
+      assert.deepEqual(api.state.unexpected, []);
+      assert.deepEqual(errors, []);
+      await close();
+    },
+  );
 } finally {
   await browser.close();
   await server.close();

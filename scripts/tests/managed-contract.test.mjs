@@ -251,6 +251,13 @@ test("managed OpenAPI references, operation IDs and path identities are complete
       if (op.operationId === "downloadMcpSkill" && name === "skill") {
         assert.match(parameter.schema.pattern, /^\^\[a-z\]/);
         assert.ok(parameter.schema.maxLength > 0);
+      } else if (op.operationId === "getDesignSystem" && name === "system") {
+        // DG-603: a design system is a theme package's document ID or base.
+        assert.equal(
+          parameter.schema.pattern,
+          "^(?:base|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$",
+        );
+        assert.equal(parameter.schema.maxLength, 36);
       } else if (op.path.startsWith("/api/v1/design-transfers/")) {
         // DG-551: a link's token and a file's content hash, both fixed in form.
         assert.match(
@@ -727,6 +734,8 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/design-drafts/{documentId}/preview",
     "GET /api/v1/design-drafts/{documentId}/preview/page",
     "GET /api/v1/design-drafts/{documentId}/preview/pdf",
+    "GET /api/v1/design-systems",
+    "GET /api/v1/design-systems/{system}",
     "GET /api/v1/design-transfers/{token}/{file}",
     "GET /api/v1/diagrams/{documentId}/render-image",
     "GET /api/v1/documents",
@@ -3965,6 +3974,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "getDesignDraftPreview",
         "setDesignSamples",
         "uploadThemeFont",
+        // DG-603: read part overview.
+        "getDesignSystems",
+        "getDesignSystem",
       ],
     ],
     [
@@ -3986,6 +3998,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "getDesignDraftPreview",
         "setDesignSamples",
         "uploadThemeFont",
+        // DG-603: read part overview.
+        "getDesignSystems",
+        "getDesignSystem",
       ],
     ],
     // DG-335 (4.1.0): the comment, proposal and access facades.

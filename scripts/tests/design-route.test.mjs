@@ -49,3 +49,98 @@ test("each Design section and entry address opens that section or entry", () => 
     setManagedRoutes(false);
   }
 });
+
+// DG-603: `#m/design/<system>[/<page>]`. A system is a document id or `base`; the former section
+// words are reserved and never name a system.
+test("a design system and its pages round-trip; legacy words never parse as a system", () => {
+  setManagedRoutes(true);
+  try {
+    for (const system of [ID, "base"]) {
+      const overview = parseRoute(`#m/design/${system}`);
+      assert.deepEqual(overview, { kind: "managed", view: "design", system });
+      assert.equal(toHash(overview), `#m/design/${system}`);
+      for (const page of [
+        "colours",
+        "type",
+        "logos",
+        "artwork",
+        "slides",
+        "documents",
+        "diagrams",
+        "usage",
+        "versions",
+      ]) {
+        const route = parseRoute(`#m/design/${system}/${page}`);
+        assert.deepEqual(route, {
+          kind: "managed",
+          view: "design",
+          system,
+          page,
+        });
+        assert.equal(toHash(route), `#m/design/${system}/${page}`);
+      }
+    }
+    // An unknown page opens the system's overview; extra parts and unknown systems open home.
+    assert.deepEqual(parseRoute(`#m/design/${ID}/nonsense`), {
+      kind: "managed",
+      view: "design",
+      system: ID,
+    });
+    for (const hash of [
+      `#m/design/${ID}/colours/more`,
+      "#m/design/not-a-system",
+      "#m/design/Base",
+    ])
+      assert.deepEqual(parseRoute(hash), { kind: "managed", view: "design" });
+    for (const word of ["themes", "stories", "documents", "artwork"])
+      assert.equal(
+        parseRoute(`#m/design/${word}`).system,
+        undefined,
+        `${word} is no system`,
+      );
+  } finally {
+    setManagedRoutes(false);
+  }
+});
+
+// DG-603 contract change 2: one design of a page, and the reserved `unfiled` system.
+test("a design opens as a member of its page; `unfiled` is a system with three pages", () => {
+  setManagedRoutes(true);
+  try {
+    for (const system of [ID, "base", "unfiled"])
+      for (const page of ["colours", "type", "logos", "slides", "documents"]) {
+        const route = parseRoute(`#m/design/${system}/${page}/${ID}`);
+        assert.deepEqual(route, {
+          kind: "managed",
+          view: "design",
+          system,
+          page,
+          member: ID,
+        });
+        assert.equal(toHash(route), `#m/design/${system}/${page}/${ID}`);
+      }
+    const list = parseRoute("#m/design/unfiled/slides");
+    assert.deepEqual(list, {
+      kind: "managed",
+      view: "design",
+      system: "unfiled",
+      page: "slides",
+    });
+    assert.equal(toHash(list), "#m/design/unfiled/slides");
+    // `unfiled` alone parses as a system without a page (the area redirects it home)
+    assert.deepEqual(parseRoute("#m/design/unfiled"), {
+      kind: "managed",
+      view: "design",
+      system: "unfiled",
+    });
+    // a member needs a design id and a page that lists designs
+    for (const hash of [
+      `#m/design/${ID}/artwork/${ID}`,
+      `#m/design/${ID}/colours/not-an-id`,
+      `#m/design/${ID}/colours/${ID}/more`,
+    ])
+      assert.equal(parseRoute(hash).member, undefined, hash);
+  } finally {
+    setManagedRoutes(false);
+  }
+});

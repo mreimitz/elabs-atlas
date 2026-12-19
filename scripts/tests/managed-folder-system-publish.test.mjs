@@ -11,6 +11,16 @@ import {
   FOLDER_SYSTEM_PUBLISH_OPERATION,
 } from "../../server/managed/review-services.mjs";
 import { IDEMPOTENT_RESULTS } from "../../server/managed/repositories/platform.mjs";
+import {
+  FOLDER_SYSTEM_IN_PLACE_RULE,
+  inFolderSystemPlace,
+} from "../../server/managed/content-services.mjs";
+import { PERSONAL_ROOT_MARK } from "../../server/managed/asset-kinds.mjs";
+import { placementRefused } from "../../server/managed/catalog-documents.mjs";
+import { REFUSAL_RULES } from "../../server/managed/store-errors.mjs";
+import { invalid, withRule } from "../../server/managed/routes/domain.mjs";
+import { publicError } from "../../server/managed/routes/transport.mjs";
+import { RULE_HINTS } from "../../server/managed/mcp/errors.mjs";
 
 function untouched() {
   const calls = [];
@@ -114,4 +124,38 @@ test("DG-611: the folder publish keeps the proposal it submitted as its retry re
       () => bind(value),
       (e) => e.code === "unavailable",
     );
+});
+
+test("DG-611: a package lies in a folder-system place only in a Personal or team tree", () => {
+  // areaSlotsOf answers the slots nearest first; the last one names the tree's root.
+  assert.equal(inFolderSystemPlace([null, PERSONAL_ROOT_MARK]), true);
+  assert.equal(inFolderSystemPlace([PERSONAL_ROOT_MARK]), true);
+  // A team tree's root carries no slot.
+  assert.equal(inFolderSystemPlace([null, null]), true);
+  // The Design area (an official system), Public and the Catalog are not.
+  assert.equal(inFolderSystemPlace(["design-themes", "design-root"]), false);
+  assert.equal(inFolderSystemPlace([null, "design-root"]), false);
+  assert.equal(
+    inFolderSystemPlace([null, "public-assets", "public-root"]),
+    false,
+  );
+  assert.equal(inFolderSystemPlace(["catalog-root"]), false);
+  assert.equal(inFolderSystemPlace([]), false);
+});
+
+test("DG-611: a private draft of a folder design system is refused with its own rule on 400", () => {
+  assert.equal(FOLDER_SYSTEM_IN_PLACE_RULE, "folder-design-system-in-place");
+  assert.equal(REFUSAL_RULES[FOLDER_SYSTEM_IN_PLACE_RULE], 400);
+  const error = placementRefused(FOLDER_SYSTEM_IN_PLACE_RULE);
+  assert.equal(error.code, "invalid-input");
+  const answer = publicError(withRule(invalid(), error));
+  assert.equal(answer.status, 400);
+  assert.equal(answer.code, "invalid-request");
+  assert.equal(answer.rule, FOLDER_SYSTEM_IN_PLACE_RULE);
+  // An MCP client reading only the text learns the rule and what to do instead.
+  assert.match(
+    RULE_HINTS[FOLDER_SYSTEM_IN_PLACE_RULE],
+    /folder-design-system-in-place/,
+  );
+  assert.match(RULE_HINTS[FOLDER_SYSTEM_IN_PLACE_RULE], /publish/);
 });

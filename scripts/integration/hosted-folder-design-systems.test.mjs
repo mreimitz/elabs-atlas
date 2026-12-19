@@ -409,6 +409,46 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
   );
 
   await t.test(
+    "a published folder design system has no private draft: refused up front with its rule; nothing is written",
+    async () => {
+      const documents = () =>
+        w.store.read(async (tx) => {
+          const { rows } = await tx.query(
+            "SELECT count(*)::int AS n FROM documents",
+          );
+          return rows[0].n;
+        });
+      const count = await documents();
+      const member = parts.find((id) => id !== system.documentId);
+      const memberPublicationId = (await w.record(member)).publicationId;
+      assert.notEqual(memberPublicationId, null);
+      for (const who of [w.author, w.owner])
+        for (const input of [
+          // The whole package's next version.
+          { packageId: system.documentId },
+          // One of its designs, which would open inside a package draft.
+          { sourcePublicationId: memberPublicationId },
+        ]) {
+          const response = await w.post(who, "/api/v1/design-drafts", input);
+          assert.equal(response.status, 400, response.body);
+          assert.equal(response.json.code, "invalid-request");
+          assert.equal(
+            response.json.rule,
+            "folder-design-system-in-place",
+            response.body,
+          );
+        }
+      // Someone who may not read it learns nothing: the same 404 as an unknown ID.
+      const hidden = await w.post(nick, "/api/v1/design-drafts", {
+        packageId: system.documentId,
+      });
+      assert.equal(hidden.status, 404, hidden.body);
+      assert.equal(hidden.json.rule, undefined);
+      assert.equal(await documents(), count);
+    },
+  );
+
+  await t.test(
     "an official package never publishes this way, not even for a Design owner; nothing is written",
     async () => {
       const draft = await d.packageDraft(d.paula, {}, "9.9.9");

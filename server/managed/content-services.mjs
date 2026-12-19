@@ -87,6 +87,7 @@ import {
   requireKindsPlaceable,
 } from "./catalog-documents.mjs";
 import { assetKind, MAX_ASSET_SOURCE_BYTES } from "./asset-kinds.mjs";
+import { curatedRootSlot } from "./area-slots.mjs";
 import { requireYamlBounds } from "./safe-yaml.mjs";
 import { createDocumentResolution } from "./document-resolution.mjs";
 import { applyProfileSave, planProfileSave } from "./profile-save.mjs";
@@ -303,6 +304,20 @@ const DESIGN_SECTIONS = Object.freeze({
  * until DG-610 decides whether administrators allow design systems in Public (400).
  */
 export const FOLDER_SYSTEM_PUBLIC_RULE = "folder-design-system-public";
+/**
+ * DG-611: the rule a private draft of a design system in a folder meets (400). Such a system is
+ * changed where it lies and published in place by its owner and editors (review-services.mjs
+ * `publishFolderSystem`), and a private copy of it could never be proposed back.
+ */
+export const FOLDER_SYSTEM_IN_PLACE_RULE = "folder-design-system-in-place";
+/**
+ * DG-611: whether a folder with area slots `slots` (catalog-documents.mjs `areaSlotsOf`, nearest
+ * first) holds design systems in folders: its tree's root is none of the curated roots (Public,
+ * Catalog, Design), so it lies in a Personal or team tree, as review-services.mjs
+ * `folderSystemPlace` decides.
+ */
+export const inFolderSystemPlace = (slots) =>
+  slots.length > 0 && !curatedRootSlot(slots.at(-1));
 /**
  * Whether package document `doc` (`followerCandidates`) is the workspace's (an official system in
  * the Design area), not a person's draft or a design system in a folder. DG-611: a folder system
@@ -2472,6 +2487,7 @@ export function createContentServices(config) {
     const d = f.documents[packageId];
     if (d.kind !== "design-package" || !d.publicationId)
       throw new StoreError("not-found");
+    await refuseFolderSystemDraft(tx, state, d);
     const members = await tx.designRecords.packageMemberDocuments(packageId);
     for (const folderId of new Set([
       d.folderId,
@@ -2479,6 +2495,22 @@ export function createContentServices(config) {
     ]))
       if (await mayDraftIn(tx, actor, state, folderId)) return d;
     throw new StoreError("not-found");
+  }
+  /**
+   * DG-611: refuses a private draft of package document `d` (a `document.read` fact) when it is a
+   * design system in a folder (`inFolderSystemPlace`): 400 `invalid-input` with rule
+   * `folder-design-system-in-place`. Its owner and editors change the package and its designs
+   * where they lie and publish them in place (review-services.mjs `publishFolderSystem`); a
+   * private copy could never be proposed back (`submitFacts` takes only the package itself). Asked
+   * only of someone who may read the package, so it tells nothing an unknown ID would not, and
+   * before anything is written.
+   */
+  async function refuseFolderSystemDraft(tx, state, d) {
+    if (
+      d.folderId &&
+      inFolderSystemPlace(await areaSlotsOf(tx, c, state, d.folderId))
+    )
+      throw placementRefused(FOLDER_SYSTEM_IN_PLACE_RULE);
   }
   /** DG-547: the `DesignDraft` answer of the actor's existing private draft `documentId`. */
   async function openDraftAnswer(tx, actor, state, documentId, packageDraftId) {
@@ -2514,6 +2546,7 @@ export function createContentServices(config) {
    * their newest one based on its current version, else a new one. `{ documentId, answer }`.
    * Decided before anything is written, and again under the package lock, where a second call at
    * the same time finds the first one's draft.
+   * DG-611: a design system in a folder has no private draft (`draftablePackage` refuses it).
    */
   async function packageDraft({ actor, packageId, requestId, input = {} }) {
     commandAudit(actor, "copy.create", requestId);
@@ -2570,6 +2603,12 @@ export function createContentServices(config) {
         kind: "document",
         id: memberDocumentId,
       });
+      // DG-611: a design of a design system in a folder is changed where it lies, as its package.
+      const p = await authorized(tx, actor, state, "document.read", {
+        kind: "document",
+        id: packageId,
+      });
+      await refuseFolderSystemDraft(tx, state, p.documents[packageId]);
       if (
         !(await mayDraftIn(
           tx,

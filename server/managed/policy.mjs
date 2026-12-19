@@ -1209,6 +1209,14 @@ function inDesignArea(ctx, folderId) {
   return slotOf(record(ctx, "folders", boundaryId)) === DESIGN_ROOT_SLOT;
 }
 /**
+ * DG-611: whether a folder may hold a design system in a folder: a Personal or team folder, so
+ * neither the Design area nor the Public area (both curated roots, `publicArea`).
+ */
+function folderDesignSystemFolder(ctx, folderId) {
+  const { boundaryId } = folderRole(ctx, folderId);
+  return !publicArea(ctx, boundaryId);
+}
+/**
  * The folder's owners and the document's assigned owner review a proposal. In the Design area
  * the named design owners alone do (owner decision H7, DG-326): the owner of record of a seeded
  * or formerly owned design holds no review right through that.
@@ -1218,12 +1226,27 @@ function inDesignArea(ctx, folderId) {
  * each of them (`memberFolderIds`, the submit's member snapshot). A proposal that changes no
  * member (its label only) is reviewed where the package lies, as any design. A proposal whose
  * member folders are not in the facts is reviewed by nobody.
+ *
+ * DG-611 (owner decision 2026-12-19, RS-50 asset and scope, line 31): a design system in a folder
+ * publishes its versions without review. When the package and every member it changes lie in
+ * Personal or team folders (none in the Design area or the Public area), its owner of record and
+ * whoever may edit each of those folders (contributor or folder owner) approve, their own proposal
+ * too. An official package, and any package with a member in the Design or Public area, keeps
+ * the rule above exactly.
  */
 function reviewer(ctx, target, p) {
   const value = access(ctx, target.folderId);
   if (target.kind === "design-package") {
     const folderIds = p?.memberFolderIds;
     if (!Array.isArray(folderIds)) return false;
+    const all = [target.folderId, ...folderIds];
+    if (all.every((id) => folderDesignSystemFolder(ctx, id)))
+      return all.every(
+        (id) =>
+          roles.indexOf(folderRole(ctx, id).role) >=
+            roles.indexOf("contributor") ||
+          (id === target.folderId && target.ownerId === ctx.actor.id),
+      );
     return (folderIds.length ? folderIds : [target.folderId]).every(
       (id) =>
         inDesignArea(ctx, id) && folderRole(ctx, id).role === "folder-owner",

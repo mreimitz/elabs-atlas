@@ -729,9 +729,9 @@ test("owner ruling 2026-11-09: a direct folder publication waits for an unfinish
   assert.equal(leftOut.leaveOut, true);
   assert.equal(leftOut.enabled, false);
   assert.doesNotMatch(leftOut.label, /anyway/i);
-  // Critic round 3, POLISH 1: the held confirm steps back, so Open and Check again lead.
-  assert.equal(fp.confirmVariant(preview), "outline");
-  assert.equal(fp.confirmVariant(leaving), "outline");
+  // Critic round 3, POLISH 1: the held confirm steps back to the gray plate (DG-614), so Open and Check again lead.
+  assert.equal(fp.confirmVariant(preview), "secondary");
+  assert.equal(fp.confirmVariant(leaving), "secondary");
   assert.equal(fp.confirmVariant({ ...base, mode: "direct" }), undefined);
   assert.equal(fp.confirmVariant(null), undefined);
 

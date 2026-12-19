@@ -9,8 +9,10 @@
  *   its secondary action (Cancel unless named) then its primary action, on the right, and in
  *   that order on a phone too (stacked, secondary on top). The destructive variant draws the
  *   primary action red.
- *   Optional `actions` (extra outline buttons that never close) sit between them, and optional
- *   `footerStart` (a hint or status line) sits at the start of the row.
+ *   Optional `actions` (extra buttons that never close) sit between them, and optional
+ *   `footerStart` (a hint or status line) sits at the start of the row. Close, the secondary
+ *   action and the extra actions are brand-ui's gray plate (`secondary`), never an outline
+ *   (the controls rule, DG-614).
  * - Focus on open (`focusOnOpen`): the first input (for a radio, its group's checked radio),
  *   else the dialog itself; never Cancel or any other footer button, so a red button is never
  *   one Enter away.
@@ -261,11 +263,12 @@ export interface DialogShellAction {
   /** A test hook, as `data-slot` on the button. */
   slot?: string;
   /**
-   * The primary action drawn as an outline while it cannot be used, so the action the person
-   * can take carries the colour instead (a held publication, critic round 3). Unset: the
-   * dialog's own (default, or red for a destructive confirm).
+   * The primary action drawn as the gray plate while it cannot be used, so the action the
+   * person can take carries the colour instead (a held publication, critic round 3; DG-614
+   * replaced the outline it used to step back to). Unset: the dialog's own (default, or red for
+   * a destructive confirm).
    */
-  variant?: "outline";
+  variant?: "secondary";
 }
 
 /** A secondary action; it closes the dialog after `onClick` unless `closes` is false. */
@@ -299,7 +302,7 @@ interface DialogShellBase extends ContentProps {
    */
   onCloseAutoFocus?: ContentProps["onCloseAutoFocus"];
   /**
-   * Extra outline buttons in the footer, in array order: secondary, ...actions, primary (or
+   * Extra gray-plate buttons in the footer, in array order: secondary, ...actions, primary (or
    * ...actions, Close). They never close the dialog by themselves.
    */
   actions?: readonly DialogShellAction[];
@@ -416,12 +419,12 @@ export const DIALOG_FOOTER_CLASS = "flex-col sm:flex-row";
 /** The footer row with `footerStart`: the hint at the start, the buttons grouped at the end. */
 export const DIALOG_FOOTER_START_CLASS = "sm:items-center sm:justify-between";
 
-/** An extra footer action: outline, never closing; busy disables it like the primary. */
+/** An extra footer action: the gray plate, never closing; busy disables it like the primary. */
 function ActionButton({ action }: { action: DialogShellAction }) {
   return (
     <Button
       type="button"
-      variant="outline"
+      variant="secondary"
       disabled={action.disabled || action.busy}
       aria-busy={action.busy || undefined}
       aria-disabled={action.ariaDisabled || undefined}
@@ -841,7 +844,7 @@ const ContentDialog = forwardRef<
             <DialogClose asChild>
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 data-slot="dialog-shell-close"
               >
                 {props.closeLabel ?? DIALOG_SHELL_LABELS.close}
@@ -859,7 +862,7 @@ const ContentDialog = forwardRef<
     const secondaryButton = (
       <Button
         type="button"
-        variant="outline"
+        variant="secondary"
         disabled={secondary?.disabled}
         aria-busy={secondary?.busy || undefined}
         aria-disabled={secondary?.ariaDisabled || undefined}

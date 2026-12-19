@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-12-19T13:04:20Z"
+timestamp: "2026-12-19T14:59:36Z"
 status: "current"
 ---
 
@@ -927,6 +927,22 @@ Completed 2026-12-08. Roadmap item: [DG-580](/Roadmap/completed/DG-580-create-wi
 - `src/home/create/`
 - `src/shell/dialog-shell.tsx`
 - `src/chart/chart-create-model.mjs`
+
+### DG-614 — Dialog footer buttons follow the controls rule
+
+Completed 2026-12-19. Roadmap item: [DG-614](/Roadmap/completed/DG-614-dialog-footer-buttons-follow/item.md).
+
+**Shipped:** Every shared-shell dialog draws Cancel, Close and its extra footer actions as gray plates, never outline buttons; the held folder-publish confirm is a plate too; the focused accent button's indicator was measured in Light and Dark and kept (walk dialogShellWalk 149/149, craft review PASS)
+
+**Planned vs delivered:** The held-primary option was renamed to secondary instead of removed: one caller existed (folder publish held by an unfinished story), lead ruling 2026-12-19; Focus ring kept unchanged: the olive contour meets 3:1 in Light (8.70 page, 9.08 card), the lime ring in Dark (12.46); recolouring the ring would hide it in Dark
+
+**Known gaps:** About 360 outline-variant uses outside dialog footers (badges, toggle groups, body buttons such as publish Open and Check again) are untouched; Light-theme lime ring is 1.36:1 against its gap; a ring that reads on its own in Light is a pack or brand-ui theme decision, handed off in the item log
+
+**Where the code lives:**
+
+- `src/shell/`
+- `src/interaction/`
+- `src/managed/`
 
 ### DG-68 — Shell polish
 

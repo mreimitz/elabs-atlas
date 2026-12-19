@@ -1080,7 +1080,7 @@ function EditModal({
             session.kind === "diagram" || adding ? undefined : (
               <Button
                 type="button"
-                variant="outline"
+                variant="secondary"
                 data-slot="element-edit-delete"
                 className="self-start"
                 onClick={() => setConfirmDelete(true)}

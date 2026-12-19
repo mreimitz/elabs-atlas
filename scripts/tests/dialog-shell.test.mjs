@@ -326,18 +326,79 @@ test("a destructive confirm opens with focus on the dialog, not Cancel, and draw
   await view.unmount();
 });
 
-test("a primary that cannot be used may step back to an outline; unset it keeps the dialog's colour (critic round 3)", async () => {
+/**
+ * DG-614 — the controls rule allows three button kinds (accent, gray plate, bare icon) and no
+ * outline buttons. brand-ui's gray plate is `secondary`: a `bg-secondary` fill and an inset ring
+ * whose colour is transparent by default; its outline is `border-button-outline-border`.
+ */
+const isPlate = (button, name) => {
+  assert.match(
+    button.className,
+    /\bbg-secondary\b/,
+    `${name} is the gray plate`,
+  );
+  assert.doesNotMatch(
+    button.className,
+    /\bborder-button-outline-border\b|(^|\s)border(\s|$)/,
+    `${name} draws no outline`,
+  );
+};
+
+test("Cancel, Close and the extra footer actions are the gray plate, never an outline (DG-614)", async () => {
+  const form = await mount({
+    size: "md",
+    title: "Rename",
+    primary: { label: "Rename" },
+    actions: [{ label: "Preview", slot: "extra" }],
+    onSubmit: (event) => event.preventDefault(),
+    children: h("div", null, field("name")),
+  });
+  const [cancel, extra, primary] = form.footerButtons;
+  assert.equal(cancel.textContent, "Cancel");
+  isPlate(cancel, "Cancel");
+  assert.equal(extra.textContent, "Preview");
+  isPlate(extra, "an extra action");
+  assert.match(
+    primary.className,
+    /\bbg-primary\b/,
+    "the primary keeps the accent",
+  );
+  await form.unmount();
+  const destructive = await mount({
+    size: "sm",
+    variant: "destructive",
+    title: "Move to Trash?",
+    primary: { label: "Move to Trash" },
+    children: h("p", null, "Plan.yaml"),
+  });
+  isPlate(destructive.footerButtons[0], "a destructive confirm's Cancel");
+  await destructive.unmount();
+  const readOnly = await mount({
+    size: "lg",
+    variant: "read-only",
+    title: "Properties",
+    actions: [{ label: "Copy" }],
+    children: h("p", null, "architecture"),
+  });
+  const [copy, close] = readOnly.footerButtons;
+  isPlate(copy, "a read-only dialog's extra action");
+  assert.equal(close.textContent, "Close");
+  isPlate(close, "Close");
+  await readOnly.unmount();
+});
+
+test("a primary that cannot be used may step back to the gray plate; unset it keeps the dialog's colour (critic round 3, DG-614)", async () => {
   const view = await mount({
     size: "sm",
     title: "Publish folder to Public",
-    primary: { label: "Publish now", disabled: true, variant: "outline" },
+    primary: { label: "Publish now", disabled: true, variant: "secondary" },
     children: h("p", null, "A story here cannot be published yet."),
   });
   const confirm = view.footerButtons.at(-1);
   assert.equal(confirm.textContent, "Publish now");
   assert.equal(confirm.disabled, true);
   assert.doesNotMatch(confirm.className, /\bbg-primary\b/);
-  assert.match(confirm.className, /\bborder-button-outline-border\b/);
+  isPlate(confirm, "the held primary");
   await view.unmount();
   const plain = await mount({
     size: "sm",

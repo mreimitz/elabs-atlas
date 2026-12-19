@@ -60697,6 +60697,77 @@ async function dialogShellWalk(origin, { admin, adminName }) {
       );
       const keyName = `E2E shell key ${suffix} ${shade}`;
       await create.getByLabel("Name").fill(keyName);
+      // DG-614: Cancel is the gray plate (a fill, no border), never an outline, and the focused
+      // accent button draws brand-ui's compound focus indicator: the ring past a page-coloured
+      // gap, and the contour hairline outside it (the edge that clears 3:1 in Light).
+      const footerFacts = await create.evaluate((dialog) => {
+        const style = (el) => (el ? getComputedStyle(el) : null);
+        const cancel = style(
+          dialog.querySelector('[data-slot="dialog-shell-secondary"]'),
+        );
+        const primary = dialog.querySelector(
+          '[data-slot="dialog-shell-primary"]',
+        );
+        return {
+          cancelBorder: cancel?.borderTopWidth,
+          cancelFill: cancel?.backgroundColor,
+          primaryFill: style(primary)?.backgroundColor,
+        };
+      });
+      check(
+        `${name("Create an API key")}: Cancel is the gray plate, no outline (DG-614)`,
+        footerFacts.cancelBorder === "0px" &&
+          !/^rgba\(0, 0, 0, 0\)$|transparent/.test(
+            footerFacts.cancelFill ?? "",
+          ) &&
+          footerFacts.cancelFill !== footerFacts.primaryFill,
+        JSON.stringify(footerFacts),
+      );
+      await create.locator('[data-slot="dialog-shell-secondary"]').focus();
+      await admin.keyboard.press("Tab");
+      const primaryButton = create.locator(
+        '[data-slot="dialog-shell-primary"]',
+      );
+      await verify(`${name("Create an API key")}: Tab reaches Create key`, () =>
+        expect(primaryButton).toBeFocused(),
+      );
+      // The button transitions its box-shadow: wait for the ring to arrive (a spread above 0px)
+      // before measuring, or the first frame reads as no ring at all.
+      const ringDrawn = (shadow) =>
+        /0px 0px 0px [1-9]\d*(\.\d+)?px/.test(shadow ?? "");
+      await expect
+        .poll(
+          async () =>
+            ringDrawn(
+              await primaryButton.evaluate(
+                (b) => getComputedStyle(b).boxShadow,
+              ),
+            ),
+          { timeout: 5000 },
+        )
+        .toBe(true);
+      const ring = await primaryButton.evaluate((button) => {
+        const css = getComputedStyle(button);
+        return {
+          focusVisible: button.matches(":focus-visible"),
+          ring: css.boxShadow,
+          outlineStyle: css.outlineStyle,
+          outlineWidth: css.outlineWidth,
+          outlineColor: css.outlineColor,
+          outlineOffset: css.outlineOffset,
+        };
+      });
+      report.focusRing ??= {};
+      report.focusRing[shade] = ring;
+      check(
+        `${name("Create an API key")}: the focused accent button draws the ring and its contour (DG-614)`,
+        ring.focusVisible &&
+          ringDrawn(ring.ring) &&
+          ring.outlineStyle === "solid" &&
+          ring.outlineWidth !== "0px",
+        JSON.stringify(ring),
+      );
+      await shot(admin, `dialog-shell-footer-${shade}`);
       await create
         .getByRole("button", { name: "Create key", exact: true })
         .click();

@@ -1262,13 +1262,13 @@ export function heldByUnfinished(
 
 /**
  * How the confirm is drawn: held by an unfinished story it cannot be used, so it steps back to an
- * outline and the alert's Open and Check again lead (critic round 3, POLISH 1). Otherwise the
- * dialog's own primary.
+ * gray plate and the alert's Open and Check again lead (critic round 3, POLISH 1; the plate
+ * replaced an outline in DG-614). Otherwise the dialog's own primary.
  */
 export function confirmVariant(
   preview: Pick<FolderPublicationPreview, "mode" | "items"> | null | undefined,
-): "outline" | undefined {
-  return preview && heldByUnfinished(preview) ? "outline" : undefined;
+): "secondary" | undefined {
+  return preview && heldByUnfinished(preview) ? "secondary" : undefined;
 }
 
 export function submitAction(

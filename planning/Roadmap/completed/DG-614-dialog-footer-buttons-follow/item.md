@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Dialog footer buttons follow the controls rule"
 description: "Every dialog drawn by the shared dialog shell shows Cancel, Close and its extra footer actions as gray plates instead of outline buttons, and a focused accent button shows a focus ring that stands apart from its lime fill, in Light and Dark."
 tags: ["roadmap", "DG-614"]
-timestamp: "2026-12-19T14:39:29Z"
-status: "planned"
+timestamp: "2026-12-19T14:59:36Z"
+status: "done"
 mcp: "n/a: changes how dialog buttons look; adds no hosted capability"
 ---
 
@@ -20,10 +20,10 @@ The controls rule allows three button kinds (accent, gray plate, bare icon) and 
 
 ## Milestones
 
-- [ ] The shell's secondary (Cancel), read-only Close and extra footer actions use the gray plate; the disabled-primary outline (DialogShellAction.variant) is decided and recorded; the shell's unit tests assert the variants
-- [ ] A focused accent button shows a ring that is distinguishable from its fill in Light and Dark (contrast measured and recorded), changed through a token or the shell, never by hand-stacked ring classes
-- [ ] Callers that draw their own outline footer buttons inside a shell dialog are found by search and moved to the gray plate, or each kept one is recorded with its reason
-- [ ] node scripts/audit-ui.mjs passes, and a walk step on one shell dialog proves the plate variant and the focused primary's ring with Light and Dark captures
+- [x] The shell's secondary (Cancel), read-only Close and extra footer actions use the gray plate; the held-primary option (DialogShellAction.variant) is renamed to "secondary" and draws the plate (lead ruling 2026-12-19, one caller); the shell's unit tests assert the variants
+- [x] A focused accent button shows an indicator distinguishable from its fill in Light and Dark, contrast measured and recorded: the brand-ui focus ring is kept unchanged (the olive contour carries Light, the lime ring carries Dark), with a theme hand-off note, never hand-stacked ring classes
+- [x] Callers that draw their own outline footer buttons inside a shell dialog are found by search and moved to the gray plate, or each kept one is recorded with its reason
+- [x] node scripts/audit-ui.mjs passes, and a walk step on one shell dialog proves the plate variant and the focused primary's ring with Light and Dark captures
 
 ## Plan (to the lead before code)
 

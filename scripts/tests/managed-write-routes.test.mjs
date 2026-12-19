@@ -183,6 +183,27 @@ function fakeWrites(state) {
       record("sendAssetShareEmail", input);
       return { value: { results: [] } };
     },
+    // DG-611: a folder's design system; each answers the FolderDesignSystem state.
+    getFolderDesignSystem: async (input) => {
+      record("getFolderDesignSystem", input);
+      return { folderId: input.folderId, own: null, nearest: null };
+    },
+    setFolderDesignSystem: async (input) => {
+      record("setFolderDesignSystem", input);
+      return {
+        folderId: input.folderId,
+        own: { packageId: input.input.packageId, setBy: actor.id, setAt: "x" },
+        nearest: {
+          packageId: input.input.packageId,
+          folderId: input.folderId,
+          inherited: false,
+        },
+      };
+    },
+    clearFolderDesignSystem: async (input) => {
+      record("clearFolderDesignSystem", input);
+      return { folderId: input.folderId, own: null, nearest: null };
+    },
     renameFolder: async (input) => {
       record("renameFolder", input);
       if (state.fail) throw state.fail;
@@ -2058,6 +2079,142 @@ test("folder rename: PATCH under If-Match returns the folder with its new ETag; 
     const refused = await patch();
     assertError(refused, status, code);
     if (message) assert.equal(refused.json.error, message);
+  }
+  state.fail = null;
+});
+
+test("DG-611 folder design system: GET reads, PUT and DELETE need CSRF and refuse If-Match; refusals map without leaking", async (t) => {
+  const path = `/api/v1/folders/${id}/design-system`;
+  assert.equal(managedRoute(path, "GET").name, "folder-design-system-get");
+  assert.equal(managedRoute(path, "PUT").name, "folder-design-system-set");
+  assert.equal(managedRoute(path, "DELETE").name, "folder-design-system-clear");
+  assert.equal(managedRoute(path, "POST"), undefined);
+  assert.equal(managedRoute(path, "PATCH"), undefined);
+  const state = newState();
+  const { port } = await running(t, { state });
+  const packageId = randomUUID();
+  const send = (method, extra = {}, body) => {
+    const headers = {
+      Cookie: cookie(),
+      Origin: ORIGIN,
+      "X-CSRF-Token": CSRF,
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    };
+    for (const [key, value] of Object.entries(extra))
+      if (value === undefined) delete headers[key];
+      else headers[key] = value;
+    return call(port, path, {
+      method,
+      headers:
+        body === undefined
+          ? headers
+          : { ...headers, "Content-Length": Buffer.byteLength(body) },
+      body,
+    });
+  };
+  const put = (extra = {}, body = JSON.stringify({ packageId })) =>
+    send("PUT", extra, body);
+  const del = (extra = {}) => send("DELETE", extra);
+  const get = (extra = {}) =>
+    call(port, path, { headers: { Cookie: cookie(), ...extra } });
+
+  // Anonymous, a foreign Origin, a wrong CSRF token, an If-Match, a retry key and a
+  // malformed folder ID are refused before any service.
+  for (const send of [put, del]) {
+    assertError(
+      await send({ Cookie: undefined }),
+      401,
+      "authentication-required",
+    );
+    assertError(
+      await send({ Origin: "https://evil.example" }),
+      403,
+      "csrf-invalid",
+    );
+    assertError(await send({ "X-CSRF-Token": "x".repeat(43) }), 403, "csrf-invalid");
+    assertError(await send({ "If-Match": ETAG }), 400, "invalid-request");
+    assertError(
+      await send({ "Idempotency-Key": randomUUID() }),
+      400,
+      "invalid-request",
+    );
+  }
+  assertError(
+    await call(port, "/api/v1/folders/not-a-uuid/design-system", {
+      headers: { Cookie: cookie() },
+    }),
+    400,
+    "invalid-request",
+  );
+  assertError(
+    await call(port, path, { headers: {} }),
+    401,
+    "authentication-required",
+  );
+  assert.equal(state.calls.length, 0, "no refusal reached the service");
+
+  // GET: a read, no CSRF check; the service's answer as the body.
+  const csrfChecks = state.csrfChecks;
+  const read = await get();
+  assert.equal(read.status, 200, read.body);
+  assert.deepEqual(read.json, { folderId: id, own: null, nearest: null });
+  assert.deepEqual(state.calls.at(-1), {
+    name: "getFolderDesignSystem",
+    actor,
+    folderId: id,
+  });
+  assert.equal(state.csrfChecks, csrfChecks);
+
+  // PUT: the body as sent, an audit request ID, 200 with the state.
+  const set = await put();
+  assert.equal(set.status, 200, set.body);
+  assert.equal(set.json.own.packageId, packageId);
+  assert.equal(set.headers.etag, undefined);
+  const sent = state.calls.at(-1);
+  assert.equal(sent.name, "setFolderDesignSystem");
+  assert.equal(sent.folderId, id);
+  assert.deepEqual(sent.input, { packageId });
+  assert.match(sent.requestId, /^[0-9a-f-]{36}$/);
+  assert.equal(sent.ifMatch, undefined);
+
+  // DELETE: no body, 200 with the state.
+  const cleared = await del();
+  assert.equal(cleared.status, 200, cleared.body);
+  assert.deepEqual(cleared.json, { folderId: id, own: null, nearest: null });
+  const gone = state.calls.at(-1);
+  assert.equal(gone.name, "clearFolderDesignSystem");
+  assert.equal(gone.folderId, id);
+  assert.match(gone.requestId, /^[0-9a-f-]{36}$/);
+
+  // A body that is not JSON is refused before the service.
+  const calls = state.calls.length;
+  assertError(await put({}, "{"), 400, "invalid-request");
+  assertError(
+    await put({ "Content-Type": "text/plain" }),
+    400,
+    "invalid-request",
+  );
+  assert.equal(state.calls.length, calls);
+
+  // Service refusals: an unknown folder or a non-owner is one 404; an unreadable or
+  // unknown design system 400; a concurrent change 409; an outage 503.
+  for (const [failure, status, code] of [
+    [new StoreError("not-found"), 404, "not-found"],
+    [new StoreError("invalid-input"), 400, "invalid-request"],
+    [new StoreError("conflict"), 409, "conflict"],
+    [new StoreError("unavailable"), 503, "service-unavailable"],
+    [new IdentityError("session-read-only"), 503, "session-read-only"],
+  ]) {
+    state.fail = failure;
+    assertError(await put(), status, code);
+    assertError(await del(), status, code);
+  }
+  for (const [failure, status, code] of [
+    [new StoreError("not-found"), 404, "not-found"],
+    [new StoreError("unavailable"), 503, "service-unavailable"],
+  ]) {
+    state.fail = failure;
+    assertError(await get(), status, code);
   }
   state.fail = null;
 });

@@ -58,7 +58,11 @@ import {
   placementIndex,
   rewritePlacements,
 } from "./whiteboard-placement-index.mjs";
-import { declaredIds, whiteboardProblem } from "./whiteboard-ids.mjs";
+import {
+  declaredIds,
+  retiredWhiteboardIds,
+  whiteboardProblem,
+} from "./whiteboard-ids.mjs";
 import { releaseNote } from "./project-release.mjs";
 import {
   freeProjectSlug,
@@ -166,6 +170,10 @@ import {
   approvalFingerprint,
   validateSuccessBinding,
 } from "./review-preparation.mjs";
+import {
+  COMBINED_COMMENT,
+  earlierProposalIds,
+} from "./whiteboard-combine-services.mjs";
 const subject = (s) => ({ id: s.id, displayName: s.displayName });
 /**
  * DG-434: what a single document's approval writes into the Public document
@@ -264,12 +272,20 @@ export const REVISION_PROPOSED_RULE = "revision-already-proposed";
  */
 export const PACKAGE_MEMBER_RULE = "design-package-member";
 /**
+ * DG-567: the rule reconciling a whiteboard proposal meets (`invalid-input` with `rule` set to
+ * this): a whiteboard is combined with the published board in the browser instead.
+ */
+export const WHITEBOARD_COMBINE_RULE = "whiteboard-combine";
+/**
  * DG-343: the idempotency operation of a keyed submit (MCP `proposal_submit`
  * only; the HTTP route takes no key). The stored result is
  * `{ version: 1, proposalId }` (repositories/platform.mjs
  * `validateSubmitBinding`).
  */
 export const PROPOSAL_SUBMIT_OPERATION = "proposal.submit";
+/** DG-567: the idempotency operation of a combine of a stale whiteboard proposal. */
+export const PROPOSAL_COMBINE_OPERATION = "proposal.combine";
+export { COMBINED_COMMENT };
 // Production 2026-11-07: the one-time Public catch-up stops while this much
 // of its administrator's evidence is left (a head took up to 18 s live).
 const CATCH_UP_ACTOR_MARGIN_MS = 60_000;
@@ -790,7 +806,12 @@ export function createReviewServices(config) {
    * key (a canonical UUID) scoped to tenant, caller and operation, and the
    * SHA-256 of the canonical validated request; `requestId` is not part of it.
    */
-  function submitRetry(actor, idempotencyKey, input) {
+  function submitRetry(
+    actor,
+    idempotencyKey,
+    input,
+    operation = PROPOSAL_SUBMIT_OPERATION,
+  ) {
     if (idempotencyKey === undefined) return null;
     requireUuid(idempotencyKey);
     const tenantId = c.settings.tenantId,
@@ -802,7 +823,7 @@ export function createReviewServices(config) {
         version: 1,
         tenantId,
         actorId,
-        operation: PROPOSAL_SUBMIT_OPERATION,
+        operation,
         input,
       });
     } catch (cause) {
@@ -812,7 +833,7 @@ export function createReviewServices(config) {
       identity: {
         tenantId,
         actorId,
-        operation: PROPOSAL_SUBMIT_OPERATION,
+        operation,
         key: idempotencyKey,
       },
       fingerprint: `sha256:${createHash("sha256").update(text).digest("hex")}`,
@@ -1029,159 +1050,179 @@ export function createReviewServices(config) {
         const earlier = await submittedBefore(tx, actor, state, retry, true);
         if (earlier) return earlier;
       }
-      let input = asked;
-      const initial = await submitFacts(tx, actor, state, input),
-        packaged = initial.d.kind === "design-package";
-      // DG-547: the package lock before any document's (design-records.mjs `lockPackages`).
-      if (packaged) await tx.designRecords.lockPackages(c.settings.tenantId);
-      const ids = await lock(tx, actor, state, [
-        ...initial.ids,
-        ...(packaged
-          ? await packageDocuments(tx, {
-              packageDocumentId: initial.target?.id ?? initial.d.id,
-              packageDraftId: initial.d.id,
-              text: initial.f.revisions[initial.d.headRevisionId]?.yaml ?? "",
-              tenantId: c.settings.tenantId,
-            })
-          : []),
-      ]);
-      let current = await submitFacts(tx, actor, state, input);
-      sameLocks(current.f, ids);
-      if (current.ids.some((id) => !ids.includes(id)))
-        throw new StoreError("transaction-retry-required");
-      if (
-        args.serverRelease !== true &&
-        PACKAGE_MEMBER_KINDS.includes(current.d.kind) &&
-        (current.target
-          ? await packageOf(tx, current.target.id)
-          : await heldByPackageDraft(tx, current.d.id))
-      )
-        throw Object.assign(new StoreError("conflict"), {
-          rule: PACKAGE_MEMBER_RULE,
-        });
-      let snapshot = null;
-      if (packaged) {
-        snapshot = await packageSubmission(tx, actor, state, {
-          current,
-          input,
-          ids,
-          requestId,
-        });
-        if (snapshot.submittedRevisionId !== input.submittedRevisionId) {
-          input = {
-            ...input,
-            submittedRevisionId: snapshot.submittedRevisionId,
-          };
-          current = await submitFacts(tx, actor, state, input);
-        }
-      }
-      // DG-343: a revision is in at most one open proposal. Decided under
-      // the submitted document's row lock (`lock` above), which every submit
-      // of its revisions takes, so two submits of one revision never both
-      // pass; no unique index (rows stored before this rule may repeat). Only
-      // a decidable open proposal counts: a legacy one with unavailable
-      // display metadata is never approved, so it does not block (B4).
-      if (
-        args.besideOpen !== true &&
-        ((await tx.folderPublications.revisionProposed(
-          input.submittedDocumentId,
-          input.submittedRevisionId,
-        )) ||
-          (await proposedRepinned(tx, current.d, input.submittedRevisionId)))
-      )
-        throw Object.assign(new StoreError("conflict"), {
-          rule: REVISION_PROPOSED_RULE,
-        });
-      // DG-129: into Public only with catalog files from Public/Catalog. The
-      // reference comes from the author's own YAML; the target's place is
-      // looked up only for a revision that pins one directly.
-      const pinned = directCatalogPin(current.f, input.submittedRevisionId);
-      const reference =
-        pinned &&
-        (input.targetFolderId !== undefined ||
-          (await catalogPlace(tx, c, state, current.target.folderId)) !==
-            "other") &&
-        pinned;
-      if (reference)
-        throw Object.assign(new StoreError("dependency-unpublished"), {
-          reference,
-        });
-      // A change to an existing document keeps that document's title: the
-      // publication's title comes from here, and a Personal copy's title
-      // ("Flow (copy)") would otherwise rename the Public document for its
-      // readers (DG-315).
-      const submittedTitle =
-        input.targetDocumentId !== undefined && current.target
-          ? current.target.title
-          : current.d.title;
-      // DG-525: a legacy title (past 512 characters or 2048 bytes) cannot
-      // be submitted and is never shortened on the way in; the person
-      // renames the document first (rule `title-too-long`, 400).
-      if (titleTooLong(submittedTitle))
-        throw Object.assign(new StoreError("invalid-input"), {
-          rule: TITLE_TOO_LONG_RULE,
-        });
-      // DG-574: with the last saved state of the document's own charts. The
-      // proposal then names the revision appended here.
-      const submittedRevisionId = await repinOwned(tx, actor, state, {
-        documentId: input.submittedDocumentId,
-        revisionId: input.submittedRevisionId,
+      return submitIn(tx, notify, actor, state, {
+        asked,
+        retry,
+        besideOpen: args.besideOpen,
+        serverRelease: args.serverRelease,
         requestId,
       });
-      const p = await tx.proposals.insert({
-        ...(input.targetFolderId !== undefined
-          ? { targetFolderId: input.targetFolderId }
-          : { targetDocumentId: input.targetDocumentId }),
-        submittedDocumentId: input.submittedDocumentId,
-        submittedRevisionId,
-        expectedPublicationId: input.expectedPublicationId,
-        authorId: actor.id,
-        tenantId: c.settings.tenantId,
-        submittedTitle,
-        submittedKind: current.d.kind,
-        submissionSummary: input.summary,
-        audit: commandAudit(actor, "proposal.submit", requestId),
-      });
-      // Before the decision below: who may review it follows from its members.
-      if (snapshot)
-        await tx.designRecords.insertProposalMembers({
-          proposalId: p.id,
-          rows: snapshot.rows,
-        });
-      // The policy's `proposal.submit` decision requires a current base. A
-      // stale base that `submitFacts` allowed above (DG-315: a Public
-      // document of a kind that merges, based on an earlier publication of
-      // it, checked under the locks) is read back as its author reads it.
-      const staleBase =
-        input.targetDocumentId !== undefined &&
-        current.target.publicationId !== input.expectedPublicationId;
-      const f = await authorized(
-        tx,
-        actor,
-        state,
-        staleBase ? "proposal.read" : "proposal.submit",
-        { kind: "proposal", id: p.id },
-      );
-      if (f.proposals[p.id]?.authorId !== actor.id)
-        throw new StoreError("not-found");
-      if (retry) {
-        const written = await tx.idempotency.putBounded({
-          ...retry.identity,
-          fingerprint: retry.fingerprint,
-          result: { version: 1, proposalId: p.id },
-          maxBytes: state.readBudget.metadataBytes,
-        });
-        charge(state, written.metadataBytes);
-      }
-      notify({
-        event: "review-requested",
-        actorId: actor.id,
-        documentId: input.targetDocumentId ?? input.submittedDocumentId,
-        proposalId: p.id,
-        folderId: input.targetFolderId ?? current.target.folderId,
-      });
-      return authorDto(f.proposals[p.id]);
     });
+  }
+  /**
+   * The submit itself, in the caller's write transaction (`submit`, and DG-567's combine, which
+   * proposes the combined copy in the transaction that saves it): `asked` is the validated
+   * CreateProposal, `retry` the keyed submit's identity or null. Returns the author's Proposal.
+   */
+  async function submitIn(
+    tx,
+    notify,
+    actor,
+    state,
+    { asked, retry, besideOpen, serverRelease, requestId },
+  ) {
+    let input = asked;
+    const initial = await submitFacts(tx, actor, state, input),
+      packaged = initial.d.kind === "design-package";
+    // DG-547: the package lock before any document's (design-records.mjs `lockPackages`).
+    if (packaged) await tx.designRecords.lockPackages(c.settings.tenantId);
+    const ids = await lock(tx, actor, state, [
+      ...initial.ids,
+      ...(packaged
+        ? await packageDocuments(tx, {
+            packageDocumentId: initial.target?.id ?? initial.d.id,
+            packageDraftId: initial.d.id,
+            text: initial.f.revisions[initial.d.headRevisionId]?.yaml ?? "",
+            tenantId: c.settings.tenantId,
+          })
+        : []),
+    ]);
+    let current = await submitFacts(tx, actor, state, input);
+    sameLocks(current.f, ids);
+    if (current.ids.some((id) => !ids.includes(id)))
+      throw new StoreError("transaction-retry-required");
+    if (
+      serverRelease !== true &&
+      PACKAGE_MEMBER_KINDS.includes(current.d.kind) &&
+      (current.target
+        ? await packageOf(tx, current.target.id)
+        : await heldByPackageDraft(tx, current.d.id))
+    )
+      throw Object.assign(new StoreError("conflict"), {
+        rule: PACKAGE_MEMBER_RULE,
+      });
+    let snapshot = null;
+    if (packaged) {
+      snapshot = await packageSubmission(tx, actor, state, {
+        current,
+        input,
+        ids,
+        requestId,
+      });
+      if (snapshot.submittedRevisionId !== input.submittedRevisionId) {
+        input = {
+          ...input,
+          submittedRevisionId: snapshot.submittedRevisionId,
+        };
+        current = await submitFacts(tx, actor, state, input);
+      }
+    }
+    // DG-343: a revision is in at most one open proposal. Decided under
+    // the submitted document's row lock (`lock` above), which every submit
+    // of its revisions takes, so two submits of one revision never both
+    // pass; no unique index (rows stored before this rule may repeat). Only
+    // a decidable open proposal counts: a legacy one with unavailable
+    // display metadata is never approved, so it does not block (B4).
+    if (
+      besideOpen !== true &&
+      ((await tx.folderPublications.revisionProposed(
+        input.submittedDocumentId,
+        input.submittedRevisionId,
+      )) ||
+        (await proposedRepinned(tx, current.d, input.submittedRevisionId)))
+    )
+      throw Object.assign(new StoreError("conflict"), {
+        rule: REVISION_PROPOSED_RULE,
+      });
+    // DG-129: into Public only with catalog files from Public/Catalog. The
+    // reference comes from the author's own YAML; the target's place is
+    // looked up only for a revision that pins one directly.
+    const pinned = directCatalogPin(current.f, input.submittedRevisionId);
+    const reference =
+      pinned &&
+      (input.targetFolderId !== undefined ||
+        (await catalogPlace(tx, c, state, current.target.folderId)) !==
+          "other") &&
+      pinned;
+    if (reference)
+      throw Object.assign(new StoreError("dependency-unpublished"), {
+        reference,
+      });
+    // A change to an existing document keeps that document's title: the
+    // publication's title comes from here, and a Personal copy's title
+    // ("Flow (copy)") would otherwise rename the Public document for its
+    // readers (DG-315).
+    const submittedTitle =
+      input.targetDocumentId !== undefined && current.target
+        ? current.target.title
+        : current.d.title;
+    // DG-525: a legacy title (past 512 characters or 2048 bytes) cannot
+    // be submitted and is never shortened on the way in; the person
+    // renames the document first (rule `title-too-long`, 400).
+    if (titleTooLong(submittedTitle))
+      throw Object.assign(new StoreError("invalid-input"), {
+        rule: TITLE_TOO_LONG_RULE,
+      });
+    // DG-574: with the last saved state of the document's own charts. The
+    // proposal then names the revision appended here.
+    const submittedRevisionId = await repinOwned(tx, actor, state, {
+      documentId: input.submittedDocumentId,
+      revisionId: input.submittedRevisionId,
+      requestId,
+    });
+    const p = await tx.proposals.insert({
+      ...(input.targetFolderId !== undefined
+        ? { targetFolderId: input.targetFolderId }
+        : { targetDocumentId: input.targetDocumentId }),
+      submittedDocumentId: input.submittedDocumentId,
+      submittedRevisionId,
+      expectedPublicationId: input.expectedPublicationId,
+      authorId: actor.id,
+      tenantId: c.settings.tenantId,
+      submittedTitle,
+      submittedKind: current.d.kind,
+      submissionSummary: input.summary,
+      audit: commandAudit(actor, "proposal.submit", requestId),
+    });
+    // Before the decision below: who may review it follows from its members.
+    if (snapshot)
+      await tx.designRecords.insertProposalMembers({
+        proposalId: p.id,
+        rows: snapshot.rows,
+      });
+    // The policy's `proposal.submit` decision requires a current base. A
+    // stale base that `submitFacts` allowed above (DG-315: a Public
+    // document of a kind that merges, based on an earlier publication of
+    // it, checked under the locks) is read back as its author reads it.
+    const staleBase =
+      input.targetDocumentId !== undefined &&
+      current.target.publicationId !== input.expectedPublicationId;
+    const f = await authorized(
+      tx,
+      actor,
+      state,
+      staleBase ? "proposal.read" : "proposal.submit",
+      { kind: "proposal", id: p.id },
+    );
+    if (f.proposals[p.id]?.authorId !== actor.id)
+      throw new StoreError("not-found");
+    if (retry) {
+      const written = await tx.idempotency.putBounded({
+        ...retry.identity,
+        fingerprint: retry.fingerprint,
+        result: { version: 1, proposalId: p.id },
+        maxBytes: state.readBudget.metadataBytes,
+      });
+      charge(state, written.metadataBytes);
+    }
+    notify({
+      event: "review-requested",
+      actorId: actor.id,
+      documentId: input.targetDocumentId ?? input.submittedDocumentId,
+      proposalId: p.id,
+      folderId: input.targetFolderId ?? current.target.folderId,
+    });
+    return authorDto(f.proposals[p.id]);
   }
   async function decide(args) {
     closedInput(args, ["actor", "proposalId", "input", "ifMatch", "requestId"]);
@@ -1190,69 +1231,81 @@ export function createReviewServices(config) {
     requireUuid(proposalId);
     preconditions.validateIfMatch(ifMatch);
     commandAudit(actor, "proposal.decide", requestId);
-    return withProjection(async (tx, notify) => {
-      const state = await c.authenticate(tx, actor),
-        resource = { kind: "proposal", id: proposalId },
-        initial = await authorized(
-          tx,
-          actor,
-          state,
-          "proposal.decide",
-          resource,
-          input,
-        ),
-        ids = await lock(
-          tx,
-          actor,
-          state,
-          Object.keys(initial.documents),
-          proposalId,
-        ),
-        f = await authorized(
-          tx,
-          actor,
-          state,
-          "proposal.decide",
-          resource,
-          input,
-        ),
-        p = f.proposals[proposalId];
-      sameLocks(f, ids);
-      preconditions.requireIfMatch({
+    return withProjection(async (tx, notify) =>
+      decideIn(tx, notify, actor, await c.authenticate(tx, actor), {
+        proposalId,
+        input,
         ifMatch,
-        tenantId: c.settings.tenantId,
-        kind: "proposal",
-        id: proposalId,
-        lockedVersion: p.version,
-      });
-      await tx.proposals.decide({
-        id: proposalId,
-        expectedVersion: p.version,
-        decision: input.decision,
-        actorId: actor.id,
-        decisionAt: state.now,
-        comment: input.comment,
-        audit: commandAudit(actor, "proposal.decide", requestId),
-      });
-      tx.outbox.enqueue({
-        type: "document.changed",
-        resourceId: p.targetDocumentId ?? p.submittedDocumentId,
         requestId,
-      });
-      notify(decidedNote(actor, p));
-      const fresh = await authorized(
-          tx,
-          actor,
-          state,
-          "proposal.read",
-          resource,
-        ),
-        q = fresh.proposals[proposalId];
-      return {
-        value: reviewDto(q, fresh, actor, state.now),
-        etag: proposalTag(q),
-      };
+      }),
+    );
+  }
+  /**
+   * The decision itself, in the caller's write transaction (`decide`, and DG-567's combine,
+   * which withdraws the stale proposal in the transaction that proposes the combined copy).
+   * `input` is the validated DecisionRequest. Returns `{ value, etag }`.
+   */
+  async function decideIn(
+    tx,
+    notify,
+    actor,
+    state,
+    { proposalId, input, ifMatch, requestId },
+  ) {
+    const resource = { kind: "proposal", id: proposalId },
+      initial = await authorized(
+        tx,
+        actor,
+        state,
+        "proposal.decide",
+        resource,
+        input,
+      ),
+      ids = await lock(
+        tx,
+        actor,
+        state,
+        Object.keys(initial.documents),
+        proposalId,
+      ),
+      f = await authorized(
+        tx,
+        actor,
+        state,
+        "proposal.decide",
+        resource,
+        input,
+      ),
+      p = f.proposals[proposalId];
+    sameLocks(f, ids);
+    preconditions.requireIfMatch({
+      ifMatch,
+      tenantId: c.settings.tenantId,
+      kind: "proposal",
+      id: proposalId,
+      lockedVersion: p.version,
     });
+    await tx.proposals.decide({
+      id: proposalId,
+      expectedVersion: p.version,
+      decision: input.decision,
+      actorId: actor.id,
+      decisionAt: state.now,
+      comment: input.comment,
+      audit: commandAudit(actor, "proposal.decide", requestId),
+    });
+    tx.outbox.enqueue({
+      type: "document.changed",
+      resourceId: p.targetDocumentId ?? p.submittedDocumentId,
+      requestId,
+    });
+    notify(decidedNote(actor, p));
+    const fresh = await authorized(tx, actor, state, "proposal.read", resource),
+      q = fresh.proposals[proposalId];
+    return {
+      value: reviewDto(q, fresh, actor, state.now),
+      etag: proposalTag(q),
+    };
   }
   /**
    * The approval of a folder proposal (DG-128), after every approval check:
@@ -5906,11 +5959,16 @@ export function createReviewServices(config) {
             id: proposalId,
           }),
           p = f.proposals[proposalId];
+        const earlier = await earlierProposals(tx, actor, state, p, f);
+        const value = await withPackageMembers(
+          tx,
+          reviewDto(p, f, actor, state.now),
+        );
         return {
-          value: await withPackageMembers(
-            tx,
-            reviewDto(p, f, actor, state.now),
-          ),
+          // DG-567: present only when there is one.
+          value: earlier.length
+            ? { ...value, earlierProposalIds: earlier }
+            : value,
           etag: proposalTag(p),
         };
       } catch (e) {
@@ -5956,6 +6014,13 @@ export function createReviewServices(config) {
       // DG-136: reconciling merges YAML structurally; a kind compared as
       // text is never parsed as YAML. DG-315: a Markdown document or a
       // presentation merges line by line instead (proposal-merge.mjs).
+      // DG-567: a whiteboard never merges on its own (DG-533 K10): its author combines it with
+      // the published board in the browser (whiteboard-combine-services.mjs), which the
+      // refusal's rule names (MCP keeps refusing it, owner decision 2026-12-04).
+      if (target && assetKind(target.kind)?.format === "whiteboard")
+        throw Object.assign(new StoreError("invalid-input"), {
+          rule: WHITEBOARD_COMBINE_RULE,
+        });
       if (target && reconcileMerge(target.kind) === null)
         throw new StoreError("invalid-input");
       // DG-315: the copy is a private copy of the target, or the Personal
@@ -6002,6 +6067,305 @@ export function createReviewServices(config) {
           ? await deliveredCharts(tx, copy.id)
           : {},
       };
+    });
+  }
+  /**
+   * DG-567: read-only preparation of combining a stale whiteboard proposal with the board Public
+   * holds now. The gates of `reconcilePlan` (the caller is the proposal's author, else the same
+   * `not-found` as an unknown ID; the proposal is open, from a private copy or the Personal
+   * original, and stale, else `conflict`; the author reads the current publication and writes
+   * the copy, else `not-found`), for a whiteboard alone (any other kind is `invalid-input`).
+   * `ifMatch` is the proposal's and is checked when given (the combine); the preview reads
+   * without it.
+   *
+   * Answers the three boards: `base`, the publication the copy's head was saved against (the
+   * one it was proposed from, unless the author combined since); `ours`, the copy's head (what
+   * the author has now, which a resubmission proposes); `theirs`, the current publication. A
+   * chart of the copy that was published before is renamed to the copy's own in `base` and
+   * `theirs`, as a reconcile does (DG-574). `retiredIds`: what the target's chain retired;
+   * `avoidIds`: every ID the copy's chain has seen.
+   */
+  async function combinePlan(args) {
+    closedInput(args, ["actor", "proposalId", "ifMatch"]);
+    const { actor, proposalId, ifMatch } = args;
+    requireUuid(proposalId);
+    if (ifMatch !== undefined) preconditions.validateIfMatch(ifMatch);
+    return c.store.read(async (tx) => {
+      const state = await c.authenticate(tx, actor),
+        f = await authorized(tx, actor, state, "proposal.read", {
+          kind: "proposal",
+          id: proposalId,
+        }),
+        p = f.proposals[proposalId];
+      if (p.authorId !== actor.id) throw new StoreError("not-found");
+      if (ifMatch !== undefined)
+        preconditions.requireIfMatch({
+          ifMatch,
+          tenantId: c.settings.tenantId,
+          kind: "proposal",
+          id: proposalId,
+          lockedVersion: p.version,
+        });
+      const target = f.documents[p.targetDocumentId],
+        copy = f.documents[p.submittedDocumentId];
+      if (!target || assetKind(target.kind)?.format !== "whiteboard")
+        throw new StoreError("invalid-input");
+      if (
+        !["submitted", "changes-requested"].includes(p.status) ||
+        !(
+          copy.visibility === "private" ||
+          (copy.publishedAs ?? null) === target.id
+        ) ||
+        copy.id === target.id ||
+        target.publicationId === null ||
+        target.publicationId === p.expectedPublicationId
+      )
+        throw new StoreError("conflict");
+      const published = async (publicationId) => {
+        const g = await authorized(tx, actor, state, "publication.read", {
+          kind: "publication",
+          id: publicationId,
+        });
+        return g.revisions[g.publications[publicationId].revisionId].yaml;
+      };
+      const theirs = await published(target.publicationId);
+      const w = await authorized(tx, actor, state, "document.write", {
+          kind: "document",
+          id: copy.id,
+        }),
+        d = w.documents[copy.id],
+        head = w.revisions[d.headRevisionId],
+        basePublicationId =
+          head.reviewBasePublicationId ?? p.expectedPublicationId;
+      // A copy proposed before the target had a publication has no earlier board to combine
+      // from.
+      if (basePublicationId === null) throw new StoreError("conflict");
+      const base =
+        basePublicationId === target.publicationId
+          ? theirs
+          : await published(basePublicationId);
+      const chartIds = mayOwnCharts(copy.kind)
+        ? await deliveredCharts(tx, copy.id)
+        : {};
+      const inCopy = async (text) =>
+        Object.keys(chartIds).length
+          ? renamedReferences({ kind: target.kind, text, ids: chartIds })
+          : text;
+      return {
+        proposalId,
+        status: p.status,
+        summary: p.displayMetadata?.summary ?? "",
+        proposalEtag: proposalTag(p),
+        targetDocumentId: target.id,
+        submittedDocumentId: copy.id,
+        kind: target.kind,
+        expectedPublicationId: p.expectedPublicationId,
+        basePublicationId,
+        currentPublicationId: target.publicationId,
+        documentVersion: String(d.version),
+        head: {
+          id: d.headRevisionId,
+          schemaVersion: head.schemaVersion,
+          reviewBasePublicationId: head.reviewBasePublicationId,
+        },
+        texts: {
+          base: await inCopy(base),
+          ours: head.yaml,
+          theirs: await inCopy(theirs),
+        },
+        retiredIds: retiredWhiteboardIds(
+          await tx.revisions.whiteboardIds(target.headRevisionId),
+          theirs,
+        ),
+        avoidIds: (await tx.revisions.whiteboardIds(d.headRevisionId)) ?? [],
+      };
+    });
+  }
+  /** DG-567: the retry identity of a keyed combine, or null without a key. */
+  function combineRetry(actor, idempotencyKey, proposalId, input) {
+    return submitRetry(
+      actor,
+      idempotencyKey,
+      { proposalId, ...input },
+      PROPOSAL_COMBINE_OPERATION,
+    );
+  }
+  /**
+   * DG-567: the keyed combine's earlier result, read again as its author: `{ proposal,
+   * previousProposalId }`, or null when the key is new (`submittedBefore`'s rules).
+   */
+  async function combinedBefore(tx, actor, state, retry, locked) {
+    if (locked) await tx.idempotency.lockOnly(retry.identity);
+    const stored = await tx.idempotency.getBounded({
+      ...retry.identity,
+      maxBytes: state.readBudget.metadataBytes,
+    });
+    charge(state, stored.metadataBytes);
+    if (!stored.record) return null;
+    if (stored.record.fingerprint !== retry.fingerprint)
+      throw new StoreError("conflict");
+    const { proposalId, previousProposalId } = stored.record.result,
+      f = await authorized(tx, actor, state, "proposal.read", {
+        kind: "proposal",
+        id: proposalId,
+      });
+    if (f.proposals[proposalId]?.authorId !== actor.id)
+      throw new StoreError("not-found");
+    return { proposal: authorDto(f.proposals[proposalId]), previousProposalId };
+  }
+  /**
+   * DG-567: a keyed combine replayed before anything is planned, or null. `input` is the
+   * validated combine request.
+   */
+  async function combineReplay(args) {
+    closedInput(args, ["actor", "proposalId", "input", "idempotencyKey"]);
+    const { actor, proposalId, input, idempotencyKey } = args;
+    requireUuid(proposalId);
+    const retry = combineRetry(actor, idempotencyKey, proposalId, input);
+    if (!retry) return null;
+    return c.store.read(async (tx) =>
+      combinedBefore(
+        tx,
+        actor,
+        await c.authenticate(tx, actor, { effect: "mutation" }),
+        retry,
+        false,
+      ),
+    );
+  }
+  /**
+   * DG-567 (supervisor product call Q3, 2026-12-19): "Combine and propose again" in one write
+   * transaction. The stale proposal is withdrawn (a proposal with changes requested cannot be
+   * withdrawn and stays as it is), the combined board is saved to the copy (`prepared`, the
+   * content services' prepared save; null when the copy's head already is the combination),
+   * and that revision is proposed again to the same target, on the current publication, with
+   * the stale proposal's summary. A failure anywhere writes nothing: the stale proposal stays
+   * open and the copy unchanged. `plan` is `combinePlan`'s answer; a proposal or copy that
+   * moved since is `conflict` (the save's) or 412 (the proposal's If-Match). Answers `{
+   * proposal, previousProposalId }`; a keyed retry answers the first result again.
+   */
+  async function combineResubmit(args) {
+    closedInput(args, [
+      "actor",
+      "proposalId",
+      "input",
+      "ifMatch",
+      "idempotencyKey",
+      "plan",
+      "prepared",
+      "requestId",
+    ]);
+    const { actor, proposalId, input, ifMatch, plan, prepared, requestId } =
+      args;
+    requireUuid(proposalId);
+    preconditions.validateIfMatch(ifMatch);
+    commandAudit(actor, "proposal.submit", requestId);
+    const commands = config.contentServices?.preparedCommands;
+    if (prepared !== null && typeof commands?.execute !== "function")
+      throw new StoreError("invalid-input");
+    const retry = combineRetry(actor, args.idempotencyKey, proposalId, input);
+    return withProjection(
+      async (tx, notify) => {
+        const state = await c.authenticate(tx, actor);
+        if (retry) {
+          const earlier = await combinedBefore(tx, actor, state, retry, true);
+          if (earlier) return earlier;
+        }
+        const f = await authorized(tx, actor, state, "proposal.read", {
+            kind: "proposal",
+            id: proposalId,
+          }),
+          p = f.proposals[proposalId];
+        if (p.authorId !== actor.id) throw new StoreError("not-found");
+        if (
+          p.targetDocumentId !== plan.targetDocumentId ||
+          p.submittedDocumentId !== plan.submittedDocumentId
+        )
+          throw new StoreError("conflict");
+        // The withdrawal first: it takes the document locks in their order (`lock`), and
+        // the revision it proposed is free to be proposed again.
+        if (p.status === "submitted")
+          await decideIn(tx, notify, actor, state, {
+            proposalId,
+            input: validateRequest("DecisionRequest", {
+              decision: "withdraw",
+              comment: COMBINED_COMMENT,
+            }),
+            ifMatch,
+            requestId,
+          });
+        else if (p.status === "changes-requested")
+          preconditions.requireIfMatch({
+            ifMatch,
+            tenantId: c.settings.tenantId,
+            kind: "proposal",
+            id: proposalId,
+            lockedVersion: p.version,
+          });
+        else throw new StoreError("conflict");
+        let submittedRevisionId = plan.head.id;
+        if (prepared !== null)
+          try {
+            submittedRevisionId = (
+              await commands.execute(tx, { actor, prepared })
+            ).value.id;
+          } catch (e) {
+            if (e instanceof StoreError && e.code === "precondition-failed")
+              throw new StoreError("conflict");
+            throw e;
+          }
+        const proposal = await submitIn(tx, notify, actor, state, {
+          asked: structuredClone(
+            validateRequest("CreateProposal", {
+              targetDocumentId: plan.targetDocumentId,
+              submittedDocumentId: plan.submittedDocumentId,
+              submittedRevisionId,
+              expectedPublicationId: plan.currentPublicationId,
+              summary: plan.summary,
+            }),
+          ),
+          retry: null,
+          requestId,
+        });
+        if (retry) {
+          const written = await tx.idempotency.putBounded({
+            ...retry.identity,
+            fingerprint: retry.fingerprint,
+            result: {
+              version: 1,
+              proposalId: proposal.id,
+              previousProposalId: proposalId,
+            },
+            maxBytes: state.readBudget.metadataBytes,
+          });
+          charge(state, written.metadataBytes);
+        }
+        return { proposal, previousProposalId: proposalId };
+      },
+      {
+        policyMutation:
+          prepared !== null && commands.requiresPolicyMutation(prepared),
+      },
+    );
+  }
+  /**
+   * DG-567: `earlierProposalIds` (whiteboard-combine-services.mjs) of whiteboard proposal `p`,
+   * those `actor` reads; none for any other kind.
+   */
+  async function earlierProposals(tx, actor, state, p, f) {
+    const target = f.documents[p.targetDocumentId ?? ""];
+    if (!target || assetKind(target.kind)?.format !== "whiteboard") return [];
+    return earlierProposalIds(tx, p.id, async (id) => {
+      try {
+        await authorized(tx, actor, state, "proposal.read", {
+          kind: "proposal",
+          id,
+        });
+        return true;
+      } catch (e) {
+        if (!(e instanceof StoreError) || INFRASTRUCTURE.has(e.code)) throw e;
+        return false;
+      }
     });
   }
   /** DG-574: the charts of `sourceId` by the chart each is published as. */
@@ -6097,6 +6461,10 @@ export function createReviewServices(config) {
     proposal,
     reconcilePlan,
     renamedReferences,
+    // DG-567: combining a stale whiteboard proposal (whiteboard-combine-services.mjs).
+    combinePlan,
+    combineReplay,
+    combineResubmit,
     // DG-181: the in-transaction publication core the folder publication
     // services publish each item with; not a transport operation.
     publishDocumentProposal,

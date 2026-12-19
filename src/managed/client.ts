@@ -233,6 +233,13 @@ import {
   type WhiteboardMerge,
 } from "./whiteboard-merge/merge-guards";
 import {
+  parseWhiteboardCombination,
+  parseWhiteboardCombinePreview,
+  type CombineSide,
+  type WhiteboardCombination,
+  type WhiteboardCombinePreview,
+} from "./whiteboard-combine/combine-guards";
+import {
   parseCreatedProduct,
   parseProductResolved,
   parseProductTree,
@@ -1737,6 +1744,30 @@ export interface ManagedClient {
     input: { expectedRevisionId: string },
     etag: string,
   ): Promise<ProposalReconciliation>;
+  /**
+   * DG-567: `GET /proposals/{id}/whiteboard-combine`, for the author of a stale whiteboard
+   * proposal: the copy, the publication it started from and the one Public holds now, what
+   * combines on its own, every conflict and what the copy rules did. Reads only.
+   */
+  getWhiteboardCombine(
+    id: string,
+    signal?: AbortSignal,
+  ): Promise<WhiteboardCombinePreview>;
+  /**
+   * DG-567: `POST /proposals/{id}/whiteboard-combine` ("Combine and propose again"). With a
+   * choice for every conflict it saves the combination to the copy, withdraws the stale
+   * proposal and submits the new one, all or nothing (`etag` is the stale proposal's ETag,
+   * `idempotencyKey` one UUID per attempt). Otherwise it writes nothing and answers the findings.
+   */
+  combineWhiteboardProposal(
+    id: string,
+    input: {
+      expectedRevisionId: string;
+      resolutions: Record<string, CombineSide>;
+    },
+    etag: string,
+    idempotencyKey: string,
+  ): Promise<WhiteboardCombination>;
   listPublications(
     documentId: string,
     options?: ListOptions,
@@ -3830,6 +3861,33 @@ export function createManagedClient(
           etag,
         }),
         parseProposalReconciliation,
+      ),
+    getWhiteboardCombine: async (proposalId, signal) =>
+      get(
+        `${V1}/proposals/${id(proposalId)}/whiteboard-combine`,
+        parseWhiteboardCombinePreview,
+        signal,
+      ),
+    combineWhiteboardProposal: async (
+      proposalId,
+      input,
+      etag,
+      idempotencyKey,
+    ) =>
+      json(
+        await command(
+          "POST",
+          `${V1}/proposals/${id(proposalId)}/whiteboard-combine`,
+          {
+            body: {
+              expectedRevisionId: id(input.expectedRevisionId),
+              resolutions: { ...input.resolutions },
+            },
+            etag,
+            extra: { "Idempotency-Key": id(idempotencyKey) },
+          },
+        ),
+        parseWhiteboardCombination,
       ),
     listPublications: async (documentId, { cursor, limit, signal } = {}) =>
       get(

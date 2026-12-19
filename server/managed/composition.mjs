@@ -129,6 +129,7 @@ import { sharedArrangementAdapter } from "./routes/shared-arrangement.mjs";
 import { createSharedArrangement } from "./shared-arrangement-services.mjs";
 import { proposalAdapter } from "./routes/proposals.mjs";
 import { createReconcileServices } from "./reconcile-services.mjs";
+import { createWhiteboardCombineServices } from "./whiteboard-combine-services.mjs";
 import { moveAdapter } from "./routes/moves.mjs";
 import { folderPublicationAdapter } from "./routes/folder-publications.mjs";
 import { createFolderPublicationServices } from "./folder-publication-services.mjs";
@@ -2331,6 +2332,17 @@ function composeWith({
           contentServices,
           tenantId,
         }),
+        // DG-567: review test doubles without the combine leave its routes unavailable (503).
+        ...(typeof reviewServices.combinePlan === "function" &&
+        typeof contentServices?.preparedCommands?.prepareSave === "function"
+          ? {
+              whiteboardCombineServices: createWhiteboardCombineServices({
+                reviewServices,
+                contentServices,
+                tenantId,
+              }),
+            }
+          : {}),
         pagination: cursors.pagination,
         tenantId,
         // DG-469: a document proposal's review lists its stale pins.

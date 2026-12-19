@@ -71,6 +71,8 @@ import {
   type Review,
 } from "../managed/guards";
 import { ReconcileProposalButton } from "../managed/proposal-reconcile";
+import { CombineProposalButton } from "../managed/whiteboard-combine/combine-dialog";
+import { COMBINE_LABELS } from "../managed/whiteboard-combine/combine-labels";
 import { UnfinishedSubmitWarning } from "../managed/proposals";
 import { RevisionBody } from "../managed/revision-body";
 import {
@@ -766,6 +768,30 @@ function ProposalEntry({
         <Text className="break-words">
           {proposal.summary || REVIEW_LABELS.noSummary}
         </Text>
+        {proposal.earlierProposalIds?.length ? (
+          <Text
+            variant="meta"
+            tone="muted"
+            data-slot="reviews-earlier-proposals"
+          >
+            {COMBINE_LABELS.earlier(proposal.earlierProposalIds.length)}:{" "}
+            {proposal.earlierProposalIds.map((earlierId, index) => (
+              <span key={earlierId}>
+                {index > 0 ? ", " : null}
+                <a
+                  href={toHash({
+                    kind: "managed",
+                    view: "review",
+                    id: earlierId,
+                  })}
+                  className="rounded-sm underline underline-offset-2 focus-ring"
+                >
+                  {COMBINE_LABELS.earlierLink(index + 1)}
+                </a>
+              </span>
+            ))}
+          </Text>
+        ) : null}
         {proposal.decisionActor && proposal.decisionAt ? (
           <div className="flex min-w-0 items-center gap-2">
             <AuthorAvatar
@@ -806,7 +832,18 @@ function ProposalEntry({
             </AlertDescription>
             {reconcilable ? (
               <div className="mt-2">
-                <ReconcileProposalButton proposal={proposal} etag={etag} />
+                {kind === "whiteboard" ? (
+                  <CombineProposalButton
+                    proposal={proposal}
+                    etag={etag}
+                    onCombined={() => {
+                      reload();
+                      reviewsActions.refresh();
+                    }}
+                  />
+                ) : (
+                  <ReconcileProposalButton proposal={proposal} etag={etag} />
+                )}
               </div>
             ) : null}
           </Alert>

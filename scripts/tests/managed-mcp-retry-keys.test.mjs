@@ -421,6 +421,8 @@ test("only a listed rule on its own status rides along", async () => {
     "revision-already-proposed": 409,
     "title-too-long": 400,
     "design-package-member": 409,
+    // DG-567: reconciling a whiteboard proposal (combined in the browser instead).
+    "whiteboard-combine": 400,
   });
   assert.deepEqual(
     Object.values(assetKinds.OWN_SLOT_RULES).filter(

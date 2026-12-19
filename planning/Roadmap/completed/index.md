@@ -487,6 +487,7 @@
 * [Table charts: rows with small charts in cells](DG-564-chart-table-form/) - Browse table charts: rows with small charts in cells.
 * [Driver trees and hierarchy charts](DG-565-chart-driver-tree/) - Browse driver trees and hierarchy charts.
 * [Map charts](DG-566-chart-map-form/) - Browse map charts.
+* [Combine a stale whiteboard proposal](DG-567-whiteboard-stale-proposal-combine/) - Browse combine a stale whiteboard proposal.
 * [Document Web reader: smaller text, figures on the text width, diagrams without cards](DG-568-document-web-reader-smaller/) - Browse document web reader: smaller text, figures on the text width, diagrams without cards.
 * [Design pictures resolve through their own theme](DG-569-design-pictures-resolve-through/) - Browse design pictures resolve through their own theme.
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.

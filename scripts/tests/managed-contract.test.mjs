@@ -744,6 +744,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/proposals/{proposalId}/snapshot",
     "GET /api/v1/proposals/{proposalId}/story-contract",
     "GET /api/v1/proposals/{proposalId}/template-review",
+    "GET /api/v1/proposals/{proposalId}/whiteboard-combine",
     "GET /api/v1/public",
     "GET /api/v1/publications/{publicationId}",
     "GET /api/v1/publications/{publicationId}/assets/{assetId}/content",
@@ -830,6 +831,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/proposals/{proposalId}/decision",
     "POST /api/v1/proposals/{proposalId}/reconcile",
     "POST /api/v1/proposals/{proposalId}/template-review-stories",
+    "POST /api/v1/proposals/{proposalId}/whiteboard-combine",
     "POST /api/v1/recovery/{resourceId}/owner",
     "POST /api/v1/stories",
     "POST /api/v1/stories/{documentId}/pdf",
@@ -3732,7 +3734,22 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       // DG-543 (contract 1.115.0): board consolidation runs only in Atlas, from the preview
       // through the source's retirement (owner decision 2026-12-04).
       "whiteboard-merge": "2026-12-04",
+      // DG-567 (contract 1.120.0): a stale whiteboard proposal is combined in the browser only;
+      // MCP keeps refusing it and names the combine (owner decision 2026-12-04, DG-533 K10).
+      "whiteboard-combine": "2026-12-04",
     },
+  );
+  // DG-567: both combine operations are in the exclusion.
+  assert.deepEqual(
+    [
+      ...exclusions.excluded.find((e) => e.family === "whiteboard-combine")
+        .operations,
+    ].sort(),
+    operations
+      .filter((op) => op.path.endsWith("/whiteboard-combine"))
+      .map((op) => op.operationId)
+      .sort(),
+    "every operation under a /whiteboard-combine path is excluded",
   );
   // DG-543: every merge operation, the ones added later included, is in the exclusion;
   // none reaches a tool (list() above refuses a referenced one).
@@ -6810,6 +6827,8 @@ test("DG-504: the optional Idempotency-Key is declared on exactly the emails, th
     .sort();
   assert.deepEqual(optional, [
     "addTableRows",
+    // DG-567: the combine of a stale whiteboard proposal.
+    "combineWhiteboardProposal",
     "createCommentThread",
     "createDocument",
     "createFolder",

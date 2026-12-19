@@ -2460,6 +2460,11 @@ export interface ReviewProposal {
   displayMetadataStatus: "recorded" | "unavailable";
   /** DG-547: what a theme package proposal changes; only on its single read and its review. */
   packageMembers?: PackageProposalMember[];
+  /**
+   * DG-567: the proposals a whiteboard combination replaced, newest first (at most five, each
+   * readable by the caller); only on its single read, so their review comments stay reachable.
+   */
+  earlierProposalIds?: string[];
 }
 
 /** DG-547 `PackageProposalMember`: one design a theme package proposal changes. */
@@ -2713,7 +2718,7 @@ export function parseReviewProposal(
       "decisionComment",
       "displayMetadataStatus",
     ],
-    ["packageMembers"],
+    ["packageMembers", "earlierProposalIds"],
   );
   const out: ReviewProposal = {
     id: shortUuid(v.id, `${where}.id`),
@@ -2794,6 +2799,16 @@ export function parseReviewProposal(
       200,
       parsePackageProposalMember,
     );
+  if (v.earlierProposalIds !== undefined) {
+    out.earlierProposalIds = array(
+      v.earlierProposalIds,
+      `${where}.earlierProposalIds`,
+      5,
+      shortUuid,
+    );
+    if (out.earlierProposalIds.length === 0)
+      fail(`${where}.earlierProposalIds`);
+  }
   return out;
 }
 

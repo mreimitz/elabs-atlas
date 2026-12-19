@@ -147,6 +147,27 @@ test("new guards accept schema-valid bodies unchanged", () => {
   refused("Review", review({ unfinished: [""] }), guards.parseReview);
 });
 
+test("DG-567: a combined proposal links up to five earlier proposals it replaced", () => {
+  const proposal = reviewProposal({
+    kind: "whiteboard",
+    earlierProposalIds: [uuid(), uuid()],
+  });
+  assert.deepEqual(
+    valid("ReviewProposal", proposal, guards.parseReviewProposal),
+    proposal,
+  );
+  for (const earlierProposalIds of [
+    [],
+    ["not-an-id"],
+    Array.from({ length: 6 }, () => uuid()),
+  ])
+    refused(
+      "ReviewProposal",
+      { ...proposal, earlierProposalIds },
+      guards.parseReviewProposal,
+    );
+});
+
 test("DG-547: a package proposal names its designs and the Design area its packages", () => {
   const changed = {
     documentId: uuid(),

@@ -489,6 +489,7 @@ import { runWhiteboardStoryWalk } from "./helpers/whiteboard-story-walk.mjs";
 import { runWhiteboardEmbedWalk } from "./helpers/whiteboard-embed-walk.mjs";
 import { runWhiteboardCopyExportWalk } from "./helpers/whiteboard-copy-export-walk.mjs";
 import { runWhiteboardMergeWalk } from "./helpers/whiteboard-merge-walk.mjs";
+import { runWhiteboardCombineWalk } from "./helpers/whiteboard-combine-walk.mjs";
 import { runWhiteboardEmbedClosingWalk } from "./helpers/whiteboard-embed-closing-walk.mjs";
 import { runWhiteboardWalkthroughWalk } from "./helpers/whiteboard-walkthrough-walk.mjs";
 import { runChartExportWalk } from "./helpers/chart-export-walk.mjs";
@@ -103375,6 +103376,30 @@ async function whiteboardMergeWalk(origin, people) {
 }
 
 /**
+ * DG-567: "Combine with the published board": an out-of-date whiteboard proposal offers
+ * "Combine…", the dialog's notes, the choice Combine waits for, "All …", the combination
+ * proposed in place of the old one, and the links between them
+ * (scripts/tests/helpers/whiteboard-combine-walk.mjs).
+ */
+async function whiteboardCombineWalk(origin, people) {
+  await runWhiteboardCombineWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    folderPrincipal,
+    ownPrincipal,
+    personalRootId,
+    headOf,
+    wearTheme,
+    keepTheme,
+    restoreTheme,
+    dark: DARK,
+  });
+}
+
+/**
  * DG-560: a chart's Export menu. A reader takes the chart as PNG, SVG, PDF, CSV and as one
  * offline page, each but the CSV recorded for the revision on screen; Edit offers no Export. The
  * offline page opens from disk without a network in both themes, on a desktop and a phone, with
@@ -108188,6 +108213,7 @@ function walkSteps(origin) {
     adminAndReader(whiteboardEmbedClosingWalk),
     adminAndReader(whiteboardCopyExportWalk),
     adminAndReader(whiteboardMergeWalk),
+    adminAndReader(whiteboardCombineWalk),
     step(chartExportWalk, async (w) =>
       chartExportWalk(origin, {
         browser,

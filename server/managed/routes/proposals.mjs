@@ -95,6 +95,7 @@ export function proposalAdapter({
   reviewServices,
   readServices,
   reconcileServices,
+  whiteboardCombineServices,
   pagination,
   tenantId,
   resolution,
@@ -117,6 +118,9 @@ export function proposalAdapter({
     !tenantId ||
     (reconcileServices !== undefined &&
       typeof reconcileServices?.reconcile !== "function") ||
+    (whiteboardCombineServices !== undefined &&
+      (typeof whiteboardCombineServices?.preview !== "function" ||
+        typeof whiteboardCombineServices?.combine !== "function")) ||
     (resolution !== undefined &&
       typeof resolution?.proposalStalePins !== "function")
   )
@@ -185,6 +189,35 @@ export function proposalAdapter({
               proposalId,
               input,
               ifMatch,
+              requestId,
+            }),
+        }
+      : {}),
+    // Optional (DG-567): without whiteboard combine services both routes are 503.
+    ...(whiteboardCombineServices
+      ? {
+          getWhiteboardCombine: async ({ actor, proposalId }) => {
+            const etag = await proposalEtag({ actor, proposalId });
+            const value = await whiteboardCombineServices.preview({
+              actor,
+              proposalId,
+            });
+            return { value, etag };
+          },
+          combineWhiteboard: ({
+            actor,
+            proposalId,
+            input,
+            ifMatch,
+            idempotencyKey,
+            requestId,
+          }) =>
+            whiteboardCombineServices.combine({
+              actor,
+              proposalId,
+              input,
+              ifMatch,
+              ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
               requestId,
             }),
         }
@@ -470,6 +503,74 @@ const reconcileProposal = (context) => {
         proposalId: params.proposalId,
         input: body,
         ifMatch,
+        requestId,
+      }),
+    }),
+  )({
+    ...context,
+    dependencies: {
+      ...context.dependencies,
+      writes: usable ? proposals : undefined,
+    },
+  });
+};
+
+/**
+ * GET /api/v1/proposals/{proposalId}/whiteboard-combine (getWhiteboardCombine, DG-567): the
+ * author's preview of combining a stale whiteboard proposal with the board Public holds now,
+ * with the proposal ETag (read first). An adapter without `getWhiteboardCombine` is 503.
+ */
+const getWhiteboardCombine = (context) => {
+  const proposals = context.dependencies?.proposals;
+  const usable =
+    proposals &&
+    typeof proposals.getWhiteboardCombine === "function" &&
+    ADAPTER_METHODS.every((name) => typeof proposals[name] === "function");
+  return protectedRead({}, async ({ actor, params, reads }) => {
+    const { value, etag } = await reads.getWhiteboardCombine({
+      actor,
+      proposalId: params.proposalId,
+    });
+    return { body: value, etag };
+  })({
+    ...context,
+    dependencies: {
+      ...context.dependencies,
+      reads: usable ? proposals : undefined,
+    },
+  });
+};
+
+/**
+ * POST /api/v1/proposals/{proposalId}/whiteboard-combine (combineWhiteboardProposal, DG-567):
+ * strict CombineWhiteboardProposal `{expectedRevisionId, resolutions}` under the stale
+ * proposal's If-Match, with an optional Idempotency-Key. 200 WhiteboardCombination: combined
+ * and proposed again (the stale proposal withdrawn, in one transaction), or the open conflicts
+ * with nothing written. An adapter without `combineWhiteboard` is 503.
+ */
+const combineWhiteboardProposal = (context) => {
+  const proposals = context.dependencies?.proposals;
+  const usable =
+    proposals &&
+    typeof proposals.combineWhiteboard === "function" &&
+    ADAPTER_METHODS.every((name) => typeof proposals[name] === "function");
+  return protectedWrite(
+    { ifMatch: "required", idempotency: "optional" },
+    async ({
+      actor,
+      params,
+      body,
+      ifMatch,
+      idempotencyKey,
+      requestId,
+      writes,
+    }) => ({
+      body: await writes.combineWhiteboard({
+        actor,
+        proposalId: params.proposalId,
+        input: body,
+        ifMatch,
+        idempotencyKey,
         requestId,
       }),
     }),
@@ -1020,6 +1121,19 @@ export const proposalRoutes = defineRoutes([
     method: "GET",
     path: "/api/v1/proposals/{proposalId}/merge",
     handler: getProposalMerge,
+  },
+  {
+    name: "proposals-whiteboard-combine-preview",
+    method: "GET",
+    path: "/api/v1/proposals/{proposalId}/whiteboard-combine",
+    handler: getWhiteboardCombine,
+  },
+  {
+    name: "proposals-whiteboard-combine",
+    method: "POST",
+    path: "/api/v1/proposals/{proposalId}/whiteboard-combine",
+    maxBodyBytes: PROPOSAL_BODY_BYTES,
+    handler: combineWhiteboardProposal,
   },
   {
     name: "publications-list",

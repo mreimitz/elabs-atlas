@@ -320,6 +320,18 @@ test("proposal fragment compiles with every route fragment and is mounted", () =
     [`${p}/review`, "GET", "proposals-review", undefined],
     [`${p}/merge`, "GET", "proposals-merge", undefined],
     [
+      `${p}/whiteboard-combine`,
+      "GET",
+      "proposals-whiteboard-combine-preview",
+      undefined,
+    ],
+    [
+      `${p}/whiteboard-combine`,
+      "POST",
+      "proposals-whiteboard-combine",
+      PROPOSAL_BODY_BYTES,
+    ],
+    [
       `/api/v1/documents/${id}/publications`,
       "GET",
       "publications-list",

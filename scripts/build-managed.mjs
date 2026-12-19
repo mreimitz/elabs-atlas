@@ -347,6 +347,10 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // charts (server/managed/content-services.mjs); imports the edit commands, the geometry, the
   // whiteboard source and the runtime dependency yaml only.
   "src/spec/whiteboard-remap.mjs",
+  // DG-567: combining a stale whiteboard proposal with the published board
+  // (server/managed/whiteboard-combine-services.mjs); imports the edit commands, the geometry
+  // and the whiteboard source only.
+  "src/spec/whiteboard-combine.mjs",
   // DG-542: what a whiteboard export draws (server/managed/whiteboard-exports.mjs); imports
   // the steps module only.
   "src/spec/whiteboard-export.mjs",
@@ -1317,6 +1321,10 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // charts (server/managed/content-services.mjs); imports the edit commands, the geometry, the
   // whiteboard source and the runtime dependency yaml only.
   "src/spec/whiteboard-remap.mjs",
+  // DG-567: combining a stale whiteboard proposal with the published board
+  // (server/managed/whiteboard-combine-services.mjs); imports the edit commands, the geometry
+  // and the whiteboard source only.
+  "src/spec/whiteboard-combine.mjs",
   // DG-542: what a whiteboard export draws (server/managed/whiteboard-exports.mjs); imports
   // the steps module only.
   "src/spec/whiteboard-export.mjs",

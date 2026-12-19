@@ -106,6 +106,9 @@ export const IDEMPOTENT_RESULTS = Object.freeze({
   "comment.thread.create": idBinding(["threadId"]),
   "comment.reply": idBinding(["threadId", "entryId"]),
   "folder.create": idBinding(["folderId"]),
+  // DG-567: a keyed combine of a stale whiteboard proposal keeps the new
+  // proposal and the stale one it replaced.
+  "proposal.combine": idBinding(["proposalId", "previousProposalId"]),
 });
 function idempotencyIdentity({ tenantId, actorId, operation, key }) {
   [tenantId, actorId, key].forEach(requireUuid);
@@ -1183,6 +1186,20 @@ export function platformRepositories(tx) {
       },
     },
     proposals: {
+      /**
+       * DG-567: the earlier proposals of proposal `id`'s copy to the same target by the same
+       * author that a combine withdrew (decision comment `comment`) or that had changes
+       * requested, newest first, at most five.
+       */
+      async replacedBefore(id, comment) {
+        requireUuid(id);
+        return (
+          await tx.query(
+            "SELECT q.id FROM proposals q JOIN proposals p ON p.id=$1 WHERE q.submitted_document_id=p.submitted_document_id AND q.target_document_id=p.target_document_id AND q.author_id=p.author_id AND q.id<>p.id AND q.created_at<p.created_at AND (q.status='changes-requested' OR (q.status='withdrawn' AND q.decision_comment=$2)) ORDER BY q.created_at DESC,q.id DESC LIMIT 5",
+            [id, comment],
+          )
+        ).rows.map((r) => r.id);
+      },
       /**
        * Whether approving proposal `id` may register a catalog slot
        * (DG-129): a proposal into a folder of a catalog entry. It picks the

@@ -100,6 +100,7 @@ import {
 } from "./repositories/read-models.mjs";
 import { CursorError } from "./cursors.mjs";
 import { unfinishedSlides } from "./story-save-problems.mjs";
+import { earlierProposalIds } from "./whiteboard-combine-services.mjs";
 import {
   commentQueryWords,
   createCommentSearch,
@@ -1695,6 +1696,24 @@ export function createManagedReadServices(config) {
                   actor,
                   now,
                 );
+        // DG-567: the review entry links the proposals a combine replaced, as
+        // `GET /proposals/{id}` does; each only when this actor reads it.
+        const earlier =
+          kind === "whiteboard"
+            ? await earlierProposalIds(tx, id, async (earlierId) => {
+                try {
+                  await load(tx, actor, now, "proposal.read", {
+                    kind: "proposal",
+                    id: earlierId,
+                  });
+                  return true;
+                } catch (e) {
+                  if (e instanceof ManagedReadError && e.code === "not-found")
+                    return false;
+                  throw e;
+                }
+              })
+            : [];
         const review = project.projectReview({
           proposal: reviewProposal(p, facts, actor, now),
           submitted,
@@ -1712,6 +1731,9 @@ export function createManagedReadServices(config) {
           ),
         });
         await withPackageMembers(tx, review.proposal);
+        // Added to the projected proposal, as `GET /proposals/{id}` adds it: the projection
+        // model has no field for it (present only when there is one).
+        if (earlier.length) review.proposal.earlierProposalIds = earlier;
         return review;
       });
     },

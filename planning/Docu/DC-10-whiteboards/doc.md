@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Whiteboards"
 description: "Hosted whiteboards: the whiteboard source format, the whiteboard asset kind with its scopes, search, create and board view, its MCP tools, and the later drawing, collaboration and placement work of the Whiteboards track."
 tags: ["documentation", "DC-10"]
-timestamp: "2026-12-19T14:23:08Z"
+timestamp: "2026-12-19T16:36:09Z"
 status: "current"
 ---
 
@@ -232,3 +232,20 @@ Completed 2026-12-07. Roadmap item: [DG-545](/Roadmap/completed/DG-545-whiteboar
 - `src/spec/whiteboard-arrange.mjs`
 - `src/spec/whiteboard-line-style.mjs`
 - `src/spec/whiteboard-precision-edit.mjs`
+
+### DG-567 — Combine a stale whiteboard proposal
+
+Completed 2026-12-19. Roadmap item: [DG-567](/Roadmap/completed/DG-567-whiteboard-stale-proposal-combine/item.md).
+
+**Shipped:** The author of a stale whiteboard proposal combines it with the board Public holds now: GET/POST /api/v1/proposals/{id}/whiteboard-combine and the dialog 'Combine with the published board' replace 'Bring up to date' for a whiteboard. Changes to different objects or properties combine on their own; a property both sides changed (geometry and text whole, each style key separate) or a delete against a change is a conflict the author chooses, with 'Keep all' for either side; broken references follow the copy rules, shown in a note. 'Combine and propose again' saves the copy, withdraws the stale proposal and submits the new one in one transaction; the new proposal lists the withdrawn ones (earlierProposalIds). Pictures published meanwhile reach the copy's Media. MCP still refuses a stale whiteboard proposal and names the browser combine (rule whiteboard-combine). Evidence: DB suite managed-whiteboard-combine 8/8 with fail-without-fix proofs, walk whiteboardCombineWalk green in Light and Dark, craft review fixed or recorded in log.md; API 1.120.0 and MCP 5.24.0 placeholders.
+
+**Planned vs delivered:** No migration and no new transaction site: the combine runs in the review services' existing withProjection, and the withdrawn proposal is reached through history (earlierProposalIds on the proposal and its review) rather than a new column.; The combine's save is the one trusted caller of prepareSave's returnedByBase, so objects Public's board holds that the copy's chain retired come back with their IDs; no route or MCP tool can set it.; Milestone 4 (craft review) was added by the supervisor on 2026-12-19; its findings changed the unusable primary into a focusable gray plate that moves the focus to the first open choice.
+
+**Known gaps:** Combine is browser-only by owner exclusion (MCP keeps refusing); the focus after a successful combine and the meta text's contrast were not asserted.
+
+**Where the code lives:**
+
+- `src/spec/whiteboard-combine.mjs`
+- `src/managed/whiteboard-combine/`
+- `server/managed/whiteboard-combine-services.mjs`
+- `server/managed/review-services.mjs`

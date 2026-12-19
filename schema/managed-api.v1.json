@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.119.0",
+    "version": "1.120.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -11316,11 +11316,218 @@
         "description": "Publishes the proposal's submitted revision as the document's current publication when the caller may approve it (assigned diagram owner or folder owner; self-approval allowed) and the publication audience can read the complete reference closure. Refusals: 404 not-found when the proposal or its target is not visible, or when the audience cannot read a reference, with one exception: when a ws/ link in the closure is pinned directly to a revision of its document that was never published and the approver may read that revision (history.read), the answer is 409 conflict whose message names the link (\"The proposal links ws/... at a draft that is not published. Publish that version of ws/... first, then approve again.\"), so the approver knows to publish it first. A link the approver cannot read, or a pin to a publication, stays the bare 404. Nothing is written on either refusal. The hosted MCP tool proposal_approve answers the same refusal as its tool error. An approval that appends a switched revision to the target is 409 locked, naming the holder, while anyone other than the proposal's author holds a live draft lock on the target (DG-204); nothing is written. DG-222-D brand templates (kind story-template): the approval enforces the template's version rules in its transaction, under a lock on the template name. The version must be greater than the document's current publication's; removing or narrowing anything (a layout, region, region budget, primitive, attribute, enum value, token role, fixed zone or issued class) needs a major version, while additions and value changes may ship as minor or patch. The name must not be published by another live template document and must not change between versions. A refusal is 422 validation-failed whose message names each reason (for example the removed layout). A publication that is a major step answers PublicPublication with migrationReport (TemplateMigrationReport); a replay recomputes it for the same publication. DG-315 (owner decision 2026-11-05): a stale proposal (its target was published again since submission, so expectedPublicationId is no longer current) into a shared document in the Public area, submitted from another document (a private copy or the Personal original of a Public copy), is merged three ways at approval: base the proposal's expectedPublicationId, ours the current publication, theirs the submitted revision; Markdown documents and stories line by line, diagrams, components, projects and products as YAML data. A clean merge is saved as the approver's new revision of the target (the ordinary saveRevision checks: document.write, inspection, references) and published in the same transaction; the result is PublicPublication of that revision and the approved proposal keeps the submitted revision. A clash, or a merged text that is not valid content, is 409 merge-conflict and nothing is written; the author reconciles (reconcileProposal) and suggests again. A stale proposal not merged automatically (see getProposalMerge status unavailable), or a target that changes again between the merge and the approval's locks, stays 409 conflict. A clash is not retryable; a 409 conflict may be retried after reading the proposal again. getProposalMerge shows the merge beforehand. An approval from another document that is not stale also writes the submitted revision into the Public document, so the Public head equals the published revision."
       }
     },
+    "/api/v1/proposals/{proposalId}/whiteboard-combine": {
+      "get": {
+        "operationId": "getWhiteboardCombine",
+        "summary": "preview combining a stale whiteboard proposal with the published board",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "proposal.read",
+        "x-work-item": "DG-567",
+        "parameters": [
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              },
+              "ETag": {
+                "schema": {
+                  "$ref": "#/components/schemas/MutationETag"
+                },
+                "description": "Strong opaque aggregate ETag of the proposal, read first; the combine's If-Match."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhiteboardCombinePreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error428"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "DG-567 (1.120.0): what combining a stale whiteboard proposal with the board Public holds now gives, for the review view's Combine dialog (DG-533 K10: a whiteboard never merges on its own). Author only: anyone else, and an unknown proposal, is the same 404 not-found (proposal.read first). The proposal must target a whiteboard (anything else is 400 invalid-input), be open (submitted or changes-requested), stale, and submitted from the author's private copy, which the author may still edit (409 conflict otherwise; a proposal whose base publication is unknown is 409). Three boards: earlier (the publication the proposal was made from), yours (the copy's head) and published (the target's current publication), each read as the author may read it. The combination starts from published and applies what yours changed since earlier, item by item (objects, layout cells, areas, guides, steps by ID) and property by property: geometry is one property and a text is one property (never merged inside), each style key is its own property (supervisor product calls 2026-12-19). outcome clean: nothing needs a choice; conflicts: each conflict, with choice null; invalid: the combination is not a valid board (detail). notes are what the copy rules did on their own (a connector end left as a free point, a member leaving its container, a dissolved group, a step that keeps its place, an object kept in Public's container); renamed the IDs yours brings under a new ID. headRevisionId is the copy head the combine names as expectedRevisionId. Reads only; the ETag is the proposal's."
+      },
+      "post": {
+        "operationId": "combineWhiteboardProposal",
+        "summary": "combine a stale whiteboard proposal with the published board and propose it again",
+        "description": "DG-567 (1.120.0): combines a stale whiteboard proposal with the board Public holds now, with the author's choice for each conflict (resolutions: conflict id to yours or published), and proposes the combination again. Same rights and refusals as getWhiteboardCombine; If-Match is the proposal's ETag (412 when stale, 428 when missing); an expectedRevisionId that is not the copy head is 409 conflict. While a conflict has no choice (outcome conflicts) or the combination is not a valid board (outcome invalid), nothing is written. Otherwise, in one transaction: the stale proposal is withdrawn (a submitted one; a changes-requested one stays as it is), the combined board is saved to the copy as a new revision based on the current publication (the normal save's checks: document.write, exact YAML; the pictures of the current publication are filed for the copy; the IDs the current publication brings back are admitted), and a new proposal of that revision is submitted with the same summary (outcome combined, proposal, previousProposalId). A failure writes nothing: the stale proposal stays open and the copy unchanged. The new proposal's earlierProposalIds (getProposal) names the proposal it replaces, so its review comments stay reachable. Idempotency-Key (optional): the same key with the same request answers the first combination again, read as the caller now, writing nothing; with another request 409 idempotency-conflict. Browser only: MCP keeps refusing a stale whiteboard proposal and names this combine (owner decision 2026-12-04, exclusion whiteboard-combine).",
+        "parameters": [
+          {
+            "name": "proposalId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/IfMatch"
+          },
+          {
+            "$ref": "#/components/parameters/OptionalIdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CombineWhiteboardProposal"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhiteboardCombination"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "412": {
+            "$ref": "#/components/responses/Error412"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "428": {
+            "$ref": "#/components/responses/Error428"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-567",
+        "x-precondition-resource": "proposal"
+      }
+    },
     "/api/v1/proposals/{proposalId}/reconcile": {
       "post": {
         "operationId": "reconcileProposal",
         "summary": "reconcileProposal",
-        "description": "Author-only three-way reconcile of a stale proposal (DG-76 step 5). Ancestor is the proposal's pinned base publication snapshot, ours its immutable submitted snapshot, theirs the target's current publication. A clean merge is saved as a new revision of the author's private copy based on the current publication (normal saveRevision checks: document.write, exact YAML, dependency and reference visibility); the proposal, the shared diagram and the current publication are never changed, and the result needs a fresh submission and review. Conflicts are returned structured, never resolved, and nothing is written. A retry after success answers outcome already-reconciled without writing. Refusals: anyone but the author, an author who cannot read the current publication or no longer writes the copy, and unknown IDs are the same 404 not-found; a proposal that is not open, not stale, or submitted neither from a private copy nor from the Personal original the target was published from (publishedAs, DG-315) is 409 conflict; an Image asset, catalog entry or brand template is 400 invalid-request (an Image asset and a catalog entry merge as YAML); a stale proposal If-Match is 412; an expectedRevisionId that is not the copy head (or a copy saved meanwhile) is 409 conflict; a publication that lands meanwhile is 409; base, submitted and current YAML together over 2,000,000 UTF-8 bytes are 413 request-too-large before any merging, nothing written. A base, submitted or current YAML text past a YAML resource bound (DG-440: a revision stored before DG-64) is 422 invalid-content with one content-unreadable diagnostic (its range only for the submitted text), never parsed and nothing written. Text that is not plain YAML data, or whose conflicts cannot be reported within ReconcileConflict's bounds, is one conflict at the root path. DG-315: a Markdown document or a story merges line by line instead (a clash's path is the 1-based line of the base where it starts; sides too different to align are one conflict at the root path).",
+        "description": "Author-only three-way reconcile of a stale proposal (DG-76 step 5). Ancestor is the proposal's pinned base publication snapshot, ours its immutable submitted snapshot, theirs the target's current publication. A clean merge is saved as a new revision of the author's private copy based on the current publication (normal saveRevision checks: document.write, exact YAML, dependency and reference visibility); the proposal, the shared diagram and the current publication are never changed, and the result needs a fresh submission and review. Conflicts are returned structured, never resolved, and nothing is written. A retry after success answers outcome already-reconciled without writing. Refusals: anyone but the author, an author who cannot read the current publication or no longer writes the copy, and unknown IDs are the same 404 not-found; a proposal that is not open, not stale, or submitted neither from a private copy nor from the Personal original the target was published from (publishedAs, DG-315) is 409 conflict; an Image asset, catalog entry or brand template is 400 invalid-request (an Image asset and a catalog entry merge as YAML); DG-567: a whiteboard proposal is 400 invalid-request with rule whiteboard-combine (it is combined with the published board in the browser, combineWhiteboardProposal); a stale proposal If-Match is 412; an expectedRevisionId that is not the copy head (or a copy saved meanwhile) is 409 conflict; a publication that lands meanwhile is 409; base, submitted and current YAML together over 2,000,000 UTF-8 bytes are 413 request-too-large before any merging, nothing written. A base, submitted or current YAML text past a YAML resource bound (DG-440: a revision stored before DG-64) is 422 invalid-content with one content-unreadable diagnostic (its range only for the submitted text), never parsed and nothing written. Text that is not plain YAML data, or whose conflicts cannot be reported within ReconcileConflict's bounds, is one conflict at the root path. DG-315: a Markdown document or a story merges line by line instead (a clash's path is the 1-based line of the base where it starts; sides too different to align are one conflict at the root path).",
         "parameters": [
           {
             "name": "proposalId",
@@ -29065,7 +29272,7 @@
         "name": "Idempotency-Key",
         "in": "header",
         "required": false,
-        "description": "DG-504: optional on the three email writes (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail) and on five creates (createCommentThread, replyToCommentThread, createDocument, createStory, createFolder). Since DG-534 (1.72.0) also optional on saveRevision: the same key with the same document and body answers the first revision again with the document's current ETag, looked up before the If-Match check, so a retry after a lost answer is never a stale save, and writes nothing; the replay is read through history read (it reports a past outcome); the same key with another body is 409 idempotency-conflict. A caller-generated UUID scoped to tenant + actor + operation; any other value is 400. On a create, the same key with the same request answers the first created item again, read as the caller now (404 or 403 as a fresh read would be when it was since deleted or became unreadable), with no second item; the same key with another request is 409 idempotency-conflict; the answer is stored with the created item in one transaction, ids only. Since DG-504 milestone 3 (MCP contract 4.21.0) the hosted MCP tools folder_create, comment_create, comment_reply and story verbs create and from-document pass their idempotencyKey argument as this key, so one key spans HTTP and MCP. On the email writes: Without it every request sends again, as before. With it the key is claimed before any email leaves and lives 24 hours: the same key with the same request after a finished send answers the first answer again after current authorization, sending no email and writing no audit row; the same key with another request is 409 idempotency-conflict; while the first send still runs, or after the server stopped mid-send, 409 idempotency-in-progress until the claim is 24 hours old, so a key never sends twice. A request that sent nothing (no email possible, every recipient refused or limited, or refused before the first email) gives the key back.",
+        "description": "DG-504: optional on the three email writes (sendShareEmail, sendDocumentShareEmail, sendInvitationEmail) and on five creates (createCommentThread, replyToCommentThread, createDocument, createStory, createFolder). Since DG-534 (1.72.0) also optional on saveRevision: the same key with the same document and body answers the first revision again with the document's current ETag, looked up before the If-Match check, so a retry after a lost answer is never a stale save, and writes nothing; the replay is read through history read (it reports a past outcome); the same key with another body is 409 idempotency-conflict. A caller-generated UUID scoped to tenant + actor + operation; any other value is 400. On a create, the same key with the same request answers the first created item again, read as the caller now (404 or 403 as a fresh read would be when it was since deleted or became unreadable), with no second item; the same key with another request is 409 idempotency-conflict; the answer is stored with the created item in one transaction, ids only. Since DG-504 milestone 3 (MCP contract 4.21.0) the hosted MCP tools folder_create, comment_create, comment_reply and story verbs create and from-document pass their idempotencyKey argument as this key, so one key spans HTTP and MCP. On the email writes: Without it every request sends again, as before. With it the key is claimed before any email leaves and lives 24 hours: the same key with the same request after a finished send answers the first answer again after current authorization, sending no email and writing no audit row; the same key with another request is 409 idempotency-conflict; while the first send still runs, or after the server stopped mid-send, 409 idempotency-in-progress until the claim is 24 hours old, so a key never sends twice. A request that sent nothing (no email possible, every recipient refused or limited, or refused before the first email) gives the key back. Since DG-567 (1.120.0) also optional on combineWhiteboardProposal: the same key with the same request answers the first combination again, read as the caller now, writing nothing; with another request 409 idempotency-conflict.",
         "schema": {
           "type": "string",
           "minLength": 1,
@@ -29282,6 +29489,288 @@
             "type": "string"
           }
         },
+        "additionalProperties": false
+      },
+      "WhiteboardCombineConflict": {
+        "type": "object",
+        "description": "DG-567: one item both sides changed, or one deleted while the other changed.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256,
+            "description": "The item's ID, or board.title, board.style or board.overview for the board's own properties; a layout cell's conflicts are its layout's."
+          },
+          "item": {
+            "type": "string",
+            "enum": ["object", "area", "guide", "step", "layout", "board"],
+            "maxLength": 16
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "both-changed",
+              "deleted-in-published",
+              "deleted-in-yours"
+            ],
+            "maxLength": 32
+          },
+          "properties": {
+            "type": "array",
+            "maxItems": 64,
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "description": "The properties both changed differently (geometry is one, a text is one, each style key one); empty for a deletion."
+          },
+          "choice": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": ["yours", "published"],
+                "maxLength": 16
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": ["id", "item", "type", "kind", "properties", "choice"],
+        "additionalProperties": false
+      },
+      "WhiteboardCombineNote": {
+        "type": "object",
+        "description": "DG-567: what the copy rules did on their own.",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "membership-published",
+              "group-dissolved",
+              "unbound",
+              "left-out",
+              "step-kept"
+            ],
+            "maxLength": 32
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "container": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "end": {
+            "type": "string",
+            "enum": ["from", "to"],
+            "maxLength": 8
+          }
+        },
+        "required": ["code", "id"],
+        "additionalProperties": false
+      },
+      "WhiteboardCombineRename": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          },
+          "to": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 256
+          }
+        },
+        "required": ["from", "to"],
+        "additionalProperties": false
+      },
+      "WhiteboardCombinePreview": {
+        "type": "object",
+        "description": "DG-567: the combine dialog's reading; see getWhiteboardCombine.",
+        "properties": {
+          "proposalId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "outcome": {
+            "type": "string",
+            "enum": ["clean", "conflicts", "invalid"],
+            "maxLength": 16
+          },
+          "conflicts": {
+            "type": "array",
+            "maxItems": 2000,
+            "items": {
+              "$ref": "#/components/schemas/WhiteboardCombineConflict"
+            }
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 2000,
+            "items": {
+              "$ref": "#/components/schemas/WhiteboardCombineNote"
+            }
+          },
+          "renamed": {
+            "type": "array",
+            "maxItems": 2000,
+            "items": {
+              "$ref": "#/components/schemas/WhiteboardCombineRename"
+            }
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          },
+          "headRevisionId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "basePublicationId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "currentPublicationId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "yours": {
+            "type": "string",
+            "maxLength": 2000000,
+            "description": "The copy head's YAML."
+          },
+          "earlier": {
+            "type": "string",
+            "maxLength": 2000000,
+            "description": "The base publication's YAML."
+          },
+          "published": {
+            "type": "string",
+            "maxLength": 2000000,
+            "description": "The current publication's YAML."
+          }
+        },
+        "required": [
+          "proposalId",
+          "outcome",
+          "conflicts",
+          "notes",
+          "renamed",
+          "headRevisionId",
+          "basePublicationId",
+          "currentPublicationId",
+          "yours",
+          "earlier",
+          "published"
+        ],
+        "additionalProperties": false
+      },
+      "WhiteboardCombination": {
+        "type": "object",
+        "description": "DG-567: the answer of combineWhiteboardProposal.",
+        "properties": {
+          "proposalId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36,
+            "description": "The stale proposal combined."
+          },
+          "outcome": {
+            "type": "string",
+            "enum": ["combined", "conflicts", "invalid"],
+            "maxLength": 16
+          },
+          "proposal": {
+            "$ref": "#/components/schemas/Proposal",
+            "description": "The new proposal (outcome combined)."
+          },
+          "previousProposalId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36,
+            "description": "The proposal it replaces (outcome combined)."
+          },
+          "conflicts": {
+            "type": "array",
+            "maxItems": 2000,
+            "items": {
+              "$ref": "#/components/schemas/WhiteboardCombineConflict"
+            }
+          },
+          "notes": {
+            "type": "array",
+            "maxItems": 2000,
+            "items": {
+              "$ref": "#/components/schemas/WhiteboardCombineNote"
+            }
+          },
+          "renamed": {
+            "type": "array",
+            "maxItems": 2000,
+            "items": {
+              "$ref": "#/components/schemas/WhiteboardCombineRename"
+            }
+          },
+          "detail": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4000
+          }
+        },
+        "required": ["proposalId", "outcome", "conflicts", "notes", "renamed"],
+        "additionalProperties": false
+      },
+      "CombineWhiteboardProposal": {
+        "type": "object",
+        "properties": {
+          "expectedRevisionId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36,
+            "description": "The copy head the preview read (headRevisionId); another head is 409 conflict."
+          },
+          "resolutions": {
+            "type": "object",
+            "maxProperties": 2000,
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            "additionalProperties": {
+              "type": "string",
+              "enum": ["yours", "published"],
+              "maxLength": 16
+            },
+            "description": "Conflict id to the side kept; a conflict without one leaves outcome conflicts and writes nothing."
+          }
+        },
+        "required": ["expectedRevisionId", "resolutions"],
         "additionalProperties": false
       },
       "WhiteboardMerge": {
@@ -34641,9 +35130,10 @@
               "public-projects-only",
               "revision-already-proposed",
               "title-too-long",
-              "design-package-member"
+              "design-package-member",
+              "whiteboard-combine"
             ],
-            "description": "DG-343 (API contract 1.20.0, tool contract 4.10.0): the named rule a refusal met, answered only with its own status. public-projects-only (400 invalid-request): the top of Public/Projects takes only a project; put the document in a project's folder or create a project. revision-already-proposed (409 conflict): the revision is already in a pending proposal; wait for its decision, or save a new revision and propose that one. title-too-long (DG-525, API contract 1.66.0, tool contract 4.32.0; 400 invalid-request): the title the proposal would publish under (the submitted document's, or for a change to a Public document, that document's) is a legacy title longer than 512 characters or 2048 bytes; rename that document, then propose again. design-package-member (DG-547, API contract 1.82.0, tool contract 4.58.0; 409 conflict): the design belongs to a theme package and is published with it; propose the package's draft. Absent for every other refusal."
+            "description": "DG-343 (API contract 1.20.0, tool contract 4.10.0): the named rule a refusal met, answered only with its own status. public-projects-only (400 invalid-request): the top of Public/Projects takes only a project; put the document in a project's folder or create a project. revision-already-proposed (409 conflict): the revision is already in a pending proposal; wait for its decision, or save a new revision and propose that one. title-too-long (DG-525, API contract 1.66.0, tool contract 4.32.0; 400 invalid-request): the title the proposal would publish under (the submitted document's, or for a change to a Public document, that document's) is a legacy title longer than 512 characters or 2048 bytes; rename that document, then propose again. design-package-member (DG-547, API contract 1.82.0, tool contract 4.58.0; 409 conflict): the design belongs to a theme package and is published with it; propose the package's draft. whiteboard-combine (DG-567, API contract 1.120.0, tool contract 5.24.0; 400 invalid-request): reconcileProposal of a whiteboard proposal; its author combines it with the published board in the browser (combineWhiteboardProposal). Absent for every other refusal."
           },
           "problems": {
             "description": "The problems of a refused write, for a client to open: a refused story save's (each one's sentence and the slide or shared section it is about), a refused whiteboard's (DG-533: each one's sentence and the dialect's code, sceneId and line null), a refused chart's (DG-554: each one's sentence and the chart format's code, sceneId and line null), a chart's publication refused for a blocking chart check (DG-561: each check's sentence, its id as code and the route to its fix, sceneId and line null), or (DG-165) a refused block definition's (each one's sentence and the dotted key it is about, BlockProblem).",
@@ -43801,6 +44291,17 @@
       "ReviewProposal": {
         "type": "object",
         "properties": {
+          "earlierProposalIds": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "maxLength": 36
+            },
+            "description": "DG-567: the whiteboard proposals this one replaced (the same author, copy and target: combined and proposed again, or sent back with changes requested), newest first, those the caller may read; absent when none."
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -44126,6 +44627,17 @@
                   }
                 ]
               },
+              "earlierProposalIds": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "maxLength": 36
+                },
+                "description": "DG-567: the whiteboard proposals this one replaced (the same author, copy and target: combined and proposed again, or sent back with changes requested), newest first, those the caller may read; absent when none."
+              },
               "packageMembers": {
                 "type": "array",
                 "description": "DG-547: only on the single read and the review of a theme package proposal: the designs it changes, adds or removes, the theme first.",
@@ -44305,6 +44817,17 @@
                     "type": "null"
                   }
                 ]
+              },
+              "earlierProposalIds": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 5,
+                "items": {
+                  "type": "string",
+                  "format": "uuid",
+                  "maxLength": 36
+                },
+                "description": "DG-567: the whiteboard proposals this one replaced (the same author, copy and target: combined and proposed again, or sent back with changes requested), newest first, those the caller may read; absent when none."
               },
               "packageMembers": {
                 "type": "array",
@@ -58054,7 +58577,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.23.0"
+      "version": "5.24.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -59607,6 +60130,13 @@
             "listUnfinishedWhiteboardMerges",
             "getWhiteboardMergedInto"
           ]
+        },
+        {
+          "family": "whiteboard-combine",
+          "reason": "Combining a stale whiteboard proposal runs only in Atlas: its author sees every conflict and every note of the copy rules on the boards themselves before choosing; an assistant reading a stale whiteboard proposal is told to combine it in Atlas.",
+          "decided": "2026-12-04",
+          "decision": "Owner decision 2026-12-04 (DG-533 K10, DG-567): a stale whiteboard proposal is combined in the browser only; MCP keeps refusing it and names the combine",
+          "operations": ["getWhiteboardCombine", "combineWhiteboardProposal"]
         },
         {
           "family": "auth",

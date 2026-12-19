@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T16:10:38Z"
+timestamp: "2026-12-19T16:36:11Z"
 status: "active"
 ---
 
@@ -64,7 +64,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
 * [DG-544-whiteboard-launch-acceptance](DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `planned`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `active`
-* [DG-567-whiteboard-stale-proposal-combine](DG-567-whiteboard-stale-proposal-combine/item.md) — Combine a stale whiteboard proposal · `planned`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `active`
 * [DG-583-table-formula-module](DG-583-table-formula-module/item.md) — Formula columns in tables · `planned`
 * [DG-585-table-editor](DG-585-table-editor/item.md) — Table editor · `planned`
@@ -581,6 +580,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-564-chart-table-form](completed/DG-564-chart-table-form/item.md) — Table charts: rows with small charts in cells · `done`
 * [DG-565-chart-driver-tree](completed/DG-565-chart-driver-tree/item.md) — Driver trees and hierarchy charts · `done`
 * [DG-566-chart-map-form](completed/DG-566-chart-map-form/item.md) — Map charts · `done`
+* [DG-567-whiteboard-stale-proposal-combine](completed/DG-567-whiteboard-stale-proposal-combine/item.md) — Combine a stale whiteboard proposal · `done`
 * [DG-568-document-web-reader-smaller](completed/DG-568-document-web-reader-smaller/item.md) — Document Web reader: smaller text, figures on the text width, diagrams without cards · `done`
 * [DG-569-design-pictures-resolve-through](completed/DG-569-design-pictures-resolve-through/item.md) — Design pictures resolve through their own theme · `done`
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`

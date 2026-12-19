@@ -1020,8 +1020,11 @@ export function createContentServices(config) {
               (h.d.lineage?.sourceDocumentId ?? h.d.publishedAs ?? h.d.id)
             ? h.r.reviewBasePublicationId
             : await tx.documents.publishedAsBase(h.d);
-      const { documentIds: baseDocumentIds, assetIds: baseAssetIds } =
-        await checkBase(tx, actor, state, h.d, base, explicitBase);
+      const {
+        documentIds: baseDocumentIds,
+        assetIds: baseAssetIds,
+        text: baseText,
+      } = await checkBase(tx, actor, state, h.d, base, explicitBase);
       let inherited = { f: h.f, r: h.r };
       if (options.restoreId) {
         const f = await authorized(tx, actor, state, "history.restore", {
@@ -1236,6 +1239,7 @@ export function createContentServices(config) {
         h,
         input,
         retiredIds,
+        options.returnedByBase === true ? (baseText ?? null) : null,
       );
       return {
         profile,
@@ -1329,18 +1333,33 @@ export function createContentServices(config) {
    * argument on any other kind. The named texts are read only when the save uses a retired ID,
    * and no further than the last one is proved. Revisions are immutable and the save's head is
    * checked again under its lock, so what is proved here still holds when the store writes.
+   *
+   * DG-567: `baseText`, the text of the publication the save names as its review base, when a
+   * trusted caller asks for it (`prepareSave` option `returnedByBase`; no route or MCP tool
+   * does): the combine of a stale whiteboard proposal keeps every thing the current Public board
+   * holds under the ID that board gives it, so a thing that board declares the same is brought
+   * back too, as one a named revision declares.
    */
-  async function returnedWhiteboardIds(tx, actor, state, h, input, retiredIds) {
+  async function returnedWhiteboardIds(
+    tx,
+    actor,
+    state,
+    h,
+    input,
+    retiredIds,
+    baseText = null,
+  ) {
     const named = input.returnedFromRevisionIds;
-    if (named === undefined) return [];
+    if (named === undefined && baseText === null) return [];
     if (assetKind(h.d.kind)?.format !== "whiteboard")
       throw new StoreError("invalid-input");
     requireAuthoring(h.f, actor, state.now, h.d.id);
-    if (named.length && !(await tx.revisions.allOf(h.d.id, named)))
+    if (named?.length && !(await tx.revisions.allOf(h.d.id, named)))
       throw new StoreError("invalid-input");
     const open = returnedWhiteboardThings(input.yaml, retiredIds),
       returned = [...open.keys()];
-    for (const revisionId of named) {
+    if (baseText !== null && open.size) proveReturnedThings(open, baseText);
+    for (const revisionId of named ?? []) {
       if (open.size === 0) break;
       const f = await authorized(
         tx,
@@ -1390,6 +1409,7 @@ export function createContentServices(config) {
     return {
       documentIds: Object.keys(f.documents),
       assetIds: f.revisions[p.revisionId].assetIds,
+      text: f.revisions[p.revisionId].yaml,
     };
   }
   async function assets(tx, actor, state, ids, current, inherited) {

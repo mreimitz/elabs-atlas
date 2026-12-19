@@ -86,14 +86,21 @@ export function folderDesignSystemRepositories(tx) {
           )
         ).rows[0],
       );
+      // A row set or cleared between the read and this write answers conflict (the caller
+      // retries with fresh state), never a silent overwrite.
       const value = setting(
         (
           await tx.query(
-            "INSERT INTO folder_design_systems(folder_id,package_id,set_by,set_at) VALUES($1,$2,$3,clock_timestamp()) ON CONFLICT (folder_id) DO UPDATE SET package_id=EXCLUDED.package_id,set_by=EXCLUDED.set_by,set_at=EXCLUDED.set_at RETURNING folder_id,package_id,set_by,set_at",
-            [folderId, packageId, uuid(audit.actorId)],
+            was
+              ? "UPDATE folder_design_systems SET package_id=$2,set_by=$3,set_at=clock_timestamp() WHERE folder_id=$1 AND package_id=$4 RETURNING folder_id,package_id,set_by,set_at"
+              : "INSERT INTO folder_design_systems(folder_id,package_id,set_by,set_at) VALUES($1,$2,$3,clock_timestamp()) ON CONFLICT (folder_id) DO NOTHING RETURNING folder_id,package_id,set_by,set_at",
+            was
+              ? [folderId, packageId, uuid(audit.actorId), was.packageId]
+              : [folderId, packageId, uuid(audit.actorId)],
           )
         ).rows[0],
       );
+      if (!value) throw new StoreError("conflict");
       await tx.audit.append({ ...audit, resourceId: folderId });
       return { value, was };
     },

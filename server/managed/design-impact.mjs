@@ -178,8 +178,12 @@ export async function contentSubjects(tx, kinds, { chosen = [] } = {}) {
   };
 }
 
-/** DG-611: what an index needs of a subject: its kind, its data and its nearest folder system. */
-const indexSubject = (s) =>
+/**
+ * DG-611: what an index needs of a subject: its kind, its data and its nearest folder system.
+ * design-systems.mjs `loadDesignSystems` builds its index with it too, so content that follows a
+ * folder design system counts as that system's use, not the default's.
+ */
+export const indexSubject = (s) =>
   s.folder === undefined
     ? { kind: s.kind, data: s.data }
     : { kind: s.kind, data: s.data, folder: s.folder };

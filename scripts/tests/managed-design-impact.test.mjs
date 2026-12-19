@@ -23,6 +23,7 @@ import {
   clearDesignResolutionCache,
   designIdentity,
 } from "../../server/managed/design-resolution.mjs";
+import { loadDesignSystems } from "../../server/managed/design-systems.mjs";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { sampleDesign } from "./helpers/presentation-brand.mjs";
@@ -1024,4 +1025,72 @@ test("DG-611: an official theme's report counts what draws through a folder desi
     [inside.documentId],
   );
   assert.equal(body.followers.designs.count, 1, "the folder's own theme");
+});
+
+// DG-611 (MCP item, job e): the design-system overview built its follower index without each
+// subject's nearest folder system, so content following a folder design system resolved as if
+// it followed the default and was never counted as that system's use. It now builds the index
+// with design-impact's `indexSubject`, as the impact report does.
+test("DG-611: the design-system overview counts content that follows a folder design system", async () => {
+  clearDesignResolutionCache();
+  const w = world();
+  w.publish("theme", themeAt("1.0.0"));
+  const acme = w.publish(
+    "theme",
+    YAML.stringify({ ...theme, theme: "acme", extends: "corporate" }),
+  );
+  const pack = {
+    publicationId: randomUUID(),
+    documentId: randomUUID(),
+    number: 1,
+    revisionId: randomUUID(),
+    createdAt: new Date(Date.UTC(2026, 0, 2)).toISOString(),
+    current: true,
+    text: YAML.stringify({
+      package: "acme-pack",
+      version: "1.0.0",
+      theme: "acme",
+      "theme-version": "1.0.0",
+    }),
+    members: [
+      {
+        kind: "theme",
+        name: "acme",
+        version: "1.0.0",
+        memberPublicationId: acme.publicationId,
+        memberDocumentId: acme.documentId,
+      },
+    ],
+  };
+  w.tx.designRecords.packagePublications = async () => [{ ...pack }];
+  const folderId = randomUUID();
+  const inside = w.follower("diagram", "nodes: []\n", { title: "Inside" });
+  w.follower("diagram", "nodes: []\n", { title: "Outside" });
+  w.tx.folderDesignSystems = {
+    forDocuments: async (ids) =>
+      new Map(
+        ids
+          .filter((id) => id === inside.documentId)
+          .map((id) => [
+            id,
+            { folderId, packageId: pack.documentId, depth: 0 },
+          ]),
+      ),
+  };
+  const [listed] = await loadDesignSystems(w.tx, {
+    tenantId: TENANT,
+    only: pack.documentId,
+    mayRead: everyone,
+    defaultThemeId: null,
+    place: async () => ({
+      official: false,
+      lives: null,
+      owners: [],
+      lastPublished: null,
+    }),
+    readsContent: everyone,
+  });
+  assert.equal(listed.system.id, pack.documentId);
+  assert.equal(listed.usage.total, 1, "the folder's diagram, not the other one");
+  assert.deepEqual(listed.usage.byKind, [{ kind: "diagram", count: 1 }]);
 });

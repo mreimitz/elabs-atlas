@@ -21,7 +21,7 @@ import {
   SCHEMES,
   SHIPPED_BASE,
 } from "../../src/spec/theme-resolution.mjs";
-import { contentSubjects } from "./design-impact.mjs";
+import { contentSubjects, indexSubject } from "./design-impact.mjs";
 import { coloursPart, typePart } from "./design-system-colours-type.mjs";
 import {
   artworkPart,
@@ -552,7 +552,9 @@ export async function loadDesignSystems(
     readable: async ({ publicationId }) => mayRead(publicationId),
     subjects: [
       ...themes.map((t) => ({ kind: "theme", data: t.manifest })),
-      ...content.subjects.map((s) => ({ kind: s.kind, data: s.data })),
+      // DG-611: with each subject's nearest folder system, so the index holds the folder
+      // packages `countUses` resolves that content against (`indexSubject`, as design-impact).
+      ...content.subjects.map(indexSubject),
     ],
   });
   const effectiveOf = async (entry) => {

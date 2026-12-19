@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-12-19T16:10:00Z"
+timestamp: "2026-12-19T18:10:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -50,6 +50,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] A live follow-up on the owner's story, if the owner asks (from DG-296)
 - [ ] A live check of a shared story link, if the owner wants one (from DG-292)
 - [ ] A live check on the reusable sections, if the owner asks (from DG-294)
+- [ ] The owner performs the authoring study's §12 demonstrations 2 to 5 and 7 (shared sections: create, reuse, personalise, republish, copy) on the real app, and they are recorded as a finding (from DG-294)
 - [ ] The revocation timing on the live tenant is observed once Present exists (from DG-288)
 - [ ] The owner reviews the design of the story studio (from DG-293)
 - [ ] The owner says whether a per-scene conflict choice is wanted in the story studio (Keep mine or Use theirs per scene); it ships with the whole-story choice every hosted editor has (from DG-293, lead ruling 2026-12-19)

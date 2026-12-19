@@ -11,7 +11,6 @@
 * [WYSIWYG document editing with live embeds](DG-148-document-wysiwyg-editing/) - Browse wysiwyg document editing with live embeds.
 * [Diagram tool set for the shared toolbar shell](DG-164-diagram-tool-set-for/) - Browse diagram tool set for the shared toolbar shell.
 * [Catalog panel with drag-to-canvas and ⌘K command palette insert](DG-29-catalog-panel-palette/) - Browse catalog panel with drag-to-canvas and ⌘k command palette insert.
-* [Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance](DG-294-reusable-sections/) - Browse reusable sections: live references, nested reuse, inputs, repeated instances and maintenance.
 * [Story readiness and recovery: readiness check before presenting, failures during authoring and presenting](DG-295-story-readiness-and-recovery/) - Browse story readiness and recovery: readiness check before presenting, failures during authoring and presenting.
 * [Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording](DG-32-present-mode-v2/) - Browse present mode v2: full-screen, presenter window with speaker notes, story links, per-step png/svg, webm recording.
 * [Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries](DG-33-live-ops-layer/) - Browse live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries.

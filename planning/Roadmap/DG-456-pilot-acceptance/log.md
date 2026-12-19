@@ -2,6 +2,7 @@
 
 ## 2026-12-19
 
+* **Added from DG-294 (retirement)**: the authoring study's §12 demonstrations 2 to 5 and 7 with the owner on the real app, the item's observed evidence, which needs the owner. The live check on reusable sections was already listed.
 * **Added from DG-594 (table history and restore)**: a fresh assistant session with only the hosted MCP and the served skill restores a table to an hour ago after a `dryRun` and reads one row's changes; the MCP suites prove each verb.
 * **Added from DG-557**: the owner reviews the chart conversion on copies of real documents (its milestone 2), then sets the switch `ATLAS_CHART_CONVERSION=on`; the conversion job is built off by default (lead ruling 2026-12-19).
 

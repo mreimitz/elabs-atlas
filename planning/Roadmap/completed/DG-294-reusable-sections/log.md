@@ -2,6 +2,23 @@
 
 ## 2026-12-19
 
+* **S6, timing and retirement audit (criterion 15; every criterion against its evidence)**.
+  * Criterion 15: `managed-story-manifest` now resolves a story whose sections nest exactly to the depth budget of 3 (Nest 0 to Nest 3): all three instances and every scene `ok`, only the four stories read, 3 lookups. Seven resolves took 33 to 37 ms on a local PostgreSQL (load about 8), against 55 ms for the study 8 story in the same run. Study 8 had no server budget; the note now sets one by its own rule, 50 ms, recorded in the [study 8 note](/Research/RS-26-story-platform-investigations/notes/2026-11-06-study-8-large-story-budgets.md). The suite asserts the work (rows, lookups, statuses), not the wall time. DB run: 1/1 green (9.4 s); the first run failed only on an over-strict assertion of my own (the policy also loads two documents besides the four stories), relaxed to "each story is loaded".
+  * Audit, criterion by criterion:
+    * 1 boundary, 2 insert, 4 inputs (studio half), 12 copy (UI half): `scripts/tests/story-studio-sections-browser.mjs` (S1, 28 checks green) with the byte fixtures of `story-sections-compile`; 2 also in the hosted walk (S5, the studio chooser).
+    * 3 no duplication: the fixtures' bytes (S1) and the walk's check that the consumer holds the link and none of the source's stops (S5).
+    * 4 inputs (approval half), 6 depth and cycles, 13 read-only: DB `managed-story-sections`; 6 also `managed-story-manifest` (depth 4 refused, cycles).
+    * 5 twice and nested: `story-navigation.test.mjs` (same section twice, two origins, nested stack, study 2 nested walk); the browsers walk one shared instance in Explore (`story-explore-browser.mjs`, `in-gov`) and in Present through its completion exit (S5). Milestone 2 is reworded to say so.
+    * 7 compatible republish: DB `managed-story-consumers` (S2), the inbox row (S4), the walk's republish and inbox entry with no Apply (S5).
+    * 8 breaking republish: DB `managed-story-consumers` (refused naming readable consumers; alias; new identity) and `story-exit-aliases`.
+    * 9 withdrawal, 11 restriction: DB `managed-story-consumers` and `managed-story-manifest` (placeholders, `part-withdrawn`), and the studio browser test (neutral state, "Content unavailable"). Restricted inbox: no entry at all (S4 note).
+    * 10 impact view: S3 unit tests and DB `managed-story-consumers`.
+    * 14 parity: S2 replay fixtures.
+    * 15: above.
+  * UI-states table, "Preview here" in the expanded frame: superseded on 2026-12-19, not built. The instance card's three miniatures, its read-only stop list in the panel and Open source already let the author inspect the section; the reader's own story is previewed from Preview my story in the inbox. A second preview inside the frame would be a new control the design target does not show (controls rule of 2026-11-22). Lead's ruling, relayed for S6.
+  * Moved to DG-456: the authoring study's §12 demonstrations 2 to 5 and 7 with the owner on the real app (the item's observed evidence). The live check "if the owner asks" was already there.
+  * MCP: in item. The `story` verb `used-by` (S3); insert, exits, inputs, copy and recovery were already `story` operations (DG-227 parity, criterion 14).
+
 * **S5, hosted browser proof (milestones 1, 2 and 4; DG-293 gate 8)**. Test only: walk step `reusableSectionsWalk` in `scripts/tests/managed-e2e-browser.mjs`. No product change, no MCP tool or argument, no route; tool and API contracts unchanged.
   * Setup: the admin publishes a story with a shared section (two stops, exits `done` and `deep`, one required text input) to the shared Public folder. Chris, another person, has his own story.
   * DG-293 gate 8, in order: Chris reuses the live section from the Add a stop chooser (its row names the owner); the story saves a link and none of the source's stops; the card says shared and the panel names the owner with Open source; he personalises the one declared input (the incomplete note goes); he maps the `deep` exit to his own detail; the section's stops are listed with no field, select or editable text; he drags the card and only the story's layout changes (topology, link and input byte-identical).
@@ -36,6 +53,7 @@
   * `edits/section-created.md`: the bytes `createReusableSection` writes for the browser test's selection (three stops, one detail, exits `done` and `deep`, two inputs).
   * `scripts/tests/story-sections-compile.test.mjs` now checks every section fixture against its `expected.json` byte for byte (its header claimed this; no test did) and the island diagnostic exactly. `pack-test-kit-fixtures` expects the pack's section files beside the base ones.
   * `node scripts/tests/story-studio-sections-browser.mjs` ran green, 28 checks, with no product change. It is a harness test run directly, like the other studio harness tests; S1 adds no walk step.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05. 4 milestone(s) ticked. (task board waived)
 
 ## 2026-11-07
 

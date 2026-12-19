@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance"
 description: "Insert a section of another story as a live reference that follows its source publication automatically: discovery through the reference picker and search, one entry and declared exits with an input schema, nested linked sections within the depth budget, the same section twice with correct per-instance return, per-instance inputs, informational notifications when the source changed, a publication-impact view for the source owner, and alias preservation or a new identity for breaking changes."
 tags: ["roadmap", "DG-294"]
-timestamp: "2026-12-19T18:00:00Z"
-status: "active"
+timestamp: "2026-12-19T17:03:53Z"
+status: "done"
 depends_on: ["DG-288", "DG-289", "DG-293"]
 effort: "L (7–8 days)"
-priority: "P1"
 mcp: "in-item"
+priority: "P1"
 ---
 
 # Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance
@@ -23,10 +23,10 @@ Owner decisions S9 and S22: references stay dynamic with notification only, no c
 
 ## Milestones
 
-- [ ] Insert a linked section from the picker; the story shows ownership and source; the reference resolves through the DG-288 resolver (browser test).
-- [ ] Nested and repeated instances return to the right place in Present and Explore (navigation unit tests plus browser test).
-- [ ] Source republished with compatible exits: consumers use it on their next session; owners see the inbox entry; a breaking change is refused at approval unless aliases are kept or a new identity is chosen (DB test).
-- [ ] Publication-impact view lists consumers the owner may see; personalization inputs edited per instance in the studio.
+- [x] Insert a linked section from the picker; the story shows ownership and source; the reference resolves through the DG-288 resolver (browser test).
+- [x] Nested and repeated instances return to the right place in Present and Explore (navigation unit tests on the return stack; browser tests walk one shared instance in Explore and through to its completion exit in Present).
+- [x] Source republished with compatible exits: consumers use it on their next session; owners see the inbox entry; a breaking change is refused at approval unless aliases are kept or a new identity is chosen (DB test).
+- [x] Publication-impact view lists consumers the owner may see; personalization inputs edited per instance in the studio.
 
 ## Linked research
 
@@ -70,7 +70,7 @@ After this item: in the source story, an editor selects a connected set of scene
 - DG-293: the studio surfaces (selection, Create section, chooser, instance card, inputs panel).
 - DG-289: per-instance return stack (a direct dependency; DG-293 does not depend on DG-289).
 - RS-26 study 2: instance identity, nesting depth and the return model; study 3: exit compatibility rules, removed-target behaviour and publication-impact validation; both must close before the item is briefed.
-  - Study 2 decision ([note](../../Research/RS-26-story-platform-investigations/notes/2026-11-06-study-2-nested-reuse-and-return.md)): DG-289 keeps an explicit, tab-local return stack of frames `{origin, beat, capture, routeIndex, via}` whose origin is the instance path plus the element id; Explore pushes one frame (refused at 8 frames), Return and Continue at a branch end pop one and hand its capture back to the scene, Go to, Map and a route switch clear the stack, Back restores the stack it had, a deep link starts with an empty stack and history, and a reload restores the stack from the tab only when every origin still resolves; Continue inside a reused section follows the section's own scene list, and a section that ends as a stop of the active route or enclosing section continues that sequence, its completion exit applying only when it was reached off the sequence (owner decision 2026-11-06); DG-294 names every instance by its instance path, maps exits per instance in the consumer's coordinates, keeps the include budget of 3 nested levels, and has the compiler report an exit that contradicts the route.
+  - Study 2 decision ([note](../../../Research/RS-26-story-platform-investigations/notes/2026-11-06-study-2-nested-reuse-and-return.md)): DG-289 keeps an explicit, tab-local return stack of frames `{origin, beat, capture, routeIndex, via}` whose origin is the instance path plus the element id; Explore pushes one frame (refused at 8 frames), Return and Continue at a branch end pop one and hand its capture back to the scene, Go to, Map and a route switch clear the stack, Back restores the stack it had, a deep link starts with an empty stack and history, and a reload restores the stack from the tab only when every origin still resolves; Continue inside a reused section follows the section's own scene list, and a section that ends as a stop of the active route or enclosing section continues that sequence, its completion exit applying only when it was reached off the sequence (owner decision 2026-11-06); DG-294 names every instance by its instance path, maps exits per instance in the consumer's coordinates, keeps the include budget of 3 nested levels, and has the compiler report an exit that contradicts the route.
   - What it means here: the depth budget stays at 3 levels (the fixtures needed 2); the study's grammar proposals (`details:`, connections ending in `exit: <name>`, one completion exit name instead of both `done` and `complete`) go to DG-287 to confirm; `exit-route-mismatch` is a save-time warning, or a refusal if the owner picks the section's own exit for question 1.
 - Owner decisions S9, S22, S14, S16, P29 (every asset kind exposes addressable parts through `fragments()` — sections become story fragments), DG-137 pins and D5 live/approved views.
 - Blocking: none beyond the two studies; the depth budget for nested sections is taken from the existing include budget (3 levels) unless study 2 reports a different measured need.

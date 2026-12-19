@@ -558,6 +558,48 @@ ${links.map((link, i) => `    - link: ${link}\n      id: in-${i + 1}\n      titl
 # Opening
 `);
 
+  // DG-294 criterion 15: a story whose sections nest exactly to the depth budget (top links n1
+  // links n2 links n3, the last instance at depth 3) resolves in full and reads each of the four
+  // stories once; seven more resolves of it give the times the RS-26 study 8 note records.
+  let depth3Measure;
+  {
+    const leafText = valid(fixture("linked-section-cycle.md"))
+      .replace("scenes: [s-l, in-again]", "scenes: [s-l]")
+      .replace(/^ {4}- link: loop#se-loop\n(?: {6}.*\n)+/m, "");
+    assert.ok(!leafText.includes("link:"), "the innermost story links nothing");
+    const n3 = await story(team.id, "Nest 3", leafText);
+    const n2 = await story(team.id, "Nest 2", loopText(n3));
+    const n1 = await story(team.id, "Nest 1", loopText(n2));
+    const top = await story(team.id, "Nest 0", loopText(n1));
+    const { m, rows, loads, lookups } = await readsOf(counted(), top);
+    const keys = [
+      "in-again",
+      "in-again/in-again",
+      "in-again/in-again/in-again",
+    ];
+    assert.deepEqual(
+      keys.map((key) => section(m, key)?.status),
+      ["ok", "ok", "ok"],
+    );
+    assert.ok(
+      m.scenes.length > 0 && m.scenes.every((s) => s.status === "ok"),
+      JSON.stringify(m.scenes),
+    );
+    assert.deepEqual(
+      m.diagnostics.filter((d) => d.code.startsWith("L-31")),
+      [],
+    );
+    assert.deepEqual(rows, new Set([top, n1, n2, n3]));
+    for (const id of [top, n1, n2, n3]) assert.ok(loads.has(id));
+    assert.equal(lookups, 3);
+    const durations = [];
+    for (let run = 0; run < 7; run += 1) {
+      await manifest(alice, top);
+      durations.push(measures.at(-1).durationMs);
+    }
+    depth3Measure = { ...measures.at(-1), durations };
+  }
+
   // Criterion 1 on PostgreSQL: each budget refuses with the document resolver's status for the
   // same budget, and nothing below the refused node is read (no row, no policy load).
   {
@@ -1386,6 +1428,7 @@ ${links.map((link, i) => `    - link: ${link}\n      id: in-${i + 1}\n      titl
     `story-manifest measure: ${JSON.stringify({
       pilot: pilotMeasure,
       study8: study8Measure,
+      depth3: depth3Measure,
       host: hostMeasure,
       count: measures.length,
     })}`,

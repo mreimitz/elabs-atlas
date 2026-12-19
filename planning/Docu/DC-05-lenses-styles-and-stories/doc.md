@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-19T15:21:53Z"
+timestamp: "2026-12-19T17:03:53Z"
 status: "current"
 ---
 
@@ -408,6 +408,23 @@ Completed 2026-12-19. Roadmap item: [DG-293](/Roadmap/completed/DG-293-story-stu
 **Where the code lives:**
 
 - `src/story-studio/`
+
+### DG-294 — Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance
+
+Completed 2026-12-19. Roadmap item: [DG-294](/Roadmap/completed/DG-294-reusable-sections/item.md).
+
+**Shipped:** Shared sections: an editor makes a connected set of scenes a shared section, and another person reuses it live from the studio chooser (owner named, one link, no copied stops), maps its exits, fills its inputs and sees its stops read-only; the section follows the source's newest publication, a breaking republish is refused at approval unless an alias or a new identity is used, consumers get one inbox entry (What changed, Open source, Preview my story, no Apply), the source shows Used by, and Make a copy is the labelled exception. MCP: story operations plus the used-by verb. Evidence: S1 to S6 (5e6db05459, c5a455c19e, 37157cf80d, 36fee16758, bf6f2baa2e and S6), the studio sections browser test, DB suites managed-story-sections, managed-story-consumers and managed-story-manifest, walk step reusableSectionsWalk.
+
+**Planned vs delivered:** Discovery is the studio chooser, not the document reference picker (lead decision 2026-11-07).; Criterion 13: a reader's save is refused 404 not-found like any reader's save, not 403 (lead decision 2026-11-07).; Criterion 7: What changed opens the announced source version, not a revision comparison (S4 product call).; Criterion 11: a person who may not read the source gets no inbox entry at all, stricter than an unavailable note (S4).; Milestone 2 reworded: nested and repeated return is proven by the navigation unit tests; the browsers walk one shared instance in Explore and in Present.; Criterion 15: study 8 set no server budget; S6 measured the depth-3 resolve (33 to 37 ms) and set 50 ms by the note's rule.
+
+**Known gaps:** Preview here inside the expanded instance frame: superseded 2026-12-19 by the card's miniatures, the read-only stop list and Open source; not built.; The authoring study's section 12 demonstrations with the owner on the real app, and a live check if the owner asks: DG-456.; Nested and repeated instances in a browser: unit tests only.
+
+**Where the code lives:**
+
+- `src/story-studio/`
+- `src/spec/story-ops/`
+- `src/managed/`
+- `server/managed/`
 
 ### DG-296 — Follow-up from a session: the scenes covered, as live references in a reviewed document
 

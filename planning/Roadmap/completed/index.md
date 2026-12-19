@@ -217,6 +217,7 @@
 * [Present mode: presenter view, audience window, interruptions, detail and return](DG-291-present-mode/) - Browse present mode: presenter view, audience window, interruptions, detail and return.
 * [Explore mode: independent exploration with orientation, explanations and endings](DG-292-explore-mode/) - Browse explore mode: independent exploration with orientation, explanations and endings.
 * [Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas](DG-293-story-studio/) - Browse story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas.
+* [Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance](DG-294-reusable-sections/) - Browse reusable sections: live references, nested reuse, inputs, repeated instances and maintenance.
 * [Follow-up from a session: the scenes covered, as live references in a reviewed document](DG-296-story-follow-up/) - Browse follow-up from a session: the scenes covered, as live references in a reviewed document.
 * [Free-form Personal and kind-free placement](DG-297-free-form-personal/) - Browse free-form personal and kind-free placement.
 * [Public's five sections: Products, Assets, Projects, Templates, Examples](DG-298-public-five-sections/) - Browse public's five sections: products, assets, projects, templates, examples.

@@ -3,7 +3,7 @@ type: "Research Note"
 title: "RS-26 study 8: representative large-story performance and budgets"
 description: "A generated 40-scene story (46 scene instances, 7 section instances, 3 routes) drawn by the shipped static slide renderer plus stand-ins for the other scene types, measured in Chromium on an M4 Max: shell open, scene switch, beat, route switch, map render and a phone viewport, seven runs each; the budgets that follow from the observed worst values, and what the measurement cannot yet say (React Flow diagrams, hosted network, manifest resolve with database reads)."
 tags: ["research", "RS-26", "spike", "evidence"]
-timestamp: "2026-12-19T14:52:43Z"
+timestamp: "2026-12-19T18:10:00Z"
 status: "review"
 ---
 
@@ -227,6 +227,36 @@ The map's 45 ms is out of reach for the studio: React Flow draws the cards unsee
 and only then shows them, and that floor is most of the time. The guard is
 [story-studio-timing-browser.mjs](../../../../scripts/tests/story-studio-timing-browser.mjs), run by
 hand; the DG-293 log holds the numbers and the fix.
+
+## Manifest resolve at the depth budget (2026-12-19, DG-294)
+
+**Why.** DG-294 criterion 15 asks that a story whose shared sections nest to the depth budget
+resolves within this note's budgets. The table above sets none for manifest resolve, so this
+section measures the case and sets one by the note's rule.
+
+**Method.** The DG-288 suite `managed-story-manifest` now holds a story whose sections nest
+exactly to the budget: Nest 0 links a section of Nest 1, which links one of Nest 2, which links
+one of Nest 3 (the instance `in-again/in-again/in-again` at depth 3, the last level the budget
+allows). The suite checks that all three instances and every scene resolve `ok`, that the four
+stories are the only rows read and that the resolver makes 3 linked-source lookups, then resolves
+the story seven more times as Alice (revision view) and prints the times. One run of the suite on
+a disposable local PostgreSQL, on the M4 Max above at a 1-minute load of about 8 on 16 cores.
+
+| Story                  | Policy decisions | Fact loads | Rows read | Lookups | Embeds | Wall time, 7 runs (ms) |
+| ---------------------- | ---------------- | ---------- | --------- | ------- | ------ | ---------------------- |
+| Nested to depth 3      | 5                | 5          | 4         | 3       | 3      | 33 to 37, median 35    |
+| Study 8 story, same run | 6               | 6          | 5         | 11      | 11     | 55 (one run)           |
+
+**Budget.** Worst observed plus 25 %, rounded up to the next 5 ms: **50 ms** for resolving a story
+nested to the depth budget, on a local PostgreSQL. It is the first server budget in this note and
+it is not asserted in the suite (a wall time on a shared machine would make the suite flaky); the
+suite asserts the work instead (rows read, lookups, statuses), which is what grows if nesting
+reads more than it should. The nested story resolves faster than the study 8 story in the same
+run, because it links three sources where the study 8 story links eleven: the cost follows the
+number of linked sources, not the depth.
+
+**Not verified.** A hosted network and a hosted database; a story nested to the budget at every
+one of many instances; an idle machine.
 
 # Citations
 

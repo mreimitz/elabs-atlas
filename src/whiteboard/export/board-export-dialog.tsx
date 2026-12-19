@@ -654,9 +654,10 @@ function PdfPreview({
   return (
     <>
       <p className="text-caption text-muted-foreground">{L.moveHint}</p>
+      {/* DG-542: the list scrolls by whole rows, so no page is shown cut off at its top. */}
       <ol
         data-slot="board-export-sheets"
-        className="grid max-h-[28rem] grid-cols-2 gap-3 overflow-auto"
+        className="grid max-h-[28rem] snap-y snap-mandatory grid-cols-2 gap-3 overflow-auto"
       >
         {pages.map((page, at) => (
           <li
@@ -674,7 +675,7 @@ function PdfPreview({
             }}
             onDragOver={(event) => event.preventDefault()}
             onDrop={drop(at)}
-            className="flex min-w-0 cursor-grab flex-col gap-1 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-w-0 cursor-grab snap-start flex-col gap-1 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <div
               {...schemeAttributes(theme)}

@@ -221,6 +221,95 @@ test("a PNG page reads only its version and offers one sheet of the address's si
   }
 });
 
+test("DG-542 M29: a connector's label is one plain run of text on a plate, and a connector leaving the frame ends inside it with an arrowhead", async () => {
+  setManagedRoutes(true);
+  // The frame "Ingest path" (x -200 to 560): "writes" runs from the Ingest API out to the
+  // Event store in the frame "Storage".
+  open(
+    {
+      id: BOARD,
+      revision: REVISION,
+      theme: "dark",
+      format: "png",
+      box: { x: -200, y: -100, w: 760, h: 520 },
+      width: 1520,
+      height: 1040,
+    },
+    reader(SMALL),
+  );
+  await settled();
+  assert.equal(signal().renderState, "ready", signal().renderError);
+  const connector = document.querySelector(
+    '[data-slot="board-export-picture"] [data-whiteboard-item="connector"][data-id="c-calls"]',
+  );
+  assert.ok(connector, "the connector is drawn");
+  // A PDF writes stroked letters into its text a second time ("wwrriitteess"): the label is
+  // drawn once, unstroked, with the canvas colour behind it as a plate.
+  const texts = [...connector.querySelectorAll("text")];
+  assert.deepEqual(
+    texts.map((text) => text.textContent),
+    ["writes"],
+  );
+  for (const text of texts)
+    assert.doesNotMatch(
+      text.getAttribute("style") ?? "",
+      /stroke|paint-order/,
+      "no stroke round the letters",
+    );
+  assert.ok(
+    connector.querySelector('[data-slot="whiteboard-label-plate"]'),
+    "a plate behind the label",
+  );
+  // The connector stops 24 units inside the frame's right edge (560), its arrowhead's tip there.
+  const arrow = connector.querySelector("polygon");
+  assert.ok(arrow, "an arrowhead at the end inside the frame");
+  const [tip] = arrow
+    .getAttribute("points")
+    .split(" ")
+    .map((point) => point.split(",").map(Number));
+  assert.ok(Math.abs(tip[0] - 536) < 0.001, String(tip));
+  assert.ok(Math.abs(tip[1] - 100) < 0.001, String(tip));
+});
+
+test("DG-542 M29: a connector coming into the frame keeps only its own arrowhead, and its label stays clear of the shape it reaches", async () => {
+  setManagedRoutes(true);
+  // The frame "Storage" (x 640 to 1160): "writes" comes in from the Ingest API outside it and
+  // ends at the Event store's left side (700, 100), with the arrowhead it was drawn with.
+  open(
+    {
+      id: BOARD,
+      revision: REVISION,
+      theme: "light",
+      format: "png",
+      box: { x: 640, y: -100, w: 520, h: 520 },
+      width: 1040,
+      height: 1040,
+    },
+    reader(SMALL),
+  );
+  await settled();
+  assert.equal(signal().renderState, "ready", signal().renderError);
+  const connector = document.querySelector(
+    '[data-slot="board-export-picture"] [data-whiteboard-item="connector"][data-id="c-calls"]',
+  );
+  assert.ok(connector, "the connector is drawn");
+  // No second head pointing out of the frame: that read as a two-headed stub.
+  const arrows = [...connector.querySelectorAll("polygon")];
+  assert.equal(arrows.length, 1, "one arrowhead");
+  const [tip] = arrows[0]
+    .getAttribute("points")
+    .split(" ")
+    .map((point) => point.split(",").map(Number));
+  assert.ok(Math.abs(tip[0] - 700) < 0.001, String(tip));
+  assert.ok(Math.abs(tip[1] - 100) < 0.001, String(tip));
+  // The end without a head stops 8 units inside the frame (648), so the label's plate ends before
+  // the Event store's outline.
+  const plate = connector.querySelector('[data-slot="whiteboard-label-plate"]');
+  const right =
+    Number(plate.getAttribute("x")) + Number(plate.getAttribute("width"));
+  assert.ok(right < 700, `the plate ends at ${right}`);
+});
+
 test("a PDF page draws one sheet per page in order, and a page naming nothing fails the job", async () => {
   open(
     {

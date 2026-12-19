@@ -22,6 +22,9 @@
  *   gives the focus back to Export.
  * - C8: a PDF of both frames and the first step, reordered by dragging a sheet and by Alt+↑: the
  *   request and the downloaded PDF's page titles follow the order shown, and the move is announced.
+ *   The connector's label "writes" is read once on its page (M29: it was written twice).
+ * - M29, the craft review's Light captures: a PNG preview with the frame chosen, the PDF tab with
+ *   its sheets, and the same PNG and PDF produced in Light.
  * - C10, C15: a refusal while the board was being exported keeps the dialog open with its sentence
  *   ("…your access changed.", "Export is not available on this server."), the latter disabling
  *   Export. These answers are fulfilled by the walk (page.route); the server's own refusals are
@@ -407,6 +410,17 @@ export async function runWhiteboardCopyExportWalk(
         .locator(`[data-slot="${slot}"]`)
         .getByRole("radio", { name, exact: true })
         .click();
+    const tick = async (tokens) => {
+      for (const token of tokens)
+        await dialog
+          .locator(
+            `[data-slot="board-export-page-choice"][data-page="${token}"] [role="checkbox"]`,
+          )
+          .click();
+    };
+    /** How often a page's text says `words`, white space left out (see pdfSays). */
+    const times = (text, words) =>
+      text.replace(/\s+/g, "").split(words.replace(/\s+/g, "")).length - 1;
 
     for (const [scheme, tag] of [
       [light, "light"],
@@ -425,6 +439,32 @@ export async function runWhiteboardCopyExportWalk(
         },
       );
       await shot(author, `whiteboard-export-dialog-${tag}`);
+      if (tag === "light") {
+        // M29: the Light captures the craft review asked for, a PNG preview with a frame chosen
+        // and the PDF tab with its sheets.
+        await dialog.locator('[data-slot="board-export-target"]').click();
+        await author
+          .getByRole("option", { name: "Ingest path", exact: true })
+          .click();
+        await verify(
+          `${who} (C7, light): with the frame "Ingest path" chosen the preview says 1520 × 1040 pixels`,
+          () =>
+            expect(
+              dialog.locator('[data-slot="board-export-size"]'),
+            ).toHaveText("1520 × 1040 pixels"),
+        );
+        await shot(author, "whiteboard-export-png-frame-light");
+        await toggle("board-export-format", "PDF document");
+        await tick(["f0", "f1", "s0"]);
+        await verify(
+          `${who} (C8, light): the PDF tab draws one sheet for each chosen page`,
+          () =>
+            expect(
+              dialog.locator('[data-slot="board-export-sheet-preview"]'),
+            ).toHaveCount(3),
+        );
+        await shot(author, "whiteboard-export-pdf-pages-light");
+      }
       await author.keyboard.press("Escape");
       await verify(
         `${who} (C7, ${tag}): Escape closes the dialog and gives the focus back to Export`,
@@ -521,12 +561,7 @@ export async function runWhiteboardCopyExportWalk(
       // C8: both frames and the first step as a PDF, reordered.
       await openDialog();
       await toggle("board-export-format", "PDF document");
-      for (const token of ["f0", "f1", "s0"])
-        await dialog
-          .locator(
-            `[data-slot="board-export-page-choice"][data-page="${token}"] [role="checkbox"]`,
-          )
-          .click();
+      await tick(["f0", "f1", "s0"]);
       const sheet = (token) =>
         dialog.locator(
           `[data-slot="board-export-sheet-preview"][data-page="${token}"]`,
@@ -580,6 +615,72 @@ export async function runWhiteboardCopyExportWalk(
           pdfSays(pages[1] ?? "", "Where requests enter") &&
           pdfSays(pages[2] ?? "", "Ingest path"),
         `${JSON.stringify(pdfBody?.pages)}; ${pages.map((page) => page.slice(0, 60)).join(" | ")}`,
+      );
+      // M29: Chromium wrote a label drawn with an outline twice ("writeswrites"), so copy and
+      // search found it twice.
+      check(
+        `${who} (M29): the PDF page of "Ingest path" says the connector's label "writes" once`,
+        times(pages[2] ?? "", "writes") === 1,
+        (pages[2] ?? "").replace(/\s+/g, "").slice(0, 120),
+      );
+
+      // M29: the same PNG and PDF in Light, for the craft review.
+      const produce = async (name, choose, timeout) => {
+        await openDialog();
+        await choose();
+        await toggle("board-export-theme", "Light");
+        const request = author.waitForRequest(
+          (r) =>
+            r.method() === "POST" && new URL(r.url()).pathname === exportPath,
+          { timeout: 30000 },
+        );
+        const [file] = await Promise.all([
+          author.waitForEvent("download", { timeout }),
+          confirm.click(),
+        ]);
+        const sentBody = (await request).postDataJSON();
+        const filePath = join(evidence, `whiteboard-export-light-${name}`);
+        await file.saveAs(filePath);
+        await expect(dialog).toHaveCount(0);
+        return { body: sentBody, bytes: readFileSync(filePath) };
+      };
+      const lightPng = await produce(
+        "ingest-path.png",
+        async () => {
+          await dialog.locator('[data-slot="board-export-target"]').click();
+          await author
+            .getByRole("option", { name: "Ingest path", exact: true })
+            .click();
+        },
+        120000,
+      );
+      const lightSize = [
+        lightPng.bytes.readUInt32BE(16),
+        lightPng.bytes.readUInt32BE(20),
+      ];
+      check(
+        `${who} (C7, light): the frame "Ingest path" as a PNG in Light is 1520 × 1040`,
+        lightPng.body?.theme === "light" &&
+          lightPng.body?.scope?.id === "f-ingest" &&
+          lightSize.join("x") === "1520x1040",
+        `${JSON.stringify(lightPng.body)} ${lightSize.join("x")}`,
+      );
+      const lightPdf = await produce(
+        "pages.pdf",
+        async () => {
+          await toggle("board-export-format", "PDF document");
+          await tick(["f0", "f1", "s0"]);
+        },
+        180000,
+      );
+      const lightPages = pdfText(lightPdf.bytes).pages;
+      check(
+        `${who} (C8, light): the PDF in Light has its three pages, and "Ingest path" says "writes" once`,
+        lightPdf.body?.theme === "light" &&
+          pdfPageCount(lightPdf.bytes) === 3 &&
+          pdfSays(lightPages[0] ?? "", "Ingest path") &&
+          times(lightPages[0] ?? "", "writes") === 1,
+        `${JSON.stringify(lightPdf.body)}; ${lightPages.map((page) => page.replace(/\s+/g, "").slice(0, 60)).join(" | ")}`,
       );
     }
 

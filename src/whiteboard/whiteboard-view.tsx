@@ -45,6 +45,7 @@ import {
   cutLine,
   LABEL,
   labelBaseline,
+  labelBox,
   LINE_HEIGHT,
   ellipsisShift,
   linesIn,
@@ -956,6 +957,33 @@ const CELL_FILL = "color-mix(in oklab, var(--foreground) 8%, transparent)";
 const ViewShape = memo(SceneShape);
 
 /** One scene item as SVG by role tokens; the editor draws with it too (DG-534). */
+/** Room the plate behind a connector's label leaves round its letters, in board units. */
+const LABEL_PLATE_PAD = 2;
+
+/** The canvas colour behind a connector's label, so the line under it does not cross its words. */
+function LabelPlate({
+  label,
+  from,
+  to,
+}: {
+  label: string;
+  from: Point;
+  to: Point;
+}) {
+  const box = labelBox(label, from, to);
+  return (
+    <rect
+      data-slot="whiteboard-label-plate"
+      x={box.x - LABEL_PLATE_PAD}
+      y={box.y - LABEL_PLATE_PAD}
+      width={box.w + 2 * LABEL_PLATE_PAD}
+      height={box.h + 2 * LABEL_PLATE_PAD}
+      rx={3}
+      style={{ fill: "var(--canvas)" }}
+    />
+  );
+}
+
 export function SceneShape({ item }: { item: SceneItem }) {
   switch (item.kind) {
     case "frame":
@@ -1135,21 +1163,24 @@ export function SceneShape({ item }: { item: SceneItem }) {
             />
           ) : null}
           {item.label ? (
-            <text
-              x={mid.x}
-              y={labelBaseline(mid.y)}
-              textAnchor="middle"
-              style={{
-                ...AS_TYPED,
-                fill: "var(--foreground-2)",
-                fontSize: LABEL.size,
-                paintOrder: "stroke",
-                stroke: "var(--canvas)",
-                strokeWidth: 4,
-              }}
-            >
-              {oneLine(item.label)}
-            </text>
+            <>
+              {/* DG-542: the canvas colour goes behind the label as a plate, not as a stroke
+                  round its letters: a PDF writes stroked letters a second time into its text,
+                  so copying or finding the label read each letter twice. */}
+              <LabelPlate label={item.label} from={item.from} to={item.to} />
+              <text
+                x={mid.x}
+                y={labelBaseline(mid.y)}
+                textAnchor="middle"
+                style={{
+                  ...AS_TYPED,
+                  fill: "var(--foreground-2)",
+                  fontSize: LABEL.size,
+                }}
+              >
+                {oneLine(item.label)}
+              </text>
+            </>
           ) : null}
         </g>
       );

@@ -82,6 +82,15 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-597-test-time-parallel-db-fair-queue](DG-597-test-time-parallel-db-fair-queue/item.md) — Test time: parallel DB suites, a fair gate queue and walk timing · `active`
 * [DG-601-search-one-word-20ms](DG-601-search-one-word-20ms/item.md) — Search: a one-word search in one transaction at 20 ms · `active`
 * [DG-602-table-edit-rate-1000](DG-602-table-edit-rate-1000/item.md) — Table edits at 1,000 a second · `planned`
+* [DG-603-design-system-overview](DG-603-design-system-overview/item.md) — Design system: routes, read model and overview page · `planned`
+* [DG-604-design-system-colours-type](DG-604-design-system-colours-type/item.md) — Design system: Colours and Type pages · `planned`
+* [DG-605-design-system-artwork-logos](DG-605-design-system-artwork-logos/item.md) — Design system: Artwork and Logos pages · `planned`
+* [DG-606-design-system-slides-documents-diagrams](DG-606-design-system-slides-documents-diagrams/item.md) — Design system: Slides, Documents and Diagrams pages · `planned`
+* [DG-607-design-system-usage-design-md](DG-607-design-system-usage-design-md/item.md) — Design system: usage, health and DESIGN.md export · `planned`
+* [DG-608-design-system-editor](DG-608-design-system-editor/item.md) — Design system editor with live preview · `planned`
+* [DG-609-design-system-import](DG-609-design-system-import/item.md) — Start a design system from DESIGN.md, PowerPoint or PDF · `planned`
+* [DG-610-design-system-restrictions](DG-610-design-system-restrictions/item.md) — On brand by default, off brand per asset · `planned`
+* [DG-611-design-system-in-folders](DG-611-design-system-in-folders/item.md) — Design system as an asset kind in folders; the nearest design system · `planned`
 * [DG-613-live-scenes-and-routes](DG-613-live-scenes-and-routes/item.md) — Live scenes and routes from other stories · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
@@ -677,6 +686,11 @@ This concept is the live project-level index of roadmap items and research topic
 * [RS-43-create-dialog-live-sheet](../Research/RS-43-create-dialog-live-sheet/topic.md) — Create dialog: the live sheet · `active`
 * [RS-44-artifact-type-coverage](../Research/RS-44-artifact-type-coverage/topic.md) — Artifact type coverage: Claude, ChatGPT and Gemini against Atlas · `active`
 * [RS-45-user-tables](../Research/RS-45-user-tables/topic.md) — User tables: the data layer under lists, polls, forms and calculations · `active`
+* [RS-46-shared-editor-shell](../Research/RS-46-shared-editor-shell/topic.md) — Shared editor shell: one header, save state, undo and problems for every editor · `active`
+* [RS-47-ui-states-feedback-undo](../Research/RS-47-ui-states-feedback-undo/topic.md) — UI states and feedback: one kit for errors, empty, loading, toasts and undo · `active`
+* [RS-48-design-system-conformance](../Research/RS-48-design-system-conformance/topic.md) — Design-system conformance: type scale, colour roles, selection, contrast and layering · `active`
+* [RS-49-navigation-shared-surfaces](../Research/RS-49-navigation-shared-surfaces/topic.md) — Navigation and shared surfaces: routed pages, one action model, pickers, inspectors and comments · `active`
+* [RS-50-design-system-first-class](../Research/RS-50-design-system-first-class/topic.md) — Design area as a first-class design system · `active`
 
 ## Documentation
 

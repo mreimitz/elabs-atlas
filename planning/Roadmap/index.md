@@ -44,7 +44,6 @@
 * [Whiteboard merge and consolidation](DG-543-whiteboard-merge/) - Browse whiteboard merge and consolidation.
 * [Whiteboard launch acceptance](DG-544-whiteboard-launch-acceptance/) - Browse whiteboard launch acceptance.
 * [One-time conversion of existing charts](DG-557-chart-conversion/) - Browse one-time conversion of existing charts.
-* [Chart checks](DG-561-chart-checks/) - Browse chart checks.
 * [Chart devices: panels, reference marks, emphasis and computed text](DG-563-chart-devices/) - Browse chart devices: panels, reference marks, emphasis and computed text.
 * [Driver trees and hierarchy charts](DG-565-chart-driver-tree/) - Browse driver trees and hierarchy charts.
 * [Combine a stale whiteboard proposal](DG-567-whiteboard-stale-proposal-combine/) - Browse combine a stale whiteboard proposal.

@@ -1,5 +1,9 @@
 # DC-03 log
 
+## 2026-12-19
+
+* **Increment**: Recorded DG-561 delivery in [doc.md](doc.md).
+
 ## 2026-12-18
 
 * **Increment**: Recorded DG-577 delivery in [doc.md](doc.md).

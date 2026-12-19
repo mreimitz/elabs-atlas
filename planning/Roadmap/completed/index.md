@@ -466,6 +466,7 @@
 * [Chart data: file upload and column roles](DG-559-chart-data-upload/) - Browse chart data: file upload and column roles.
 * [Folder access and ownership management UI](DG-56-sharing-permissions-ui/) - Browse folder access and ownership management ui.
 * [Chart page and downloads](DG-560-chart-page-export/) - Browse chart page and downloads.
+* [Chart checks](DG-561-chart-checks/) - Browse chart checks.
 * [Combined charts: key figures and charts in one frame](DG-562-chart-figure-cards/) - Browse combined charts: key figures and charts in one frame.
 * [Table charts: rows with small charts in cells](DG-564-chart-table-form/) - Browse table charts: rows with small charts in cells.
 * [Map charts](DG-566-chart-map-form/) - Browse map charts.

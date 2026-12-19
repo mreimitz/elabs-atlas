@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Editor and authoring"
 description: "YAML editing: editor integration, inspector write-back, undo, share and files, and the language service."
 tags: ["documentation", "DC-03"]
-timestamp: "2026-12-18T18:46:51Z"
+timestamp: "2026-12-19T09:36:54Z"
 status: "current"
 ---
 
@@ -1134,6 +1134,22 @@ Completed 2026-12-07. Roadmap item: [DG-555](/Roadmap/completed/DG-555-chart-wor
 
 - `src/chart/`
 - `src/managed/charts/`
+
+### DG-561 — Chart checks
+
+Completed 2026-12-19. Roadmap item: [DG-561](/Roadmap/completed/DG-561-chart-checks/item.md).
+
+**Shipped:** Charts are checked as they are authored: each check has a severity and a one-click route to its fix, all are listed in one workbench panel with a count, publishing refuses a chart with a blocking check (422 naming the chart and the fix, each problem carrying its route; drafts still save, earlier publications stand), and MCP create, write, validate and dry runs answer the same check results (landed 8b6f21ab5, contract renumbered to MCP 5.3.0 in cd814d336; DB suites managed-chart 12/12 and managed-owned-charts 44/44, chart-publish-checks 8/8, managed-mcp-chart 34/34)
+
+**Planned vs delivered:** Milestone 3 changed by decision: no folder setting; a blocking check refuses publishing everywhere, UI and MCP alike (chart-track product call, RS-42 Product calls and the item log, 2026-12-19); Bars from zero became a warning instead of blocking, so an authored waterfall zoom stays publishable
+
+**Known gaps:** The refusal on the review page shows the chart's fix sentence but has no link that jumps to the check's route; the route is carried in the answer for a later UI step; No browser walk step approves a chart, so the refusal is proven by DB and unit tests only (owner 2026-12-18: server-side items close on DB proof); Restoring history re-inserts earlier publications without re-running the checks, by design
+
+**Where the code lives:**
+
+- `src/chart/`
+- `server/managed/`
+- `src/managed/`
 
 ### DG-576 — Percent area charts in documents
 

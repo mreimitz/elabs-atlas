@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Chart checks"
 description: "The workbench checks a chart as it is made and says in plain words what to fix: unreadable on a phone, colours that cannot be told apart, no description for screen readers, no source, a truncated axis that exaggerates, too many series, and a form that does not fit the data."
 tags: ["roadmap", "DG-561"]
-timestamp: "2026-12-07T10:37:17Z"
-status: "active"
+timestamp: "2026-12-19T09:36:54Z"
+status: "done"
 depends_on: ["DG-555"]
 mcp: "in-item"
 ---
@@ -23,7 +23,7 @@ Enterprise charts must be trustworthy and accessible without a specialist review
 
 - [x] Check set defined with severity and a one-click route to the fix for each
 - [x] Checks run live in the workbench and are listed in one panel with a count
-- [ ] Publishing refuses a chart with a blocking check; MCP returns the same check results
+- [x] Publishing refuses a chart with a blocking check; MCP returns the same check results
 
 ## Dependencies
 

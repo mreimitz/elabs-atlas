@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T08:59:10Z"
+timestamp: "2026-12-19T09:36:54Z"
 status: "active"
 ---
 
@@ -79,7 +79,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-543-whiteboard-merge](DG-543-whiteboard-merge/item.md) — Whiteboard merge and consolidation · `planned`
 * [DG-544-whiteboard-launch-acceptance](DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `planned`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `active`
-* [DG-561-chart-checks](DG-561-chart-checks/item.md) — Chart checks · `active`
 * [DG-563-chart-devices](DG-563-chart-devices/item.md) — Chart devices: panels, reference marks, emphasis and computed text · `active`
 * [DG-565-chart-driver-tree](DG-565-chart-driver-tree/item.md) — Driver trees and hierarchy charts · `planned`
 * [DG-567-whiteboard-stale-proposal-combine](DG-567-whiteboard-stale-proposal-combine/item.md) — Combine a stale whiteboard proposal · `planned`
@@ -571,6 +570,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-559-chart-data-upload](completed/DG-559-chart-data-upload/item.md) — Chart data: file upload and column roles · `done`
 * [DG-56-sharing-permissions-ui](completed/DG-56-sharing-permissions-ui/item.md) — Folder access and ownership management UI · `done`
 * [DG-560-chart-page-export](completed/DG-560-chart-page-export/item.md) — Chart page and downloads · `done`
+* [DG-561-chart-checks](completed/DG-561-chart-checks/item.md) — Chart checks · `done`
 * [DG-562-chart-figure-cards](completed/DG-562-chart-figure-cards/item.md) — Combined charts: key figures and charts in one frame · `done`
 * [DG-564-chart-table-form](completed/DG-564-chart-table-form/item.md) — Table charts: rows with small charts in cells · `done`
 * [DG-566-chart-map-form](completed/DG-566-chart-map-form/item.md) — Map charts · `done`

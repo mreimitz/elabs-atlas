@@ -12,7 +12,7 @@
  * diagram's or a document's menu never shows a board entry and the other way round.
  */
 
-import type { WhiteboardAnchor } from "../comments/model";
+import type { CommentAnchor, WhiteboardAnchor } from "../comments/model";
 import type { WhiteboardScope } from "../routes/use-hash";
 
 export type DiagramTargetKind =
@@ -22,9 +22,14 @@ export type DiagramTargetKind =
 export type BoardTargetKind =
   "board-object" | "board-selection" | "board-canvas";
 
+/** DG-229: a story's slide or an element on it, a scene card or a connection on its map. */
+export type StoryTargetKind =
+  "story-slide" | "story-element" | "story-scene" | "story-connection";
+
 export type ContextTargetKind =
   | DiagramTargetKind
   | BoardTargetKind
+  | StoryTargetKind
   | "sheet"
   | "area"
   | "selection"
@@ -88,6 +93,28 @@ const BOARD_KINDS: ReadonlySet<string> = new Set([
 export const isBoardTarget = (target: { kind: string }): boolean =>
   BOARD_KINDS.has(target.kind);
 
+/**
+ * DG-229: the place a story target is, for a comment: what it hangs on (null where nothing can,
+ * a scene a story owns through a section, say) and the words the composer names it by.
+ */
+export interface StoryPlace {
+  anchor: CommentAnchor | null;
+  label: string;
+  /** Mark an area: the slide whose canvas the area is drawn on (slide targets only). */
+  markArea?: () => void;
+}
+
+const STORY_KINDS: ReadonlySet<string> = new Set([
+  "story-slide",
+  "story-element",
+  "story-scene",
+  "story-connection",
+]);
+
+/** DG-229: whether a target is in a story's editor (its slides or its map). */
+export const isStoryTarget = (target: { kind: string }): boolean =>
+  STORY_KINDS.has(target.kind);
+
 /** A rectangle in sheet (flow) coordinates. */
 export interface SheetRect {
   x: number;
@@ -121,6 +148,8 @@ export interface ContextTarget {
   surface?: DocumentSurface;
   /** The whiteboard the target lives in (board targets only). */
   board?: BoardSurface;
+  /** DG-229: the story place the target is (story targets only). */
+  story?: StoryPlace;
 }
 
 /** What the drawn graph says about an element id. */

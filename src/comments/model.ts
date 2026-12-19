@@ -11,12 +11,43 @@
 
 export type CommentAnchor =
   | { kind: "element"; elementId: string }
-  | { kind: "rect"; x: number; y: number; w: number; h: number }
+  /** DG-229: with `slide`, an area of that slide's canvas (fractions of it). */
+  | {
+      kind: "rect";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      slide?: string;
+    }
   | { kind: "story"; stepIndex: number }
   /** DG-218: one entry of a catalog file, by its slug (plan §2.6: panel only, never drawn). */
   | { kind: "entry"; key: string }
   | DocumentAnchor
-  | WhiteboardAnchor;
+  | WhiteboardAnchor
+  | StoryAnchor;
+
+/**
+ * DG-229: a comment on a story (`server/managed/comment-anchors-story.mjs`): one slide, one scene
+ * of any type, or one connection between two scenes. Each id is the story's own (`s-`, `sc-`,
+ * `cn-`, or an authored one) or a runtime address (`in-x/sc-y`). A slide's element is an
+ * `element` anchor and an area of a slide a `rect` with `slide`.
+ */
+export type StoryAnchor =
+  | { kind: "slide"; slideId: string }
+  | { kind: "scene"; sceneId: string }
+  | { kind: "connection"; connectionId: string };
+
+/** The kinds only a story has. */
+export const STORY_ANCHOR_KINDS: readonly StoryAnchor["kind"][] = [
+  "slide",
+  "scene",
+  "connection",
+];
+
+export function isStoryAnchor(anchor: CommentAnchor): anchor is StoryAnchor {
+  return (STORY_ANCHOR_KINDS as readonly string[]).includes(anchor.kind);
+}
 
 /** A rectangle of a whiteboard, in board units. */
 export interface BoardRect {
@@ -244,8 +275,20 @@ export function parseAnchor(value: unknown): CommentAnchor {
       y: y as number,
       w: w as number,
       h: h as number,
+      ...(anchor.slide === undefined
+        ? {}
+        : { slide: str(anchor.slide, "slide id") }),
     };
   }
+  if (anchor.kind === "slide")
+    return { kind: "slide", slideId: str(anchor.slideId, "slide id") };
+  if (anchor.kind === "scene")
+    return { kind: "scene", sceneId: str(anchor.sceneId, "scene id") };
+  if (anchor.kind === "connection")
+    return {
+      kind: "connection",
+      connectionId: str(anchor.connectionId, "connection id"),
+    };
   if (anchor.kind === "story") {
     if (!Number.isSafeInteger(anchor.stepIndex))
       throw new CommentPayloadError("story anchor");
@@ -561,6 +604,7 @@ export function parseThreadList(value: unknown): CommentThreadList {
           "entry",
           "whiteboard",
           ...DOCUMENT_ANCHOR_KINDS,
+          ...STORY_ANCHOR_KINDS,
         ].includes(String(kind.kind))
       )
         continue;
@@ -821,6 +865,9 @@ export function anchorWords(
     );
   if (anchor.kind === "whiteboard" && !("rect" in anchor))
     return "frame" in anchor ? anchor.frame : anchor.object;
+  if (anchor.kind === "slide") return anchor.slideId;
+  if (anchor.kind === "scene") return anchor.sceneId;
+  if (anchor.kind === "connection") return anchor.connectionId;
   return "Area";
 }
 

@@ -97,6 +97,19 @@ import {
   type NodeChange,
   type NodeProps,
 } from "../compat/flow";
+import {
+  EdgeCommentPin,
+  MapCommentMenu,
+  MapCommentPin,
+  mapCardTarget,
+  mapEdgeTarget,
+} from "../comments/story-comments";
+import {
+  connectionAnchorOf,
+  isStoryId,
+  sceneAnchorOf,
+} from "../comments/story-anchors";
+import type { ContextTarget } from "../interaction/context-targets";
 import type {
   StoryScene,
   StorySceneType,
@@ -978,6 +991,8 @@ const SceneNode = memo(function SceneNode({
       onDoubleClick={navigation ? undefined : () => onOpen(card.id)}
     >
       <Handles id={card.id} ports={ports} />
+      {/* DG-229: the scene's comment pin, over the card's top right corner. */}
+      <MapCommentPin anchor={sceneAnchorOf(card)} />
       <CardHead
         type={type}
         current={currentScene === card.id}
@@ -2055,6 +2070,16 @@ function StudioEdge({
           </g>
         )}
       </g>
+      {/* DG-229: the connection's comment pin, below its label point. */}
+      <EdgeCommentPin
+        anchor={
+          kind !== "route" && isStoryId(id)
+            ? connectionAnchorOf({ connection: { id } })
+            : null
+        }
+        x={labelX}
+        y={labelY}
+      />
       {insert ? (
         <EdgeInsert
           x={labelX}
@@ -3574,6 +3599,23 @@ function EditMap({
     },
     [model, extensions, context, isRestricted],
   );
+  // DG-229: which card or connection a right-click or the menu key is on, for a comment there.
+  const commentTargetOf = (element: Element): ContextTarget | null => {
+    const edgeId =
+      element.closest("[data-edge-id]")?.getAttribute("data-edge-id") ??
+      element.closest(".react-flow__edge")?.getAttribute("data-id");
+    const edge = edgeId
+      ? graph.edges.find((entry) => entry.id === edgeId)
+      : undefined;
+    if (edge) return mapEdgeTarget(edge, edge.label);
+    const cardId = element
+      .closest(".react-flow__node")
+      ?.getAttribute("data-id");
+    const card = cardId
+      ? graph.cards.find((entry) => entry.id === cardId)
+      : undefined;
+    return card ? mapCardTarget(card, nameOf(card.id)) : null;
+  };
   // Several picked cards held by one of them move as one block (groups builder B1): the held
   // card's move carries the others, the block's first card finds the slot, and the gap opens to
   // the block's width. Set when the drag starts; null for one card or a frame.
@@ -5001,6 +5043,7 @@ function EditMap({
                 <OpeningView path={path} model={model} graph={graph} />
               ) : null}
             </CanvasShell>
+            {navigator ? null : <MapCommentMenu targetOf={commentTargetOf} />}
             {notice ? (
               <div
                 data-slot="studio-map-notice"

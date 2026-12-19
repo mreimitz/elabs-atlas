@@ -4,17 +4,19 @@
  * (`context.ts`); the canvases draw what it lists and report hover and clicks back through it.
  * React-free, so the geometry and layout modules and their tests share it.
  */
-import type { DocumentAnchor, WhiteboardAnchor } from "../model";
+import type { DocumentAnchor, StoryAnchor, WhiteboardAnchor } from "../model";
 
 export type MarkAnchor =
   | { kind: "element"; elementId: string }
   /** Fractions 0..1 of the sheet, as the server stores them (`use-anchor-geometry.ts`). */
-  | { kind: "rect"; x: number; y: number; w: number; h: number }
+  | { kind: "rect"; x: number; y: number; w: number; h: number; slide?: string }
   | { kind: "story"; stepIndex: number }
   /** DG-208: a Markdown document's text, block, chart part or embedded figure. */
   | DocumentAnchor
   /** DG-541: a whiteboard's object, frame or area (`board-comments.tsx` draws its pin). */
-  | WhiteboardAnchor;
+  | WhiteboardAnchor
+  /** DG-229: a story's slide, scene or connection (`story-comments.tsx` draws its pin). */
+  | StoryAnchor;
 
 export interface MarkThread {
   id: string;

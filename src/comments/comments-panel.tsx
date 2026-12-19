@@ -69,6 +69,7 @@ import {
   type ThreadSort,
 } from "./model";
 import { panelThreads } from "./panel-list";
+import { sourceStoryOf } from "./story-anchors";
 import { accessLost, comments, orphanedList } from "./store";
 import { CARD_CLASS, ParticipantStack, ThreadCard } from "./thread-card";
 import { ThreadView, THREAD_LABELS } from "./thread-view";
@@ -76,6 +77,8 @@ import { useComments } from "./use-comments";
 
 export const PANEL_LABELS = {
   title: "Comments",
+  /** DG-229: after a refusal on a part a story links from another story. */
+  openSource: "Open the source story",
   close: "Close comments",
   status: "Show",
   people: "From",
@@ -569,6 +572,8 @@ export function CommentsPanelBody({
   const composer = useComments((s) => s.composer);
   const host = useComments((s) => s.host);
   const notice = useComments((s) => s.notice);
+  // DG-229: a refusal that names the story a part comes from links there.
+  const source = sourceStoryOf(notice);
   const lost = useComments(accessLost);
   const reattaching = useComments((s) => s.reattaching);
   const busy = useComments((s) => s.busy);
@@ -604,6 +609,18 @@ export function CommentsPanelBody({
             ) : null}
             <Text variant="caption" className="min-w-0 flex-1">
               {notice}
+              {source ? (
+                <>
+                  {" "}
+                  <a
+                    data-slot="comments-source-link"
+                    href={usedInHref(source.documentId)}
+                    className="font-medium underline underline-offset-2 focus-ring"
+                  >
+                    {PANEL_LABELS.openSource}
+                  </a>
+                </>
+              ) : null}
             </Text>
             <Button
               type="button"

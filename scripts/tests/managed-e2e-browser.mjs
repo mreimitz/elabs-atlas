@@ -97886,6 +97886,182 @@ async function storyStudioMapWalk(origin, { admin }) {
 }
 
 /**
+ * DG-229 slice 2: comments on a story's map. A thread on a scene card and one on a connection's
+ * label, each through the map's context menu, each drawn as a pin; then a revision without that
+ * connection lists its thread under Orphaned, and Re-attach puts it on another connection.
+ */
+async function storyCommentsWalk(origin, { admin }) {
+  const folderId = await personalRootId(admin);
+  const created = await api(admin, "POST", "/api/v1/stories", {
+    folderId,
+    title: `Story comments ${Date.now()}`,
+    yaml: await mixedStoryYaml(admin, folderId, `comments ${Date.now()}`),
+  });
+  check(
+    "Setup: a four-stop story to comment on (DG-229)",
+    created.status === 201,
+    `${created.status} ${JSON.stringify(created.body).slice(0, 400)}`,
+  );
+  if (created.status !== 201) return;
+  const id = created.body.id;
+  const node = (scene) =>
+    admin.locator(`.react-flow__node[data-id="${scene}"]`);
+  const pill = (connection) =>
+    admin.locator(
+      `[data-slot="studio-edge-label"][data-edge-id="${connection}"]`,
+    );
+  const toggle = admin.locator('[data-slot="comments-toggle"]');
+  const panel = admin.getByRole("region", { name: "Comments" });
+  const menu = admin.locator('[data-slot="story-context-menu"]');
+  const composer = panel.locator('[data-slot="comments-new"]');
+  const showPanel = async () => {
+    await expect(toggle).toBeVisible({ timeout: 30000 });
+    if (!(await panel.isVisible())) await toggle.click();
+    await expect(panel).toBeVisible({ timeout: 10000 });
+  };
+  const threads = async () =>
+    (
+      await apiAgain(
+        admin,
+        "GET",
+        `/api/v1/documents/${id}/comments?status=all`,
+      )
+    ).body?.threads ?? [];
+  const threadOn = async (kind, key, value) =>
+    (await threads()).find(
+      (thread) =>
+        thread.anchor?.kind === kind && thread.anchor?.[key] === value,
+    )?.id ?? null;
+  const post = async (text) => {
+    await expect(composer).toBeVisible({ timeout: 10000 });
+    await composer.locator("textarea").first().fill(text);
+    await composer.locator("textarea").first().press("Control+Enter");
+  };
+
+  await openStoryMap(admin, origin, id);
+  await expect(node("sc-demo")).toBeVisible({ timeout: 60000 });
+  await showPanel();
+  await settledDone(admin);
+
+  // A. A scene: right-click its card, Add comment.
+  await node("sc-demo").click({ button: "right" });
+  await expect(menu).toBeVisible({ timeout: 10000 });
+  await menu.locator('[data-menu-entry="story-comment"]').click();
+  await post("Is the live app ready for the pilot?");
+  let onScene = null;
+  await verify(
+    "Story map: Add comment on a scene card posts a thread on that scene (DG-229)",
+    () =>
+      expect
+        .poll(
+          async () => (onScene = await threadOn("scene", "sceneId", "sc-demo")),
+          {
+            timeout: 15000,
+          },
+        )
+        .not.toBeNull(),
+  );
+  await verify("Story map: the scene's card shows the thread's pin", () =>
+    expect(
+      node("sc-demo").locator('[data-slot="story-map-comment-pin"]'),
+    ).toHaveCount(1, { timeout: 15000 }),
+  );
+
+  // B. A connection: right-click its label, Add comment.
+  await pill("cn-short").click({ button: "right" });
+  await expect(menu).toBeVisible({ timeout: 10000 });
+  await menu.locator('[data-menu-entry="story-comment"]').click();
+  await post("Do executives skip the architecture?");
+  let onConnection = null;
+  await verify(
+    "Story map: Add comment on a connection posts a thread on that connection (DG-229)",
+    () =>
+      expect
+        .poll(
+          async () =>
+            (onConnection = await threadOn(
+              "connection",
+              "connectionId",
+              "cn-short",
+            )),
+          { timeout: 15000 },
+        )
+        .not.toBeNull(),
+  );
+  await verify("Story map: the connection shows the thread's pin", () =>
+    expect(
+      admin.locator(
+        '[data-slot="studio-map"] [data-slot="story-map-comment-pin"]',
+      ),
+    ).toHaveCount(2, { timeout: 15000 }),
+  );
+  if (!onScene || !onConnection) return;
+
+  // C. A revision without that connection orphans its thread; Re-attach moves it to another one.
+  const head = await apiAgain(admin, "GET", `/api/v1/documents/${id}`);
+  const yaml = (await storyHead(admin, id)).yaml ?? "";
+  const next = yaml.replace(/ {4}- id: cn-short\n(?: {6}.*\n)+/, "");
+  const saved = await apiAgain(
+    admin,
+    "POST",
+    `/api/v1/documents/${id}/revisions`,
+    {
+      expectedRevisionId: head.body?.headRevisionId,
+      yaml: next,
+      schemaVersion: "1",
+      summary: "The shortcut to the summary leaves the story.",
+    },
+    { "If-Match": head.etag },
+  );
+  check(
+    "Setup: a revision without the commented connection is saved",
+    next !== yaml && saved.status === 201,
+    `${next === yaml ? "connection not found in the YAML; " : ""}${saved.status} ${JSON.stringify(saved.body ?? null).slice(0, 300)}`,
+  );
+  if (saved.status !== 201) return;
+  await openStoryMap(admin, origin, id);
+  await expect(node("sc-demo")).toBeVisible({ timeout: 60000 });
+  await showPanel();
+  await settledDone(admin);
+  const orphaned = panel.locator('[data-slot="comments-orphaned"]');
+  const reattach = orphaned.locator(
+    `li[data-thread="${onConnection}"] [data-slot="comment-reattach"]`,
+  );
+  await verify(
+    "Story map: the thread on the removed connection is listed under Orphaned, with Re-attach",
+    () => expect(reattach).toHaveCount(1, { timeout: 25000 }),
+  );
+  await verify("Story map: the scene's thread keeps its pin", () =>
+    expect(
+      node("sc-demo").locator('[data-slot="story-map-comment-pin"]'),
+    ).toHaveCount(1, { timeout: 15000 }),
+  );
+  await reattach.click();
+  await expect(panel.locator('[data-slot="comments-reattaching"]')).toBeVisible(
+    { timeout: 5000 },
+  );
+  await pill("cn-demo").click({ button: "right" });
+  await expect(menu).toBeVisible({ timeout: 10000 });
+  await menu.locator('[data-menu-entry="story-reattach-comment"]').click();
+  await verify(
+    "Story map: Attach comment here moves the orphaned thread onto another connection",
+    async () => {
+      await expect(
+        orphaned.locator(`li[data-thread="${onConnection}"]`),
+      ).toHaveCount(0, { timeout: 15000 });
+      await expect
+        .poll(
+          async () =>
+            (await apiAgain(admin, "GET", `/api/v1/comments/${onConnection}`))
+              .body?.thread?.anchor?.connectionId,
+          { timeout: 10000 },
+        )
+        .toBe("cn-demo");
+    },
+  );
+}
+
+/**
  * Clicks a connection's drawn line where the line itself (not a card, its label or the + over its
  * middle) takes the click, as a person clicks it.
  */
@@ -106714,6 +106890,8 @@ function walkSteps(origin) {
     // DG-293 gate 2: a slide opened from the map, a slot edited, Back to the same card, selection
     // and camera; a diagram scene added through the chooser; reopened.
     admin(storyStudioWalk, starter),
+    // DG-229: comments on a story map's scene and connection, and re-attaching an orphaned one.
+    admin(storyCommentsWalk, starter),
     // DG-360: Edit opens the story page, which edits the title, description, routes and scenes.
     admin(storyPageEditWalk, starter),
     // DG-413: the story page's Flow tab in Edit (chooser, a route's stations, the shelf, Whole story).

@@ -1065,6 +1065,12 @@ export function TopBar() {
             {onDoc && !bar.diagram && !compact && barComments(documentKind) ? (
               <CommentsToggle />
             ) : null}
+            {/* DG-229: a story's comments toggle, while its editor's slides and map draw them
+              (the reader binds none, so it shows none). Like a diagram's, the compact bar has
+              no comments entry: its menu is the diagram one, which carries none. */}
+            {onDoc && storyBar && !readerBar && !compact ? (
+              <CommentsToggle />
+            ) : null}
             {/* DG-411: no Export while a story is edited (the compact bar's menu keeps its item,
               whose dialog this mounts). DG-412 (owner ruling 2026-11-22): none in the reader,
               wide or compact; a PDF is the story page's. */}

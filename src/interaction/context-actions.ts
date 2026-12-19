@@ -12,8 +12,15 @@
  * applies only to a board target and every other action only to a target that is not one.
  * DG-536 adds `paste`, `insert` and `add` for what the board's menu puts on the board, and
  * `submenu`.
+ *
+ * DG-229: a story's entries (its slides and its map) are registered with `story: true`, kept apart
+ * from the others the same way.
  */
-import { isBoardTarget, type ContextTarget } from "./context-targets";
+import {
+  isBoardTarget,
+  isStoryTarget,
+  type ContextTarget,
+} from "./context-targets";
 
 export type ContextGroup =
   "edit" | "arrange" | "paste" | "insert" | "add" | "view" | "comment" | "link";
@@ -41,6 +48,8 @@ export interface ContextAction {
   when?: (target: ContextTarget) => boolean;
   /** DG-534: a whiteboard entry; it applies to board targets only, and others never to them. */
   board?: boolean;
+  /** DG-229: a story entry; it applies to story targets only, and others never to them. */
+  story?: boolean;
   /**
    * DG-536: the submenu the action is drawn in, with the actions right before and after it that
    * name the same one. The submenu stands where the first of them would.
@@ -63,9 +72,12 @@ export function groupContextActions(
   target: ContextTarget,
 ): ContextActionGroup[] {
   const board = isBoardTarget(target);
+  const story = isStoryTarget(target);
   const applicable = actions.filter(
     (action) =>
-      (action.board === true) === board && (action.when?.(target) ?? true),
+      (action.board === true) === board &&
+      (action.story === true) === story &&
+      (action.when?.(target) ?? true),
   );
   return CONTEXT_GROUP_ORDER.map((group) => ({
     group,

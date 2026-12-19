@@ -88,6 +88,10 @@ export const CONTEXT_ACTION_ICONS: Record<string, LucideIcon> = {
   "comment-on-figure": MessageSquarePlus,
   "comment-on-placement": MessageSquarePlus,
   "reattach-document-comment": MessageSquareShare,
+  // DG-229: a story's comment entries on its slides and its map (`story-comments.tsx`).
+  "story-comment": MessageSquarePlus,
+  "story-comment-area": SquareDashed,
+  "story-reattach-comment": MessageSquareShare,
   // DG-534: the whiteboard's entries (`whiteboard-editor.tsx` registers them).
   "board-edit-text": PencilLine,
   "board-duplicate": CopyPlus,
@@ -149,7 +153,7 @@ function Entry({
   return (
     <ContextMenuItem
       data-menu-entry={action.id}
-      className={target.board ? BOARD_ROW : undefined}
+      className={target.board || target.story ? BOARD_ROW : undefined}
       onSelect={() => action.run(target)}
     >
       {Icon ? <Icon aria-hidden="true" /> : null}

@@ -12,6 +12,11 @@ export const COMMENT_ACTION_LABELS = {
   step: "Comment on this step",
   reattach: "Attach comment here",
   stepLabel: (index: number) => `Story step ${index + 1}`,
+  /** DG-229: a story slide's entry that starts drawing an area on it. */
+  area: "Mark an area…",
+  /** DG-229: what a comment on a story's slide or connection is named when it has no title. */
+  slideLabel: (index: number) => `Slide ${index + 1}`,
+  connectionLabel: "Connection",
 } as const;
 
 const commentModeStore = createStore<{ on: boolean }>({ on: false });

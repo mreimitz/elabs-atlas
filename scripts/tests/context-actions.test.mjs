@@ -319,3 +319,30 @@ test("input before the first apply does not stop the settler", () => {
   assert.equal(step(), "wait");
   assert.equal(step(), "done");
 });
+
+test("DG-229: a story entry applies to story targets only, and no other entry applies to them", () => {
+  const list = [
+    action("copy-link", "link"),
+    action("mark-area", "comment"),
+    action("board-comment", "comment", { board: true }),
+    action("story-comment", "comment", { story: true }),
+  ];
+  const ids = (target) =>
+    actions
+      .groupContextActions(list, target)
+      .flatMap((entry) => entry.actions.map((a) => a.id));
+  for (const kind of [
+    "story-slide",
+    "story-element",
+    "story-scene",
+    "story-connection",
+  ]) {
+    assert.equal(targets.isStoryTarget({ kind }), true, kind);
+    assert.deepEqual(ids({ kind, label: "Scene" }), ["story-comment"], kind);
+  }
+  assert.deepEqual(ids(node), ["mark-area", "copy-link"]);
+  assert.deepEqual(ids({ kind: "board-canvas", label: "Board" }), [
+    "board-comment",
+  ]);
+  assert.equal(targets.isStoryTarget(node), false);
+});

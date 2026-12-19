@@ -389,8 +389,9 @@ export interface DiagramCommentsProps {
    * image): the canvas's Add comment, comment mode, C and Shift+C. "document" (a Markdown
    * document): none of those; its visual editor brings its own (`document-comments.tsx`).
    * "board" (DG-541, a whiteboard): none of those either; `board-comments.tsx` brings them.
+   * "story" (DG-229): none of those either; `story-comments.tsx` brings them to its slides and map.
    */
-  surface?: "canvas" | "document" | "board";
+  surface?: "canvas" | "document" | "board" | "story";
 }
 
 export function DiagramComments({

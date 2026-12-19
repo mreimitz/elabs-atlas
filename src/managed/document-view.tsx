@@ -229,13 +229,15 @@ import { TileProvider } from "../whiteboard/tiles/tile-provider"; // DG-537
 import { WHITEBOARD_LABELS } from "../whiteboard/labels";
 import { ChartAssetView } from "./charts/chart-asset-view"; // DG-554
 /** DG-207: the kinds a person comments on in the canvas; DG-218: and an Image asset, on its
- * picture; DG-208: and a Markdown document, in its visual editor; DG-541: and a whiteboard. */
+ * picture; DG-208: and a Markdown document, in its visual editor; DG-541: and a whiteboard;
+ * DG-229: and a story, on its slides and its map (never in its reader or presentation). */
 const commentable = (kind: DocumentKind) =>
   kind === "diagram" ||
   kind === "component" ||
   kind === "image" ||
   kind === "doc" ||
-  kind === "whiteboard";
+  kind === "whiteboard" ||
+  kind === "story";
 
 export { DOCUMENT_LABELS, MARKDOWN_DOCUMENT_LABELS, documentLabels };
 
@@ -1679,7 +1681,11 @@ export function ManagedDocumentPage({
             overlay={phone}
           />
         ) : null}
-        {shownHere && document && permissions && commentable(document.kind) ? (
+        {shownHere &&
+        document &&
+        permissions &&
+        commentable(document.kind) &&
+        (document.kind !== "story" || (!storyReading && !presentation)) ? (
           // DG-207: comments on a diagram, docked as the Details panel is (exclusive with it).
           <DiagramComments
             host={{
@@ -1700,7 +1706,9 @@ export function ManagedDocumentPage({
                 ? "document"
                 : document.kind === "whiteboard"
                   ? "board"
-                  : "canvas"
+                  : document.kind === "story"
+                    ? "story"
+                    : "canvas"
             }
           />
         ) : null}

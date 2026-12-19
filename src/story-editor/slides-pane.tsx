@@ -48,12 +48,29 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ReactNode,
 } from "react";
 import {
   compilePresentation,
   type PresentationCompilation,
   type PresentationTreeNode,
 } from "../../server/managed/story-compile.mjs";
+import {
+  COMMENT_ACTION_LABELS,
+  setCommentMode,
+} from "../comments/comment-mode";
+import {
+  SlideComments,
+  StoryCommentMenu,
+  editsText,
+  isMenuKey,
+  slideTargetAt,
+  storyTarget,
+  useStoryCommentActions,
+} from "../comments/story-comments";
+import { slideElementIds } from "../comments/story-anchors";
+import { useComments } from "../comments/use-comments";
+import type { PointMenuHandle } from "../interaction/context-menu-entries";
 import type { TemplateManifest } from "../../server/managed/story-template.mjs";
 import { slideIconRefs } from "../../server/managed/story-render.mjs";
 import { templatePreviewResolve } from "../managed/template-preview-model";
@@ -176,6 +193,20 @@ export function slotTargetAt(x: number, y: number): HTMLElement | null {
 }
 
 /** The node marks the editing layers find their targets by. */
+/** The stage's overlay: the editor's layers, then the comments' (DG-229) over them. */
+function withLayer(
+  editor: ReactNode | undefined,
+  comments: ReactNode | null,
+): ReactNode | undefined {
+  if (!comments) return editor;
+  return (
+    <>
+      {editor}
+      {comments}
+    </>
+  );
+}
+
 const editingAnnotate: SlideAnnotate = (node: PresentationTreeNode) => {
   if (node.type === "heading" && (node.depth === 1 || node.depth === 2))
     return { "data-editable": "slot" };
@@ -312,6 +343,14 @@ export function SlidesPane({
     [editable, source, saved, contract, defaulted],
   );
   const story = useStoryState(path);
+  // DG-229: the story's comments, where they are bound (never in a nested editor's stage).
+  const commentsOn = useComments((s) => s.host !== null) && !isolatedStage;
+  useStoryCommentActions();
+  const slideMenu = useRef<PointMenuHandle>(null);
+  const knownIds = useMemo(
+    () => (commentsOn ? slideElementIds(source) : null),
+    [commentsOn, source],
+  );
   const [stage, setStage] = useState<{
     canvas: HTMLElement | null;
     scale: number;
@@ -518,6 +557,49 @@ export function SlidesPane({
           editable,
         }
       : null;
+  const slideLabel =
+    slideTitle(shown.slide) ?? COMMENT_ACTION_LABELS.slideLabel(position);
+  const selectedHere =
+    story.selection?.slideId === slideId ? story.selection.nodeId : null;
+  const commentLayer =
+    commentsOn && slideId ? (
+      <SlideComments
+        slideId={slideId}
+        slideLabel={slideLabel}
+        canvas={stage.canvas}
+        known={knownIds}
+        selected={selectedHere}
+        revision={`${beat}:${source.length}`}
+      />
+    ) : null;
+  // The menu of a place on the slide: the element there, else the slide (DG-229).
+  const openSlideMenu = (
+    at: { x: number; y: number },
+    useSelection: boolean,
+  ) => {
+    if (!slideId) return false;
+    const picked = useSelection
+      ? slideTargetAt(stage.canvas, slideId, slideLabel, knownIds, null)
+      : slideTargetAt(stage.canvas, slideId, slideLabel, knownIds, at);
+    const anchor =
+      useSelection && selectedHere && knownIds?.has(selectedHere)
+        ? { kind: "element" as const, elementId: selectedHere }
+        : picked.anchor;
+    return (
+      slideMenu.current?.openAt(
+        storyTarget(
+          anchor?.kind === "element" ? "story-element" : "story-slide",
+          anchor,
+          anchor?.kind === "element" && useSelection
+            ? anchor.elementId
+            : picked.label,
+          () => setCommentMode(true),
+        ),
+        at.x,
+        at.y,
+      ) ?? false
+    );
+  };
   const isHidden = hidden.has(shown.index);
   const panelOpen = story.panelOpen ?? !phone;
   const entry = compilation.slides.find((s) => s.index === shown.index);
@@ -616,6 +698,27 @@ export function SlidesPane({
           data-slot="story-slide-stage"
           className="grid min-h-0 flex-1 place-items-center overflow-hidden p-4"
           style={{ containerType: "size" }}
+          onContextMenu={
+            commentLayer
+              ? (event) => {
+                  if (editsText(event.target)) return;
+                  if (
+                    openSlideMenu({ x: event.clientX, y: event.clientY }, false)
+                  )
+                    event.preventDefault();
+                }
+              : undefined
+          }
+          onKeyDown={
+            commentLayer
+              ? (event) => {
+                  if (!isMenuKey(event) || editsText(event.target)) return;
+                  const box = (event.target as Element).getBoundingClientRect();
+                  if (openSlideMenu({ x: box.left + 8, y: box.top + 8 }, true))
+                    event.preventDefault();
+                }
+              : undefined
+          }
         >
           <SlideStage
             deck={stageDeck}
@@ -626,19 +729,19 @@ export function SlidesPane({
             contentTheme={template.contentTheme}
             options={options}
             onCanvas={
-              editing
+              editing || commentLayer
                 ? (canvas, scale) => {
                     setStage((current) =>
                       current.canvas === canvas && current.scale === scale
                         ? current
                         : { canvas, scale },
                     );
-                    if (!isolatedStage)
+                    if (editing && !isolatedStage)
                       storyEditorActions.setStage(canvas, scale);
                   }
                 : undefined
             }
-            overlay={
+            overlay={withLayer(
               editing && building ? (
                 <BuildLayer
                   canvas={stage.canvas}
@@ -667,11 +770,14 @@ export function SlidesPane({
                     onFrameDoubleClick={(x, y) => slotTargetAt(x, y)?.click()}
                   />
                 </>
-              ) : undefined
-            }
+              ) : undefined,
+              commentLayer,
+            )}
             style={stageStyle}
           />
         </div>
+        {/* Outside the stage: the menu opens on its own point, not a right-click on the slide. */}
+        {commentLayer ? <StoryCommentMenu handle={slideMenu} /> : null}
         {editing && beats > 1 ? (
           <div
             data-slot="story-beat-scrubber"

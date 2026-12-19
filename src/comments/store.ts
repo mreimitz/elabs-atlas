@@ -34,6 +34,7 @@ import {
 import {
   DEFAULT_FILTER,
   filterThreads,
+  isStoryAnchor,
   markThreads,
   orphanedThreads,
   participantsOf,
@@ -314,6 +315,25 @@ export function boardThreads(state: CommentsState): MarkThreadData[] {
     state.threads
       .filter((thread) => thread.anchor.kind === "whiteboard")
       .map((thread) => ({ ...thread, orphaned: false })),
+    state.filter.status,
+    null,
+    threadNumbers(state.threads),
+  );
+}
+
+/**
+ * DG-229: the threads a story's slides and map draw a pin for: its slides', scenes',
+ * connections', slide elements' and slide areas' (orphaned ones only in the panel).
+ */
+export function storyThreads(state: CommentsState): MarkThreadData[] {
+  if (!state.visible || state.host === null) return [];
+  return markThreads(
+    state.threads.filter(
+      (thread) =>
+        isStoryAnchor(thread.anchor) ||
+        thread.anchor.kind === "element" ||
+        (thread.anchor.kind === "rect" && thread.anchor.slide !== undefined),
+    ),
     state.filter.status,
     null,
     threadNumbers(state.threads),

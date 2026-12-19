@@ -318,4 +318,95 @@ test("DG-229: comments on a story's slides, scenes and connections; a linked sec
       });
     },
   );
+
+  await t.test(
+    "a draft re-attach moves the reader copy of a slide, scene or connection thread, never a slide's area",
+    async () => {
+      const text = sourceText(true)
+        .replace(
+          "      fallback: A screenshot of the console.\n",
+          "      fallback: A screenshot of the console.\n" +
+            "    - type: demo\n      id: sc-two\n      title: Second console\n" +
+            "      ref: https://example.com/two\n      fallback: A second screenshot.\n",
+        )
+        .replace("scenes: [sc-demo]", "scenes: [sc-demo, sc-two]")
+        .replace(
+          "      meaning: continue\n",
+          "      meaning: continue\n    - id: cn-two\n      from: s-b\n      to: se-why\n      meaning: explore\n",
+        );
+      const story = (
+        await w.presentation(author, folder.id, "Reader story", text)
+      ).id;
+      const published = await w.publish(story);
+      assert.equal(published.status, 201, published.body);
+      const reader = w.stranger;
+      await w.grant(folder, reader, "reader");
+
+      const readerStarts = async (anchor, body) => {
+        const response = await w.post(reader, list(story), { anchor, body });
+        assert.equal(response.status, 201, response.body);
+        assert.notEqual(response.json.thread.publicationId, null);
+        return response.json.thread;
+      };
+      const onSlide = await readerStarts(
+        { kind: "slide", slideId: "s-a" },
+        "Slide?",
+      );
+      const onScene = await readerStarts(
+        { kind: "scene", sceneId: "sc-demo" },
+        "Scene?",
+      );
+      const onConnection = await readerStarts(
+        { kind: "connection", connectionId: "cn-next" },
+        "Connection?",
+      );
+      const onArea = await readerStarts(
+        { kind: "rect", slide: "s-a", x: 0.1, y: 0.1, w: 0.2, h: 0.2 },
+        "Area?",
+      );
+      const readerSees = async (id) => {
+        const response = await w.get(reader, `${list(story)}?status=all`);
+        assert.equal(response.status, 200, response.body);
+        const found = response.json.threads.find((x) => x.id === id);
+        return { anchor: found.anchor, label: found.anchorLabel };
+      };
+      const move = async (id, anchor) => {
+        const response = await call(w.port, `/api/v1/comments/${id}`, {
+          method: "PATCH",
+          headers: w.headers(author, { "Content-Type": "application/json" }),
+          body: JSON.stringify({ anchor, anchorLabel: "Draft wording" }),
+        });
+        assert.equal(response.status, 200, response.body);
+        assert.deepEqual(response.json.thread.anchor, anchor);
+      };
+
+      // The author (draft access) places each thread on another part the publication has.
+      for (const [thread, anchor] of [
+        [onSlide, { kind: "slide", slideId: "s-b" }],
+        [onScene, { kind: "scene", sceneId: "sc-two" }],
+        [onConnection, { kind: "connection", connectionId: "cn-two" }],
+      ]) {
+        await move(thread.id, anchor);
+        assert.deepEqual(
+          await readerSees(thread.id),
+          { anchor, label: "" },
+          `${anchor.kind}: the reader copy moves, without the draft label`,
+        );
+      }
+      // A slide's area is not carried: the reader copy stays where it was.
+      const area = {
+        kind: "rect",
+        slide: "s-b",
+        x: 0.5,
+        y: 0.5,
+        w: 0.2,
+        h: 0.2,
+      };
+      await move(onArea.id, area);
+      assert.deepEqual((await readerSees(onArea.id)).anchor, onArea.anchor);
+      assert.ok(
+        !JSON.stringify(await readerSees(onArea.id)).includes("Draft wording"),
+      );
+    },
+  );
 });

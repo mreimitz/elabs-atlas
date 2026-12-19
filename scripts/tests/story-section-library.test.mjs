@@ -463,3 +463,118 @@ test("Used by shows nothing to a reader or for an unknown story, and asks again 
   );
   assert.equal(calls, 2);
 });
+
+// DG-613 "From another story": the stories a person may read, each with the routes and scenes an
+// instance may link live (owner decision C: no sharing first), read through the picker's reads.
+const SCENE_LINK = `ws/${SOURCE_ID}#s-who`;
+const ROUTE_LINK = `ws/${SOURCE_ID}#rt-main`;
+const partsOf = (found) =>
+  found.stories.map((story) => ({
+    title: story.title,
+    owner: story.owner?.name,
+    parts: story.parts.map((p) => [p.part, p.title, p.link]),
+  }));
+
+function storyPicker(getPublishedDocument = published) {
+  return createHostedSectionLibrary({
+    storyId: SELF,
+    reads: {
+      getPublishedDocument,
+      getDocument: () => Promise.reject(notFound()),
+      getRevision: () => Promise.reject(notFound()),
+      listLibrary: () =>
+        Promise.resolve({
+          items: [{ id: SOURCE_ID, kind: "story", title: "Source" }],
+          nextCursor: null,
+        }),
+      searchDocuments: async () => ({
+        items: [{ id: SOURCE_ID, kind: "story", title: "Source" }],
+        comments: [],
+        nextCursor: null,
+      }),
+    },
+    onChange: () => {},
+  });
+}
+
+test("DG-613: a story lists its routes, the main one first, then its scenes, each with the one exit done", async () => {
+  const library = storyPicker();
+  const found = await library.findStoryParts("", signal());
+  assert.deepEqual(partsOf(found), [
+    {
+      title: "Source",
+      owner: "Ana Author",
+      parts: [
+        ["route", "Main", ROUTE_LINK],
+        ["scene", "Who the customer is", SCENE_LINK],
+      ],
+    },
+  ]);
+  assert.equal(found.cut, null);
+  const [route, scene] = found.stories[0].parts;
+  assert.deepEqual(route.exits, ["done"]);
+  assert.deepEqual(route.inputs, []);
+  assert.equal(route.story, "Source");
+  // The route plays its owned section's scenes, as the resolver expands it.
+  assert.deepEqual(
+    route.scenes.map((s) => [s.id, s.title]),
+    [["s-who", "Who the customer is"]],
+  );
+  assert.deepEqual(
+    scene.scenes.map((s) => s.id),
+    ["s-who"],
+  );
+  // The sections picker still lists sections only.
+  const sections = await library.findSections("", signal());
+  assert.deepEqual(
+    sections.sections.map((s) => s.link),
+    [LINK],
+  );
+});
+
+test("DG-613: a query keeps the parts that match; a story whose title matches keeps them all", async () => {
+  const library = storyPicker();
+  assert.deepEqual(
+    partsOf(await library.findStoryParts("customer", signal()))[0].parts.map(
+      ([part]) => part,
+    ),
+    ["scene"],
+  );
+  assert.deepEqual(
+    partsOf(await library.findStoryParts("source", signal()))[0].parts.map(
+      ([part]) => part,
+    ),
+    ["route", "scene"],
+  );
+  assert.deepEqual(
+    (await library.findStoryParts("no such words", signal())).stories,
+    [],
+  );
+});
+
+test("DG-613: a story this person may not read, or only a draft of, lists nothing", async () => {
+  const refused = storyPicker(() => Promise.reject(notFound()));
+  assert.deepEqual((await refused.findStoryParts("", signal())).stories, []);
+});
+
+test("DG-613: an instance of a scene or a route reads its source like a section's, naming the story", async () => {
+  const library = storyPicker();
+  const host = HOST.replace(LINK, SCENE_LINK).replace(
+    "    - id: sec-linked\n",
+    `    - id: sec-route\n      link: ${ROUTE_LINK}\n    - id: sec-linked\n`,
+  );
+  library.update(host, null);
+  await settle();
+  const scene = library.sourceOf(SCENE_LINK);
+  assert.equal(scene.state, "available");
+  assert.equal(scene.entry.part, "scene");
+  assert.equal(scene.entry.title, "Who the customer is");
+  assert.equal(scene.entry.story, "Source");
+  const route = library.sourceOf(ROUTE_LINK);
+  assert.equal(route.state, "available");
+  assert.equal(route.entry.part, "route");
+  assert.equal(route.entry.scenes.length, 1);
+  assert.deepEqual(library.sourceOf(`ws/${SOURCE_ID}#s-none`), {
+    state: "unavailable",
+  });
+});

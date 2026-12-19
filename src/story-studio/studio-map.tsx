@@ -264,6 +264,8 @@ export const STUDIO_MAP_LABELS = {
   collapse: "Collapse section",
   focus: "Focus section",
   count: (n: number) => (n === 1 ? "1 stop" : `${n} stops`),
+  /** DG-613: the story a scene or a route of another story plays from, after its count. */
+  fromStory: (story: string) => `· from ${story}`,
   hidden: "Hidden",
   optional: "Optional",
   detail: "Detail",
@@ -936,6 +938,14 @@ const SceneNode = memo(function SceneNode({
                       {STUDIO_MAP_LABELS.count(shown.count ?? 0)}
                     </span>
                   )}
+                  {linked?.state === "available" && linked.source ? (
+                    <span
+                      className="min-w-0 truncate"
+                      data-slot="studio-section-source"
+                    >
+                      {STUDIO_MAP_LABELS.fromStory(linked.source)}
+                    </span>
+                  ) : null}
                   <SectionInputs section={section} />
                 </span>
               }

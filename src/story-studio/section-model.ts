@@ -53,8 +53,18 @@ export const COMPLETION_EXIT = STORY_COMPLETION_EXIT;
 
 /** One published reusable section the picker lists. */
 export interface ReusableSectionEntry {
-  /** `<source story>#<section id>`: what an instance's `link:` holds. */
+  /**
+   * `<source story>#<id>`: what an instance's `link:` holds. The id names an owned section, or
+   * (DG-613) one scene or one route of the source story.
+   */
   link: string;
+  /**
+   * What the link's id names (DG-613); absent, an owned section. A scene or a route declares the
+   * one exit `done` and no inputs, and is never copied.
+   */
+  part?: "section" | "scene" | "route";
+  /** DG-613: the source story's title, where the card and the panel name it (a scene or route). */
+  story?: string;
   /**
    * Whether the person may read the section and everything it shows. A restricted entry shows
    * "Content unavailable" and nothing else (owner decision): no title, owner or preview.
@@ -93,6 +103,24 @@ export interface SectionFindings {
   cut: "list" | "search" | null;
 }
 
+/**
+ * DG-613 "Other story": one story the person may read, with the scenes and routes of it
+ * an instance may link live (`part` "scene" or "route"): its routes first, the main one leading,
+ * then its scenes in the source's order.
+ */
+export interface StoryParts {
+  documentId: string;
+  title: string;
+  owner?: PersonCardPerson;
+  parts: readonly ReusableSectionEntry[];
+}
+
+/** What a "Other story" search found; `cut` as `SectionFindings` says it. */
+export interface StoryPartFindings {
+  stories: readonly StoryParts[];
+  cut: "list" | "search" | null;
+}
+
 /** DG-294 "Used by": one story that uses a section of the open story, as the person may read it. */
 export interface SectionConsumer {
   documentId: string;
@@ -123,6 +151,15 @@ export interface SectionUsage {
 export interface SectionLibrary {
   /** The published sections matching a query that the person may list. */
   findSections(query: string, signal: AbortSignal): Promise<SectionFindings>;
+  /**
+   * DG-613: the stories matching a query whose scenes and routes the person may link live,
+   * without their authors sharing them first (owner decision C). Absent, the chooser offers no
+   * "Other story".
+   */
+  findStoryParts?(
+    query: string,
+    signal: AbortSignal,
+  ): Promise<StoryPartFindings>;
   /** The source a linked instance resolves to; synchronous, from the session's manifest. */
   sourceOf(link: string): SectionSourceState;
   /** The source story's address, opened in a new tab ("Open source"). */

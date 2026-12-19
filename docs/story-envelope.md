@@ -549,6 +549,12 @@ instance's own id included) makes no instance and the session shows `missing`.
 - It follows the source's current publication the reader may read, checked on every session, and
   shows the same placeholders as a shared section (`restricted`, `withdrawn`, `missing`, `cycle`).
 
+In the studio, Add stop's **Other story** finds a published story the person may read (by its
+title, its owner, or a scene or route title) and lists its routes, the main one first, then its
+scenes. The chosen one is previewed and inserted with **Insert stop** or **Insert route** as
+one such link. Its map card reads "N stops · from <story>", and its Stop panel names the story
+and opens it. A scene or a route offers no "Make a copy": that copies an owned section.
+
 ## 12. The stamp (DG-386)
 
 Beside the envelope, the front matter may name a stamp: `stamp: Draft` (or `Confidential`, or

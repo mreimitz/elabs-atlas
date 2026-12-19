@@ -95,6 +95,8 @@ export type LinkedSectionView =
       scenes: readonly StoryScene[];
       /** The source's slides, for those miniatures' schematics (never the host story's). */
       slides?: readonly PresentationSourceSlide[];
+      /** DG-613: the source story's title, for a scene or a route of another story. */
+      source?: string;
     }
   | { state: "restricted" }
   | { state: "unavailable" }

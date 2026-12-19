@@ -102,6 +102,9 @@ import {
 
 export const SECTION_STUDIO_LABELS = {
   sharedSection: "Shared section",
+  sharedScene: "Stop from another story",
+  sharedRoute: "Route from another story",
+  fromStory: (story: string) => `From “${story}”`,
   owner: "Owns the source story",
   openSource: "Open source",
   openSourceLabel: (title: string) =>
@@ -254,6 +257,8 @@ function viewOf(
     title: source.entry.title ?? "",
     scenes: source.entry.scenes ?? [],
     slides: source.entry.slides ?? [],
+    // DG-613: a scene or a route names the story it plays from.
+    ...(source.entry.story ? { source: source.entry.story } : {}),
   };
 }
 
@@ -714,6 +719,8 @@ function InstanceDetails({
 }) {
   const title = entry.title ?? "";
   const missing = missingInputs(section, entry);
+  // DG-613: a scene or a route of another story; never copied (a copy takes an owned section).
+  const part = entry.part ?? "section";
   return (
     <div
       className="flex min-w-0 flex-col gap-3"
@@ -723,7 +730,11 @@ function InstanceDetails({
       <div className="flex min-w-0 flex-col gap-1">
         <span className="flex items-center gap-1.5 text-meta text-muted-foreground">
           <TypeGlyph type="section" />
-          {SECTION_STUDIO_LABELS.sharedSection}
+          {part === "scene"
+            ? SECTION_STUDIO_LABELS.sharedScene
+            : part === "route"
+              ? SECTION_STUDIO_LABELS.sharedRoute
+              : SECTION_STUDIO_LABELS.sharedSection}
         </span>
         <span
           className="font-medium text-body"
@@ -735,6 +746,14 @@ function InstanceDetails({
         >
           {title}
         </span>
+        {entry.story ? (
+          <span
+            className="text-meta text-muted-foreground"
+            data-slot="section-source-story"
+          >
+            {SECTION_STUDIO_LABELS.fromStory(entry.story)}
+          </span>
+        ) : null}
         {entry.purpose ? (
           <span className="text-meta text-muted-foreground">
             {entry.purpose}
@@ -794,7 +813,7 @@ function InstanceDetails({
       />
       <InstanceExits context={context} section={section} entry={entry} />
       <InstanceInternals entry={entry} />
-      {context.editable ? (
+      {context.editable && part === "section" ? (
         <MakeCopy
           context={context}
           library={library}

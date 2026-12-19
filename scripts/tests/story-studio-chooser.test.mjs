@@ -753,3 +753,179 @@ test("DG-612 chooser: a story with routes of its own offers its other scenes for
   );
   await view.unmount();
 });
+
+// DG-613 "Other story": a scene or a whole route of a story the person may read, listed
+// under its story, previewed and inserted live as one instance whose `done` leads on.
+const partsLibrary = await server.ssrLoadModule(
+  "/src/managed/story-section-library.ts",
+);
+const OTHER_ID = "11111111-1111-4111-8111-111111111111";
+const OTHER = [
+  "---",
+  "title: Onboarding",
+  "story:",
+  "  routes:",
+  "    - id: rt-main",
+  "      default: true",
+  "      stops: [s-hello, s-setup]",
+  "---",
+  "",
+  "--- {#s-hello}",
+  "# Hello",
+  "",
+  "--- {#s-setup}",
+  "# Setup",
+  "",
+].join("\n");
+
+function storyLibrary({ parts = true } = {}) {
+  const asked = [];
+  const entries = partsLibrary.storyPartEntriesOf(
+    OTHER_ID,
+    OTHER,
+    "Onboarding",
+    {
+      id: "o-1",
+      displayName: "Ana Author",
+    },
+  );
+  return {
+    asked,
+    library: {
+      findSections: async () => ({ sections: [], cut: null }),
+      sourceOf: () => ({ state: "unavailable" }),
+      sourceHref: (link) => `#m/doc/${link.slice(3, 39)}`,
+      readSource: async () => ({ text: OTHER }),
+      ...(parts
+        ? {
+            findStoryParts: async (query) => {
+              asked.push(query);
+              return {
+                stories: [
+                  {
+                    documentId: OTHER_ID,
+                    title: "Onboarding",
+                    owner: { subjectId: "o-1", name: "Ana Author" },
+                    parts: entries,
+                  },
+                ],
+                cut: null,
+              };
+            },
+          }
+        : {}),
+    },
+  };
+}
+
+test("DG-613 chooser: Other story lists a story's routes and scenes and inserts a route live", async () => {
+  const { context, calls } = contextOf(MIXED);
+  const { library } = storyLibrary();
+  const view = await render(
+    h(chooser.StudioChooser, {
+      request: { at: at("sc-arch"), context },
+      onClose() {},
+      layouts: LAYOUTS,
+      findAssets: async () => [],
+      assetHref: () => "",
+      sections: library,
+    }),
+  );
+  await settle(20);
+  await click(document.querySelector('[data-kind="story"]'));
+  await settle(260);
+  const tree = inDialog("chooser-story-parts");
+  assert.equal(tree?.getAttribute("role"), "tree");
+  const rows = [...tree.querySelectorAll('[role="treeitem"]')];
+  assert.deepEqual(
+    rows.map((row) => row.getAttribute("aria-label")),
+    ["Onboarding", "Main", "Hello", "Setup"],
+    "the story, its route, then its scenes",
+  );
+  assert.equal(
+    tree
+      .querySelector(
+        '[data-slot="chooser-open-story"] a, a[aria-label="Open Onboarding in a new tab"]',
+      )
+      ?.getAttribute("href"),
+    `#m/doc/${OTHER_ID}`,
+  );
+  assert.equal(inDialog("chooser-add").disabled, true, "nothing chosen yet");
+  // Choosing the story row chooses nothing.
+  rows[0].focus();
+  await press(rows[0], "Enter");
+  assert.equal(inDialog("chooser-add").disabled, true);
+  await press(rows[0], "ArrowDown");
+  await press(document.activeElement, "Enter");
+  assert.equal(rows[1].getAttribute("aria-selected"), "true");
+  assert.match(
+    inDialog("chooser-part-story").textContent,
+    /From “Onboarding”, live/,
+  );
+  assert.match(inDialog("chooser-section-scenes").textContent, /Hello → Setup/);
+  assert.match(inDialog("chooser-completion").textContent, /continues to/);
+  assert.match(inDialog("chooser-add").textContent, /Insert route/);
+  await click(inDialog("chooser-add"));
+  assert.equal(calls.apply.length, 1);
+  const [insert] = calls.apply[0].operations.filter(
+    (op) => op.op === "insertSectionInstance",
+  );
+  assert.equal(insert.link, `ws/${OTHER_ID}#rt-main`);
+  assert.equal(insert.after, "sc-arch");
+  assert.deepEqual(insert.source.exits, ["done"]);
+  assert.equal(insert.exits, undefined, "a route has nothing else to map");
+  assert.match(calls.announce[0], /Added Main/);
+  await view.unmount();
+});
+
+test("DG-613 chooser: a scene inserts as Insert stop; a library without stories offers no Other story", async () => {
+  const { context, calls } = contextOf(MIXED);
+  const { library, asked } = storyLibrary();
+  const view = await render(
+    h(chooser.StudioChooser, {
+      request: { at: at("sc-arch"), context },
+      onClose() {},
+      layouts: LAYOUTS,
+      findAssets: async () => [],
+      assetHref: () => "",
+      sections: library,
+    }),
+  );
+  await settle(20);
+  await click(document.querySelector('[data-kind="story"]'));
+  await settle(260);
+  await type(inDialog("chooser-story-search"), "setup");
+  await settle(260);
+  assert.equal(asked.at(-1), "setup", "the query reaches the library");
+  const rows = [
+    ...inDialog("chooser-story-parts").querySelectorAll('[role="treeitem"]'),
+  ];
+  const setup = rows.find((row) => row.getAttribute("aria-label") === "Setup");
+  // The tree's own keys reach the row, as a person's do.
+  rows[0].focus();
+  for (let n = 0; n < rows.length && document.activeElement !== setup; n += 1)
+    await press(document.activeElement, "ArrowDown");
+  await press(setup, "Enter");
+  assert.equal(setup.getAttribute("aria-selected"), "true");
+  assert.match(inDialog("chooser-add").textContent, /Insert stop/);
+  await click(inDialog("chooser-add"));
+  const [insert] = calls.apply[0].operations;
+  assert.equal(insert.link, `ws/${OTHER_ID}#s-setup`);
+  await view.unmount();
+
+  const plain = storyLibrary({ parts: false });
+  const again = await render(
+    h(chooser.StudioChooser, {
+      request: { at: at("sc-arch"), context },
+      onClose() {},
+      layouts: LAYOUTS,
+      findAssets: async () => [],
+      assetHref: () => "",
+      sections: plain.library,
+    }),
+  );
+  await settle(20);
+  assert.equal(Boolean(document.querySelector('[data-kind="story"]')), false);
+  assert.equal(Boolean(document.querySelector('[data-kind="reuse"]')), true);
+  await again.unmount();
+});

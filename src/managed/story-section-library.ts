@@ -10,6 +10,9 @@
  *   asks the hosted search (`GET /api/v1/search`), whose index holds section titles, so it reaches
  *   a section in any story the person may read; another `MAX_LISTED_STORIES` bounds those reads.
  *   Either bound answers `cut`, and the picker says so.
+ * - DG-613 "Other story" (`findStoryParts`) reads the same stories the same way and lists
+ *   each one's routes and scenes, which any reader may link live (owner decision C): no read of
+ *   its own, so no route beyond the picker's.
  * - A linked instance's state comes from the story's session manifest
  *   (`GET /api/v1/stories/{id}/manifest?view=revision-live`, handed in through `update`), which
  *   tells a restricted source from a withdrawn one and leaks nothing of either. Its title and
@@ -19,6 +22,11 @@
  *   only what those reads answer.
  */
 import { parsePresentation } from "../../server/managed/story-source.mjs";
+import {
+  STORY_COMPLETION_EXIT,
+  storyLinkTarget,
+} from "../../server/managed/story-envelope.mjs";
+import type { StoryScene } from "../../server/managed/story-envelope.mjs";
 import { normalizeText, queryWords } from "../spec/search-fields";
 import type { ManagedClient } from "./client";
 import type {
@@ -35,8 +43,10 @@ import type {
   SectionLibrary,
   SectionSourceState,
   SectionUsage,
+  StoryParts,
+  StoryPartFindings,
 } from "../story-studio/section-model";
-import { readStudio } from "../story-studio/studio-model";
+import { readStudio, routeName, titleOf } from "../story-studio/studio-model";
 import { searchHosted, searchText } from "./full-text-search";
 
 export type StudioReads = Pick<
@@ -128,6 +138,67 @@ export function sectionEntriesOf(
   });
 }
 
+/**
+ * DG-613: the scenes and routes of a story another story may link live, each an entry with the
+ * one exit `done` and no inputs: the routes first (the main one leading, each with the scenes it
+ * plays, an owned section on it expanded as the resolver expands it), then every scene in the
+ * source's order. A scene is named as the source's map names it; a route with no scene is left
+ * out.
+ */
+export function storyPartEntriesOf(
+  documentId: string,
+  text: string,
+  storyTitle: string,
+  owner?: SubjectDisplay,
+): ReusableSectionEntry[] {
+  const model = readStudio(text);
+  const story = model.story;
+  if (!story) return [];
+  const slides = parsePresentation(text).slides;
+  const person = personOf(owner);
+  const named = (id: string): StoryScene[] => {
+    const scene = story.scenes.find((s) => s.id === id);
+    return scene ? [{ ...scene, title: titleOf(model, id) }] : [];
+  };
+  const entry = (
+    id: string,
+    part: "scene" | "route",
+    title: string,
+    scenes: StoryScene[],
+  ): ReusableSectionEntry => ({
+    link: `ws/${documentId}#${id}`,
+    access: "available",
+    part,
+    story: storyTitle,
+    title,
+    ...(person ? { owner: person } : {}),
+    exits: [STORY_COMPLETION_EXIT],
+    inputs: [],
+    scenes,
+    slides,
+  });
+  const main = model.route;
+  const routes = [
+    ...(main ? [main] : []),
+    ...story.routes.filter((r) => r !== main),
+  ];
+  return [
+    ...routes.flatMap((route) => {
+      const target = route.id ? storyLinkTarget(story, route.id) : null;
+      if (target?.kind !== "route") return [];
+      const scenes = target.scenes.flatMap(named);
+      return scenes.length
+        ? [entry(route.id!, "route", routeName(model, route), scenes)]
+        : [];
+    }),
+    ...story.scenes.flatMap((scene) =>
+      scene.id && storyLinkTarget(story, scene.id)?.kind === "scene"
+        ? [entry(scene.id, "scene", titleOf(model, scene.id), named(scene.id))]
+        : [],
+    ),
+  ];
+}
+
 /** The stories the unsearched picker reads, and whether there were more than it reads. */
 interface ListedStories {
   ids: readonly string[];
@@ -140,7 +211,10 @@ type SourceRead =
       state: "read";
       text: string;
       title: string;
+      owner?: SubjectDisplay;
       entries: readonly ReusableSectionEntry[];
+      /** DG-613: its scenes and routes another story may link live. */
+      parts: readonly ReusableSectionEntry[];
       /** Read through a current publication; a head draft is read only for its own link. */
       published: boolean;
     }
@@ -238,8 +312,10 @@ export function createHostedSectionLibrary({
         state: "read",
         text,
         title,
+        ...(owner ? { owner } : {}),
         published,
         entries: sectionEntriesOf(documentId, text, owner),
+        parts: storyPartEntriesOf(documentId, text, title, owner),
       }))
       .catch((error: unknown): SourceRead => {
         // A failure that is not a refusal is asked again; a 404 stays this session's answer.
@@ -373,6 +449,54 @@ export function createHostedSectionLibrary({
           : null;
       return { sections, cut };
     },
+    async findStoryParts(query, signal): Promise<StoryPartFindings> {
+      const text = searchText(query);
+      const listed = await listedStories(signal);
+      const searched = text ? await storiesFound(text, signal) : null;
+      const ids = [...new Set([...(searched?.ids ?? []), ...listed.ids])];
+      const answers = await readInBatches(ids);
+      signal.throwIfAborted();
+      const words = queryWords(query);
+      const holds = (...names: (string | undefined)[]) => {
+        const held = normalizeText(names.join(" "));
+        return words.every((word) => held.includes(word));
+      };
+      const stories: StoryParts[] = [];
+      ids.forEach((documentId, at) => {
+        const answer = answers[at];
+        // Like the sections, a story is listed through its publication only.
+        if (answer?.state !== "read" || !answer.published) return;
+        const owner = personOf(answer.owner);
+        // A story whose title or owner matches lists every part; else the parts that match.
+        const parts = holds(answer.title, owner?.name)
+          ? answer.parts
+          : answer.parts.filter((part) =>
+              holds(part.title, answer.title, owner?.name),
+            );
+        if (parts.length)
+          stories.push({
+            documentId,
+            title: answer.title,
+            ...(owner ? { owner } : {}),
+            parts,
+          });
+      });
+      // An exact story name first, then names that begin with what was typed, then by title.
+      const typed = normalizeText(query.trim());
+      stories.sort(
+        (a, b) =>
+          (typed ? closeness(a.title, typed) - closeness(b.title, typed) : 0) ||
+          SECTION_ORDER.compare(a.title, b.title),
+      );
+      const cut = searched
+        ? searched.cut
+          ? "search"
+          : null
+        : listed.cut
+          ? "list"
+          : null;
+      return { stories, cut };
+    },
     sourceOf(link) {
       const from = statuses.get(link);
       const refused = from ? stateOfStatus(from) : null;
@@ -386,7 +510,9 @@ export function createHostedSectionLibrary({
         return { state: "available", entry: { link, access: "available" } };
       }
       if (read.state === "refused") return { state: "restricted" };
-      const entry = read.entries.find((e) => e.link === link);
+      const entry =
+        read.entries.find((e) => e.link === link) ??
+        read.parts.find((e) => e.link === link);
       return entry ? { state: "available", entry } : { state: "unavailable" };
     },
     sourceHref(link) {

@@ -1090,3 +1090,56 @@ test("a shared section still being read draws a skeleton title on its card and o
   assert.match(bar.className, /\bbg-foreground\/10\b/);
   assert.doesNotMatch(bar.className, /\bbg-muted\b/);
 });
+
+test("DG-613: a scene or a route of another story names that story after its count on the card; a shared section names none", async () => {
+  const scene = {
+    id: "s-hello",
+    type: "slide",
+    title: "Hello",
+    beats: [],
+    entry: {},
+  };
+  const { host } = await mount(
+    read("tests/fixtures/stories/linked-section-host.md"),
+    {
+      extensions: {
+        linkedSection: (section) =>
+          section.id === "in-first"
+            ? {
+                state: "available",
+                title: "Main",
+                scenes: [scene, { ...scene, id: "s-setup" }],
+                slides: [],
+                source: "Onboarding",
+              }
+            : {
+                state: "available",
+                title: "Governance",
+                scenes: [scene],
+                slides: [],
+              },
+      },
+    },
+  );
+  const card = (id) =>
+    $(host, `[data-slot="studio-section-card"][data-section-id="${id}"]`);
+  assert.ok(card("in-first"), "the route instance draws as a card");
+  assert.equal(
+    card("in-first").querySelector('[data-slot="studio-section-count"]')
+      .textContent,
+    "2 stops",
+  );
+  assert.equal(
+    card("in-first").querySelector('[data-slot="studio-section-source"]')
+      ?.textContent,
+    "· from Onboarding",
+  );
+  const others = [
+    ...host.querySelectorAll('[data-slot="studio-section-card"]'),
+  ].filter((c) => c.getAttribute("data-section-id") !== "in-first");
+  for (const other of others)
+    assert.equal(
+      other.querySelector('[data-slot="studio-section-source"]'),
+      null,
+    );
+});

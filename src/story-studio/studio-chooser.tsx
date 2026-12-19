@@ -16,7 +16,10 @@
  * - a shared section, through the picker DG-294 supplies (`onLinkedSection`), or, with a
  *   section library (`sections`), a published shared section found here by title or owner,
  *   previewed, and inserted live: its completion exit leads on to the scene that followed, its
- *   other exits are mapped in the same step, and nothing of its scenes is copied (DG-294).
+ *   other exits are mapped in the same step, and nothing of its scenes is copied (DG-294);
+ * - DG-613 "Other story", with a library that finds stories (`findStoryParts`): one scene
+ *   or one whole route of a story the person may read, previewed and inserted live like a shared
+ *   section, its one exit `done` leading on to the scene that followed.
  *
  * The video entry stays hidden until RS-26 study 7 decides its source model. An asset the author
  * may not read is listed as "Content unavailable", says why and cannot be chosen; nothing is
@@ -41,9 +44,11 @@ import {
   type TreeNode,
 } from "@elabs-ai/components-ui";
 import {
+  Clapperboard,
   ExternalLink,
   Link2,
   Lock,
+  Route as RouteIcon,
   Search,
   SquareStack,
   X,
@@ -90,6 +95,8 @@ import {
   successorOf,
   type ReusableSectionEntry,
   type SectionLibrary,
+  type StoryPartFindings,
+  type StoryParts,
 } from "./section-model";
 import { followMainLine } from "./map-drop";
 import {
@@ -249,6 +256,22 @@ export const CHOOSER_LABELS = {
   inputsLater: (names: string) => `Fill its inputs after inserting: ${names}.`,
   required: "required",
   addReuse: "Insert shared section",
+  fromStory: "Other story",
+  storySearch: "Find a story",
+  storySearchPlaceholder: "Search stories, stops and routes",
+  storyResults: "Stories you can read",
+  storyLoading: "Looking for stories…",
+  storyEmpty: "No other story you can read yet",
+  storyNone: "No story, stop or route matches.",
+  storyLoadFailed: "The stories could not be loaded.",
+  storyCutList:
+    "This list shows some stories, not all. Search by name to reach the others.",
+  storyOwnerDetail: "Owns this story",
+  openStoryLabel: (title: string) => `Open ${title} in a new tab`,
+  partFrom: (story: string) =>
+    `From “${story}”, live: a change there shows here.`,
+  addPartScene: "Insert stop",
+  addPartRoute: "Insert route",
   replaceTitle: "Replace shared section",
   replaceDescription:
     "Choose the shared section to show in its place. The links to it stay.",
@@ -264,7 +287,8 @@ export const CHOOSER_LABELS = {
     `Placed ${asset} inside ${slide}.`,
 } as const;
 
-type Kind = "existing" | "slide" | "asset" | "demo" | "section" | "reuse";
+type Kind =
+  "existing" | "slide" | "asset" | "demo" | "section" | "reuse" | "story";
 
 /** The DG-224 directive an asset type is placed inside a slide with; null when it cannot be. */
 export function slideDirectiveOf(
@@ -443,6 +467,11 @@ type SectionLoad =
   | { state: "failed" }
   | { state: "ready"; sections: readonly ReusableSectionEntry[] };
 
+type StoryLoad =
+  | { state: "loading" }
+  | { state: "failed" }
+  | { state: "ready"; stories: readonly StoryParts[] };
+
 /** A destination choice without a scene: Radix Select keeps "" for its placeholder. */
 const NOT_MAPPED = "\u0000none";
 
@@ -574,6 +603,13 @@ function ChooserBody({
   const [reuseCut, setReuseCut] = useState<SectionFindings["cut"]>(null);
   const [chosenSection, setChosenSection] = useState<string | null>(null);
   const [exitMap, setExitMap] = useState<Record<string, string>>(keptExits);
+  const [storyQuery, setStoryQuery] = useState("");
+  const [storyAttempt, setStoryAttempt] = useState(0);
+  const [storyLoad, setStoryLoad] = useState<StoryLoad>({ state: "loading" });
+  const [storyCut, setStoryCut] = useState<StoryPartFindings["cut"]>(null);
+  const [chosenPart, setChosenPart] = useState<string | null>(null);
+  // DG-613: "Other story" needs a library that finds stories.
+  const fromStories = Boolean(sections?.findStoryParts);
 
   useEffect(() => {
     if (kind !== "reuse" || !sections) return;
@@ -596,6 +632,29 @@ function ChooserBody({
       controller.abort();
     };
   }, [kind, reuseQuery, reuseAttempt, sections]);
+
+  useEffect(() => {
+    const find = sections?.findStoryParts?.bind(sections);
+    if (kind !== "story" || !find) return;
+    const controller = new AbortController();
+    setStoryLoad({ state: "loading" });
+    const timer = setTimeout(() => {
+      find(storyQuery.trim(), controller.signal).then(
+        (found) => {
+          if (controller.signal.aborted) return;
+          setStoryLoad({ state: "ready", stories: found.stories });
+          setStoryCut(found.cut);
+        },
+        () => {
+          if (!controller.signal.aborted) setStoryLoad({ state: "failed" });
+        },
+      );
+    }, SEARCH_WAIT_MS);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [kind, storyQuery, storyAttempt, sections]);
 
   useEffect(() => {
     if (kind !== "asset") return;
@@ -659,6 +718,14 @@ function ChooserBody({
         ) ?? null)
       : null;
 
+  const part =
+    storyLoad.state === "ready"
+      ? (storyLoad.stories
+          .flatMap((story) => story.parts)
+          .find((p) => p.link === chosenPart && p.access === "available") ??
+        null)
+      : null;
+
   const existing =
     reusable?.find((entry) => entry.id === chosenExisting) ?? null;
 
@@ -675,7 +742,9 @@ function ChooserBody({
               )
             : kind === "reuse"
               ? section !== null
-              : Boolean(sectionTitle.trim());
+              : kind === "story"
+                ? part !== null
+                : Boolean(sectionTitle.trim());
 
   const chosenLayout = layouts.find((l) => l.name === layout);
   const add = () => {
@@ -743,6 +812,11 @@ function ChooserBody({
       select = freshId(text, "in-");
       operations = insertSectionOperations(at, select, section, exitMap);
       done = CHOOSER_LABELS.added(section.title ?? "");
+    } else if (kind === "story" && part) {
+      // DG-613: a scene or a route has the one exit `done`, mapped to what followed.
+      select = freshId(text, "in-");
+      operations = insertSectionOperations(at, select, part, {});
+      done = CHOOSER_LABELS.added(part.title ?? "");
     } else {
       select = freshId(text, "se-");
       operations = chooserOperations(at, {
@@ -772,6 +846,10 @@ function ChooserBody({
     demo: CHOOSER_LABELS.addDemo,
     section: CHOOSER_LABELS.addSection,
     reuse: replacing ? CHOOSER_LABELS.replaceConfirm : CHOOSER_LABELS.addReuse,
+    story:
+      part?.part === "route"
+        ? CHOOSER_LABELS.addPartRoute
+        : CHOOSER_LABELS.addPartScene,
   }[kind];
 
   return (
@@ -846,6 +924,9 @@ function ChooserBody({
                   ...(sections
                     ? ([["reuse", CHOOSER_LABELS.reuse, "linked"]] as const)
                     : []),
+                  ...(fromStories
+                    ? ([["story", CHOOSER_LABELS.fromStory, "story"]] as const)
+                    : []),
                 ] as const
               ).map(([value, label, glyph]) => (
                 <ToggleGroupItem
@@ -856,6 +937,8 @@ function ChooserBody({
                 >
                   {glyph === "linked" ? (
                     <Link2 aria-hidden="true" />
+                  ) : glyph === "story" ? (
+                    <Clapperboard aria-hidden="true" />
                   ) : glyph === "existing" ? (
                     <SquareStack aria-hidden="true" />
                   ) : (
@@ -1143,6 +1226,74 @@ function ChooserBody({
                 onMap={(name, to) =>
                   setExitMap((map) => ({ ...map, [name]: to }))
                 }
+              />
+            ) : null}
+          </div>
+        ) : null}
+
+        {kind === "story" && fromStories && sections ? (
+          <div
+            className="flex min-h-0 min-w-0 flex-1 flex-col gap-3"
+            data-slot="chooser-story"
+          >
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${ids}-story-search`}>
+                {CHOOSER_LABELS.storySearch}
+              </Label>
+              <div className="relative">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  id={`${ids}-story-search`}
+                  type="search"
+                  className={SEARCH_INPUT_CLASS}
+                  placeholder={CHOOSER_LABELS.storySearchPlaceholder}
+                  value={storyQuery}
+                  aria-describedby={storyCut ? `${ids}-story-cut` : undefined}
+                  onChange={(e) => setStoryQuery(e.target.value)}
+                  data-slot="chooser-story-search"
+                />
+                <ClearSearch
+                  query={storyQuery}
+                  onClear={() => setStoryQuery("")}
+                />
+              </div>
+            </div>
+            {/* Always mounted, so a person hears the sentence when the list is cut. */}
+            <p
+              id={`${ids}-story-cut`}
+              aria-live="polite"
+              className={
+                storyCut ? "text-meta text-muted-foreground" : "sr-only"
+              }
+              data-slot="chooser-story-cut"
+            >
+              {storyCut === "list"
+                ? CHOOSER_LABELS.storyCutList
+                : storyCut === "search"
+                  ? CHOOSER_LABELS.reuseCutSearch
+                  : null}
+            </p>
+            <StoryPartList
+              load={storyLoad}
+              query={storyQuery.trim()}
+              chosen={part?.link ?? null}
+              onChoose={(link) => {
+                setChosenPart(link);
+                setRefused(null);
+              }}
+              onRetry={() => setStoryAttempt((n) => n + 1)}
+              sourceHref={sections.sourceHref}
+            />
+            {part ? (
+              <SectionPreview
+                section={part}
+                context={context}
+                successor={successorOf(model, at)}
+                exitMap={NO_EXITS}
+                onMap={() => {}}
               />
             ) : null}
           </div>
@@ -1544,6 +1695,178 @@ function sectionRows(
 }
 
 const NO_SECTIONS: readonly ReusableSectionEntry[] = [];
+const NO_STORIES: readonly StoryParts[] = [];
+/** A scene or a route has no exit but `done`, so nothing to map. */
+const NO_EXITS: Readonly<Record<string, string>> = {};
+
+/** A story row's id, apart from every part's link (`ws/…#…`). */
+const storyRowId = (documentId: string) => `:story:${documentId}`;
+
+/**
+ * DG-613: the stories found, each a brand `Tree` row with its owner and Open source, holding its
+ * routes (with their stop count) and then its scenes (with their kind) as the rows to choose.
+ */
+function storyPartRows(
+  found: readonly StoryParts[],
+  sourceHref: (link: string) => string,
+): TreeNode[] {
+  return found.map((story): TreeNode => ({
+    id: storyRowId(story.documentId),
+    label: story.title,
+    icon: <Clapperboard className="size-4 text-muted-foreground" aria-hidden />,
+    accessory: (
+      <span className="inline-flex min-w-0 items-center gap-1">
+        {story.owner ? (
+          <span
+            className="inline-flex min-w-0 items-center gap-1"
+            data-slot="chooser-story-owner"
+          >
+            <PersonCardAvatar
+              person={story.owner}
+              label={NAV_LABELS.ownerCard(story.owner.name)}
+              detail={CHOOSER_LABELS.storyOwnerDetail}
+            />
+            <span className="hidden max-w-36 truncate text-caption text-muted-foreground sm:inline">
+              {story.owner.name}
+            </span>
+          </span>
+        ) : null}
+        <Button
+          asChild
+          size="icon-sm"
+          variant="ghost"
+          data-slot="chooser-open-story"
+        >
+          <a
+            href={sourceHref(`ws/${story.documentId}`)}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label={CHOOSER_LABELS.openStoryLabel(story.title)}
+            title={CHOOSER_LABELS.openSource}
+          >
+            <ExternalLink aria-hidden="true" />
+          </a>
+        </Button>
+      </span>
+    ),
+    children: story.parts.map((part): TreeNode => ({
+      id: part.link,
+      label: part.title ?? "",
+      icon:
+        part.part === "route" ? (
+          <RouteIcon className="size-4 text-muted-foreground" aria-hidden />
+        ) : (
+          <TypeGlyph
+            type={part.scenes?.[0]?.type ?? "slide"}
+            className="text-muted-foreground"
+          />
+        ),
+      accessory: (
+        <span className="text-caption text-muted-foreground">
+          {part.part === "route"
+            ? CHOOSER_LABELS.scenes(part.scenes?.length ?? 0)
+            : (SCENE_TYPE_NAMES[part.scenes?.[0]?.type ?? "slide"] ?? "")}
+        </span>
+      ),
+    })),
+  }));
+}
+
+function StoryPartList({
+  load,
+  query,
+  chosen,
+  onChoose,
+  onRetry,
+  sourceHref,
+}: {
+  load: StoryLoad;
+  query: string;
+  chosen: string | null;
+  onChoose(link: string): void;
+  onRetry(): void;
+  sourceHref(link: string): string;
+}) {
+  const found = load.state === "ready" ? load.stories : NO_STORIES;
+  const nodes = useMemo(
+    () => storyPartRows(found, sourceHref),
+    [found, sourceHref],
+  );
+  const expanded = useMemo(
+    () => found.map((story) => storyRowId(story.documentId)),
+    [found],
+  );
+  const selected = useMemo(() => (chosen ? [chosen] : []), [chosen]);
+  let state: React.ReactNode = null;
+  if (load.state === "loading")
+    state = (
+      <div data-slot="chooser-loading">
+        <StatePanel
+          kind="loading"
+          size="sm"
+          loadingLabel={CHOOSER_LABELS.storyLoading}
+        />
+      </div>
+    );
+  else if (load.state === "failed")
+    state = (
+      <div data-slot="chooser-load-failed">
+        <StudioFailed
+          title={CHOOSER_LABELS.storyLoadFailed}
+          why={CHOOSER_LABELS.loadFailedWhy}
+          onRetry={onRetry}
+          retrySlot="chooser-retry"
+          retryLabel={CHOOSER_LABELS.retry}
+        />
+      </div>
+    );
+  else if (!found.length)
+    state = (
+      <div data-slot="chooser-story-empty">
+        <StatePanel
+          kind="empty"
+          size="sm"
+          className="border-0 bg-transparent"
+          title={query ? CHOOSER_LABELS.storyNone : CHOOSER_LABELS.storyEmpty}
+        />
+      </div>
+    );
+  return (
+    <div
+      className="min-h-28 flex-1 overflow-auto rounded-md border border-border p-1"
+      data-slot="chooser-results"
+    >
+      <div aria-live="polite" data-slot="chooser-results-state">
+        {state}
+      </div>
+      {load.state === "ready" && found.length ? (
+        <Tree
+          key={expanded.join(" ")}
+          aria-label={CHOOSER_LABELS.storyResults}
+          data-slot="chooser-story-parts"
+          nodes={nodes}
+          defaultExpandedIds={expanded}
+          expandOn="chevron"
+          selectionMode="single"
+          selectedIds={selected}
+          onSelectionChange={(picked) => {
+            const link = picked[0];
+            if (
+              link &&
+              found.some((story) =>
+                story.parts.some(
+                  (p) => p.link === link && p.access === "available",
+                ),
+              )
+            )
+              onChoose(link);
+          }}
+          scrollSelectionIntoView
+        />
+      ) : null}
+    </div>
+  );
+}
 
 /** The search box: room for the clear control; the browser's own clear mark stays hidden. */
 const SEARCH_INPUT_CLASS = "pl-8 pr-9 [&::-webkit-search-cancel-button]:hidden";
@@ -1702,6 +2025,14 @@ function SectionPreview({
       </h3>
       <div className="flex min-w-0 flex-col gap-0.5">
         <span className="truncate font-medium text-body">{section.title}</span>
+        {section.story ? (
+          <span
+            className="text-meta text-muted-foreground"
+            data-slot="chooser-part-story"
+          >
+            {CHOOSER_LABELS.partFrom(section.story)}
+          </span>
+        ) : null}
         {section.purpose ? (
           <span className="text-meta text-muted-foreground">
             {section.purpose}

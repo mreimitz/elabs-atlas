@@ -102181,6 +102181,8 @@ const withoutLayout = (yaml) =>
  * input, maps its second exit, moves its card intact and finds its stops not editable. B is
  * walked through the instance, A is republished compatibly, and Chris's inbox entry for B links
  * What changed, Open source and Preview my story, with no Apply action. Light and dark.
+ * DG-613: Chris then inserts A's whole route live through Add stop's "Other story", sees
+ * its source in the preview, on the card and in the panel, and opens A from there.
  */
 async function reusableSectionsWalk(origin, { admin, adminName, reader }) {
   const stamp = Date.now();
@@ -102517,6 +102519,108 @@ async function reusableSectionsWalk(origin, { admin, adminName, reader }) {
     }
   }
   await wearTheme(reader, origin, LIGHT);
+
+  // DG-613: a whole route of A, inserted live into a plain story of Chris's from Add stop.
+  const routeHost = await api(reader, "POST", "/api/v1/stories", {
+    folderId: readerRoot,
+    title: `Route host ${stamp}`,
+    yaml: STUDIO_WIRE_CLEAN(`Route host ${stamp}`),
+  });
+  check(
+    "Setup: Chris has a plain three-stop story to insert another story's route into",
+    routeHost.status === 201,
+    `${routeHost.status} ${JSON.stringify(routeHost.body).slice(0, 300)}`,
+  );
+  const routeHostId = routeHost.body.id;
+  await openStoryMap(reader, origin, routeHostId);
+  await expect(node("s-mid")).toBeVisible({ timeout: 60000 });
+  await reader.waitForTimeout(500);
+  const add = await openChooserOnStop(reader, "s-mid");
+  await add.locator('[data-kind="story"]').click();
+  await add
+    .locator('input[data-slot="chooser-story-search"]')
+    .fill(sourceTitle);
+  const parts = add.locator('[data-slot="chooser-story-parts"]');
+  const routeRow = parts.locator('[role="treeitem"][aria-label="All"]');
+  await verify(
+    "DG-613: Other story lists A with its route and its scenes",
+    async () => {
+      await expect(routeRow).toBeVisible({ timeout: 30000 });
+      await expect(
+        parts.locator('[role="treeitem"][aria-label="Who the customer is"]'),
+      ).toBeVisible();
+      await expect(
+        parts.locator(`[role="treeitem"][aria-label="${sourceTitle}"]`),
+      ).toBeVisible();
+    },
+  );
+  await routeRow.click();
+  await verify(
+    "DG-613: the preview names A and says the route stays live",
+    () =>
+      expect(add.locator('[data-slot="chooser-part-story"]')).toContainText(
+        `From “${sourceTitle}”, live`,
+      ),
+  );
+  await expect(add.locator('[data-slot="chooser-add"]')).toContainText(
+    "Insert route",
+  );
+  await shot(reader, "story-route-chooser-light");
+  await add.locator('[data-slot="chooser-add"]').click();
+  await expect(add).toBeHidden();
+  const routeLink = `link: ws/${sourceId}#rt-lib`;
+  let routeInstance = null;
+  await expect
+    .poll(
+      async () => {
+        const yaml = (await storyHead(reader, routeHostId)).yaml;
+        routeInstance =
+          new RegExp(
+            `- id: "?([\\w-]+)"?\\n(?:\\s+title: .*\\n)?\\s+${routeLink.replace(/[.*+?^$()|[\]\\{}]/g, "\\$&")}`,
+          ).exec(yaml)?.[1] ?? null;
+        return routeInstance;
+      },
+      { timeout: 30000 },
+    )
+    .not.toBeNull();
+  await saveSettles(reader);
+  const withRoute = (await storyHead(reader, routeHostId)).yaml;
+  check(
+    "DG-613: the route is saved as one live link, none of its scenes copied in",
+    withRoute.includes(routeLink) &&
+      !withRoute.includes("{#s-intro}") &&
+      !withRoute.includes("Who the customer is"),
+    withRoute.slice(0, 600),
+  );
+  const routeCard = node(routeInstance);
+  await verify("DG-613: the inserted route's card names its source story", () =>
+    expect(
+      routeCard.locator('[data-slot="studio-card-caption"]'),
+    ).toContainText(`from ${sourceTitle}`, { timeout: 30000 }),
+  );
+  await routeCard.click();
+  await openTab("scene");
+  const routeDetails = panel.locator(
+    '[data-slot="section-instance"][data-source-state="available"]',
+  );
+  await expect(routeDetails).toBeVisible({ timeout: 30000 });
+  await verify(
+    "DG-613: the panel names the route and the story it comes from",
+    async () => {
+      await expect(
+        routeDetails.locator('[data-slot="section-source-story"]'),
+      ).toContainText(`From “${sourceTitle}”`);
+      await expect(
+        routeDetails.locator('[data-slot="section-internals"]'),
+      ).toContainText("What they ask for");
+    },
+  );
+  check(
+    "DG-613: the panel opens the source story, and offers no copy of a route",
+    (await routeDetails.locator(`a[href*="${sourceId}"]`).count()) > 0 &&
+      (await routeDetails.locator('[data-slot="section-copy"]').count()) === 0,
+  );
+  await shot(reader, "story-route-instance-light");
 }
 
 /**

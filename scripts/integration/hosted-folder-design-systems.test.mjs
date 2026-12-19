@@ -183,4 +183,79 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
     );
     assert.equal(rows.length, 1);
   });
+
+  // DG-611 phase A, piece 1: a design system is started in a folder (createDesignDraft newPackage
+  // with folderId), by whoever may create there, without owning a Design section.
+  const inFolder = (folderId) =>
+    w.store.read(
+      async (tx) =>
+        (
+          await tx.query(
+            "SELECT kind, title FROM documents WHERE folder_id=$1 AND deleted_at IS NULL AND kind IN ('design-package','theme','story-template','document-design') ORDER BY kind",
+            [folderId],
+          )
+        ).rows,
+    );
+
+  await t.test(
+    "a contributor starts a design system in a team folder; every part is made there",
+    async () => {
+      const draft = await d.draftOf(w.author, {
+        newPackage: { name: "fabrika", label: "Fabrika" },
+        folderId: w.brand.id,
+      });
+      assert.equal(draft.kind, "design-package");
+      assert.equal((await w.record(draft.documentId)).folderId, w.brand.id);
+      assert.deepEqual(
+        (await inFolder(w.brand.id)).map((r) => r.kind),
+        ["design-package", "document-design", "story-template", "theme"],
+      );
+    },
+  );
+
+  await t.test(
+    "Public, the Design area, unknown and unreadable folders are refused; nothing is written",
+    async () => {
+      const { children } = await d.folders.ensurePublicArea({
+        actor: d.erin.actor,
+        requestId: randomUUID(),
+      });
+      const publicFolder = children["public-assets"].id;
+      const before = await inFolder(publicFolder);
+      const publicTry = await w.post(d.erin, "/api/v1/design-drafts", {
+        newPackage: { name: "publicsys", label: "Public system" },
+        folderId: publicFolder,
+      });
+      assert.equal(publicTry.status, 400, publicTry.body);
+      assert.equal(publicTry.json.rule, "folder-design-system-public");
+      assert.deepEqual(await inFolder(publicFolder), before);
+      const designTry = await w.post(d.erin, "/api/v1/design-drafts", {
+        newPackage: { name: "designsys", label: "Design system" },
+        folderId: d.sections["design-themes"].id,
+      });
+      assert.equal(designTry.status, 400, designTry.body);
+      assert.equal(designTry.json.rule, undefined);
+      for (const folderId of [w.brand.id, randomUUID()]) {
+        const hidden = await w.post(nick, "/api/v1/design-drafts", {
+          newPackage: { name: "hiddensys", label: "Hidden system" },
+          folderId,
+        });
+        assert.equal(hidden.status, 404, hidden.body);
+      }
+    },
+  );
+
+  await t.test(
+    "follow is no design system's name; nothing is written",
+    async () => {
+      const before = await inFolder(w.brand.id);
+      const named = await w.post(w.author, "/api/v1/design-drafts", {
+        newPackage: { name: "follow", label: "Follow" },
+        folderId: w.brand.id,
+      });
+      assert.equal(named.status, 409, named.body);
+      assert.match(named.body, /follow is a reserved word/);
+      assert.deepEqual(await inFolder(w.brand.id), before);
+    },
+  );
 });

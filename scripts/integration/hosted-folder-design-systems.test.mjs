@@ -258,4 +258,203 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       assert.deepEqual(await inFolder(w.brand.id), before);
     },
   );
+
+  // DG-611 phase A, piece 2 (owner decision 2026-12-19, RS-50 line 31): a design system in a
+  // folder publishes its versions without review: review-services.mjs `publishFolderSystem`,
+  // submit and approval in one transaction, everything published where it lies.
+  const idsIn = async (folderId) =>
+    w.store.read(async (tx) =>
+      (
+        await tx.query(
+          "SELECT id FROM documents WHERE folder_id=$1 AND deleted_at IS NULL ORDER BY id",
+          [folderId],
+        )
+      ).rows.map((r) => r.id),
+    );
+  const designSectionIds = async () =>
+    (
+      await Promise.all(
+        ["design-themes", "design-stories", "design-documents"].map((slot) =>
+          idsIn(d.sections[slot].id),
+        ),
+      )
+    ).flat();
+  const proposalsOf = async (documentIds) =>
+    w.store.read(
+      async (tx) =>
+        (
+          await tx.query(
+            "SELECT id, status, submitted_document_id, target_document_id FROM proposals WHERE submitted_document_id = ANY($1::uuid[]) ORDER BY id",
+            [documentIds],
+          )
+        ).rows,
+    );
+  const publishIn = (who, documentId, headRevisionId, key = randomUUID()) =>
+    w.review.publishFolderSystem({
+      actor: who.actor,
+      input: {
+        targetDocumentId: documentId,
+        submittedDocumentId: documentId,
+        submittedRevisionId: headRevisionId,
+        expectedPublicationId: null,
+        summary: "First version",
+      },
+      idempotencyKey: key,
+      requestId: randomUUID(),
+    });
+  const before = await idsIn(w.brand.id);
+  const system = await d.draftOf(w.author, {
+    newPackage: { name: "kopra", label: "Kopra" },
+    folderId: w.brand.id,
+  });
+  const parts = (await idsIn(w.brand.id)).filter((id) => !before.includes(id));
+  const sectionsBefore = await designSectionIds();
+
+  await t.test(
+    "someone who cannot edit the folder is refused; nothing is written",
+    async () => {
+      const { headRevisionId } = await w.record(system.documentId);
+      await refused(
+        publishIn(nick, system.documentId, headRevisionId),
+        "not-found",
+      );
+      assert.deepEqual(await proposalsOf(parts), []);
+      assert.equal((await w.record(system.documentId)).publicationId, null);
+    },
+  );
+
+  await t.test(
+    "a contributor publishes a folder design system in place, without review",
+    async () => {
+      assert.equal(parts.length, 4, "the package and its three parts");
+      assert.ok(parts.includes(system.documentId));
+      const { headRevisionId } = await w.record(system.documentId);
+      const key = randomUUID();
+      const published = await publishIn(
+        w.author,
+        system.documentId,
+        headRevisionId,
+        key,
+      );
+      assert.equal(published.value.documentId, system.documentId);
+      // The package and every part now have a publication, in Brand.
+      for (const id of parts) {
+        const record = await w.record(id);
+        assert.equal(record.folderId, w.brand.id, id);
+        assert.notEqual(record.publicationId, null, id);
+      }
+      // Nothing was filed into a Design section.
+      assert.deepEqual(await designSectionIds(), sectionsBefore);
+      // One approved proposal per document, none left open.
+      const proposals = await proposalsOf(parts);
+      assert.equal(proposals.length, parts.length);
+      assert.ok(proposals.every((p) => p.status === "approved"));
+      assert.deepEqual(
+        proposals.map((p) => p.target_document_id).sort(),
+        proposals.map((p) => p.submitted_document_id).sort(),
+        "each published in place",
+      );
+      // The parts' approvals are audited as the package's.
+      const packageProposal = proposals.find(
+        (p) => p.submitted_document_id === system.documentId,
+      );
+      const rows = (await audits("publication.approve")).filter(
+        (row) => row.details?.packageDocumentId === system.documentId,
+      );
+      assert.ok(rows.length >= parts.length - 1, JSON.stringify(rows));
+      for (const row of rows) {
+        assert.equal(row.details.reason, "design-package");
+        assert.equal(row.details.packageProposalId, packageProposal.id);
+      }
+      // The same key and request answer the same publication; nothing more is written.
+      const again = await publishIn(
+        w.author,
+        system.documentId,
+        headRevisionId,
+        key,
+      );
+      assert.equal(again.value.id, published.value.id);
+      assert.equal((await proposalsOf(parts)).length, parts.length);
+    },
+  );
+
+  await t.test(
+    "the folder names the published system; a following story in it resolves through it",
+    async () => {
+      await set(w.owner, w.brand.id, { packageId: system.documentId });
+      const follows = await d.story("Follows Kopra", { template: "follow" });
+      const followPub = await w.store.read(
+        async (tx) =>
+          (
+            await tx.query(
+              "SELECT id FROM publications WHERE document_id=$1 ORDER BY created_at DESC LIMIT 1",
+              [follows],
+            )
+          ).rows[0].id,
+      );
+      clearDesignResolutionCache();
+      const resolved = await w.store.read((tx) =>
+        resolvePublications(tx, {
+          publicationIds: [followPub],
+          readable: async () => true,
+          tenantId,
+        }),
+      );
+      const r = resolved.get(followPub);
+      assert.equal(r.source.step, "folder");
+      assert.equal(r.source.folderId, w.brand.id);
+      assert.equal(r.source.packageId, system.documentId);
+      await clear(w.owner, w.brand.id);
+    },
+  );
+
+  await t.test(
+    "an official package never publishes this way, not even for a Design owner; nothing is written",
+    async () => {
+      const draft = await d.packageDraft(d.paula, {}, "9.9.9");
+      const { headRevisionId, version } = await w.record(draft.draftId);
+      const official = await w.record(packageId);
+      const proposalsBefore = await proposalsOf([draft.draftId, packageId]);
+      await refused(
+        w.review.publishFolderSystem({
+          actor: d.paula.actor,
+          input: {
+            targetDocumentId: draft.draftId,
+            submittedDocumentId: draft.draftId,
+            submittedRevisionId: headRevisionId,
+            expectedPublicationId: null,
+            summary: "Next version",
+          },
+          idempotencyKey: randomUUID(),
+          requestId: randomUUID(),
+        }),
+        "invalid-input",
+      );
+      // Its ordinary form, the draft proposed to the official package, is refused here too.
+      await refused(
+        w.review.publishFolderSystem({
+          actor: d.paula.actor,
+          input: {
+            targetDocumentId: packageId,
+            submittedDocumentId: packageId,
+            submittedRevisionId: official.headRevisionId,
+            expectedPublicationId: official.publicationId,
+            summary: "Next version",
+          },
+          idempotencyKey: randomUUID(),
+          requestId: randomUUID(),
+        }),
+        "invalid-input",
+      );
+      assert.equal((await w.record(draft.draftId)).version, version);
+      assert.equal(
+        (await w.record(packageId)).publicationId,
+        official.publicationId,
+      );
+      assert.deepEqual(
+        await proposalsOf([draft.draftId, packageId]),
+        proposalsBefore,
+      );
+    },
+  );
 });

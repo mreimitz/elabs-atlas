@@ -17,7 +17,11 @@ listed below exactly once, so a new write cannot be added without saying what it
   (DG-504 milestone 1, contract 1.47.0), and so do `createCommentThread`, `replyToCommentThread`,
   `createDocument`, `createStory` and `createFolder` (DG-504 milestone 2, contract 1.50.0; see below), and
   `saveRevision` (DG-534, contract 1.72.0: the same key and body answer the first revision again,
-  looked up before the `If-Match` check, so a retry after a lost answer is never a stale save). The test
+  looked up before the `If-Match` check, so a retry after a lost answer is never a stale save),
+  `addTableRows` (DG-584: the same key and rows answer the first rows again, under
+  `table.rows.add`; a dry run keeps nothing) and `combineWhiteboardProposal` (DG-567: the same key
+  and request answer the first combination again, looked up before the `If-Match` check; without
+  a key the repeat is 412, because the first withdrew the stale proposal). The test
   reads this list from the contract and compares it with this one. Every other route refuses the header (400), so a client cannot
   believe it is protected when it is not.
 - **`If-Match`.** An operation that requires the resource's ETag (every edit, save, rename, move,
@@ -205,6 +209,21 @@ A repeat leaves the same state, or only plans, reads or signs in again.
 - `dismissHomeAnnouncement`: the dismissal is stored once per person and announcement (its primary
   key); a repeat answers 204 and changes nothing.
 - `unfollowProject`: an unfollowed project stays unfollowed.
+- `queryTableRows`: writes nothing; a POST only because its filter is a body.
+- `deleteTableRows`: the rows are already gone; a gone row is skipped, so the repeat deletes
+  nothing and writes no change.
+- `restoreTable`: with the dry run's `basedOn` (as the MCP restore takes it) the repeat is 409
+  `cell-changed`, because the first restore moved the table on; without it the table is already
+  in the state restored, unless someone changed it since, so the repeat changes nothing and
+  writes no change (or is 429
+  `capacity-exceeded` when the first restore's own changes put the target past the changes one
+  restore may undo).
+- `startWhiteboardMerge`: continues the merge already running from that source into the same
+  target; its stages run once each, so the source is placed on the target once. After the merge
+  finished, the source is in the Trash and the repeat is 404.
+- `resumeWhiteboardMerge`: runs the same merge on; the references stage rewrites only the
+  documents that still name the source. A done or abandoned merge is answered as it is.
+- `abandonWhiteboardMerge`: a stopped merge is answered as it is.
 
 ## Refused when repeated
 
@@ -240,6 +259,8 @@ nothing. The client shows the refusal; the change was made once.
   same content.
 - `applyToProject`: a caller with an open application is 409.
 - `decideApplication`: an application no longer open is 409.
+- `changeTableRows`: each row names the version it was read at, and the first change raised it,
+  so the repeat is 409 `cell-changed` and applies nothing.
 
 ## Repeated: a second record or email
 

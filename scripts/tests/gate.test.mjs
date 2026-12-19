@@ -544,6 +544,7 @@ test("a failed heavy run on an unchanged tree is refused; a walk that never star
       "scripts/db-suite-plan.mjs",
       "scripts/db-suites.mjs",
       "scripts/db-suite-durations.json",
+      "scripts/test-retry-register.mjs",
     ])
       fs.copyFileSync(path.join(root, file), path.join(dir, file));
     // The fake walk counts its runs and exits with the code it is given; a failed one names
@@ -631,6 +632,239 @@ test("a failed heavy run on an unchanged tree is refused; a walk that never star
   }
 });
 
+test("DG-597: a proof run's failures that the retry register lists all run once more alone; a second failure, an unlisted or an expired one is red", () => {
+  const dir = scratch();
+  try {
+    const git = (...args) => execFileSync("git", args, { cwd: dir });
+    fs.mkdirSync(path.join(dir, "scripts/tests"), { recursive: true });
+    for (const file of [
+      "scripts/gate.mjs",
+      "scripts/gate-plan.mjs",
+      "scripts/heavy-lock.mjs",
+      "scripts/pack-checks.mjs",
+      "scripts/db-suite-plan.mjs",
+      "scripts/db-suites.mjs",
+      "scripts/db-suite-durations.json",
+      "scripts/test-retry-register.mjs",
+    ])
+      fs.copyFileSync(path.join(root, file), path.join(dir, file));
+    // The fake walk fails both steps when it runs whole; run with --only, it exits RETRY_EXIT.
+    fs.writeFileSync(
+      path.join(dir, "scripts/tests/managed-e2e-browser.mjs"),
+      'import fs from "node:fs";\nfs.appendFileSync(process.env.WALK_RUNS, `${["walk", ...process.argv.slice(2)].join(" ")}\\n`);\nif (process.argv.includes("--only")) process.exit(Number(process.env.RETRY_EXIT));\nconsole.error("WALK FAILED STEPS: keysWalk,explorerWalk");\nprocess.exit(1);\n',
+    );
+    fs.writeFileSync(path.join(dir, ".gitignore"), "node_modules/\n");
+    git("init", "--quiet", "--initial-branch=main");
+    git("add", ".");
+    git(
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "commit",
+      "--quiet",
+      "-m",
+      "x",
+    );
+    const runs = `${dir}-runs.log`;
+    const listing = (...entries) =>
+      fs.writeFileSync(
+        path.join(dir, "scripts/test-retry-register.json"),
+        JSON.stringify({
+          entries: entries.map(([id, expires = "9999-12-31"]) => ({
+            kind: "walk",
+            id,
+            owner: "DG-1",
+            reason: "r",
+            evidence: "e",
+            since: "2026-12-19",
+            expires,
+          })),
+        }),
+      );
+    const gate = (retryExit) => {
+      fs.rmSync(runs, { force: true });
+      const result = spawnSync(
+        process.execPath,
+        ["scripts/gate.mjs", "--walk", "--force"],
+        {
+          cwd: dir,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            ATLAS_PROOF: "1",
+            ATLAS_PROOF_DAYTIME: "1",
+            WALK_RUNS: runs,
+            RETRY_EXIT: String(retryExit),
+          },
+        },
+      );
+      const ran = fs.existsSync(runs)
+        ? fs.readFileSync(runs, "utf8").split("\n").filter(Boolean)
+        : [];
+      return { code: result.status, output: result.stdout, ran };
+    };
+    const stamps = () =>
+      fs.existsSync(path.join(dir, ".git/atlas-gate/stamps"))
+        ? fs.readdirSync(path.join(dir, ".git/atlas-gate/stamps"))
+        : [];
+
+    listing(["keysWalk"], ["explorerWalk"]);
+    const flaky = gate(0);
+    assert.equal(flaky.code, 0, flaky.output);
+    assert.deepEqual(flaky.ran, ["walk", "walk --only keysWalk,explorerWalk"]);
+    assert.match(flaky.output, /every failure is in the retry register/);
+    assert.match(
+      flaky.output,
+      /known flake: walk keysWalk failed in the step and passed alone \(1 recorded; owner DG-1/,
+    );
+    const flakes = fs
+      .readFileSync(
+        path.join(dir, ".git/atlas-gate/known-flakes.jsonl"),
+        "utf8",
+      )
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+    assert.deepEqual(
+      flakes.map((line) => line.id),
+      ["keysWalk", "explorerWalk"],
+    );
+    const [stamp] = stamps();
+    assert.deepEqual(
+      JSON.parse(
+        fs.readFileSync(
+          path.join(dir, ".git/atlas-gate/stamps", stamp),
+          "utf8",
+        ),
+      ).knownFlakes.map((item) => item.id),
+      ["keysWalk", "explorerWalk"],
+    );
+
+    // Each case below changes the register, so its tree has no green stamp.
+    listing(["keysWalk"], ["explorerWalk", "9999-12-30"]);
+    const twice = gate(1);
+    assert.equal(twice.code, 1);
+    assert.equal(twice.ran.length, 2);
+    assert.match(twice.output, /failed a second time, alone: red/);
+
+    listing(["keysWalk"]);
+    const unlisted = gate(0);
+    assert.equal(unlisted.code, 1);
+    assert.deepEqual(unlisted.ran, ["walk"]);
+    assert.match(unlisted.output, /not in the retry register: explorerWalk/);
+
+    listing(["keysWalk"], ["explorerWalk", "2000-01-01"]);
+    const expired = gate(0);
+    assert.equal(expired.code, 1);
+    assert.deepEqual(expired.ran, ["walk"]);
+    assert.match(
+      expired.output,
+      /the retry register's entry walk explorerWalk expired on 2000-01-01 \(owner DG-1\)/,
+    );
+    assert.equal(stamps().length, 1);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(`${dir}-runs.log`, { force: true });
+  }
+});
+
+test("DG-597: a DB run names its failed suites with the command that runs only them, and retries listed ones alone", () => {
+  const dir = scratch();
+  try {
+    const git = (...args) => execFileSync("git", args, { cwd: dir });
+    fs.mkdirSync(path.join(dir, "scripts/integration"), { recursive: true });
+    for (const file of [
+      "scripts/gate.mjs",
+      "scripts/gate-plan.mjs",
+      "scripts/heavy-lock.mjs",
+      "scripts/pack-checks.mjs",
+      "scripts/db-suite-plan.mjs",
+      "scripts/db-suites.mjs",
+      "scripts/db-suite-durations.json",
+      "scripts/test-retry-register.mjs",
+    ])
+      fs.copyFileSync(path.join(root, file), path.join(dir, file));
+    // The fake DB runner fails two suites when it runs them all; with --suite it exits 0.
+    fs.writeFileSync(
+      path.join(dir, "scripts/test-managed-db.mjs"),
+      'import fs from "node:fs";\nfs.appendFileSync(process.env.DB_RUNS, `${["db", ...process.argv.slice(2)].join(" ")}\\n`);\nif (process.argv.includes("--suite")) process.exit(0);\nconsole.log(JSON.stringify({ failedSuites: ["seals", "store"] }));\nprocess.exit(1);\n',
+    );
+    fs.writeFileSync(path.join(dir, ".gitignore"), "node_modules/\n");
+    git("init", "--quiet", "--initial-branch=main");
+    git("add", ".");
+    git(
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "commit",
+      "--quiet",
+      "-m",
+      "x",
+    );
+    const runs = `${dir}-runs.log`;
+    const gate = () => {
+      fs.rmSync(runs, { force: true });
+      const result = spawnSync(
+        process.execPath,
+        ["scripts/gate.mjs", "--db", "all", "--force"],
+        {
+          cwd: dir,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            ATLAS_PROOF: "1",
+            ATLAS_PROOF_DAYTIME: "1",
+            DB_RUNS: runs,
+          },
+        },
+      );
+      return {
+        code: result.status,
+        output: result.stdout,
+        ran: fs.readFileSync(runs, "utf8").split("\n").filter(Boolean),
+      };
+    };
+
+    const red = gate();
+    assert.equal(red.code, 1);
+    assert.deepEqual(red.ran, ["db --keep-going"]);
+    assert.match(
+      red.output,
+      /the failed DB suites: seals, store\. Run only them with:\n {2}node scripts\/test-managed-db\.mjs --keep-going --suite seals,store\n/,
+    );
+
+    fs.writeFileSync(
+      path.join(dir, "scripts/test-retry-register.json"),
+      JSON.stringify({
+        entries: ["seals", "store"].map((id) => ({
+          kind: "db",
+          id,
+          owner: "DG-1",
+          reason: "r",
+          evidence: "e",
+          since: "2026-12-19",
+          expires: "9999-12-31",
+        })),
+      }),
+    );
+    const flaky = gate();
+    assert.equal(flaky.code, 0, flaky.output);
+    assert.deepEqual(flaky.ran, [
+      "db --keep-going",
+      "db --keep-going --suite seals,store",
+    ]);
+    assert.match(
+      flaky.output,
+      /known flake: db store failed in the step and passed alone/,
+    );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(`${dir}-runs.log`, { force: true });
+  }
+});
+
 /** The end of a whole-suite log: one failed test per `[file, name]`, then the counts. */
 function suiteLog(cwd, failures, counts = {}) {
   const totals = {
@@ -710,6 +944,7 @@ test("after a full run that failed, --after-full runs what changed and what fail
       "scripts/db-suite-plan.mjs",
       "scripts/db-suites.mjs",
       "scripts/db-suite-durations.json",
+      "scripts/test-retry-register.mjs",
     ])
       write(file, fs.readFileSync(path.join(root, file), "utf8"));
     write(

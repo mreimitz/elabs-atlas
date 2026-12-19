@@ -1,0 +1,4 @@
+{
+  "about": "The retry register (DG-597; scripts/test-retry-register.mjs says how it is used). Each entry: kind (unit, db or walk), id (the unit test file, DB suite or walk step), owner (the active DG item that fixes it), reason, evidence (the run and log that showed the flake), since and expires (YYYY-MM-DD, at most 14 days apart).",
+  "entries": []
+}

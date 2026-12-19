@@ -72,6 +72,16 @@ import {
 } from "./heavy-lock.mjs";
 import { activePackId } from "./pack-checks.mjs";
 import { dbProofRunName, workerCount } from "./db-suite-plan.mjs";
+import {
+  classify,
+  entryName,
+  expiringSoon,
+  readRegister,
+  recordFlakes,
+  retrySteps,
+  stepFailures,
+  today,
+} from "./test-retry-register.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 const cache = path.join(root, "node_modules/.cache/atlas-gate");
@@ -138,6 +148,65 @@ function failedFile(kind, tree) {
 
 // The walk's exit code when it never started (scripts/tests/managed-e2e-browser.mjs).
 const WALK_DID_NOT_START = 75;
+
+/**
+ * DG-597: a failed `--full`, `--db` or `--walk` step whose failures the retry register lists
+ * all, unexpired, runs once more with only those tests (scripts/test-retry-register.mjs). Returns
+ * the entries that passed alone, or null when the step stays red.
+ */
+async function retryListed(step, result) {
+  if (!["full", "db", "walk"].includes(mode) || interrupted) return null;
+  const failures = stepFailures({
+    key: step.key,
+    log: fs.readFileSync(result.log, "utf8"),
+    cwd: root,
+  });
+  if (!failures) return null;
+  const day = today();
+  const { listed, unlisted } = classify(failures, readRegister(root), day);
+  if (unlisted.length) {
+    if (listed.length)
+      console.log(
+        `gate: not in the retry register: ${unlisted.join(", ")}; the step is red, so the ` +
+          `listed ones (${listed.map(entryName).join(", ")}) are not run again.`,
+      );
+    return null;
+  }
+  console.log(
+    `gate: every failure is in the retry register (${listed
+      .map((entry) => `${entryName(entry)}, owner ${entry.owner}`)
+      .join("; ")}); running them once more, alone.`,
+  );
+  for (const retry of retrySteps(failures, { passthrough })) {
+    if (interrupted) return null;
+    const again = await run(retry);
+    console.log(
+      `  ${again.ok ? "ok  " : "FAIL"}  ${retry.label}  ${again.seconds.toFixed(1)}s`,
+    );
+    if (!again.ok) {
+      console.log(
+        `\n${tail(again.log)}\n\n  full log: ${again.log}\n` +
+          "gate: failed a second time, alone: red.",
+      );
+      return null;
+    }
+  }
+  const counted = recordFlakes(
+    path.join(stateDir, "known-flakes.jsonl"),
+    listed,
+    {
+      command: own.join(" "),
+      head: git("rev-parse", "HEAD"),
+      log: result.log,
+    },
+  );
+  for (const entry of counted)
+    console.log(
+      `gate: known flake: ${entryName(entry)} failed in the step and passed alone ` +
+        `(${entry.flakes} recorded; owner ${entry.owner}, expires ${entry.expires}).`,
+    );
+  return counted;
+}
 
 function changes(base) {
   const changed = [];
@@ -648,6 +717,12 @@ async function main() {
       (expected ? `, usually about ${Math.ceil(expected / 60)} min` : "") +
       ".",
   );
+  for (const entry of expiringSoon(readRegister(root), today()))
+    console.log(
+      `gate: the retry register's entry ${entryName(entry)} ` +
+        `${entry.expires < today() ? "expired" : "expires"} on ${entry.expires} ` +
+        `(owner ${entry.owner}); an expired entry is not retried and fails its own unit test.`,
+    );
 
   let release = null;
   if (
@@ -679,6 +754,7 @@ async function main() {
   }
 
   const started = Date.now();
+  const knownFlakes = [];
   let failed = 0;
   let notStarted = false;
   try {
@@ -704,6 +780,13 @@ async function main() {
       console.log(
         `  ${result.ok ? "ok  " : "FAIL"}  ${step.label}  ${result.seconds.toFixed(1)}s`,
       );
+      if (!result.ok) {
+        const flakes = await retryListed(step, result);
+        if (flakes) {
+          knownFlakes.push(...flakes);
+          continue;
+        }
+      }
       if (!result.ok) {
         failed++;
         console.log(`\n${tail(result.log)}\n\n  full log: ${result.log}\n`);
@@ -738,6 +821,19 @@ async function main() {
             `gate: the walk's failed steps: ${rerun.steps.join(", ")}. Run only them with:\n` +
               `  ${rerun.command}`,
           );
+        // A DB run that went on past its failures names them; they can run again alone (DG-597).
+        const suites =
+          step.key === "db" &&
+          stepFailures({
+            key: "db",
+            log: fs.readFileSync(result.log, "utf8"),
+            cwd: root,
+          });
+        if (suites)
+          console.log(
+            `gate: the failed DB suites: ${suites.ids.join(", ")}. Run only them with:\n` +
+              `  node scripts/test-managed-db.mjs --keep-going --suite ${suites.ids.join(",")}`,
+          );
         if (mode !== "fast" && !after) break;
       }
     }
@@ -765,6 +861,13 @@ async function main() {
         head: git("rev-parse", "HEAD"),
         finished: new Date().toISOString(),
         seconds,
+        ...(knownFlakes.length && {
+          knownFlakes: knownFlakes.map(({ kind, id, owner }) => ({
+            kind,
+            id,
+            owner,
+          })),
+        }),
         ...(after && {
           after,
           changed: [...changed, ...deleted].sort(),

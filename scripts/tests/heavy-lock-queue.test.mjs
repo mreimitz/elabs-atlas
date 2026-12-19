@@ -244,6 +244,7 @@ test("`pnpm gate --status` lists the line in order, with how long each has waite
       "scripts/db-suite-plan.mjs",
       "scripts/db-suites.mjs",
       "scripts/db-suite-durations.json",
+      "scripts/test-retry-register.mjs",
     ])
       fs.copyFileSync(path.join(root, file), path.join(repo, file));
     execFileSync("git", ["init", "--quiet"], { cwd: repo });

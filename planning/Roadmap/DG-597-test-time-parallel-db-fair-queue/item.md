@@ -58,7 +58,7 @@ In delivery order (lead's order of 2026-12-18, after the test audit of that day)
 - [x] The audit export walk step no longer sleeps 306 s on the server's 5-minute clamp: the clamp is injectable in test mode
 - [x] Unit selection keeps the literal scan, after a replay of the last 20 commits against the real import graph found that 410 of the 417 picks the import graph would drop are real loads through file lists (lead decision 2026-12-19); per-file start-up time (plain, Vite, jsdom, both) measured, and the replay estimates the unit run time of each selection from it
 - [ ] The walk (about 3 h, 304 steps) is sharded into 3 or 4 parts after a dependency audit, with per-step times recorded and the slowest steps (story studio wire 717 s, mostly screenshots) examined
-- [ ] Flaky tests go to a quarantine list with an owner and an expiry, and night failures are rerun by failed suite or step only
+- [x] Flaky tests go to a retry register (lead decision 2026-12-19, not a quarantine) with an owner, a reason, evidence and an expiry at most 14 days out: in `--full`, `--db` and `--walk` a failure the register lists is run once more alone, a pass counts as a known flake on its entry, a second failure, an unlisted or an expired one is red; failed DB suites and walk steps are named with the command that reruns only them
 - [x] The browser probe scripts referenced nowhere are deleted in one commit, once a search confirms nothing calls them (the owner's call, relayed 2026-12-18): 12 of the 15 found, the other 3 kept because feature items still run them by hand
 - [ ] Only if the DB run misses 20 min: migrate once per worker and give each suite a template copy where its assertions allow it; migration-history suites keep their own path; measured before and after
 

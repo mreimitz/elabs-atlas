@@ -137,6 +137,7 @@ test("sections: six for everyone, Administration only for a managed administrato
     "announcements",
     "sign-in",
     "audit",
+    "provisioning",
     "updates",
     "backup",
   ]);
@@ -167,6 +168,7 @@ test("sections: six for everyone, Administration only for a managed administrato
       "Announcements",
       "Sign-in",
       "Audit",
+      "Provisioning",
       "Updates",
       "GitHub backup",
     ],
@@ -253,6 +255,7 @@ test("Administration joins the tab list for administrators only, under its label
     ["announcements", "Announcements"],
     ["sign-in", "Sign-in"],
     ["audit", "Audit"],
+    ["provisioning", "Provisioning"],
   ]) {
     const tab = tagWith(html, `data-settings-tab="${id}"`);
     assert.match(tab, /role="tab"/);

@@ -12,7 +12,9 @@
  *   submission, DG-308), Announcements (an email to everyone who uses Atlas, its preview, a
  *   test to oneself and the sent ones, DG-312), Sign-in (the enterprise single sign-on settings
  *   after setup, DG-399; the page itself says when they cannot be changed here), Audit (the
- *   audit record by range and action, a table page and an NDJSON download, DG-499), Updates,
+ *   audit record by range and action, a table page and an NDJSON download, DG-499),
+ *   Provisioning (the SCIM base address and provisioning tokens, DG-400; the page itself says
+ *   when the deployment does not offer provisioning), Updates,
  *   GitHub backup.
  *   Hiding them is presentation; the server answers a non-administrator 404 on every
  *   administrator route.
@@ -37,6 +39,7 @@ export const ADMIN_TABS = [
   "announcements",
   "sign-in",
   "audit",
+  "provisioning",
   "updates",
   "backup",
 ] as const;
@@ -57,6 +60,7 @@ export const SETTINGS_TAB_LABELS: Record<SettingsTabId, string> = {
   announcements: "Announcements",
   "sign-in": "Sign-in",
   audit: "Audit",
+  provisioning: "Provisioning",
   updates: "Updates",
   backup: "GitHub backup",
 };

@@ -25,6 +25,7 @@ import {
   toast,
 } from "@elabs-ai/components-ui";
 import { createOperationsPreview } from "./operations-preview";
+import { createProvisioningPreview } from "./provisioning-preview";
 import {
   createSignInPreview,
   type SignInPreviewState,
@@ -128,6 +129,11 @@ function Preview() {
       () => server.offered && server.role === "platform-administrator",
     ),
   );
+  const [provisioning] = useState(() =>
+    createProvisioningPreview(
+      () => server.offered && server.role === "platform-administrator",
+    ),
+  );
   const [signInShown, setSignInShown] = useState<SignInPreviewState>("stored");
   // A new sample deployment is a new client, so the Sign-in tab reads it again.
   const signIn = useMemo(
@@ -177,12 +183,13 @@ function Preview() {
       mcpOrigin: PREVIEW_ORIGIN,
       operationsClient: operations,
       signInClient: signIn,
+      provisioningClient: provisioning,
       release: PREVIEW_RELEASE,
       signOut: async () => {
         toast.info(PREVIEW_LABELS.signOut);
       },
     }),
-    [role, operations, signIn],
+    [role, operations, signIn, provisioning],
   );
 
   const chooseRole = (next: PreviewRole) => {

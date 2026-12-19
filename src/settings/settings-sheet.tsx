@@ -32,6 +32,7 @@ import {
   Megaphone,
   Plug,
   ShieldCheck,
+  UserCog,
   UserRound,
   Users,
 } from "lucide-react";
@@ -54,6 +55,8 @@ import { AdminFeedbackTab } from "../feedback/feedback-lists";
 import { AdminAnnouncementsTab } from "./announcements-tab";
 import { AdminSignInSettingsTab } from "./sign-in-settings-tab";
 import type { SignInSettingsClient } from "./sign-in-settings-client";
+import { AdminProvisioningTab } from "./provisioning-tab";
+import type { ProvisioningClient } from "./provisioning-client";
 import { AdminUsersTab } from "../managed/admin/users-tab";
 import { AdminAuditTab } from "../managed/admin/audit-tab";
 import { PersonalActivityTab } from "../stats/personal-activity";
@@ -124,6 +127,7 @@ const TAB_ICONS: Record<
   announcements: Megaphone,
   "sign-in": LogIn,
   audit: FileClock,
+  provisioning: UserCog,
   updates: Download,
   backup: Archive,
 };
@@ -264,6 +268,8 @@ export interface SettingsPreviewOptions {
   release?: RunningRelease;
   /** Administration → Sign-in's sample settings (DG-399 D7b). */
   signInClient?: SignInSettingsClient;
+  /** Administration → Provisioning's sample tokens (DG-400 S4). */
+  provisioningClient?: ProvisioningClient;
 }
 
 export interface SettingsSheetProps {
@@ -518,6 +524,13 @@ export function SettingsSheet({
             </SettingsPanel>
             <SettingsPanel value="audit" onShown={reveal}>
               <AdminAuditTab />
+            </SettingsPanel>
+            <SettingsPanel value="provisioning" onShown={reveal}>
+              <AdminProvisioningTab
+                paused={paused}
+                client={preview?.provisioningClient}
+                publicOrigin={preview?.mcpOrigin}
+              />
             </SettingsPanel>
             {operations === "offered" ? (
               <>

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T19:15:08Z"
+timestamp: "2026-12-19T19:57:02Z"
 status: "active"
 ---
 
@@ -89,6 +89,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-611-design-system-in-folders](DG-611-design-system-in-folders/item.md) — Design system as an asset kind in folders; the nearest design system · `planned`
 * [DG-615-table-erasure](DG-615-table-erasure/item.md) — Erasure of table answers and rows · `active`
 * [DG-616-phone-hit-areas-of](DG-616-phone-hit-areas-of/item.md) — Phone hit areas of at least 44 px in the shared top bar, story reader and document chrome · `planned`
+* [DG-617-scim-in-use-from](DG-617-scim-in-use-from/item.md) — SCIM in use from the first successful SCIM write, not the first token · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 

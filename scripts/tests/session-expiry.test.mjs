@@ -37,6 +37,7 @@ const {
   createManagedClient,
   createManagedEditing,
   discardOtherAccounts,
+  holdSessionEnd,
   keepEdit,
   managedPath,
   noteAuthRefusal,
@@ -123,6 +124,35 @@ test("a deliberate sign-out pauses the handler; a failed one resumes it", () => 
   resume(); // idempotent: one pause, one resume
   noteAuthRefusal(401, "authentication-required");
   assert.equal(shown, 1);
+});
+
+test("a hold defers the session end until its release, then shows sign-in once", () => {
+  let shown = 0;
+  onSessionEnded(() => shown++);
+  armSessionEnd();
+  const first = holdSessionEnd();
+  const second = holdSessionEnd();
+  noteAuthRefusal(401, "authentication-required");
+  noteAuthRefusal(401, "authentication-required");
+  assert.equal(shown, 0, "nothing while something shown once is on screen");
+  assert.equal(sessionEnded(), false);
+  first();
+  first(); // idempotent
+  assert.equal(shown, 0, "still held by the second");
+  second();
+  assert.equal(shown, 1, "the sign-in screen shows at the last release");
+  assert.equal(sessionEnded(), true);
+
+  // A hold released without a session end changes nothing.
+  resetSessionEndForTests();
+  let again = 0;
+  onSessionEnded(() => again++);
+  armSessionEnd();
+  holdSessionEnd()();
+  assert.equal(again, 0);
+  assert.equal(sessionEnded(), false);
+  noteAuthRefusal(401, "authentication-required");
+  assert.equal(again, 1, "an unheld end shows at once");
 });
 
 test("the move to sign-in asks no 'Leave site?' only after the click, with everything kept", () => {

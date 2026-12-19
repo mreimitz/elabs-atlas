@@ -3330,6 +3330,51 @@ export function betterAuthOptions(
 }
 
 /**
+ * DG-400: the engine's SCIM seam (`createBetterAuthEngine`'s `scim`), or
+ * null without single sign-on. S1: the token lookup over the Atlas store
+ * (schema public) and the SCIM log; S2: the deactivation hook with the
+ * composition's credential revocation registry; S3: whether SCIM is in use
+ * and the groups' admission projection. The adapter and the development
+ * engine (`scripts/dev-managed.mjs`) both build it here, so the two cannot
+ * drift apart.
+ */
+export function createBetterAuthScimSeam({
+  config,
+  store,
+  clock = Date.now,
+  log,
+  credentialRevocations,
+}) {
+  if (!config?.sso) return null;
+  return {
+    lookupToken: createProvisioningTokenLookup({
+      store,
+      tenantId: config.tenantId,
+      clock,
+    }),
+    log,
+    now: clock,
+    identity: createScimIdentityHooks({
+      store,
+      tenantId: config.tenantId,
+      clock,
+      credentialRevocations,
+      ssoProviderId:
+        config.sso.protocol === "saml" ? SAML_PROVIDER_ID : SSO_PROVIDER_ID,
+    }),
+    // S3: the groups decide admission while SCIM is in use.
+    inUse: createScimInUse({ store, tenantId: config.tenantId }),
+    projection: createScimAdmissionProjection({
+      sso: config.sso,
+      store,
+      tenantId: config.tenantId,
+      clock,
+      log,
+    }),
+  };
+}
+
+/**
  * `createBetterAuthIdentity({config,store,clock,readinessCacheMs,logger,
  * engine?,database?,engineFactory?,privateNetworks?})`: the adapter assembled
  * with the shared session layer. `privateNetworks` (DG-521) is
@@ -3374,34 +3419,13 @@ export function createBetterAuthIdentity({
       // the composition's credential revocation registry.
       ...(config.sso
         ? {
-            scim: {
-              lookupToken: createProvisioningTokenLookup({
-                store,
-                tenantId: config.tenantId,
-                clock,
-              }),
+            scim: createBetterAuthScimSeam({
+              config,
+              store,
+              clock,
               log: scimLog,
-              now: clock,
-              identity: createScimIdentityHooks({
-                store,
-                tenantId: config.tenantId,
-                clock,
-                credentialRevocations,
-                ssoProviderId:
-                  config.sso.protocol === "saml"
-                    ? SAML_PROVIDER_ID
-                    : SSO_PROVIDER_ID,
-              }),
-              // S3: the groups decide admission while SCIM is in use.
-              inUse: createScimInUse({ store, tenantId: config.tenantId }),
-              projection: createScimAdmissionProjection({
-                sso: config.sso,
-                store,
-                tenantId: config.tenantId,
-                clock,
-                log: scimLog,
-              }),
-            },
+              credentialRevocations,
+            }),
           }
         : {}),
     });

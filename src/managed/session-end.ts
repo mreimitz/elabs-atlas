@@ -18,6 +18,8 @@ export type SessionEndKeeper = () => boolean;
 let armed = false;
 let ended = false;
 let paused = 0;
+let held = 0;
+let endedWhileHeld = false;
 let allKept = true;
 let moving = false;
 const keepers = new Set<SessionEndKeeper>();
@@ -47,6 +49,26 @@ export function pauseSessionEnd(): () => void {
   };
 }
 
+/**
+ * DG-400 S4: something shown once is on screen (a new provisioning token's secret), and the
+ * sign-in screen would take it away before it is copied. While held, a session end is not
+ * ignored but deferred: the sign-in screen shows the moment the last hold is released. Returns
+ * the release, which is idempotent.
+ */
+export function holdSessionEnd(): () => void {
+  held += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    held -= 1;
+    if (held === 0 && endedWhileHeld) {
+      endedWhileHeld = false;
+      reportSessionEnded();
+    }
+  };
+}
+
 export function registerSessionEndKeeper(keeper: SessionEndKeeper): () => void {
   keepers.add(keeper);
   return () => keepers.delete(keeper);
@@ -59,10 +81,14 @@ export function onSessionEnded(listener: () => void): () => void {
 
 /**
  * The session ended: keep the unsaved text, then tell the listeners. Once per page; ignored
- * before the gate armed it and during a deliberate sign-out.
+ * before the gate armed it and during a deliberate sign-out; deferred while held.
  */
 export function reportSessionEnded(): void {
   if (!armed || ended || paused > 0) return;
+  if (held > 0) {
+    endedWhileHeld = true;
+    return;
+  }
   ended = true;
   allKept = true;
   for (const keep of keepers) {
@@ -152,6 +178,8 @@ export function resetSessionEndForTests(): void {
   armed = false;
   ended = false;
   paused = 0;
+  held = 0;
+  endedWhileHeld = false;
   allKept = true;
   moving = false;
   keepers.clear();

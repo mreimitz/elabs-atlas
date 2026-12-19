@@ -106522,6 +106522,286 @@ async function ssoSignInSettingsWalk(browser) {
 }
 
 /**
+ * DG-400 S4: Settings → Administration → Provisioning, on a hosted mode of its own
+ * (`--identity better-auth --sso oidc`, where SCIM is mounted). The administrator opens
+ * `#settings&tab=provisioning`, copies the SCIM base address, creates a token, copies its
+ * secret (read back from the clipboard), and closes the dialog: the secret is gone from the
+ * page. The token answers a SCIM request; after Revoke the row is gone and the same token is
+ * refused. The member has no Provisioning tab and the token route answers them 404. The
+ * five-token cap and its sentence are scripts/tests/provisioning-ui.test.mjs's part.
+ */
+async function ssoProvisioningWalk(browser) {
+  const label = "sso provisioning walk";
+  const logFile = join(out, "sso-provisioning-walk-server.log");
+  const harness = startDevManagedHarness(
+    ["--identity", "better-auth", "--sso", "oidc"],
+    { logFile },
+  );
+  try {
+    const started = await waitForHarnessEvent(
+      harness,
+      (event) => event.event === "dev-managed-ready",
+      "the provisioning walk's readiness",
+    );
+    const { origin, sso } = started;
+    const scimBase = `${origin}/api/identity/better-auth/scim/v2`;
+    const signIn = async (who, expected) => {
+      const answer = await fetch(
+        `${sso.provider}/person?key=${encodeURIComponent(who)}`,
+      );
+      check(
+        `${label}: the provider signs in ${who} next`,
+        answer.ok,
+        String(answer.status),
+      );
+      const page = (await person(browser, `sso-provisioning-${who}`)).page;
+      pages.push(page);
+      await page.goto(`${origin}/`, {
+        waitUntil: "domcontentloaded",
+        timeout: 180_000,
+      });
+      await page.waitForURL(/\/sign-in/, { timeout: 120_000 });
+      await page
+        .locator('[data-slot="personal-sign-in-sso"]')
+        .getByRole("button", { name: "Single sign-on", exact: true })
+        .click();
+      const session = await settledSession(page, 200);
+      check(
+        `${label}: ${who} signs in through the provider as ${expected}`,
+        session.body?.deploymentRole === expected,
+        JSON.stringify({ role: session.body?.deploymentRole }),
+      );
+      return page;
+    };
+    // A SCIM request as the identity provider makes it, with the token as its bearer.
+    // Its status, and the answer's body for a failure's detail (a SCIM
+    // error body names the refusal; it never carries the token).
+    const scimUsers = async (secret) => {
+      const answer = await fetch(`${scimBase}/Users?count=1`, {
+        headers: {
+          Authorization: `Bearer ${secret}`,
+          Accept: "application/scim+json",
+        },
+      });
+      const body = (await answer.text()).slice(0, 300);
+      return { status: answer.status, detail: `${answer.status} ${body}` };
+    };
+
+    // The member, before any token exists (afterwards the provider's groups would refuse
+    // them): no Provisioning tab, and the token route is not there for them.
+    const member = await signIn("member", "employee");
+    await member.goto(`${origin}/#settings&tab=provisioning`);
+    const memberDialog = member.getByRole("dialog", { name: "Settings" });
+    await verify(
+      `${label}: the member's Settings have no Provisioning tab and open on Personal`,
+      async () => {
+        await expect(memberDialog).toBeVisible({ timeout: 30_000 });
+        await expect(
+          memberDialog.locator('[data-settings-tab="personal"]'),
+        ).toHaveAttribute("aria-selected", "true");
+        await expect(
+          memberDialog.locator('[data-settings-tab="provisioning"]'),
+        ).toHaveCount(0);
+      },
+    );
+    const refused = await member.evaluate(
+      async () =>
+        (
+          await fetch("/api/v1/admin/provisioning-tokens", {
+            credentials: "same-origin",
+            cache: "no-store",
+          })
+        ).status,
+    );
+    check(
+      `${label}: the token route answers the member 404`,
+      refused === 404,
+      String(refused),
+    );
+
+    // The administrator who signs in through single sign-on: the tab and the address,
+    // before any token exists.
+    const admin = await signIn("admin", "platform-administrator");
+    await admin
+      .context()
+      .grantPermissions(["clipboard-read", "clipboard-write"], { origin });
+    await admin.goto(`${origin}/#settings&tab=provisioning`);
+    const dialog = admin.getByRole("dialog", { name: "Settings" });
+    const section = dialog.locator('[data-settings-section="provisioning"]');
+    await verify(
+      `${label}: #settings&tab=provisioning opens the Provisioning tab under Administration, with no token yet`,
+      async () => {
+        await expect(dialog).toBeVisible({ timeout: 30_000 });
+        const tab = dialog.locator('[data-settings-tab="provisioning"]');
+        await expect(tab).toHaveText("Provisioning");
+        await expect(tab).toHaveAttribute("aria-selected", "true");
+        await expect(tab).toHaveAttribute(
+          "aria-describedby",
+          "settings-admin-label",
+        );
+        await expect(section).toHaveAttribute("data-state", "ready", {
+          timeout: 30_000,
+        });
+        await expect(
+          section.locator('[data-slot="provisioning-empty"]'),
+        ).toBeVisible();
+      },
+    );
+    await verify(
+      `${label}: the SCIM base address is this Atlas's, and Copy puts it on the clipboard`,
+      async () => {
+        await expect(
+          section.locator('[data-slot="scim-base-address"]'),
+        ).toHaveValue(scimBase);
+        await section.locator('[data-action="copy-scim-base-address"]').click();
+        await expect
+          .poll(() => admin.evaluate(() => navigator.clipboard.readText()), {
+            timeout: 10_000,
+          })
+          .toBe(scimBase);
+      },
+    );
+
+    // Create and copy: the administrator signed in through single sign-on. From the first
+    // token on, the identity provider's groups decide admission
+    // (docs/managed-platform-contract.md, "Groups decide admission"), so this token may sign
+    // its own creator out (lead decision 2026-12-19); the form says so, and the secret stays
+    // on screen until Done whatever the background requests answer.
+    await section.locator('[data-action="create-provisioning-token"]').click();
+    const create = admin.locator('[data-slot="provisioning-token-create"]');
+    await verify(
+      `${label}: the create form says the identity provider's groups decide sign-in from the first token on`,
+      () =>
+        expect(
+          create.locator('[data-slot="provisioning-token-admission-warning"]'),
+        ).toContainText("groups decide who can sign in", { timeout: 30_000 }),
+    );
+    await create.locator('input[name="name"]').fill("Walk directory");
+    await create.locator('[data-slot="dialog-shell-primary"]').click();
+    const secretField = create.locator(
+      '[data-slot="provisioning-token-secret-value"]',
+    );
+    await verify(`${label}: the new token's secret is shown once`, () =>
+      expect(secretField).toHaveValue(/^atlas-scim-[A-Za-z0-9_-]{43}$/, {
+        timeout: 30_000,
+      }),
+    );
+    const secret = await secretField.inputValue();
+    await create
+      .locator('[data-action="copy-provisioning-token-secret-value"]')
+      .click();
+    await verify(
+      `${label}: Copy token puts the secret on the clipboard for the administrator who created it`,
+      () =>
+        expect
+          .poll(() => admin.evaluate(() => navigator.clipboard.readText()), {
+            timeout: 10_000,
+          })
+          .toBe(secret),
+    );
+    await shot(admin, "sso-provisioning-secret");
+    await create.locator('[data-slot="dialog-shell-close"]').click();
+    await verify(
+      `${label}: Done closes the dialog and the secret is gone from the creator's page`,
+      async () => {
+        await expect(create).toHaveCount(0, { timeout: 30_000 });
+        expect(await admin.content()).not.toContain(secret);
+      },
+    );
+
+    // List and revoke: the break-glass owner, signed in with email and password, whom the
+    // identity provider's groups do not decide.
+    const owner = (await person(browser, "sso-provisioning-owner")).page;
+    pages.push(owner);
+    await owner.goto(`${origin}/`, {
+      waitUntil: "domcontentloaded",
+      timeout: 180_000,
+    });
+    await owner.waitForURL(/\/sign-in/, { timeout: 120_000 });
+    const breakGlass = owner.locator(
+      '[data-slot="personal-sign-in-break-glass"]',
+    );
+    await breakGlass.getByLabel("Email address").fill(started.owner.email);
+    await breakGlass.getByLabel("Password").fill(started.owner.password);
+    await breakGlass
+      .getByRole("button", { name: "Sign in", exact: true })
+      .click();
+    const ownerSession = await settledSession(owner, 200);
+    check(
+      `${label}: the owner signs in with email and password as the break-glass administrator`,
+      ownerSession.body?.deploymentRole === "platform-administrator" &&
+        ownerSession.body?.subject?.displayName === DEV_OWNER.name,
+      JSON.stringify({
+        role: ownerSession.body?.deploymentRole,
+        name: ownerSession.body?.subject?.displayName,
+      }),
+    );
+    await owner.goto(`${origin}/#settings&tab=provisioning`);
+    const ownerDialog = owner.getByRole("dialog", { name: "Settings" });
+    const ownerSection = ownerDialog.locator(
+      '[data-settings-section="provisioning"]',
+    );
+    await expect(ownerSection).toHaveAttribute("data-state", "ready", {
+      timeout: 30_000,
+    });
+
+    await verify(
+      `${label}: the owner's list shows the token by its prefix, never its secret`,
+      async () => {
+        const row = ownerSection.locator('[data-slot="provisioning-token"]');
+        await expect(row).toHaveCount(1, { timeout: 30_000 });
+        await expect(row).toContainText("Walk directory");
+        await expect(row).toContainText(`${secret.slice(0, 17)}…`);
+        await expect(
+          ownerSection.locator('[data-slot="provisioning-count"]'),
+        ).toHaveText("1 of 5 active tokens");
+        expect(await owner.content()).not.toContain(secret);
+      },
+    );
+    const before = await scimUsers(secret);
+    check(
+      `${label}: the identity provider's request with the new token is answered`,
+      before.status === 200,
+      before.detail,
+    );
+    await shot(owner, "sso-provisioning-listed");
+
+    // Revoke: asked first, then the row goes and the token is refused.
+    await ownerSection
+      .getByRole("button", { name: "Revoke Walk directory", exact: true })
+      .click();
+    const revoke = owner.locator('[data-slot="provisioning-token-revoke"]');
+    await expect(revoke).toBeVisible({ timeout: 30_000 });
+    await revoke.locator('[data-slot="dialog-shell-primary"]').click();
+    await verify(
+      `${label}: Revoke removes the token from the list`,
+      async () => {
+        await expect(revoke).toHaveCount(0, { timeout: 30_000 });
+        await expect(
+          ownerSection.locator('[data-slot="provisioning-token"]'),
+        ).toHaveCount(0);
+        await expect(
+          ownerSection.locator('[data-slot="provisioning-empty"]'),
+        ).toBeVisible();
+      },
+    );
+    const after = await scimUsers(secret);
+    check(
+      `${label}: the revoked token is refused`,
+      after.status === 401,
+      after.detail,
+    );
+  } finally {
+    const stopped = await stopDevManagedHarness(harness);
+    record(
+      `${label}: its hosted mode stopped cleanly`,
+      stopped.code === 0,
+      JSON.stringify(stopped),
+    );
+  }
+}
+
+/**
  * DG-399 D6: the setup wizard's enterprise single sign-on path, on a hosted mode of its own
  * (`--setup-walk --sso oidc`) with an empty database. The wizard picks enterprise single
  * sign-on, takes the stand-in provider's settings from the ready line (the client secret is
@@ -108878,6 +109158,8 @@ function walkSteps(origin) {
     step(ssoSignInWalk, async () => ssoSignInWalk(browser)),
     // DG-399 D7b: Settings → Administration → Sign-in, for the administrator only.
     step(ssoSignInSettingsWalk, async () => ssoSignInSettingsWalk(browser)),
+    // DG-400 S4: Settings → Administration → Provisioning: create, copy and revoke a SCIM token.
+    step(ssoProvisioningWalk, async () => ssoProvisioningWalk(browser)),
     // DG-509: email and password for the owner alone, on its own personal sign-in server.
     step(ownerOnlyPasswordWalk, async () => ownerOnlyPasswordWalk(browser)),
   ];

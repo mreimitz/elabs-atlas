@@ -544,7 +544,8 @@
     "DG-613",
     "DG-614",
     "DG-615",
-    "DG-616"
+    "DG-616",
+    "DG-617"
   ],
   "allocated_rs": [
     "RS-01",
@@ -599,7 +600,7 @@
     "RS-50"
   ],
   "next_dc": 11,
-  "next_rm": 617,
+  "next_rm": 618,
   "next_rs": 51,
   "range_dc": [
     1,

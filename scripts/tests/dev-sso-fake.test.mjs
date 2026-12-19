@@ -22,6 +22,7 @@ import * as adapter from "../../server/managed/identity-port/better-auth.mjs";
 import {
   createDevBetterAuthEngine,
   DevUsageError,
+  lateCredentialRevocations,
   parseDevArgs,
   setupWalkSeams,
   ssoSummary,
@@ -600,7 +601,11 @@ test("dev-managed: with --sso the development engine lets the owner in by passwo
   const owner = { id: randomUUID(), name: "Olive Owner", atlasOwner: true };
   const options = await createDevBetterAuthEngine({
     adapter: { validateConfig: (input) => ({ ...input }) },
-    identityInput: { tenantId: randomUUID(), sso: { protocol: "oidc" } },
+    // The groups every validated single sign-on setting has (the SCIM seam reads them).
+    identityInput: {
+      tenantId: randomUUID(),
+      sso: { protocol: "oidc", admissionGroups: [], administratorGroups: [] },
+    },
     connectionString: "postgresql://atlas@127.0.0.1:1/atlas",
     store,
     // The options the engine is built with, instead of the engine.
@@ -619,4 +624,89 @@ test("dev-managed: with --sso the development engine lets the owner in by passwo
   assert.equal(appended[0].action, adapter.BREAK_GLASS_AUDIT_ACTION);
   assert.deepEqual(appended[0].details, { method: "password" });
   assert.equal(typeof options.signOut?.endSessions, "function");
+});
+
+// DG-400 S4: the development engine is built outside the adapter (seams.identityEngine), so
+// without the adapter's SCIM seam every SCIM path of `--sso` answered 404 and the
+// Provisioning walk could not use the token it created.
+test("dev-managed: with --sso the development engine gets the adapter's SCIM seam, and none without", async (t) => {
+  const fake = await started(t);
+  const config = validateDevelopmentBetterAuthIdentityConfig(
+    betterAuthInput({
+      origin: ORIGIN,
+      callbackUrl: `${ORIGIN}/api/auth/callback`,
+      sso: fake.ssoInput("oidc"),
+    }),
+  );
+  const store = memoryStore(Date.now);
+  // Production's own engine options, from the adapter (createBetterAuthIdentity).
+  let production;
+  const identity = createBetterAuthIdentity({
+    config,
+    store,
+    readinessCacheMs: 0,
+    engineFactory: (options) => {
+      production = options;
+      return createBetterAuthEngine({
+        ...options,
+        load: { adapter: async () => memoryAdapter({}) },
+      });
+    },
+  });
+  t.after(() => identity.close?.());
+  const logged = [];
+  const revocations = lateCredentialRevocations();
+  const development = await createDevBetterAuthEngine({
+    adapter: { validateConfig: () => config },
+    identityInput: {},
+    connectionString: "postgresql://atlas@127.0.0.1:1/atlas",
+    store,
+    scimLog: (event) => logged.push(event),
+    credentialRevocations: revocations,
+    // The options the engine is built with, instead of the engine.
+    engineModule: { ...adapter, createBetterAuthEngine: (given) => given },
+  });
+  assert.ok(production?.scim, "the adapter's engine has a SCIM seam");
+  assert.ok(development.scim, "the development engine has a SCIM seam");
+  assert.deepEqual(
+    Object.keys(development.scim).sort(),
+    Object.keys(production.scim).sort(),
+  );
+  for (const key of ["lookupToken", "log", "now"])
+    assert.equal(typeof development.scim[key], "function", key);
+  for (const key of ["identity", "inUse", "projection"])
+    assert.equal(
+      typeof development.scim[key],
+      typeof production.scim[key],
+      key,
+    );
+  development.scim.log({ event: "scim-request" });
+  assert.deepEqual(logged, [{ event: "scim-request" }]);
+
+  const without = await createDevBetterAuthEngine({
+    adapter: { validateConfig: () => ({ ...config, sso: undefined }) },
+    identityInput: {},
+    connectionString: "postgresql://atlas@127.0.0.1:1/atlas",
+    store,
+    engineModule: { ...adapter, createBetterAuthEngine: (given) => given },
+  });
+  assert.ok(!("scim" in without), "no SCIM seam without single sign-on");
+});
+
+test("dev-managed: the development SCIM seam revokes through the composed registry once bound, and refuses before", async () => {
+  const revocations = lateCredentialRevocations();
+  await assert.rejects(
+    async () => revocations.revokeAll({}, { subjectId: "s" }),
+    /not bound/,
+  );
+  const calls = [];
+  revocations.bind({
+    revokeAll: async (tx, input) => {
+      calls.push([tx, input]);
+      return 2;
+    },
+  });
+  const tx = {};
+  assert.equal(await revocations.revokeAll(tx, { subjectId: "s" }), 2);
+  assert.deepEqual(calls, [[tx, { subjectId: "s" }]]);
 });

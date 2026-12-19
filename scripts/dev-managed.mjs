@@ -17,6 +17,7 @@ import { promisify } from "node:util";
 import { layeredStarterContent } from "../server/organization-pack-starters.mjs";
 import { loadOrganizationPack } from "../server/organization-pack.mjs";
 import { localSettings, testImageTags } from "../server/local-settings.mjs";
+import { logSafely } from "../server/managed/http.mjs";
 import { postgresPoolOptions } from "../server/managed/postgres-options.mjs";
 import { SUPPORTED_SCHEMA_VERSION } from "../server/managed/schema-version.mjs";
 import { releaseName } from "./release/version.mjs";
@@ -1651,7 +1652,11 @@ async function devAuthSecret(runDir) {
  * people, and (DG-399) with `--sso` the owner's break-glass password or passkey sign-in is
  * allowed only after its audit record is written; a completed password reset ends the person's
  * Atlas sessions (DG-398). Handed to the composition as `seams.identityEngine`.
- * `engineModule` is a test seam (the adapter module by default).
+ * DG-400: with `--sso` also the adapter's SCIM seam (createBetterAuthScimSeam), so the
+ * identity provider's SCIM requests reach the engine here as on a deployment; `scimLog` is
+ * the SCIM log and `credentialRevocations` the composition's revocation registry, which
+ * exists only once the server is composed (the caller binds it then, see
+ * lateCredentialRevocations). `engineModule` is a test seam (the adapter module by default).
  */
 export async function createDevBetterAuthEngine({
   adapter,
@@ -1659,9 +1664,12 @@ export async function createDevBetterAuthEngine({
   connectionString,
   store,
   engineModule,
+  scimLog = () => {},
+  credentialRevocations,
 }) {
   const {
     createBetterAuthEngine,
+    createBetterAuthScimSeam,
     createEmailInvitationAdmission,
     createBreakGlassAudit,
     createPasswordResetSignOut,
@@ -1678,6 +1686,36 @@ export async function createDevBetterAuthEngine({
     // owner (DG-399 single sign-on, DG-509 --owner-only-password) is recorded first.
     breakGlass: createBreakGlassAudit({ store, tenantId }),
     signOut: createPasswordResetSignOut({ store, tenantId }),
+    ...(config.sso
+      ? {
+          scim: createBetterAuthScimSeam({
+            config,
+            store,
+            log: scimLog,
+            credentialRevocations,
+          }),
+        }
+      : {}),
+  });
+}
+
+/**
+ * DG-400: the composition's credential revocation registry for the development engine's
+ * SCIM seam, which is built before the server is composed. `bind(registry)` hands it the
+ * composed registry; a SCIM deactivation before that (none can arrive: the server is not
+ * listening yet) is refused rather than leaving API keys alive.
+ */
+export function lateCredentialRevocations() {
+  let registry = null;
+  return Object.freeze({
+    bind(composed) {
+      registry = composed;
+    },
+    revokeAll(tx, input) {
+      if (registry === null)
+        throw new Error("The credential revocation registry is not bound yet.");
+      return registry.revokeAll(tx, input);
+    },
   });
 }
 
@@ -2425,12 +2463,16 @@ export async function startDevManaged(
       );
     // DG-397: the Better Auth engine on this throwaway database, made here so the owner
     // account can be created through it (as the DB suite does) once the server is composed.
+    // DG-400: its SCIM seam revokes through the composition's registry, bound below.
+    const revocations = lateCredentialRevocations();
     const engine = personal
       ? await createDevBetterAuthEngine({
           adapter: personal.adapter,
           identityInput: personal.identityInput,
           connectionString,
           store,
+          scimLog: (event) => logSafely(output.logger ?? (() => {}), event),
+          credentialRevocations: revocations,
         })
       : null;
     if (engine) cleanups.push(() => engine.close());
@@ -2510,6 +2552,7 @@ export async function startDevManaged(
       },
     });
     cleanups.push(() => composed.close());
+    revocations.bind(composed.credentialRevocations);
     if (
       composed.status.identity !== "configured" ||
       composed.status.cursors !== "configured" ||

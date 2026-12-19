@@ -52,7 +52,6 @@
 * [Start a design system from DESIGN.md, PowerPoint or PDF](DG-609-design-system-import/) - Browse start a design system from design.md, powerpoint or pdf.
 * [On brand by default, off brand per asset](DG-610-design-system-restrictions/) - Browse on brand by default, off brand per asset.
 * [Design system as an asset kind in folders; the nearest design system](DG-611-design-system-in-folders/) - Browse design system as an asset kind in folders; the nearest design system.
-* [Live scenes and routes from other stories](DG-613-live-scenes-and-routes/) - Browse live scenes and routes from other stories.
 * [Erasure of table answers and rows](DG-615-table-erasure/) - Browse erasure of table answers and rows.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-19T17:03:53Z"
+timestamp: "2026-12-19T18:53:10Z"
 status: "current"
 ---
 
@@ -1372,6 +1372,23 @@ Completed 2026-12-19. Roadmap item: [DG-612](/Roadmap/completed/DG-612-add-stop-
 - `src/managed/story-page-edit.tsx`
 - `src/story-player/explore/`
 - `server/managed/story-slide-name.mjs`
+
+### DG-613 — Live scenes and routes from other stories
+
+Completed 2026-12-19. Roadmap item: [DG-613](/Roadmap/completed/DG-613-live-scenes-and-routes/item.md).
+
+**Shipped:** Add stop's Other story inserts any scene, or a whole route, of another published story the person may read as one live instance (link `ws/<story>#<id>`, exit done, no inputs): a route plays its stops in order, the card names the source and opens it, the source's republish reaches the next session with one informational inbox entry per consuming story, and a removed source scene or route resolves as missing with the shared section's recovery (Replace, Remove, Keep as unavailable); an unreadable source shows the placeholder that leaks nothing. MCP: find verb parts gives each linkable scene, slide and route its link, and story verb write inserts it with the studio's insertSectionInstance; tool contract 5.25.0. Evidence: S1 16b5bd98ec, S2 0cc3dcd5c5, S3 f0d0d2f139, S4 5e8d3c9791; unit story-sections-compile, story-resolution, story-studio-ui, story-studio-sections, managed-mcp-documents, managed-story-write-parity; DB suites managed-story-manifest and managed-story-consumers; walk step reusableSectionsWalk (35/35).
+
+**Planned vs delivered:** The Add stop kind is labelled Other story, not From another story: the controls rule allows two words on a button and the longer label wrapped in the kind grid (S2).; Removing a linked scene or route is not refused at approval as a shared section's breaking interface change is; the consumer is notified and recovers, because a scene or route was never offered for reuse (S3 lead decision).; Only published stories are listed in Other story, as in the shared-section picker (S2 lead decision).; Milestone 4 needed no new MCP tool or argument: story verb write already ran insertSectionInstance; find verb parts gained the link (S4).
+
+**Known gaps:** Follow-up: the insertSectionInstance preview still says Inserts the shared section for a scene or a route, because the operation is not told what the link names; the studio shows its own preview. Not shipped.; Used by lists a scene or route instance under its id but the studio asks Used by only for owned sections; a Used by view for a scene or route is not part of this item.; MCP and server-only slices (S3, S4) have no browser step (owner decision 2026-12-18); DB and unit tests are the evidence.
+
+**Where the code lives:**
+
+- `src/spec/`
+- `src/story-studio/`
+- `src/managed/`
+- `server/managed/`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

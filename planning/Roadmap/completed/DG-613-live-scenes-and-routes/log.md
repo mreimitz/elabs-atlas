@@ -41,3 +41,6 @@
   * Not yet: approval compatibility (`interfaceChanges`) and "used by" cover only owned sections, so removing a used scene or route is not refused and is listed as a section; milestone 3 (S3) adds the notice and recovery.
   * Checks: `story-sections-compile` and `story-resolution` unit tests (new tests fail with the server change reverted, pass with it), new fixture `reuse-scene-route`, DB suite `managed-story-manifest` passed (11.4 s). S1 adds no table, no approve or publish read and no transaction, so the older-schema suites and the revocation-window suite do not apply.
 * **Initialization**: Created roadmap item [item.md](item.md).
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05. 0 milestone(s) ticked. (task board waived)
+  * Retired on 5e8d3c9791 (S4 landed) with the lead's go; all four milestones were already ticked by S1 to S4.
+  * Follow-up, not shipped: the `insertSectionInstance` preview still says "Inserts the shared section “…”" for a scene or a route of another story, because the operation is not told what the link names (the studio shows its own preview). Recorded as a known gap in DC-05.

@@ -3,10 +3,10 @@ type: "Roadmap Item"
 title: "Live scenes and routes from other stories"
 description: "Add stop can take any scene, or a whole route, from another story the person may read, as a live reference that follows its source: a scene without its author first making it a shared section, and a route as one sequence that plays the source route's stops in order."
 tags: ["roadmap", "DG-613"]
-timestamp: "2026-12-19T23:30:00Z"
-status: "active"
-mcp: "in-item"
+timestamp: "2026-12-19T18:53:10Z"
+status: "done"
 depends_on: ["DG-294", "DG-293"]
+mcp: "in-item"
 ---
 
 # Live scenes and routes from other stories

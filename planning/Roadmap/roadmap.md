@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T17:39:38Z"
+timestamp: "2026-12-19T18:53:10Z"
 status: "active"
 ---
 
@@ -61,7 +61,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `planned`
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `active`
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
-* [DG-544-whiteboard-launch-acceptance](DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `planned`
+* [DG-544-whiteboard-launch-acceptance](DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `active`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `active`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `active`
 * [DG-583-table-formula-module](DG-583-table-formula-module/item.md) — Formula columns in tables · `planned`
@@ -87,7 +87,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-609-design-system-import](DG-609-design-system-import/item.md) — Start a design system from DESIGN.md, PowerPoint or PDF · `planned`
 * [DG-610-design-system-restrictions](DG-610-design-system-restrictions/item.md) — On brand by default, off brand per asset · `planned`
 * [DG-611-design-system-in-folders](DG-611-design-system-in-folders/item.md) — Design system as an asset kind in folders; the nearest design system · `planned`
-* [DG-613-live-scenes-and-routes](DG-613-live-scenes-and-routes/item.md) — Live scenes and routes from other stories · `planned`
 * [DG-615-table-erasure](DG-615-table-erasure/item.md) — Erasure of table answers and rows · `active`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
@@ -606,6 +605,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-600-theme-typeface-reaches-story](completed/DG-600-theme-typeface-reaches-story/item.md) — Theme typeface reaches story slides · `done`
 * [DG-61-product-ci](completed/DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `done`
 * [DG-612-add-stop-reuses-this](completed/DG-612-add-stop-reuses-this/item.md) — Add stop reuses this story's scenes and shared sections · `done`
+* [DG-613-live-scenes-and-routes](completed/DG-613-live-scenes-and-routes/item.md) — Live scenes and routes from other stories · `done`
 * [DG-614-dialog-footer-buttons-follow](completed/DG-614-dialog-footer-buttons-follow/item.md) — Dialog footer buttons follow the controls rule · `done`
 * [DG-64-security-hardening](completed/DG-64-security-hardening/item.md) — Managed threat model and cross-surface security hardening · `done`
 * [DG-65-data-classification-retention](completed/DG-65-data-classification-retention/item.md) — Data lifecycle, deletion recovery, and approved retention · `done`

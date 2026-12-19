@@ -514,6 +514,7 @@
 * [Theme typeface reaches story slides](DG-600-theme-typeface-reaches-story/) - Browse theme typeface reaches story slides.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.
 * [Add stop reuses this story's scenes and shared sections](DG-612-add-stop-reuses-this/) - Browse add stop reuses this story's scenes and shared sections.
+* [Live scenes and routes from other stories](DG-613-live-scenes-and-routes/) - Browse live scenes and routes from other stories.
 * [Dialog footer buttons follow the controls rule](DG-614-dialog-footer-buttons-follow/) - Browse dialog footer buttons follow the controls rule.
 * [Managed threat model and cross-surface security hardening](DG-64-security-hardening/) - Browse managed threat model and cross-surface security hardening.
 * [Data lifecycle, deletion recovery, and approved retention](DG-65-data-classification-retention/) - Browse data lifecycle, deletion recovery, and approved retention.

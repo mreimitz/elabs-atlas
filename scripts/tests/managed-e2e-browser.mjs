@@ -59066,6 +59066,11 @@ async function homePublishedWorkCountsWalk(browser) {
       const { page } = await person(browser, `published-counts-${key}`);
       profiles.push(page);
       pages.push(page);
+      // This server's first page: Vite transforms the app cold, which outlasted signIn's 30 s
+      // on the loaded nightly walk (2026-12-19). Every other isolated server's first page waits
+      // 180 s; the later sign-ins find the app transformed.
+      if (profiles.length === 1)
+        await loadHome(page, started.origin, { timeout: 180_000 });
       await signIn(page, started.origin, users[key].displayName);
     }
     // The administrator owns converted catalog entries even without starter content.

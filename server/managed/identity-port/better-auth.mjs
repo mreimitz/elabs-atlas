@@ -1732,8 +1732,12 @@ export function createBetterAuthEngine({
       throw error;
     }
   };
+  // Once closed, the engine never starts again: a request still in flight
+  // while the server stops would otherwise open a fresh pool nobody ends.
+  let closed = false;
   const engine = () =>
     (pending ??= (async () => {
+      if (closed) throw unavailable();
       const { betterAuth } = await (
         load?.betterAuth ?? (() => import("better-auth"))
       )();
@@ -1761,6 +1765,11 @@ export function createBetterAuthEngine({
           // Contract D6: the engine's tables are in schema `auth` only.
           options: "-c search_path=auth",
         });
+        // An idle connection the database drops (a restart, a failover, the
+        // database stopping first) emits "error" on the pool; without a
+        // listener that ends the whole process. The next query reconnects.
+        // Pool errors carry infrastructure details: never logged.
+        pool.on("error", () => {});
         store = pool;
       }
       // Before the engine starts: it reads these when it starts.
@@ -2005,6 +2014,7 @@ export function createBetterAuthEngine({
       return { status: "accepted", email: invitation.email };
     },
     async close() {
+      closed = true;
       if (!pending) return;
       const started = pending;
       pending = null;

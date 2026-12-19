@@ -5,6 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { EventEmitter } from "node:events";
 import { memoryStore } from "./helpers/identity-harness.mjs";
 import {
   betterAuthInput,
@@ -527,7 +528,7 @@ test("the engine starts with its telemetry off whatever BETTER_AUTH_TELEMETRY sa
   process.env.BETTER_AUTH_TELEMETRY_DEBUG = "1";
   process.env.BETTER_AUTH_TELEMETRY_ID = "x";
   let seen = null;
-  class Pool {
+  class Pool extends EventEmitter {
     end() {}
   }
   const engine = createBetterAuthEngine({
@@ -555,6 +556,50 @@ test("the engine starts with its telemetry off whatever BETTER_AUTH_TELEMETRY sa
   assert.equal(await (await engine.handle(new Request(ORIGIN))).text(), "ok");
   assert.deepEqual(seen, { option: { enabled: false }, env: [] });
   await engine.close();
+});
+
+// Nightly walk 2026-12-19: the owner-only password step's server exited with 1 on shutdown.
+// The database stopped while the engine's pool held an idle connection; the pool's "error"
+// had no listener and ended the process. A sign-in still in flight could also reopen a pool
+// after close().
+test("the engine's pool survives a dropped idle connection, and a closed engine opens no new pool", async () => {
+  const pools = [];
+  class Pool extends EventEmitter {
+    constructor() {
+      super();
+      pools.push(this);
+    }
+    end() {
+      this.ended = true;
+    }
+  }
+  const engine = createBetterAuthEngine({
+    config: validateBetterAuthIdentityConfig(betterAuthInput()),
+    database: { connectionString: "postgresql://atlas:x@127.0.0.1:5432/atlas" },
+    load: {
+      pg: async () => ({ default: { Pool } }),
+      betterAuth: async () => ({
+        betterAuth: () => ({
+          handler: async () => new Response("ok"),
+          $context: Promise.resolve({}),
+        }),
+      }),
+    },
+  });
+  assert.equal(await (await engine.handle(new Request(ORIGIN))).text(), "ok");
+  assert.equal(pools.length, 1);
+  assert.doesNotThrow(
+    () =>
+      pools[0].emit("error", new Error("Connection terminated unexpectedly")),
+    "a dropped idle connection must not end the process",
+  );
+  await engine.close();
+  assert.equal(pools[0].ended, true);
+  await assert.rejects(
+    engine.handle(new Request(ORIGIN)),
+    (error) => error.code === "identity-unavailable",
+  );
+  assert.equal(pools.length, 1, "a closed engine opened a new pool");
 });
 
 test("the engine refuses to start while a variable that overrides Atlas's secret or origin is set, naming it", (t) => {

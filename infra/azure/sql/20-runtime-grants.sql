@@ -488,7 +488,7 @@ GRANT UPDATE (parts_built_at) ON public.search_index_state TO atlas_runtime;
 GRANT SELECT, INSERT, DELETE ON public.asset_watches TO atlas_runtime;
 GRANT UPDATE (state, updated_at) ON public.asset_watches TO atlas_runtime;
 GRANT SELECT, INSERT ON public.notification_settings TO atlas_runtime;
-GRANT UPDATE (off_events, updated_at) ON public.notification_settings TO atlas_runtime;
+GRANT UPDATE (off_events, email_mode, digest_through, updated_at) ON public.notification_settings TO atlas_runtime;
 
 -- Project applications and follows (DG-262, schema 51): an application is
 -- inserted open and decided once (status, decider, time and the decider's

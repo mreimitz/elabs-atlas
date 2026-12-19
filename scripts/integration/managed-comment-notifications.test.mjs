@@ -531,13 +531,18 @@ test("comment notifications on PostgreSQL", async (t) => {
 
   await t.test("a switched-off event kind writes nothing", async () => {
     await clear();
-    assert.deepEqual(await inbox.settings({ actor: dave }), { offEvents: [] });
+    // DG-150: no system mail here, so change email is unavailable.
+    const noMail = { email: "off", emailAvailable: false };
+    assert.deepEqual(await inbox.settings({ actor: dave }), {
+      offEvents: [],
+      ...noMail,
+    });
     assert.deepEqual(
       await inbox.setSettings({
         actor: dave,
         offEvents: ["comment-reply", "comment-new"],
       }),
-      { offEvents: ["comment-new", "comment-reply"] },
+      { offEvents: ["comment-new", "comment-reply"], ...noMail },
     );
     const t7 = (await create(eve)).thread;
     await reply(bea, t7.id);
@@ -766,12 +771,53 @@ test("comment notifications on PostgreSQL", async (t) => {
     const settingsPath = "/api/v1/me/notification-settings";
     assert.deepEqual(
       await call(cy, "PUT", settingsPath, { offEvents: ["review-decided"] }),
-      { status: 200, body: { offEvents: ["review-decided"] } },
+      {
+        status: 200,
+        body: {
+          offEvents: ["review-decided"],
+          email: "off",
+          emailAvailable: false,
+        },
+      },
     );
     assert.deepEqual(await call(cy, "GET", settingsPath), {
       status: 200,
-      body: { offEvents: ["review-decided"] },
+      body: {
+        offEvents: ["review-decided"],
+        email: "off",
+        emailAvailable: false,
+      },
     });
+    // DG-150: the email choice travels with the switches and is kept.
+    assert.deepEqual(
+      await call(cy, "PUT", settingsPath, {
+        offEvents: ["review-decided"],
+        email: "daily",
+      }),
+      {
+        status: 200,
+        body: {
+          offEvents: ["review-decided"],
+          email: "daily",
+          emailAvailable: false,
+        },
+      },
+    );
+    assert.equal(
+      (await call(cy, "PUT", settingsPath, { offEvents: [] })).body.email,
+      "daily",
+    );
+    for (const bad of [
+      { offEvents: [], email: "weekly" },
+      { offEvents: [], email: 1 },
+      { offEvents: [], email: "off", extra: 1 },
+      { email: "off" },
+    ])
+      assert.equal(
+        (await call(cy, "PUT", settingsPath, bad)).status,
+        400,
+        JSON.stringify(bad),
+      );
     assert.equal(
       (await call(cy, "PUT", settingsPath, { offEvents: "comment-new" }))
         .status,

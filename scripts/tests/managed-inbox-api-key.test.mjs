@@ -156,8 +156,11 @@ test("the watch and notification settings services admit an API key only with th
   const statements = [];
   const tx = {
     query: async (sql, params) => {
+      // The schema probe (no person in it) answers a migrated database.
+      if (sql.includes("pg_attribute"))
+        return { rows: [{ notification_email: true }], rowCount: 1 };
       statements.push(params);
-      return { rows: [{ off_events: [] }], rowCount: 1 };
+      return { rows: [{ off_events: [], email_mode: "each" }], rowCount: 1 };
     },
   };
   const context = {
@@ -192,6 +195,8 @@ test("the watch and notification settings services admit an API key only with th
   // Admitted: the key's own person reads and replaces only their own settings.
   assert.deepEqual(await inbox.settings({ actor: ACTOR, apiKey: true }), {
     offEvents: [],
+    email: "each",
+    emailAvailable: false,
   });
   await inbox.setSettings({ actor: ACTOR, offEvents: [], apiKey: true });
   for (const params of statements) assert.equal(params[0], PERSON);

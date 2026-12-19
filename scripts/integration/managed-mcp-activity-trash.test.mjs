@@ -783,13 +783,32 @@ test("DG-335 E2a activity, trash and notification choice facades match their rou
         await tool(olga, "inbox", { verb: "set-settings", offEvents: off }),
         "set-settings",
       );
-      assert.deepEqual(replaced, { offEvents: off });
+      const noMail = { email: "off", emailAvailable: false };
+      assert.deepEqual(replaced, { offEvents: off, ...noMail });
       assert.deepEqual(ok(await send(olga, "GET", S)), replaced);
+      // DG-150: the key sets the email choice; it is kept when omitted.
+      assert.deepEqual(
+        withoutVerb(
+          await tool(olga, "inbox", {
+            verb: "set-settings",
+            offEvents: off,
+            email: "each",
+          }),
+          "set-settings",
+        ),
+        { offEvents: off, email: "each", emailAvailable: false },
+      );
       assert.deepEqual(ok(await send(olga, "PUT", S, { offEvents: [] })), {
         offEvents: [],
+        email: "each",
+        emailAvailable: false,
       });
+      await send(olga, "PUT", S, { offEvents: [], email: "off" });
       // Ben's settings and watches are untouched by Olga's key.
-      assert.deepEqual(ok(await send(ben, "GET", S)), { offEvents: [] });
+      assert.deepEqual(ok(await send(ben, "GET", S)), {
+        offEvents: [],
+        ...noMail,
+      });
       assert.equal(
         await count(
           "SELECT count(*)::int AS n FROM asset_watches WHERE subject_id=$1",

@@ -1089,6 +1089,20 @@ test("every managed write transaction site is gated or a reviewed identity exemp
         exempted.push("part change drain after a gated commit");
         continue;
       }
+      // DG-150 S2: the daily change summary (job `change-digest`). It runs
+      // in the daily job as no person; it moves only `digest_through` on the
+      // settings rows of people who chose `daily` and are not suspended or
+      // ineligible, and reads counts of their own inbox entries; it grants
+      // no access and sends no name. Matched by its exact opening.
+      if (
+        file === "notification-services.mjs" &&
+        /^\s*async\s*\(tx\)\s*=>\s*\{\s*claimed = \[\];\s*digests = \[\];\s*if \(!\(await historySchema\(tx\)\)\.notificationEmail\) return;/.test(
+          args,
+        )
+      ) {
+        exempted.push("daily change summary claim");
+        continue;
+      }
       // DG-308: the feedback filing worker. No person or session; it runs
       // after the submission committed (that route gated itself), claims due
       // rows under a lease and records only GitHub filing state on them
@@ -1411,9 +1425,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     "move-services.mjs": 3,
     // DG-143 owner inbox: mark one and mark all; DG-210 watch and the
     // notification settings (each gates directly with c.authenticate(tx));
-    // DG-210 delivery and DG-150 part change drain (the reviewed exemptions
-    // above).
-    "notification-services.mjs": 6,
+    // DG-210 delivery, DG-150 part change drain and DG-150 daily change
+    // summary (the reviewed exemptions above).
+    "notification-services.mjs": 7,
     "operator-export-services.mjs": 1,
     // DG-143 reader change marks: the visit (gates directly with
     // c.authenticate(tx)).
@@ -1477,8 +1491,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   // DG-399 sign-in settings two more: the test sign-in return's probe spend
   // and result record, which no session reaches. DG-521 one more: the
   // daily request answer pruning. DG-596 one more: the operator's chart
-  // formula conversion. DG-150 one more: the part change drain.
-  assert.equal(exempted.length, 59);
+  // formula conversion. DG-150 one more: the part change drain. DG-150
+  // slice 2 one more: the daily change summary claim.
+  assert.equal(exempted.length, 60);
 });
 
 test("evidence time is taken before the first directory request", async () => {

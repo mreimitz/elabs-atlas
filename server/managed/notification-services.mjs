@@ -33,6 +33,8 @@ import {
   LAST_CHECK,
   NOT_INELIGIBLE,
 } from "./repositories/subject-eligibility.mjs";
+import { sendThroughMail } from "./mail.mjs";
+import { partChangeDigestEmail, partChangeEmail } from "./atlas-email.mjs";
 
 /**
  * DG-143 step 3: the owner inbox. An entry tells the owner of a document of
@@ -178,6 +180,22 @@ export const OWNERSHIP_EVENTS = Object.freeze(["owner-handover"]);
 export const FEEDBACK_EVENTS = Object.freeze(["feedback-fixed"]);
 /** DG-309: the most fixed items one `feedback-fixed` entry lists. */
 export const FEEDBACK_FIXED_ITEMS = 30;
+/**
+ * DG-150: whether a person also gets email about the part changes in their
+ * inbox: `off` (the default), `each` (one email per change) or `daily` (one
+ * summary a day). Only `part-republished` and `part-withdrawn` changes are
+ * emailed (an `override-source-changed` entry comes with a
+ * `part-republished` one and is not counted twice).
+ */
+export const EMAIL_MODES = Object.freeze(["off", "each", "daily"]);
+const EMAILED_EVENTS = Object.freeze(["part-republished", "part-withdrawn"]);
+/**
+ * DG-150: a daily summary waits at least this long after the last one, so a
+ * job that also runs at every start sends at most about one a day.
+ */
+export const CHANGE_DIGEST_GAP_HOURS = 20;
+/** DG-150: the most people one `change-digest` run claims per transaction. */
+const DIGEST_BATCH = 100;
 /** The collaboration events a person can switch off (Settings › Personal). */
 export const NOTIFICATION_EVENTS = Object.freeze([
   ...COMMENT_EVENTS,
@@ -449,7 +467,11 @@ async function overrideSourceChanged(
  * `notification-fanout-truncated` is logged (`logger`), once per change.
  * Resolves to the number of entries written.
  */
-async function writePartChange(tx, notice, { content, logger, cap }) {
+async function writePartChange(
+  tx,
+  notice,
+  { content, logger, cap, written = null },
+) {
   let using = (
     await usingDocuments(tx, notice.partId, notice.excluded, cap)
   ).filter((row) => row.id !== notice.parentId);
@@ -464,6 +486,10 @@ async function writePartChange(tx, notice, { content, logger, cap }) {
     });
   }
   if (!using.length) return 0;
+  // DG-150: how many documents of each recipient the change names.
+  if (written)
+    for (const row of using)
+      written.set(row.owner_id, (written.get(row.owner_id) ?? 0) + 1);
   await insertEntries(tx, using, {
     partId: notice.partId,
     publicationId: notice.publicationId,
@@ -505,7 +531,11 @@ function logSafely(logger, event) {
  * test double) or the schema has no queue (before migration 158): the
  * caller then writes the entries in `tx`, as before.
  */
-async function queuePartChange(tx, notice, { content, logger, cap }) {
+async function queuePartChange(
+  tx,
+  notice,
+  { content, logger, cap, mail, origin },
+) {
   if (typeof tx.afterCommit !== "function") return false;
   if (!(await historySchema(tx)).partChangeNotices) return false;
   const id = randomUUID();
@@ -525,7 +555,14 @@ async function queuePartChange(tx, notice, { content, logger, cap }) {
     ],
   );
   tx.afterCommit((store) =>
-    drainPartNotices(store, { ids: [id], content, logger, cap }),
+    drainPartNotices(store, {
+      ids: [id],
+      content,
+      logger,
+      cap,
+      mail,
+      origin,
+    }),
   );
   return true;
 }
@@ -542,6 +579,13 @@ async function queuePartChange(tx, notice, { content, logger, cap }) {
  * (`part-change-notice-failed`, its code only); the others go on. The
  * entries of a change name the people who use the part when it is drained,
  * not when it was queued. Resolves `{ drained, entries, failed }`.
+ *
+ * DG-150 S2: with a `mail` port whose system sender can send and the public
+ * `origin`, each recipient who chose `each` (and is not suspended and has not
+ * lost eligibility) also gets one email per change, after the transaction
+ * that wrote their entries committed (`sendChangeEmails`): at most once, a
+ * failed send is not repeated. The sends run in the background unless
+ * `waitForMail`, which adds `emailed` (sent) and `emailFailed` to the result.
  */
 export async function drainPartNotices(
   store,
@@ -551,13 +595,19 @@ export async function drainPartNotices(
     logger = null,
     cap = NOTIFICATION_RECIPIENT_CAP,
     limit = 1000,
+    mail = null,
+    origin = null,
+    waitForMail = false,
   } = {},
 ) {
   const result = { drained: 0, entries: 0, failed: 0 };
   const wanted = ids === null ? null : ids.map(requireUuid);
   const skipped = [];
+  const sender = changeMail(mail, origin);
+  const emails = [];
   for (let i = 0; wanted ? i < wanted.length : i < limit; i++) {
-    let found = false;
+    let found = false,
+      pending = [];
     try {
       await store.transaction(async (tx) => {
         found = false;
@@ -576,6 +626,7 @@ export async function drainPartNotices(
         const row = rows[0];
         if (!row) return;
         found = row.id;
+        const written = sender ? new Map() : null;
         result.entries += await writePartChange(
           tx,
           {
@@ -586,8 +637,15 @@ export async function drainPartNotices(
             excluded: row.excluded_ids,
             parentId: row.parent_document_id,
           },
-          { content, logger, cap },
+          { content, logger, cap, written },
         );
+        pending = written?.size
+          ? (await eachRecipients(tx, [...written.keys()])).map((r) => ({
+              objectId: r.object_id,
+              event: row.event,
+              documents: written.get(r.id),
+            }))
+          : [];
       });
     } catch (e) {
       result.failed++;
@@ -601,7 +659,190 @@ export async function drainPartNotices(
       continue;
     }
     if (found) result.drained++;
-    else if (wanted === null) break;
+    emails.push(...pending);
+    if (!found && wanted === null) break;
+  }
+  if (emails.length) {
+    const sending = sendChangeEmails(sender, origin, emails, logger, (m) =>
+      partChangeEmail({ event: m.event, documents: m.documents, origin }),
+    );
+    if (waitForMail) {
+      const sent = await sending;
+      result.emailed = sent.sent;
+      result.emailFailed = sent.failed;
+    } else sending.catch(() => {});
+  }
+  return result;
+}
+
+/**
+ * DG-150: the mail port when change emails can go: its system sender can
+ * send (no SMTP settings, no change email) and the configured public origin
+ * gives the link. Null otherwise.
+ */
+function changeMail(mail, origin) {
+  if (mail?.capabilities?.sendAsSystem !== true) return null;
+  if (typeof origin !== "string" || !origin) return null;
+  return mail;
+}
+
+/**
+ * DG-150: of the people `ids`, those who chose `each`, are not suspended and
+ * have not lost eligibility (stored evidence, subject-eligibility.mjs):
+ * `{ id, object_id }`. None before migration 159.
+ */
+async function eachRecipients(tx, ids) {
+  if (!(await historySchema(tx)).notificationEmail) return [];
+  const { rows } = await tx.query(
+    `SELECT s.id, s.object_id
+       FROM unnest($1::uuid[]) AS r(id)
+       JOIN public.subjects s ON s.id=r.id
+       JOIN public.notification_settings n ON n.subject_id=s.id
+       ${LAST_CHECK}
+      WHERE n.email_mode='each'
+        AND s.suspended_at IS NULL AND ${NOT_INELIGIBLE}
+      ORDER BY s.id`,
+    [ids],
+  );
+  return rows;
+}
+
+/**
+ * DG-150: sends `emails` (`{ objectId, ... }`, the message made by
+ * `design`) one after the other from the system sender, never failing:
+ * a refused or failed send is counted and dropped. Logs
+ * `part-change-email` with the counts only, never an address or a name.
+ */
+async function sendChangeEmails(mail, origin, emails, logger, design) {
+  const counts = { sent: 0, failed: 0 };
+  for (const email of emails) {
+    let outcome;
+    try {
+      outcome = await sendThroughMail(mail, {
+        from: { kind: "system" },
+        to: { objectId: String(email.objectId).toLowerCase() },
+        message: design(email),
+      });
+    } catch {
+      outcome = null;
+    }
+    if (outcome?.status === "sent") counts.sent++;
+    else counts.failed++;
+  }
+  logSafely(logger, { event: "part-change-email", ...counts });
+  return counts;
+}
+
+/**
+ * DG-150: the daily job `change-digest`. Each person who chose `daily` (not
+ * suspended, not ineligible) and whose last summary is at least
+ * CHANGE_DIGEST_GAP_HOURS before `now` is claimed in a transaction that
+ * moves `digest_through` to `now` only while it still holds the value read
+ * (so two processes running the job claim a person once), at most
+ * DIGEST_BATCH people per transaction, at most `limit` in all. After that
+ * transaction commits, each claimed person with part change entries in the
+ * window (`digest_through` before, `now`] gets one summary: how many parts
+ * changed and in how many of their documents. A window whose entries the
+ * inbox already trimmed counts only what is left. Without a system sender
+ * or an origin, or before migration 159, nothing is claimed or sent.
+ * Resolves `{ claimed, emailed, emailFailed }`.
+ */
+export async function sendChangeDigests(
+  store,
+  {
+    mail = null,
+    origin = null,
+    logger = null,
+    now = new Date(),
+    limit = 10000,
+  } = {},
+) {
+  const result = { claimed: 0, emailed: 0, emailFailed: 0 };
+  const sender = changeMail(mail, origin);
+  if (!sender) return result;
+  const cutoff = new Date(now).toISOString();
+  let after = "00000000-0000-0000-0000-000000000000";
+  while (result.claimed < limit) {
+    let claimed = [],
+      digests = [];
+    await store.transaction(async (tx) => {
+      claimed = [];
+      digests = [];
+      if (!(await historySchema(tx)).notificationEmail) return;
+      ({ rows: claimed } = await tx.query(
+        `WITH due AS (
+           SELECT n.subject_id, n.digest_through AS since, s.object_id
+             FROM public.notification_settings n
+             JOIN public.subjects s ON s.id=n.subject_id
+             ${LAST_CHECK}
+            WHERE n.email_mode='daily' AND n.subject_id>$2
+              AND s.suspended_at IS NULL AND ${NOT_INELIGIBLE}
+              AND (n.digest_through IS NULL
+                   OR n.digest_through<=$1::timestamptz - make_interval(hours => $4::int))
+            ORDER BY n.subject_id
+            LIMIT $3)
+         UPDATE public.notification_settings n
+            SET digest_through=$1::timestamptz
+           FROM due
+          WHERE n.subject_id=due.subject_id
+            AND n.email_mode='daily'
+            AND n.digest_through IS NOT DISTINCT FROM due.since
+         RETURNING n.subject_id AS id, due.since, due.object_id`,
+        [
+          cutoff,
+          after,
+          Math.min(DIGEST_BATCH, limit - result.claimed),
+          CHANGE_DIGEST_GAP_HOURS,
+        ],
+      ));
+      if (!claimed.length) return;
+      ({ rows: digests } = await tx.query(
+        `SELECT c.id, c.object_id,
+                count(DISTINCT x.part_document_id)::int AS parts,
+                count(DISTINCT x.document_id)::int AS documents
+           FROM unnest($1::uuid[], $2::uuid[], $3::timestamptz[])
+                AS c(id, object_id, since)
+           JOIN public.notification_entries x
+             ON x.recipient_id=c.id
+            AND x.event=ANY($4::text[])
+            AND x.created_at>COALESCE(c.since, $5::timestamptz - interval '1 day')
+            AND x.created_at<=$5::timestamptz
+          GROUP BY c.id, c.object_id
+          ORDER BY c.id`,
+        [
+          claimed.map((r) => r.id),
+          claimed.map((r) => r.object_id),
+          claimed.map((r) => r.since),
+          EMAILED_EVENTS,
+          cutoff,
+        ],
+      ));
+    });
+    if (!claimed.length) break;
+    result.claimed += claimed.length;
+    after = claimed
+      .map((r) => r.id)
+      .sort()
+      .at(-1);
+    if (!digests.length) continue;
+    const sent = await sendChangeEmails(
+      sender,
+      origin,
+      digests.map((d) => ({
+        objectId: d.object_id,
+        parts: d.parts,
+        documents: d.documents,
+      })),
+      logger,
+      (m) =>
+        partChangeDigestEmail({
+          parts: m.parts,
+          documents: m.documents,
+          origin,
+        }),
+    );
+    result.emailed += sent.sent;
+    result.emailFailed += sent.failed;
   }
   return result;
 }
@@ -658,6 +899,8 @@ function drainOptions(content, notices) {
     content,
     logger: notices?.logger ?? null,
     cap: notices?.cap ?? NOTIFICATION_RECIPIENT_CAP,
+    mail: notices?.mail ?? null,
+    origin: notices?.origin ?? null,
   };
 }
 
@@ -1130,6 +1373,10 @@ function requireInboxActor(actor, apiKey) {
 }
 
 export function createInbox(config) {
+  // DG-150: whether change email can go (a system sender and the public
+  // origin); the settings report it so the choice can say why it is off.
+  const emailAvailable =
+    changeMail(config.mail, config.changeEmailOrigin) !== null;
   const c = config.context ?? createServiceContext(config),
     sources =
       config.sources ?? createSourceSelection({ ...config, context: c });
@@ -1815,39 +2062,70 @@ export function createInbox(config) {
       });
     },
 
-    /** GET /api/v1/me/notification-settings: the event kinds switched off. */
+    /**
+     * GET /api/v1/me/notification-settings: the event kinds switched off and,
+     * DG-150, the email choice and whether change email can go at all.
+     */
     settings({ actor, apiKey = false }) {
       requireInboxActor(actor, apiKey);
       return c.store.read(async (tx) => {
         await c.authenticate(tx, actor);
-        return settingsOf(tx, actor);
+        return settingsOf(tx, actor, emailAvailable);
       });
     },
 
     /**
      * PUT /api/v1/me/notification-settings: replaces the switched-off kinds
-     * (each one of NOTIFICATION_EVENTS, no repeats).
+     * (each one of NOTIFICATION_EVENTS, no repeats) and, DG-150, sets the
+     * email choice when `email` is given (one of EMAIL_MODES; absent keeps
+     * it). Choosing `daily` starts the summary window now; choosing it again
+     * keeps the window. A choice is kept while change email is unavailable,
+     * so it applies once the deployment sends mail.
      */
-    setSettings({ actor, offEvents, apiKey = false }) {
+    setSettings({ actor, offEvents, email, apiKey = false }) {
       requireInboxActor(actor, apiKey);
       if (
         !Array.isArray(offEvents) ||
         offEvents.some((e) => !NOTIFICATION_EVENTS.includes(e)) ||
-        new Set(offEvents).size !== offEvents.length
+        new Set(offEvents).size !== offEvents.length ||
+        (email !== undefined && !EMAIL_MODES.includes(email))
       )
         throw new StoreError("invalid-input");
       const ordered = NOTIFICATION_EVENTS.filter((e) => offEvents.includes(e));
       return c.store.transaction(async (tx) => {
         await c.authenticate(tx, actor);
-        await tx.query(
-          `INSERT INTO public.notification_settings (subject_id, off_events)
-           VALUES ($1, $2::text[])
-           ON CONFLICT (subject_id)
-           DO UPDATE SET off_events=EXCLUDED.off_events,
-                         updated_at=clock_timestamp()`,
-          [actor.id, ordered],
-        );
-        return settingsOf(tx, actor);
+        if (email === undefined)
+          await tx.query(
+            `INSERT INTO public.notification_settings (subject_id, off_events)
+             VALUES ($1, $2::text[])
+             ON CONFLICT (subject_id)
+             DO UPDATE SET off_events=EXCLUDED.off_events,
+                           updated_at=clock_timestamp()`,
+            [actor.id, ordered],
+          );
+        else {
+          if (!(await historySchema(tx)).notificationEmail)
+            throw new StoreError("store-unavailable");
+          await tx.query(
+            `INSERT INTO public.notification_settings
+                    (subject_id, off_events, email_mode, digest_through)
+             VALUES ($1, $2::text[], $3,
+                     CASE WHEN $3=$4 THEN clock_timestamp() END)
+             ON CONFLICT (subject_id)
+             DO UPDATE SET off_events=EXCLUDED.off_events,
+                           email_mode=EXCLUDED.email_mode,
+                           digest_through=CASE
+                             WHEN EXCLUDED.email_mode=$4
+                              AND notification_settings.email_mode<>$4
+                             THEN clock_timestamp()
+                             ELSE notification_settings.digest_through END,
+                           updated_at=clock_timestamp()`,
+            // The mode as a parameter: no quoted literal, so the grant
+            // check (managed-db-roles) reads every column the upsert sets.
+            [actor.id, ordered, email, "daily"],
+          );
+        }
+        return settingsOf(tx, actor, emailAvailable);
       });
     },
   });
@@ -1867,14 +2145,18 @@ async function watchState(tx, actor, documentId) {
   return value;
 }
 
-async function settingsOf(tx, actor) {
+async function settingsOf(tx, actor, emailAvailable) {
+  const email = (await historySchema(tx)).notificationEmail;
   const { rows } = await tx.query(
-    `SELECT off_events FROM public.notification_settings WHERE subject_id=$1`,
+    `SELECT off_events${email ? ", email_mode" : ""}
+       FROM public.notification_settings WHERE subject_id=$1`,
     [actor.id],
   );
   const off = rows[0]?.off_events ?? [];
   const value = {
     offEvents: NOTIFICATION_EVENTS.filter((e) => off.includes(e)),
+    email: rows[0]?.email_mode ?? "off",
+    emailAvailable,
   };
   validateManagedModel("NotificationSettings", value);
   return value;

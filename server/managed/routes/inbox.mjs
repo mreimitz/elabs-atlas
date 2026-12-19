@@ -48,8 +48,9 @@ import {
  *   DocumentWatch; a document the caller may not comment on (not read) is
  *   404 `not-found`
  * - `GET /api/v1/me/notification-settings` → 200 NotificationSettings
- * - `PUT /api/v1/me/notification-settings` `{ offEvents }` → 200
- *   NotificationSettings
+ * - `PUT /api/v1/me/notification-settings` `{ offEvents, email? }` → 200
+ *   NotificationSettings (DG-150: `email` is `off`, `each` or `daily`;
+ *   absent keeps the choice)
  *
  * No audit row: these are the person's own preferences.
  */
@@ -91,8 +92,8 @@ export function inboxAdapter({ inbox, pagination, tenantId } = {}) {
     setWatch: ({ actor, documentId, state }) =>
       inbox.setWatch({ actor, documentId, state }),
     settings: ({ actor }) => inbox.settings({ actor }),
-    setSettings: ({ actor, offEvents }) =>
-      inbox.setSettings({ actor, offEvents }),
+    setSettings: ({ actor, offEvents, email }) =>
+      inbox.setSettings({ actor, offEvents, ...emailChoice(email) }),
   });
 }
 
@@ -184,8 +185,13 @@ export function mcpInboxAdapter({
           setWatch: ({ actor, documentId, state }) =>
             inbox.setWatch({ actor, documentId, state, apiKey: true }),
           settings: ({ actor }) => inbox.settings({ actor, apiKey: true }),
-          setSettings: ({ actor, offEvents }) =>
-            inbox.setSettings({ actor, offEvents, apiKey: true }),
+          setSettings: ({ actor, offEvents, email }) =>
+            inbox.setSettings({
+              actor,
+              offEvents,
+              ...emailChoice(email),
+              apiKey: true,
+            }),
         }
       : {}),
     // DG-488: the Home reads, same admission; never the mark.
@@ -365,6 +371,11 @@ function choice({ unsafe }, run) {
 }
 
 /** Exactly the one named key in `body`. */
+/** DG-150: the email choice travels only when given; absent keeps it. */
+function emailChoice(email) {
+  return email === undefined ? {} : { email };
+}
+
 function only(body, key) {
   const keys = Object.keys(body);
   if (keys.length !== 1 || keys[0] !== key) throw invalid();
@@ -565,9 +576,17 @@ export const inboxRoutes = defineRoutes([
     path: SETTINGS,
     maxBodyBytes: JSON_BODY_BYTES,
     handler: choice({ unsafe: true }, ({ actor, body, inbox }) => {
-      const offEvents = only(body, "offEvents");
+      // DG-150: `offEvents`, and the email choice when it is given.
+      const keys = Object.keys(body);
+      if (
+        !keys.includes("offEvents") ||
+        keys.some((key) => key !== "offEvents" && key !== "email")
+      )
+        throw invalid();
+      const { offEvents, email } = body;
       if (!Array.isArray(offEvents)) throw invalid();
-      return inbox.setSettings({ actor, offEvents });
+      if (email !== undefined && typeof email !== "string") throw invalid();
+      return inbox.setSettings({ actor, offEvents, ...emailChoice(email) });
     }),
   },
 ]);

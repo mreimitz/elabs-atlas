@@ -917,18 +917,30 @@ test("the watch and settings parsers accept the contract and refuse other shapes
       () => ui.parseDocumentWatch(bad),
       /Unexpected managed response/,
     );
-  assert.deepEqual(ui.parseNotificationSettings({ offEvents: [] }), {
+  const email = { email: "off", emailAvailable: false };
+  assert.deepEqual(ui.parseNotificationSettings({ offEvents: [], ...email }), {
     offEvents: [],
+    ...email,
   });
-  assert.deepEqual(ui.parseNotificationSettings({ offEvents: COLLABORATION }), {
-    offEvents: COLLABORATION,
-  });
+  for (const mode of ["off", "each", "daily"])
+    assert.deepEqual(
+      ui.parseNotificationSettings({
+        offEvents: COLLABORATION,
+        email: mode,
+        emailAvailable: true,
+      }),
+      { offEvents: COLLABORATION, email: mode, emailAvailable: true },
+    );
   for (const bad of [
-    { offEvents: ["part-withdrawn"] },
-    { offEvents: ["comment-new", "comment-new"] },
-    { offEvents: "comment-new" },
-    { offEvents: [...COLLABORATION, "comment-new"] },
-    { offEvents: [], extra: 1 },
+    { offEvents: ["part-withdrawn"], ...email },
+    { offEvents: ["comment-new", "comment-new"], ...email },
+    { offEvents: "comment-new", ...email },
+    { offEvents: [...COLLABORATION, "comment-new"], ...email },
+    { offEvents: [], extra: 1, ...email },
+    { offEvents: [] },
+    { offEvents: [], email: "weekly", emailAvailable: true },
+    { offEvents: [], email: "off", emailAvailable: "yes" },
+    { offEvents: [], email: "off" },
   ])
     assert.throws(
       () => ui.parseNotificationSettings(bad),
@@ -947,19 +959,37 @@ test("the client reads and writes Watch and the switches with the CSRF token", a
     [`PUT /api/v1/documents/${DOC}/watch`]: () =>
       respond(200, { state: "watch" }),
     "GET /api/v1/me/notification-settings": () =>
-      respond(200, { offEvents: [] }),
+      respond(200, { offEvents: [], email: "off", emailAvailable: true }),
     "PUT /api/v1/me/notification-settings": () =>
-      respond(200, { offEvents: ["comment-new"] }),
+      respond(200, {
+        offEvents: ["comment-new"],
+        email: "daily",
+        emailAvailable: true,
+      }),
   });
   const client = ui.createManagedClient(fetcher);
   assert.deepEqual(await client.documentWatch(DOC), { state: "default" });
   assert.deepEqual(await client.setDocumentWatch(DOC, "watch"), {
     state: "watch",
   });
-  assert.deepEqual(await client.notificationSettings(), { offEvents: [] });
-  assert.deepEqual(await client.setNotificationSettings(["comment-new"]), {
-    offEvents: ["comment-new"],
+  assert.deepEqual(await client.notificationSettings(), {
+    offEvents: [],
+    email: "off",
+    emailAvailable: true,
   });
+  const stored = {
+    offEvents: ["comment-new"],
+    email: "daily",
+    emailAvailable: true,
+  };
+  assert.deepEqual(
+    await client.setNotificationSettings(["comment-new"]),
+    stored,
+  );
+  assert.deepEqual(
+    await client.setNotificationSettings(["comment-new"], "daily"),
+    stored,
+  );
   await assert.rejects(client.documentWatch("nope"), {
     code: "invalid-request",
   });
@@ -969,6 +999,10 @@ test("the client reads and writes Watch and the switches with the CSRF token", a
     [
       [`PUT /api/v1/documents/${DOC}/watch`, { state: "watch" }],
       ["PUT /api/v1/me/notification-settings", { offEvents: ["comment-new"] }],
+      [
+        "PUT /api/v1/me/notification-settings",
+        { offEvents: ["comment-new"], email: "daily" },
+      ],
     ],
   );
   for (const call of writes)

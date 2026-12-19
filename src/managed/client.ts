@@ -116,6 +116,8 @@ import {
   type UsedInPage,
   type InboxEntry,
   type NotificationEvent,
+  type NotificationSettings,
+  type ChangeEmailMode,
   type WatchState,
   type InboxUnread,
   type PublicationSnapshot,
@@ -1845,14 +1847,19 @@ export interface ManagedClient {
     documentId: string,
     state: WatchState,
   ): Promise<{ state: WatchState }>;
-  /** DG-210 `GET /me/notification-settings`: the event kinds switched off. */
-  notificationSettings(
-    signal?: AbortSignal,
-  ): Promise<{ offEvents: NotificationEvent[] }>;
-  /** DG-210 `PUT /me/notification-settings`: replaces the switched-off kinds. */
+  /**
+   * DG-210 `GET /me/notification-settings`: the event kinds switched off;
+   * DG-150: the change email choice and whether the server sends it.
+   */
+  notificationSettings(signal?: AbortSignal): Promise<NotificationSettings>;
+  /**
+   * DG-210 `PUT /me/notification-settings`: replaces the switched-off kinds;
+   * DG-150: `email`, when given, sets the change email choice.
+   */
   setNotificationSettings(
     offEvents: readonly NotificationEvent[],
-  ): Promise<{ offEvents: NotificationEvent[] }>;
+    email?: ChangeEmailMode,
+  ): Promise<NotificationSettings>;
 
   // DG-73: administration. Every route answers a non-administrator 404.
   listAdminUsers(
@@ -3976,10 +3983,13 @@ export function createManagedClient(
       ),
     notificationSettings: async (signal) =>
       get(`${V1}/me/notification-settings`, parseNotificationSettings, signal),
-    setNotificationSettings: async (offEvents) =>
+    setNotificationSettings: async (offEvents, email) =>
       json(
         await command("PUT", `${V1}/me/notification-settings`, {
-          body: { offEvents: [...offEvents] },
+          body: {
+            offEvents: [...offEvents],
+            ...(email === undefined ? {} : { email }),
+          },
         }),
         parseNotificationSettings,
       ),

@@ -1048,6 +1048,8 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     "home_pins.updated_at": "UPDATE",
     "login_attempts.expires_at": "UPDATE",
     "move_previews.expires_at": "UPDATE",
+    "notification_settings.digest_through": "UPDATE",
+    "notification_settings.email_mode": "UPDATE",
     "notification_settings.off_events": "UPDATE",
     "notification_settings.updated_at": "UPDATE",
     "project_applications.comment": "UPDATE",

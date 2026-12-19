@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.116.0",
+    "version": "1.117.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -26834,7 +26834,7 @@
             "$ref": "#/components/responses/Error503"
           }
         },
-        "description": "The collaboration notification kinds the caller switched off (DG-210), in a fixed order. A switched-off kind adds no inbox entry for the caller; entries already listed stay. The part events of DG-143 cannot be switched off. Browser session only (managedSession), like every /api route; no personal API key. No query; no If-Match or Idempotency-Key (400). Reads only."
+        "description": "The collaboration notification kinds the caller switched off (DG-210), in a fixed order. A switched-off kind adds no inbox entry for the caller; entries already listed stay. The part events of DG-143 cannot be switched off. Also the change email choice (DG-150: off, each or daily; default off) and emailAvailable, false when this server has no system mail. Browser session only (managedSession), like every /api route; no personal API key. No query; no If-Match or Idempotency-Key (400). Reads only."
       },
       "put": {
         "operationId": "setNotificationSettings",
@@ -26860,7 +26860,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NotificationSettings"
+                "$ref": "#/components/schemas/NotificationSettingsChange"
               }
             }
           }
@@ -26916,7 +26916,7 @@
             "$ref": "#/components/responses/Error503"
           }
         },
-        "description": "Replaces the caller's switched-off kinds; each kind at most once. Body at most 1 KiB, exactly { offEvents }. Browser session only (managedSession), like every /api route; no personal API key. No query; no If-Match or Idempotency-Key (400). No audit row. 403 csrf-invalid for a missing or wrong Origin or X-CSRF-Token. Refused with 503 session-read-only during directory-outage grace."
+        "description": "Replaces the caller's switched-off kinds; each kind at most once. With email (off, each or daily, DG-150) also sets the change email choice; without it the choice is kept. Choosing daily starts the summary period then. Body at most 1 KiB, { offEvents } with optional email. Browser session only (managedSession), like every /api route; no personal API key. No query; no If-Match or Idempotency-Key (400). No audit row. 403 csrf-invalid for a missing or wrong Origin or X-CSRF-Token. Refused with 503 session-read-only during directory-outage grace."
       }
     },
     "/api/v1/me/pins": {
@@ -53984,7 +53984,7 @@
       },
       "NotificationSettings": {
         "type": "object",
-        "description": "DG-210: the collaboration notification kinds a person switched off.",
+        "description": "DG-210: the collaboration notification kinds a person switched off. DG-150: their change email choice and whether this server can send it.",
         "properties": {
           "offEvents": {
             "type": "array",
@@ -54003,6 +54003,45 @@
             },
             "maxItems": 8,
             "uniqueItems": true
+          },
+          "email": {
+            "type": "string",
+            "enum": ["off", "each", "daily"],
+            "description": "DG-150: email about new versions and withdrawals of parts the person's documents use: off (default), each (one email per change) or daily (one summary a day). The email carries counts and a link to Atlas, never part or document names."
+          },
+          "emailAvailable": {
+            "type": "boolean",
+            "description": "DG-150: false when this server has no system mail; then no change email is sent whatever the choice."
+          }
+        },
+        "required": ["offEvents", "email", "emailAvailable"],
+        "additionalProperties": false
+      },
+      "NotificationSettingsChange": {
+        "type": "object",
+        "description": "DG-210/DG-150: the body of setNotificationSettings. offEvents replaces the switched-off kinds; email, when given, sets the change email choice and is otherwise kept.",
+        "properties": {
+          "offEvents": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "comment-new",
+                "comment-reply",
+                "comment-mention",
+                "comment-resolved",
+                "comment-reopened",
+                "lock-takeover-request",
+                "review-requested",
+                "review-decided"
+              ]
+            },
+            "maxItems": 8,
+            "uniqueItems": true
+          },
+          "email": {
+            "type": "string",
+            "enum": ["off", "each", "daily"]
           }
         },
         "required": ["offEvents"],
@@ -57701,7 +57740,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.18.0"
+      "version": "5.19.0"
     },
     "limits": {
       "bodyBytes": 4259840,

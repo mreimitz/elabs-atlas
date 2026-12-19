@@ -357,8 +357,16 @@ function fakeAdapters({ overrides = {}, clock = Date.now } = {}) {
       // DG-335 E2a: the person's own watch and notification choices.
       watch: method("inbox.watch", { state: "default" }),
       setWatch: method("inbox.setWatch", { state: "watch" }),
-      settings: method("inbox.settings", { offEvents: [] }),
-      setSettings: method("inbox.setSettings", { offEvents: [] }),
+      settings: method("inbox.settings", {
+        offEvents: [],
+        email: "off",
+        emailAvailable: false,
+      }),
+      setSettings: method("inbox.setSettings", {
+        offEvents: [],
+        email: "off",
+        emailAvailable: false,
+      }),
     },
     // DG-335 E2a: the activity facade's adapters (the stats, views and Used
     // in routes' adapters and the MCP reader mark adapter).

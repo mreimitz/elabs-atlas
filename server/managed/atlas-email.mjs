@@ -559,6 +559,80 @@ export function assetShareEmail({ sharerName, assetName, noun, role, origin }) {
   });
 }
 
+/**
+ * DG-150: why a change email arrives and how to stop it, the same in both.
+ * It is not tied to a sign-in provider: these come from the system sender.
+ */
+const CHANGE_EMAIL_NOTE =
+  "You are receiving this because you chose email about changes to parts your documents use. To stop it, choose Never under Settings, Personal, Notifications in Atlas. Atlas never asks for your password by email.";
+const count = (value, what) => {
+  if (!Number.isSafeInteger(value) || value < 1)
+    throw new TypeError(`Invalid ${what}.`);
+  return value;
+};
+const documentsWord = (n) =>
+  n === 1 ? "one of your documents" : `${n} of your documents`;
+
+export const PART_UPDATED_EMAIL_SUBJECT =
+  "A part your documents use has a new version";
+export const PART_WITHDRAWN_EMAIL_SUBJECT =
+  "A part your documents use was withdrawn";
+
+/**
+ * DG-150 (lead decision 2026-12-19): one part change, for a person who chose
+ * email for each change. `event` is `part-republished` (a new version was
+ * approved) or `part-withdrawn` (it went to the trash); `documents` how many
+ * of the recipient's documents use the part (at least 1). Counts and a link
+ * to Atlas only: no part, document or person name, so the email shows
+ * nothing the recipient could not read when it arrives.
+ */
+export function partChangeEmail({ event, documents, origin }) {
+  const n = count(documents, "document count"),
+    url = home(origin);
+  const updated = event === "part-republished";
+  if (!updated && event !== "part-withdrawn")
+    throw new TypeError("Invalid event.");
+  const subject = updated
+    ? PART_UPDATED_EMAIL_SUBJECT
+    : PART_WITHDRAWN_EMAIL_SUBJECT;
+  const what = updated
+    ? `A part used in ${documentsWord(n)} has a new version.`
+    : `A part used in ${documentsWord(n)} was withdrawn: it went to the trash.`;
+  return message(subject, {
+    preheader: what,
+    eyebrow: "Part change",
+    headline: subject,
+    bodyHtml: `${esc(what)} Your inbox in Atlas says which part and which documents, and what to check.`,
+    action: "Open Atlas",
+    url,
+    noticeHtml: esc(CHANGE_EMAIL_NOTE),
+  });
+}
+
+export const PART_CHANGE_DIGEST_SUBJECT = "Changes to parts your documents use";
+
+/**
+ * DG-150: the daily summary, for a person who chose one email a day:
+ * `parts` parts changed since the last summary (new versions and
+ * withdrawals), used in `documents` of the recipient's documents. Counts
+ * and a link only, as `partChangeEmail`.
+ */
+export function partChangeDigestEmail({ parts, documents, origin }) {
+  const p = count(parts, "part count"),
+    n = count(documents, "document count"),
+    url = home(origin);
+  const what = `${p === 1 ? "One part" : `${p} parts`} used in ${documentsWord(n)} changed since your last summary.`;
+  return message(PART_CHANGE_DIGEST_SUBJECT, {
+    preheader: what,
+    eyebrow: "Daily summary",
+    headline: PART_CHANGE_DIGEST_SUBJECT,
+    bodyHtml: `${esc(what)} Your inbox in Atlas says which parts and which documents, and what to check.`,
+    action: "Open Atlas",
+    url,
+    noticeHtml: esc(CHANGE_EMAIL_NOTE),
+  });
+}
+
 /** DG-309: the most fixed items one fix notice lists by title. */
 export const FIX_NOTICE_TITLES = 30;
 const RELEASE_VERSION = /^[a-zA-Z0-9._+-]{1,128}$/;

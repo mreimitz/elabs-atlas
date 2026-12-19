@@ -4473,11 +4473,28 @@ export function parseDocumentWatch(value: unknown): { state: WatchState } {
   return { state: oneOf(v.state, "DocumentWatch.state", WATCH_STATES) };
 }
 
-/** DG-210: the event kinds the person switched off, in the server's order. */
-export function parseNotificationSettings(value: unknown): {
+/** DG-150: email about changes to parts the person's documents use. */
+export const CHANGE_EMAIL_MODES = ["off", "each", "daily"] as const;
+export type ChangeEmailMode = (typeof CHANGE_EMAIL_MODES)[number];
+
+export interface NotificationSettings {
   offEvents: NotificationEvent[];
-} {
-  const v = shape(value, "NotificationSettings", ["offEvents"]);
+  email: ChangeEmailMode;
+  emailAvailable: boolean;
+}
+
+/**
+ * DG-210: the event kinds the person switched off, in the server's order;
+ * DG-150: their change email choice and whether the server can send it.
+ */
+export function parseNotificationSettings(
+  value: unknown,
+): NotificationSettings {
+  const v = shape(value, "NotificationSettings", [
+    "offEvents",
+    "email",
+    "emailAvailable",
+  ]);
   if (
     !Array.isArray(v.offEvents) ||
     v.offEvents.length > NOTIFICATION_EVENTS.length
@@ -4492,7 +4509,14 @@ export function parseNotificationSettings(value: unknown): {
   );
   if (new Set(offEvents).size !== offEvents.length)
     fail("NotificationSettings.offEvents");
-  return { offEvents };
+  return {
+    offEvents,
+    email: oneOf(v.email, "NotificationSettings.email", CHANGE_EMAIL_MODES),
+    emailAvailable: boolean(
+      v.emailAvailable,
+      "NotificationSettings.emailAvailable",
+    ),
+  };
 }
 
 /** A part's state as one visit saw it (DG-143 reader marks). */

@@ -145,6 +145,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-inbox.test.mjs",
   // DG-150: its own database.
   "scripts/integration/managed-part-change-notices.test.mjs",
+  // DG-150 S2: its own database.
+  "scripts/integration/managed-change-email.test.mjs",
   "scripts/integration/managed-home-needs-since.test.mjs",
   "scripts/integration/managed-how-to-build-upgrade.test.mjs",
   "scripts/integration/managed-home-pins.test.mjs",

@@ -45,6 +45,7 @@ const PROBED = [
   "chart_conversions",
   "whiteboard_merges",
   "part_change_notices",
+  "notification_email",
 ];
 function lockServices(
   facts,

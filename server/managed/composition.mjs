@@ -70,6 +70,7 @@ import {
   createInbox,
   createNotifier,
   drainPartNotices,
+  sendChangeDigests,
 } from "./notification-services.mjs";
 import {
   mcpReaderMarksAdapter,
@@ -1379,12 +1380,6 @@ function composeWith({
         roleMaps,
         onCatalogChange: () => catalogChanged(),
       };
-      // DG-150: an approval (review services) or a trash (deletion and
-      // folder services) queues its part change; the drain after the commit
-      // logs the cut of a capped fan-out here.
-      const partNotices = {
-        logger: (event) => logSafely(logger ?? (() => {}), event),
-      };
       // DG-403: the mail port, its adapter chosen by ATLAS_MAIL (unset:
       // graph-delegated with Entra sign-in, else none). The services send
       // invitation, share, fix notice and announcement emails through it.
@@ -1400,6 +1395,16 @@ function composeWith({
       // DG-398: the Better Auth engine sends its password reset (and any
       // address confirmation) through the same port, from the system sender.
       identity.attachMail?.(mail);
+      // DG-150: an approval (review services) or a trash (deletion and
+      // folder services) queues its part change; the drain after the commit
+      // logs the cut of a capped fan-out here and, S2, emails the people who
+      // chose an email for each change, from the system sender, linking the
+      // configured public origin.
+      const partNotices = {
+        logger: (event) => logSafely(logger ?? (() => {}), event),
+        mail,
+        origin: identityConfig.origin,
+      };
       // DG-259: a product icon its catalog entry draws already writes no
       // catalog revision; only the review services and the starter seed
       // project a product's icon, so only they receive the reader.
@@ -1907,7 +1912,12 @@ function composeWith({
       }
       // DG-143 owner inbox: the signed-in person's entries, each checked
       // again at read time, paged with the read adapter's cursor pagination.
-      const inboxServices = (seams.createInbox ?? createInbox)(catalogConfig);
+      // DG-150: the settings say whether change email can go.
+      const inboxServices = (seams.createInbox ?? createInbox)({
+        ...catalogConfig,
+        mail,
+        changeEmailOrigin: identityConfig.origin,
+      });
       dependencies.inbox = inboxAdapter({
         inbox: inboxServices,
         pagination: cursors.pagination,
@@ -2001,6 +2011,19 @@ function composeWith({
           event: "part-change-drain",
           ...result,
         });
+      });
+      // DG-150: the daily summary email of part changes, for the people who
+      // chose one a day; claimed once per person even with several
+      // processes, and at most about once a day although it also runs at
+      // every start (CHANGE_DIGEST_GAP_HOURS).
+      dailyJobs.register("change-digest", async ({ now } = {}) => {
+        const result = await sendChangeDigests(store, {
+          mail,
+          origin: identityConfig.origin,
+          logger: partNotices.logger,
+          ...(now ? { now } : {}),
+        });
+        logSafely(logger ?? (() => {}), { event: "change-digest", ...result });
       });
       // DG-572: one line a day on how the operator's restore tests stand; the
       // recovery-test alert reads it (restore-test-status.mjs).

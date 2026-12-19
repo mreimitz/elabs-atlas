@@ -8,6 +8,7 @@ import {
 } from "../routes/comments.mjs";
 import { COMMENT_LIMITS } from "../comment-services.mjs";
 import {
+  EMAIL_MODES,
   NOTIFICATION_EVENTS,
   WATCH_STATES,
 } from "../notification-services.mjs";
@@ -460,8 +461,10 @@ const SETTINGS_OUTPUT = {
   type: "object",
   properties: {
     offEvents: { type: "array", items: { enum: NOTIFICATION_EVENTS } },
+    email: { enum: EMAIL_MODES },
+    emailAvailable: { type: "boolean" },
   },
-  required: ["offEvents"],
+  required: ["offEvents", "email", "emailAvailable"],
 };
 
 export function inboxFacade({ inbox, maxBodyBytes }) {
@@ -469,7 +472,7 @@ export function inboxFacade({ inbox, maxBodyBytes }) {
     name: "inbox",
     whenNot: "one document's threads; use comment_list.",
     result:
-      "`list`: `{verb, items, nextCursor}` (`InboxPage`); `unread`: `{verb, unread, more}`; `mark-read`: `{verb, entryId, read}`; `mark-all-read`: `{verb, allRead}`; `watch`, `set-watch`: `{verb, state}` (`DocumentWatch`); `settings`, `set-settings`: `{verb, offEvents}` (`NotificationSettings`); `needs`: `{verb, items, total}` (`NeedsPage`); `since`: `{verb, items, since, total}` (`SincePage`); `pins`, `set-pins`: `{verb, items}` (`PinList`); `setup`: `{verb, signedIn, hasKey, ownsAsset, follows, hidden}` (`HomeSetup`)",
+      "`list`: `{verb, items, nextCursor}` (`InboxPage`); `unread`: `{verb, unread, more}`; `mark-read`: `{verb, entryId, read}`; `mark-all-read`: `{verb, allRead}`; `watch`, `set-watch`: `{verb, state}` (`DocumentWatch`); `settings`, `set-settings`: `{verb, offEvents, email, emailAvailable}` (`NotificationSettings`); `needs`: `{verb, items, total}` (`NeedsPage`); `since`: `{verb, items, since, total}` (`SincePage`); `pins`, `set-pins`: `{verb, items}` (`PinList`); `setup`: `{verb, signedIn, hasKey, ownsAsset, follows, hidden}` (`HomeSetup`)",
     operation:
       "`listInbox`, `getInboxUnread`, `markInboxEntryRead`, `markAllInboxRead`, `getDocumentWatch`, `setDocumentWatch`, `getNotificationSettings`, `setNotificationSettings`, `listNeeds`, `listSince`, `getMyPins`, `setMyPins`, `getMySetup`",
     title: "Your inbox",
@@ -607,7 +610,7 @@ export function inboxFacade({ inbox, maxBodyBytes }) {
       settings: {
         hint: "read",
         summary:
-          "The collaboration notice kinds you switched off, in a fixed order: a switched-off kind adds no inbox entry for you (entries already listed stay). Notices about parts used in your documents cannot be switched off. Returns {offEvents}.",
+          "The collaboration notice kinds you switched off, in a fixed order: a switched-off kind adds no inbox entry for you (entries already listed stay). Notices about parts used in your documents cannot be switched off. email is whether those part notices also come by email: off, each (one email per change) or daily (one summary a day); the email gives counts and a link only. emailAvailable is false when this deployment sends no such email (no system mail sender). Returns {offEvents, email, emailAvailable}.",
         properties: {},
         example: {},
         errors: INBOX_READ_ERRORS,
@@ -619,7 +622,7 @@ export function inboxFacade({ inbox, maxBodyBytes }) {
         hint: "write",
         // DG-343: a repeat leaves the same state, so no retry key.
         idempotent: true,
-        summary: `Replaces the notice kinds you switched off (each at most once; [] switches every kind on again). Kinds: ${NOTIFICATION_EVENTS.join(", ")}. Returns {offEvents}.`,
+        summary: `Replaces the notice kinds you switched off (each at most once; [] switches every kind on again). Kinds: ${NOTIFICATION_EVENTS.join(", ")}. email, when given, sets whether notices about parts used in your documents also come by email (${EMAIL_MODES.join(", ")}); omit it to keep your choice. A choice is kept while emailAvailable is false and applies once the deployment sends mail. Returns {offEvents, email, emailAvailable}.`,
         properties: {
           offEvents: {
             type: "array",
@@ -628,13 +631,25 @@ export function inboxFacade({ inbox, maxBodyBytes }) {
             items: { enum: [...NOTIFICATION_EVENTS] },
             description: "Every kind to switch off; the others are on.",
           },
+          email: {
+            enum: [...EMAIL_MODES],
+            description:
+              "Email about changes to parts your documents use: off, each (one per change) or daily (one summary a day). Omit to keep it.",
+          },
         },
         required: ["offEvents"],
         example: { offEvents: ["comment-reopened"] },
         errors: INBOX_WRITE_ERRORS,
         output: SETTINGS_OUTPUT,
         run: ({ actor, args }) =>
-          choice(inbox, "setSettings")({ actor, offEvents: args.offEvents }),
+          choice(
+            inbox,
+            "setSettings",
+          )({
+            actor,
+            offEvents: args.offEvents,
+            ...(args.email === undefined ? {} : { email: args.email }),
+          }),
       },
       // DG-488: the Home reads, through the MCP inbox adapter (apiKey: true).
       needs: {

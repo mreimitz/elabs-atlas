@@ -110,8 +110,16 @@ function recorder({ fail = {} } = {}) {
       markAllRead: method("markAllRead", null),
       watch: method("watch", { state: "default" }),
       setWatch: method("setWatch", { state: "mute" }),
-      settings: method("settings", { offEvents: [] }),
-      setSettings: method("setSettings", { offEvents: ["mention"] }),
+      settings: method("settings", {
+        offEvents: [],
+        email: "off",
+        emailAvailable: false,
+      }),
+      setSettings: method("setSettings", {
+        offEvents: ["mention"],
+        email: "daily",
+        emailAvailable: true,
+      }),
     },
   };
 }
@@ -580,16 +588,30 @@ test("the inbox's notification choices call the MCP inbox adapter with writeErro
   assert.deepEqual(await run(inbox, { verb: "settings" }), {
     verb: "settings",
     offEvents: [],
+    email: "off",
+    emailAvailable: false,
   });
   assert.deepEqual(
     await run(inbox, { verb: "set-settings", offEvents: ["mention"] }),
-    { verb: "set-settings", offEvents: ["mention"] },
+    {
+      verb: "set-settings",
+      offEvents: ["mention"],
+      email: "daily",
+      emailAvailable: true,
+    },
   );
+  // DG-150: the email choice travels only when given.
+  await run(inbox, {
+    verb: "set-settings",
+    offEvents: ["mention"],
+    email: "daily",
+  });
   assert.deepEqual(adapters.calls, [
     ["watch", { actor: ACTOR, documentId: DOC }],
     ["setWatch", { actor: ACTOR, documentId: DOC, state: "mute" }],
     ["settings", { actor: ACTOR }],
     ["setSettings", { actor: ACTOR, offEvents: ["mention"] }],
+    ["setSettings", { actor: ACTOR, offEvents: ["mention"], email: "daily" }],
   ]);
   for (const verb of ["watch", "set-watch", "settings", "set-settings"])
     assert.equal(inbox.mapErrorFor({ verb }), writeError, verb);
@@ -645,6 +667,16 @@ test("the notification choice arguments are bounded before any call", () => {
     false,
   );
   assert.equal(valid(inbox, { verb: "set-settings" }), false);
+  for (const email of ["off", "each", "daily"])
+    assert.equal(
+      valid(inbox, { verb: "set-settings", offEvents: [], email }),
+      true,
+      email,
+    );
+  assert.equal(
+    valid(inbox, { verb: "set-settings", offEvents: [], email: "weekly" }),
+    false,
+  );
 });
 
 test("composition offers activity and trash over its route adapters", async () => {

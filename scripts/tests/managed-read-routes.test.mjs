@@ -496,7 +496,8 @@ test("single reads return ETags and pass decoded, validated IDs to the services"
     state.calls.map(({ name, ...rest }) => [name, rest]),
     [
       ["getFolder", { actor, folderId: ids[0] }],
-      ["getDocument", { actor, documentId: ids[2] }],
+      // DG-543: the document read asks for a merged whiteboard's forward to its target.
+      ["getDocument", { actor, documentId: ids[2], forward: true }],
       ["getRevision", { actor, documentId: ids[2], revisionId: ids[3] }],
       [
         "listDocuments",

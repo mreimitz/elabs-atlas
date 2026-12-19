@@ -245,6 +245,8 @@ test("in Markdown the sanitizer keeps code spans and escapes a lone <", () => {
 const PAIRING = "../../src/spec/story-pairing.mjs";
 /** DG-596: the formula language the compiler works document values out with. */
 const FORMULAS = "../../src/spec/document-formulas.mjs";
+/** DG-475: the figure heroes and styles a story step and a slide embed name. */
+const FIGURE_DISPLAY = "../../src/illustration/figure/display.mjs";
 test("the presentation modules run in a browser bundle: no Node APIs, only yaml and siblings", async () => {
   for (const name of [
     "story-source.mjs",
@@ -267,7 +269,9 @@ test("the presentation modules run in a browser bundle: no Node APIs, only yaml 
           // DG-441: the YAML write bounds the front matter is held to before it is parsed.
           specifier === "./safe-yaml.mjs" ||
           // DG-596: a document card's :calc[] value is worked out by the shared formula language.
-          specifier === FORMULAS,
+          specifier === FORMULAS ||
+          // DG-475: the figure display lists, a module that imports nothing.
+          specifier === FIGURE_DISPLAY,
         `${name} imports ${specifier}`,
       );
     assert.doesNotMatch(
@@ -284,6 +288,22 @@ test("the presentation modules run in a browser bundle: no Node APIs, only yaml 
     "utf8",
   );
   assert.doesNotMatch(pairing, /^\s*import\s/m, "story-pairing.mjs imports");
+  // DG-475: the figure display module imports nothing either and reaches no Node API.
+  const display = await readFile(
+    fileURLToPath(
+      new URL(
+        FIGURE_DISPLAY,
+        new URL("../../server/managed/", import.meta.url),
+      ),
+    ),
+    "utf8",
+  );
+  assert.doesNotMatch(display, /^\s*import\s/m, "display.mjs imports");
+  assert.doesNotMatch(
+    display,
+    /\bimport\(|\brequire\(|\bprocess\.|\bBuffer\b/,
+    "display.mjs",
+  );
   assert.doesNotMatch(
     pairing,
     /\bimport\(|\brequire\(|\bprocess\.|\bBuffer\b/,

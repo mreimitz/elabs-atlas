@@ -330,6 +330,9 @@ test("composition builds personal, proposal and move adapters over the same inst
   assert.deepEqual(Object.keys(dependencies.personal).sort(), [
     "catalogArea",
     "designArea",
+    // DG-603: one design system and the list of them, read through the personal adapter.
+    "designSystem",
+    "designSystems",
     "listShared",
     "pagination",
     "personal",

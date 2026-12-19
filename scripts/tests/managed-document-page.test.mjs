@@ -810,6 +810,8 @@ test("the client's source format and size limit follow the server's kind registr
       "chart",
       // DG-547: a theme package is a YAML source held as plain text.
       "design-package",
+      // DG-584: a table keeps its rows in a row store and is its own asset kind.
+      "table",
     ].sort(),
   );
   // DG-326: both design kinds are held as plain text, so a draft saves exactly what was typed

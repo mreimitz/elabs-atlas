@@ -257,6 +257,8 @@ test("the story facade exists only with a story adapter, with its verbs' costs a
       ["render", 6, "read", 6, false],
       // DG-335 E3: getStoryReadiness and importStoryTemplate.
       ["readiness", 3, "read", 3, false],
+      // DG-294 S3: which other stories use this story's sections.
+      ["used-by", 2, "read", 2, false],
       ["import-template", 6, "write", 6, true],
       // DG-227 (5.16.0): DG-228's template version operations.
       ["template-panel", 2, "read", 2, false],

@@ -5,7 +5,7 @@ import {
   storeThemeArtwork,
   storeThemeFonts,
 } from "./restore-details.mjs";
-import { namedByHistory } from "./restore-history.mjs";
+import { namedByHistory, planConversions } from "./restore-history.mjs";
 import { RESTORE_HISTORY_ACTION } from "./repositories/restore-history.mjs";
 import { themeArtworkHashes } from "./theme-artwork-services.mjs";
 import { themeFontHashes } from "./theme-font-services.mjs";
@@ -90,6 +90,33 @@ export async function writeDesignDefaults(
       requestId: audit.requestId,
     });
   await tx.restoreHistory.close();
+}
+
+/**
+ * DG-572 C6b: writes the records of the conversion of older charts (DG-557) that come back with
+ * the versions a unit wrote, at the end of its transaction: the converted versions first, then
+ * the charts that name them. `documents` is as `planConversions` takes it. Returns the number of
+ * records left out, by document.
+ */
+export async function writeConversions(tx, { documents, tenantId }) {
+  const sources = documents.flatMap((d) =>
+    d.convertedFrom ? [d.convertedFrom.sourceRevisionId] : [],
+  );
+  const here = sources.length
+    ? await tx.restoreHistory.revisionsHere({ revisionIds: sources, tenantId })
+    : new Map();
+  const planned = planConversions({
+    documents,
+    sourceHere: (documentId, revisionId) => here.get(revisionId) === documentId,
+  });
+  for (const r of planned.revisions)
+    await tx.restoreHistory.insertRevisionConversion(r);
+  for (const c of planned.charts)
+    await tx.restoreHistory.insertChartConversion({
+      chartId: c.chartId,
+      record: c,
+    });
+  return planned.leftOut;
 }
 
 /** What this server holds of all that the history of the `fresh` documents names. */

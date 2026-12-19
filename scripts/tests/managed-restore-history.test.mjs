@@ -9,6 +9,7 @@ import {
   historyRounds,
   namedByHistory,
   planFolderRequests,
+  planConversions,
   planRestoreHistory,
   readRestoreHistory,
   reportHistory,
@@ -1191,4 +1192,196 @@ test("the report says what became of the design defaults", () => {
     formatRestoreReport({ ...report, designDefaults: undefined }),
     /Default designs/,
   );
+});
+
+// DG-572 part C6b: the records of the conversion of older charts (DG-557).
+test("a version says what the conversion of older charts made it from; an older backup does not say", async () => {
+  const history = await readRestoreHistory(
+    section([
+      record({
+        revisions: [
+          version(5, DOC, 0),
+          version(6, DOC, 1, { converted: { authoredRevisionId: id(5) } }),
+          version(7, DOC, 2, { converted: { authoredRevisionId: null } }),
+          version(8, DOC, 3, { converted: null }),
+        ],
+      }),
+    ]),
+  );
+  assert.deepEqual(
+    [5, 6, 7, 8].map((n) => history.revisions.get(id(n)).converted),
+    [null, { authoredRevisionId: id(5) }, { authoredRevisionId: null }, null],
+  );
+  for (const converted of [{ authoredRevisionId: "five" }, {}, "yes"])
+    await assert.rejects(
+      readRestoreHistory(
+        section([record({ revisions: [version(6, DOC, 1, { converted })] })]),
+      ),
+      { code: "backup-manifest-invalid" },
+    );
+});
+
+const CHART = id(50),
+  WRITTEN_IN = id(51);
+/** A chart the conversion made from document WRITTEN_IN, restored under its own id. */
+const convertedChart = (over = {}) => ({
+  documentId: CHART,
+  kind: "chart",
+  create: true,
+  keepsId: true,
+  backedHeadRevisionId: id(60),
+  writtenHeadRevisionId: id(70),
+  keptHead: false,
+  versions: [],
+  headConversion: { authoredRevisionId: null },
+  convertedFrom: {
+    documentId: WRITTEN_IN,
+    sourceRevisionId: id(61),
+    chartRevisionId: id(60),
+    blockId: null,
+    sourceName: "sales",
+    sourceTitle: null,
+    sourceHash: sha("chart"),
+    occurrence: 0,
+    changedFromPublication: false,
+    createdAt: at(5),
+  },
+  ...over,
+});
+const sourceHere = (documentId, revisionId) =>
+  documentId === WRITTEN_IN && revisionId === id(61);
+
+test("a chart that never changed: the version the restore writes counts as the conversion's", () => {
+  const planned = planConversions({
+    documents: [convertedChart()],
+    sourceHere,
+  });
+  assert.deepEqual(planned.revisions, [
+    { revisionId: id(70), documentId: CHART, authoredRevisionId: null },
+  ]);
+  assert.equal(planned.charts.length, 1);
+  assert.equal(planned.charts[0].chartId, CHART);
+  assert.equal(planned.charts[0].chartRevisionId, id(70));
+  assert.equal(planned.charts[0].sourceRevisionId, id(61));
+  assert.equal(planned.charts[0].createdAt, at(5));
+  assert.equal(planned.leftOut.size, 0);
+});
+
+test("a converted document's versions count as the conversion's only with the version a person saved", () => {
+  const document = {
+    ...convertedChart(),
+    documentId: DOC,
+    kind: "doc",
+    convertedFrom: null,
+    headConversion: { authoredRevisionId: id(5) },
+    backedHeadRevisionId: id(6),
+    writtenHeadRevisionId: id(6),
+    keptHead: true,
+    versions: [
+      { revisionId: id(4), converted: null },
+      { revisionId: id(5), converted: null },
+      { revisionId: id(6), converted: { authoredRevisionId: id(5) } },
+    ],
+  };
+  // The newest version is kept as it was: its own record, not the details', names it once.
+  assert.deepEqual(
+    planConversions({ documents: [document], sourceHere }).revisions,
+    [{ revisionId: id(6), documentId: DOC, authoredRevisionId: id(5) }],
+  );
+  // The restore adds a version on top: it stands for the backed one.
+  const added = { ...document, keptHead: false, writtenHeadRevisionId: id(9) };
+  added.versions = document.versions.slice(0, 2);
+  assert.deepEqual(
+    planConversions({ documents: [added], sourceHere }).revisions,
+    [{ revisionId: id(9), documentId: DOC, authoredRevisionId: id(5) }],
+  );
+  // Without the version a person saved, it reads as their edit, and is counted.
+  const alone = { ...added, versions: [] };
+  const planned = planConversions({ documents: [alone], sourceHere });
+  assert.deepEqual(planned.revisions, []);
+  assert.deepEqual([...planned.leftOut], [[DOC, 1]]);
+});
+
+test("a chart record needs its first version and the version it was written in", () => {
+  // Changed since: its first version came back in the history.
+  const changed = convertedChart({
+    headConversion: null,
+    versions: [{ revisionId: id(60), converted: { authoredRevisionId: null } }],
+    backedHeadRevisionId: id(62),
+  });
+  const planned = planConversions({ documents: [changed], sourceHere });
+  assert.deepEqual(
+    planned.revisions.map((r) => r.revisionId),
+    [id(60)],
+  );
+  assert.equal(planned.charts[0].chartRevisionId, id(60));
+  // Changed since, but its first version did not come back.
+  const lost = convertedChart({
+    headConversion: null,
+    backedHeadRevisionId: id(62),
+  });
+  assert.deepEqual(
+    [...planConversions({ documents: [lost], sourceHere }).leftOut],
+    [[CHART, 1]],
+  );
+  // The version it was written in is not on this server.
+  const nowhere = planConversions({
+    documents: [convertedChart()],
+    sourceHere: () => false,
+  });
+  assert.equal(nowhere.revisions.length, 1);
+  assert.equal(nowhere.charts.length, 0);
+  assert.deepEqual([...nowhere.leftOut], [[CHART, 1]]);
+});
+
+test("a live document keeps its records; one under a new id starts without them", () => {
+  const appended = planConversions({
+    documents: [convertedChart({ create: false, keepsId: false })],
+    sourceHere,
+  });
+  assert.deepEqual(appended, {
+    revisions: [],
+    charts: [],
+    leftOut: new Map(),
+  });
+  const renamed = planConversions({
+    documents: [convertedChart({ keepsId: false })],
+    sourceHere,
+  });
+  assert.deepEqual(renamed.revisions, []);
+  assert.deepEqual(renamed.charts, []);
+  assert.deepEqual([...renamed.leftOut], [[CHART, 2]]);
+  // An older backup records none: nothing to write, nothing left out.
+  const older = planConversions({
+    documents: [convertedChart({ headConversion: null, convertedFrom: null })],
+    sourceHere,
+  });
+  assert.deepEqual(older, { revisions: [], charts: [], leftOut: new Map() });
+});
+
+test("the report counts the chart conversion records left out", () => {
+  const report = {
+    mode: "apply",
+    planDigest: sha("plan"),
+    manifestHash: sha("manifest"),
+    scope: { notRestored: [] },
+    backupLacks: [],
+    summary: { created: 1 },
+    items: [
+      {
+        path: "team/Sales.yaml",
+        sourceDocumentId: CHART,
+        action: "create",
+        result: "created",
+        title: "Sales",
+        conversionsLeftOut: 2,
+      },
+    ],
+  };
+  assert.match(
+    formatRestoreReport(report),
+    /Sales.*2 chart conversion records left out/,
+  );
+  delete report.items[0].conversionsLeftOut;
+  assert.doesNotMatch(formatRestoreReport(report), /conversion/);
 });

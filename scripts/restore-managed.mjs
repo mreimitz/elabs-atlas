@@ -511,6 +511,9 @@ export function formatRestoreReport(report, { titles = true } = {}) {
         .map(([key, label]) => `${item.details[key]} ${label}`),
       ...historyWords(item.history),
       item.picturesRefused ? `${item.picturesRefused} pictures refused` : null,
+      item.conversionsLeftOut
+        ? `${item.conversionsLeftOut} chart conversion records left out`
+        : null,
       item.code,
     ]
       .filter(Boolean)

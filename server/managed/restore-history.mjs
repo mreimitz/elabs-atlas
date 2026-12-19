@@ -213,6 +213,13 @@ const revisionRecord = shape({
       byteLength: count,
     }),
   ),
+  // DG-557: the version a person saved that the conversion of older charts made this one
+  // from (null for a chart's first), or null when a person saved it. An older backup does
+  // not say.
+  converted: (v) =>
+    v === undefined
+      ? null
+      : maybe(shape({ authoredRevisionId: maybe(uuid) }))(v),
 });
 const oneOf = (...values) => is((v) => values.includes(v));
 /**
@@ -1163,6 +1170,85 @@ export const sameHistory = (a, b) => {
 };
 
 /** Why a folder request is left out, as the report says it (DG-572 C3c). */
+/**
+ * DG-572 part C6b: which records of the conversion of older charts (DG-557) come back with the
+ * versions a restore unit wrote, and how many are left out. Without them the converted versions
+ * would read as a person's edits, and a chart would no longer find the place it was written.
+ *
+ * A record comes back only on a document the restore creates under its own id: a live
+ * document keeps its own records, and one that comes back under a new id starts without any.
+ * A version counts as written by the conversion only when the version a person saved it was
+ * made from came back with it (or it is a chart's first version, made from none). The current
+ * version a restore adds on top stands for the backed one: it carries the same text. A chart
+ * keeps its record only when its first version is that record's own conversion and the version
+ * it was written in is on this server.
+ *
+ * `documents` lists, for each document the unit wrote, `{documentId, kind, create, keepsId,
+ * backedHeadRevisionId, writtenHeadRevisionId, keptHead, versions, headConversion,
+ * convertedFrom}`: `versions` the earlier versions written, `[{revisionId, converted}]`, in
+ * order (with the current one last when `keptHead`), and the last two as the backup's details
+ * hold them. `sourceHere(documentId, revisionId)` says whether that version is on this server
+ * once the unit is written. Returns `{revisions, charts, leftOut}`, `leftOut` a Map from a
+ * document's id to the number of its records left out.
+ */
+export function planConversions({ documents, sourceHere }) {
+  const revisions = [],
+    charts = [],
+    leftOut = new Map();
+  const leave = (id, n = 1) => leftOut.set(id, (leftOut.get(id) ?? 0) + n);
+  for (const d of documents) {
+    const backed = new Map();
+    for (const v of d.versions)
+      if (v.converted) backed.set(v.revisionId, v.converted.authoredRevisionId);
+    const headId = d.keptHead
+      ? d.backedHeadRevisionId
+      : d.writtenHeadRevisionId;
+    if (d.headConversion && !backed.has(headId))
+      backed.set(headId, d.headConversion.authoredRevisionId);
+    const records = backed.size + (d.convertedFrom ? 1 : 0);
+    // A live document keeps its own records.
+    if (!records || !d.create) continue;
+    if (!d.keepsId) {
+      leave(d.documentId, records);
+      continue;
+    }
+    const written = new Set(d.versions.map((v) => v.revisionId));
+    written.add(d.writtenHeadRevisionId);
+    const accepted = new Set();
+    for (const [revisionId, authored] of backed) {
+      if (
+        written.has(revisionId) &&
+        (authored === null || (written.has(authored) && !backed.has(authored)))
+      ) {
+        revisions.push({
+          revisionId,
+          documentId: d.documentId,
+          authoredRevisionId: authored,
+        });
+        accepted.add(revisionId);
+      } else leave(d.documentId);
+    }
+    const c = d.convertedFrom;
+    if (!c) continue;
+    const chartRevisionId = d.versions.some(
+      (v) => v.revisionId === c.chartRevisionId,
+    )
+      ? c.chartRevisionId
+      : c.chartRevisionId === d.backedHeadRevisionId
+        ? d.writtenHeadRevisionId
+        : null;
+    if (
+      d.kind === "chart" &&
+      c.documentId !== d.documentId &&
+      accepted.has(chartRevisionId) &&
+      sourceHere(c.documentId, c.sourceRevisionId)
+    )
+      charts.push({ ...c, chartId: d.documentId, chartRevisionId });
+    else leave(d.documentId);
+  }
+  return { revisions, charts, leftOut };
+}
+
 export const FOLDER_REQUEST_REASONS = Object.freeze([
   "readers-not-in-backup",
   "publishing-in-progress",

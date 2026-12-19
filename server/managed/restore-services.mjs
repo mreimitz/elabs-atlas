@@ -69,6 +69,7 @@ import {
   writeFolderRequest,
   peopleHere,
   writeDesignDefaults,
+  writeConversions,
 } from "./restore-history-write.mjs";
 import {
   RESTORE_APPEND_ACTION,
@@ -2296,6 +2297,36 @@ export function createRestoreServices(config) {
       await writer?.before();
       await write(0);
       await writer?.after();
+      // DG-572 C6b: what the conversion of older charts wrote comes back with its versions.
+      const conversionsLeftOut = await writeConversions(tx, {
+        tenantId: c.settings.tenantId,
+        documents: ordered.map((run) => {
+          const { local: l, report } = run,
+            d = backed.of.get(l.sourceDocumentId);
+          return {
+            documentId: results.get(run).documentId,
+            kind: l.kind,
+            create: report.action === "create",
+            keepsId:
+              report.action === "create" && report.targetDocumentId !== null,
+            backedHeadRevisionId: l.sourceRevisionId,
+            writtenHeadRevisionId: results.get(run).revisionId,
+            keptHead: keepsHead(run),
+            versions: (writer ? (run.history?.revisionIds ?? []) : []).map(
+              (revisionId) => ({
+                revisionId,
+                converted: releases.revisions.get(revisionId).converted,
+              }),
+            ),
+            headConversion: d.headConversion ?? null,
+            convertedFrom: d.convertedFrom ?? null,
+          };
+        }),
+      });
+      for (const run of ordered) {
+        const n = conversionsLeftOut.get(results.get(run).documentId);
+        if (n) results.get(run).conversionsLeftOut = n;
+      }
       if (writer?.picturesRefused()) {
         const first = results.get(ordered[0]);
         first.picturesRefused =

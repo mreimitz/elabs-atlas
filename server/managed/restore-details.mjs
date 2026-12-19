@@ -318,6 +318,9 @@ export async function readRestoreDetails(details, locals) {
       publishedAs: null,
       memberOfPackage: null,
       packageDraftMembers: [],
+      // DG-557's records: what the conversion of older charts wrote. An older backup does not say.
+      headConversion: null,
+      convertedFrom: null,
     };
     if (contentFiles.has(id)) {
       const c = await readRecord(
@@ -367,6 +370,13 @@ export async function readRestoreDetails(details, locals) {
         draftDocumentId: uuid(m.draftDocumentId),
         createdAt: time(m.createdAt),
       }));
+      if (c.headConversion)
+        d.headConversion = {
+          authoredRevisionId: uuidOrNull(
+            object(c.headConversion).authoredRevisionId,
+          ),
+        };
+      if (c.convertedFrom) d.convertedFrom = convertedFromOf(c.convertedFrom);
     }
     // What the text shows: the blocks it names, each at the version the document showed.
     const named = new Set(kind === "doc" ? blockIdsOf(source) : []);
@@ -429,6 +439,32 @@ export async function readRestoreDetails(details, locals) {
 }
 
 const DEFAULT_KINDS = ["theme", "story-template", "document-design"];
+/** Where a converted chart was written before (DG-557), as the backup recorded it. */
+function convertedFromOf(value) {
+  const v = object(value);
+  const name = textOrNull(v.sourceName),
+    title = textOrNull(v.sourceTitle);
+  if (
+    typeof v.changedFromPublication !== "boolean" ||
+    !Number.isSafeInteger(v.occurrence) ||
+    v.occurrence < 0 ||
+    !SHA256.test(text(v.sourceHash))
+  )
+    invalid();
+  return {
+    documentId: uuid(v.documentId),
+    sourceRevisionId: uuid(v.sourceRevisionId),
+    chartRevisionId: uuid(v.chartRevisionId),
+    blockId: uuidOrNull(v.blockId),
+    sourceName: name,
+    sourceTitle: title,
+    sourceHash: v.sourceHash,
+    occurrence: v.occurrence,
+    changedFromPublication: v.changedFromPublication,
+    createdAt: time(v.createdAt),
+  };
+}
+
 function designDefaultsOf(value) {
   return list(value.choices).map((c) => {
     object(c);

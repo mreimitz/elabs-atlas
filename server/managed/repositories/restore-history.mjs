@@ -680,6 +680,61 @@ export function restoreHistoryRepositories(tx) {
           [draftId, m.documentId, m.draftDocumentId, at(m.createdAt)],
         );
       },
+      /** DG-572 C6b: of `revisionIds`, those this tenant holds, as a Map to their document. */
+      async revisionsHere({ revisionIds, tenantId }) {
+        requireUuid(tenantId);
+        const list = ids([...new Set(revisionIds)]),
+          out = new Map();
+        for (let from = 0; from < list.length; from += MAX_IDS)
+          for (const r of (
+            await tx.query(
+              "SELECT r.id,r.document_id FROM revisions r JOIN documents d ON d.id=r.document_id JOIN subjects s ON s.id=d.owner_id AND s.tenant_id=$2 WHERE r.id=ANY($1::uuid[])",
+              [list.slice(from, from + MAX_IDS), tenantId],
+            )
+          ).rows)
+            out.set(r.id, r.document_id);
+        return out;
+      },
+      /**
+       * DG-572 C6b: version `revisionId` of `documentId`, written in this transaction, was
+       * written by the conversion of older charts from `authoredRevisionId` (DG-557).
+       */
+      async insertRevisionConversion({
+        revisionId,
+        documentId,
+        authoredRevisionId,
+      }) {
+        tx.write();
+        ids([revisionId, documentId]);
+        if (authoredRevisionId !== null) requireUuid(authoredRevisionId);
+        const { rowCount } = await tx.query(
+          "INSERT INTO revision_conversions(revision_id,document_id,authored_revision_id,saved_at) SELECT r.id,r.document_id,$3::uuid,r.created_at FROM revisions r WHERE r.id=$1 AND r.document_id=$2",
+          [revisionId, documentId, authoredRevisionId],
+        );
+        if (rowCount !== 1) throw new StoreError("not-found");
+      },
+      /** DG-572 C6b: where chart `chartId` was written before it was converted, with its date. */
+      async insertChartConversion({ chartId, record: c }) {
+        tx.write();
+        ids([chartId, c.chartRevisionId, c.documentId, c.sourceRevisionId]);
+        if (c.blockId !== null) requireUuid(c.blockId);
+        await tx.query(
+          "INSERT INTO chart_conversions(chart_id,chart_revision_id,document_id,source_revision_id,block_id,source_name,source_title,source_hash,occurrence,changed_from_publication,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)",
+          [
+            chartId,
+            c.chartRevisionId,
+            c.documentId,
+            c.sourceRevisionId,
+            c.blockId,
+            c.sourceName,
+            c.sourceTitle,
+            c.sourceHash,
+            c.occurrence,
+            c.changedFromPublication,
+            at(c.createdAt),
+          ],
+        );
+      },
     },
   };
 }

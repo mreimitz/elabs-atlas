@@ -364,8 +364,9 @@ export function designRecordRepositories(tx) {
         ).rows;
         const documents = (
           await tx.query(
-            "SELECT id,kind,deleted_at IS NULL AS live FROM documents WHERE id=ANY($1::uuid[])",
-            [ids(documentIds)],
+            // Only this tenant's documents: a choice never names another tenant's design.
+            "SELECT d.id,d.kind,d.deleted_at IS NULL AS live FROM documents d JOIN subjects s ON s.id=d.owner_id AND s.tenant_id=$2 WHERE d.id=ANY($1::uuid[])",
+            [ids(documentIds), tenantId],
           )
         ).rows;
         const current = (

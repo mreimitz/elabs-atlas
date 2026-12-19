@@ -9,6 +9,7 @@ import { BACKUP_MANIFEST_NAME } from "../../server/managed/backup-export-service
 import { createAssetServices } from "../../server/managed/asset-services.mjs";
 import { createByteStore } from "../../server/managed/byte-store.mjs";
 import { createCommentServices } from "../../server/managed/comment-services.mjs";
+import { createChartConversionServices } from "../../server/managed/chart-conversion-services.mjs";
 import { createContentServices } from "../../server/managed/content-services.mjs";
 import { DESIGN_DEFAULT_SEED_AUDIT_ACTION } from "../../server/managed/starter-seed.mjs";
 import { withRestoreWorld } from "./helpers/restore-world.mjs";
@@ -847,4 +848,100 @@ test("a restore brings back the design default choices and the current default",
     const later = await cli(operator, ["--all"], backup);
     assert.deepEqual(later.designDefaults.keptCurrent, ["story-template"]);
     assert.deepEqual(later.designDefaults.madeCurrent, []);
+  }));
+
+test("a restore brings back what the conversion of older charts recorded", () =>
+  withRestoreWorld(async (world) => {
+    const {
+      client,
+      store,
+      members,
+      administrators,
+      person,
+      folder,
+      create,
+      lose,
+      exportBackup,
+      cli,
+    } = world;
+    const operator = await person("Operator", [members, administrators]),
+      bob = await person("Bob");
+    const team = await folder("Team", bob);
+    const report = await create(
+      bob,
+      team,
+      "Sales",
+      [
+        "---",
+        "title: Sales",
+        "---",
+        "# Sales",
+        "",
+        ':::chart{type=bar title="Revenue"}',
+        "Quarter,Revenue",
+        "Q1,10",
+        "Q2,12",
+        ":::",
+        "",
+      ].join("\n"),
+      { kind: "doc" },
+    );
+    const converted = await createChartConversionServices({
+      store,
+    }).convertDocument(report.id);
+    assert.equal(converted.status, "converted", JSON.stringify(converted));
+    const records = async () => {
+      const { rows: charts } = await client.query(
+        "SELECT d.id,d.head_revision_id,m.chart_revision_id,m.document_id,m.source_revision_id,m.source_title,m.source_hash,m.occurrence,m.changed_from_publication,m.created_at FROM documents d LEFT JOIN chart_conversions m ON m.chart_id=d.id WHERE d.parent_document_id=$1",
+        [report.id],
+      );
+      const { rows: versions } = await client.query(
+        "SELECT v.document_id,v.authored_revision_id,v.revision_id=d.head_revision_id AS head FROM revision_conversions v JOIN documents d ON d.id=v.document_id WHERE v.document_id=ANY($1::uuid[]) ORDER BY v.document_id=$2 DESC",
+        [[report.id, ...charts.map((c) => c.id)], report.id],
+      );
+      return { charts, versions };
+    };
+    const before = await records();
+    assert.equal(before.charts.length, 1);
+    const [chart] = before.charts;
+    // The document's current version and the chart's first are the conversion's.
+    assert.deepEqual(before.versions, [
+      {
+        document_id: report.id,
+        authored_revision_id: report.headRevisionId,
+        head: true,
+      },
+      { document_id: chart.id, authored_revision_id: null, head: true },
+    ]);
+    assert.equal(chart.source_revision_id, report.headRevisionId);
+    const backup = await exportBackup("backup");
+
+    await lose([report, chart]);
+    const preview = await cli(operator, ["--all"], backup);
+    const applied = await cli(
+      operator,
+      ["--all", "--apply", "--expect-plan", preview.planDigest],
+      backup,
+    );
+    for (const id of [report.id, chart.id]) {
+      const item = applied.items.find((i) => i.sourceDocumentId === id);
+      assert.equal(item?.result, "created", JSON.stringify(item));
+      assert.equal(item.documentId, id);
+      assert.equal(item.conversionsLeftOut, undefined);
+    }
+    // Both records come back: the versions the conversion wrote still read as its own, made
+    // from the version Bob saved, and the chart still names where it was written.
+    const after = await records();
+    assert.deepEqual(after.versions, before.versions);
+    // Where it was written; its own versions may come back under the restore's.
+    const place = ({
+      head_revision_id: _head,
+      chart_revision_id: _first,
+      ...c
+    }) => c;
+    assert.deepEqual(after.charts.map(place), before.charts.map(place));
+    assert.equal(
+      after.charts[0].chart_revision_id,
+      after.charts[0].head_revision_id,
+    );
   }));

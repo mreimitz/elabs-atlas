@@ -121,6 +121,10 @@ export const PURGE_FOREIGN_KEYS = Object.freeze({
   "chart_conversions.chart_conversions_chart_fk": "cascade",
   "chart_conversions.chart_conversions_source_fk": "cascade",
   "revision_conversions.revision_conversions_revision_fk": "owner",
+  // DG-543: the record of a merge goes with either board, whichever is
+  // purged first; an old link to the retired source then answers not-found.
+  "whiteboard_merges.whiteboard_merges_source_fk": "cascade",
+  "whiteboard_merges.whiteboard_merges_target_fk": "cascade",
   "revision_conversions.revision_conversions_authored_fk": "owner",
   // Folder-scoped rows.
   "folder_grants.folder_grants_folder_id_fkey": "owner",

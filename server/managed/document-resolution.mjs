@@ -871,8 +871,14 @@ export function createDocumentResolution(config) {
               throw new StoreError("unavailable");
             return null;
           }
+          // DG-543: a board merged into another keeps the publications consumers pinned:
+          // they show as published, their content read as before (facts.mjs
+          // `mergedPublication`).
+          const merged =
+            target.kind === "whiteboard" &&
+            (await tx.whiteboardMerges?.retiredInto(id));
           return hit(
-            "withdrawn",
+            merged ? "published" : "withdrawn",
             target,
             facts.revisions[p.revisionId],
             p,

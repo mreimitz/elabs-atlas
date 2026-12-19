@@ -192,6 +192,8 @@ const VALID_INPUT = Object.freeze({
   "GET stories-render-image": { query: "token=conformance" },
   "GET charts-render-image": { query: "token=conformance" },
   "GET whiteboard-export-link": { query: "token=conformance" },
+  // DG-543: the preview names the board to merge into.
+  "GET whiteboard-merge-preview": { query: `targetDocumentId=${SOME_ID}` },
   "GET design-drafts-preview-page": {
     query: `design=${SOME_ID}&sample=${SOME_ID}&scheme=light`,
   },
@@ -219,6 +221,9 @@ const VALID_INPUT = Object.freeze({
       scope: { type: "board" },
       scale: 1,
     },
+  },
+  "POST whiteboard-merges-start": {
+    body: { sourceDocumentId: SOME_ID, targetDocumentId: SOME_ID },
   },
   "POST document-lock-answer": {
     body: { requestedBy: SOME_ID, handOver: true },

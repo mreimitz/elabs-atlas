@@ -264,6 +264,8 @@ const LOCK_SITES = {
   // The claim, and the run-token check before a renewal, folder record,
   // completion or release.
   "repositories/starter-content.mjs": ["starter_content", "starter_content"],
+  // DG-543: a whiteboard merge row, before a stage records its progress.
+  "repositories/whiteboard-merges.mjs": ["whiteboard_merges"],
 };
 
 const hasUpdate = (table, column) =>
@@ -899,16 +901,22 @@ test("comparable privilege strings, as the PostgreSQL suite reads them", () => {
     "comment_entries.picture_id": "UPDATE",
     "comment_participants.last_read_at": "UPDATE",
     "comment_participants.muted": "UPDATE",
+    // DG-543: a whiteboard merge moves a thread and its pictures to the target.
+    "comment_pictures.document_id": "UPDATE",
     "comment_threads.anchor": "UPDATE",
     "comment_threads.anchor_label": "UPDATE",
+    "comment_threads.document_id": "UPDATE",
     "comment_threads.orphaned": "UPDATE",
     "comment_threads.orphaned_revision_id": "UPDATE",
+    "comment_threads.proposal_id": "UPDATE",
+    "comment_threads.publication_id": "UPDATE",
     "comment_threads.published_anchor": "UPDATE",
     "comment_threads.published_anchor_label": "UPDATE",
     "comment_threads.resolved_at": "UPDATE",
     "comment_threads.resolved_by": "UPDATE",
     "comment_threads.resolved_note": "UPDATE",
     "comment_threads.resolved_revision_id": "UPDATE",
+    "comment_threads.revision_id": "UPDATE",
     "comment_threads.status": "UPDATE",
     "document_folders.name": "UPDATE",
     "document_folders.parent_id": "UPDATE",

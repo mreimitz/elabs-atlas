@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard merge and consolidation"
 description: "An authorized author merges one board into another in Atlas: a preview of transferred content and affected references, transfer with remapped IDs, updates of every active reference, and retirement of the source only when a transaction-time check finds no blocker; the process is resumable after partial completion."
 tags: ["roadmap", "DG-543"]
-timestamp: "2026-12-19T12:07:25Z"
-status: "planned"
+timestamp: "2026-12-19T13:10:00Z"
+status: "active"
 depends_on: ["DG-541", "DG-542"]
 mcp: "excluded: board consolidation runs only in Atlas, from preview through source retirement (owner 2026-12-04)"
 ---

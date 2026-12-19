@@ -153,6 +153,9 @@ GRANT SELECT, INSERT ON public.copy_origins TO atlas_runtime;
 -- charts made.
 GRANT SELECT, INSERT ON public.revision_conversions TO atlas_runtime;
 GRANT SELECT, INSERT ON public.chart_conversions TO atlas_runtime;
+-- DG-543 (schema 156): the record of a whiteboard merged into another; its
+-- status and stages change while it runs.
+GRANT SELECT, INSERT, UPDATE ON public.whiteboard_merges TO atlas_runtime;
 GRANT SELECT, INSERT ON public.asset_objects TO atlas_runtime;
 GRANT SELECT, INSERT ON public.publications TO atlas_runtime;
 GRANT SELECT, INSERT ON public.publication_dependencies TO atlas_runtime;
@@ -435,15 +438,19 @@ GRANT UPDATE (sealed, hold_until, updated_at) ON public.held_directory_tokens TO
 -- (body cleared, deleted_at set; an edit or delete locks the entry FOR
 -- UPDATE); participants upsert their read mark and mute. Nothing is deleted
 -- here: rows go only with their document (ON DELETE CASCADE). Pictures are
--- insert-only. The author marker colour is an UPDATE of subjects, already
--- granted above. The backup role has no access.
+-- insert-only, except that a whiteboard merge (DG-543) moves a thread, and
+-- the pictures of its entries, to the board merged into: the thread's
+-- document, revision, publication and proposal, and the picture's document.
+-- The author marker colour is an UPDATE of subjects, already granted above.
+-- The backup role has no access.
 GRANT SELECT, INSERT ON public.comment_threads TO atlas_runtime;
-GRANT UPDATE (status, resolved_by, resolved_at, resolved_note, resolved_revision_id, anchor, anchor_label, orphaned, orphaned_revision_id, published_anchor, published_anchor_label) ON public.comment_threads TO atlas_runtime;
+GRANT UPDATE (status, resolved_by, resolved_at, resolved_note, resolved_revision_id, anchor, anchor_label, orphaned, orphaned_revision_id, published_anchor, published_anchor_label, document_id, revision_id, publication_id, proposal_id) ON public.comment_threads TO atlas_runtime;
 GRANT SELECT, INSERT ON public.comment_entries TO atlas_runtime;
 GRANT UPDATE (body, mentions, mention_groups, picture_id, edited_at, deleted_at) ON public.comment_entries TO atlas_runtime;
 GRANT SELECT, INSERT ON public.comment_participants TO atlas_runtime;
 GRANT UPDATE (last_read_at, muted) ON public.comment_participants TO atlas_runtime;
 GRANT SELECT, INSERT ON public.comment_pictures TO atlas_runtime;
+GRANT UPDATE (document_id) ON public.comment_pictures TO atlas_runtime;
 
 -- Search index (DG-245, schema 44): derived text of each document's head
 -- and current publication, upserted (INSERT ... ON CONFLICT DO UPDATE) by

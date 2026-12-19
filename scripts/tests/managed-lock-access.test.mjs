@@ -43,6 +43,7 @@ const PROBED = [
   "editing_locks",
   "design_packages",
   "chart_conversions",
+  "whiteboard_merges",
 ];
 function lockServices(
   facts,

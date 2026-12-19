@@ -809,6 +809,8 @@ export function createManagedTools({
   tags,
   blocks,
   whiteboards,
+  // DG-543: where a retired (merged) whiteboard went, for the whiteboard read.
+  whiteboardMerges,
   charts,
   // DG-584: the table row services (table-row-services.mjs).
   tableRows,
@@ -4543,6 +4545,7 @@ export function createManagedTools({
       writes,
       proposals,
       whiteboards,
+      whiteboardMerges,
       whiteboardExports,
       stories,
       // DG-536: the name of a picture the operation image adds.

@@ -695,6 +695,9 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/documents/{documentId}/views",
     "GET /api/v1/documents/{documentId}/watch",
     "GET /api/v1/documents/{documentId}/whiteboard-export",
+    "GET /api/v1/documents/{documentId}/whiteboard-merge-preview",
+    "GET /api/v1/documents/{documentId}/whiteboard-merged-into",
+    "GET /api/v1/documents/{documentId}/whiteboard-merges",
     "GET /api/v1/events",
     "GET /api/v1/file-import-service",
     "GET /api/v1/folder-publications",
@@ -752,6 +755,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/template-publications/{publicationId}/contract",
     "GET /api/v1/theme-artwork",
     "GET /api/v1/theme-fonts",
+    "GET /api/v1/whiteboard-merges/{mergeId}",
     "PATCH /api/v1/documents/{documentId}",
     "PATCH /api/v1/documents/{documentId}/media/folders/{folderId}",
     "PATCH /api/v1/documents/{documentId}/media/items/{itemId}",
@@ -820,6 +824,9 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/recovery/{resourceId}/owner",
     "POST /api/v1/stories",
     "POST /api/v1/stories/{documentId}/pdf",
+    "POST /api/v1/whiteboard-merges",
+    "POST /api/v1/whiteboard-merges/{mergeId}/abandon",
+    "POST /api/v1/whiteboard-merges/{mergeId}/resume",
     "PUT /api/v1/admin/design-defaults",
     "PUT /api/v1/admin/home/featured",
     "PUT /api/v1/admin/sign-in",
@@ -3650,7 +3657,28 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       // DG-491 (contract 1.113.0): only the person hides Home's setup list (owner
       // decision 2026-12-01).
       "home-setup-hide": "2026-12-01",
+      // DG-543 (contract 1.115.0): board consolidation runs only in Atlas, from the preview
+      // through the source's retirement (owner decision 2026-12-04).
+      "whiteboard-merge": "2026-12-04",
     },
+  );
+  // DG-543: every merge operation, the ones added later included, is in the exclusion;
+  // none reaches a tool (list() above refuses a referenced one).
+  const merge = exclusions.excluded.find(
+    (e) => e.family === "whiteboard-merge",
+  );
+  const mergeOperations = operations
+    .filter((op) => op.path.includes("/whiteboard-merge"))
+    .map((op) => op.operationId)
+    .sort();
+  assert.ok(
+    mergeOperations.length >= 7,
+    "the merge routes are in the contract",
+  );
+  assert.deepEqual(
+    [...merge.operations].sort(),
+    mergeOperations,
+    "every operation under a /whiteboard-merge path is excluded",
   );
 
   // Planned: an open roadmap item (not retired) brings the family to MCP;

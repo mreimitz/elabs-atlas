@@ -621,6 +621,8 @@ export function mcpAdapter({
   retries,
   homeFeatured,
   whiteboards,
+  // DG-543: where a retired (merged) whiteboard went, for the whiteboard read.
+  whiteboardMerges,
   charts,
   tableRows,
 } = {}) {
@@ -703,6 +705,8 @@ export function mcpAdapter({
     (blocks !== undefined && !hasMethods(blocks, BLOCK_SERVICE_METHODS)) ||
     (whiteboards !== undefined &&
       !hasMethods(whiteboards, ["resolve", "sources"])) ||
+    (whiteboardMerges !== undefined &&
+      !hasMethods(whiteboardMerges, ["forward"])) ||
     (charts !== undefined && !hasMethods(charts, ["render"])) ||
     (tableRows !== undefined &&
       !hasMethods(tableRows, ["list", "query", "add", "change", "remove"])) ||
@@ -816,6 +820,8 @@ export function mcpAdapter({
       blocks,
       // DG-533: the whiteboard tool's scope reads.
       whiteboards,
+      // DG-543: a read of a merged board answers the board it went into.
+      whiteboardMerges,
       // DG-560: the chart tool's pictures (verb render).
       charts,
       // DG-584: the table tool's rows.

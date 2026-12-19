@@ -448,6 +448,11 @@ export const TABLE_COVERAGE = Object.freeze({
     backup: "carried",
     restore: "restored",
   },
+  whiteboard_merges: {
+    backup: "excluded",
+    reason:
+      "the record of a whiteboard merged into another (DG-543); a restore brings back the merged board, and an old link to the retired original then answers not-found",
+  },
   revision_override_bases: {
     backup: "carried",
     restore: "restored",

@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.114.0",
+    "version": "1.115.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -12,6 +12,619 @@
     }
   ],
   "paths": {
+    "/api/v1/documents/{documentId}/whiteboard-merge-preview": {
+      "get": {
+        "operationId": "previewWhiteboardMerge",
+        "summary": "preview merging a whiteboard into another",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-543",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "targetDocumentId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhiteboardMergePreview"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "DG-543 (1.115.0): what merging whiteboard documentId into targetDocumentId would do, for a person who may edit both boards and move the source to the Trash (anyone else, an unknown, trashed or non-whiteboard document, is the same 404). placeable is false, with refusal, when the two boards cannot be placed together; comments counts the source's comment threads, which move with it. updates lists the documents (Markdown documents, stories, whiteboards) whose references the merge rewrites to the target; stays the documents that use only a publication of the source, which keep showing it; blockers what stops the source from retiring (approval-pending, cannot-edit, unsupported, unreadable as a count only, source-approval-pending). retireable is true when nothing blocks. activeMergeId names a merge of this source already running, else null. 409 conflict same-board, or too-many-references past 500 using documents. Reads only: no CSRF, ETag or audit."
+      }
+    },
+    "/api/v1/whiteboard-merges": {
+      "post": {
+        "operationId": "startWhiteboardMerge",
+        "summary": "merge a whiteboard into another",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-543",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartWhiteboardMerge"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhiteboardMerge"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "DG-543 (1.115.0): starts merging the source whiteboard into the target, or continues the merge of that source already running into the same target, and runs its stages in order: transfer (the source's content as one framed area on the target, its pictures filed into the target's Media, the charts it owns cloned for the target, its comment threads moved), references (each document that uses the source and the person may edit is changed to name the target, each in its own save), check (the uses are surveyed again), retire (the source moves to the Trash when nothing blocks). A blocker stops the merge at waiting, with blockers; the source stays until it is resolved and the merge resumed. The same rights as the preview; 404 to anyone else. 409 conflict same-board, already-merging (the source is being merged into another board), target-merging, source-receiving (another board is still being merged into the source), too-many-references or invalid (a board is no valid whiteboard); 409 precondition-failed when a board changed during transfer, try again. Every stage writes an audit entry whiteboard.merge.<stage>."
+      }
+    },
+    "/api/v1/whiteboard-merges/{mergeId}": {
+      "get": {
+        "operationId": "getWhiteboardMerge",
+        "summary": "read a whiteboard merge",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-543",
+        "parameters": [
+          {
+            "name": "mergeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhiteboardMerge"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "DG-543 (1.115.0): the merge record: to the person who started it; once it is done, to any reader of the target; otherwise to anyone who may edit either board. Only the person who started it sees the titles of the documents in blockers and updated; anyone else gets each blocker's type and count. Anyone else, or an unknown merge, is 404. Reads only."
+      }
+    },
+    "/api/v1/whiteboard-merges/{mergeId}/resume": {
+      "post": {
+        "operationId": "resumeWhiteboardMerge",
+        "summary": "run a waiting whiteboard merge on",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-543",
+        "parameters": [
+          {
+            "name": "mergeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyWhiteboardMergeCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhiteboardMerge"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "DG-543 (1.115.0): runs a waiting or interrupted merge on from its first stage not done; the references stage runs again, so documents that started using the source since are rewritten too. The body is {}. A done or abandoned merge is answered as it is. The start rights apply to the person resuming; 404 to anyone else."
+      }
+    },
+    "/api/v1/whiteboard-merges/{mergeId}/abandon": {
+      "post": {
+        "operationId": "abandonWhiteboardMerge",
+        "summary": "stop a whiteboard merge",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.write",
+        "x-work-item": "DG-543",
+        "parameters": [
+          {
+            "name": "mergeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmptyWhiteboardMergeCommand"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhiteboardMerge"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "DG-543 (1.115.0): stops a merge that is not finished; nothing it did is undone (the framed area stays on the target, rewritten documents keep naming the target, the source stays). The body is {}. A done or abandoned merge is answered as it is. Whoever may see the merge and edit either board; 404 to anyone else."
+      }
+    },
+    "/api/v1/documents/{documentId}/whiteboard-merges": {
+      "get": {
+        "operationId": "listUnfinishedWhiteboardMerges",
+        "summary": "list a whiteboard's unfinished merges",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-543",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhiteboardMergeList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "DG-543 (1.115.0): the merges not yet done or abandoned in which this whiteboard is the source or the target, for a person who may read it (an unknown or unreadable document is 404); each as getWhiteboardMerge answers it to that person. Reads only."
+      }
+    },
+    "/api/v1/documents/{documentId}/whiteboard-merged-into": {
+      "get": {
+        "operationId": "getWhiteboardMergedInto",
+        "summary": "find where a retired whiteboard went",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-543",
+        "parameters": [
+          {
+            "name": "documentId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WhiteboardMergedInto"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "DG-543 (1.115.0): the board a whiteboard retired by a finished merge went into (following later merges), for a person who may read that board; to anyone else, and for a board no merge retired, 404 as an unknown document. scope, optional, is a whiteboard scope as JSON (a frame, an area or a set of item IDs of the retired board); the answer then carries it moved onto the target: the merged area, or the same items under their new IDs. Reads only."
+      }
+    },
     "/api/v1/tables/{tableId}/rows": {
       "get": {
         "operationId": "listTableRows",
@@ -28316,6 +28929,304 @@
       }
     },
     "schemas": {
+      "StartWhiteboardMerge": {
+        "type": "object",
+        "description": "DG-543 (1.115.0): the board that leaves and the board it is merged into.",
+        "required": ["sourceDocumentId", "targetDocumentId"],
+        "properties": {
+          "sourceDocumentId": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid"
+          },
+          "targetDocumentId": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EmptyWhiteboardMergeCommand": {
+        "type": "object",
+        "description": "DG-543 (1.115.0): no input.",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "WhiteboardMergeDocument": {
+        "type": "object",
+        "description": "DG-543 (1.115.0): a document a merge changes or keeps.",
+        "required": ["documentId", "kind", "title"],
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "outcome": {
+            "enum": ["updated"]
+          }
+        },
+        "additionalProperties": false
+      },
+      "WhiteboardMergeBlocker": {
+        "type": "object",
+        "description": "DG-543 (1.115.0): what stops a merge's source from retiring. documentId, kind and title name a document only to the person merging; unreadable carries count only.",
+        "required": ["type"],
+        "properties": {
+          "type": {
+            "enum": [
+              "approval-pending",
+              "cannot-edit",
+              "unreadable",
+              "unsupported",
+              "unchanged",
+              "late-reference",
+              "permission-changed",
+              "source-approval-pending"
+            ]
+          },
+          "documentId": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1
+          },
+          "title": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
+      },
+      "WhiteboardMergePreview": {
+        "type": "object",
+        "description": "DG-543 (1.115.0): what a merge would do (previewWhiteboardMerge).",
+        "required": [
+          "source",
+          "target",
+          "placeable",
+          "comments",
+          "updates",
+          "stays",
+          "blockers",
+          "retireable",
+          "activeMergeId"
+        ],
+        "properties": {
+          "source": {
+            "$ref": "#/components/schemas/WhiteboardMergeBoard"
+          },
+          "target": {
+            "$ref": "#/components/schemas/WhiteboardMergeBoard"
+          },
+          "placeable": {
+            "type": "boolean"
+          },
+          "refusal": {
+            "type": "string",
+            "minLength": 1
+          },
+          "comments": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "updates": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/WhiteboardMergeDocument"
+            }
+          },
+          "stays": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/WhiteboardMergeDocument"
+            }
+          },
+          "blockers": {
+            "type": "array",
+            "maxItems": 504,
+            "items": {
+              "$ref": "#/components/schemas/WhiteboardMergeBlocker"
+            }
+          },
+          "retireable": {
+            "type": "boolean"
+          },
+          "activeMergeId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "WhiteboardMergeBoard": {
+        "type": "object",
+        "description": "DG-543 (1.115.0): one board of a merge.",
+        "required": ["id", "title"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "WhiteboardMerge": {
+        "type": "object",
+        "description": "DG-543 (1.115.0): a merge record. stages lists transfer, references, check and retire in order, each done or waiting. frameId names the framed area on the target once transfer is done. mine is true for the person who started it.",
+        "required": [
+          "id",
+          "status",
+          "sourceDocumentId",
+          "targetDocumentId",
+          "frameId",
+          "stages",
+          "blockers",
+          "updated",
+          "mine",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid"
+          },
+          "status": {
+            "enum": ["running", "waiting", "done", "abandoned"]
+          },
+          "sourceDocumentId": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid"
+          },
+          "targetDocumentId": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid"
+          },
+          "frameId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stages": {
+            "type": "array",
+            "maxItems": 4,
+            "items": {
+              "type": "object",
+              "required": ["stage", "state"],
+              "properties": {
+                "stage": {
+                  "enum": ["transfer", "references", "check", "retire"]
+                },
+                "state": {
+                  "enum": ["done", "waiting"]
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "blockers": {
+            "type": "array",
+            "maxItems": 504,
+            "items": {
+              "$ref": "#/components/schemas/WhiteboardMergeBlocker"
+            }
+          },
+          "updated": {
+            "type": "array",
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/WhiteboardMergeDocument"
+            }
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "additionalProperties": false
+      },
+      "WhiteboardMergeList": {
+        "type": "object",
+        "description": "DG-543 (1.115.0): a board's unfinished merges.",
+        "required": ["items"],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/WhiteboardMerge"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "WhiteboardMergedInto": {
+        "type": "object",
+        "description": "DG-543 (1.115.0): the board a retired whiteboard went into, and the asked scope moved onto it.",
+        "required": ["documentId"],
+        "properties": {
+          "documentId": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid"
+          },
+          "scope": {
+            "type": "object",
+            "description": "The asked scope moved onto the target, in the whiteboard scope grammar ({type: board}, {type: frame|object|layout|step, id}, {type: area, name}, {type: rect, rect}, or {type: steps, ids}).",
+            "propertyNames": {
+              "enum": ["type", "id", "name", "rect", "ids"]
+            },
+            "maxProperties": 3,
+            "additionalProperties": {}
+          }
+        },
+        "additionalProperties": false
+      },
       "TableRowFilter": {
         "type": "array",
         "maxItems": 20,
@@ -56736,7 +57647,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.16.0"
+      "version": "5.17.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -58267,6 +59178,21 @@
       "convention": "docs/managed-mcp.md#coverage-and-exclusions",
       "rule": "Every operation with x-status implemented is referenced by a tool's operations, or listed exactly once here: under excluded with its reason, date and the decision behind it (an owner decision, or the DG-330 seed list; the decision field says which), under planned with the open roadmap item that brings it to MCP, or under unclassified until the owner decides. scripts/tests/managed-contract.test.mjs enforces it; unclassified may only shrink.",
       "excluded": [
+        {
+          "family": "whiteboard-merge",
+          "reason": "Consolidating two boards runs only in Atlas, from the preview a person reads through the retirement of the source, so the person who merges sees every document it changes and every blocker before anything moves; an assistant can still read the boards and, after a merge, reads the target in place of the retired board.",
+          "decided": "2026-12-04",
+          "decision": "Owner decision 2026-12-04 (DG-543): whiteboard merge and consolidation run in Atlas only, from preview through source retirement; no MCP verb starts, resumes or stops a merge",
+          "operations": [
+            "previewWhiteboardMerge",
+            "startWhiteboardMerge",
+            "getWhiteboardMerge",
+            "resumeWhiteboardMerge",
+            "abandonWhiteboardMerge",
+            "listUnfinishedWhiteboardMerges",
+            "getWhiteboardMergedInto"
+          ]
+        },
         {
           "family": "auth",
           "reason": "Browser sign-in and the cookie session's CSRF token; an MCP client authenticates with a personal API key instead.",

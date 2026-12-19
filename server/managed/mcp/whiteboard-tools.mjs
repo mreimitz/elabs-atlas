@@ -329,6 +329,7 @@ export function whiteboardTools({
   writes,
   proposals,
   whiteboards,
+  whiteboardMerges,
   whiteboardExports,
   stories,
   media,
@@ -426,7 +427,50 @@ export function whiteboardTools({
           return at !== null && intersects(at, box);
         });
 
-  async function overview({ actor, args }) {
+  /**
+   * DG-543: the overview of a board retired by a merge is the overview of the board it went into
+   * (for someone who reads that board), its scope moved with it; `mergedFrom` names the board
+   * asked for. A revision of the retired board is not forwarded.
+   */
+  async function overview(context) {
+    try {
+      return await overviewOf(context);
+    } catch (error) {
+      const { actor, args } = context;
+      if (
+        storeCode(error) !== "not-found" ||
+        args.revisionId !== undefined ||
+        typeof whiteboardMerges?.forward !== "function"
+      )
+        throw error;
+      // The whole retired board is the frame it became, unless a selection reads the whole board.
+      const scope =
+        args.scope ??
+        (args.select === undefined ? { type: "board" } : undefined);
+      let moved;
+      try {
+        moved = await whiteboardMerges.forward({
+          actor,
+          documentId: args.documentId,
+          ...(scope === undefined ? {} : { scope }),
+        });
+      } catch (forwardError) {
+        if (storeCode(forwardError) === "not-found") throw error;
+        throw forwardError;
+      }
+      const answer = await overviewOf({
+        ...context,
+        args: {
+          ...args,
+          documentId: moved.documentId,
+          ...(moved.scope === undefined ? {} : { scope: moved.scope }),
+        },
+      });
+      return { ...answer, mergedFrom: args.documentId };
+    }
+  }
+
+  async function overviewOf({ actor, args }) {
     const scope = args.scope ?? { type: "board" };
     if (args.select !== undefined && scope.type !== "board")
       throw new ToolArgumentError([

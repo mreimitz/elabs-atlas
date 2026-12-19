@@ -38,6 +38,7 @@ import { scheduledJobRepositories } from "./scheduled-jobs.mjs";
 import { setupRepositories } from "./setup.mjs";
 import { emailRequestKeyRepositories } from "./email-request-keys.mjs";
 import { chartConversionRepositories } from "./chart-conversions.mjs";
+import { whiteboardMergeRepositories } from "./whiteboard-merges.mjs";
 export function attachRepositories(tx) {
   Object.assign(
     tx,
@@ -81,6 +82,7 @@ export function attachRepositories(tx) {
     setupRepositories(tx),
     emailRequestKeyRepositories(tx),
     chartConversionRepositories(tx),
+    whiteboardMergeRepositories(tx),
   );
   return tx;
 }

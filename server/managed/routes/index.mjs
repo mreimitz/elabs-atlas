@@ -18,6 +18,7 @@ import { referenceRoutes } from "./references.mjs";
 import { assetRoutes } from "./assets.mjs";
 import { usedInRoutes } from "./used-in.mjs";
 import { whiteboardRoutes } from "./whiteboards.mjs";
+import { whiteboardMergeRoutes } from "./whiteboard-merges.mjs";
 import { inboxRoutes } from "./inbox.mjs";
 import { readerMarkRoutes } from "./reader-marks.mjs";
 import { commentRoutes } from "./comments.mjs";
@@ -111,6 +112,8 @@ const coreRoutes = defineRoutes([
  * (`/api/me/*`, `/api/avatars/*`) are the same kind of exception (see routes/profile.mjs).
  * `usedInRoutes` (DG-143) list the documents that pin a document, filtered for the caller.
  * `whiteboardRoutes` (DG-537) answer which placements of a whiteboard the caller may see.
+ * `whiteboardMergeRoutes` (DG-543) merge one whiteboard into another and say where a retired
+ * board went; 503 until the composition provides `dependencies.whiteboardMerges`.
  * `inboxRoutes` (DG-143) list and mark the signed-in person's inbox entries (browser session).
  * `readerMarkRoutes` (DG-143) record a reader's visit and return the parts changed since the last one.
  * `commentRoutes` (DG-203) list, create, read, reply to, resolve and re-attach comment threads (browser session).
@@ -206,6 +209,7 @@ export const managedRouteFragments = Object.freeze([
   assetRoutes,
   usedInRoutes,
   whiteboardRoutes,
+  whiteboardMergeRoutes,
   inboxRoutes,
   readerMarkRoutes,
   exportRecordRoutes,

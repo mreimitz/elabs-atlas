@@ -249,7 +249,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // adds table_stores, table_rows with its 32 hash partitions,
   // table_row_changes and table_links (150, the table kind, and 151, the row
   // comment anchor, add none); 155 (DG-491, the home-setup migration) adds
-  // home_setup_hidden.
+  // home_setup_hidden; 156 (DG-543, the whiteboard merge) adds whiteboard_merges.
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",
@@ -275,6 +275,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
     "theme_fonts",
     "revision_conversions",
     "chart_conversions",
+    "whiteboard_merges",
     "table_stores",
     "table_rows",
     ...Array.from({ length: 32 }, (_, i) => `table_rows_p${i}`),

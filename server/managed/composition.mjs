@@ -45,6 +45,7 @@ import { storyReadinessAdapter } from "./routes/story-readiness.mjs";
 import { usedInAdapter } from "./routes/used-in.mjs";
 import { createUsedIn } from "./used-in-services.mjs";
 import { createWhiteboardScopes } from "./whiteboard-scope.mjs";
+import { createWhiteboardMerges } from "./whiteboard-merge-services.mjs";
 import { projectAdapter } from "./routes/projects.mjs";
 import { productAdapter } from "./routes/products.mjs";
 import {
@@ -389,6 +390,7 @@ export function domainReadAdapter({
   pagination,
   readServices,
   historyServices,
+  forwardOf,
 }) {
   if (typeof readServices?.revisionAuthors !== "function")
     throw new Error("Revision reads require the revision author projection.");
@@ -418,11 +420,26 @@ export function domainReadAdapter({
         position,
         limit,
       }),
-    getDocument: async ({ actor, documentId }) => {
-      const value = await readServices.authoringDocument({
-        actor,
-        documentId,
-      });
+    // DG-543: with `forward`, a whiteboard retired by a merge answers the board it went into,
+    // read with the caller's own rights (`value.id` names it). Only reads ask: a write to a
+    // retired board stays not-found.
+    getDocument: async ({ actor, documentId, forward = false }) => {
+      let value;
+      try {
+        value = await readServices.authoringDocument({ actor, documentId });
+      } catch (error) {
+        const target =
+          forward &&
+          error?.code === "not-found" &&
+          typeof forwardOf === "function"
+            ? await forwardOf({ documentId })
+            : null;
+        if (!target) throw error;
+        value = await readServices.authoringDocument({
+          actor,
+          documentId: target.documentId,
+        });
+      }
       return {
         value,
         etag: aggregateEtag({
@@ -1450,11 +1467,16 @@ function composeWith({
       const historyServices = (
         seams.createHistoryServices ?? createHistoryServices
       )({ ...catalogConfig, contentServices });
+      // DG-543: merging whiteboards; a read of a retired board answers the board it went into.
+      dependencies.whiteboardMerges = (
+        seams.createWhiteboardMerges ?? createWhiteboardMerges
+      )({ ...serviceConfig, contentServices });
       dependencies.reads = domainReadAdapter({
         tenantId,
         pagination: cursors.pagination,
         readServices,
         historyServices,
+        forwardOf: dependencies.whiteboardMerges.forwardOf,
       });
       // DG-57 step 2 write slice. Folder commands inspect selected principals
       // through the identity's own directory (identity.principals: the same
@@ -2482,6 +2504,8 @@ function composeWith({
           // DG-533: the whiteboard tool's scope reads and, DG-537, the states
           // of its placements (whiteboard-scope.mjs).
           whiteboards: dependencies.whiteboards,
+          // DG-543: a read of a merged board answers the board it went into.
+          whiteboardMerges: dependencies.whiteboardMerges,
           // DG-388 milestone 5: file_import and file_import_status over the file import
           // services' jobs (present only when the services were built with describeFailure).
           fileImports:

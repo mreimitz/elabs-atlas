@@ -57,9 +57,11 @@ const listDocuments = protectedRead(
 
 /** GET /api/v1/documents/{documentId}: authoring document with its ETag. */
 const getDocument = protectedRead({}, async ({ actor, params, reads }) => {
+  // DG-543: a whiteboard retired by a merge answers the board it went into (`id` names it).
   const { value, etag } = await reads.getDocument({
     actor,
     documentId: params.documentId,
+    forward: true,
   });
   return { body: value, etag };
 });

@@ -478,6 +478,36 @@ function chargedFolders(tx) {
 /** DG-332: the folder members this transaction's facts loads charged. */
 export const transactionFolderMembers = (tx) =>
   chargedFolderMembers.get(tx)?.total ?? 0;
+/**
+ * DG-543: a whiteboard merged into another goes to the Trash, but the documents and stories
+ * that pinned one of its publications keep that exact version ("historical pins stay exact").
+ * So the one publication a `publication.read` names, or that a read in its view names, is
+ * decided as if its board were out of the Trash when a done merge retired that board. Nothing
+ * else about a retired board changes: its head, its other actions and every list still see it
+ * in the Trash.
+ */
+async function mergedPublication(tx, facts, action, resource, operation) {
+  const publicationId = namedPublication(action, resource, operation);
+  if (publicationId === null || !tx.whiteboardMerges) return;
+  const documentId = facts.publications?.[publicationId]?.documentId,
+    board = documentId ? facts.documents?.[documentId] : null;
+  if (!board || board.deletedAt == null || board.kind !== "whiteboard") return;
+  if (!(await tx.whiteboardMerges.retiredInto(documentId))) return;
+  facts.documents = {
+    ...facts.documents,
+    [documentId]: { ...board, deletedAt: null },
+  };
+}
+
+/** DG-543: the one publication a load reads (see `mergedPublication`), or null. */
+function namedPublication(action, resource, operation) {
+  return action === "publication.read" && resource?.kind === "publication"
+    ? resource.id
+    : operation.view === "publication"
+      ? (operation.publicationId ?? null)
+      : null;
+}
+
 export function createFactsLoader(config) {
   const settings = normalizeFactsConfig(config, { remainder: true });
   return {
@@ -844,11 +874,18 @@ export function createFactsLoader(config) {
             } catch (e) {
               if (
                 e.code !== "not-found" ||
-                ![
+                (![
                   "document.deleted.read",
                   "document.restore",
                   "resource.move",
-                ].includes(action)
+                ].includes(action) &&
+                  // DG-543: a load that reads one publication also reads a board a merge
+                  // retired; it is decided as in the Trash unless `mergedPublication` lifts
+                  // it for that publication alone.
+                  !(
+                    namedPublication(action, resource, operation) !== null &&
+                    (await tx.whiteboardMerges?.retiredInto(id))
+                  ))
               )
                 throw e;
               return reads.documents.getDeletedProjectionRecord({
@@ -1526,6 +1563,7 @@ export function createFactsLoader(config) {
         depth: Number(settings.budget.depth) - maxDepth,
         folderMembers: settings.readBudget.folderMembers - folderMembers,
       };
+      await mergedPublication(tx, facts, action, resource, operation);
       // DG-332: the load succeeded, so its folders are now the transaction's.
       for (const [id, members] of pending) {
         const before = charged.byFolder.get(id) ?? 0;

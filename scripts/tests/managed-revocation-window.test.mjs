@@ -1348,6 +1348,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // (gates with c.authenticate(tx), then the administrator evidence, first).
     "starter-seed.mjs": 1,
     "view-services.mjs": 2,
+    // DG-543: the whiteboard merge: start, resume, abandon, the transfer
+    // stage, the references stage (two sites) and check-and-retire; each
+    // authenticates with c.authenticate(tx, actor) first.
+    "whiteboard-merge-services.mjs": 7,
     // Sign-in start, attempt consumption, authentication on fresh evidence
     // (session recheck and due idle extension in one transaction), the touch
     // after a live or background directory check, logout.

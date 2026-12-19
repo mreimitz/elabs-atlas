@@ -530,6 +530,70 @@ test("the popover lists entries with their links, Mark read on unread ones and M
   assert.doesNotMatch(html, /No notifications/);
 });
 
+test("DG-294 a story's entry about a shared section links What changed, Open source and Preview my story, never Apply", () => {
+  const story = { kind: "story", title: "Platform essentials" };
+  const [republished, withdrawn, override, component] = parsed([
+    withPart(1, story),
+    entry(2, { event: "part-withdrawn", part: { ...entry(2).part, ...story } }),
+    entry(3, {
+      event: "override-source-changed",
+      part: { ...entry(3).part, ...story },
+    }),
+    entry(4),
+  ]).items;
+  assert.deepEqual(ui.inboxRow(republished).storyPart, {
+    whatChanged: `#m/pub/${PUBLICATION}`,
+    source: `#m/doc/${PART}`,
+    preview: `#story/${DOC}`,
+  });
+  assert.deepEqual(
+    ui.inboxRow(withdrawn).storyPart,
+    { whatChanged: null, source: null, preview: `#story/${DOC}` },
+    "a withdrawn source keeps only the preview, where the section is unavailable",
+  );
+  assert.equal(ui.inboxRow(override).storyPart, null);
+  assert.equal(ui.inboxRow(component).storyPart, null, "a document's part");
+  assert.equal(
+    ui.inboxRow(republished).href,
+    `#m/doc/${DOC}`,
+    "the row's title still opens the reader's story",
+  );
+
+  const html = panel({}, { items: [republished, withdrawn, component] });
+  const line = "Platform essentials was published as version 3";
+  assert.match(html, new RegExp(line));
+  assert.match(
+    html,
+    new RegExp(
+      `href="#m/pub/${PUBLICATION}"[^>]*aria-label="What changed: ${line}"[^>]*>What changed<`,
+    ),
+  );
+  assert.match(
+    html,
+    new RegExp(
+      `href="#m/doc/${PART}"[^>]*aria-label="Open source: ${line}"[^>]*>Open source<`,
+    ),
+  );
+  assert.match(
+    html,
+    new RegExp(
+      `href="#story/${DOC}"[^>]*aria-label="Preview my story: ${line}"[^>]*>Preview my story<`,
+    ),
+  );
+  assert.match(
+    html,
+    /href="#story\/[^"]+"[^>]*aria-label="Preview my story: Platform essentials was withdrawn"/,
+  );
+  assert.equal(
+    (html.match(/data-slot="managed-inbox-story-part"/g) ?? []).length,
+    2,
+    "only the story's two rows carry the links",
+  );
+  assert.equal((html.match(/>What changed</g) ?? []).length, 1);
+  assert.equal((html.match(/>Open source</g) ?? []).length, 1);
+  assert.doesNotMatch(html, /Apply|Adopt/, "no Apply action (criterion 7)");
+});
+
 test("Mark all read is offered only while something is unread", () => {
   const read = parsed([entry(1, { read: true })]).items;
   assert.doesNotMatch(panel({}, { items: read }), /Mark all read/);

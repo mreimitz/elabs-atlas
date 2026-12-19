@@ -13,6 +13,11 @@ import type {
 import { PROJECT_STAGE_LABELS } from "./project/project-descriptor";
 import { usedInHref } from "./used-in";
 
+/** DG-289: the story player's address for a story, at its start. */
+function storyPlayerHref(storyId: string): string {
+  return `#story/${storyId}`;
+}
+
 export const INBOX_LABELS = {
   heading: "Inbox",
   /** The bell's accessible name, with the badge when anything is unread. */
@@ -35,6 +40,13 @@ export const INBOX_LABELS = {
   republished: (part: string, version: number) =>
     `${part} was published as version ${version}`,
   withdrawn: (part: string) => `${part} was withdrawn`,
+  // DG-294: a story's entry about a story whose shared section it shows. Links only, never an
+  // Apply: a compatible republish already flows into the story (owner direction S9).
+  /** Each link's accessible name says which entry, as "Mark read" does. */
+  storyPartLinkOf: (label: string, line: string) => `${label}: ${line}`,
+  whatChanged: "What changed",
+  openSource: "Open source",
+  previewStory: "Preview my story",
   overrideSourceChanged: (part: string) =>
     `The source of an override of ${part} changed`,
   // DG-210. `count` is how many events of the same kind the entry collapses (10-minute burst).
@@ -293,6 +305,34 @@ export interface InboxRow {
     slides: number;
     total: number;
   } | null;
+  /**
+   * DG-294: the links of a story's entry about a story whose shared section it shows. What
+   * changed opens the source version the entry announces (DG-58 publication page), Open source
+   * the source story, Preview my story the reader's own story in the player, which resolves the
+   * source's newest publication at its start. A withdrawn source keeps only the preview, where
+   * the section shows as unavailable. `null` for every other entry.
+   */
+  storyPart: {
+    whatChanged: string | null;
+    source: string | null;
+    preview: string;
+  } | null;
+}
+
+function storyPartLinks(entry: InboxEntry): InboxRow["storyPart"] {
+  if (
+    (entry.event !== "part-republished" && entry.event !== "part-withdrawn") ||
+    entry.part.kind !== "story"
+  )
+    return null;
+  const preview = storyPlayerHref(entry.document.documentId);
+  if (entry.event === "part-withdrawn")
+    return { whatChanged: null, source: null, preview };
+  return {
+    whatChanged: `#m/pub/${entry.part.publicationId}`,
+    source: usedInHref(entry.part.documentId),
+    preview,
+  };
 }
 
 export function inboxRow(entry: InboxEntry): InboxRow {
@@ -327,6 +367,7 @@ export function inboxRow(entry: InboxEntry): InboxRow {
             total: entry.migration.diagnosticTotal,
           }
         : null,
+    storyPart: storyPartLinks(entry),
   };
 }
 

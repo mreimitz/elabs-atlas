@@ -9,6 +9,8 @@
  * document (DG-210). DG-262: an application to contribute is decided from its row (Approve, or
  * Decline… with an optional comment); the decided row says so and reads as read. DG-228: a
  * major template version's row lists the story's problems slide by slide when it is expanded.
+ * DG-294: a story's row about a story whose shared section it shows links What changed, Open
+ * source and Preview my story; it offers no Apply (a compatible republish already flows in).
  */
 import {
   useEffect,
@@ -353,6 +355,49 @@ export function MigrationSlideGroups({ slides }: { slides: MigrationSlides }) {
   );
 }
 
+/**
+ * DG-294: a story part row's links, in the row's meta text size. Links, not buttons: each opens a
+ * page and changes nothing, so the row keeps no action besides Mark read.
+ */
+function StoryPartLinks({
+  links,
+  line,
+  onNavigate,
+}: {
+  links: NonNullable<InboxRow["storyPart"]>;
+  line: string;
+  onNavigate: () => void;
+}) {
+  const all: { href: string | null; label: string }[] = [
+    { href: links.whatChanged, label: INBOX_LABELS.whatChanged },
+    { href: links.source, label: INBOX_LABELS.openSource },
+    { href: links.preview, label: INBOX_LABELS.previewStory },
+  ];
+  const items = all.filter(
+    (item): item is { href: string; label: string } => item.href !== null,
+  );
+  return (
+    <Text
+      as="p"
+      variant="meta"
+      data-slot="managed-inbox-story-part"
+      className="flex flex-wrap gap-x-3 gap-y-1"
+    >
+      {items.map((item) => (
+        <a
+          key={item.label}
+          href={item.href}
+          onClick={() => onNavigate()}
+          aria-label={INBOX_LABELS.storyPartLinkOf(item.label, line)}
+          className="rounded-sm underline underline-offset-2 focus-ring"
+        >
+          {item.label}
+        </a>
+      ))}
+    </Text>
+  );
+}
+
 /** DG-228: a migration row's slide list, read the first time it is expanded. */
 function MigrationSlideList({
   row,
@@ -504,6 +549,13 @@ export function InboxRows({
                 >
                   {row.documentTitle}
                 </a>
+                {row.storyPart ? (
+                  <StoryPartLinks
+                    links={row.storyPart}
+                    line={row.line}
+                    onNavigate={onNavigate}
+                  />
+                ) : null}
                 <div className="flex items-center gap-2">
                   <Text as="span" variant="meta" tone="muted">
                     <time dateTime={row.createdAt}>

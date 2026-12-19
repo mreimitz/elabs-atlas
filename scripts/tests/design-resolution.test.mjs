@@ -1458,3 +1458,34 @@ test("DG-611: a folder's grant reaches only the assets that follow that folder, 
     assert.notEqual(c.effective.light.roles["brand.accent"], "#123456");
   }
 });
+
+test("DG-611: a folder design system resolves through the nearest folder once it has a publication", async () => {
+  clearDesignResolutionCache();
+  const w = await folderWorld();
+  const bare = w.publish("diagram", "nodes: []\n");
+  w.inFolder.add(bare.documentId);
+  const resolve = async () =>
+    (
+      await resolvePublications(w.tx, {
+        publicationIds: [bare.publicationId],
+        readable: everyone,
+        tenantId: TENANT,
+      })
+    ).get(bare.publicationId);
+  // Started in the folder, not yet published: its folder follows the workspace default.
+  const published = w.tx.designRecords.packagePublications;
+  w.tx.designRecords.packagePublications = async () => [];
+  const before = await resolve();
+  assert.equal(before.theme.name, "base");
+  assert.equal(before.source.step, "default");
+  // Its owner publishes it without review: the folder's content draws on it at once.
+  w.tx.designRecords.packagePublications = published;
+  clearDesignResolutionCache();
+  const after = await resolve();
+  assert.equal(after.theme.name, "corporate");
+  assert.deepEqual(after.source, {
+    step: "folder",
+    folderId: w.folderId,
+    packageId: w.pack.documentId,
+  });
+});

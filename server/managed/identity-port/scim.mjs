@@ -21,8 +21,10 @@ import { scim } from "@better-auth/scim";
  *   3. a declared or streamed body over 262144 bytes: 413;
  *   4. a missing or malformed `Authorization: Bearer`, or a personal API key
  *      shape (`atlas_`, never looked up): 401;
+ *   4a. a peer with 20 failed token checks in the last minute on this
+ *      replica: 429 with `Retry-After`, before any lookup (DG-621);
  *   5. the token hashed (SHA-256), looked up and compared in constant time;
- *      an unknown, revoked or expired token: 401;
+ *      an unknown, revoked or expired token: 401, counted against the peer;
  *   6. a write whose media type is not `application/scim+json` or
  *      `application/json`: 415;
  *   7. over 1200 requests a minute on this replica: 429 with `Retry-After`.
@@ -41,6 +43,17 @@ export const SCIM_BASE_PATH = "/api/identity/better-auth/scim/v2";
 export const SCIM_MAX_BODY_BYTES = 262144;
 /** At most this many requests in any sliding minute, per replica. */
 export const SCIM_RATE_LIMIT = Object.freeze({ max: 1200, windowMs: 60_000 });
+/**
+ * DG-621: at most `max` failed token checks (a well-formed secret that is
+ * unknown, revoked or expired) per peer in any sliding minute, per replica;
+ * at most `peers` peers are remembered (the oldest is forgotten first).
+ * Lead recommendation 2026-12-19, pending owner.
+ */
+export const SCIM_FAILED_AUTH_LIMIT = Object.freeze({
+  max: 20,
+  windowMs: 60_000,
+  peers: 10_000,
+});
 /**
  * The SCIM routes' one authorization action: a valid provisioning token
  * decides it, never a person's role (DG-400 S1, contract 1.121.0).
@@ -415,6 +428,67 @@ export function createScimRateLimiter({
   });
 }
 
+/**
+ * DG-621: the per-peer limit of failed token checks. Each peer keeps the
+ * times of its last `max` failures; a peer with `max` failures inside
+ * `windowMs` is refused before its next token lookup. A success records
+ * nothing and clears nothing, and one peer's failures never touch another's.
+ * The key is the TCP peer by default (`scimPeerKey`); behind a proxy every
+ * client shares the proxy's bucket until a trusted-proxy rule exists.
+ */
+export function createScimFailedAuthLimiter({
+  max = SCIM_FAILED_AUTH_LIMIT.max,
+  windowMs = SCIM_FAILED_AUTH_LIMIT.windowMs,
+  peers = SCIM_FAILED_AUTH_LIMIT.peers,
+  now = Date.now,
+} = {}) {
+  const failures = new Map();
+  const recent = (key, time) => {
+    const times = failures.get(key);
+    if (times === undefined) return [];
+    while (times.length > 0 && time - times[0] >= windowMs) times.shift();
+    if (times.length === 0) failures.delete(key);
+    return times;
+  };
+  return Object.freeze({
+    /** `{ allowed: true }`, or `{ allowed: false, retryAfterSeconds }`. */
+    check(key) {
+      const time = now();
+      const times = recent(key, time);
+      if (times.length < max) return { allowed: true };
+      return {
+        allowed: false,
+        retryAfterSeconds: Math.max(
+          1,
+          Math.ceil((times[0] + windowMs - time) / 1000),
+        ),
+      };
+    },
+    /** Records one failed token check for `key`. */
+    fail(key) {
+      const time = now();
+      const times = recent(key, time);
+      if (!failures.has(key)) {
+        if (failures.size >= peers)
+          failures.delete(failures.keys().next().value);
+        failures.set(key, times);
+      }
+      times.push(time);
+      if (times.length > max) times.shift();
+    },
+    /** How many peers are remembered (tests). */
+    get size() {
+      return failures.size;
+    },
+  });
+}
+
+/** The TCP peer of a request, never a forwarded header (DG-621). */
+export function scimPeerKey(req) {
+  const address = req?.socket?.remoteAddress;
+  return typeof address === "string" && address !== "" ? address : "unknown";
+}
+
 // What of the engine's answer reaches the identity provider.
 const ANSWER_HEADERS = Object.freeze([
   "content-type",
@@ -483,6 +557,8 @@ export function createScimMount({
   identity,
   projection,
   rateLimiter = createScimRateLimiter({ now }),
+  failedAuthLimiter = createScimFailedAuthLimiter({ now }),
+  peerKey = scimPeerKey,
 }) {
   if (typeof lookupToken !== "function")
     throw new TypeError("createScimMount needs a lookupToken function.");
@@ -572,6 +648,14 @@ export function createScimMount({
         const secret = bearerToken(req);
         if (secret === null || !SECRET_SHAPE.test(secret))
           return refuse(res, "unauthenticated");
+        // 4a. A peer with too many failed token checks: 429, no lookup.
+        const peer = peerKey(req);
+        const peerAllowed = failedAuthLimiter.check(peer);
+        if (!peerAllowed.allowed)
+          return sendScimError(res, 429, {
+            detail: "Too many requests.",
+            headers: { "Retry-After": String(peerAllowed.retryAfterSeconds) },
+          });
         // 5. Hash, lookup, constant-time compare, revoked and expired.
         let verified;
         try {
@@ -583,7 +667,10 @@ export function createScimMount({
           failure = errorClass(error);
           return refuse(res, "unavailable");
         }
-        if (verified === null) return refuse(res, "unauthenticated");
+        if (verified === null) {
+          failedAuthLimiter.fail(peer);
+          return refuse(res, "unauthenticated");
+        }
         tokenId = verified.id;
         // 6. The media type of a write.
         const write = WRITE_METHODS.includes(req.method);

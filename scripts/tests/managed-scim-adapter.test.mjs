@@ -11,10 +11,12 @@ import {
   SCIM_MAX_BODY_BYTES,
   SCIM_SCOPES,
   createScimMount,
+  createScimFailedAuthLimiter,
   createScimRateLimiter,
   currentScimTokenId,
   hashProvisioningSecret,
   scimEndpoint,
+  scimPeerKey,
   scimPluginOptions,
   scimRequestContext,
   supportsNativeScimTransactions,
@@ -65,6 +67,7 @@ function fakeReq({
   body,
   chunks,
   distinct,
+  remoteAddress,
 }) {
   const lower = Object.fromEntries(
     Object.entries(headers).map(([name, value]) => [name.toLowerCase(), value]),
@@ -75,6 +78,7 @@ function fakeReq({
     method,
     url: path,
     headers: lower,
+    ...(remoteAddress === undefined ? {} : { socket: { remoteAddress } }),
     headersDistinct:
       distinct ??
       Object.fromEntries(
@@ -588,6 +592,78 @@ test("the rate limiter alone: a sliding window of max requests, Retry-After at l
   clock.now = 60_000;
   assert.equal(limiter.take().allowed, true);
   assert.equal(limiter.take().allowed, false);
+});
+
+test("DG-621: the 21st failed token check from one peer in a minute is 429 with Retry-After and no lookup; other peers are counted apart", async () => {
+  const t0 = 1_800_000_000_000;
+  const clock = { now: t0 };
+  const { send, lookups, engineCalls } = setup({ clock });
+  const from = (remoteAddress, secret = SECRET) => ({
+    headers: auth(secret),
+    remoteAddress,
+  });
+  for (let index = 0; index < 20; index += 1) {
+    assertScimError((await send(from("198.51.100.7", secretOf()))).res, 401);
+    clock.now += 1000;
+  }
+  assert.equal(lookups.length, 20);
+  // The 21st, 20 s after the first failure: refused before the lookup.
+  const refused = await send(from("198.51.100.7", secretOf()));
+  assert.equal(assertScimError(refused.res, 429).status, "429");
+  assert.equal(refused.res.headers["retry-after"], "40");
+  assert.equal(lookups.length, 20, "a blocked peer reaches no lookup");
+  // The peer's valid token waits too: the check comes before the lookup.
+  assertScimError((await send(from("198.51.100.7"))).res, 429);
+  // A missing bearer is still 401: refused by its shape, never counted.
+  assertScimError((await send({ remoteAddress: "198.51.100.7" })).res, 401);
+  // Another peer is counted apart, its wrong and its valid token alike.
+  assertScimError((await send(from("203.0.113.9", secretOf()))).res, 401);
+  assert.equal((await send(from("203.0.113.9"))).res.status, 200);
+  assert.equal(engineCalls.length, 1);
+  // Once the first failure is a minute old the peer may try once more.
+  clock.now = t0 + 60_000;
+  assert.equal((await send(from("198.51.100.7"))).res.status, 200);
+  assert.equal(lookups.length, 23);
+});
+
+test("DG-621: the failed-authentication limiter alone slides per peer and forgets the oldest peer at its cap", () => {
+  const clock = { now: 0 };
+  const limiter = createScimFailedAuthLimiter({
+    max: 2,
+    windowMs: 60_000,
+    peers: 2,
+    now: () => clock.now,
+  });
+  limiter.fail("a");
+  clock.now = 30_000;
+  limiter.fail("a");
+  assert.deepEqual(limiter.check("a"), {
+    allowed: false,
+    retryAfterSeconds: 30,
+  });
+  assert.deepEqual(limiter.check("b"), { allowed: true });
+  clock.now = 60_000;
+  assert.deepEqual(limiter.check("a"), { allowed: true });
+  limiter.fail("a");
+  assert.equal(limiter.check("a").allowed, false);
+  limiter.fail("b");
+  limiter.fail("c");
+  assert.equal(limiter.size, 2, "at most two peers are remembered");
+  assert.deepEqual(limiter.check("a"), { allowed: true }, "a was forgotten");
+});
+
+test("DG-621: the peer is the TCP peer, never a forwarded header", () => {
+  assert.equal(
+    scimPeerKey({
+      socket: { remoteAddress: "203.0.113.9" },
+      headers: { "x-forwarded-for": "192.0.2.1" },
+    }),
+    "203.0.113.9",
+  );
+  assert.equal(
+    scimPeerKey({ headers: { "x-forwarded-for": "192.0.2.1" } }),
+    "unknown",
+  );
 });
 
 test("refusal order: allowlist, Cookie, body, bearer shape, token, media type, rate", async () => {

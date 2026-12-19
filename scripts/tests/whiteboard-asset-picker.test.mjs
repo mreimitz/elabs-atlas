@@ -423,6 +423,8 @@ test("A15: no other picker's kind list has grown, and only the board's picker as
     "managed/block-form.tsx",
     "managed/profile/use-pick-document.tsx",
     "managed/visual-editor-inserts.tsx",
+    // DG-543: merging boards picks the target board, reviewed before Next.
+    "managed/whiteboard-merge/merge-dialog.tsx",
     "whiteboard/editor/board-picker.tsx",
   ]);
   for (const file of ["block-dialogs", "block-form"])
@@ -431,7 +433,15 @@ test("A15: no other picker's kind list has grown, and only the board's picker as
       /kinds: \["diagram", "component"\]/,
       file,
     );
-  for (const file of callers.slice(0, -1))
+  // The two board pickers may review a pick; the merge one asks for boards only, no scenes.
+  const boardPickers = [
+    "managed/whiteboard-merge/merge-dialog.tsx",
+    "whiteboard/editor/board-picker.tsx",
+  ];
+  const merge = readFileSync(`${root}src/${boardPickers[0]}`, "utf8");
+  assert.match(merge, /kinds: \["whiteboard"\]/);
+  assert.doesNotMatch(merge, /\bscenes: true/);
+  for (const file of callers.filter((file) => !boardPickers.includes(file)))
     assert.doesNotMatch(
       readFileSync(`${root}src/${file}`, "utf8"),
       /\breview: true|\bscenes: true/,

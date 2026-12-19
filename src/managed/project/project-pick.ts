@@ -35,7 +35,9 @@ export const PROJECT_PICK_KINDS: Readonly<
       // decided yet, so the picker offers what it offered before.
       kind !== "whiteboard" &&
       // DG-554: nor a chart, for the same reason.
-      kind !== "chart",
+      kind !== "chart" &&
+      // DG-584: nor a table, for the same reason.
+      kind !== "table",
   ),
 };
 

@@ -48,6 +48,7 @@ import { designNameOf } from "./design-names.mjs";
 import {
   correctHistory,
   freshDocument,
+  planFolderRequests,
   planRestoreHistory,
   readRestoreHistory,
   reportHistory,
@@ -56,12 +57,18 @@ import {
   sameHistory,
   untilHistorySettles,
 } from "./restore-history.mjs";
-import { readHere, restoreHistoryWriter } from "./restore-history-write.mjs";
+import {
+  folderRequestsHere,
+  readHere,
+  restoreHistoryWriter,
+  writeFolderRequest,
+} from "./restore-history-write.mjs";
 import {
   RESTORE_APPEND_ACTION,
   RESTORE_CREATE_ACTION,
   RESTORE_TEST_ACTION,
 } from "./repositories/restores.mjs";
+import { RESTORE_HISTORY_ACTION } from "./repositories/restore-history.mjs";
 import { RESTORE_TEST_KINDS } from "./restore-test-status.mjs";
 
 /**
@@ -107,8 +114,10 @@ import { RESTORE_TEST_KINDS } from "./restore-test-status.mjs";
  * published versions, the proposals made for it and their decisions, each with the people and
  * dates it had (`restore-history.mjs`, `restore-history-write.mjs`). A restore approves nothing:
  * an open proposal comes back open. With its releases a document may return to the curated
- * folder it was published in. A live document's own history is never touched. Grants, folder
- * owners and folder publication requests are not restored.
+ * folder it was published in. A live document's own history is never touched. A folder
+ * publication request comes back, with its decision and how far it published, when it was open
+ * to everyone and all it names is here or comes back (`planFolderRequests`); an open one comes
+ * back open. Grants and folder owners are not restored.
  *
  * The caller (`scripts/restore-managed.mjs`) verifies every file of the
  * backup against its manifest before calling; this module re-checks each
@@ -134,7 +143,7 @@ export const RESTORE_SUMMARY = "Restored from a backup";
 export const RESTORE_SCOPE = Object.freeze({
   kinds: RESTORABLE_KINDS,
   writes: "append-only",
-  notRestored: ["folder-publication-requests", "grants"],
+  notRestored: ["grants"],
 });
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -1605,10 +1614,100 @@ export function createRestoreServices(config) {
       return {
         units,
         runs,
+        history,
         // Of the documents this run was not given.
         wanted: (history?.wanted ?? []).filter((id) => !runs.has(id)),
       };
     }, historyRounds(planned));
+  }
+
+  /**
+   * DG-572 C3c: which of the backup's folder requests come back, from what the server holds now
+   * and the versions this restore writes (`written`, version id to document id).
+   */
+  async function planRequests(tx, releases, written) {
+    const { requests } = releases,
+      folderIds = new Set(),
+      revisionIds = new Set(),
+      personIds = new Set();
+    for (const r of requests.values()) {
+      for (const id of [
+        r.sourceFolderId,
+        r.destinationFolderId,
+        r.publicFolderId,
+      ])
+        folderIds.add(id);
+      for (const id of [r.requesterId, r.decision?.actorId, r.stopped?.actorId])
+        if (id) personIds.add(id);
+      for (const i of r.items) revisionIds.add(i.sourceRevisionId);
+    }
+    const here = await folderRequestsHere(tx, {
+      requestIds: [...requests.keys()],
+      folderIds: [...folderIds],
+      revisionIds: [...revisionIds],
+      personIds: [...personIds],
+      tenantId: c.settings.tenantId,
+    });
+    return planFolderRequests({
+      requests,
+      here,
+      written,
+    });
+  }
+
+  /** The versions the planned history writes, each with its document. */
+  function writtenBy(history, runs) {
+    const out = new Map();
+    for (const [id, d] of history?.documents ?? []) {
+      const run = runs.get(id);
+      if (run && run.report.action !== "create") continue;
+      for (const v of d.revisionIds) out.set(v, id);
+    }
+    return out;
+  }
+
+  /**
+   * DG-572 C3c: after every document, the folder requests, each in its own transaction under the
+   * restore mark: submitted on the day it was made, then decided as it was. Planned again from
+   * what is here now; the database's checks refuse what changed since.
+   */
+  async function applyRequests({ actor, releases, requestId, receipt }) {
+    const planned = await c.store.read(async (tx) => {
+      await c.authenticate(tx, actor);
+      return planRequests(tx, releases, new Map());
+    });
+    const out = {
+      restored: 0,
+      alreadyHere: planned.alreadyHere,
+      leftOut: planned.leftOut,
+      failed: 0,
+    };
+    for (const [index, r] of planned.restore.entries())
+      try {
+        await c.store.transaction(async (tx) => {
+          await requireAdministrator(
+            tx,
+            actor,
+            await c.authenticate(tx, actor),
+          );
+          const audit = commandAudit(
+            actor,
+            RESTORE_HISTORY_ACTION,
+            `${requestId.slice(0, 100)}/request-${index}`,
+          );
+          await writeFolderRequest(tx, {
+            record: r,
+            tenantId: c.settings.tenantId,
+            audit,
+            details: { ...receipt, folderPublicationId: r.folderPublicationId },
+          });
+        });
+        out.restored++;
+      } catch (error) {
+        if (PROPAGATED.has(error?.code)) throw error;
+        out.failed++;
+      }
+    return out;
   }
 
   async function plan(args, keys) {
@@ -1660,8 +1759,18 @@ export function createRestoreServices(config) {
       designName: designNameOf(local.kind, local.text),
     }));
     for (const run of planned) run.revisionId = run.newRevisionId;
-    const { units, runs, wanted } = await decideRuns(actor, planned, releases);
+    const { units, runs, history, wanted } = await decideRuns(
+      actor,
+      planned,
+      releases,
+    );
     const items = planned.map((p) => p.report);
+    const requests = releases?.requests.size
+      ? await c.store.read(async (tx) => {
+          await c.authenticate(tx, actor);
+          return planRequests(tx, releases, writtenBy(history, runs));
+        })
+      : null;
     const summary = {};
     for (const i of items) summary[i.action] = (summary[i.action] ?? 0) + 1;
     return {
@@ -1690,6 +1799,16 @@ export function createRestoreServices(config) {
           fallbackFolderId,
           items,
         }),
+        // Folder requests, decided again when applied: not part of the digest.
+        ...(requests
+          ? {
+              folderRequests: {
+                restore: requests.restore.length,
+                alreadyHere: requests.alreadyHere,
+                leftOut: requests.leftOut,
+              },
+            }
+          : {}),
         summary,
         items,
       },
@@ -2213,7 +2332,25 @@ export function createRestoreServices(config) {
       }));
       const summary = {};
       for (const i of results) summary[i.result] = (summary[i.result] ?? 0) + 1;
-      return { ...report, mode: "apply", results: summary, items: results };
+      const folderRequests = report.folderRequests
+        ? await applyRequests({
+            actor: rest.actor,
+            releases,
+            requestId: rest.requestId,
+            receipt: {
+              receiptVersion: RESTORE_RECEIPT_VERSION,
+              manifestHash: report.manifestHash,
+              planDigest: report.planDigest,
+            },
+          })
+        : null;
+      return {
+        ...report,
+        mode: "apply",
+        results: summary,
+        ...(folderRequests ? { folderRequests } : {}),
+        items: results,
+      };
     },
   };
 }

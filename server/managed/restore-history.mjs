@@ -214,6 +214,59 @@ const revisionRecord = shape({
     }),
   ),
 });
+const oneOf = (...values) => is((v) => values.includes(v));
+/**
+ * One folder request (DG-572 C3c). `namedAudience` is null in a backup of the time when it did
+ * not yet say whether the request was for named people only.
+ */
+const folderRequestRecord = shape({
+  folderPublicationId: uuid,
+  mode: oneOf("request", "direct"),
+  status: oneOf(
+    "submitted",
+    "publishing",
+    "approved",
+    "rejected",
+    "withdrawn",
+    "stopped",
+  ),
+  requesterId: uuid,
+  sourceFolderId: uuid,
+  destinationFolderId: uuid,
+  publicFolderId: uuid,
+  summary: text,
+  createdAt: time,
+  namedAudience: (v) => (v === undefined ? null : maybe(flag)(v)),
+  decision: maybe(shape({ actorId: uuid, decidedAt: time, comment: text })),
+  publishedCount: count,
+  foldersDone: count,
+  batchCount: count,
+  failure: maybe(shape({ code: text, position: maybe(count), failedAt: time })),
+  stopped: maybe(shape({ actorId: uuid, stoppedAt: time })),
+  folders: each(
+    shape({
+      sourceFolderId: uuid,
+      publicFolderId: uuid,
+      publicParentId: uuid,
+      action: oneOf("create", "existing"),
+      name: text,
+      depth: count,
+    }),
+  ),
+  items: each(
+    shape({
+      position: count,
+      sourceDocumentId: uuid,
+      sourceRevisionId: uuid,
+      sourceFolderId: uuid,
+      publicDocumentId: uuid,
+      action: oneOf("create", "update", "unchanged"),
+      kind: text,
+      title: text,
+      contentHash: hash,
+    }),
+  ),
+});
 
 /**
  * Reads the backup's record of reviews. `section` is the manifest's `reviewHistory`,
@@ -226,14 +279,22 @@ export async function readRestoreHistory({ section, readRecord, read }) {
     return null;
   const proposals = new Map(),
     publications = new Map(),
-    revisions = new Map();
+    revisions = new Map(),
+    requests = new Map();
   let registrations = {};
   const take = (map, key, value) => {
     if (map.has(key)) invalid();
     map.set(key, value);
   };
   for (const f of each(object)(section.files)) {
-    if (f.kind === "folder-request") continue;
+    if (f.kind === "folder-request") {
+      const value = await readRecord(f, "atlas-backup-folder-request");
+      const request = folderRequestRecord(value);
+      take(requests, request.folderPublicationId, request);
+      for (const r of each(revisionRecord)(value.revisions))
+        revisions.set(r.revisionId, r);
+      continue;
+    }
     if (f.kind === "catalog-registrations") {
       registrations = object(
         (await readRecord(f, "atlas-backup-catalog-registrations"))
@@ -270,6 +331,7 @@ export async function readRestoreHistory({ section, readRecord, read }) {
     proposals,
     publications,
     revisions,
+    requests,
     ofDocument: {
       publications: groupBy(publications.values(), (p) => p.documentId),
       proposals: groupBy(
@@ -1089,3 +1151,86 @@ export const sameHistory = (a, b) => {
     );
   return written(a) === written(b);
 };
+
+/** Why a folder request is left out, as the report says it (DG-572 C3c). */
+export const FOLDER_REQUEST_REASONS = Object.freeze([
+  "readers-not-in-backup",
+  "publishing-in-progress",
+  "folders-missing",
+  "person-missing",
+  "item-source-missing",
+  "open-request-exists",
+]);
+
+/**
+ * DG-572 C3c: which of a backup's folder requests come back, oldest first. `here` is what the
+ * server holds: `requests` (ids), `folders` (live folder ids), `open` (source folders with a
+ * submitted or publishing request), `revisions` (id to `{documentId}`) and `people` (ids or a
+ * map keyed by id). `written` maps each version this restore writes to its document.
+ *
+ * A request already on the server is left alone. One comes back only when it was open to
+ * everyone (a backup never holds a reader list, so it never widens who reads), was not half
+ * published, still has a folder to belong to (its source or its Public copy; an open request
+ * its source and destination, to be approved into), names only people of this server, and every
+ * version it snapshot is here or comes back under its own id. An open request comes back open,
+ * unless its source folder already has one.
+ */
+export function planFolderRequests({ requests, here, written = new Map() }) {
+  const restore = [],
+    leftOut = new Map();
+  let alreadyHere = 0;
+  const claimed = new Set(here.open);
+  const ordered = [...requests.values()].sort((a, b) =>
+    a.createdAt === b.createdAt
+      ? a.folderPublicationId < b.folderPublicationId
+        ? -1
+        : 1
+      : Date.parse(a.createdAt) - Date.parse(b.createdAt),
+  );
+  const reasonOf = (r) => {
+    if (r.namedAudience !== false) return "readers-not-in-backup";
+    if (r.status === "publishing") return "publishing-in-progress";
+    const live = (id) => here.folders.has(id);
+    if (
+      r.status === "submitted"
+        ? !live(r.sourceFolderId) || !live(r.destinationFolderId)
+        : !live(r.sourceFolderId) && !live(r.publicFolderId)
+    )
+      return "folders-missing";
+    const people = [r.requesterId, r.decision?.actorId, r.stopped?.actorId];
+    if (people.some((id) => id && !here.people.has(id)))
+      return "person-missing";
+    for (const i of r.items) {
+      const documentId =
+        here.revisions.get(i.sourceRevisionId)?.documentId ??
+        written.get(i.sourceRevisionId);
+      if (documentId !== i.sourceDocumentId) return "item-source-missing";
+    }
+    if (r.status === "submitted" && claimed.has(r.sourceFolderId))
+      return "open-request-exists";
+    return null;
+  };
+  for (const r of ordered) {
+    if (here.requests.has(r.folderPublicationId)) {
+      alreadyHere++;
+      continue;
+    }
+    const reason = reasonOf(r);
+    if (reason !== null) {
+      leftOut.set(reason, (leftOut.get(reason) ?? 0) + 1);
+      continue;
+    }
+    if (r.status === "submitted") claimed.add(r.sourceFolderId);
+    restore.push(r);
+  }
+  return {
+    restore,
+    alreadyHere,
+    leftOut: Object.fromEntries(
+      FOLDER_REQUEST_REASONS.filter((k) => leftOut.has(k)).map((k) => [
+        k,
+        leftOut.get(k),
+      ]),
+    ),
+  };
+}

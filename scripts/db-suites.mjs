@@ -123,6 +123,7 @@ export const DB_SUITES = [
   "scripts/integration/managed-restore-kinds.test.mjs",
   "scripts/integration/managed-restore-details.test.mjs",
   "scripts/integration/managed-restore-history.test.mjs",
+  "scripts/integration/managed-restore-folder-requests.test.mjs",
   "scripts/integration/local-seed.test.mjs",
   "scripts/integration/managed-starter-content.test.mjs",
   "scripts/integration/managed-component-source.test.mjs",

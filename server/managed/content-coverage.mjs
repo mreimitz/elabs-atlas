@@ -265,8 +265,7 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   folder_publications: {
     backup: "carried",
-    restore: "open",
-    reason: "every request of a live folder and its decision (DG-572)",
+    restore: "restored",
     omits: {
       [LOCKING]: ["version", "creation_xid"],
       "a reader list; sharing is not part of the content backup": [
@@ -276,13 +275,11 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   folder_publication_folders: {
     backup: "carried",
-    restore: "open",
-    reason: "the folders of a folder request (DG-572)",
+    restore: "restored",
   },
   folder_publication_items: {
     backup: "carried",
-    restore: "open",
-    reason: "the documents of a folder request (DG-572)",
+    restore: "restored",
   },
   story_publication_templates: {
     backup: "carried",

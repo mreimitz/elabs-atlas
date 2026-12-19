@@ -118,6 +118,30 @@ export function restoreHistoryRepositories(tx) {
         };
       },
       /**
+       * DG-572 C3c: of a backup's folder requests and the folders they name, which requests are
+       * here already, which folders are live (not in the Trash), and which of those have a
+       * submitted or publishing request.
+       */
+      async folderRequestsHere({ requestIds, folderIds }) {
+        const requests = await rowsOf(
+          "SELECT id FROM folder_publications WHERE id=ANY($1::uuid[])",
+          requestIds,
+        );
+        const folders = await rowsOf(
+          "SELECT id FROM folders WHERE id=ANY($1::uuid[]) AND deleted_at IS NULL",
+          folderIds,
+        );
+        const open = await rowsOf(
+          "SELECT DISTINCT source_folder_id FROM folder_publications WHERE source_folder_id=ANY($1::uuid[]) AND status IN ('submitted','publishing')",
+          folderIds,
+        );
+        return {
+          requests: new Set(requests.map((r) => r.id)),
+          folders: new Set(folders.map((r) => r.id)),
+          open: new Set(open.map((r) => r.source_folder_id)),
+        };
+      },
+      /**
        * Marks this transaction as one that restores history: the audit row is the record of it.
        * Returns the row's id.
        */
@@ -423,6 +447,107 @@ export function restoreHistoryRepositories(tx) {
         );
         if (!done.rows[0]) throw new StoreError("precondition-failed");
         await audited(audit, p.proposalId, "2");
+      },
+      /**
+       * One folder request as a backup recorded it, submitted at version 1 on the day it was made,
+       * with its folders and documents; `decideFolderRequest` then gives it what became of it.
+       * Never with a reader list: a restore brings back only a request open to everyone.
+       */
+      async insertFolderRequest({ record: r, tenantId, audit }) {
+        tx.write();
+        ids([
+          r.folderPublicationId,
+          tenantId,
+          r.requesterId,
+          r.sourceFolderId,
+          r.destinationFolderId,
+          r.publicFolderId,
+        ]);
+        await tx.query(
+          "INSERT INTO folder_publications(id,tenant_id,mode,status,requester_id,source_folder_id,destination_folder_id,public_folder_id,summary,created_at) VALUES($1,$2,$3,'submitted',$4,$5,$6,$7,$8,$9)",
+          [
+            r.folderPublicationId,
+            tenantId,
+            r.mode,
+            r.requesterId,
+            r.sourceFolderId,
+            r.destinationFolderId,
+            r.publicFolderId,
+            r.summary,
+            at(r.createdAt),
+          ],
+        );
+        const folders = [[], [], [], [], [], []];
+        for (const f of r.folders)
+          [
+            f.sourceFolderId,
+            f.publicFolderId,
+            f.publicParentId,
+            f.action,
+            f.name,
+            f.depth,
+          ].forEach((v, k) => folders[k].push(v));
+        await tx.query(
+          "INSERT INTO folder_publication_folders(folder_publication_id,source_folder_id,public_folder_id,public_parent_id,action,name,depth) SELECT $1,s,p,pp,a,n,d FROM unnest($2::uuid[],$3::uuid[],$4::uuid[],$5::text[],$6::text[],$7::int[]) AS t(s,p,pp,a,n,d)",
+          [r.folderPublicationId, ...folders],
+        );
+        const items = [[], [], [], [], [], [], [], [], []];
+        for (const i of r.items)
+          [
+            i.position,
+            i.sourceDocumentId,
+            i.sourceRevisionId,
+            i.sourceFolderId,
+            i.publicDocumentId,
+            i.action,
+            i.kind,
+            i.title,
+            i.contentHash,
+          ].forEach((v, k) => items[k].push(v));
+        if (r.items.length)
+          await tx.query(
+            "INSERT INTO folder_publication_items(folder_publication_id,position,source_document_id,source_revision_id,source_folder_id,public_document_id,action,kind,title,content_hash) SELECT $1,o,sd,sr,sf,pd,a,k,ti,h FROM unnest($2::int[],$3::uuid[],$4::uuid[],$5::uuid[],$6::uuid[],$7::text[],$8::text[],$9::text[],$10::text[]) AS t(o,sd,sr,sf,pd,a,k,ti,h)",
+            [r.folderPublicationId, ...items],
+          );
+        await audited(audit, r.folderPublicationId, "1");
+      },
+      /**
+       * What became of a folder request, a version at a time as it happened: the decision, how
+       * far it had published, where it failed and who stopped it. A submitted request stays as
+       * `insertFolderRequest` wrote it. Returns its last version.
+       */
+      async decideFolderRequest({ record: r, audit }) {
+        tx.write();
+        if (r.status === "submitted") return 1;
+        const counted = ["approved", "stopped"].includes(r.status);
+        const step = async (version, sql, values) => {
+          const done = await tx.query(sql, [r.folderPublicationId, ...values]);
+          if (!done.rows[0]) throw new StoreError("precondition-failed");
+          await audited(audit, r.folderPublicationId, String(version));
+        };
+        await step(
+          2,
+          "UPDATE folder_publications SET status=$2,decision_actor_id=$3,decision_at=$4,decision_comment=$5,folders_done=$6,published_count=$7,batch_count=$8,failure_code=$9,failure_position=$10,failure_at=$11,version=2 WHERE id=$1 AND status='submitted' AND version=1 RETURNING id",
+          [
+            r.status === "stopped" ? "publishing" : r.status,
+            r.decision.actorId,
+            at(r.decision.decidedAt),
+            r.decision.comment,
+            counted ? r.foldersDone : 0,
+            counted ? r.publishedCount : 0,
+            counted ? r.batchCount : 0,
+            r.failure?.code ?? null,
+            r.failure?.position ?? null,
+            r.failure ? at(r.failure.failedAt) : null,
+          ],
+        );
+        if (r.status !== "stopped") return 2;
+        await step(
+          3,
+          "UPDATE folder_publications SET status='stopped',stopped_actor_id=$2,stopped_at=$3,version=3 WHERE id=$1 AND status='publishing' AND version=2 RETURNING id",
+          [r.stopped.actorId, at(r.stopped.stoppedAt)],
+        );
+        return 3;
       },
       /**
        * One published version under its own number, with what it was published with: the pins of

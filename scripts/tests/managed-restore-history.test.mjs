@@ -2,11 +2,13 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
+  FOLDER_REQUEST_REASONS,
   HISTORY_OF_ANOTHER,
   HISTORY_REASONS,
   correctHistory,
   historyRounds,
   namedByHistory,
+  planFolderRequests,
   planRestoreHistory,
   readRestoreHistory,
   reportHistory,
@@ -111,7 +113,7 @@ function section(records, { scope, stored = [], extra = [] } = {}) {
     files.push(f);
   };
   for (const r of records) put("document", r.documentId, r);
-  for (const e of extra) put(e.kind, e.kind, e.value);
+  for (const e of extra) put(e.kind, e.name ?? e.kind, e.value);
   return {
     section: {
       scope: {
@@ -778,5 +780,238 @@ test("the history can be left out on request", () => {
   assert.equal(
     parseRestoreArgs([...argv, "--skip-review-history"]).skipReviewHistory,
     true,
+  );
+});
+
+// DG-572 part C3c: folder publication requests.
+const SOURCE = id(810),
+  PUBLIC = id(811),
+  DESTINATION = id(812);
+const folderRequest = (n, over = {}) => ({
+  folderPublicationId: id(n),
+  mode: "request",
+  status: "approved",
+  requesterId: ANN,
+  sourceFolderId: SOURCE,
+  destinationFolderId: DESTINATION,
+  publicFolderId: PUBLIC,
+  summary: "For everyone",
+  createdAt: at(n % 60),
+  namedAudience: false,
+  decision: { actorId: BEN, decidedAt: at((n % 60) + 1), comment: "Fine" },
+  publishedCount: 1,
+  foldersDone: 1,
+  batchCount: 1,
+  failure: null,
+  stopped: null,
+  folders: [
+    {
+      sourceFolderId: SOURCE,
+      publicFolderId: PUBLIC,
+      publicParentId: DESTINATION,
+      action: "create",
+      name: "Team",
+      depth: 0,
+    },
+  ],
+  items: [
+    {
+      position: 0,
+      sourceDocumentId: DOC,
+      sourceRevisionId: id(100),
+      sourceFolderId: SOURCE,
+      publicDocumentId: id(2),
+      action: "create",
+      kind: "theme",
+      title: "Blue",
+      contentHash: sha("blue"),
+    },
+  ],
+  ...over,
+});
+const requestFile = (r, revisions = [version(100, DOC, 0)]) => ({
+  kind: "folder-request",
+  name: `folder-requests/${r.folderPublicationId}`,
+  value: {
+    format: "atlas-backup-folder-request",
+    formatVersion: 1,
+    ...r,
+    revisions,
+  },
+});
+const requestsHere = (over = {}) => ({
+  requests: new Set(),
+  folders: new Set([SOURCE, PUBLIC, DESTINATION]),
+  open: new Set(),
+  revisions: new Map([[id(100), { documentId: DOC }]]),
+  people: new Set([ANN, BEN]),
+  ...over,
+});
+
+test("a folder request is read with the versions it snapshot", async () => {
+  const older = folderRequest(20);
+  delete older.namedAudience;
+  const history = await readRestoreHistory(
+    section([], {
+      extra: [requestFile(folderRequest(10)), requestFile(older, [])],
+    }),
+  );
+  assert.deepEqual([...history.requests.keys()], [id(10), id(20)]);
+  assert.deepEqual(history.requests.get(id(10)), folderRequest(10));
+  // A backup of before it said whether a request was for named people.
+  assert.equal(history.requests.get(id(20)).namedAudience, null);
+  // Its versions are versions of their documents, as any other the history names.
+  assert.deepEqual(
+    history.ofDocument.revisions.get(DOC).map((r) => r.revisionId),
+    [id(100)],
+  );
+  for (const broken of [
+    [requestFile(folderRequest(10)), requestFile(folderRequest(10))],
+    [requestFile(folderRequest(10, { status: "maybe" }))],
+    [requestFile(folderRequest(10, { mode: "later" }))],
+    [requestFile(folderRequest(10, { namedAudience: "no" }))],
+    [requestFile(folderRequest(10, { items: [{ position: 0 }] }))],
+  ])
+    await assert.rejects(readRestoreHistory(section([], { extra: broken })), {
+      code: "backup-manifest-invalid",
+    });
+});
+
+test("a folder request comes back only when all it names is here, and never for named people", () => {
+  const plan = (requests, here, written) =>
+    planFolderRequests({
+      requests: new Map(requests.map((r) => [r.folderPublicationId, r])),
+      here: requestsHere(here),
+      written,
+    });
+  const ids = (p) =>
+    p.restore.map((r) => Number(r.folderPublicationId.slice(-12)));
+  const all = [
+    folderRequest(1),
+    folderRequest(2, { status: "rejected" }),
+    folderRequest(3, {
+      status: "withdrawn",
+      decision: { actorId: ANN, decidedAt: at(5), comment: "" },
+    }),
+    folderRequest(4, {
+      status: "stopped",
+      stopped: { actorId: ANN, stoppedAt: at(9) },
+    }),
+    folderRequest(5, {
+      status: "submitted",
+      decision: null,
+      publishedCount: 0,
+      foldersDone: 0,
+      batchCount: 0,
+    }),
+  ];
+  assert.deepEqual(ids(plan(all)), [1, 2, 3, 4, 5]);
+  assert.deepEqual(plan(all).leftOut, {});
+  // One already on the server is left alone.
+  const kept = plan(all, { requests: new Set([id(2)]) });
+  assert.deepEqual([ids(kept), kept.alreadyHere], [[1, 3, 4, 5], 1]);
+  const reasonOf = (r, here, written) => {
+    const p = plan([r], here, written);
+    assert.equal(p.restore.length, 0);
+    return Object.keys(p.leftOut);
+  };
+  assert.deepEqual(reasonOf(folderRequest(1, { namedAudience: true })), [
+    "readers-not-in-backup",
+  ]);
+  assert.deepEqual(reasonOf(folderRequest(1, { namedAudience: null })), [
+    "readers-not-in-backup",
+  ]);
+  assert.deepEqual(reasonOf(folderRequest(1, { status: "publishing" })), [
+    "publishing-in-progress",
+  ]);
+  assert.deepEqual(reasonOf(folderRequest(1), { folders: new Set() }), [
+    "folders-missing",
+  ]);
+  // A decided request needs one of its folders; an open one its source and destination.
+  assert.equal(
+    plan([folderRequest(1)], { folders: new Set([PUBLIC]) }).restore.length,
+    1,
+  );
+  assert.deepEqual(reasonOf(all[4], { folders: new Set([SOURCE, PUBLIC]) }), [
+    "folders-missing",
+  ]);
+  assert.deepEqual(reasonOf(folderRequest(1), { people: new Set([ANN]) }), [
+    "person-missing",
+  ]);
+  assert.deepEqual(reasonOf(all[3], { people: new Set([BEN]) }), [
+    "person-missing",
+  ]);
+  assert.deepEqual(reasonOf(folderRequest(1), { revisions: new Map() }), [
+    "item-source-missing",
+  ]);
+  // A version of another document is not the one the request snapshot.
+  assert.deepEqual(
+    reasonOf(folderRequest(1), {
+      revisions: new Map([[id(100), { documentId: id(3) }]]),
+    }),
+    ["item-source-missing"],
+  );
+  // A version this restore writes under its own id is enough.
+  assert.equal(
+    plan(
+      [folderRequest(1)],
+      { revisions: new Map() },
+      new Map([[id(100), DOC]]),
+    ).restore.length,
+    1,
+  );
+  // An open request comes back open, unless its folder has one already.
+  assert.deepEqual(reasonOf(all[4], { open: new Set([SOURCE]) }), [
+    "open-request-exists",
+  ]);
+  const twoOpen = plan([
+    { ...all[4], folderPublicationId: id(7), createdAt: at(30) },
+    all[4],
+  ]);
+  assert.deepEqual(
+    [ids(twoOpen), twoOpen.leftOut],
+    [[5], { "open-request-exists": 1 }],
+  );
+  assert.deepEqual([...FOLDER_REQUEST_REASONS].sort(), [
+    "folders-missing",
+    "item-source-missing",
+    "open-request-exists",
+    "person-missing",
+    "publishing-in-progress",
+    "readers-not-in-backup",
+  ]);
+});
+
+test("the report says what became of the folder requests", () => {
+  const report = {
+    mode: "preview",
+    planDigest: sha("plan"),
+    manifestHash: sha("manifest"),
+    scope: { notRestored: ["grants"] },
+    backupLacks: [],
+    summary: {},
+    items: [],
+    folderRequests: {
+      restore: 3,
+      alreadyHere: 1,
+      leftOut: { "readers-not-in-backup": 2 },
+    },
+  };
+  assert.match(
+    formatRestoreReport(report),
+    /Folder publication requests: 3 will come back; 1 are here already; 2 were for named people, whom the backup does not name\./,
+  );
+  assert.match(
+    formatRestoreReport({
+      ...report,
+      mode: "apply",
+      results: {},
+      folderRequests: { restored: 2, alreadyHere: 0, leftOut: {}, failed: 1 },
+    }),
+    /Folder publication requests: 2 came back; 1 failed; a rerun tries them again\./,
+  );
+  assert.doesNotMatch(
+    formatRestoreReport({ ...report, folderRequests: undefined }),
+    /Folder publication requests/,
   );
 });

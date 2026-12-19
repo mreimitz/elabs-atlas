@@ -545,6 +545,7 @@ export function formatRestoreReport(report, { titles = true } = {}) {
           `Some published versions or proposals need documents that are not restored here. Add them if the backup has them, or use --all: ${report.historyNeeds.map((id) => printable(id)).join(", ")}`,
         ]
       : []),
+    ...(report.folderRequests ? [folderRequestLine(report)] : []),
     "Nothing existing was overwritten or deleted; every write is a new version or a new document.",
   );
   if (report.mode === "preview")
@@ -552,6 +553,29 @@ export function formatRestoreReport(report, { titles = true } = {}) {
       `Nothing was written. To apply exactly this plan, rerun with --apply --expect-plan ${report.planDigest}`,
     );
   return lines.join("\n");
+}
+
+const REQUEST_WORDS = {
+  "readers-not-in-backup":
+    "were for named people, whom the backup does not name",
+  "publishing-in-progress": "were halfway through publishing",
+  "folders-missing": "have no folder here to belong to",
+  "person-missing": "name a person this server does not know",
+  "item-source-missing": "need a version that is neither here nor restored",
+  "open-request-exists": "are open where another request is open",
+};
+/** DG-572 C3c: what became of the backup's folder publication requests, in one line. */
+function folderRequestLine({ mode, folderRequests: f }) {
+  const count = mode === "preview" ? f.restore : f.restored;
+  const parts = [
+    `${count} ${mode === "preview" ? "will come back" : "came back"}`,
+    ...(f.alreadyHere ? [`${f.alreadyHere} are here already`] : []),
+    ...Object.entries(f.leftOut).map(
+      ([reason, n]) => `${n} ${REQUEST_WORDS[reason] ?? printable(reason)}`,
+    ),
+    ...(f.failed ? [`${f.failed} failed; a rerun tries them again`] : []),
+  ];
+  return `Folder publication requests: ${parts.join("; ")}.`;
 }
 
 /**

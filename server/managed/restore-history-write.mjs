@@ -10,6 +10,49 @@ import { RESTORE_HISTORY_ACTION } from "./repositories/restore-history.mjs";
 import { themeArtworkHashes } from "./theme-artwork-services.mjs";
 import { themeFontHashes } from "./theme-font-services.mjs";
 
+/**
+ * DG-572 C3c: what this server holds of all that the backup's folder requests name: which
+ * requests are here already, which folders are live, which folders have an open request, which
+ * versions exist and of which document, and which people are of this tenant.
+ */
+export async function folderRequestsHere(
+  tx,
+  { requestIds, folderIds, revisionIds, personIds, tenantId },
+) {
+  const live = await tx.restoreHistory.folderRequestsHere({
+    requestIds,
+    folderIds,
+  });
+  const { revisions, people } = await tx.restoreHistory.present({
+    publicationIds: [],
+    revisionIds,
+    proposalIds: [],
+    documentIds: [],
+    personIds,
+    tenantId,
+  });
+  return { ...live, revisions, people };
+}
+
+/**
+ * DG-572 C3c: writes one folder request inside the caller's transaction, under the restore
+ * mark: submitted on the day it was made, then decided as it was. `audit` is the command's own
+ * audit fields, `details` what the restore's audit row records.
+ */
+export async function writeFolderRequest(
+  tx,
+  { record, tenantId, audit, details },
+) {
+  await tx.restoreHistory.open({
+    audit,
+    resourceId: record.folderPublicationId,
+    details,
+  });
+  await tx.restoreHistory.insertFolderRequest({ record, tenantId, audit });
+  await tx.restoreHistory.decideFolderRequest({ record, audit });
+  await tx.restoreHistory.close();
+}
+
 /** What this server holds of all that the history of the `fresh` documents names. */
 export async function readHere(tx, { history, fresh, tenantId, maxDepth }) {
   const named = namedByHistory(history, fresh),

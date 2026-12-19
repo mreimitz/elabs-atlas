@@ -136,12 +136,13 @@ export async function restoreTools({
    * The documents `list` as if they had never been stored, with everything that is about them:
    * every row that names a lost row by a foreign key is lost as well, and so is a copy made from
    * a lost document. `assetIds`, `artwork` (theme pictures, bare hashes) and `fonts` (theme
-   * fonts, bare hashes) name stored files to lose with them. Returns the ids of all documents
-   * that are gone.
+   * fonts, bare hashes) name stored files to lose with them. `requestIds` names folder
+   * publication requests to lose; a request that names a lost version is lost whole. Returns
+   * the ids of all documents that are gone.
    */
   const lose = async (
     list,
-    { assetIds = [], artwork = [], fonts = [] } = {},
+    { assetIds = [], artwork = [], fonts = [], requestIds = [] } = {},
   ) => {
     const { rows: keys } = await client.query(
       `SELECT k.conrelid::regclass::text AS child, k.confrelid::regclass::text AS parent,
@@ -160,6 +161,10 @@ export async function restoreTools({
       "INSERT INTO lost SELECT 'documents', ctid FROM documents WHERE id=ANY($1::uuid[])",
       [list.map((d) => d.id)],
     );
+    await client.query(
+      "INSERT INTO lost SELECT 'folder_publications', ctid FROM folder_publications WHERE id=ANY($1::uuid[])",
+      [requestIds],
+    );
     for (let more = 1; more > 0;) {
       more = 0;
       for (const { child, parent, names, of } of keys)
@@ -173,6 +178,12 @@ export async function restoreTools({
       more += (
         await client.query(
           "INSERT INTO lost SELECT 'documents', d.ctid FROM documents d JOIN copy_origins o ON o.document_id=d.id JOIN lost l ON l.tbl='copy_origins' AND l.place=o.ctid ON CONFLICT DO NOTHING",
+        )
+      ).rowCount;
+      // A folder request without one of its versions is no request: it goes whole.
+      more += (
+        await client.query(
+          "INSERT INTO lost SELECT DISTINCT 'folder_publications', p.ctid FROM folder_publications p JOIN folder_publication_items i ON i.folder_publication_id=p.id JOIN lost l ON l.tbl='folder_publication_items' AND l.place=i.ctid ON CONFLICT DO NOTHING",
         )
       ).rowCount;
     }

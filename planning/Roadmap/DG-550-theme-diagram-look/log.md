@@ -1,5 +1,44 @@
 # The diagram look in the theme Update Log
 
+## 2026-12-19
+
+### Plan: the owed walk (D1, D2)
+
+- **Finding before building D2.** Both shipped profiles have `ground.followTheme: true`, and every
+  colour, radius, weight and line width a look holds is drawn only when a profile does not follow
+  the application's theme (`profile-paint.ts`, the visual nodes and edges). In this edition the one
+  look field a diagram draws is `visual.pills.enabled`: whether a box's processes show as pills.
+  The technical look draws nothing. A theme's look colours draw only in an edition whose profiles
+  are fixed.
+- **D2 check** (`themeDiagramLookChecks`, called from `themedDiagramWalk`): the walk's theme gains
+  `diagram.visual.pills.enabled: false`. One architecture diagram whose box carries the process
+  `replication` is published twice, once naming the theme. Pass when: the diagram without the
+  theme shows the pill in its visual lens; the one naming the theme shows its boxes and no pill; a
+  story on a control design draws the diagram on a slide (visual lens) with the pill in the
+  picture; a story on the theme's design draws it with the box title and without the pill. A
+  story's diagram scene draws the technical lens only, so the slide embed is the embedded case.
+- **Run:** `pnpm gate --walk -- --only visualRoundTripWalk,themedDiagramWalk`. Fail: any check red.
+
+### Result: D1 and D2 green
+
+- **D1:** `visualRoundTripWalk` passed in 66 s, all 16 checks (gate walk log
+  `2026-12-19T02-16-15-585Z-walk.log`).
+- **D2:** `themedDiagramWalk` passed in 155 s, 56 of 56 checks, cleanup 16 deletions all 204 (gate
+  walk log `2026-12-19T02-30-33-869Z-walk.log`). The two runs between were red on the check, not
+  the product, and were fixed there:
+  - The control story first named the corporate design; its save answered 422 `validation-failed`
+    ("Template corporate does not exist or has no publication") in this `--only` run. The control
+    is now the walk's own: the same theme without its `diagram:` group and a story design on it,
+    seeded and published beside the others, so the only difference between the two pictures is
+    the look.
+  - The picture check first counted the word `replication`; the box's accessible name lists its
+    processes (`Processes: replication.`, `capability-box-node.tsx`) with or without pills, which
+    is right, so the check now counts the pill's text node (`>replication<`): 1 in the control
+    picture, 0 in the themed one.
+- **Observation, not a failure:** the standalone diagram naming the theme draws one pill at its
+  first paint and drops it once the theme resolves (the check waits for that, up to 30 s). A
+  diagram naming a theme briefly shows the default look before its own.
+
 ## 2026-12-18
 
 * **Started** on main 464ee4893 (branch `wp/DG-550`; begun on 264ae3ea4 and moved forward when DG-549 landed); DG-547 and DG-324 are retired on main.

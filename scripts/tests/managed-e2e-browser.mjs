@@ -87215,6 +87215,187 @@ function pdfMagentaFills(pdf) {
 }
 
 /**
+ * DG-550 (D2): a theme's diagram look reaches a standalone diagram naming the theme and one on a
+ * slide of a story whose design names it, and no other diagram. The theme of themedDiagramWalk
+ * turns the visual lens's process pills off (`diagram.visual.pills.enabled: false`). One
+ * architecture diagram whose box carries the process `replication` is saved twice, once naming
+ * the theme; a story on the theme's design and one on a design whose theme is the same but for
+ * the diagram look each draw it on a slide in the visual lens. The pills show in the visual lens
+ * of the diagram without the theme and in the control story's picture; they show in neither the
+ * themed diagram nor the themed story's picture.
+ */
+async function themeDiagramLookChecks(
+  { admin },
+  { who, suffix, themeName, designName, looklessDesign, made, open },
+) {
+  const PROCESS = "replication";
+  const publicArea = await api(admin, "GET", "/api/v1/public?limit=50");
+  const folderId = publicArea.body?.children?.items?.find(
+    (folder) => folder.slot === "public-documents",
+  )?.id;
+  const create = async (path, body) => {
+    const created = await api(admin, "POST", path, { folderId, ...body });
+    if (created.status !== 201) return { created, publicationId: null };
+    made.push(created.body.id);
+    const { publicationId } = await publicationBySave(admin, created.body.id);
+    return { created, id: created.body.id, publicationId };
+  };
+  const diagram = (title, theme) =>
+    create("/api/v1/documents", {
+      title,
+      kind: "diagram",
+      yaml: [
+        'diagram: "1"',
+        `title: ${title}`,
+        ...(theme ? [`theme: ${theme}`] : []),
+        "zones:",
+        "  - { id: site, title: Site, owner: customer, kind: on-prem }",
+        "nodes:",
+        "  - { id: source, title: Source, parent: site }",
+        "  - { id: copy, title: Copy, parent: site }",
+        "  - { id: person, title: Person, type: actor }",
+        "flows:",
+        "  - source -> person",
+        "visual:",
+        "  lanes:",
+        "    - { id: inputs, role: sources, title: Inputs, of: [site] }",
+        "  boxes:",
+        `    - { id: kept, lane: inputs, title: Kept, members: [source, copy], processes: [${PROCESS}] }`,
+        "",
+      ].join("\n"),
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+  const plain = await diagram(`Look diagram ${suffix}`);
+  const themed = await diagram(
+    `Look diagram on its theme ${suffix}`,
+    themeName,
+  );
+  const story = (title, template) =>
+    create("/api/v1/stories", {
+      title,
+      yaml: [
+        "---",
+        "kind: customer-pitch",
+        `template: ${template}`,
+        `title: "${title}"`,
+        "customer: Walk",
+        "story:",
+        "  scenes:",
+        "    - type: slide",
+        "      id: s-look",
+        '      explanation: "The diagram on a slide, in the visual lens."',
+        "    - type: slide",
+        "      id: s-end",
+        '      explanation: "The end."',
+        "  connections:",
+        "    - { id: cn-end, from: s-look, to: s-end, meaning: continue }",
+        "  routes:",
+        "    - id: rt-main",
+        "      title: Main",
+        "      default: true",
+        "      stops: [s-look, s-end]",
+        "---",
+        "",
+        "--- {#s-look layout=title-content}",
+        "# The diagram on a slide",
+        "",
+        `::diagram{ref="ws/${plain.id}" lens="visual"}`,
+        "",
+        "--- {#s-end layout=cover}",
+        "# The end",
+        "",
+      ].join("\n"),
+    });
+  const themedStory = await story(`Look story ${suffix}`, designName);
+  const looklessStory = await story(
+    `Look story, no look ${suffix}`,
+    looklessDesign,
+  );
+  const all = [plain, themed, themedStory, looklessStory];
+  check(
+    `Setup: ${who}: a diagram with a process, the same naming the theme, and a story on each design drawing it are published (DG-550)`,
+    all.every((item) => item.publicationId),
+    all
+      .map(
+        (item) =>
+          `${item.created.status} ${item.created.body?.code ?? ""} ${item.publicationId ?? "no publication"}${item.created.status === 201 ? "" : ` ${JSON.stringify(item.created.body ?? null).slice(0, 800)}`}`,
+      )
+      .join("; "),
+  );
+  if (!all.every((item) => item.publicationId)) return;
+
+  // The visual lens of a standalone diagram: its live canvas, the pills as elements.
+  const PILLS = '[data-lens-pane="visual"] [data-slot="visual-processes"]';
+  const BOXES = '[data-lens-pane="visual"] [data-slot="capability-box-title"]';
+  const openVisual = async (id) => {
+    await open(`#m/doc/${id}`, '[data-slot="lens-control"]', "light");
+    await admin
+      .locator('[data-slot="lens-control"]')
+      .getByRole("radio", { name: "Visual view (L)", exact: true })
+      .click();
+    await expect(
+      admin.locator('[data-lens-pane="visual"] [data-visual-ready="true"]'),
+    ).toHaveCount(1, { timeout: 60000 });
+    await expect(admin.locator(BOXES))
+      .not.toHaveCount(0, { timeout: 30000 })
+      .catch(() => undefined);
+  };
+  await openVisual(plain.id);
+  const plainPills = await admin.locator(PILLS).count();
+  const plainBoxes = await admin.locator(BOXES).count();
+  check(
+    `${who}: the visual lens of a diagram on the default theme shows its box's process as a pill (DG-550)`,
+    plainBoxes > 0 && plainPills > 0,
+    `${plainBoxes} boxes, ${plainPills} pill groups`,
+  );
+  await openVisual(themed.id);
+  const firstPills = await admin.locator(PILLS).count();
+  // The theme is read after the canvas first draws, as for the illustration naming it above.
+  await expect
+    .poll(() => admin.locator(PILLS).count(), { timeout: 30000 })
+    .toBe(0)
+    .catch(() => undefined);
+  const themedPills = await admin.locator(PILLS).count();
+  const themedBoxes = await admin.locator(BOXES).count();
+  check(
+    `${who}: the visual lens of a diagram naming the theme draws the theme's look: no process pill (DG-550)`,
+    themedBoxes > 0 && themedPills === 0,
+    `${themedBoxes} boxes, ${themedPills} pill groups (${firstPills} at first draw)`,
+  );
+
+  // A story's slide draws its diagram as a picture: the process is a word in that picture's SVG.
+  const PICTURE = 'figure[data-embed="diagram"] img';
+  const pictureText = async (id) => {
+    await open(`#story/${id}/s-look`, PICTURE, "light");
+    return admin
+      .locator(PICTURE)
+      .first()
+      .evaluate(async (image) => {
+        if (!image.complete) await image.decode().catch(() => {});
+        return (await fetch(image.src)).text();
+      });
+  };
+  // A pill is the process as an element's whole text. The box's accessible name lists its
+  // processes too (`Processes: replication.`), with or without pills, so a bare count is no proof.
+  const pills = (svg) => svg.split(`>${PROCESS}<`).length - 1;
+  const looklessSvg = await pictureText(looklessStory.id);
+  const looklessCount = pills(looklessSvg);
+  check(
+    `${who}: a story on a design whose theme has no diagram look draws the diagram on its slide with the process pill (DG-550)`,
+    looklessCount > 0,
+    `${looklessCount} pills "${PROCESS}" in ${looklessSvg.length} characters`,
+  );
+  const themedSvg = await pictureText(themedStory.id);
+  const themedCount = pills(themedSvg);
+  check(
+    `${who}: a story on the theme's design draws the same diagram on its slide in the theme's look: no process pill (DG-550)`,
+    themedSvg.length > 0 && themedCount === 0 && themedSvg.includes("Kept"),
+    `${themedCount} pills "${PROCESS}" in ${themedSvg.length} characters; box title ${themedSvg.includes("Kept")}`,
+  );
+}
+
+/**
  * DG-324 (owner decision H12): an embedded drawing takes its story's theme; the same drawing alone
  * does not. The walk writes a theme extending the corporate one with only `brand.accent`
  * (tests/fixtures/design/event.theme.yaml, renamed), a story design naming it, and a story of that
@@ -87237,6 +87418,11 @@ function pdfMagentaFills(pdf) {
  * whose only file is cut short, the save answers `font-broken` and, once published, the document
  * draws the base font and never loads the damaged file (F4).
  *
+ * DG-550 (D2): the theme also holds a diagram look, the visual lens without process pills;
+ * `themeDiagramLookChecks` reads it in a standalone diagram naming the theme and on a slide of a
+ * story on its design, and its absence in the same diagram on the default theme and on the same
+ * theme without the look.
+ *
  * No route creates a theme or a story design from text: the document create refuses both kinds and
  * only the starter seed makes them. So both are seeded through the hosted database as the starting
  * server's store writes them, as storyManifestWalk seeds its stories, and published by their
@@ -87257,6 +87443,11 @@ async function themedDiagramWalk(origin, { admin, reader }) {
   const themeName = `walk-event-${suffix}`;
   const designName = `walk-story-${suffix}`;
   const paperName = `walk-paper-${suffix}`;
+  // DG-550 (D2): the control theme and story design, the walk's own without the diagram look.
+  const lookless = {
+    theme: `walk-lookless-${suffix}`,
+    design: `walk-lookless-story-${suffix}`,
+  };
   // DG-569: the theme's own picture, one flat colour no other design draws. `data-part` makes it a
   // drawing a diagram's node takes; a plain SVG there shows the node's icon.
   const picture = Buffer.from(
@@ -87434,6 +87625,12 @@ async function themedDiagramWalk(origin, { admin, reader }) {
         "fonts: { display: Walk Face, body: Walk Face }",
         "typefaces:",
         `  Walk Face: { files: [{ file: "sha256:${fontHash}", weight: 400, style: normal }] }`,
+        // DG-550 (D2): a diagram look. The shipped profiles follow the application's theme, so
+        // their colours, radii and weights are not drawn; whether the visual lens shows a box's
+        // processes as pills is drawn in every edition, so that is what the theme changes.
+        "diagram:",
+        "  visual:",
+        "    pills: { enabled: false }",
         "",
       ].join("\n");
       made.push(
@@ -87466,16 +87663,46 @@ async function themedDiagramWalk(origin, { admin, reader }) {
             )}  ground:\n    content: { art: background }\n    on: every\n    anchor: bottom-left\n    size: 0.1\n`,
         ),
       );
+      // DG-550 (D2): the control, the same theme without its diagram look and a story design on it.
+      made.push(
+        await seed(
+          slot("design-themes"),
+          lookless.theme,
+          "theme",
+          themeText
+            .replace(`theme: ${themeName}\n`, `theme: ${lookless.theme}\n`)
+            .replace(/^diagram:\n {2}visual:\n {4}pills: .*\n/m, ""),
+        ),
+      );
+      made.push(
+        await seed(
+          slot("design-stories"),
+          lookless.design,
+          "story-template",
+          readFileSync(TEMPLATE_STARTER, "utf8")
+            .replace(/^template: corporate$/m, `template: ${lookless.design}`)
+            .replace(/^theme: corporate$/m, `theme: ${lookless.theme}`)
+            .replace(/design\/deck-cover-(?:arcs|tiles)/g, "design/background")
+            .replace(/^ {2}family: Inter$/m, "  family: Walk Face"),
+        ),
+      );
     } finally {
       await store.close();
     }
-    const [themeId, designId, paperId] = made;
+    const [themeId, designId, paperId, looklessThemeId, looklessDesignId] =
+      made;
     const themePublished = await publishHead(themeId, "The walk's theme.");
     const designPublished = await publishHead(designId, "The walk's design.");
     const paperPublished = await publishHead(paperId, "The walk's paper.");
-    const publishedAll = [themePublished, designPublished, paperPublished];
+    const publishedAll = [
+      themePublished,
+      designPublished,
+      paperPublished,
+      await publishHead(looklessThemeId, "The walk's theme, no look."),
+      await publishHead(looklessDesignId, "The walk's design, no look."),
+    ];
     check(
-      `Setup: ${who}: a theme overriding brand.accent, and a story and a document design naming it, are published`,
+      `Setup: ${who}: a theme overriding brand.accent, and a story and a document design naming it, are published; so are the same theme without its diagram look and a story design on it (DG-550)`,
       publishedAll.every((answer) => answer.status === 201),
       publishedAll
         .map((a) => `${a.status} ${JSON.stringify(a.body?.code ?? "")}`)
@@ -87849,6 +88076,18 @@ async function themedDiagramWalk(origin, { admin, reader }) {
           made,
           open,
           face: FACE,
+        },
+      );
+      await themeDiagramLookChecks(
+        { admin },
+        {
+          who,
+          suffix,
+          themeName,
+          designName,
+          looklessDesign: lookless.design,
+          made,
+          open,
         },
       );
 

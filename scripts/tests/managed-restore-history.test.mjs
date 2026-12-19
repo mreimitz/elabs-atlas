@@ -18,6 +18,7 @@ import {
 } from "../../server/managed/restore-history.mjs";
 import {
   namedDesign,
+  planDesignDefaults,
   withReturningDesign,
 } from "../../server/managed/restore-designs.mjs";
 import { restoreUnits } from "../../server/managed/restore-order.mjs";
@@ -1029,5 +1030,165 @@ test("the report says what became of the folder requests", () => {
   assert.doesNotMatch(
     formatRestoreReport({ ...report, folderRequests: undefined }),
     /Folder publication requests/,
+  );
+});
+
+// DG-572 C6a: the backup's design default choices come back under their own ids and times.
+test("design defaults: own ids and times, chooser or operator, and which default is current", () => {
+  const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const [themeA, themeB, story, gone, written] = [11, 12, 13, 14, 15].map(id);
+  const [ann, ghost, operator] = [21, 22, 23].map(id);
+  const choice = (n, kind, documentId, actorId, createdAt) => ({
+    id: id(n),
+    kind,
+    documentId,
+    actorId,
+    createdAt,
+  });
+  const choices = [
+    choice(1, "theme", themeA, ann, "2026-11-01T08:00:00.000Z"),
+    choice(2, "theme", themeB, ghost, "2026-11-02T08:00:00.000Z"),
+    choice(3, "story-template", story, ann, "2026-11-01T09:00:00.000Z"),
+    choice(4, "document-design", gone, ann, "2026-11-01T10:00:00.000Z"),
+    choice(5, "document-design", themeA, ann, "2026-11-01T11:00:00.000Z"),
+    choice(6, "story-template", written, ann, "2026-11-03T08:00:00.000Z"),
+  ];
+  const documents = new Map([
+    [themeA, { kind: "theme", live: true }],
+    [themeB, { kind: "theme", live: true }],
+    [story, { kind: "story-template", live: true }],
+  ]);
+  const seeded = (kind, documentId) => ({
+    id: id(90),
+    documentId,
+    createdAt: "2026-12-19T08:00:00.000Z",
+    kind,
+  });
+  const plan = (over = {}) =>
+    planDesignDefaults({
+      choices,
+      here: {
+        ids: new Set(),
+        documents,
+        current: new Map(),
+        chosen: new Map(),
+        ...over,
+      },
+      written: new Map([[written, "story-template"]]),
+      people: new Set([ann, operator]),
+      operatorId: operator,
+    });
+
+  // An empty server: every usable choice comes back as it was, oldest first.
+  const empty = plan();
+  assert.deepEqual(
+    empty.restore.map((r) => [r.id, r.actorId]),
+    [
+      [id(1), ann],
+      [id(3), ann],
+      [id(2), operator],
+      [id(6), ann],
+    ],
+  );
+  assert.equal(empty.restore[2].createdAt, "2026-11-02T08:00:00.000Z");
+  // A design that is not here, or not of the kind the choice is for, is left out.
+  assert.deepEqual(empty.leftOut, { "design-missing": 2 });
+  assert.equal(empty.actorsReplaced, 1);
+  assert.deepEqual(empty.madeCurrent, []);
+  assert.deepEqual(empty.keptCurrent, []);
+
+  // A fresh server: only the release's first defaults stand above the backup's choices.
+  const fresh = plan({
+    current: new Map([
+      ["theme", seeded("theme", id(80))],
+      ["story-template", seeded("story-template", id(81))],
+    ]),
+  });
+  assert.deepEqual(fresh.madeCurrent, [
+    { kind: "theme", documentId: themeB, actorId: operator },
+    { kind: "story-template", documentId: written, actorId: ann },
+  ]);
+  assert.equal(fresh.actorsReplaced, 2);
+
+  // A default a person chose here after the backup stays current.
+  const later = plan({
+    current: new Map([["theme", seeded("theme", id(80))]]),
+    chosen: new Map([
+      ["theme", { id: id(91), createdAt: "2026-12-01T08:00:00.000Z" }],
+    ]),
+  });
+  assert.deepEqual(later.madeCurrent, []);
+  assert.deepEqual(later.keptCurrent, ["theme"]);
+
+  // A person's choice older than the backup's: the backup's comes back as the newest row.
+  const older = plan({
+    current: new Map([
+      [
+        "theme",
+        {
+          id: id(92),
+          documentId: id(80),
+          createdAt: "2026-10-01T08:00:00.000Z",
+        },
+      ],
+    ]),
+    chosen: new Map([
+      ["theme", { id: id(92), createdAt: "2026-10-01T08:00:00.000Z" }],
+    ]),
+  });
+  assert.deepEqual(older.madeCurrent, []);
+  assert.deepEqual(older.keptCurrent, []);
+
+  // A rerun: every choice is here, and the backup's choices are current.
+  const again = plan({
+    ids: new Set(choices.map((c) => c.id)),
+    current: new Map([
+      ["theme", { ...seeded("theme", themeB), id: id(93) }],
+      ["story-template", { ...seeded("story-template", written), id: id(94) }],
+    ]),
+    chosen: new Map([
+      ["theme", { id: id(93), createdAt: "2026-12-19T08:00:00.000Z" }],
+    ]),
+  });
+  assert.equal(again.alreadyHere, 6);
+  assert.deepEqual(again.restore, []);
+  assert.deepEqual(again.madeCurrent, []);
+  assert.deepEqual(again.keptCurrent, []);
+});
+
+test("the report says what became of the design defaults", () => {
+  const report = {
+    mode: "preview",
+    planDigest: sha("plan"),
+    manifestHash: sha("manifest"),
+    scope: { notRestored: ["grants"] },
+    backupLacks: [],
+    summary: {},
+    items: [],
+    designDefaults: {
+      restore: 4,
+      alreadyHere: 1,
+      leftOut: { "design-missing": 2 },
+      actorsReplaced: 1,
+      madeCurrent: ["theme", "story-template"],
+      keptCurrent: ["document-design"],
+    },
+  };
+  assert.match(
+    formatRestoreReport(report),
+    /Default designs: 4 earlier choices will come back; 1 are here already; 2 name a design that is neither here nor restored; 1 were made by a person this server does not know, so they name you instead; the default theme, story design will be the backup's again; the default document design chosen here later stays\./,
+  );
+  assert.match(
+    formatRestoreReport({
+      ...report,
+      mode: "apply",
+      results: {},
+      designDefaults: { failed: true, code: "unavailable" },
+    }),
+    /Default designs: not restored \(unavailable\); a rerun tries them again\./,
+  );
+  assert.doesNotMatch(
+    formatRestoreReport({ ...report, designDefaults: undefined }),
+    /Default designs/,
   );
 });

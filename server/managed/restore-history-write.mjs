@@ -53,6 +53,45 @@ export async function writeFolderRequest(
   await tx.restoreHistory.close();
 }
 
+/** DG-572 C6a: which of `personIds` are people of this tenant. */
+export async function peopleHere(tx, { personIds, tenantId }) {
+  const { people } = await tx.restoreHistory.present({
+    publicationIds: [],
+    revisionIds: [],
+    proposalIds: [],
+    documentIds: [],
+    personIds,
+    tenantId,
+  });
+  return people;
+}
+
+/**
+ * DG-572 C6a: writes the planned design default choices inside the caller's transaction, under
+ * the restore mark: each restored choice under its own id and time, then a row now for each kind
+ * whose backed-up choice becomes current again. `audit` is the command's own audit fields; its
+ * request id goes on every row.
+ */
+export async function writeDesignDefaults(
+  tx,
+  { planned, tenantId, audit, details },
+) {
+  await tx.restoreHistory.open({ audit, resourceId: tenantId, details });
+  for (const r of planned.restore)
+    await tx.designRecords.restoreDefault({
+      ...r,
+      tenantId,
+      requestId: audit.requestId,
+    });
+  for (const m of planned.madeCurrent)
+    await tx.designRecords.insertDefault({
+      ...m,
+      tenantId,
+      requestId: audit.requestId,
+    });
+  await tx.restoreHistory.close();
+}
+
 /** What this server holds of all that the history of the `fresh` documents names. */
 export async function readHere(tx, { history, fresh, tenantId, maxDepth }) {
   const named = namedByHistory(history, fresh),

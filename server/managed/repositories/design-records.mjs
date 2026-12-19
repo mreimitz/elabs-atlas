@@ -331,6 +331,116 @@ export function designRecordRepositories(tx) {
         );
       },
       /**
+       * DG-572 C6a: what an operator restore of the backup's design defaults needs to know,
+       * after taking every kind's default lock (as `insertDefault` does): which of the backup's
+       * choices (`choiceIds`) are here already; of the documents they name (`documentIds`), the
+       * kind of each and whether it is live; and per kind the current default (the newest row
+       * that names a live document of that kind) and the newest row a person chose, which is any
+       * row the release's first-default seed did not write (`seedAction`, its audit action).
+       */
+      async defaultsHere({
+        tenantId,
+        choiceIds,
+        documentIds,
+        seedAction,
+        lock = false,
+      }) {
+        uuid(tenantId);
+        if (typeof seedAction !== "string" || !seedAction)
+          throw new StoreError("invalid-input");
+        if (lock) {
+          tx.write();
+          for (const kind of DESIGN_RECORD_KINDS)
+            await tx.query(
+              `SELECT pg_advisory_xact_lock(${DESIGN_NAME_LOCK_CLASS}, hashtext($1))`,
+              [`default:${kind}`],
+            );
+        }
+        const here = (
+          await tx.query(
+            "SELECT id FROM design_defaults WHERE tenant_id=$1 AND id=ANY($2::uuid[])",
+            [tenantId, ids(choiceIds)],
+          )
+        ).rows;
+        const documents = (
+          await tx.query(
+            "SELECT id,kind,deleted_at IS NULL AS live FROM documents WHERE id=ANY($1::uuid[])",
+            [ids(documentIds)],
+          )
+        ).rows;
+        const current = (
+          await tx.query(
+            "SELECT DISTINCT ON (f.kind) f.kind,f.id,f.document_id,f.created_at FROM design_defaults f JOIN documents d ON d.id=f.document_id AND d.deleted_at IS NULL AND d.kind=f.kind WHERE f.tenant_id=$1 ORDER BY f.kind,f.created_at DESC,f.id DESC",
+            [tenantId],
+          )
+        ).rows;
+        const chosen = (
+          await tx.query(
+            "SELECT DISTINCT ON (f.kind) f.kind,f.id,f.created_at FROM design_defaults f WHERE f.tenant_id=$1 AND NOT EXISTS (SELECT 1 FROM audit a WHERE a.request_id=f.request_id AND a.action=$2) ORDER BY f.kind,f.created_at DESC,f.id DESC",
+            [tenantId, seedAction],
+          )
+        ).rows;
+        return {
+          ids: new Set(here.map((r) => r.id)),
+          documents: new Map(
+            documents.map((r) => [r.id, { kind: r.kind, live: r.live }]),
+          ),
+          current: new Map(
+            current.map((r) => [
+              r.kind,
+              {
+                id: r.id,
+                documentId: r.document_id,
+                createdAt: iso(r.created_at),
+              },
+            ]),
+          ),
+          chosen: new Map(
+            chosen.map((r) => [
+              r.kind,
+              { id: r.id, createdAt: iso(r.created_at) },
+            ]),
+          ),
+        };
+      },
+      /**
+       * DG-572 C6a: one of a backup's design default choices, under its own id and the time it
+       * was made; the caller holds the kind's lock (`defaultsHere` with `lock`). A choice that is
+       * here already is left as it is. Returns whether it was written.
+       */
+      async restoreDefault({
+        id,
+        tenantId,
+        kind,
+        documentId,
+        actorId,
+        requestId,
+        createdAt,
+      }) {
+        if (
+          !DESIGN_RECORD_KINDS.includes(kind) ||
+          typeof requestId !== "string" ||
+          !requestId ||
+          requestId.length > 200 ||
+          !Number.isFinite(Date.parse(createdAt))
+        )
+          throw new StoreError("invalid-input");
+        tx.write();
+        const result = await tx.query(
+          "INSERT INTO design_defaults(id,tenant_id,kind,document_id,actor_id,request_id,created_at) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO NOTHING",
+          [
+            uuid(id),
+            uuid(tenantId),
+            kind,
+            uuid(documentId),
+            uuid(actorId),
+            requestId,
+            new Date(createdAt),
+          ],
+        );
+        return result.rowCount === 1;
+      },
+      /**
        * DG-323: the live documents of `kind` directly in folder `folderId` that have no
        * publication, oldest first, with their head revision's exact text: `[{ documentId,
        * headRevisionId, text }]` (at most `limit`). The release seed publishes a design its

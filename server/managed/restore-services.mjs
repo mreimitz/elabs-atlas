@@ -43,7 +43,12 @@ import {
   writeAfterVersion,
   writeBeforeVersion,
 } from "./restore-details.mjs";
-import { namedDesign, withReturningDesign } from "./restore-designs.mjs";
+import {
+  namedDesign,
+  planDesignDefaults,
+  withReturningDesign,
+} from "./restore-designs.mjs";
+import { DESIGN_DEFAULT_SEED_AUDIT_ACTION } from "./starter-seed.mjs";
 import { designNameOf } from "./design-names.mjs";
 import {
   correctHistory,
@@ -62,6 +67,8 @@ import {
   readHere,
   restoreHistoryWriter,
   writeFolderRequest,
+  peopleHere,
+  writeDesignDefaults,
 } from "./restore-history-write.mjs";
 import {
   RESTORE_APPEND_ACTION,
@@ -1764,6 +1771,79 @@ export function createRestoreServices(config) {
     return out;
   }
 
+  /**
+   * DG-572 C6a: which of the backup's design default choices come back, from what the server
+   * holds now and the documents this restore creates (`written`, id to kind). With `lock`, the
+   * kinds' default locks are held to the end of the transaction.
+   */
+  async function planDefaults(tx, actor, choices, written, lock = false) {
+    const here = await tx.designRecords.defaultsHere({
+      tenantId: c.settings.tenantId,
+      choiceIds: choices.map((x) => x.id),
+      documentIds: [
+        ...new Set(choices.map((x) => x.documentId).filter(Boolean)),
+      ],
+      seedAction: DESIGN_DEFAULT_SEED_AUDIT_ACTION,
+      lock,
+    });
+    const people = await peopleHere(tx, {
+      personIds: [...new Set(choices.map((x) => x.actorId).filter(Boolean))],
+      tenantId: c.settings.tenantId,
+    });
+    return planDesignDefaults({
+      choices,
+      here,
+      written,
+      people,
+      operatorId: actor.id,
+    });
+  }
+  /** What the report says of a plan of `planDefaults`. */
+  const defaultsReport = (p) => ({
+    restore: p.restore.length,
+    alreadyHere: p.alreadyHere,
+    leftOut: p.leftOut,
+    actorsReplaced: p.actorsReplaced,
+    madeCurrent: p.madeCurrent.map((m) => m.kind),
+    keptCurrent: p.keptCurrent,
+  });
+
+  /**
+   * DG-572 C6a: after every document, the design default choices, in one transaction under the
+   * restore mark and the kinds' default locks: each under its own id and time, with its chooser or
+   * the operator in their place, then a row now for a backup's current choice that a fresh
+   * server's first default stands above. Planned again from what is here now.
+   */
+  async function applyDefaults({ actor, choices, requestId, receipt }) {
+    try {
+      return await c.store.transaction(async (tx) => {
+        await requireAdministrator(tx, actor, await c.authenticate(tx, actor));
+        const planned = await planDefaults(tx, actor, choices, new Map(), true);
+        const said = defaultsReport(planned);
+        if (planned.restore.length || planned.madeCurrent.length) {
+          await writeDesignDefaults(tx, {
+            planned,
+            tenantId: c.settings.tenantId,
+            audit: commandAudit(
+              actor,
+              RESTORE_HISTORY_ACTION,
+              `${requestId.slice(0, 100)}/design-defaults`,
+            ),
+            details: { ...receipt, designDefaults: said },
+          });
+        }
+        const { restore, ...rest } = said;
+        return { restored: restore, ...rest, failed: false };
+      });
+    } catch (error) {
+      if (PROPAGATED.has(error?.code)) throw error;
+      return {
+        failed: true,
+        code: error instanceof StoreError ? error.code : "unavailable",
+      };
+    }
+  }
+
   async function plan(args, keys) {
     closedInput(args ?? {}, keys);
     const { actor, backup, requestId } = args;
@@ -1825,6 +1905,16 @@ export function createRestoreServices(config) {
           return planRequests(tx, releases, writtenBy(history, runs));
         })
       : null;
+    const defaults = backed.designDefaults.length
+      ? await c.store.read(async (tx) => {
+          await c.authenticate(tx, actor);
+          const written = new Map();
+          for (const run of runs.values())
+            if (run.report.action === "create")
+              written.set(run.local.sourceDocumentId, run.local.kind);
+          return planDefaults(tx, actor, backed.designDefaults, written);
+        })
+      : null;
     const summary = {};
     for (const i of items) summary[i.action] = (summary[i.action] ?? 0) + 1;
     return {
@@ -1863,6 +1953,8 @@ export function createRestoreServices(config) {
               },
             }
           : {}),
+        // Design default choices, decided again when applied: not part of the digest.
+        ...(defaults ? { designDefaults: defaultsReport(defaults) } : {}),
         summary,
         items,
       },
@@ -2398,11 +2490,24 @@ export function createRestoreServices(config) {
             },
           })
         : null;
+      const designDefaults = report.designDefaults
+        ? await applyDefaults({
+            actor: rest.actor,
+            choices: backed.designDefaults,
+            requestId: rest.requestId,
+            receipt: {
+              receiptVersion: RESTORE_RECEIPT_VERSION,
+              manifestHash: report.manifestHash,
+              planDigest: report.planDigest,
+            },
+          })
+        : null;
       return {
         ...report,
         mode: "apply",
         results: summary,
         ...(folderRequests ? { folderRequests } : {}),
+        ...(designDefaults ? { designDefaults } : {}),
         items: results,
       };
     },

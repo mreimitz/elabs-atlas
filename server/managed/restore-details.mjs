@@ -207,9 +207,9 @@ function parentsFirst(folders) {
  * Reads what the backup holds about the documents of `locals` (each
  * `{sourceDocumentId, kind, text}`). `details` is `{sections, read}`: the
  * manifest's sections by name, and the caller's reader of one listed file.
- * Returns `{lacks, of, artwork, fonts, read, section, readRecord}`: the parts
+ * Returns `{lacks, of, artwork, fonts, designDefaults, read, section, readRecord}`: the parts
  * the backup does not have, each document's parts, the theme artwork and the
- * theme fonts by bare hash,
+ * theme fonts by bare hash, the tenant's design default choices,
  * a reader that checks length and hash, and for restore-history.mjs the same
  * access to a section and to one record file. Pictures are only listed, never
  * read here.
@@ -263,6 +263,9 @@ export async function readRestoreDetails(details, locals) {
     ),
     stored = new Map(
       list(content?.storedFiles ?? []).map((f) => [file(f).contentHash, f]),
+    ),
+    defaultsFile = list(content?.files ?? []).find(
+      (f) => object(f).kind === "design-defaults",
     ),
     tagFile = list(tags?.files ?? [])[0],
     labels = tagFile
@@ -413,10 +416,31 @@ export async function readRestoreDetails(details, locals) {
         },
       ]),
     ),
+    // DG-572 C6a: the tenant's design default choices, oldest first.
+    designDefaults: defaultsFile
+      ? designDefaultsOf(
+          await readRecord(file(defaultsFile), "atlas-backup-design-defaults"),
+        )
+      : [],
     read,
     section,
     readRecord: (f, format) => readRecord(file(f), format),
   };
+}
+
+const DEFAULT_KINDS = ["theme", "story-template", "document-design"];
+function designDefaultsOf(value) {
+  return list(value.choices).map((c) => {
+    object(c);
+    if (!DEFAULT_KINDS.includes(c.kind)) invalid();
+    return {
+      id: uuid(c.id),
+      kind: c.kind,
+      documentId: uuidOrNull(c.documentId),
+      actorId: uuidOrNull(c.actorId),
+      createdAt: time(c.createdAt),
+    };
+  });
 }
 function tagsOf(labels) {
   try {

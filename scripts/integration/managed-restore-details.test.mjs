@@ -9,6 +9,8 @@ import { BACKUP_MANIFEST_NAME } from "../../server/managed/backup-export-service
 import { createAssetServices } from "../../server/managed/asset-services.mjs";
 import { createByteStore } from "../../server/managed/byte-store.mjs";
 import { createCommentServices } from "../../server/managed/comment-services.mjs";
+import { createContentServices } from "../../server/managed/content-services.mjs";
+import { DESIGN_DEFAULT_SEED_AUDIT_ACTION } from "../../server/managed/starter-seed.mjs";
 import { withRestoreWorld } from "./helpers/restore-world.mjs";
 import { jpegPicture } from "../tests/helpers/theme-pictures.mjs";
 import { woff2Font } from "../tests/helpers/theme-fonts.mjs";
@@ -682,4 +684,167 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
       comments: ["carol"],
       commentPicture: [],
     });
+  }));
+
+// DG-572 C6a: the tenant's default designs come back as they were chosen, and on a server where
+// only the release's first default stands above them, the backup's choice is current again.
+test("a restore brings back the design default choices and the current default", () =>
+  withRestoreWorld(async (world) => {
+    const {
+      client,
+      store,
+      settings,
+      tenantId,
+      members,
+      administrators,
+      person,
+      folder,
+      lose,
+      exportBackup,
+      cli,
+    } = world;
+    const operator = await person("Operator", [members, administrators]),
+      bob = await person("Bob"),
+      ghost = await person("Ghost");
+    const brand = await folder("Brand", bob);
+    const manifest = await read(
+      "../../tests/fixtures/design/corporate.story-template.yaml",
+    );
+    const template = async (name) =>
+      (
+        await createContentServices(settings).createTemplate({
+          actor: bob,
+          folderId: brand.id,
+          title: name,
+          manifest: manifest.replace(
+            /^template: corporate$/m,
+            `template: ${name}`,
+          ),
+          requestId: randomUUID(),
+        })
+      ).value;
+    const kept = await template("kept"),
+      lost = await template("lost"),
+      seeded = await template("seeded");
+    const choose = (id, documentId, actorId, requestId, createdAt) =>
+      client.query(
+        "INSERT INTO design_defaults(id,tenant_id,kind,document_id,actor_id,request_id,created_at) VALUES($1,$2,'story-template',$3,$4,$5,$6)",
+        [id, tenantId, documentId, actorId, requestId, createdAt],
+      );
+    const first = randomUUID(),
+      second = randomUUID();
+    await choose(first, kept.id, bob.id, "chose-kept", "2026-11-01T08:00:00Z");
+    await choose(
+      second,
+      lost.id,
+      ghost.id,
+      "chose-lost",
+      "2026-11-02T08:00:00Z",
+    );
+    const backup = await exportBackup("backup");
+
+    // The chosen template is lost with its choice, Ghost leaves, and a fresh start's first
+    // default stands above the choice that remains.
+    await lose([lost]);
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query("DELETE FROM subjects WHERE id=$1", [ghost.id]);
+    await client.query("COMMIT");
+    await store.transaction((tx) =>
+      tx.audit.append({
+        actorId: operator.id,
+        action: DESIGN_DEFAULT_SEED_AUDIT_ACTION,
+        resourceId: tenantId,
+        requestId: "first-default",
+        details: {},
+      }),
+    );
+    await choose(
+      randomUUID(),
+      seeded.id,
+      operator.id,
+      "first-default",
+      new Date().toISOString(),
+    );
+    const current = async () =>
+      (
+        await client.query(
+          "SELECT f.document_id FROM design_defaults f JOIN documents d ON d.id=f.document_id AND d.deleted_at IS NULL AND d.kind=f.kind WHERE f.tenant_id=$1 AND f.kind='story-template' ORDER BY f.created_at DESC,f.id DESC LIMIT 1",
+          [tenantId],
+        )
+      ).rows[0].document_id;
+    assert.equal(await current(), seeded.id);
+
+    const preview = await cli(operator, ["--all"], backup);
+    assert.equal(
+      preview.items.find((i) => i.sourceDocumentId === lost.id)?.action,
+      "create",
+    );
+    assert.deepEqual(preview.designDefaults, {
+      restore: 1,
+      alreadyHere: 1,
+      leftOut: {},
+      actorsReplaced: 2,
+      madeCurrent: ["story-template"],
+      keptCurrent: [],
+    });
+    const applied = await cli(
+      operator,
+      ["--all", "--apply", "--expect-plan", preview.planDigest],
+      backup,
+    );
+    assert.deepEqual(applied.designDefaults, {
+      restored: 1,
+      alreadyHere: 1,
+      leftOut: {},
+      actorsReplaced: 2,
+      madeCurrent: ["story-template"],
+      keptCurrent: [],
+      failed: false,
+    });
+    // The lost choice is back under its own id and time; Ghost is not here, so the operator
+    // stands in, and the restore's request is named.
+    const { rows } = await client.query(
+      "SELECT document_id,actor_id,request_id,created_at FROM design_defaults WHERE id=$1",
+      [second],
+    );
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].document_id, lost.id);
+    assert.equal(rows[0].actor_id, operator.id);
+    assert.match(rows[0].request_id, /\/design-defaults$/);
+    assert.equal(rows[0].created_at.toISOString(), "2026-11-02T08:00:00.000Z");
+    assert.equal(await current(), lost.id);
+
+    // A rerun finds everything here and changes nothing.
+    const count = async () =>
+      (await client.query("SELECT count(*)::int AS n FROM design_defaults"))
+        .rows[0].n;
+    const before = await count();
+    const again = await cli(operator, ["--all"], backup);
+    assert.deepEqual(again.designDefaults, {
+      restore: 0,
+      alreadyHere: 2,
+      leftOut: {},
+      actorsReplaced: 0,
+      madeCurrent: [],
+      keptCurrent: [],
+    });
+    await cli(
+      operator,
+      ["--all", "--apply", "--expect-plan", again.planDigest],
+      backup,
+    );
+    assert.equal(await count(), before);
+
+    // A default a person chose here after the backup's stays current.
+    await choose(
+      randomUUID(),
+      kept.id,
+      bob.id,
+      "chose-later",
+      new Date().toISOString(),
+    );
+    const later = await cli(operator, ["--all"], backup);
+    assert.deepEqual(later.designDefaults.keptCurrent, ["story-template"]);
+    assert.deepEqual(later.designDefaults.madeCurrent, []);
   }));

@@ -323,9 +323,7 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   design_defaults: {
     backup: "carried",
-    restore: "open",
-    reason:
-      "which theme, template and document design a new asset starts with (DG-572)",
+    restore: "restored",
     omits: { [WHO]: ["request_id"] },
   },
   design_package_memberships: {

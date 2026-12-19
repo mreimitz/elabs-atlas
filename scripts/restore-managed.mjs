@@ -548,6 +548,7 @@ export function formatRestoreReport(report, { titles = true } = {}) {
         ]
       : []),
     ...(report.folderRequests ? [folderRequestLine(report)] : []),
+    ...(report.designDefaults ? [designDefaultLine(report)] : []),
     "Nothing existing was overwritten or deleted; every write is a new version or a new document.",
   );
   if (report.mode === "preview")
@@ -578,6 +579,43 @@ function folderRequestLine({ mode, folderRequests: f }) {
     ...(f.failed ? [`${f.failed} failed; a rerun tries them again`] : []),
   ];
   return `Folder publication requests: ${parts.join("; ")}.`;
+}
+
+const DEFAULT_KIND_WORDS = {
+  theme: "theme",
+  "story-template": "story design",
+  "document-design": "document design",
+};
+/** DG-572 C6a: what became of the backup's design default choices, in one line. */
+function designDefaultLine({ mode, designDefaults: d }) {
+  const preview = mode === "preview";
+  if (d.failed === true)
+    return `Default designs: not restored (${printable(d.code ?? "unavailable")}); a rerun tries them again.`;
+  const kinds = (list) =>
+    list.map((k) => DEFAULT_KIND_WORDS[k] ?? printable(k)).join(", ");
+  const parts = [
+    `${preview ? d.restore : d.restored} earlier choices ${preview ? "will come back" : "came back"}`,
+    ...(d.alreadyHere ? [`${d.alreadyHere} are here already`] : []),
+    ...(d.leftOut["design-missing"]
+      ? [
+          `${d.leftOut["design-missing"]} name a design that is neither here nor restored`,
+        ]
+      : []),
+    ...(d.actorsReplaced
+      ? [
+          `${d.actorsReplaced} were made by a person this server does not know, so they name you instead`,
+        ]
+      : []),
+    ...(d.madeCurrent.length
+      ? [
+          `the default ${kinds(d.madeCurrent)} ${preview ? "will be" : "is"} the backup's again`,
+        ]
+      : []),
+    ...(d.keptCurrent.length
+      ? [`the default ${kinds(d.keptCurrent)} chosen here later stays`]
+      : []),
+  ];
+  return `Default designs: ${parts.join("; ")}.`;
 }
 
 /**

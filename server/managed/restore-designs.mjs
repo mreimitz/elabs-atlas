@@ -51,3 +51,86 @@ export function withReturningDesign(design, { valid, diagnostics, issues }) {
         diagnostics: kept,
       };
 }
+
+/** Why a design default choice of a backup is left out, as the report says it (DG-572 C6a). */
+export const DESIGN_DEFAULT_REASONS = Object.freeze(["design-missing"]);
+
+const later = (a, b) =>
+  Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
+  (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+
+/**
+ * DG-572 C6a: which of a backup's design default choices (`choices`, each `{id, kind,
+ * documentId, actorId, createdAt}`) come back, and what becomes the current default of each kind.
+ * `here` is what the server holds (`defaultsHere`): `ids`, `documents` (id to `{kind, live}`),
+ * `current` and `chosen` (by kind). `written` maps each document this restore creates to its kind;
+ * `people` is the set of this tenant's people; `operatorId` is who runs the restore.
+ *
+ * A choice comes back under its own id and time when the document it names is here, or comes back
+ * in this restore, as a design of the same kind. Its chooser stays when that person is here,
+ * otherwise the operator stands in, and the report counts it. Keeping its time keeps the order of
+ * choices: a default somebody chose here after the backup's stays current (`keptCurrent`). Only
+ * when every later row here is the release's first default (a fresh server) does the backup's
+ * current choice become current again, by one more row now (`madeCurrent`).
+ */
+export function planDesignDefaults({
+  choices,
+  here,
+  written = new Map(),
+  people,
+  operatorId,
+}) {
+  const restore = [],
+    leftOut = new Map(),
+    madeCurrent = [],
+    keptCurrent = [];
+  let alreadyHere = 0,
+    actorsReplaced = 0;
+  const kindOf = (documentId) =>
+    written.get(documentId) ?? here.documents.get(documentId)?.kind ?? null;
+  const live = (documentId) =>
+    written.has(documentId) || here.documents.get(documentId)?.live === true;
+  const chooser = (c) =>
+    c.actorId && people.has(c.actorId) ? c.actorId : null;
+  const usable = (c) =>
+    c.documentId !== null && kindOf(c.documentId) === c.kind;
+  const newest = new Map();
+  for (const c of [...choices].sort(later)) {
+    if (here.ids.has(c.id)) alreadyHere++;
+    else if (!usable(c))
+      leftOut.set("design-missing", (leftOut.get("design-missing") ?? 0) + 1);
+    else {
+      const actorId = chooser(c);
+      if (actorId === null) actorsReplaced++;
+      restore.push({ ...c, actorId: actorId ?? operatorId });
+    }
+    newest.set(c.kind, c);
+  }
+  for (const [kind, c] of newest) {
+    const current = here.current.get(kind) ?? null;
+    if (!usable(c) || !live(c.documentId)) continue;
+    // Already current, or the backup's row is the newest once written.
+    if (current?.documentId === c.documentId) continue;
+    if (current === null || later(current, c) < 0) continue;
+    const chosen = here.chosen.get(kind) ?? null;
+    if (chosen !== null && later(chosen, c) > 0) {
+      keptCurrent.push(kind);
+      continue;
+    }
+    const actorId = chooser(c);
+    if (actorId === null) actorsReplaced++;
+    madeCurrent.push({
+      kind,
+      documentId: c.documentId,
+      actorId: actorId ?? operatorId,
+    });
+  }
+  return {
+    restore,
+    alreadyHere,
+    leftOut: Object.fromEntries(leftOut),
+    actorsReplaced,
+    madeCurrent,
+    keptCurrent,
+  };
+}

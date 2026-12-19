@@ -647,7 +647,7 @@ export function PhoneMenuButton() {
       size="icon-sm"
       data-slot="phone-menu"
       aria-expanded={openMobile}
-      className="-ms-2 shrink-0"
+      className="shrink-0"
       onClick={() => setOpenMobile(!openMobile)}
     />
   );

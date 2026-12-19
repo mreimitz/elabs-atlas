@@ -168,7 +168,9 @@ export function StoryPad({
             data={controlData}
             variant="ghost"
           />
-          <span className="grid w-8 grid-rows-2">
+          {/* DG-616: on a touch screen Up and Down stand side by side, 44 px each
+              (`src/shell/touch-targets.css`). */}
+          <span data-pad-stack="" className="grid w-8 grid-rows-2">
             <PadButton
               control={model.up}
               onAction={onAction}

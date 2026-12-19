@@ -18,7 +18,10 @@
  *   Dana steps through the walkthrough by tap and swipe, explores by pinch and comes back, does the
  *   same in the story, and opens a figure's lightbox. At every stop that shows the board, every
  *   control the board draws takes a finger on 44 x 44 CSS px; at every stop the page does not
- *   scroll sideways. The shared top bar, story reader and document chrome are DG-616's.
+ *   scroll sideways. At every stop the shared chrome (the top bar, the story opening's tabs and
+ *   Play, the story reader's bottom line and pad, a document heading's section link) takes a
+ *   finger on 44 x 44 CSS px too and lies wholly on the screen, and by the end each of its
+ *   listed controls has been measured (DG-616).
  * - G11 (Chris, Light, reduced motion): the motion checks of the earlier items (DG-534 E16, DG-536
  *   P14, DG-539 W11, DG-537 tiles, DG-541 place highlight), first with motion allowed to show that
  *   each probe sees motion, then under `prefers-reduced-motion: reduce`, where none may run.
@@ -79,6 +82,36 @@ const BOARD_OWNED = [
   '[data-slot="whiteboard-scene"]',
   FIGURE,
   LIGHTBOX,
+].join(", ");
+
+/**
+ * DG-616's listed controls (finding 2026-12-19 "Phone hit areas of the shared chrome"): each has
+ * to be seen at some G10 stop, every time 44 x 44 CSS px at least, wholly on the screen. The stop
+ * dot alone keeps its 20 px look: it is counted by the finger, through the ring around it.
+ */
+const CHROME_LISTED = {
+  "the top bar's Menu": '[data-slot="phone-menu"]',
+  "the top bar's View only": '[data-slot="view-only"]',
+  "the top bar's More":
+    '[data-slot="diagram-toolbar-actions"] button[aria-haspopup="menu"]',
+  "the story opening's view tabs": '.sb-tabs [role="tab"]',
+  "the story opening's Play": '[data-board-action="play"]',
+  "the story reader's Back":
+    '[data-slot="diagram-toolbar"] [data-explore="back-to-story"], [data-slot="diagram-toolbar"] [data-explore="storyline"]',
+  "the story reader's Presenter view": '[data-story-action="presenter-view"]',
+  "the story reader's Flow": '[data-slot="reader-line"] [data-explore="flow"]',
+  "the story pad's Back, Up, Down and Next":
+    '[data-slot="story-pad"] [data-pad]',
+  "a document heading's Copy link to section": "[data-web-heading-anchor]",
+};
+/**
+ * What G10's finger audit counts in the shared chrome: the listed controls and the current stop's
+ * dot (through its ring). Only these, not every control of the bar: the stylesheet grows only the
+ * listed ones (lead decision 2026-12-19, so a tablet's view switches keep their size).
+ */
+const CHROME = [
+  ...Object.values(CHROME_LISTED),
+  '[data-slot="reader-line"] [data-explore="rail-stop"]',
 ].join(", ");
 
 /** The editor's words (`EDITOR_LABELS`, `WALKTHROUGH_LABELS`, `BOARD_EXPORT_LABELS`). */
@@ -267,7 +300,7 @@ async function focusSeen(page) {
  * of each edge) finds it under the finger, as the browser finds it (`elementFromPoint`); a point
  * off the screen finds nothing. Also whether the page scrolls sideways.
  */
-function fingerAudit([finger, owned]) {
+function fingerAudit([finger, owned, listed = {}]) {
   const SELECTOR =
     'button, a[href], [role="button"], [role="link"], input:not([type="hidden"])';
   const width = window.innerWidth;
@@ -287,6 +320,7 @@ function fingerAudit([finger, owned]) {
     return Boolean(hit && (el === hit || el.contains(hit)));
   };
   const small = [];
+  const clipped = [];
   let counted = 0;
   let covered = 0;
   for (const el of document.querySelectorAll(SELECTOR)) {
@@ -304,6 +338,10 @@ function fingerAudit([finger, owned]) {
       continue;
     }
     counted += 1;
+    if (r.left < 0 || r.right > width)
+      clipped.push(
+        `${name(el)} ${Math.round(r.width)}x${Math.round(r.height)} at ${Math.round(r.left)},${Math.round(r.top)}`,
+      );
     if (r.width >= finger && r.height >= finger) continue;
     const half = finger / 2 - 0.5;
     let hits = 0;
@@ -315,11 +353,27 @@ function fingerAudit([finger, owned]) {
         `${name(el)} ${Math.round(r.width)}x${Math.round(r.height)} at ${Math.round(r.left)},${Math.round(r.top)} (takes ${hits} of 8 points)`,
       );
   }
+  // The listed controls on the screen now, with their size (DG-616).
+  const sizes = {};
+  for (const [label, selector] of Object.entries(listed))
+    for (const el of document.querySelectorAll(selector)) {
+      const r = el.getBoundingClientRect();
+      if (r.width <= 1 || r.height <= 1) continue;
+      if (getComputedStyle(el).visibility === "hidden") continue;
+      (sizes[label] ??= []).push([
+        Math.round(r.width * 10) / 10,
+        Math.round(r.height * 10) / 10,
+        Math.round(r.left),
+        Math.round(r.right) > width,
+      ]);
+    }
   const root = document.documentElement;
   return {
     counted,
     covered,
     small,
+    clipped,
+    sizes,
     scrollWidth: root.scrollWidth,
     clientWidth: root.clientWidth,
   };
@@ -1086,11 +1140,15 @@ export async function runWhiteboardAccessWalk(
         await page.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
         await wearTheme(page, origin, theme);
         const cdp = await context.newCDPSession(page);
+        /** DG-616: each listed chrome control's sizes, over every stop of this part. */
+        const listedSeen = new Map();
         /**
          * Every control the board draws takes a finger, on a screen that shows the board
-         * (`board`), and nothing scrolls sideways on any screen.
+         * (`board`), and nothing scrolls sideways on any screen. The shared chrome takes a finger
+         * at every stop it shows (`chrome`; a modal lightbox covers it), and none of it lies
+         * partly off the screen (DG-616).
          */
-        const audit = async (surface, where, board = true) => {
+        const audit = async (surface, where, board = true, chrome = true) => {
           // Taps, scrolls and steps settle first (the camera glides, toasts fade).
           await page.waitForTimeout(400);
           const seen = await page.evaluate(fingerAudit, [FINGER, BOARD_OWNED]);
@@ -1100,6 +1158,23 @@ export async function runWhiteboardAccessWalk(
               seen.small.length === 0 && seen.counted > 0,
               `${seen.counted} board controls, ${seen.covered} covered; too small: ${seen.small.slice(0, 12).join(" | ") || "none"}`,
             );
+          const chromeSeen = await page.evaluate(fingerAudit, [
+            FINGER,
+            CHROME,
+            CHROME_LISTED,
+          ]);
+          record(
+            `${tag(surface)}: ${where} — every listed control of the shared chrome and the stop dot take a finger on ${FINGER} x ${FINGER} CSS px, wholly on the screen (DG-616)`,
+            chromeSeen.small.length === 0 &&
+              chromeSeen.clipped.length === 0 &&
+              (chromeSeen.counted > 0 || !chrome),
+            `${chromeSeen.counted} chrome controls, ${chromeSeen.covered} covered; too small: ${chromeSeen.small.slice(0, 12).join(" | ") || "none"}; off the screen: ${chromeSeen.clipped.join(" | ") || "none"}`,
+          );
+          for (const [label, sizes] of Object.entries(chromeSeen.sizes))
+            listedSeen.set(label, [
+              ...(listedSeen.get(label) ?? []),
+              ...sizes.map((size) => [where, ...size]),
+            ]);
           record(
             `${tag(surface)}: ${where} — the page does not scroll sideways`,
             seen.scrollWidth <= seen.clientWidth,
@@ -1344,7 +1419,7 @@ export async function runWhiteboardAccessWalk(
           `${tag(doc)}: a tap on a placed board opens its lightbox`,
           () => expect(lightbox).toBeVisible({ timeout: 30000 }),
         );
-        await audit(doc, "in the lightbox");
+        await audit(doc, "in the lightbox", true, false);
         await shot(page, `whiteboard-access-g10-lightbox-${theme}`);
         await lightbox
           .getByRole("button", { name: WORDS.close, exact: true })
@@ -1352,6 +1427,30 @@ export async function runWhiteboardAccessWalk(
         await verify(`${tag(doc)}: a tap on Close ends the lightbox`, () =>
           expect(lightbox).toHaveCount(0, { timeout: 10000 }),
         );
+
+        // DG-616: every listed chrome control was met, each time 44 x 44 at least and on screen.
+        for (const label of Object.keys(CHROME_LISTED)) {
+          const seen = listedSeen.get(label) ?? [];
+          const short = seen.filter(
+            ([, w, h, left, pastRight]) =>
+              w < FINGER || h < FINGER || left < 0 || pastRight,
+          );
+          record(
+            `${tag("the shared chrome")}: ${label} is ${FINGER} x ${FINGER} CSS px at least, wholly on the screen, wherever it shows (DG-616)`,
+            seen.length > 0 && short.length === 0,
+            seen.length === 0
+              ? "never shown at a G10 stop"
+              : `${seen.length} seen; below ${FINGER} px or off the screen: ${
+                  short
+                    .slice(0, 6)
+                    .map(
+                      ([at, w, h, left, pastRight]) =>
+                        `${w}x${h} at x=${left}${pastRight ? ", past the right edge" : ""} (${at})`,
+                    )
+                    .join(" | ") || "none"
+                }`,
+          );
+        }
       } finally {
         await context.close();
       }

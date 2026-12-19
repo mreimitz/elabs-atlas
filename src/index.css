@@ -25,6 +25,8 @@
 @import "./managed/document-web/web-end-matter.css";
 /* DG-285: action menu width and row heights (RS-24), for every menu the design system draws. */
 @import "./shell/menu-geometry.css";
+/* DG-616: 44 px touch targets for the shared reader chrome under a coarse pointer. */
+@import "./shell/touch-targets.css";
 
 /* Owner report 2026-10-18: the token base draws a bare `border` in `--color-border`, which is
    resolved once at the root, so inside a nested theme (the light paper of the paged view and

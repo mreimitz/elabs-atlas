@@ -1,0 +1,56 @@
+/* DG-616 (finding 2026-12-19 "Phone hit areas of the shared chrome"): on a touch screen every
+   control of the shared reader chrome is at least 44 x 44 px, the size a finger needs. The
+   look on a mouse is unchanged: these rules apply only under a coarse pointer. Covered:
+
+   - in the asset bar of every view: Menu, View only, More, and the story reader's Back and
+     Presenter view. The bar is 56 px tall, so a 44 px control fits without moving it. Only
+     these, not every control of the bar: the view switches and the other actions keep their
+     size, so a tablet's bar does not grow (lead decision 2026-12-19);
+   - the story opening's view tabs (Routes, Scenes, Flow) and a route's Play;
+   - the story reader's bottom line: Flow, the current stop's dot and the pad (Back, Up, Down,
+     Next and the link). Up and Down stand side by side instead of stacked: two stacked 44 px
+     controls would not fit the 56 px line;
+   - a Web document heading's Copy link to section.
+
+   The stop dot keeps its 20 px look: a transparent ring around it takes the finger. Only the
+   current stop shows below 720 px (the rail's `max-[720px]:hidden` is `width < 720px`), so the
+   ring is drawn there only; from 720 px on, every dot shows, closer than a finger, and the dots
+   stay a pointer's target: rings there would overlap and a tap could open the wrong stop.
+
+   Unlayered on purpose, as `menu-geometry.css`: it must outrank the utility classes (`size-8`,
+   `h-6 w-8`), which sit in a cascade layer. */
+@media (pointer: coarse) {
+  [data-slot="phone-menu"],
+  [data-slot="view-only"],
+  [data-slot="diagram-toolbar-actions"] [aria-haspopup="menu"],
+  [data-slot="diagram-toolbar"]
+    :is([data-explore="back-to-story"], [data-explore="storyline"]),
+  [data-story-action="presenter-view"],
+  .sb-tabs [role="tab"],
+  [data-board-action="play"],
+  [data-slot="reader-line"] [data-explore="flow"],
+  [data-slot="story-pad"] [data-pad],
+  [data-web-heading-anchor] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  [data-slot="story-pad"] [data-pad-stack] {
+    display: flex;
+    gap: 0.125rem;
+    width: auto;
+  }
+}
+
+@media (pointer: coarse) and (width < 720px) {
+  [data-explore="rail-stop"] {
+    position: relative;
+  }
+
+  [data-explore="rail-stop"]::after {
+    content: "";
+    position: absolute;
+    /* Square: the browser hit-tests rounded corners, and a finger is not round to the pixel. */
+    inset: -12px;
+  }
+}

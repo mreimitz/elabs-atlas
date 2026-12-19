@@ -175,6 +175,10 @@ test("a phone's bar starts with Menu and the document's name in bold, with no cr
     /<button[^>]*aria-label="Menu"[^>]*data-slot="phone-menu"|<button[^>]*data-slot="phone-menu"[^>]*aria-label="Menu"/,
   );
   assert.ok(!bar.includes("Toggle Sidebar"), "the library's opener is gone");
+  // DG-616: Menu starts inside the bar's 4 px padding, not 4 px off the screen's edge.
+  const menu = bar.match(/<button[^>]*data-slot="phone-menu"[^>]*>/)?.[0];
+  assert.ok(menu, "the Menu control renders");
+  assert.ok(!/class="(?:[^"]*\s)?-m[sx]-/.test(menu), menu);
   // The name is the bar's one strong line.
   assert.match(
     bar,

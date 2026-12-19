@@ -35,7 +35,6 @@
 * [Figures in stories and slides](DG-475-figures-in-stories-and/) - Browse figures in stories and slides.
 * [Figure styles on screen and in print](DG-476-figure-styles-on-screen/) - Browse figure styles on screen and in print.
 * [Home for a new user: start here, examples and setup](DG-491-home-new-user/) - Browse home for a new user: start here, examples and setup.
-* [Search: faster permission check for a results page](DG-503-search-faster-permission-check/) - Browse search: faster permission check for a results page.
 * [Pack test kit covers the first edition's checks](DG-529-pack-test-kit-edition-checks/) - Browse pack test kit covers the first edition's checks.
 * [Real-time collaboration across Atlas assets](DG-530-real-time-asset-collaboration/) - Browse real-time collaboration across atlas assets.
 * [Upgrade a hosted server across many releases](DG-531-multi-release-upgrade/) - Browse upgrade a hosted server across many releases.
@@ -66,6 +65,7 @@
 * [A dragged closing zone stays inside the closing band](DG-598-a-dragged-closing-zone/) - Browse a dragged closing zone stays inside the closing band.
 * [The visual lens follows a content theme's diagram roles](DG-599-visual-lens-follows-theme/) - Browse the visual lens follows a content theme's diagram roles.
 * [Theme typeface reaches story slides](DG-600-theme-typeface-reaches-story/) - Browse theme typeface reaches story slides.
+* [Search: a one-word search in one transaction at 20 ms](DG-601-search-one-word-20ms/) - Browse search: a one-word search in one transaction at 20 ms.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

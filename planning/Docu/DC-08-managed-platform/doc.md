@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-19T03:10:43Z"
+timestamp: "2026-12-19T09:50:52Z"
 status: "current"
 ---
 
@@ -2985,6 +2985,22 @@ Completed 2026-12-01. Roadmap item: [DG-501](/Roadmap/completed/DG-501-search-re
 - `server/managed/search-text.mjs`
 - `server/managed/composition.mjs`
 - `server/managed/postgres.mjs`
+
+### DG-503 — Search: faster permission check for a results page
+
+Completed 2026-12-19. Roadmap item: [DG-503](/Roadmap/completed/DG-503-search-faster-permission-check/item.md).
+
+**Shipped:** The publication-bound slow path of DG-500's scope SQL is bounded; on a fixture with pinned parts and one part published 600 times every statements median stays at most DG-500's before p95 (closest: a word in every document, 93.5 against 95.1 ms, load 6 to 8)
+
+**Planned vs delivered:** Milestone 4 reworded by the lead on 2026-12-19: about 5 ms for the policy page cannot be reached by a whole service search of 19 sequential round trips (a bare BEGIN costs 0.3 ms), so the bound now covers the permission check's database statements (about 15 ms; measured 11.6 to 11.9) and the whole policy page (36.8 ms; measured 32.3); Every timing ran at load 6 to 20 (the machine never reached load 3); the targets were judged on loaded numbers, which only overstate the cost
+
+**Known gaps:** The permission step with its program work (18.2 to 18.6 ms median), a one-word whole search at DG-480's 20 ms median, and the timing script's double count of the ladder move to DG-601; The follow-up for DG-500's owner (the publication bound is stricter than the policy near the node limit) is recorded in this item's log, not changed here
+
+**Where the code lives:**
+
+- `server/managed/repositories/read-models.mjs`
+- `server/managed/postgres.mjs`
+- `scripts/search-timing.mjs`
 
 ### DG-504 — Optional Idempotency-Key on repeated HTTP writes, emails first
 

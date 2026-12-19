@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T09:36:54Z"
+timestamp: "2026-12-19T09:50:52Z"
 status: "active"
 ---
 
@@ -70,7 +70,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-475-figures-in-stories-and](DG-475-figures-in-stories-and/item.md) — Figures in stories and slides · `planned`
 * [DG-476-figure-styles-on-screen](DG-476-figure-styles-on-screen/item.md) — Figure styles on screen and in print · `planned`
 * [DG-491-home-new-user](DG-491-home-new-user/item.md) — Home for a new user: start here, examples and setup · `active`
-* [DG-503-search-faster-permission-check](DG-503-search-faster-permission-check/item.md) — Search: faster permission check for a results page · `active`
 * [DG-529-pack-test-kit-edition-checks](DG-529-pack-test-kit-edition-checks/item.md) — Pack test kit covers the first edition's checks · `active`
 * [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `planned`
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `active`
@@ -101,6 +100,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-598-a-dragged-closing-zone](DG-598-a-dragged-closing-zone/item.md) — A dragged closing zone stays inside the closing band · `planned`
 * [DG-599-visual-lens-follows-theme](DG-599-visual-lens-follows-theme/item.md) — The visual lens follows a content theme's diagram roles · `planned`
 * [DG-600-theme-typeface-reaches-story](DG-600-theme-typeface-reaches-story/item.md) — Theme typeface reaches story slides · `planned`
+* [DG-601-search-one-word-20ms](DG-601-search-one-word-20ms/item.md) — Search: a one-word search in one transaction at 20 ms · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 
@@ -520,6 +520,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-500-search-exact-counts-from](completed/DG-500-search-exact-counts-from/item.md) — Search: exact counts from stored closure targets · `done`
 * [DG-501-search-rebuild-unbuilt-rows](completed/DG-501-search-rebuild-unbuilt-rows/item.md) — Search: rows without vectors are rebuilt without a restart · `done`
 * [DG-502-home-row-details](completed/DG-502-home-row-details/item.md) — Home row details the reads do not carry yet · `done`
+* [DG-503-search-faster-permission-check](completed/DG-503-search-faster-permission-check/item.md) — Search: faster permission check for a results page · `done`
 * [DG-504-idempotency-key-repeated-writes](completed/DG-504-idempotency-key-repeated-writes/item.md) — Optional Idempotency-Key on repeated HTTP writes, emails first · `done`
 * [DG-505-organization-name-everywhere](completed/DG-505-organization-name-everywhere/item.md) — The organization's name set at setup everywhere it is shown · `done`
 * [DG-506-access-dialog-inherited-and-general-access](completed/DG-506-access-dialog-inherited-and-general-access/item.md) — Who has access: inherited people shown, one General access choice · `done`

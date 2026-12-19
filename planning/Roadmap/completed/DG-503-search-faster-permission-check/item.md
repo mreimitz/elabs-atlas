@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Search: faster permission check for a results page"
 description: "The permission check that the ranked search runs on a page of results costs at most about 5 ms, so a one-word search answers in about 20 ms with the check included."
 tags: ["roadmap", "DG-503"]
-timestamp: "2026-12-01T15:30:00Z"
-status: "active"
+timestamp: "2026-12-19T09:50:52Z"
+status: "done"
 depends_on: ["DG-480"]
 mcp: "n/a: makes an existing search faster; adds no capability"
 ---
@@ -24,7 +24,7 @@ DG-480 landed with its search statements at 15 ms but the whole search at about 
 - [x] The closure walk reads documents through an index, with no sequential scan
 - [x] The role map and folder facts are reused warm within an epoch without a structured clone
 - [x] The page check needs fewer savepoint round trips
-- [ ] The policy page costs at most about 5 ms and a one-word search meets DG-480's 20 ms median, measured with scripts/search-timing.mjs
+- [x] The permission check's database statements (document id page, closure, prefetch, set) cost at most about 15 ms median together, and the policy page at most DG-480's 36.8 ms median, measured with scripts/search-timing.mjs (reworded from "the policy page costs at most about 5 ms and a one-word search meets DG-480's 20 ms median", lead 2026-12-19; the permission step's program work and the 20 ms whole search move to DG-601)
 - [x] The same documents are allowed and denied as before, proven by the existing policy and search tests
 - [x] The publication-bound slow path of DG-500's scope SQL is timed on a fixture with pinned parts and one document published many times, so its index lookup cannot answer, and bounded if it breaks DG-500's target (each statements median at most DG-500's before p95), still excluding at least what it excludes now (lead 2026-12-01, from the DG-500 review)
 

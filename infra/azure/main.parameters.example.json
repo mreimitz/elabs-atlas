@@ -10,6 +10,7 @@
     "vnetAddressPrefix": { "value": "10.40.0.0/16" },
     "appsSubnetPrefix": { "value": "10.40.0.0/23" },
     "postgresSubnetPrefix": { "value": "10.40.2.0/28" },
+    "postgresServerName": { "value": "" },
     "postgresAdminLogin": { "value": "atlasadmin" },
     "postgresSkuName": { "value": "Standard_B2s" },
     "postgresSkuTier": { "value": "Burstable" },

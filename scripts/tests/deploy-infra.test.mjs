@@ -1901,6 +1901,113 @@ test("existing network: database and vault get private endpoints, and public acc
   assert.equal(count(main, /^ {4}privateEndpoints$/gm), 4);
 });
 
+// DG-531: after a point-in-time restore the database lives on a new server.
+// The template must manage that one from then on, and the runbook must place
+// it with the names the template gives, or the next run adds a second
+// endpoint, fails on a setting Azure fixes at creation, or falls back to the
+// old server.
+test("after a restore the template adopts the restored server by name, and the runbook places it as the template would", () => {
+  const runbooks = read("docs/managed-runbooks.md");
+  const network = read("infra/azure/modules/network.bicep");
+  const endpoints = read("infra/azure/modules/private-endpoints.bicep");
+
+  // One optional name, the derived one by default, used for every reference.
+  assert.match(main, /^param postgresServerName string = ''$/m);
+  assert.match(
+    main,
+    /^var postgresName = empty\(postgresServerName\) \? 'psql-\$\{namePrefix\}-\$\{suffix\}' : postgresServerName$/m,
+  );
+  assert.match(
+    objectBlock(main, "module postgres 'modules/postgres.bicep' = {"),
+    /\n {4}serverName: postgresName\n/,
+  );
+  for (const [path, text] of Object.entries(infra))
+    assert.equal(
+      count(text, /'psql-/g),
+      path === "main.bicep" ? 1 : 0,
+      `${path} derives the server name itself`,
+    );
+  // Everything else follows the module's outputs, so it moves with the name.
+  assert.match(main, /postgresServerId: postgres\.outputs\.id/);
+  assert.match(main, /postgresServerName: postgres\.outputs\.name/);
+  assert.match(
+    main,
+    /output postgresServerName string = postgres\.outputs\.name/,
+  );
+  assert.equal(example.parameters.postgresServerName.value, "");
+
+  const section = runbooks.slice(
+    runbooks.indexOf("### 8b. Point-in-time restore of the database"),
+    runbooks.indexOf("**Expected audit record.**", runbooks.indexOf("### 8b.")),
+  );
+  const step3 = section.slice(
+    section.indexOf("3. **Restore into isolation.**"),
+    section.indexOf("4. **Check the schema"),
+  );
+  assert.match(
+    step3,
+    /az postgres flexible-server restore --resource-group <rg> --name <new server> --source-server <old server> --restore-time <T>/,
+  );
+
+  // Private network: the original's delegated subnet and DNS zone.
+  assert.match(network, /name: 'vnet-\$\{namePrefix\}'/);
+  assert.match(network, /name: 'snet-postgres'/);
+  assert.match(
+    network,
+    /name: '\$\{namePrefix\}\.private\.postgres\.database\.azure\.com'/,
+  );
+  assert.match(
+    step3,
+    /--subnet <ID of vnet-<p>\/snet-postgres> --private-dns-zone <p>\.private\.postgres\.database\.azure\.com/,
+  );
+
+  // Existing network: the endpoint and its zone group under the template's names.
+  assert.match(
+    endpoints,
+    /name: 'pe-\$\{last\(split\(endpoint\.targetId, '\/'\)\)\}'/,
+  );
+  assert.match(
+    endpoints,
+    /key: 'postgres'\n\s+zone: 'privatelink\.postgres\.database\.azure\.com'\n\s+subnetId: postgresSubnetId\n\s+targetId: postgresServerId\n\s+groupId: 'postgresqlServer'/,
+  );
+  assert.match(
+    endpoints,
+    /privateLinkServiceConnections: \[\n\s+\{\n\s+name: endpoint\.key\n/,
+  );
+  assert.match(
+    endpoints,
+    /privateDnsZoneGroups@[^']+' = \[\n {2}for \(endpoint, i\) in endpoints: \{\n {4}parent: privateEndpoints\[i\]\n {4}name: 'default'\n/,
+  );
+  assert.match(
+    endpoints,
+    /privateDnsZoneConfigs: \[\n\s+\{\n\s+name: endpoint\.key\n/,
+  );
+  assert.match(
+    step3,
+    /az network private-endpoint create --resource-group <rg> --name pe-<new server> --subnet <postgresEndpointSubnetId, or privateEndpointSubnetId> --private-connection-resource-id <new server's resource ID> --group-id postgresqlServer --connection-name postgres`/,
+  );
+  assert.match(
+    step3,
+    /az network private-endpoint dns-zone-group create --resource-group <rg> --endpoint-name pe-<new server> --name default --private-dns-zone privatelink\.postgres\.database\.azure\.com --zone-name postgres`/,
+  );
+
+  // Geo-redundant backup is fixed at creation, and a restore leaves it off.
+  assert.match(
+    read("infra/azure/modules/postgres.bicep"),
+    /geoRedundantBackup: geoRedundantBackup \? 'Enabled' : 'Disabled'/,
+  );
+  assert.match(
+    step3,
+    /\(`postgresGeoRedundantBackup=true`\): add `--geo-redundant-backup Enabled`/,
+  );
+
+  // The cut-over sets the name, so the next run keeps the restored server.
+  assert.match(
+    section,
+    /Then set `postgresServerName` to the new server's name in your template parameter file and keep it there\./,
+  );
+});
+
 test("monitoring (DG-81): off without recipients, email only, log alerts on the tables and lines the code writes, budget only with an amount", () => {
   const monitoring = infra["modules/monitoring.bicep"];
   // Nothing of it is deployed, and nothing billed, until recipients are set.

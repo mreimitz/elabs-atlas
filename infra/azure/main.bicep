@@ -89,6 +89,9 @@ param postgresAdminLogin string = 'atlasadmin'
 @description('PostgreSQL server administrator password. Keep a copy in Key Vault (atlas-db-admin-password) and reference it from the parameter file on later runs.')
 param postgresAdminPassword string
 
+@description('Name of the PostgreSQL server the template manages. Empty: psql-<namePrefix>-<suffix>, the name of the first deployment. After a point-in-time restore into a new server, set it to that server\'s name (runbook 8b), so later runs keep the restored server and neither recreate nor point back at the old one.')
+param postgresServerName string = ''
+
 @description('PostgreSQL compute SKU.')
 param postgresSkuName string = 'Standard_B2s'
 
@@ -356,7 +359,8 @@ var jobNames = {
 var suffix = uniqueString(resourceGroup().id)
 var registryName = take('cr${namePrefix}${suffix}', 50)
 var vaultName = take('kv${namePrefix}${suffix}', 24)
-var postgresServerName = 'psql-${namePrefix}-${suffix}'
+// The first deployment's server, or the one a restore made (postgresServerName).
+var postgresName = empty(postgresServerName) ? 'psql-${namePrefix}-${suffix}' : postgresServerName
 var existingNetwork = !empty(existingAppsSubnetId)
 // Public endpoints of the database and the vault: only without any network,
 // or during the move into an existing one.
@@ -452,7 +456,7 @@ module postgres 'modules/postgres.bicep' = {
   name: 'atlas-postgres'
   params: {
     location: location
-    serverName: postgresServerName
+    serverName: postgresName
     tags: tags
     administratorLogin: postgresAdminLogin
     administratorPassword: postgresAdminPassword

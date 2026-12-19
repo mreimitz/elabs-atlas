@@ -25,7 +25,7 @@ Today the deployment contract offers rollback by switching traffic back, which a
 - [x] Rehearsal from schema 101: a database test seeds Atlas's own test data at schema 101 (people signed in through the Entra adapter, grants, API keys, documents), migrates to the current schema, and proves every existing person signs in as the same subject with the same grants after migrations 103-107 and 113
 - [x] Failure rehearsal: a migration forced to fail mid-sequence leaves the server fenced and the documented restore to a new server returns a usable service
 - [x] Rollout never returns to an unsupported release: when the checks after the traffic switch fail, `rollout.sh` (repository and edition kit) moves traffic back only if the previous release runs on the migrated schema; otherwise it takes the app out of service and names the recovery step. Both cases tested
-- [ ] Life after a restore: the runbook's network arguments for a restored server are checked, and the template can adopt the restored server by name instead of deriving the old name, so a later template run neither recreates nor points back at the damaged server
+- [x] Life after a restore: the runbook's network arguments for a restored server are checked, and the template can adopt the restored server by name instead of deriving the old name, so a later template run neither recreates nor points back at the damaged server
 - [ ] Released: the contract and its tests ship in a release whose notes name the sequence; no edition-specific text in the repository
 
 ## Owner decisions (2026-12-05)

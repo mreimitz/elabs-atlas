@@ -1295,7 +1295,8 @@ const RENDER_SERVICE_CONFIGURED =
     process.env.ATLAS_RENDER_SERVICE_URL &&
     process.env.ATLAS_RENDER_SERVICE_TOKEN,
   );
-const RENDER_ROUTE = /^\/api\/v1\/stories\/[^/]+\/(?:pdf|thumbnail)$/;
+const RENDER_ROUTE =
+  /^\/api\/v1\/(?:stories\/[^/]+\/(?:pdf|thumbnail)|documents\/[^/]+\/whiteboard-export)$/;
 
 /** A fresh browser profile (cookies and storage of its own) for one person. */
 async function person(browser, label) {
@@ -1365,7 +1366,8 @@ async function person(browser, label) {
         if (step) page.problemSteps.add(step);
       };
       // Without a render service a story's PDF and thumbnails answer this one documented 503
-      // (docs/managed-platform-contract.md, "Story PDF and thumbnails (DG-226)", Availability).
+      // (docs/managed-platform-contract.md, "Story PDF and thumbnails (DG-226)", Availability),
+      // and so does a whiteboard's export (DG-542, createWhiteboardExport).
       // The page drops a thumbnail's refusal unread, and its body can be gone by now, so a GET
       // is asked again in the person's session; a POST (the PDF) has a body the page reads.
       if (

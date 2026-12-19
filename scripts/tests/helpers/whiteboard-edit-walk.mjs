@@ -168,6 +168,9 @@ const LETTERS = [
 /** The board menu's entries for one unlocked object with a text, and for empty canvas. */
 const OBJECT_ENTRIES = [
   "board-edit-text",
+  "board-use-as-value",
+  "board-copy",
+  "board-export",
   "board-duplicate",
   "board-delete",
   "board-forward",
@@ -177,6 +180,10 @@ const OBJECT_ENTRIES = [
   "board-lock",
   "board-paste",
   "board-paste-stickies",
+  // DG-541: comment on the place, on an area, and copy the place's link.
+  "board-comment",
+  "board-comment-area",
+  "board-copy-link",
 ];
 const CANVAS_ENTRIES = [
   "board-paste",
@@ -189,6 +196,9 @@ const CANVAS_ENTRIES = [
   "board-image",
   "board-select-all",
   "board-fit",
+  "board-comment",
+  "board-comment-area",
+  "board-copy-link",
 ];
 
 const EDITOR = '[data-slot="whiteboard-editor"]';
@@ -768,6 +778,11 @@ export async function whiteboardEditWalk(
       .locator(`${MENU} [data-menu-entry]`)
       .evaluateAll((nodes) => nodes.map((n) => n.dataset.menuEntry));
   const menuHeader = (page) => page.locator(MENU_HEADER).innerText();
+  /** The menu's entries are `expected`; a failure names the entries it found. */
+  const offers = async (page, expected) => {
+    const entries = await menuEntries(page);
+    expect(entries, `the menu offers ${entries.join(", ")}`).toEqual(expected);
+  };
 
   /** The selection box on screen, or null when nothing is selected. */
   const selectionBox = async (page) => {
@@ -1427,7 +1442,7 @@ export async function whiteboardEditWalk(
             "board-object",
           );
           expect(await menuHeader(author)).toBe("Who owns retries?");
-          expect(await menuEntries(author)).toEqual(OBJECT_ENTRIES);
+          await offers(author, OBJECT_ENTRIES);
         },
       );
       await author.keyboard.press("Escape");
@@ -1449,7 +1464,7 @@ export async function whiteboardEditWalk(
             "board-canvas",
           );
           expect(await menuHeader(author)).toBe(WORDS.menuCanvas);
-          expect(await menuEntries(author)).toEqual(CANVAS_ENTRIES);
+          await offers(author, CANVAS_ENTRIES);
         },
       );
       await author.keyboard.press("Escape");
@@ -1460,7 +1475,7 @@ export async function whiteboardEditWalk(
         await verify(`${tag}: ${key} opens the selection's menu`, async () => {
           await expect(menu).toBeVisible();
           expect(await menuHeader(author)).toBe("Who owns retries?");
-          expect(await menuEntries(author)).toEqual(OBJECT_ENTRIES);
+          await offers(author, OBJECT_ENTRIES);
         });
         if (key === "Shift+F10")
           await shot(author, `whiteboard-board-menu-${light}`);
@@ -1481,7 +1496,7 @@ export async function whiteboardEditWalk(
           `${tag}: ${key} with nothing selected opens the board's menu`,
           async () => {
             await expect(menu).toBeVisible();
-            expect(await menuEntries(author)).toEqual(CANVAS_ENTRIES);
+            await offers(author, CANVAS_ENTRIES);
           },
         );
         await author.keyboard.press("Escape");

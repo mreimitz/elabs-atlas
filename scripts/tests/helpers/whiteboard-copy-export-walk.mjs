@@ -476,6 +476,11 @@ export async function runWhiteboardCopyExportWalk(
           await expect(confirm).toBeDisabled();
         },
       );
+      await author.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      // The tab now remembers that this server cannot export; a new page load forgets it, so the
+      // refusals below meet an Export that is offered again.
+      await author.reload({ waitUntil: "domcontentloaded" });
       skip(
         "A whiteboard's PNG and PDF from the Export dialog (C7, C8): the walk's server has no render service (ATLAS_RENDER_SERVICE_URL and ATLAS_RENDER_SERVICE_TOKEN unset), so only the documented sentence was proven",
       );

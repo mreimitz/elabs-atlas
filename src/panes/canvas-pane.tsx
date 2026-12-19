@@ -176,6 +176,10 @@ import { stillLiveFigures } from "../illustration/runtime/motion"; // DG-474
 const CANVAS_LABELS = {
   emptyTitle: "Nothing to draw yet",
   emptyHint: "Write YAML in the editor.", // DG-22 review: no catalog to drop from yet
+  // DG-164 S2 (owner decision 2026-12-19): no add button; editing an empty architecture
+  // diagram, the empty canvas says where Add node is (`element-edit-modal.tsx`, "add-node").
+  emptyEditHint:
+    "Right-click the canvas to add a node, or write YAML in the editor.",
   edit: "Edit", // DG-22 review
   notADiagram: "The text is not a diagram",
   notADiagramHint: "Fix the first error in the editor.",
@@ -685,6 +689,8 @@ const TechnicalCanvasPane = memo(function TechnicalCanvasPane({
     // of a generic hint.
     const firstIssue = issues[0];
     const unsupportedVersion = firstIssue?.code === "unsupported-version";
+    const addHint =
+      noNodes && !viewing && !presenting && drawnKind(drawn) === "architecture";
     return (
       <div className="grid h-full w-full place-items-center p-6">
         {/* DG-20: a blank document is empty (an invitation); text that is not a diagram is
@@ -694,7 +700,9 @@ const TechnicalCanvasPane = memo(function TechnicalCanvasPane({
             kind="empty"
             icon={<Workflow aria-hidden="true" />}
             title={CANVAS_LABELS.emptyTitle}
-            description={CANVAS_LABELS.emptyHint}
+            description={
+              addHint ? CANVAS_LABELS.emptyEditHint : CANVAS_LABELS.emptyHint
+            }
             actions={editAction}
           />
         ) : unsupportedVersion ? (

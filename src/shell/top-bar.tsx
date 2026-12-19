@@ -37,6 +37,7 @@ import {
   Code2,
   EllipsisVertical,
   Eye,
+  LayoutDashboard,
   LayoutGrid,
   LoaderCircle,
   ListCollapse,
@@ -226,6 +227,7 @@ import { LayoutControls, LayoutMenuItems } from "../layout/layout-controls"; // 
 import { kindOffersManualLayout } from "../layout/families"; // DG-92 S4a2: which kinds can be laid out by hand
 
 import {
+  DiagramHistoryButtons,
   DocumentControls,
   DocumentMenuItems,
   FileMenu,
@@ -328,8 +330,14 @@ const TOP_BAR_LABELS = {
   viewOptionsOverride: "Your own view is set; the diagram is not changed.",
   viewOptionsView: "For your view",
   viewOptionsEdit: "Changes this diagram",
-  /** DG-284 (owner decision 2026-11-01, Q6): edit mode's Source toggle. */
+  /**
+   * DG-284 (owner decision 2026-11-01, Q6): edit mode's Source. DG-164 S2 (owner decision
+   * 2026-12-19): the lens switch's third choice; a kind without a lens switch keeps the toggle.
+   */
   source: "Source",
+  sourceTip: "Source beside the technical view",
+  /** DG-164 S2 (owner decision 2026-12-19): edit mode's Layout menu. */
+  layoutMenu: "Layout",
   options: "Diagram options",
   documentOptions: "Document options",
   preview: "Preview", // DG-552: a design draft on real work
@@ -806,7 +814,11 @@ export function TopBar() {
         state={
           <>
             {managedPath !== null && !drilling ? (
-              <ManagedDocumentBadges path={managedPath} />
+              // DG-164 S2: a diagram in Edit shows its problems on Done, so not here too.
+              <ManagedDocumentBadges
+                path={managedPath}
+                problems={!(edit && bar.diagram)}
+              />
             ) : null}
             {/* DG-411: a story's save state sits beside its badges, shown the whole Edit through;
             DG-555, DG-534: a chart's and a whiteboard's too. */}
@@ -841,10 +853,7 @@ export function TopBar() {
             className={drilling ? "hidden" : "contents"}
             inert={drilling || undefined}
           >
-            <DocumentControls
-              showHistory={edit && bar.history}
-              historyDisabled={lensTarget !== "technical" || lensMoving}
-            />
+            <DocumentControls />
           </div>
         }
         views={
@@ -895,7 +904,11 @@ export function TopBar() {
               2026-09-27) sit here; DG-31's story bar will share this slot once it exists.
               Lens switch (maintainer 2026-09-27): works in both view and edit mode, so it
               sits outside the `edit`/`viewing` gates below. */}
-            {onDoc && !compact && lensSwitch ? <LensToggle /> : null}
+            {/* DG-164 S2 (owner decision 2026-12-19): in Edit, Source is the switch's third
+              choice (a phone keeps its Editor/Canvas switch). */}
+            {onDoc && !compact && lensSwitch ? (
+              <LensToggle source={edit && bar.sidePanels && !isMobile} />
+            ) : null}
             {/* DG-234: the technical lens's detail level lives in View options (DG-164 S1);
               its announcer stays mounted beside the lens control. */}
             {onDoc && lensSwitch ? <DetailLevelAnnouncer /> : null}
@@ -929,13 +942,12 @@ export function TopBar() {
             bar.canvasView &&
             !compact &&
             (edit ? !lensDisabled : viewing) &&
-            (controls.direction.enabled ||
-              controls.nodeStyle.enabled ||
+            ((!edit &&
+              (controls.direction.enabled || controls.nodeStyle.enabled)) ||
               foldsAvailable ||
               lensSwitch ||
               flowSwitch) ? (
               <ViewOptions
-                kind={kind}
                 edit={edit}
                 directionState={controls.direction}
                 nodeStyleState={controls.nodeStyle}
@@ -956,13 +968,27 @@ export function TopBar() {
             {onDoc && documentKind === "whiteboard" ? (
               <AssetBarSlot name="views" />
             ) : null}
-            {onDoc && bar.canvasView && !compact && edit && !lensDisabled ? (
-              <Gated state={controls.layout}>
-                <LayoutControls
-                  disabled={disabled || !controls.layout.enabled}
-                  compact={false}
-                />
-              </Gated>
+            {/* DG-164 S2 (owner decision 2026-12-19): Auto | Manual, Lay out again, direction,
+              node style and the visual layout preview, behind one Layout menu in Edit. */}
+            {onDoc &&
+            bar.canvasView &&
+            !compact &&
+            edit &&
+            !lensDisabled &&
+            (controls.direction.enabled ||
+              controls.nodeStyle.enabled ||
+              controls.layout.enabled ||
+              lensList.includes("visual")) ? (
+              <LayoutMenu
+                kind={kind}
+                directionState={controls.direction}
+                nodeStyleState={controls.nodeStyle}
+                layoutState={controls.layout}
+                visual={lensList.includes("visual")}
+                direction={direction}
+                nodeStyle={nodeStyle}
+                disabled={disabled}
+              />
             ) : null}
           </>
         }
@@ -971,21 +997,15 @@ export function TopBar() {
             {route.kind === "managed" && route.view === "design" ? (
               <ShellToolbarActions />
             ) : null}
-            {/* Wave 3: LayoutControls owns the layout dialogs, so it stays mounted when its
-            controls are not shown (view mode, the compact bar). */}
-            {/* Mounted for every kind: its dialogs answer the canvas's first-drag prompt. */}
-            {!bar.diagram || (onDoc && edit && !compact) ? null : (
-              <LayoutControls disabled={disabled} compact />
-            )}
-            {lensList.includes("visual") ? (
-              <VisualLayoutControls
-                compact={compact || !edit || !onDoc}
-                disabled={disabled || lensDisabled}
-              />
-            ) : null}
+            {/* Wave 3, DG-164 S2: LayoutControls owns the layout dialogs and nothing else, so it
+            stays mounted for every kind: its dialogs answer the canvas's first-drag prompt. The
+            visual layout preview's dialog likewise; their entries are menu items. */}
+            {bar.diagram ? <LayoutControls /> : null}
+            {lensList.includes("visual") ? <VisualLayoutControls /> : null}
             {/* DG-284 (owner decision 2026-11-01, Q6): Source shows or hides beside the canvas
-              in edit mode; a phone switches Editor/Canvas instead. */}
-            {edit && bar.sidePanels && !compact && !isMobile ? (
+              in edit mode; a phone switches Editor/Canvas instead. DG-164 S2: a kind with a
+              lens switch has it as the switch's third choice instead. */}
+            {edit && bar.sidePanels && !compact && !isMobile && !lensSwitch ? (
               <SourceToggle />
             ) : null}
             {edit && bar.sidePanels && !compact ? (
@@ -1047,6 +1067,13 @@ export function TopBar() {
                     <ChartHistoryButtons />
                     <ChartChecksControl />
                   </>
+                ) : null}
+                {/* DG-164 S2 (owner decision 2026-12-19): a diagram's Undo and Redo sit directly
+                  before Done, as a story's do. */}
+                {edit && bar.history ? (
+                  <DiagramHistoryButtons
+                    disabled={lensTarget !== "technical" || lensMoving}
+                  />
                 ) : null}
                 <EditToggle
                   edit={edit}
@@ -1784,9 +1811,9 @@ function writeDirection(kind: DiagramKind, value: string) {
 }
 
 interface ViewOptionsProps {
-  kind: DiagramKind;
-  /** Edit mode: both groups write the file ("Changes this diagram"). View mode: this viewer's
-   * own choice ("For your view"), with the override marker and reset beside the menu. */
+  /** View mode: direction and node style are this viewer's own choice ("For your view"), with
+   * the override marker and reset. Edit mode: they are in the Layout menu (DG-164 S2), and this
+   * menu holds the view-only entries alone. */
   edit: boolean;
   /** Whether the kind can use each control, and why not (`toolbarControls`). */
   directionState: ToolbarControlState;
@@ -1822,9 +1849,11 @@ interface ViewOptionsProps {
  * own control in the bar. While this viewer's own choice is set, a small filled dot on the icon
  * shows it, with the same said in words to a screen reader; the reset is a menu item, so the
  * "Your view" text and the reset icon left the bar.
+ *
+ * DG-164 S2 (owner decision 2026-12-19): in Edit, direction and node style write the file from
+ * the Layout menu (`LayoutMenu`); this menu keeps the same view-only entries as in view mode.
  */
 function ViewOptions({
-  kind,
   edit,
   directionState,
   nodeStyleState,
@@ -1847,7 +1876,8 @@ function ViewOptions({
   const itemsDisabled = disabled || lensDisabled;
   // Issue #17: a kind with folds but no direction or node style (a radial tree, a marketecture
   // with zones) shows the folds alone, without the scope label and hint that describe the two.
-  const viewSettings = directionState.enabled || nodeStyleState.enabled;
+  const viewSettings =
+    !edit && (directionState.enabled || nodeStyleState.enabled);
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
       <WithTooltip label={TOP_BAR_LABELS.viewOptions} menuOpen={open}>
@@ -1891,40 +1921,38 @@ function ViewOptions({
         {viewSettings ? (
           <>
             <DropdownMenuLabel className="text-caption font-normal text-muted-foreground">
-              {edit
-                ? TOP_BAR_LABELS.viewOptionsEdit
-                : TOP_BAR_LABELS.viewOptionsView}
+              {TOP_BAR_LABELS.viewOptionsView}
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
           </>
         ) : null}
-        <OptionsRadioSection
-          label={TOP_BAR_LABELS.direction}
-          value={directionState.enabled ? direction : undefined}
-          disabled={itemsDisabled || !directionState.enabled}
-          onValueChange={(value: string) =>
-            edit
-              ? writeDirection(kind, value)
-              : onDirectionChange(value as DiagramDirection)
-          }
-          options={DIRECTION_LABEL_OPTIONS}
-          hintId={edit ? undefined : scopeHintId}
-          reason={directionState.reason}
-        />
-        <OptionsRadioSection
-          label={TOP_BAR_LABELS.nodeStyle}
-          value={nodeStyleState.enabled ? nodeStyle : undefined}
-          disabled={itemsDisabled || !nodeStyleState.enabled}
-          onValueChange={(value: string) =>
-            edit
-              ? diagramActions.setTopLevel("nodeStyle", value)
-              : onNodeStyleChange(value as NodeStyle)
-          }
-          options={NODE_STYLE_LABEL_OPTIONS}
-          hintId={edit ? undefined : scopeHintId}
-          reason={nodeStyleState.reason}
-        />
-        {(edit && !lensDisabled) || !viewSettings ? null : (
+        {edit ? null : (
+          <>
+            <OptionsRadioSection
+              label={TOP_BAR_LABELS.direction}
+              value={directionState.enabled ? direction : undefined}
+              disabled={itemsDisabled || !directionState.enabled}
+              onValueChange={(value: string) =>
+                onDirectionChange(value as DiagramDirection)
+              }
+              options={DIRECTION_LABEL_OPTIONS}
+              hintId={scopeHintId}
+              reason={directionState.reason}
+            />
+            <OptionsRadioSection
+              label={TOP_BAR_LABELS.nodeStyle}
+              value={nodeStyleState.enabled ? nodeStyle : undefined}
+              disabled={itemsDisabled || !nodeStyleState.enabled}
+              onValueChange={(value: string) =>
+                onNodeStyleChange(value as NodeStyle)
+              }
+              options={NODE_STYLE_LABEL_OPTIONS}
+              hintId={scopeHintId}
+              reason={nodeStyleState.reason}
+            />
+          </>
+        )}
+        {!viewSettings ? null : (
           // `max-w-56`: wraps instead of widening the menu.
           <DropdownMenuLabel
             id={scopeHintId}
@@ -1964,6 +1992,92 @@ function ViewOptions({
   );
 }
 
+interface LayoutMenuProps {
+  kind: DiagramKind;
+  /** Whether the kind can use each control, and why not (`toolbarControls`). */
+  directionState: ToolbarControlState;
+  nodeStyleState: ToolbarControlState;
+  layoutState: ToolbarControlState;
+  /** The kind has a visual lens: the visual layout preview applies. */
+  visual: boolean;
+  direction: DiagramDirection | undefined;
+  nodeStyle: NodeStyle | undefined;
+  /** No diagram to rewrite, or the visual lens is showing or on its way. */
+  disabled: boolean;
+}
+
+/**
+ * DG-164 S2 (RS-12 proposal §4.2, owner decision 2026-12-19): Edit's one Layout menu, a bare
+ * icon whose name is in its tooltip. It replaces the bar's Auto | Manual group, its Re-layout
+ * icon, its Visual layout icon and the edit-mode View options' direction and node style. Every
+ * entry writes the file, so the menu says "Changes this diagram" once, at its top. The compact
+ * bar's options menu holds the same entries (`DiagramOptionsMenu`).
+ */
+function LayoutMenu({
+  kind,
+  directionState,
+  nodeStyleState,
+  layoutState,
+  visual,
+  direction,
+  nodeStyle,
+  disabled,
+}: LayoutMenuProps) {
+  const [open, setOpen] = useState(false);
+  const settings = directionState.enabled || nodeStyleState.enabled;
+  return (
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <WithTooltip label={TOP_BAR_LABELS.layoutMenu} menuOpen={open}>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            data-slot="layout-menu"
+            aria-label={TOP_BAR_LABELS.layoutMenu}
+          >
+            <LayoutDashboard aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+      </WithTooltip>
+      <DropdownMenuContent
+        align="center"
+        collisionPadding={8}
+        className="max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto"
+      >
+        <DropdownMenuLabel className="text-caption font-normal text-muted-foreground">
+          {TOP_BAR_LABELS.viewOptionsEdit}
+        </DropdownMenuLabel>
+        {layoutState.enabled ? <LayoutMenuItems disabled={disabled} /> : null}
+        {settings ? <DropdownMenuSeparator /> : null}
+        <OptionsRadioSection
+          label={TOP_BAR_LABELS.direction}
+          value={directionState.enabled ? direction : undefined}
+          disabled={disabled || !directionState.enabled}
+          onValueChange={(value: string) => writeDirection(kind, value)}
+          options={DIRECTION_LABEL_OPTIONS}
+          reason={directionState.reason}
+        />
+        <OptionsRadioSection
+          label={TOP_BAR_LABELS.nodeStyle}
+          value={nodeStyleState.enabled ? nodeStyle : undefined}
+          disabled={disabled || !nodeStyleState.enabled}
+          onValueChange={(value: string) =>
+            diagramActions.setTopLevel("nodeStyle", value)
+          }
+          options={NODE_STYLE_LABEL_OPTIONS}
+          reason={nodeStyleState.reason}
+        />
+        {visual ? (
+          <>
+            <DropdownMenuSeparator />
+            <VisualLayoutMenuItem disabled={disabled} />
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
 /**
  * DG-284 (RS-24 §"Diagram toolbar", owner decision 2026-11-01, Q6): edit mode's one visible
  * Source toggle, showing or hiding the diagram's source beside the canvas without leaving edit
@@ -1993,8 +2107,26 @@ function SourceToggle() {
  * `L` toggles it either way; the tooltip on each item says so (WCAG: the shortcut is not the
  * only route to it — the control is always reachable by click/tap).
  */
-function LensToggle({ disabled = false }: { disabled?: boolean }) {
+function LensToggle({
+  disabled = false,
+  source = false,
+}: {
+  disabled?: boolean;
+  /**
+   * DG-164 S2 (owner decision 2026-12-19): Edit's third choice, Source: the source beside the
+   * technical view, as a story's Source is a view of its switch. Technical and Visual hide the
+   * source. A phone keeps its Editor/Canvas switch instead.
+   */
+  source?: boolean;
+}) {
   const lens = useLens((s) => s.target);
+  const sourceOpen = useMode((s) => s.sourceOpen);
+  const value = source && sourceOpen ? "source" : lens;
+  const choose = (next: string) => {
+    if (!next) return;
+    if (source) modeActions.setSourceOpen(next === "source");
+    lensActions.setLens(next === "source" ? "technical" : (next as Lens));
+  };
   return (
     // Icon-only, with one sliding indicator (the items themselves stay transparent). The
     // `L` key is announced through `aria-keyshortcuts` and each item's tooltip, not a badge.
@@ -2005,9 +2137,14 @@ function LensToggle({ disabled = false }: { disabled?: boolean }) {
           data-slot="lens-indicator"
           data-lens={lens}
           className={cn(
-            "pointer-events-none absolute inset-y-1 start-1 w-[calc(50%-0.25rem)] rounded-md bg-surface-elevated shadow-sm transition-transform duration-base ease-standard motion-reduce:transition-none",
+            "pointer-events-none absolute inset-y-1 start-1 rounded-md bg-surface-elevated shadow-sm transition-transform duration-base ease-standard motion-reduce:transition-none",
+            source ? "w-[calc((100%-0.5rem)/3)]" : "w-[calc(50%-0.25rem)]",
             disabled && "hidden",
-            lens === "visual" ? "translate-x-full" : "translate-x-0",
+            value === "source"
+              ? "translate-x-[200%]"
+              : value === "visual"
+                ? "translate-x-full"
+                : "translate-x-0",
           )}
         />
         <ToggleGroup
@@ -2015,10 +2152,13 @@ function LensToggle({ disabled = false }: { disabled?: boolean }) {
           variant="segmented"
           size="sm"
           aria-label={TOP_BAR_LABELS.lens}
-          value={disabled ? "" : lens}
+          value={disabled ? "" : value}
           disabled={disabled}
-          onValueChange={(value) => value && lensActions.setLens(value as Lens)}
-          className="relative grid grid-cols-2"
+          onValueChange={choose}
+          className={cn(
+            "relative grid",
+            source ? "grid-cols-3" : "grid-cols-2",
+          )}
         >
           <WithTooltip label={TOP_BAR_LABELS.technicalTip}>
             <ToggleGroupItem
@@ -2040,6 +2180,18 @@ function LensToggle({ disabled = false }: { disabled?: boolean }) {
               <span className="sr-only">{TOP_BAR_LABELS.visual}</span>
             </ToggleGroupItem>
           </WithTooltip>
+          {source ? (
+            <WithTooltip label={TOP_BAR_LABELS.sourceTip}>
+              <ToggleGroupItem
+                value="source"
+                data-slot="diagram-source-toggle"
+                className="size-8 min-w-8 p-0 aria-checked:bg-transparent aria-checked:shadow-none"
+              >
+                <Code2 aria-hidden="true" />
+                <span className="sr-only">{TOP_BAR_LABELS.source}</span>
+              </ToggleGroupItem>
+            </WithTooltip>
+          ) : null}
         </ToggleGroup>
       </div>
     </div>

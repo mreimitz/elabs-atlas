@@ -39,7 +39,6 @@ const ALLOWED = [
   "src/layout/families/lane-grid-route.ts > src/edges/protocol-label-size.ts",
   "src/layout/families/swimlane-layered-place.ts > src/edges/protocol-label-size.ts",
   "src/layout/families/tree-model.ts > src/edges/protocol-label-size.ts",
-  "src/layout/layout-controls.tsx > src/shell/with-tooltip.tsx",
   "src/layout/layout-from-spec.ts > src/edges/data-flow-edge-data.ts",
   "src/layout/layout-from-spec.ts > src/edges/edge-label-size.ts",
   "src/layout/layout-from-spec.ts > src/edges/group-flow-labels.ts",

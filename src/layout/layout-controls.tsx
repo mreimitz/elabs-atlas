@@ -1,11 +1,10 @@
 /**
- * DG-15 — the top bar's layout controls: Auto | Manual (the YAML `layout` key), one
- * layout button ("Auto layout" re-runs ELK; under manual, "Re-layout" runs it once and
- * writes the positions) and the two confirmations. In the bar they are icons named by
- * their tooltips. Every change is a text edit. The
- * compact top bar shows the same actions in its options menu (`LayoutMenuItems`).
+ * DG-15 — the layout controls: Auto | Manual (the YAML `layout` key), one layout action
+ * ("Auto layout" re-runs ELK; under manual, "Re-layout" runs it once and writes the positions)
+ * and the two confirmations. Every change is a text edit. DG-164 S2: the actions live in menus
+ * only (`LayoutMenuItems`: the edit bar's Layout menu and the compact bar's options menu);
+ * `LayoutControls` renders the two confirmations and stays mounted.
  */
-import { Hand, RefreshCw, WandSparkles } from "lucide-react";
 import {
   ConfirmDialog,
   DropdownMenuItem,
@@ -13,11 +12,7 @@ import {
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  IconButton,
-  ToggleGroup,
-  ToggleGroupItem,
 } from "@elabs-ai/components-ui";
-import { WithTooltip } from "../shell/with-tooltip";
 import {
   diagramActions,
   diagramStore,
@@ -32,9 +27,7 @@ import { autoEdit, positionsToRemove } from "./layout-edits";
 const LAYOUT_LABELS = {
   layout: "Layout",
   auto: "Auto",
-  autoTip: "Auto layout mode",
   manual: "Manual",
-  manualTip: "Manual layout mode",
   autoLayout: "Auto layout",
   relayout: "Re-layout",
   firstDragTitle: "Switch to manual layout?",
@@ -75,59 +68,16 @@ function useManual(): boolean {
   return useDiagram((s) => s.compiled.ast?.layout === "manual");
 }
 
-export interface LayoutControlsProps {
-  /** The text is not a diagram: nothing to lay out. */
-  disabled: boolean;
-  /** The compact top bar: only the dialogs render; the actions are in its options menu. */
-  compact: boolean;
-}
-
 /**
- * Always mounted: the first-drag prompt comes from the canvas, whichever bar is showing.
+ * The layout confirmations. Always mounted: the first-drag prompt comes from the canvas,
+ * whichever bar is showing (DG-164 S2: the actions themselves are menu entries).
  */
-export function LayoutControls({ disabled, compact }: LayoutControlsProps) {
-  const manual = useManual();
+export function LayoutControls() {
   const prompt = useLayoutPrompt();
   const kind = useDiagram((s) => s.compiled.ast?.kind); // DG-92 S4c: a sequence writes no positions
 
   return (
     <>
-      {compact ? null : (
-        <>
-          <ToggleGroup
-            type="single"
-            variant="segmented"
-            size="sm"
-            aria-label={LAYOUT_LABELS.layout}
-            value={disabled ? "" : manual ? "manual" : "auto"}
-            disabled={disabled}
-            onValueChange={(value) => chooseLayout(value, manual)}
-          >
-            <WithTooltip label={LAYOUT_LABELS.autoTip}>
-              <ToggleGroupItem value="auto">
-                <WandSparkles aria-hidden="true" />
-              </ToggleGroupItem>
-            </WithTooltip>
-            <WithTooltip label={LAYOUT_LABELS.manualTip}>
-              <ToggleGroupItem value="manual">
-                <Hand aria-hidden="true" />
-              </ToggleGroupItem>
-            </WithTooltip>
-          </ToggleGroup>
-          <IconButton
-            label={manual ? LAYOUT_LABELS.relayout : LAYOUT_LABELS.autoLayout}
-            icon={<RefreshCw />}
-            // DG-454: a bare icon, as every action in the asset bar.
-            variant="ghost"
-            size="icon-sm"
-            side="bottom"
-            disabled={disabled}
-            onClick={
-              manual ? layoutBridge.relayout : diagramActions.requestLayout
-            }
-          />
-        </>
-      )}
       {/* DG-96 T4e: the layout prompts' marker: Alt + arrow inside them is the canvas's. */}
       <ConfirmDialog
         className={LAYOUT_PROMPT_CLASS}
@@ -170,12 +120,21 @@ export function LayoutControls({ disabled, compact }: LayoutControlsProps) {
   );
 }
 
-/** The compact top bar's layout entries, inside its options menu (top-bar.tsx). */
-export function LayoutMenuItems({ disabled }: { disabled: boolean }) {
+/**
+ * The layout entries: the edit bar's Layout menu and the compact bar's options menu
+ * (top-bar.tsx). `leadingSeparator` is false where they open their menu's group.
+ */
+export function LayoutMenuItems({
+  disabled,
+  leadingSeparator = true,
+}: {
+  disabled: boolean;
+  leadingSeparator?: boolean;
+}) {
   const manual = useManual();
   return (
     <>
-      <DropdownMenuSeparator />
+      {leadingSeparator ? <DropdownMenuSeparator /> : null}
       <DropdownMenuLabel>{LAYOUT_LABELS.layout}</DropdownMenuLabel>
       <DropdownMenuRadioGroup
         aria-label={LAYOUT_LABELS.layout}

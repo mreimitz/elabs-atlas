@@ -621,8 +621,17 @@ export function NewDesignDraftBadge({
   );
 }
 
-/** Private draft and Has problems, beside the document's name. */
-export function ManagedDocumentBadges({ path }: { path: string }) {
+/**
+ * Private draft and Has problems, beside the document's name. `problems` false: a diagram in
+ * edit mode shows its problems on Done instead (DG-164 S2: a state is shown once).
+ */
+export function ManagedDocumentBadges({
+  path,
+  problems = true,
+}: {
+  path: string;
+  problems?: boolean;
+}) {
   const shown = useShownManagedDocument(path);
   const folders = useKnownFolders();
   const [updatingPins, setUpdatingPins] = useState(false);
@@ -668,7 +677,7 @@ export function ManagedDocumentBadges({ path }: { path: string }) {
       ) : isNewDesignDraft(document, inPersonal) ? (
         <NewDesignDraftBadge kind={document.kind} />
       ) : null}
-      {head.valid ? null : (
+      {head.valid || !problems ? null : (
         <Badge variant="warning">{MANAGED_FILE_LABELS.invalid}</Badge>
       )}
       {/* DG-469: the stale-pin state is shown once, here; Update pins is a gray plate. */}

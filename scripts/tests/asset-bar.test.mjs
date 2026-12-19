@@ -156,7 +156,12 @@ let next = 900;
 function render(
   kind,
   mode,
-  { template = false, folderId = null, storyPage = false } = {},
+  {
+    template = false,
+    folderId = null,
+    storyPage = false,
+    invalid = false,
+  } = {},
 ) {
   const document = documentBody({
     id: uuid(next++),
@@ -173,7 +178,11 @@ function render(
   ui.managedDocumentActions.show({
     path,
     document,
-    head: revision({ id: document.headRevisionId, documentId: document.id }),
+    head: revision({
+      id: document.headRevisionId,
+      documentId: document.id,
+      ...(invalid ? { valid: false } : {}),
+    }),
     publication: null,
     permissions: PERMISSIONS,
     settled: true,
@@ -241,22 +250,18 @@ const SHARED_ORDER = [
   "More",
 ];
 
-/** Each asset, reading and editing, with the actions its bar had before DG-454: none added or dropped. */
+/**
+ * Each asset, reading and editing, with the actions its bar had before DG-454: none added or
+ * dropped. DG-164 S2 (owner decision 2026-12-19): editing a diagram, Visual layout went into the
+ * Layout menu, Source into the lens switch, and Undo and Redo came to sit before Done.
+ */
 const CASES = [
   ["diagram", "view", {}, ["Edit", "Present (P)", "Export", "More"]],
   [
     "diagram",
     "edit",
     {},
-    [
-      "Visual layout",
-      "Source",
-      "Inspector",
-      "Done",
-      "Present (P)",
-      "Export",
-      "More",
-    ],
+    ["Inspector", "Undo", "Redo", "Done", "Present (P)", "Export", "More"],
   ],
   ["doc", "view", {}, ["Edit", "Export", "More"]],
   ["doc", "edit", {}, ["Done", "Export", "More"]],
@@ -353,6 +358,108 @@ test("reading a diagram, View options is one bare icon holding the detail level 
     "no flow icon",
   );
   assert.ok(!views.includes(">Your view<"), "no override text");
+});
+
+/** The bar's view switches: from the views slot to the actions slot. */
+function viewsOf(bar) {
+  return bar.slice(
+    bar.indexOf('data-slot="diagram-view-controls"'),
+    bar.indexOf('data-slot="diagram-toolbar-actions"'),
+  );
+}
+
+/** The opening tag of the element holding `attribute`. */
+function tagAt(markup, attribute) {
+  const at = markup.indexOf(attribute);
+  assert.ok(at >= 0, attribute);
+  return markup.slice(markup.lastIndexOf("<", at), markup.indexOf(">", at) + 1);
+}
+
+test("editing a diagram, Layout is one bare icon among the view switches: no Auto | Manual group, no Re-layout or Visual layout icon (DG-164 S2)", () => {
+  const bar = barOf(render("diagram", "edit"));
+  const views = viewsOf(bar);
+  const trigger = tagAt(views, 'data-slot="layout-menu"');
+  assert.match(trigger, /aria-label="Layout"/, "its name, in the tooltip");
+  assert.match(trigger, /aria-haspopup="menu"/, "it opens a menu");
+  assert.doesNotMatch(
+    trigger,
+    /(?<![-:\w])bg-(secondary|primary)(?![-/\w])/,
+    "a bare icon",
+  );
+  // Owner decision 2026-12-19: the segmented Auto | Manual and the two icons left the bar.
+  assert.doesNotMatch(
+    bar,
+    /role="group" aria-label="Layout"/,
+    "no Auto | Manual group",
+  );
+  assert.doesNotMatch(
+    bar,
+    /aria-label="(Auto layout mode|Manual layout mode|Re-layout|Auto layout|Visual layout)"/,
+    "no layout icon of its own",
+  );
+  // Reading, the Layout menu does not show: it changes the file.
+  assert.ok(
+    !barOf(render("diagram", "view")).includes('data-slot="layout-menu"'),
+  );
+});
+
+test("editing a diagram, Source is the lens switch's third choice, not a toggle of its own (DG-164 S2)", () => {
+  const bar = barOf(render("diagram", "edit"));
+  const lens = bar.slice(
+    bar.indexOf('data-slot="lens-control"'),
+    bar.indexOf("</div></div>", bar.indexOf('data-slot="lens-control"')),
+  );
+  assert.match(lens, /grid-cols-3/, "three choices");
+  const source = tagAt(lens, 'data-slot="diagram-source-toggle"');
+  assert.match(source, /role="radio"/, "a choice of the switch");
+  assert.match(
+    source,
+    /aria-checked="true"/,
+    "Edit opens with the source shown",
+  );
+  assert.equal(
+    (bar.match(/data-slot="diagram-source-toggle"/g) ?? []).length,
+    1,
+    "one Source",
+  );
+  assert.match(lens, /<span class="sr-only">Source<\/span>/);
+  // Reading, the switch keeps its two lenses.
+  const read = barOf(render("diagram", "view"));
+  assert.match(read, /grid-cols-2/);
+  assert.ok(!read.includes('data-slot="diagram-source-toggle"'));
+});
+
+test("editing a diagram, Undo and Redo show once, directly before Done (DG-164 S2)", () => {
+  const bar = barOf(render("diagram", "edit"));
+  assert.equal((bar.match(/aria-label="Undo"/g) ?? []).length, 1);
+  assert.equal((bar.match(/aria-label="Redo"/g) ?? []).length, 1);
+  const names = actions(bar);
+  assert.deepEqual(
+    names.slice(names.indexOf("Done") - 2, names.indexOf("Done") + 1),
+    ["Undo", "Redo", "Done"],
+  );
+  assert.ok(!actions(barOf(render("diagram", "view"))).includes("Undo"));
+});
+
+test("a diagram's problems show once: the badge while reading, Done's sign while editing (DG-164 S2)", () => {
+  const state = (bar) =>
+    bar.slice(
+      bar.indexOf('data-slot="asset-bar-state"'),
+      bar.indexOf('data-slot="diagram-view-controls"'),
+    );
+  assert.match(
+    state(barOf(render("diagram", "view", { invalid: true }))),
+    />Has problems</,
+  );
+  assert.doesNotMatch(
+    state(barOf(render("diagram", "edit", { invalid: true }))),
+    /Has problems/,
+  );
+  // A Markdown document has no Done sign: its badge stays in Edit.
+  assert.match(
+    state(barOf(render("doc", "edit", { invalid: true }))),
+    />Has problems</,
+  );
 });
 
 test("reading, Edit is the same bare pencil on a diagram, a document and a story, its key in the tooltip", () => {

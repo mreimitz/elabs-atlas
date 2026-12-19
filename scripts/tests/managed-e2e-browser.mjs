@@ -115381,12 +115381,23 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
     exact: true,
   });
   const sourceToggle = toolbar.locator('[data-slot="diagram-source-toggle"]');
+  // The switch's choices are named by their tooltips (`WithTooltip`).
+  const technicalChoice = toolbar.getByRole("radio", {
+    name: "Technical view (L)",
+    exact: true,
+  });
+  const layoutMenu = toolbar.getByRole("button", {
+    name: "Layout",
+    exact: true,
+  });
   const yamlPane = admin.locator('[data-slot="document-authoring-toolbar"]');
   /**
    * The diagram bar (owner decision 2026-11-01, Q6) at 1718 and 1280 px: direction and node
-   * style behind one View options menu that says whose setting it changes, no Promote icon
-   * among the canvas controls (it is in More), and in Edit one Source toggle that hides and
-   * shows the YAML beside the canvas without leaving Edit. One capture per width.
+   * style behind one menu that says whose setting it changes, no Promote icon among the canvas
+   * controls (it is in More). Reading, that menu is View options; editing (DG-164 S2, owner
+   * decision 2026-12-19) it is Layout, which also holds Auto | Manual, Re-layout and the visual
+   * layout preview, and Source is the lens switch's third choice: it hides and shows the YAML
+   * beside the canvas without leaving Edit. One capture per width.
    */
   const diagramBar = async (mode, theme) => {
     for (const width of [1718, 1280]) {
@@ -115410,10 +115421,10 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
           .getByRole("button", { name: "Promote lens to marketecture diagram" })
           .count()) === 0,
       );
-      await viewOptions.click();
+      await (mode === "edit" ? layoutMenu : viewOptions).click();
       const menu = admin.getByRole("menu");
       await verify(
-        `${where}: View options says ${mode === "edit" ? "it changes this diagram" : "it is for your view"} and offers direction and node style`,
+        `${where}: ${mode === "edit" ? "Layout says it changes this diagram" : "View options says it is for your view"} and offers direction and node style`,
         async () => {
           await expect(
             menu.getByText(
@@ -115432,14 +115443,68 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
           ).toBeVisible();
         },
       );
+      if (mode === "edit")
+        await verify(
+          `${where}: Layout also holds Auto | Manual, Re-layout or Auto layout, and the visual layout preview`,
+          async () => {
+            await expect(
+              menu.getByRole("menuitemradio", { name: "Auto", exact: true }),
+            ).toBeVisible();
+            await expect(
+              menu.getByRole("menuitemradio", { name: "Manual", exact: true }),
+            ).toBeVisible();
+            await expect(
+              menu.getByRole("menuitem", { name: /^(Re-layout|Auto layout)$/ }),
+            ).toHaveCount(1);
+            await expect(
+              menu.locator('[data-slot="visual-layout-preview"]'),
+            ).toHaveCount(1);
+          },
+        );
       await admin.keyboard.press("Escape");
       await expect(menu).toHaveCount(0, { timeout: 10000 });
       if (mode === "edit") {
         await verify(
-          `${where}: the Source toggle shows the YAML, pressed`,
+          `${where}: no Auto | Manual group, Re-layout or Visual layout icon in the bar; Undo and Redo once`,
           async () => {
-            await expect(sourceToggle).toHaveAccessibleName("Source");
-            await expect(sourceToggle).toHaveAttribute("aria-pressed", "true");
+            await expect(
+              toolbar.getByRole("group", { name: "Layout", exact: true }),
+            ).toHaveCount(0);
+            await expect(
+              toolbar.getByRole("button", {
+                name: /^(Re-layout|Auto layout|Visual layout)$/,
+              }),
+            ).toHaveCount(0);
+            await expect(
+              toolbar.getByRole("button", { name: "Undo", exact: true }),
+            ).toHaveCount(1);
+            await expect(
+              toolbar.getByRole("button", { name: "Redo", exact: true }),
+            ).toHaveCount(1);
+          },
+        );
+        await viewOptions.click();
+        await verify(
+          `${where}: in Edit, View options holds no direction or node style (they are in Layout)`,
+          async () => {
+            await expect(menu).toBeVisible({ timeout: 10000 });
+            await expect(
+              menu.getByRole("menuitemradio", {
+                name: /left to right|Cards/,
+              }),
+            ).toHaveCount(0);
+          },
+        );
+        await admin.keyboard.press("Escape");
+        await expect(menu).toHaveCount(0, { timeout: 10000 });
+        await verify(
+          `${where}: Source is the lens switch's third choice, chosen, showing the YAML`,
+          async () => {
+            await expect(sourceToggle).toHaveAccessibleName(
+              "Source beside the technical view",
+            );
+            await expect(sourceToggle).toHaveAttribute("role", "radio");
+            await expect(sourceToggle).toHaveAttribute("aria-checked", "true");
             await expect(yamlPane).toBeVisible({ timeout: 10000 });
           },
         );
@@ -115510,11 +115575,12 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
       await shot(admin, `dg284-bar-${mode}-${width}-${theme}`);
     }
     if (mode === "edit") {
-      await sourceToggle.click();
+      await technicalChoice.click();
       await verify(
-        `${who} (diagram bar, ${theme}): Source off hides the YAML and stays in Edit`,
+        `${who} (diagram bar, ${theme}): Technical hides the YAML and stays in Edit`,
         async () => {
-          await expect(sourceToggle).toHaveAttribute("aria-pressed", "false");
+          await expect(sourceToggle).toHaveAttribute("aria-checked", "false");
+          await expect(technicalChoice).toHaveAttribute("aria-checked", "true");
           // The editor stays mounted while Source is hidden in Edit: its panel slides shut to
           // nothing and is inert (clipped content still has a box, so not `toBeHidden`).
           const editorPanel = admin.locator('[data-panel-id="editor"]');
@@ -115537,9 +115603,9 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
       await shot(admin, `dg284-bar-edit-source-off-1280-${theme}`);
       await sourceToggle.click();
       await verify(
-        `${who} (diagram bar, ${theme}): Source on shows the YAML again`,
+        `${who} (diagram bar, ${theme}): Source shows the YAML again`,
         async () => {
-          await expect(sourceToggle).toHaveAttribute("aria-pressed", "true");
+          await expect(sourceToggle).toHaveAttribute("aria-checked", "true");
           await expect(yamlPane).toBeVisible({ timeout: 10000 });
         },
       );
@@ -116120,6 +116186,67 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
       timeout: 30000,
     });
   }
+  // DG-164 S2 (owner decision 2026-12-19): no add button. Editing an empty architecture
+  // diagram, its canvas says where Add node is, and a right-click there offers it.
+  const emptyTitle = `DG164 empty ${stamp}`;
+  const empty = await api(admin, "POST", "/api/v1/documents", {
+    folderId: diagrams?.id,
+    title: emptyTitle,
+    kind: "diagram",
+    yaml: `diagram: "1"\ntitle: ${emptyTitle}\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${adminName} creates the empty diagram "${emptyTitle}" (201)`,
+    empty.status === 201 && Boolean(empty.body?.id),
+    `${empty.status} ${empty.body?.code ?? ""}`,
+  );
+  await admin.goto(`${origin}/#m/doc/${empty.body.id}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const emptyEdit = admin.locator('[data-slot="managed-document-edit"]');
+  await expect(emptyEdit).toBeVisible({ timeout: 60000 });
+  await verify(
+    `${who}: reading an empty diagram, its canvas says to write YAML in the editor`,
+    () =>
+      expect(
+        admin
+          .getByText("Write YAML in the editor.", { exact: true })
+          .filter({ visible: true })
+          .first(),
+      ).toBeVisible({ timeout: 30000 }),
+  );
+  await emptyEdit.click();
+  await expect(emptyEdit).toHaveAccessibleName("Done", { timeout: 30000 });
+  // Each lens pane draws the empty state; the hidden one is not the one to read.
+  const addHint = admin
+    .getByText(
+      "Right-click the canvas to add a node, or write YAML in the editor.",
+      { exact: true },
+    )
+    .filter({ visible: true })
+    .first();
+  await verify(
+    `${who}: editing an empty diagram, its canvas says a right-click adds a node`,
+    () => expect(addHint).toBeVisible({ timeout: 30000 }),
+  );
+  await addHint.click({ button: "right" });
+  const canvasMenu = admin.locator('[data-slot="canvas-context-menu"]');
+  await verify(
+    `${who}: a right-click on the empty canvas offers Add node`,
+    async () => {
+      await expect(canvasMenu).toBeVisible({ timeout: 10000 });
+      await expect(
+        canvasMenu.locator('[data-menu-entry="add-node"]'),
+      ).toBeVisible();
+    },
+  );
+  await shot(admin, "dg164-empty-canvas-add-node");
+  await admin.keyboard.press("Escape");
+  await expect(canvasMenu).toHaveCount(0, { timeout: 10000 });
+  await emptyEdit.click();
+  await expect(emptyEdit).not.toHaveAccessibleName("Done", { timeout: 30000 });
   await preferTheme(admin, LIGHT);
   await admin.evaluate((saved) => {
     for (const key of Object.keys(localStorage))

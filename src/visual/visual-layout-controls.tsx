@@ -1,8 +1,7 @@
-import { useSyncExternalStore } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import { LayoutTemplate } from "lucide-react";
 import { DiffEditor } from "@elabs-ai/components-editor";
 import {
-  Button,
   Dialog,
   DropdownMenuItem,
   Text,
@@ -16,14 +15,18 @@ import { lensStore, useLens } from "../shell/lens-store";
 import { currentComponentFiles } from "../state/component-files";
 import { catalogVersion } from "../catalog/catalog-bundle";
 import { DialogShell } from "../shell/dialog-shell";
-import { WithTooltip } from "../shell/with-tooltip";
 import { useResolvedStyle } from "../style/react-style";
 import type { ResolvedStyle } from "../style/types";
 import { visualSnapshot } from "./snapshot";
 import { materializeVisual } from "./materialize";
 
+/**
+ * The visual layout preview: what saving a visual layout would write, shown as a diff before it
+ * is applied. DG-164 S2: it opens from a menu entry only (the edit bar's Layout menu, the compact
+ * bar's options menu); `VisualLayoutControls` renders the dialog and stays mounted.
+ */
 const LABELS = {
-  action: "Visual layout",
+  action: "Visual layout preview…",
   title: "Save a visual layout",
   reset: "Rebuild the visual layout",
   description:
@@ -68,7 +71,8 @@ function openerOf(source: HTMLElement | null): HTMLElement | null {
   const trigger = menu?.getAttribute("aria-labelledby");
   return (trigger ? document.getElementById(trigger) : null) ?? source;
 }
-function requestPreview(style: ResolvedStyle, source: HTMLElement | null) {
+/** What saving a visual layout would write now, or null when the diagram cannot have one. */
+function previewOf(style: ResolvedStyle): Preview | null {
   const current = diagramStore.get();
   if (
     !editable() ||
@@ -76,9 +80,8 @@ function requestPreview(style: ResolvedStyle, source: HTMLElement | null) {
     current.compiledText !== current.text ||
     !current.compiled.ast
   )
-    return;
+    return null;
   const ast = current.compiled.ast;
-  lastOpener = openerOf(source);
   const derived = visualSnapshot(
     { ...ast, visual: undefined },
     style.hero,
@@ -88,20 +91,28 @@ function requestPreview(style: ResolvedStyle, source: HTMLElement | null) {
   const result = problem
     ? { ok: false as const, reason: problem.message }
     : materializeVisual(current.text, derived.lens);
-  previewStore.set({
-    preview: {
-      original: current.text,
-      modified: result.ok ? result.text : current.text,
-      path: current.path,
-      load: current.loadCount,
-      files: currentComponentFiles(),
-      catalog: catalogVersion(),
-      replace: ast.visual !== undefined,
-      styleKey: JSON.stringify([style.hero, style.visual]),
-      ...(!result.ok ? { error: result.reason } : {}),
-    },
-  });
+  return {
+    original: current.text,
+    modified: result.ok ? result.text : current.text,
+    path: current.path,
+    load: current.loadCount,
+    files: currentComponentFiles(),
+    catalog: catalogVersion(),
+    replace: ast.visual !== undefined,
+    styleKey: JSON.stringify([style.hero, style.visual]),
+    ...(!result.ok ? { error: result.reason } : {}),
+  };
 }
+function requestPreview(style: ResolvedStyle, source: HTMLElement | null) {
+  const preview = previewOf(style);
+  if (!preview) return;
+  lastOpener = openerOf(source);
+  previewStore.set({ preview });
+}
+/**
+ * DG-164 S2: the entry is disabled, with its reason under it, when the preview would change
+ * nothing. A menu renders its items only while it is open, so the preview is worked out then.
+ */
 export function VisualLayoutMenuItem({
   disabled = false,
 }: {
@@ -109,25 +120,43 @@ export function VisualLayoutMenuItem({
 }) {
   const style = useResolvedStyle(useDiagram((s) => s.drawn.ast));
   const ready = useDiagram((s) => s.compiled.ok && s.compiledText === s.text);
+  const text = useDiagram((s) => s.text);
+  const unchanged = useMemo(() => {
+    if (disabled || !ready) return false;
+    const preview = previewOf(style);
+    return (
+      preview !== null &&
+      !preview.error &&
+      preview.original === preview.modified
+    );
+    // `text` stands for the diagram the preview reads from its store.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [disabled, ready, style, text]);
   return (
     <DropdownMenuItem
-      disabled={disabled || !ready}
+      disabled={disabled || !ready || unchanged}
+      data-slot="visual-layout-preview"
       onSelect={(event) =>
         requestPreview(style, event.currentTarget as HTMLElement)
       }
     >
       <LayoutTemplate aria-hidden="true" />
-      {LABELS.action}
+      {unchanged ? (
+        // The disabled-with-reason entry, as More's (`ManagedFileMenuItems`).
+        <span className="flex flex-col">
+          <span>{LABELS.action}</span>
+          <span className="text-meta text-muted-foreground">
+            {LABELS.unchanged}
+          </span>
+        </span>
+      ) : (
+        LABELS.action
+      )}
     </DropdownMenuItem>
   );
 }
-export function VisualLayoutControls({
-  compact = false,
-  disabled = false,
-}: {
-  compact?: boolean;
-  disabled?: boolean;
-}) {
+/** The preview dialog. Always mounted: the menu entries open it. */
+export function VisualLayoutControls() {
   const { preview } = useSyncExternalStore(
     previewStore.subscribe,
     previewStore.get,
@@ -159,23 +188,6 @@ export function VisualLayoutControls({
   };
   return (
     <>
-      {!compact ? (
-        <WithTooltip label={LABELS.action}>
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={LABELS.action}
-            disabled={
-              disabled ||
-              !state.compiled.ok ||
-              state.compiledText !== state.text
-            }
-            onClick={(event) => requestPreview(style, event.currentTarget)}
-          >
-            <LayoutTemplate aria-hidden="true" />
-          </Button>
-        </WithTooltip>
-      ) : null}
       <Dialog
         open={preview !== null}
         onOpenChange={(open) => {

@@ -2,12 +2,12 @@
  * DG-16 — the top bar's document controls: Undo and Redo (the text history), and a File
  * menu with Import file… (YAML only), Export YAML and Copy share link. A share link pasted into this tab
  * (only the hash changes, so the page does not reload) replaces the text, asking first over
- * edits, like DG-13's examples. The compact top bar keeps Undo and Redo and shows the File
- * actions in its options menu (`DocumentMenuItems`).
+ * edits, like DG-13's examples. The compact top bar shows the File actions in its options menu
+ * (`DocumentMenuItems`); Undo and Redo are `DiagramHistoryButtons`, before Done (DG-164 S2).
  *
  * DG-22 (DG-21's deviation): with the workspace a document is a file that autosaves, so Open…
  * and Save became Import (a local `.yaml` becomes a new workspace file, opened in a tab) and
- * Export (a download). Undo and Redo show in edit mode only (`showHistory`).
+ * Export (a download). Undo and Redo show in edit mode only.
  *
  * Maintainer 2026-10-03: the File menu opened from the file name in the breadcrumb, and in edit
  * mode it can move the open file to the trash — the same `_trash/` move as the sidebar's Trash,
@@ -202,25 +202,52 @@ export function keepMovedFocus(event: Event): void {
   if (active && active !== globalThis.document.body) event.preventDefault();
 }
 
-export interface DocumentControlsProps {
-  /** Undo and Redo show (edit mode). */
-  showHistory?: boolean;
-  /** The visual lens is showing or mid-transition — Undo/Redo would otherwise rewrite the
-   * hidden technical text. `TopBar` computes this once (the same `lensTarget !== "technical"`
-   * its own direction/node-style/layout controls use) and passes it down, so the button and the
-   * document-level ⌘Z shortcut (`history.ts`'s `canUseHistory`) never disagree. */
-  historyDisabled?: boolean;
+/**
+ * Undo and Redo, the text history, in edit mode. DG-164 S2: they sit in the bar's actions,
+ * directly before Done, as a story's do (`StoryHistoryButtons`).
+ *
+ * `disabled`: the visual lens is showing or mid-transition, so Undo/Redo would otherwise rewrite
+ * the hidden technical text. `TopBar` computes it once (`lensTarget !== "technical"`), so the
+ * button and the document-level ⌘Z shortcut (`history.ts`'s `canUseHistory`) never disagree.
+ *
+ * P4: library gap — IconButton has no shortcut hint (a Kbd in its tooltip); the shortcut is
+ * announced through aria-keyshortcuts. docs/findings/DG-16-undo-share-files.md. `aria-disabled`,
+ * not `disabled`: the last undo would disable the button that holds focus and drop it to
+ * <body>. An empty history makes the action a no-op.
+ */
+export function DiagramHistoryButtons({ disabled }: { disabled: boolean }) {
+  const { undo, redo } = useHistoryCounts();
+  return (
+    <>
+      <IconButton
+        label={DOCUMENT_LABELS.undo}
+        icon={<Undo2 />}
+        variant="ghost"
+        size="icon-sm"
+        aria-disabled={undo === 0 || disabled}
+        className="aria-disabled:opacity-50"
+        aria-keyshortcuts="Control+Z Meta+Z"
+        onClick={() => canUseHistory() && historyActions.undo()}
+      />
+      <IconButton
+        label={DOCUMENT_LABELS.redo}
+        icon={<Redo2 />}
+        variant="ghost"
+        size="icon-sm"
+        aria-disabled={redo === 0 || disabled}
+        className="aria-disabled:opacity-50"
+        aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
+        onClick={() => canUseHistory() && historyActions.redo()}
+      />
+    </>
+  );
 }
 
 /**
  * Always mounted: it owns the file input, the replace dialog and the share-link listener,
  * whichever bar is showing.
  */
-export function DocumentControls({
-  showHistory = true,
-  historyDisabled = false,
-}: DocumentControlsProps) {
-  const { undo, redo } = useHistoryCounts();
+export function DocumentControls() {
   const [pending, setPending] = useState<IncomingDoc | null>(null);
   // P4: library gap — ConfirmDialog has no trigger, so Radix returns focus to none and it
   // lands on <body> (DG-13's workaround, docs/findings/DG-13-examples-review.md).
@@ -285,34 +312,6 @@ export function DocumentControls({
 
   return (
     <>
-      {/* P4: library gap — IconButton has no shortcut hint (a Kbd in its tooltip); the
-          shortcut is announced through aria-keyshortcuts. docs/findings/DG-16-undo-share-files.md.
-          `aria-disabled`, not `disabled`: the last undo would disable the button that holds
-          focus and drop it to <body>. An empty history makes the action a no-op. */}
-      {showHistory ? (
-        <>
-          <IconButton
-            label={DOCUMENT_LABELS.undo}
-            icon={<Undo2 />}
-            variant="ghost"
-            size="icon-sm"
-            aria-disabled={undo === 0 || historyDisabled}
-            className="aria-disabled:opacity-50"
-            aria-keyshortcuts="Control+Z Meta+Z"
-            onClick={() => canUseHistory() && historyActions.undo()}
-          />
-          <IconButton
-            label={DOCUMENT_LABELS.redo}
-            icon={<Redo2 />}
-            variant="ghost"
-            size="icon-sm"
-            aria-disabled={redo === 0 || historyDisabled}
-            className="aria-disabled:opacity-50"
-            aria-keyshortcuts="Control+Shift+Z Meta+Shift+Z Control+Y"
-            onClick={() => canUseHistory() && historyActions.redo()}
-          />
-        </>
-      ) : null}
       <ConfirmDialog
         open={pending !== null}
         onOpenChange={(isOpen) => {

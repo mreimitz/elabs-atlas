@@ -27,8 +27,9 @@ const setting = (row) =>
     : null;
 // The nearest live setting of each start folder: the walk goes up `parent_id` from every start
 // (depth 0 is the start itself) and keeps, per start, the setting at the least depth whose
-// package is a live design-package document. A package in the Trash is passed over, so its
-// folders follow the next folder up.
+// package is a live design-package document with a current publication. A package in the
+// Trash, or one not yet published (DG-611 review: it has nothing to resolve with), is passed
+// over, so its folders follow the next folder up.
 const NEAREST = `WITH RECURSIVE walk AS (
     SELECT f.id AS start_id, f.id AS folder_id, f.parent_id, 0 AS depth FROM folders f WHERE f.id = ANY($1::uuid[])
     UNION ALL
@@ -37,6 +38,7 @@ const NEAREST = `WITH RECURSIVE walk AS (
   SELECT DISTINCT ON (walk.start_id) walk.start_id, s.folder_id, s.package_id, s.set_by, s.set_at, walk.depth
     FROM walk JOIN folder_design_systems s ON s.folder_id = walk.folder_id
     JOIN documents d ON d.id = s.package_id AND d.kind = 'design-package' AND d.deleted_at IS NULL
+      AND d.publication_id IS NOT NULL
    ORDER BY walk.start_id, walk.depth`;
 
 /**
@@ -126,7 +128,7 @@ export function folderDesignSystemRepositories(tx) {
     },
     /**
      * The nearest live setting of each folder of `folderIds` (the folder itself first, then
-     * each ancestor up): a Map from start folder ID to `{ folderId, packageId, setBy, setAt,
+     * each ancestor up; a setting whose package is trashed or unpublished is passed over): a Map from start folder ID to `{ folderId, packageId, setBy, setAt,
      * depth }`, `folderId` the supplying folder and `depth` its distance (0: the start
      * itself). A folder with no such setting is absent. One statement.
      */

@@ -342,6 +342,32 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
     },
   );
 
+  // DG-611 review: a folder naming a design system not yet published is passed over, as one in
+  // the Trash; its content follows the next folder up.
+  await t.test(
+    "a folder naming an unpublished design system follows the next folder up",
+    async () => {
+      await set(w.owner, w.brand.id, { packageId });
+      const named = await set(w.owner, child.id, {
+        packageId: system.documentId,
+      });
+      assert.equal(named.own.packageId, system.documentId);
+      assert.deepEqual(named.nearest, {
+        packageId,
+        folderId: w.brand.id,
+        inherited: true,
+      });
+      const nearest = await w.store.read((tx) =>
+        tx.folderDesignSystems.nearest([child.id]),
+      );
+      assert.equal(nearest.get(child.id).packageId, packageId);
+      assert.equal(nearest.get(child.id).folderId, w.brand.id);
+      assert.equal(nearest.get(child.id).depth, 1);
+      await set(w.owner, child.id, { packageId });
+      await clear(w.owner, w.brand.id);
+    },
+  );
+
   await t.test(
     "a contributor publishes a folder design system in place, without review",
     async () => {

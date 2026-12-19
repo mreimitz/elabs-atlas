@@ -460,8 +460,10 @@ async function visitedIndex(
 /**
  * DG-611: the current publication of each package document a subject's nearest folder names
  * (`subject.folder.packageId`): a Map from package document ID to `{ documentId, publicationId,
- * name, members }`. A package with no current publication is absent, so its folders follow
- * the workspace default until it is published.
+ * name, members }`. The nearest walk (folder-design-systems.mjs `nearest`) already passes over
+ * a package with no current publication, as one in the Trash, so its folders follow the next
+ * folder up; a package absent here all the same (its publication not a valid package, or
+ * unpublished between the two reads) leaves its subjects on the workspace default.
  */
 function currentPackages(packages, subjects) {
   const wanted = new Set(

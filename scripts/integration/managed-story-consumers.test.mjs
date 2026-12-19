@@ -20,6 +20,7 @@ import { publicError } from "../../server/managed/routes/transport.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
 import { createGroupAdministratorEvidence } from "../../server/managed/facts.mjs";
 import { CONTENT_RENDERER } from "../../server/managed/source-selection.mjs";
+import { STORY_SECTION_MISSING } from "../../server/managed/story-references.mjs";
 import { IdentityError } from "../../server/managed/identity-errors.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { FRESH_MIGRATION } from "./migration-expectations.mjs";
@@ -47,7 +48,12 @@ const CORPORATE_TEMPLATE = findStarterContent(
  * section whose scene the consumer may not read resolves that scene to a placeholder and
  * names it nowhere in the consumer's inbox (criterion 11). A session started before a republish
  * still reads the publication it named (criterion 7). A copied section's diagram scene follows
- * the diagram's next publication, while the library story's do not reach it (criterion 12). Every revision after a story's
+ * the diagram's next publication, while the library story's do not reach it (criterion 12).
+ * DG-613 (milestone 3): a stop that links a scene or a whole route of another story saves without
+ * the missing-section warning, gets the same one `part-republished` per consuming story, and
+ * when the source removes that scene or route the approval passes (no one shared it, owner
+ * decision C) and the consumer's next session resolves the instance as `missing`, the state
+ * that offers the shared section's recovery choices. Every revision after a story's
  * first is appended through the content save path and every publication through the review
  * service.
  */
@@ -867,6 +873,159 @@ story:
       await assert.rejects(
         consumers.consumers({ actor: alice, documentId: lib }),
         { code: "not-found" },
+      );
+    },
+  );
+
+  await t.test(
+    "DG-613: a linked scene or route of another story flows into each consumer with one part-republished per consuming story; removing it passes approval and leaves the consumer an instance resolving as missing",
+    async () => {
+      /** The source: route `route` over s-a and s-b, and a closing scene s-c while `closing`. */
+      const tourText = ({ route = "rt-tour", closing = true } = {}) =>
+        valid(`---
+kind: customer-pitch
+template: corporate
+title: Tour
+story:
+  routes:
+    - title: Tour
+      id: ${route}
+      default: true
+      stops: [s-a, s-b]
+---
+
+--- {#s-a}
+# Arrive
+
+--- {#s-b}
+# Browse
+${closing ? "\n--- {#s-c}\n# Closing words\n" : ""}`);
+      const tour = await story(library.id, "Product tour", tourText());
+      const first = await publish(tour);
+      const tourHostText = (links) =>
+        valid(`---
+kind: customer-pitch
+template: corporate
+title: Tour host
+story:
+  sections:
+${links.map(([id, target]) => `    - link: ws/${tour}#${target}\n      id: ${id}\n      exits: { done: s-close }`).join("\n")}
+  routes:
+    - title: Main
+      id: rt-main
+      default: true
+      stops: [s-open, ${links.map(([id]) => id).join(", ")}, s-close]
+---
+
+--- {#s-open}
+# Opening
+
+--- {#s-close}
+# Close
+`);
+      const bobsTour = await story(
+        team.id,
+        "Bob's tour host",
+        libraryText,
+        bob,
+      );
+      const erinsTour = await story(
+        team.id,
+        "Erin's tour host",
+        libraryText,
+        erin,
+      );
+      const bobsHead = await save(
+        bob,
+        bobsTour,
+        tourHostText([
+          ["in-route", "rt-tour"],
+          ["in-scene", "s-c"],
+          ["in-nothing", "s-gone"],
+        ]),
+      );
+      await save(erin, erinsTour, tourHostText([["in-scene", "s-c"]]));
+      for (const host of [bobsTour, erinsTour])
+        assert.deepEqual(await edgesOf(host), [
+          { target_document_id: tour, kind: "story", role: "head" },
+        ]);
+      // The save warns once, for the id the source lacks; a scene and a route are linkable.
+      const [{ diagnostics }] = await query(
+        "SELECT diagnostics FROM public.revisions WHERE id=$1",
+        [bobsHead],
+      );
+      assert.deepEqual(
+        diagnostics
+          .filter((d) => d.code === "ref-missing")
+          .map((d) => [d.severity, d.message]),
+        [["warning", STORY_SECTION_MISSING]],
+      );
+      const before = await manifest(bob, bobsTour);
+      for (const id of ["in-route", "in-scene"]) {
+        assert.equal(section(before, id).status, "ok", id);
+        assert.equal(section(before, id).publicationId, first.publicationId);
+      }
+      assert.equal(section(before, "in-nothing").status, "missing");
+
+      // A change in the source flows in: one entry per consuming story, Bob's two links included.
+      await save(
+        alice,
+        tour,
+        tourText().replace("# Closing words", "# Last words"),
+      );
+      await (await propose(alice, tour)).approve();
+      const second = (await record(tour)).publicationId;
+      assert.notEqual(second, first.publicationId);
+      assert.equal(await writtenFor(bob, "part-republished", tour), 1);
+      assert.equal(await writtenFor(erin, "part-republished", tour), 1);
+      const [entry, ...more] = await partEntries(bob, "part-republished", tour);
+      assert.deepEqual(more, []);
+      assert.deepEqual(entry.document, {
+        documentId: bobsTour,
+        title: "Bob's tour host",
+      });
+      assert.equal(entry.part.kind, "story");
+      assert.equal(entry.part.publicationId, second);
+      const after = await manifest(bob, bobsTour);
+      for (const id of ["in-route", "in-scene"]) {
+        assert.equal(section(after, id).status, "ok", id);
+        assert.equal(section(after, id).publicationId, second);
+      }
+      // Used by names both consuming stories and the scene and route each links.
+      const used = await consumers.consumers({
+        actor: alice,
+        documentId: tour,
+      });
+      assert.deepEqual(
+        used.items.map((item) => [
+          item.title,
+          item.sections.map((s) => s.sectionId),
+        ]),
+        [
+          ["Bob's tour host", ["rt-tour", "s-c", "s-gone"]],
+          ["Erin's tour host", ["s-c"]],
+        ],
+      );
+
+      // The source drops the scene and the route. Nobody shared them, so the approval passes;
+      // each consumer hears of it once more and its instances resolve as missing.
+      await save(alice, tour, tourText({ route: "rt-short", closing: false }));
+      await (await propose(alice, tour)).approve();
+      const third = (await record(tour)).publicationId;
+      assert.notEqual(third, second);
+      assert.equal(await writtenFor(bob, "part-republished", tour), 2);
+      assert.equal(await writtenFor(erin, "part-republished", tour), 2);
+      const gone = await manifest(bob, bobsTour);
+      for (const id of ["in-route", "in-scene"]) {
+        assert.equal(section(gone, id).status, "missing", id);
+        assert.deepEqual(
+          Object.keys(section(gone, id)).sort(),
+          PLACEHOLDER_KEYS,
+        );
+      }
+      assert.equal(
+        section(await manifest(erin, erinsTour), "in-scene").status,
+        "missing",
       );
     },
   );

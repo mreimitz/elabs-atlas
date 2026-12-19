@@ -87,7 +87,7 @@ import {
   STORY_SELF_MESSAGE,
   STORY_WRONG_KIND,
   storyReferenceTargets,
-  storySectionIds,
+  storyLinkIds,
   storyUseAccepts,
 } from "./story-references.mjs";
 import { SECTION_CODES } from "./story-diagnostics.mjs";
@@ -1322,7 +1322,7 @@ export function createSourceSelection(config) {
           (u) => u.use === "section" && u.fragment,
         );
         if (linked.length) {
-          const ids = storySectionIds(got.r.yaml);
+          const ids = storyLinkIds(got.r.yaml);
           for (const u of linked)
             if (ids && !ids.has(u.fragment))
               report("ref-missing", STORY_SECTION_MISSING, "warning");

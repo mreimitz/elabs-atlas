@@ -2,6 +2,15 @@
 
 ## 2026-12-19
 
+* **S3 built: source changes, removal and recovery** (branch wp/DG-613-s3 on 0cc3dcd5c5, milestone 3 ticked; item active).
+  * Notification: already there from S1. A save records a scene or route link as it records a shared section's (one `story` reference edge to the source), so a republish gives each consuming story one informational `part-republished` entry (What changed, Open source, Preview my story; no Apply), however many of its stops link the source. The DB test now proves it for a route and a scene link.
+  * Removal (lead decision, technical, following the milestone and owner decision C). Removing a linked scene or route is not refused at approval. A shared section's interface is refused when it breaks a consumer because its author offered it for reuse; a scene or route was never offered, and refusing would block the source's author on stories they may not even see. The consumer hears of it through the same entry, and its next session resolves the instance as `missing`; the Stop panel offers the existing recovery choices (Replace, Remove, Keep as unavailable).
+    * Option compared: refuse removal like a section's interface. Rejected for the reason above; it would also make any published story's scenes frozen by readers' links, which decision C did not ask for.
+  * Bug fixed: a save warned "the linked story has no section with this id" for every scene or route link, because the check knew only owned sections. It now accepts every id a link may name (owned section, scene, route) and its message says "section, stop or route". The unit test and the DB check fail with the old check restored and pass with the fix.
+  * The unavailable explanation in the Stop panel no longer says "section": "What this links to was removed from its story, withdrawn or deleted…".
+  * "Used by" lists a scene or route instance under that id, as S1 left it; the studio asks Used by only for owned sections, so nothing new shows there. A Used by for a scene or a route is not part of this item.
+  * Checks: DB suite `managed-story-consumers` 10/10 (7.7 s; the new case fails, 8/10, with the old check restored); unit `managed-story-references` 4/4 (the new test fails with the old check restored). No new table, transaction, or approve/publish read, so the older-schema and revocation-window suites do not apply.
+
 * **S2 built: Add stop's "Other story"** (branch wp/DG-613-s2 on 16b5bd98ec, milestone 2 ticked; item active).
   * Add stop has a seventh kind, "Other story": find a story by its title, its owner or a scene or route title; its routes (the main one first, with its stop count) and its scenes are listed under it; the chosen one is previewed with "From <story>, live" and inserted with Insert stop (a scene) or Insert route as one live instance (`link: ws/<story>#<id>`, exit `done`, no inputs). Each story row shows its owner and opens the story in a new tab.
   * The label is "Other story", not "From another story": the controls rule allows two words on a button, and the longer one wrapped to two lines in the kind grid (walk screenshot). The milestone keeps its wording with the shown label noted.

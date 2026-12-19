@@ -1,5 +1,5 @@
 import { parsePresentation } from "./story-source.mjs";
-import { compileStory } from "./story-envelope.mjs";
+import { compileStory, storyLinkTarget } from "./story-envelope.mjs";
 
 /**
  * DG-288 part b (RS-26 study 3): the Atlas items a story's `story:` envelope names, which a save
@@ -51,7 +51,7 @@ export const STORY_WRONG_KIND = Object.freeze({
 
 export const STORY_SELF_MESSAGE = "A story cannot link a section of itself.";
 export const STORY_SECTION_MISSING =
-  "The linked story has no section with this id in the pinned revision.";
+  "The linked story has no section, stop or route with this id in the pinned revision.";
 
 /** `ws/<uuid>` (lower-case) and its fragment, or null for any other text. */
 function wsTarget(ref) {
@@ -124,10 +124,11 @@ export function storyUseAccepts(use, kind) {
 }
 
 /**
- * The owned section ids of the story source `text` (a shared section's source), or null when
- * its envelope cannot be read.
+ * The ids a link to the story source `text` may name (`ws/<story>#<id>`): its owned sections
+ * and, since DG-613, its scenes and routes (story-envelope.mjs `storyLinkTarget`); never a
+ * linked section of its own. Null when its envelope cannot be read.
  */
-export function storySectionIds(text) {
+export function storyLinkIds(text) {
   if (typeof text !== "string") return null;
   let story;
   try {
@@ -137,8 +138,8 @@ export function storySectionIds(text) {
   }
   if (!story) return null;
   return new Set(
-    story.sections
-      .filter((s) => s.kind === "owned" && typeof s.id === "string")
-      .map((s) => s.id),
+    [...story.sections, ...story.scenes, ...story.routes]
+      .map((item) => item.id)
+      .filter((id) => storyLinkTarget(story, id) !== null),
   );
 }

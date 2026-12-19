@@ -146,7 +146,7 @@ export const SECTION_STUDIO_LABELS = {
   copyFailed: "The source could not be read; nothing changed.",
   copied: (title: string) => `“${title}” is now a copy in this story.`,
   unavailableWhy:
-    "The section this links to was withdrawn or deleted, so nothing of it is shown. Presenting shows it as unavailable and continues where its completion leads.",
+    "What this links to was removed from its story, withdrawn or deleted, so nothing of it is shown. Presenting shows it as unavailable and continues where its completion leads.",
   restrictedWhy:
     "You cannot read this section’s source. Presenting shows it as unavailable and continues where its completion leads.",
   recover: "What to do with it",

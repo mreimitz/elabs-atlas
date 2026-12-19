@@ -3,7 +3,7 @@ import test from "node:test";
 import {
   STORY_USE_KINDS,
   storyReferenceTargets,
-  storySectionIds,
+  storyLinkIds,
   storyUseAccepts,
 } from "../../server/managed/story-references.mjs";
 
@@ -170,12 +170,50 @@ test("each use takes exactly one dependency source kind", () => {
   assert.equal(storyUseAccepts("demo", "diagram"), false);
 });
 
-test("a source story's owned section ids, and none for an unreadable envelope", () => {
-  assert.deepEqual([...storySectionIds(library)].sort(), [
+test("the ids a link may name in a source story: owned sections, scenes and routes, never its linked sections, and none for an unreadable envelope", () => {
+  assert.deepEqual([...storyLinkIds(library)].sort(), [
+    "s-how",
+    "s-why",
     "se-gov",
     "se-untitled",
   ]);
-  assert.deepEqual([...storySectionIds(host)], []);
-  assert.equal(storySectionIds("---\nstory: [\n---\n"), null);
-  assert.equal(storySectionIds(42), null);
+  // DG-613: a scene and a route of another story are linked live as a section is, so a save
+  // must not warn that the linked story lacks them.
+  const routed = `---
+kind: customer-pitch
+template: corporate
+title: Routed
+story:
+  scenes:
+    - type: slide
+      id: s-one
+    - type: slide
+      id: s-two
+  routes:
+    - id: rt-main
+      title: Main
+      stops: [s-one, s-two]
+  sections:
+    - link: ws/${LIB}#se-gov
+      id: in-gov
+      exits: {}
+---
+
+--- {#s-one}
+# One
+
+--- {#s-two}
+# Two
+`;
+  assert.deepEqual([...storyLinkIds(routed)].sort(), [
+    "rt-main",
+    "s-one",
+    "s-two",
+  ]);
+  assert.ok(
+    !storyLinkIds(host).has("in-first"),
+    "a linked section is not linkable",
+  );
+  assert.equal(storyLinkIds("---\nstory: [\n---\n"), null);
+  assert.equal(storyLinkIds(42), null);
 });

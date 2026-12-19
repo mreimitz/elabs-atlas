@@ -29,6 +29,12 @@ import { compileStory, STORY_ID } from "./story-envelope.mjs";
  *   person who may author the source story, the consuming stories they may read, each with the
  *   instances per section and the exits they map; the others are counted, never named.
  *
+ * DG-613: a link may also name a scene or a route of the source. Such an instance is a consumer
+ * like any other (one inbox entry per consuming story, Used by lists it under that id), but
+ * approval never refuses removing that scene or route: `interfaceChanges` compares owned
+ * sections only, because a scene or a route was never offered for reuse (owner decision C), and
+ * the consumer's next session resolves the instance as `missing` with the recovery choices.
+ *
  * A consumer is a live story other than the source with a `story` edge to it from its head or
  * current publication. A consumer is readable to a person exactly as getDocumentUsedIn decides
  * a source (used-in-services.mjs `readChecks`): its head when they may author it, else its

@@ -555,6 +555,15 @@ scenes. The chosen one is previewed and inserted with **Insert stop** or **Inser
 one such link. Its map card reads "N stops · from <story>", and its Stop panel names the story
 and opens it. A scene or a route offers no "Make a copy": that copies an owned section.
 
+A save records the link as it records a shared section's (a `story` reference edge to the
+source), so a republish of the source gives each consuming story one informational
+`part-republished` inbox entry, as for a shared section, and its next session resolves the new
+publication. Removing a linked scene or route is not refused at approval: unlike a shared
+section's interface, nobody offered it for reuse, so the source's author is never blocked by
+stories they cannot see (owner decision C). The consumer's instance then resolves as `missing`
+and its Stop panel offers the shared section's recovery choices (Replace, Remove, Keep as
+unavailable). "Used by" lists such instances under the scene's or the route's id.
+
 ## 12. The stamp (DG-386)
 
 Beside the envelope, the front matter may name a stamp: `stamp: Draft` (or `Confidential`, or

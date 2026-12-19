@@ -7979,6 +7979,261 @@
         }
       }
     },
+    "/api/v1/folders/{folderId}/design-system": {
+      "get": {
+        "operationId": "getFolderDesignSystem",
+        "summary": "Get a folder's design system",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "folder.read",
+        "x-work-item": "DG-611",
+        "description": "DG-611: the folder's own design-system setting (own, null when it names none) and the nearest setting at or above it (nearest: packageId, folderId of the supplying folder, null when the reader may not read that folder, and inherited, true when it comes from an ancestor). Content in the folder that names no design of its own (front matter without the key, or design: follow) resolves through nearest; approved content keeps the design its approval recorded. A reader of the folder only; anyone else and an unknown folder: 404.",
+        "parameters": [
+          {
+            "name": "folderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderDesignSystem"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "put": {
+        "operationId": "setFolderDesignSystem",
+        "summary": "Name a folder's design system",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "folder.manage",
+        "x-work-item": "DG-611",
+        "description": "DG-611: a current owner of the folder (as rename and grants; anyone else and an unknown folder: 404) names a design system (a design-package document) for everything below it. The owner must be able to read that design system: an unknown, unreadable, deleted or other-kind document is 400 invalid-request, the same answer for each. A folder names at most one; a new one replaces it. A concurrent change of the same setting is 409 conflict (retry). Audited as folder.design-system.set (details packageId, was). Answers the folder's design-system state.",
+        "parameters": [
+          {
+            "name": "folderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderDesignSystem"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFolderDesignSystem"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "clearFolderDesignSystem",
+        "summary": "Clear a folder's design system",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "folder.manage",
+        "x-work-item": "DG-611",
+        "description": "DG-611: the same owner rule as setting it; the folder and its content then follow the nearest setting above it, else the workspace default. Audited as folder.design-system.clear (details was) when a setting was removed; clearing a folder that names none changes nothing. Answers the folder's design-system state.",
+        "parameters": [
+          {
+            "name": "folderId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderDesignSystem"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
     "/api/v1/folders/{folderId}/grants": {
       "put": {
         "operationId": "setFolderGrants",
@@ -37029,6 +37284,73 @@
           }
         ]
       },
+      "FolderDesignSystem": {
+        "type": "object",
+        "description": "DG-611: a folder's design-system state.",
+        "properties": {
+          "folderId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          },
+          "own": {
+            "type": ["object", "null"],
+            "properties": {
+              "packageId": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "setBy": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "setAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": ["packageId", "setBy", "setAt"],
+            "additionalProperties": false
+          },
+          "nearest": {
+            "type": ["object", "null"],
+            "properties": {
+              "packageId": {
+                "type": "string",
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "folderId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "inherited": {
+                "type": "boolean"
+              }
+            },
+            "required": ["packageId", "folderId", "inherited"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["folderId", "own", "nearest"],
+        "additionalProperties": false
+      },
+      "SetFolderDesignSystem": {
+        "type": "object",
+        "description": "DG-611: the design system (a design-package document ID) a folder names.",
+        "properties": {
+          "packageId": {
+            "type": "string",
+            "format": "uuid",
+            "maxLength": 36
+          }
+        },
+        "required": ["packageId"],
+        "additionalProperties": false
+      },
       "EffectiveTheme": {
         "type": "object",
         "description": "DG-321 D2 (RS-27 concept §3.5): the effective theme of one publication as the caller may read it (server/managed/design-resolution.mjs presentResolution over src/spec/theme-resolution.mjs). Resolved over the design publications the caller may read (publication.read) only: a theme or parent theme the caller cannot read contributes no value (the link falls back to its parent or to base) and appears only in problems, by the name the resolved text itself gives; a story or document design the caller cannot read contributes nothing. Links follow the same-major rule from the publication's as-approved record (content_theme_publications) unless pinned.",
@@ -37037,8 +37359,16 @@
             "type": "object",
             "description": "The nearest theme; base has a null publicationId.",
             "properties": {
-              "name": { "type": "string", "minLength": 1, "maxLength": 64 },
-              "version": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
               "publicationId": {
                 "type": ["string", "null"],
                 "format": "uuid",
@@ -37052,7 +37382,9 @@
             "type": ["object", "null"],
             "description": "The story or document design the chain went through (the subject itself for a design), without its manifest; null for none.",
             "properties": {
-              "kind": { "enum": ["story-template", "document-design"] },
+              "kind": {
+                "enum": ["story-template", "document-design"]
+              },
               "name": {
                 "type": ["string", "null"],
                 "minLength": 1,
@@ -37076,8 +37408,16 @@
             "type": ["object", "null"],
             "description": "DG-547: the theme package version the design (or a diagram's theme) was taken from; null when none applies. heldBack: the highest package version of a greater major that approved content does not follow on its own, else null.",
             "properties": {
-              "name": { "type": "string", "minLength": 1, "maxLength": 64 },
-              "version": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
               "publicationId": {
                 "type": ["string", "null"],
                 "format": "uuid",
@@ -37090,6 +37430,12 @@
                 "type": ["string", "null"],
                 "minLength": 1,
                 "maxLength": 64
+              },
+              "folderId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36,
+                "description": "DG-611: the folder whose design-system setting supplied this package (step folder); absent otherwise."
               }
             },
             "required": [
@@ -37118,7 +37464,11 @@
                     "base"
                   ]
                 },
-                "kind": { "type": "string", "minLength": 1, "maxLength": 32 },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
                 "name": {
                   "type": ["string", "null"],
                   "minLength": 1,
@@ -37180,7 +37530,11 @@
                     "theme-too-deep"
                   ]
                 },
-                "link": { "type": "string", "minLength": 1, "maxLength": 32 },
+                "link": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 32
+                },
                 "name": {
                   "type": ["string", "null"],
                   "minLength": 1,
@@ -37201,22 +37555,40 @@
             "description": "The tenant defaults the resolution used.",
             "uniqueItems": true,
             "maxItems": 3,
-            "items": { "enum": ["story-template", "document-design", "theme"] }
+            "items": {
+              "enum": ["story-template", "document-design", "theme"]
+            }
           },
           "effective": {
             "type": "object",
             "description": "The merged theme: per scheme (light, dark) the base tokens under their brand-ui names and the extension roles; fonts, logos and artwork have no scheme; origin names the layer that wrote each key. Inner values follow the theme contract.",
             "properties": {
-              "name": { "type": "string", "minLength": 1, "maxLength": 64 },
-              "version": { "type": "string", "minLength": 1, "maxLength": 64 },
-              "base": { "type": "string", "minLength": 1, "maxLength": 64 },
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
+              "base": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 64
+              },
               "contract": {
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200
               },
-              "light": { "$ref": "#/components/schemas/ThemeSchemeValues" },
-              "dark": { "$ref": "#/components/schemas/ThemeSchemeValues" },
+              "light": {
+                "$ref": "#/components/schemas/ThemeSchemeValues"
+              },
+              "dark": {
+                "$ref": "#/components/schemas/ThemeSchemeValues"
+              },
               "fonts": {
                 "type": "object",
                 "description": "Font stacks by role (no scheme).",
@@ -37226,7 +37598,10 @@
                   "maxLength": 200
                 },
                 "maxProperties": 16,
-                "additionalProperties": { "type": "string", "maxLength": 4000 }
+                "additionalProperties": {
+                  "type": "string",
+                  "maxLength": 4000
+                }
               },
               "logos": {
                 "type": "object",
@@ -37331,10 +37706,35 @@
                 "required": ["data-atlas-theme"],
                 "additionalProperties": false
               },
-              "light": { "$ref": "#/components/schemas/ThemeRootScheme" },
-              "dark": { "$ref": "#/components/schemas/ThemeRootScheme" }
+              "light": {
+                "$ref": "#/components/schemas/ThemeRootScheme"
+              },
+              "dark": {
+                "$ref": "#/components/schemas/ThemeRootScheme"
+              }
             },
             "required": ["attributes", "light", "dark"],
+            "additionalProperties": false
+          },
+          "source": {
+            "type": "object",
+            "description": "DG-611: the resolution step the design came from: own (the content names one), folder (the nearest folder's design system; folderId and packageId name it), default (the workspace default), as-approved (the design an approval recorded for content that follows). Content kinds only.",
+            "properties": {
+              "step": {
+                "enum": ["own", "folder", "default", "as-approved"]
+              },
+              "folderId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36
+              },
+              "packageId": {
+                "type": ["string", "null"],
+                "format": "uuid",
+                "maxLength": 36
+              }
+            },
+            "required": ["step", "folderId", "packageId"],
             "additionalProperties": false
           }
         },
@@ -66329,7 +66729,18 @@
           "operations": ["hideMySetup"]
         }
       ],
-      "planned": [],
+      "planned": [
+        {
+          "family": "folder-design-system",
+          "workItem": "DG-611",
+          "operations": [
+            "getFolderDesignSystem",
+            "setFolderDesignSystem",
+            "clearFolderDesignSystem"
+          ],
+          "note": "DG-611 phase A ships the routes; its MCP phase brings them to the design facade."
+        }
+      ],
       "unclassified": {
         "note": "Owner decision 2026-11-11: every operation listed here then (33) goes to MCP and is planned under DG-335, so the list is empty. Implemented operations that fit no owner exclusion and that no open roadmap item plainly brings to MCP would wait here for an owner decision. Never add an operation here to make the coverage test pass.",
         "operations": []

@@ -1527,9 +1527,8 @@ test("theme packages: a package whose member numbers are above its own follows o
 });
 
 test("DG-611: the folder step, own choice first, then the folder's system, then the default", async () => {
-  const { FOLLOW, folderChoice, folderStep, followsFolder } = await import(
-    "../../src/spec/theme-resolution.mjs"
-  );
+  const { FOLLOW, folderChoice, folderStep, followsFolder } =
+    await import("../../src/spec/theme-resolution.mjs");
   const system = {
     name: "house-pack",
     members: [

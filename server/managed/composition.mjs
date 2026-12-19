@@ -24,6 +24,7 @@ import {
   publicStarterCheck,
 } from "./starter-content-services.mjs";
 import { createDesignDefaultServices } from "./design-default-services.mjs";
+import { createFolderDesignSystemServices } from "./folder-design-system-services.mjs";
 import { createSignInSettingsServices } from "./sign-in-settings.mjs";
 import { createProvisioningTokenServices } from "./provisioning-tokens.mjs";
 import { createContentQueryServices } from "./content-query-services.mjs";
@@ -521,8 +522,20 @@ export function domainWriteAdapter({
   folderServices,
   contentServices,
   readFolder,
+  folderDesignSystems = null,
 }) {
+  // DG-611: a folder's design system; unavailable where the composition gives none.
+  const designSystems = () => {
+    if (!folderDesignSystems) throw new StoreError("unavailable");
+    return folderDesignSystems;
+  };
   return Object.freeze({
+    getFolderDesignSystem: ({ actor, folderId }) =>
+      designSystems().get({ actor, folderId }),
+    setFolderDesignSystem: ({ actor, folderId, input, requestId }) =>
+      designSystems().set({ actor, folderId, input, requestId }),
+    clearFolderDesignSystem: ({ actor, folderId, requestId }) =>
+      designSystems().clear({ actor, folderId, requestId }),
     // DG-504: with an optional key, a repeat replays the first folder, read
     // again as the caller (`readFolder`, GET /api/v1/folders/{folderId}).
     createFolder: async ({ actor, input, requestId, idempotencyKey }) => {
@@ -1565,6 +1578,11 @@ function composeWith({
       dependencies.writes = domainWriteAdapter({
         folderServices,
         contentServices,
+        // DG-611: a folder names a design system for everything below it.
+        folderDesignSystems: (
+          seams.createFolderDesignSystemServices ??
+          createFolderDesignSystemServices
+        )(serviceConfig),
         readFolder: ({ actor, folderId }) =>
           readServices.folder({ actor, folderId }),
       });

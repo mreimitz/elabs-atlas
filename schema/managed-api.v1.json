@@ -38621,9 +38621,10 @@
               "revision-already-proposed",
               "title-too-long",
               "design-package-member",
-              "whiteboard-combine"
+              "whiteboard-combine",
+              "folder-design-system-public"
             ],
-            "description": "DG-343 (API contract 1.20.0, tool contract 4.10.0): the named rule a refusal met, answered only with its own status. public-projects-only (400 invalid-request): the top of Public/Projects takes only a project; put the document in a project's folder or create a project. revision-already-proposed (409 conflict): the revision is already in a pending proposal; wait for its decision, or save a new revision and propose that one. title-too-long (DG-525, API contract 1.66.0, tool contract 4.32.0; 400 invalid-request): the title the proposal would publish under (the submitted document's, or for a change to a Public document, that document's) is a legacy title longer than 512 characters or 2048 bytes; rename that document, then propose again. design-package-member (DG-547, API contract 1.82.0, tool contract 4.58.0; 409 conflict): the design belongs to a theme package and is published with it; propose the package's draft. whiteboard-combine (DG-567, API contract 1.120.0, tool contract 5.24.0; 400 invalid-request): reconcileProposal of a whiteboard proposal; its author combines it with the published board in the browser (combineWhiteboardProposal). Absent for every other refusal."
+            "description": "DG-343 (API contract 1.20.0, tool contract 4.10.0): the named rule a refusal met, answered only with its own status. public-projects-only (400 invalid-request): the top of Public/Projects takes only a project; put the document in a project's folder or create a project. revision-already-proposed (409 conflict): the revision is already in a pending proposal; wait for its decision, or save a new revision and propose that one. title-too-long (DG-525, API contract 1.66.0, tool contract 4.32.0; 400 invalid-request): the title the proposal would publish under (the submitted document's, or for a change to a Public document, that document's) is a legacy title longer than 512 characters or 2048 bytes; rename that document, then propose again. design-package-member (DG-547, API contract 1.82.0, tool contract 4.58.0; 409 conflict): the design belongs to a theme package and is published with it; propose the package's draft. whiteboard-combine (DG-567, API contract 1.120.0, tool contract 5.24.0; 400 invalid-request): reconcileProposal of a whiteboard proposal; its author combines it with the published board in the browser (combineWhiteboardProposal). folder-design-system-public (DG-611, API contract 1.999.0; 400 invalid-request): a design system cannot be started in a Public folder yet (DG-610 decides whether administrators allow it); start it in a Personal or team folder. Absent for every other refusal."
           },
           "problems": {
             "description": "The problems of a refused write, for a client to open: a refused story save's (each one's sentence and the slide or shared section it is about), a refused whiteboard's (DG-533: each one's sentence and the dialect's code, sceneId and line null), a refused chart's (DG-554: each one's sentence and the chart format's code, sceneId and line null), a chart's publication refused for a blocking chart check (DG-561: each check's sentence, its id as code and the route to its fix, sceneId and line null), or (DG-165) a refused block definition's (each one's sentence and the dotted key it is about, BlockProblem).",
@@ -42380,6 +42381,13 @@
             "properties": {
               "newPackage": {
                 "$ref": "#/components/schemas/NewNamedDesignDraft"
+              },
+              "folderId": {
+                "type": "string",
+                "format": "uuid",
+                "minLength": 1,
+                "maxLength": 4096,
+                "description": "DG-611 (API contract 1.999.0): a design system in a folder. The package and its designs are made in this folder (document.create there) instead of the caller's Personal root, and no Design section is asked. A folder in the Design area or the Catalog is 400 invalid-request; a Public folder is 400 invalid-request with rule folder-design-system-public until DG-610 decides about Public."
               }
             },
             "required": ["newPackage"],

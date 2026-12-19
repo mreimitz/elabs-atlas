@@ -79,9 +79,11 @@ import { catalogLookup } from "./document-flatten.mjs";
 import { editComponentLink } from "./component-edit.mjs";
 import { ensurePersonalRoot } from "./folder-services.mjs";
 import {
+  areaSlotsOf,
   catalogPlace,
   mayBePublic,
   claimCatalogSlot,
+  placementRefused,
   requireKindsPlaceable,
 } from "./catalog-documents.mjs";
 import { assetKind, MAX_ASSET_SOURCE_BYTES } from "./asset-kinds.mjs";
@@ -296,6 +298,11 @@ const DESIGN_SECTIONS = Object.freeze({
     code: "design-name-taken",
   },
 });
+/**
+ * DG-611 (lead answer Q5, 2026-12-19): the rule a design system started in a Public folder meets
+ * until DG-610 decides whether administrators allow design systems in Public (400).
+ */
+export const FOLDER_SYSTEM_PUBLIC_RULE = "folder-design-system-public";
 /** Whether package document `doc` (`followerCandidates`) is the workspace's, not a person's draft. */
 export const inDesignArea = (doc) =>
   Boolean(doc.publicationId) || doc.slot === DESIGN_SECTIONS.theme.slot;
@@ -792,6 +799,7 @@ export function createContentServices(config) {
     kind = "story-template",
     newDesign,
     revisionKind,
+    folderSystem = false,
   }) {
     requireUuid(folderId);
     validateRequest("RenameDocument", { title });
@@ -849,7 +857,10 @@ export function createContentServices(config) {
       ...(firstKind ? { revisionKind: firstKind } : {}),
       // DG-327, DG-548: a new design's draft decides its section and its name again when it is
       // written.
-      ...(newDesign ? { newDesign: { kind, name: newDesign } } : {}),
+      // DG-611: a design of a system in a folder decides its name only, not a Design section.
+      ...(newDesign
+        ? { newDesign: { kind, name: newDesign, folderSystem } }
+        : {}),
       // DG-547: the backfill's new theme package, its name checked again under the package lock.
       ...(kind === "design-package" && !newDesign
         ? { newPackage: { name: parsePackage(manifest).manifest?.package } }
@@ -1633,7 +1644,9 @@ export function createContentServices(config) {
           await tx.presentationTemplates.lockName(p.newDesign.name);
         else if (p.newDesign.kind !== "design-package")
           await tx.designRecords.lockName(p.newDesign.kind, p.newDesign.name);
-        await newDesignAllowed(tx, actor, state, p.newDesign);
+        if (p.newDesign.folderSystem)
+          await designNameFree(tx, p.newDesign.kind, p.newDesign.name);
+        else await newDesignAllowed(tx, actor, state, p.newDesign);
       }
       if (p.newPackage) await newPackageAllowed(tx, p.newPackage);
       // DG-145: an Image asset's one image object (createImage), re-read.
@@ -2328,7 +2341,12 @@ export function createContentServices(config) {
       validateRequest("CreateDesignDraft", request),
     );
     if (input.newPackage)
-      return newPackageDraft({ actor, requestId, ...input.newPackage });
+      return newPackageDraft({
+        actor,
+        requestId,
+        ...input.newPackage,
+        folderId: input.folderId ?? null,
+      });
     if (input.asNew)
       return copiedAsNew({
         actor,
@@ -2877,8 +2895,18 @@ export function createContentServices(config) {
       }
     }
   }
-  /** DG-548: an empty theme package: a theme, a story design and a document design, all `name`. */
-  async function newPackageDraft({ actor, requestId, name, label: given }) {
+  /**
+   * DG-548: an empty theme package: a theme, a story design and a document design, all `name`.
+   * DG-611: in folder `folderId` when given (a design system in a folder), else in the Personal
+   * root as a draft of an official one.
+   */
+  async function newPackageDraft({
+    actor,
+    requestId,
+    name,
+    label: given,
+    folderId = null,
+  }) {
     const label = given.trim();
     commandAudit(actor, "copy.create", requestId);
     return startPackage({
@@ -2886,8 +2914,27 @@ export function createContentServices(config) {
       requestId,
       name,
       label,
+      folderId,
       ...newPackageTexts({ name, label }),
     });
+  }
+  /**
+   * DG-611 (RS-50 output 2026-12-19 §1): where a design system in a folder may be started, decided
+   * before anything is written: a folder the actor reads (else the policy's `not-found`) outside
+   * the Design area and the Catalog (`invalid-input`). Public is refused with its own rule
+   * (`folder-design-system-public`) until DG-610 decides whether administrators allow it. The
+   * create itself decides `document.create` there, and the kinds' placement again, when it writes.
+   */
+  async function folderSystemPlace(tx, actor, state, folderId) {
+    await authorized(tx, actor, state, "folder.read", {
+      kind: "folder",
+      id: folderId,
+    });
+    const slots = await areaSlotsOf(tx, c, state, folderId);
+    if (slots.includes("public-root"))
+      throw placementRefused(FOLDER_SYSTEM_PUBLIC_RULE);
+    if (slots.includes("design-root") || slots.includes("catalog-root"))
+      throw new StoreError("invalid-input");
   }
   /**
    * DG-548: the draft of a theme package that does not exist yet: the package text `text` and a
@@ -2895,6 +2942,9 @@ export function createContentServices(config) {
    * Personal root, in one transaction under the package lock: every document or none. The actor
    * must own the section of every kind in it, and every name must be free. Answers the package
    * draft; each design is its own member of it (`insertPackageDraftMember`).
+   * DG-611: with `folderId`, every document is made in that folder instead (`folderSystemPlace`),
+   * and no Design section is asked: a design system in a folder is its owner's, not the Design
+   * owners'. The names stay one namespace with the official designs.
    */
   async function startPackage({
     actor,
@@ -2903,17 +2953,23 @@ export function createContentServices(config) {
     label,
     text,
     members,
+    folderId = null,
   }) {
+    if (folderId !== null) requireUuid(folderId);
     await c.store.read(async (tx) => {
       const state = await c.authenticate(tx, actor);
-      await designSectionsAllowed(tx, actor, state, [
-        "design-package",
-        ...members.map((m) => m.kind),
-      ]);
+      if (folderId !== null)
+        await folderSystemPlace(tx, actor, state, folderId);
+      else
+        await designSectionsAllowed(tx, actor, state, [
+          "design-package",
+          ...members.map((m) => m.kind),
+        ]);
       await designNameFree(tx, "design-package", name);
       for (const m of members) await designNameFree(tx, m.kind, m.name);
     });
-    const personal = (await ensurePersonalRoot(c, { actor, requestId })).value;
+    const home =
+      folderId ?? (await ensurePersonalRoot(c, { actor, requestId })).value.id;
     const parts = [
       ...members,
       { kind: "design-package", name, title: label, text },
@@ -2924,12 +2980,13 @@ export function createContentServices(config) {
         handles.push(
           await prepareCreateTemplate({
             actor,
-            folderId: personal.id,
+            folderId: home,
             title: part.title,
             manifest: part.text,
             requestId,
             kind: part.kind,
             newDesign: part.name,
+            folderSystem: folderId !== null,
           }),
         );
       try {

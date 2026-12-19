@@ -3,7 +3,7 @@ type: "Research Note"
 title: "RS-26 study 4: presenter and audience window synchronization"
 description: "A prototype of a presenter window and an audience window compared over BroadcastChannel, window.postMessage with an opener reference, and localStorage storage events: latency, who owns state and focus, and behaviour when a window closes, reloads or crashes, with five runs per channel in Chromium; the channel and ownership rules DG-291 adopts, and the questions the data cannot answer (phone remote, cross-device)."
 tags: ["research", "RS-26", "spike", "evidence"]
-timestamp: "2026-11-06T14:01:30Z"
+timestamp: "2026-12-19T08:59:10Z"
 status: "final"
 ---
 
@@ -175,6 +175,6 @@ budget covers that).
 
 - [Study plan, study 4](../outputs/2026-10-31-study-plan.md) — question, alternatives, decision template.
 - [Storytelling decision register](../../RS-18-presentation-asset-governed-slide/outputs/2026-10-31-storytelling-decision-register.md) — S12, S14, S16, S17 and R4 (two windows of one browser session, presenter owns focus).
-- [DG-291 item](../../../Roadmap/DG-291-present-mode/item.md) — Present; its open points on the phone remote and two presenter tabs.
+- [DG-291 item](../../../Roadmap/completed/DG-291-present-mode/item.md) — Present; its open points on the phone remote and two presenter tabs.
 - [Study 10 note](2026-11-01-study-10-renderer-ownership.md) — method and machine.
 - Spike code: [scripts/spikes/rs26/study4/](../../../../scripts/spikes/rs26/study4/). Raw results outside the bundle: `.local/review/story/study-4/results.json` (git-ignored).

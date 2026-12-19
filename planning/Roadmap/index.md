@@ -15,7 +15,6 @@
 * [Story MCP tools, story facade and authoring skill](DG-227-mcp-tools-spec-guide/) - Browse story mcp tools, story facade and authoring skill.
 * [Collaboration: comments on slides and areas, thumbnails in history and compare](DG-229-collaboration-comments-on-slides/) - Browse collaboration: comments on slides and areas, thumbnails in history and compare.
 * [Catalog panel with drag-to-canvas and ⌘K command palette insert](DG-29-catalog-panel-palette/) - Browse catalog panel with drag-to-canvas and ⌘k command palette insert.
-* [Present mode: presenter view, audience window, interruptions, detail and return](DG-291-present-mode/) - Browse present mode: presenter view, audience window, interruptions, detail and return.
 * [Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas](DG-293-story-studio/) - Browse story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas.
 * [Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance](DG-294-reusable-sections/) - Browse reusable sections: live references, nested reuse, inputs, repeated instances and maintenance.
 * [Story readiness and recovery: readiness check before presenting, failures during authoring and presenting](DG-295-story-readiness-and-recovery/) - Browse story readiness and recovery: readiness check before presenting, failures during authoring and presenting.

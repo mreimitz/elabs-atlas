@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Current roadmap"
 description: "Current delivery order and direction of Atlas."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-19T03:10:44Z"
+timestamp: "2026-12-19T08:59:10Z"
 status: "active"
 ---
 
@@ -154,7 +154,7 @@ Ten items were allocated and approved on 2026-10-31 (owner decision S23): [DG-28
 (kind and envelope), [DG-288](../completed/DG-288-story-resolver-and-session-manifest/item.md) (resolver and
 session manifest), [DG-289](../completed/DG-289-story-navigation-and-scene-adapters/item.md) (navigation and
 scene adapters), [DG-290](../completed/DG-290-native-scene-adapters/item.md) (native adapters),
-[DG-291](../DG-291-present-mode/item.md) (Present), [DG-292](../completed/DG-292-explore-mode/item.md)
+[DG-291](../completed/DG-291-present-mode/item.md) (Present), [DG-292](../completed/DG-292-explore-mode/item.md)
 (Explore), [DG-293](../DG-293-story-studio/item.md) (studio),
 [DG-294](../DG-294-reusable-sections/item.md) (reusable sections),
 [DG-295](../DG-295-story-readiness-and-recovery/item.md) (readiness and recovery) and

@@ -3,7 +3,7 @@ type: "Research Note"
 title: "RS-26 study 8: representative large-story performance and budgets"
 description: "A generated 40-scene story (46 scene instances, 7 section instances, 3 routes) drawn by the shipped static slide renderer plus stand-ins for the other scene types, measured in Chromium on an M4 Max: shell open, scene switch, beat, route switch, map render and a phone viewport, seven runs each; the budgets that follow from the observed worst values, and what the measurement cannot yet say (React Flow diagrams, hosted network, manifest resolve with database reads)."
 tags: ["research", "RS-26", "spike", "evidence"]
-timestamp: "2026-11-24T12:00:18Z"
+timestamp: "2026-12-19T08:59:10Z"
 status: "review"
 ---
 
@@ -210,7 +210,7 @@ refused link is read.
 
 - [Study plan, study 8](../outputs/2026-10-31-study-plan.md) — question, protocol, budget rule and decision template.
 - [Study 10 note](2026-11-01-study-10-renderer-ownership.md) — machine, pilot deck and method reused; shipped renderer first paint 24 ms.
-- [DG-291 item](../../../Roadmap/DG-291-present-mode/item.md) and [DG-292 item](../../../Roadmap/completed/DG-292-explore-mode/item.md) — the items the budgets feed.
+- [DG-291 item](../../../Roadmap/completed/DG-291-present-mode/item.md) and [DG-292 item](../../../Roadmap/completed/DG-292-explore-mode/item.md) — the items the budgets feed.
 - [DG-62 item](../../../Roadmap/DG-62-performance-harness/item.md) — the harness that inherits them.
 - [Storytelling decision register](../../RS-18-presentation-asset-governed-slide/outputs/2026-10-31-storytelling-decision-register.md) — S14 (revisions fixed, revocation at once), S16 (nothing stored), S17 (no steering of frames).
 - [presentation-render.mjs](../../../../server/managed/story-render.mjs), pilot deck (in the source repository) — the renderer and slide material.

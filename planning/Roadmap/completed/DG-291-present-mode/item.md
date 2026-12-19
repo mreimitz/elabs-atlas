@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Present mode: presenter view, audience window, interruptions, detail and return"
 description: "Let anyone who can read a story present it: a presenter view with notes, next stop, route progress and timer, an audience window that follows native state only (scene, beat, diagram camera, video play state), interruptions handled by Explore-and-return and Go-to, resume to the actual origin, revocation and demo failure shown as authored fallbacks, on desktop with keyboard and remote-clicker keys."
 tags: ["roadmap", "DG-291"]
-timestamp: "2026-11-13T22:08:05Z"
-status: "active"
+timestamp: "2026-12-19T08:59:10Z"
+status: "done"
 depends_on: ["DG-289", "DG-290", "DG-223"]
 effort: "L (8–10 days)"
-priority: "P1"
 mcp: "follow-up DG-335 (global waiting-screen design authoring; story overrides and reads in-item)"
+priority: "P1"
 ---
 
 # Present mode: presenter view, audience window, interruptions, detail and return
@@ -26,7 +26,7 @@ Journey 3 of the storytelling brief and owner decision S5: live presenting belon
 - [x] Presenter view and audience window synchronized through the navigation controller in the browser (two windows, native state only, per S17).
 - [x] Interruption cases: Explore detour and return, Go-to and Back over actual history, deep link into the middle without fabricated history (browser test).
 - [x] Failure cases: revoked scene, unavailable demo, missing video each show the authored fallback and the story continues (browser test).
-- [ ] Performance within the RS-26 study 8 budgets on the representative story; keyboard, light/dark, reduced motion and phone-width presenter view (on that device only, owner decision 2026-11-06) states recorded.
+- [x] Performance within the RS-26 study 8 budgets on the representative story; keyboard, light/dark, reduced motion and phone-width presenter view (on that device only, owner decision 2026-11-06) states recorded.
 
 ## Linked research
 
@@ -39,7 +39,7 @@ Approved roadmap commitment: the owner approved the storytelling delivery plan (
 
 ## Story workflow correction (owner 2026-11-13)
 
-The owner approved the [workflow review](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-11-13-story-workflow-ux-review.md) for implementation. These requirements supersede any ambiguous default-entry or presentation-return wording below:
+The owner approved the [workflow review](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-11-13-story-workflow-ux-review.md) for implementation. These requirements supersede any ambiguous default-entry or presentation-return wording below:
 
 - A fresh open of an existing story shows **Storyline in viewing mode**: an ordered overview of all permitted scenes and routes with previews. Opening never writes content or implicitly enables editing. Explicit scene links keep their scene.
 - Storyline, reading a scene and authoring share one correctly titled story asset tab. Storyline is directly reachable, including from scene reading and authoring. Edit story deliberately enters authoring; creation remains an explicit authoring flow. Activating an existing authoring tab preserves its unsaved context.
@@ -71,7 +71,7 @@ Required proof: two presenters and two audiences in one browser context, on the 
 
 A presenter in a customer meeting needs two surfaces: what the audience sees, and what only the presenter sees (notes, the next action, where the route stands, the detours available from here with their lengths and a promise that each returns here). The presenter is interrupted by questions, leaves the route to answer, and must come back to exactly where the story was, not to a guess (premium §5 interruption-and-return contract 1–5; concept §4 "deep link fabricates no history"). The audience follows as the presenter moves; it must never see presenter notes, a search box, or a dialog the presenter opens to find something (premium §5 "Show to audience" commit). A revoked scene, a demo site that refuses framing, or a missing video must not stop the meeting (S14, concept §10).
 
-Today Atlas has a canvas presentation mode for one diagram (`#present`, [presentation-mode.ts](../../../src/interaction/presentation-mode.ts)) and DG-223's draft plans a reveal.js presenter window over the notes plugin with BroadcastChannel sync. Neither knows routes, sections, connections or scenes of other kinds.
+Today Atlas has a canvas presentation mode for one diagram (`#present`, [presentation-mode.ts](../../../../src/interaction/presentation-mode.ts)) and DG-223's draft plans a reveal.js presenter window over the notes plugin with BroadcastChannel sync. Neither knows routes, sections, connections or scenes of other kinds.
 
 After this item:
 
@@ -105,9 +105,9 @@ The amendment supersedes earlier references in this item to black output and nav
 3. **Window channel** (`src/story-player/present/channel.ts`): the presenter holds the controller; the audience window holds a follower that applies controller events (scene, beat, native state) and reports readiness and media state back; the channel is scoped to the independent presentation session under the owner decision above. Study 4 selected BroadcastChannel; its earlier story-wide takeover rule is superseded. Messages carry ids and state only, never content; the audience window fetches its own manifest with its own session (DG-288), so a reader who may not read a scene sees the placeholder even when following a presenter who may.
 4. **Interruption-and-return**: Explore, Return, Go-to, Back and deep link exactly as DG-289 defines; this item adds the presenter-view affordances (the Explore list with lengths, Go-to search, Return button with the origin's title) and the browser tests over two windows.
 5. **Timer and planned time**: elapsed since Present started, per-section planned minutes from the envelope (DG-287), a pace indicator (ahead or behind by m:ss); kept in the tab only (S16).
-6. **Keyboard and clicker**: the DG-289 map plus B (blank), N (notes focus), S (search), Escape backs out of search and dialogs before anything else ([docs/keyboard.md](../../../docs/keyboard.md) "Escape backs out one layer"); remote clickers send PageDown/PageUp or Right/Left: both advance and go back; documented in the keyboard page's Stories section.
+6. **Keyboard and clicker**: the DG-289 map plus B (blank), N (notes focus), S (search), Escape backs out of search and dialogs before anything else ([docs/keyboard.md](../../../../docs/keyboard.md) "Escape backs out one layer"); remote clickers send PageDown/PageUp or Right/Left: both advance and go back; documented in the keyboard page's Stories section.
 7. **Phone width**: the presenter view at phone width keeps notes, next action and Continue/Back/Return for use on that device. It is not a remote control for another device. Audience synchronization stays within one browser; a phone on another device is a reader. Cross-device remote control and a server relay remain excluded by the owner decisions above.
-8. **Deep links**: `#story/<id>/<scene-id>[/<beat>]` from DG-289 opens in Present when `&present` is appended, mirroring the diagram page's `&present` ([use-hash.ts](../../../src/routes/use-hash.ts)); this absorbs DG-223's "presentation page and deep links" milestone for story scenes.
+8. **Deep links**: `#story/<id>/<scene-id>[/<beat>]` from DG-289 opens in Present when `&present` is appended, mirroring the diagram page's `&present` ([use-hash.ts](../../../../src/routes/use-hash.ts)); this absorbs DG-223's "presentation page and deep links" milestone for story scenes.
 9. **Revocation mid-session**: the follower and presenter re-authorize a scene at every fetch (DG-288); on 404 or a `restricted` status the placeholder adapter renders; the presenter view's one-line notice; no retry storm (one re-fetch on the next navigation).
 10. **Rehearse**: Present without an audience window, started from the story menu by anyone who may present (P37); the same presenter view, timer, pace and next-action label, with the stage shown inline in the presenter view instead of the second window; ending the rehearsal returns to the story page and leaves nothing behind (S16).
 
@@ -120,9 +120,9 @@ The amendment supersedes earlier references in this item to black output and nav
 
 - Items: DG-289 (controller, history, state storage, keyboard map), DG-290 (native adapters with capture/restore and fallbacks), DG-223 amended (slide scenes under the controller; study 10 decides whether reveal.js stays), DG-288 (manifest, re-authorization), DG-287 (planned minutes, notes, endings in the envelope).
 - Studies: RS-26 study 4 (blocking: who owns focus and state between the two windows, which channel, two-presenter conflict, cross-device), study 8 (blocking for the acceptance numbers: the representative story's observed times become the budgets this item is measured against).
-  - Study 4 decision ([note](../../Research/RS-26-story-platform-investigations/notes/2026-11-06-study-4-presenter-audience-sync.md)): DG-291 syncs the audience window over BroadcastChannel; the presenter window owns focus and all navigation state, the audience forwards its keys to the presenter and never navigates alone; the original study used story-wide newer-claim takeover (superseded by independent presentation sessions above); an audience window that reopens or reloads receives the current frame from the presenter; the audience shows "Reconnecting" after 1.5 s without a presenter; nothing is written to the server. Transport budgets (M4 Max, Chromium 153, same browser): presenter step to audience 5 ms, audience key to presenter step 5 ms, camera frame 5 ms, reload or reopen to current frame 55 ms, presenter reload to audience frame 15 ms, second-tab detection 25 ms.
+  - Study 4 decision ([note](../../../Research/RS-26-story-platform-investigations/notes/2026-11-06-study-4-presenter-audience-sync.md)): DG-291 syncs the audience window over BroadcastChannel; the presenter window owns focus and all navigation state, the audience forwards its keys to the presenter and never navigates alone; the original study used story-wide newer-claim takeover (superseded by independent presentation sessions above); an audience window that reopens or reloads receives the current frame from the presenter; the audience shows "Reconnecting" after 1.5 s without a presenter; nothing is written to the server. Transport budgets (M4 Max, Chromium 153, same browser): presenter step to audience 5 ms, audience key to presenter step 5 ms, camera frame 5 ms, reload or reopen to current frame 55 ms, presenter reload to audience frame 15 ms, second-tab detection 25 ms.
   - Study 4 decisions (2026-11-06): the phone remote and cross-device sync are not in the first release (owner); Present runs in one browser and a phone opens the published story as a reader; no server relay. The audience window opens with `noopener` (lead ruling; an audience crash took the presenter down in 5/5 runs when the opener was kept) and asks for the current frame with `hello`.
-  - Study 8 decision ([note](../../Research/RS-26-story-platform-investigations/notes/2026-11-06-study-8-large-story-budgets.md)): DG-291 and DG-292 adopt these budgets for the client side: shell open 55 ms (phone viewport 60 ms, phone at 4x CPU throttle 115 ms), scene switch 45 ms, beat 45 ms, route switch 45 ms, map render 45 ms, script and layout of any one action 5 ms; no manifest resolve budget until DG-288 can be measured; measured on an Apple M4 Max with the 40-scene synthetic fixture (`tests/fixtures/stories/synthetic-large-story.json`), under load 6 to 12; DG-62's harness inherits them when it lands. Diagram budgets are provisional until DG-290 measures a real React Flow diagram.
+  - Study 8 decision ([note](../../../Research/RS-26-story-platform-investigations/notes/2026-11-06-study-8-large-story-budgets.md)): DG-291 and DG-292 adopt these budgets for the client side: shell open 55 ms (phone viewport 60 ms, phone at 4x CPU throttle 115 ms), scene switch 45 ms, beat 45 ms, route switch 45 ms, map render 45 ms, script and layout of any one action 5 ms; no manifest resolve budget until DG-288 can be measured; measured on an Apple M4 Max with the 40-scene synthetic fixture (`tests/fixtures/stories/synthetic-large-story.json`), under load 6 to 12; DG-62's harness inherits them when it lands. Diagram budgets are provisional until DG-290 measures a real React Flow diagram.
 - Owner decisions: S5, S14, S15, S16, S17, P18, P37; P36 if the audience window carries the draft-versus-publication banner DG-223 drafted.
 - Resolved 2026-11-06 (owner): no phone remote and no server relay in the first release; a phone is a reader of the published story.
 
@@ -178,7 +178,7 @@ Each for light and dark, desktop (1280 px) and phone (390 px), keyboard-only:
 
 - The diagram page's `#present` mode and `&present` parameter are untouched; a story's Present is a separate route under `#story/…`.
 - DG-223's presenter-window and deep-link milestones move here (DG-223 amendment of 2026-10-31, approved by S23); DG-223's brief stands as amended.
-- Nothing is stored server-side; nothing migrates. The tab's session storage keys follow the DG-289 state-storage module under the account prefix ([account-storage.ts](../../../src/managed/account-storage.ts)) and are cleared at sign-out like the rest.
+- Nothing is stored server-side; nothing migrates. The tab's session storage keys follow the DG-289 state-storage module under the account prefix ([account-storage.ts](../../../../src/managed/account-storage.ts)) and are cleared at sign-out like the rest.
 
 ## Risks and assumptions
 

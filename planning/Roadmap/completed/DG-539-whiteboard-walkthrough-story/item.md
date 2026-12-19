@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard walkthrough and Story scene"
 description: "Authors define one ordered walkthrough per board (steps from an object, frame, layout or drawn area, with title and narration), and a Whiteboard Story scene inherits it: the player traverses every step before the next scene, supports direct step navigation, Explore and return, a zero-step overview, and permission-aware thumbnails and Story PDF."
 tags: ["roadmap", "DG-539"]
-timestamp: "2026-12-18T07:30:36Z"
+timestamp: "2026-12-19T08:59:10Z"
 status: "done"
 depends_on: ["DG-537", "DG-538"]
 mcp: "in-item"
@@ -31,14 +31,14 @@ The walkthrough is how a board is presented and reused. Sharing one step model b
 ## Scope
 
 - Walkthrough authoring and playback in the board reader; Whiteboard as a Story scene type in the Story authoring that exists when the item starts; inherited steps in the Story page and Explore; thumbnails and Story PDF; MCP step operations.
-- **What ships without Present mode.** [DG-291](/Roadmap/DG-291-present-mode/item.md) (Present mode) is active with all four milestones open, and it was a dependency of this item. It is removed: the contract this item needs, `SceneAdapter`, shipped with DG-289 and is on main. This item implements the whole contract, including `capture`, `restore`, `staticFallback` and `accessibleDescription`, so presenter and audience views get a working board scene through the contract. It proves the Story page, Explore, thumbnails and PDF. The presenter-and-audience proof for a board scene (two windows in step, static fallback for the audience) is a line of [DG-544](/Roadmap/DG-544-whiteboard-launch-acceptance/item.md) that needs DG-291 retired.
+- **What ships without Present mode.** [DG-291](/Roadmap/completed/DG-291-present-mode/item.md) (Present mode) is active with all four milestones open, and it was a dependency of this item. It is removed: the contract this item needs, `SceneAdapter`, shipped with DG-289 and is on main. This item implements the whole contract, including `capture`, `restore`, `staticFallback` and `accessibleDescription`, so presenter and audience views get a working board scene through the contract. It proves the Story page, Explore, thumbnails and PDF. The presenter-and-audience proof for a board scene (two windows in step, static fallback for the audience) is a line of [DG-544](/Roadmap/DG-544-whiteboard-launch-acceptance/item.md) that needs DG-291 retired.
 - Story PDF and thumbnails need no new render kind: the render service loads the Story page, and the board scene draws through its adapter's static fallback. A board's own PNG and PDF export is [DG-542](/Roadmap/DG-542-whiteboard-copy-export/item.md).
 
 ## Dependencies
 
 - [DG-537](/Roadmap/completed/DG-537-whiteboard-asset-placement/item.md): steps and thumbnails must show placements and their placeholders.
 - [DG-538](/Roadmap/completed/DG-538-whiteboard-layouts/item.md): a step may target a layout or cell; focus uses the shared cell geometry.
-- Removed 2026-12-05: [DG-291](/Roadmap/DG-291-present-mode/item.md). See Scope and the log.
+- Removed 2026-12-05: [DG-291](/Roadmap/completed/DG-291-present-mode/item.md). See Scope and the log.
 - Not a dependency but a neighbour: [DG-293](/Roadmap/DG-293-story-studio/item.md) (Story studio, blocked) owns map editing; if it lands first, the scene type is added to its chooser too.
 
 ## Affected interfaces
@@ -76,7 +76,7 @@ experience-engineer for authoring and player; platform-engineer for render, acce
 
 ## Open decisions
 
-- None. Settled 2026-12-05: the first release waits for [DG-291](/Roadmap/DG-291-present-mode/item.md); that wait sits in DG-544's `depends_on`, not here, so this item can still be built and retired earlier.
+- None. Settled 2026-12-05: the first release waits for [DG-291](/Roadmap/completed/DG-291-present-mode/item.md); that wait sits in DG-544's `depends_on`, not here, so this item can still be built and retired earlier.
 
 ## Acceptance (pass/fail)
 

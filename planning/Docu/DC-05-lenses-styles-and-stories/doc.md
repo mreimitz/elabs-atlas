@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-19T03:10:43Z"
+timestamp: "2026-12-19T08:59:10Z"
 status: "current"
 ---
 
@@ -351,6 +351,20 @@ Completed 2026-12-02. Roadmap item: [DG-290](/Roadmap/completed/DG-290-native-sc
 
 - `src/story-player/`
 - `scripts/tests/story-scene-visible-timing.mjs`
+
+### DG-291 — Present mode: presenter view, audience window, interruptions, detail and return
+
+Completed 2026-12-19. Roadmap item: [DG-291](/Roadmap/completed/DG-291-present-mode/item.md).
+
+**Shipped:** Anyone who can read a story can present it: a presenter view with notes, next action, route position, timer and resizable panels drives a same-browser audience window over an independent presentation session; Explore and Return, Go-to, Back over actual history and deep links behave as specified; revoked scenes, refused demos and unplayable videos show their authored fallback on both windows; the waiting screen covers the audience while navigation stays private. Evidence: walk steps presentWalk, presentDiagramWalk, storySessionIsolationWalk, presentInterruptionsWalk and presentFallbacksWalk green on 2026-12-18 (keyboard, light and dark, reduced motion and phone-width presenter states recorded in presentWalk); timing run E on 2026-12-19 after fix 17725c3dd, load 2.8 to 3.0, exit 0: presenter step worst 0.8 ms against 5, audience scene change 31.4 ms and beat 32.0 ms against 45, apply 1.0 ms and transport 0.3 ms against 5.
+
+**Planned vs delivered:** Milestone 4 reworded on 2026-12-17 to the owner decision of 2026-11-06: a phone shows the presenter view for use on that device, not a remote for another device.; The timing is measured on the two-page harness at 46 scenes with stand-in adapters and Vite's development React build, not on a real pilot story; run E's load read 3.0 in five of seven contexts, accepted by the lead on 2026-12-19 given the margin.; A presenter-step regression found by the 2026-12-19 timing (back steps up to 11.6 ms) was fixed in 17725c3dd: the busy notice now waits one task, so the audience frame is posted before the presenter view re-renders.
+
+**Known gaps:** No Up-to-the-section or Start-the-main-route control in the presenter (lead decision 2026-12-17); a deep link offers them in the player's control strip only.; Cross-device remote control and a server relay stay excluded (owner decisions 2026-11-06 and 2026-11-13).; A presenter on a real projector with an outside demo is a DG-456 pilot observation.; The 0.6 ms presenter step of 2026-11-07 was measured on a commit no longer in history, so the slowdown before the busy-render fix could not be bisected.
+
+**Where the code lives:**
+
+- `src/story-player/present/`
 
 ### DG-292 — Explore mode: independent exploration with orientation, explanations and endings
 

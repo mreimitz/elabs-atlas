@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Storytelling delivery plan: phases, dependency graph, first usable release and gates"
 description: "Proposed delivery order for the premium interactive storytelling feature: ten new items, eight amended deck items, one investigations topic, the first usable release boundary with both Present and Explore, and the design, research and validation gates per milestone."
 tags: ["research", "output", "RS-18", "storytelling", "plan"]
-timestamp: "2026-12-02T10:27:01Z"
+timestamp: "2026-12-19T08:59:10Z"
 status: "review"
 ---
 
@@ -48,7 +48,7 @@ landed).
 | [DG-288](../../../Roadmap/completed/DG-288-story-resolver-and-session-manifest/item.md) | Resolver, follow pins, placeholders, notifications, session manifest, revocation | DG-287; RS-26 studies 3, 6 | 6, 7 | M |
 | [DG-289](../../../Roadmap/completed/DG-289-story-navigation-and-scene-adapters/item.md) | Navigation controller (pure), adapter contract, tab-only state, keyboard map | DG-288; RS-26 studies 2, 10 | 3, 4, 5 | M |
 | [DG-290](../../../Roadmap/completed/DG-290-native-scene-adapters/item.md) | Diagram, illustration, document excerpt, image, demo, video adapters | DG-289; RS-26 studies 5, 7 | 4 | M |
-| [DG-291](../../../Roadmap/DG-291-present-mode/item.md) | Present: presenter view, audience window, interruptions, return, fallbacks | DG-289, DG-290, DG-223 (amended); RS-26 studies 4, 8 | 3, 4 | L |
+| [DG-291](../../../Roadmap/completed/DG-291-present-mode/item.md) | Present: presenter view, audience window, interruptions, return, fallbacks | DG-289, DG-290, DG-223 (amended); RS-26 studies 4, 8 | 3, 4 | L |
 | [DG-292](../../../Roadmap/completed/DG-292-explore-mode/item.md) | Explore: opening, map, explanations, endings, phone, accessibility | DG-289, DG-290, DG-223 (amended); RS-26 study 8 | 5 | M |
 | [DG-293](../../../Roadmap/DG-293-story-studio/item.md) | Studio: map, outline, scene, connection, route editing; recovery | DG-287, DG-225 (amended), DG-292; DG-284 and DG-226 (amended) soft | 1, 2, 7 | L |
 | [DG-294](../../../Roadmap/DG-294-reusable-sections/item.md) | Live linked sections, nesting, inputs, repeated instances, impact, breaking changes | DG-288, DG-289, DG-293; RS-26 studies 2, 3 | 6 | L |

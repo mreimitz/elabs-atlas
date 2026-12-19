@@ -4,7 +4,7 @@ title: "Whiteboard launch acceptance"
 description: "Prove the first Whiteboard release on the integrated hosted build: user and MCP journeys, the 100-object and 500-object fixtures against the thresholds the study fixed, failed-save and retry recovery, keyboard, stylus, phone reading, both themes, scoped thumbnails, live versus approved behavior, and the paired first-use task study."
 tags: ["roadmap", "DG-544"]
 timestamp: "2026-12-19T14:23:08Z"
-status: "planned"
+status: "active"
 depends_on: ["DG-535", "DG-536", "DG-540", "DG-541", "DG-542", "DG-545", "DG-382", "DG-291"]
 mcp: "n/a: acceptance proof on the integrated build, no hosted capability"
 ---

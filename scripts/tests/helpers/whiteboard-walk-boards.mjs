@@ -18,12 +18,15 @@ export const VIEW = '[data-slot="whiteboard-view"]';
 
 /**
  * A folder named `name` that `people` may use: `[{ name, role }]` by display name. The returned
- * `share(people)` changes who may, and `board(label, yaml)` stores a board in it.
+ * `share(people)` changes who may, and `board(label, yaml)` stores a board in it. The folder
+ * stands in `admin`'s Personal area unless `parentId` names another parent (`null`: a top-level
+ * team folder, where a reader reads approved versions only).
  */
 export async function sharedBoards(
   { admin, api, check, folderPrincipal, ownPrincipal, personalRootId },
   name,
   people,
+  { parentId } = {},
 ) {
   const rootId = await personalRootId(admin);
   const self = await ownPrincipal(admin, rootId);
@@ -38,10 +41,18 @@ export async function sharedBoards(
         throw new Error(`setup: ${person} was not found`);
       grants.push({ principal, role });
     }
-    return { accessMode: "restricted", owners: [self], grants };
+    // A folder owner other than `admin` is named among the owners too.
+    const owners = [
+      self,
+      ...grants
+        .slice(1)
+        .filter((grant) => grant.role === "folder-owner")
+        .map((grant) => grant.principal),
+    ];
+    return { accessMode: "restricted", owners, grants };
   };
   const folder = await api(admin, "POST", "/api/v1/folders", {
-    parentId: rootId,
+    parentId: parentId === undefined ? rootId : parentId,
     name,
     ...(await grantsFor(people)),
   });

@@ -492,6 +492,7 @@ import { runWhiteboardMergeWalk } from "./helpers/whiteboard-merge-walk.mjs";
 import { runWhiteboardCombineWalk } from "./helpers/whiteboard-combine-walk.mjs";
 import { runWhiteboardEmbedClosingWalk } from "./helpers/whiteboard-embed-closing-walk.mjs";
 import { runWhiteboardWalkthroughWalk } from "./helpers/whiteboard-walkthrough-walk.mjs";
+import { runWhiteboardJourneyWalk } from "./helpers/whiteboard-journey-walk.mjs";
 import { runChartExportWalk } from "./helpers/chart-export-walk.mjs";
 import { releaseDesignText } from "./helpers/release-design.mjs";
 import { layeredWorkspace } from "./helpers/layered-workspace.mjs";
@@ -103815,6 +103816,43 @@ async function whiteboardCombineWalk(origin, people) {
 }
 
 /**
+ * DG-544 (G5, G7): the whole whiteboard journey in the browser. The author builds a board with a
+ * diagram, a document, an image and a source the reader may not read, frames it, adds three
+ * steps, embeds the frame in a Document, adds the board to a Story, copies a review link,
+ * comments and prints; at every stop the reader sees a placeholder and a second reader the
+ * content. Then the restricted source gains an unapproved revision: the live route shows it only
+ * to who may read it, the approved route keeps the approved one
+ * (scripts/tests/helpers/whiteboard-journey-walk.mjs).
+ */
+async function whiteboardJourneyWalk(origin, people) {
+  await runWhiteboardJourneyWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    folderPrincipal,
+    ownPrincipal,
+    personalRootId,
+    headOf,
+    openDocumentEditor,
+    openStoryMap,
+    storyHead,
+    saveSettles,
+    productImageAsset,
+    solidPng,
+    homeActions,
+    openSidebarFolderMenu,
+    renderService: RENDER_SERVICE_CONFIGURED,
+    skip: (message) => {
+      report.skipped.push(message);
+      console.log(`SKIP ${message}`);
+    },
+    evidence: out,
+  });
+}
+
+/**
  * DG-560: a chart's Export menu. A reader takes the chart as PNG, SVG, PDF, CSV and as one
  * offline page, each but the CSV recorded for the revision on screen; Edit offers no Export. The
  * offline page opens from disk without a network in both themes, on a desktop and a phone, with
@@ -108640,6 +108678,22 @@ function walkSteps(origin) {
     adminAndReader(whiteboardCopyExportWalk),
     adminAndReader(whiteboardMergeWalk),
     adminAndReader(whiteboardCombineWalk),
+    // DG-544: the whole journey, and what each reader sees at every stop.
+    step(whiteboardJourneyWalk, async (w) => {
+      await starter(w);
+      const people = await w.admin();
+      const giveBack = await withoutAdministrator(people.admin, PEOPLE.dana);
+      try {
+        await whiteboardJourneyWalk(origin, {
+          ...people,
+          ...(await author(w)),
+          reader: await w.page("dana"),
+          readerName: PEOPLE.dana,
+        });
+      } finally {
+        await giveBack();
+      }
+    }),
     step(chartExportWalk, async (w) =>
       chartExportWalk(origin, {
         browser,

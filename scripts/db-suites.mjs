@@ -37,6 +37,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-whiteboard-merge.test.mjs",
   // DG-567: its own databases (template-versions-fixture).
   "scripts/integration/managed-whiteboard-combine.test.mjs",
+  // DG-544: its own database (template-versions-fixture).
+  "scripts/integration/managed-mcp-whiteboard-journey.test.mjs",
   "scripts/integration/managed-chart.test.mjs",
   "scripts/integration/managed-chart-formula-conversion.test.mjs",
   "scripts/integration/managed-mcp-assets.test.mjs",

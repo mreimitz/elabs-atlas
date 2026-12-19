@@ -89,6 +89,13 @@ const ROLES = Object.freeze({
     many: true,
   },
   funnel: { x: role("Stages"), y: role("Value"), series: null, many: false },
+  // DG-565: a driver tree: one card per item, one value per period, the latest shown.
+  tree: {
+    x: role("Items", "One card per name in this column."),
+    y: role("Periods", "One value per period, first to latest."),
+    series: null,
+    many: true,
+  },
   unit: { x: role("Parts"), y: role("Count"), series: null, many: false },
   waterfall: {
     x: role("Steps"),

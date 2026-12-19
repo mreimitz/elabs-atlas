@@ -41,6 +41,7 @@ import {
   setMap,
   setTable,
   setTextShown,
+  setTree,
   setTextSlot,
   setWindow,
 } from "../../src/chart/chart-edit.mjs";
@@ -60,6 +61,7 @@ import {
   PART_HEIGHTS,
 } from "../../src/spec/chart-schema.mjs";
 import { MAP_FIELDS } from "../../src/spec/chart-map.mjs";
+import { TREE_FIELDS } from "../../src/spec/chart-tree.mjs";
 import { isCardChart, loadChart } from "../../src/spec/chart-source.mjs";
 import { markKinds } from "../../src/spec/chart-values.mjs";
 
@@ -113,6 +115,9 @@ import { markKinds } from "../../src/spec/chart-values.mjs";
  * - `{op: "setMap", map}` (DG-566): a filled map's settings as the format writes them (`layer`,
  *   `edition`, `scale`, `steps`, `breaks`, `symbols`, `labels`, `inset`, `fit`), replacing the
  *   ones the chart has; null for the defaults. Refused on another form.
+ * - `{op: "setTree", tree}` (DG-565): a driver tree's columns as the format writes them
+ *   (`parent`, `operator`, `unit`, `direction`), replacing the ones the chart has; checked whole.
+ *   Refused on another form.
  *
  * DG-559, the data table; a column is named by its key, and a row holds one cell per column
  * without a formula, as in the text. A card chart has no roles, language or column formats: its
@@ -156,6 +161,7 @@ export const CHART_OPERATION_ARGUMENTS = Object.freeze({
   setPanels: ["panels"],
   setTable: ["table"],
   setMap: ["map"],
+  setTree: ["tree"],
   setData: ["rows", "columns"],
   addRows: ["rows", "row"],
   removeRow: ["row"],
@@ -762,6 +768,11 @@ const OPERATIONS = {
     drawnOnly(chart, "has no map.");
     if (op.map === null) return done(setMap(chart, null));
     return done(setMap(chart, fields("map", op.map, MAP_FIELDS)));
+  },
+
+  setTree(chart, op) {
+    drawnOnly(chart, "has no tree.");
+    return done(setTree(chart, fields("tree", op.tree, TREE_FIELDS)));
   },
 
   setData(chart, op) {

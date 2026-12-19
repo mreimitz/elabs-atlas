@@ -82,7 +82,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.2.0: DG-566 (border layers ship; contract lists filled-map as buildable with its starter).
 // 5.4.0: DG-326 (a package proposal's packageMembers and design impact's members carry title, each design document's title).
 // 5.5.0: DG-584 (tables: kind table in diagram_create and the document tools, document_copy rows, the table tool describe/read/write, find rows, comment_create part row, guide topic tables).
-export const MCP_CONTRACT_VERSION = "5.5.0";
+// 5.6.0: DG-565 (charts: the form driver-tree, the chart key tree, chart write operation setTree, the diagnostic bad-tree and the check tree-adds-up).
+export const MCP_CONTRACT_VERSION = "5.6.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

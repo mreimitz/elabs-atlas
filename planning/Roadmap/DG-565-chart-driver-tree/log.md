@@ -1,5 +1,16 @@
 # Driver trees and hierarchy charts Update Log
 
+## 2026-12-19
+
+* **Started**, on main after the chart devices (DG-563), in four parts that land on their own: (A) the hierarchy in the data and the driver tree drawn; (B) the largest driver, its emphasis and its values in text; (C) the walkthrough that opens branches, the reader's own opening, and the indented list on narrow widths; (D) flow, plain tree and network as forms of the same group, with MCP complete. Each part that changes what MCP answers takes the next free contract number at landing.
+* **Pass or fail, hierarchy data**: (a) a driver tree is one row per item with its parent, its operator and one number column per period, so the data grid shows the tree as a list a spreadsheet user can read; (b) a parent with empty cells is computed from its children; one with its own values is checked against them, and a parent that does not add up is named, with the period, in the checks and blocks publishing; (c) an unknown parent, a loop, more than one top item, a mix of adding and multiplying under one parent and an unknown operator are refused with the row named; (d) a missing value of a child leaves its parent's value for that period empty, never guessed.
+* **Pass or fail, driver tree form**: (a) every item is a card with its name, its latest value, a small line over the periods and the change since the first period; (b) the connector to each child carries its operator; (c) the tree grows down or to the right; (d) the largest driver is set apart and can be named in the headline; (e) switching the form to the table keeps the data.
+* **Pass or fail, walkthrough**: a step opens chosen branches and focuses one item; a reader sees the authored order first and may open and close branches after it; on a phone the tree becomes an indented list with the same values.
+* **Pass or fail, the other forms**: flow (sankey), funnel, plain tree and network are offered under "How does it flow or connect?", drawn from data in the grid, and MCP reads and writes every one of them.
+* **Product calls for the data** are in the concept of RS-42, "Driver tree round".
+* **Part A ready** (hierarchy data and the driver tree drawn): the chart format's `tree` key, the `bad-tree` refusal and the blocking `tree-adds-up` check; the drawn tree with a card per item and the operator on each connector, down or to the right, its cards narrowed so the whole open tree fits the sheet; the data grid's tree settings in the editor; the driver-tree starter; MCP's `setTree` operation (contract 5.6.0, API contract 1.104.0, numbers to be confirmed at landing). Checked by the unit tests of the tree, the sheet, the checks, the source, the starters, the editor model and the chart operations, the MCP chart and capabilities tests, the contract and packaging tests, and the new browser walk step `chartTreeWalk` (green; it failed when the value's no-wrap rule was taken out). Milestones stay open: the largest driver (part B), the walkthrough and narrow-width list (C) and the other forms (D) follow.
+* **Deviation**: the connectors end a little short of the child cards; that is the chart library's drawing and is left as it is.
+
 ## 2026-12-05
 
 * **Initialization**: Created roadmap item [item.md](item.md).

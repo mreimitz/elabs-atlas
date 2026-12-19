@@ -9,7 +9,10 @@ import test from "node:test";
 import { CHART_FORMS } from "../../src/spec/chart-schema.mjs";
 import { loadChart } from "../../src/spec/chart-source.mjs";
 import { CHART_CARD_STARTERS } from "../../src/spec/chart-card-starters.mjs";
-import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
+import {
+  CHART_FORM_STARTERS,
+  CHART_STARTERS,
+} from "../../src/spec/chart-starters.mjs";
 import {
   checkDesignValue,
   designAxes,
@@ -513,7 +516,11 @@ test("DG-559 columnRoles: every drawn form names its roles without a trailing fr
     }
   for (const form of CHART_FORMS) {
     if (!form.draws || form.draws === "card") continue;
-    const columns = columnRoles(table(form.id));
+    // DG-565: a driver tree needs rows that hang together; its own sample has them.
+    const own = CHART_FORM_STARTERS[form.id];
+    const columns = columnRoles(
+      form.id === "driver-tree" ? loadChart(own).chart : table(form.id),
+    );
     for (const { roles } of columns)
       for (const role of roles) assert.doesNotMatch(role.label, / from$/);
   }

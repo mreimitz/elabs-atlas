@@ -18,6 +18,7 @@ export type ChartCheckId =
   | "too-many-series"
   | "pie-too-many-slices"
   | "scale-rows"
+  | "tree-adds-up"
   | "line-unordered-categories"
   | "phone-categories"
   | "table-too-wide"
@@ -84,6 +85,14 @@ export interface ChartCheckResult {
     rows?: number;
     /** DG-566: the renames that put a filled map's unmatched rows on it, by data row. */
     fixes?: { row: number; from: string; to: string }[];
+    /** DG-565: each parent value that is not what its items make, by data row and period. */
+    mismatches?: {
+      row: number;
+      name: string;
+      period: string;
+      own: number;
+      made: number;
+    }[];
   };
 }
 

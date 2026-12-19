@@ -60,6 +60,8 @@ export type ChartWord =
   | "noValue"
   | "hasNoValue"
   | "mapRegions"
+  | "treeItems"
+  | "treeSince"
   | "mapBorders"
   | "mapBorderSource";
 export declare function chartWords(

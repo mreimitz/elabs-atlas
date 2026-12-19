@@ -67,6 +67,7 @@ import {
   MAP_LIMITS,
   MAP_SCALES,
 } from "./chart-map.mjs";
+import { TREE_DIRECTIONS } from "./chart-tree.mjs";
 
 const ref = (name) => ({ $ref: `#/$defs/${name}` });
 const label = { type: "string", maxLength: CHART_LIMITS.label };
@@ -329,6 +330,18 @@ const map = record(
   "DG-566: the form filled-map. `layer` world or a country's ISO 3166-1 alpha-3 code; `breaks` ascending, instead of `steps`.",
 );
 
+/** DG-565: the columns a driver tree reads; the format's own check refuses a tree that is none. */
+const tree = record(
+  ["parent"],
+  {
+    parent: ref("columnKey"),
+    operator: ref("columnKey"),
+    unit: ref("columnKey"),
+    direction: { enum: [...TREE_DIRECTIONS] },
+  },
+  "DG-565: the form driver-tree; text columns. operator: + − × ÷, empty adds (× among items that multiply).",
+);
+
 const drawnChart = {
   title: "Drawn chart",
   type: "object",
@@ -422,6 +435,7 @@ const drawnChart = {
     emphasis,
     table,
     map,
+    tree,
     text: ref("text"),
     parts: {
       type: "array",

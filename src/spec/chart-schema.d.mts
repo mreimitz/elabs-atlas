@@ -250,6 +250,8 @@ export interface ChartForm {
 export declare const CARD_DRAWS: "card";
 /** What the table form `draws`: the chart sheet's own table, one row per name (DG-564). */
 export declare const TABLE_DRAWS: "table";
+/** What the driver tree form draws: the chart sheet's own tree of cards (DG-565). */
+export declare const TREE_DRAWS: "tree";
 export declare const CHART_FORMS: readonly ChartForm[];
 /** The key-figure card forms, in catalogue order. */
 export declare const CHART_CARD_FORMS: readonly ChartForm[];

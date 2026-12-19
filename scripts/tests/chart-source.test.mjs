@@ -10,6 +10,7 @@ import {
   CHART_DIAGNOSTIC_CODES,
   CARD_DRAWS,
   TABLE_DRAWS,
+  TREE_DRAWS,
   CHART_FORMS,
   CHART_LIMITS,
   CHART_QUESTIONS,
@@ -108,7 +109,7 @@ const VALUE_FIXTURES = [
   ["bad-id", "parts[0].id", change((v) => (v.parts[0].id = "1 chart"))],
   ["duplicate-id", "parts[0].id", change((v) => (v.parts[0].id = "target"))],
   ["unknown-form", "form", change((v) => (v.form = "spiral"))],
-  ["form-not-buildable", "form", change((v) => (v.form = "driver-tree"))],
+  ["form-not-buildable", "form", change((v) => (v.form = "network"))],
   [
     "duplicate-column",
     "data.columns[1].key",
@@ -144,6 +145,22 @@ const VALUE_FIXTURES = [
       v.data.columns.push({ key: "returns", type: "number" });
       for (const row of v.data.rows) row.push(0);
       v.encoding.y = ["orders", "returns"];
+    }),
+  ],
+  [
+    "bad-tree",
+    "data.rows[1]",
+    change((v) => {
+      // DG-565: an item that names itself as its parent.
+      v.form = "driver-tree";
+      v.data.columns.push({ key: "parent", type: "text" });
+      v.data.rows = [
+        ["2026-01", "North", 1, ""],
+        ["2026-02", "South", 2, "South"],
+      ];
+      v.encoding = { x: "region", y: "orders" };
+      v.marks = [];
+      v.tree = { parent: "parent" };
     }),
   ],
   [
@@ -958,6 +975,7 @@ test("the form catalogue: ten questions, unique forms, buildable ones drawn by a
     if (form.card) assert.equal(form.draws, CARD_DRAWS, form.id);
     else if (form.draws === TABLE_DRAWS)
       assert.equal(form.id, "table-with-small-charts");
+    else if (form.draws === TREE_DRAWS) assert.equal(form.id, "driver-tree");
     else if (form.buildable)
       assert.ok(BLOCK_CHART_TYPES.includes(form.draws), form.id);
     assert.ok(!BLOCK_CHART_TYPES.includes(CARD_DRAWS));
@@ -967,7 +985,9 @@ test("the form catalogue: ten questions, unique forms, buildable ones drawn by a
   for (const question of CHART_QUESTIONS)
     assert.ok(formsForQuestion(question.id).length >= 2, question.label);
   assert.equal(chartForm("line").buildable, true);
-  assert.equal(chartForm("driver-tree").buildable, false);
+  assert.equal(chartForm("network").buildable, false);
+  // DG-565: the driver tree draws the library's tree with Atlas cards.
+  assert.equal(chartForm("driver-tree").draws, TREE_DRAWS);
   assert.equal(chartForm("nope"), null);
   assert.deepEqual(
     formsForQuestion("pattern").map((form) => form.id),

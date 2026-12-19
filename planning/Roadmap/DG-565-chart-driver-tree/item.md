@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Driver trees and hierarchy charts"
 description: "A driver tree is a chart form: a hierarchy in the data where each parent is computed from its children by sum, difference or product, drawn as metric cards with a small line and change, with the operator on each connector and the largest driver marked. Plain tree, flow and network forms use the same data-first editing."
 tags: ["roadmap", "DG-565"]
-timestamp: "2026-12-19T10:06:45Z"
-status: "planned"
+timestamp: "2026-12-19T10:40:00Z"
+status: "active"
 depends_on: ["DG-555", "DG-563"]
 mcp: "in-item"
 ---

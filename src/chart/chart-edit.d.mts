@@ -29,6 +29,7 @@ import type {
   TableSortOrder,
 } from "../spec/chart-table.mjs";
 import type { ChartMap } from "../spec/chart-map.mjs";
+import type { ChartTree } from "../spec/chart-tree.mjs";
 
 /** The edited chart, or the diagnostics that refuse the edit (`chart` is then null). */
 export type ChartEditResult =
@@ -147,6 +148,16 @@ export declare function setMap(
 ): ChartEditResult;
 /** DG-566: the map with `patch` laid over it; an `undefined` key is taken away. */
 export declare function patchMap(
+  chart: Chart,
+  patch: Record<string, unknown>,
+): ChartEditResult;
+/** DG-565: the tree of a driver tree, checked whole; refused on any other form. */
+export declare function setTree(
+  chart: Chart,
+  tree: Partial<ChartTree> | Record<string, unknown> | null,
+): ChartEditResult;
+/** DG-565: the tree with `patch` laid over it; an `undefined` or null key is taken away. */
+export declare function patchTree(
   chart: Chart,
   patch: Record<string, unknown>,
 ): ChartEditResult;

@@ -584,6 +584,7 @@ test("every operation is in the argument table", () => {
     "setPanels",
     "setTable",
     "setMap",
+    "setTree",
     "setData",
     "addRows",
     "removeRow",

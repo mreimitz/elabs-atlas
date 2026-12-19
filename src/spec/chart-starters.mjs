@@ -234,6 +234,46 @@ text:
   source:
     text: "Source: sample data."
 `,
+  // DG-565: one row per item, its parent and operator beside it; the parents' cells are empty, so
+  // the tree works them out.
+  "driver-tree": `chart: 1
+title: What profit is made of
+form: driver-tree
+data:
+  columns:
+    - { key: item, label: Item, type: text }
+    - { key: parent, label: Parent, type: text }
+    - { key: op, label: Operator, type: text }
+    - { key: unit, label: Unit, type: text }
+    - { key: y2024, label: "2024", type: number }
+    - { key: y2025, label: "2025", type: number }
+    - { key: y2026, label: "2026", type: number }
+  rows:
+    - [Profit, "", "", k€, null, null, null]
+    - [Revenue, Profit, "+", k€, null, null, null]
+    - [Costs, Profit, "−", k€, null, null, null]
+    - [Orders, Revenue, "", k, 40, 44, 50]
+    - [Average order, Revenue, "×", €, 52, 54, 55]
+    - [Product costs, Costs, "+", k€, 1100, 1250, 1450]
+    - [Shipping, Costs, "+", k€, 260, 300, 380]
+    - [Marketing, Costs, "+", k€, 300, 320, 330]
+encoding:
+  x: item
+  y: [y2024, y2025, y2026]
+tree:
+  parent: parent
+  operator: op
+  unit: unit
+parts:
+  - { id: chart, kind: chart }
+text:
+  headline:
+    text: Profit rose 40 % since 2024, carried by more orders
+  subheader:
+    text: Profit and what makes it, per year, 2024 to 2026.
+  source:
+    text: "Source: sample data."
+`,
 });
 
 /** What each starter is called where it is offered. */
@@ -248,6 +288,7 @@ export const CHART_FORM_STARTER_LABELS = Object.freeze({
   scale: "Scale",
   "table-with-small-charts": "Table with small charts",
   "filled-map": "Filled map",
+  "driver-tree": "Driver tree",
 });
 
 // The starters of the key-figure card forms (DG-562), two per form.

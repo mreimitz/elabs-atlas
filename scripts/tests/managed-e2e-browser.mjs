@@ -474,6 +474,7 @@ import { whiteboardInkWalk } from "./helpers/whiteboard-ink-walk.mjs";
 import { whiteboardPrecisionWalk } from "./helpers/whiteboard-precision-walk.mjs";
 import { runChartCreateWalk } from "./helpers/chart-create-walk.mjs";
 import { runChartMapWalk } from "./helpers/chart-map-walk.mjs";
+import { runChartTreeWalk } from "./helpers/chart-tree-walk.mjs";
 import { runChartInsertWalk } from "./helpers/chart-insert-walk.mjs";
 import { runDocumentPercentAreaWalk } from "./helpers/document-percent-area-walk.mjs";
 import { runDocumentFormulaWalk } from "./helpers/document-formula-walk.mjs";
@@ -101259,6 +101260,23 @@ async function chartMapWalk(origin, people) {
 }
 
 /**
+ * DG-565: a driver tree made from the Create window draws one metric card per item, works out the
+ * parents from their drivers and puts the operators on the connectors; a reload draws it again
+ * (scripts/tests/helpers/chart-tree-walk.mjs).
+ */
+async function chartTreeWalk(origin, people) {
+  await runChartTreeWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    homeActions,
+    personalRootId,
+  });
+}
+
+/**
  * DG-555: a document's Insert / Chart opens the chart step, creates a chart asset in the
  * document's folder and places `::chart-asset` after the caret's paragraph; the saved document
  * pins the chart and its reading view draws it (scripts/tests/helpers/chart-insert-walk.mjs).
@@ -105982,6 +106000,7 @@ function walkSteps(origin) {
     ),
     admin(chartCreateWalk),
     admin(chartMapWalk),
+    admin(chartTreeWalk),
     admin(chartInsertWalk),
     adminAndReader(documentPercentAreaWalk),
     admin(ownedChartWalk),

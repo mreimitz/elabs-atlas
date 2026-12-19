@@ -148,6 +148,7 @@ import { FigureTiles } from "./chart-figure-tiles";
 import { ScaleBar } from "./chart-scale-bar";
 import { TableView } from "./chart-table-view";
 import { MapView } from "./chart-map-view";
+import { TreeView } from "./chart-tree-view";
 import { SHARE_TICKS, SharesArea } from "./chart-shares-area";
 import {
   niceScale,
@@ -2876,6 +2877,10 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
     ) : plot.map ? (
       <DrawingBoundary key={form.id} fallback={notDrawn}>
         <MapView drawing={plot.map} />
+      </DrawingBoundary>
+    ) : plot.tree ? (
+      <DrawingBoundary key={form.id} fallback={notDrawn}>
+        <TreeView drawing={plot.tree} />
       </DrawingBoundary>
     ) : plot.table ? (
       <TableView

@@ -60,6 +60,12 @@ import {
 } from "../spec/chart-table.mjs";
 import { MAP_FORM, keptMap, plainMap } from "../spec/chart-map.mjs";
 import {
+  TREE_FORM,
+  keptTree,
+  operatorOf,
+  plainTree,
+} from "../spec/chart-tree.mjs";
+import {
   formulaReads,
   isComputed,
   recomputed,
@@ -186,6 +192,8 @@ function repair(next) {
     );
   // DG-566: a symbol column that is gone or holds no numbers is let go.
   if (next.map) next.map = keptMap(next.map, columns);
+  // DG-565: an operator or unit column that is gone or holds no text is let go.
+  if (next.tree) next.tree = keptTree(next.tree, columns);
 
   let series = [];
   let seriesRead = false;
@@ -312,7 +320,61 @@ export function setForm(chart, form) {
       `The form \`${form}\` is a key-figure card: it states measures, and this chart draws columns. Start a new chart for it.`,
       "bad-cards",
     );
-  return finish({ ...copied(chart), form: String(form) });
+  const next = { ...copied(chart), form: String(form) };
+  // DG-565: a tree belongs to the driver tree. Leaving it lets the tree go (its columns stay in
+  // the data); coming to it reads the tree from the data's columns, or says what is missing.
+  if (next.form !== TREE_FORM) delete next.tree;
+  else if (!next.tree) {
+    // A tree has no series: each row is one item.
+    next.encoding = { ...next.encoding, series: null };
+    const tree = guessedTree(next);
+    if (!tree)
+      return refuse(
+        "tree",
+        "A driver tree reads one row per item, with a text column naming each item's parent (empty on the top item). This data has no such column.",
+        "missing-prop",
+      );
+    next.tree = tree;
+  }
+  return finish(next);
+}
+
+/**
+ * DG-565: the tree a chart's data already holds: the first text column, other than the items,
+ * whose filled cells all name an item and leave at least one item without a parent; then the
+ * first other text column whose filled cells are all operators. Null when no column fits.
+ */
+function guessedTree(chart) {
+  const { columns, rows } = chart.data;
+  const x = columns.findIndex((column) => column.key === chart.encoding.x);
+  if (x < 0 || columns[x].type !== "text") return null;
+  const names = new Set(rows.map((row) => row[x]));
+  const filled = (index) =>
+    rows
+      .map((row) => row[index])
+      .filter((cell) => cell !== null && cell !== "");
+  const texts = columns
+    .map((column, index) => ({ column, index }))
+    .filter(({ column, index }) => index !== x && column.type === "text");
+  const parent = texts.find(({ index }) => {
+    const cells = filled(index);
+    return (
+      cells.length > 0 &&
+      cells.length < rows.length &&
+      cells.every((cell) => names.has(cell))
+    );
+  });
+  if (!parent) return null;
+  const operator = texts.find(
+    ({ index }) =>
+      index !== parent.index &&
+      filled(index).length > 0 &&
+      filled(index).every((cell) => operatorOf(cell) !== null),
+  );
+  return {
+    parent: parent.column.key,
+    ...(operator ? { operator: operator.column.key } : {}),
+  };
 }
 
 /** A written text of the frame: headline, subheader, note, source line, byline, description. */
@@ -1084,6 +1146,33 @@ export function setWindow(chart, window) {
   return finish(next);
 }
 
+// ---------------------------------------------------------------- the tree (DG-565)
+
+/**
+ * DG-565: the tree of a driver tree, as the format writes it (`parent`, `operator?`, `unit?`,
+ * `direction?`), replacing the one the chart has; checked whole. A driver tree always has one.
+ */
+export function setTree(chart, tree) {
+  if (chart.form !== TREE_FORM)
+    return refuse(
+      "tree",
+      `Only a ${TREE_FORM} chart has a tree; this one is drawn as ${chart.form}.`,
+      "bad-encoding",
+    );
+  const next = copied(chart);
+  delete next.tree;
+  if (tree !== null && tree !== undefined) next.tree = clone(tree);
+  return finish(next);
+}
+
+/** DG-565: the chart's tree with `patch` laid over it; a key set to `undefined` is taken away. */
+export function patchTree(chart, patch) {
+  const merged = { ...(chart.tree ? plainTree(chart.tree) : {}), ...patch };
+  for (const key of Object.keys(merged))
+    if (merged[key] === undefined || merged[key] === null) delete merged[key];
+  return setTree(chart, merged);
+}
+
 // ---------------------------------------------------------------- the table (DG-564)
 
 /**
@@ -1596,6 +1685,10 @@ const targetsLetGo = (next, key) =>
   next.table?.sort?.key === key ||
   // DG-566: the map's symbols.
   next.map?.symbols === key ||
+  // DG-565: the tree's operator or unit column (its parent column cannot go: removing it is
+  // refused by the format, as removing the item column is).
+  next.tree?.operator === key ||
+  next.tree?.unit === key ||
   (next.table?.columns ?? []).some((column) =>
     tableColumnKeys(column).includes(key),
   )

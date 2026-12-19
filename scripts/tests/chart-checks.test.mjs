@@ -127,6 +127,7 @@ test("every check has an id, a group, a severity from the list and words for the
       "pie-negative": "blocking",
       "shares-negative": "blocking",
       "middle-negative": "blocking",
+      "tree-adds-up": "blocking",
       "source-missing": "warning",
       "screen-reader-description": "warning",
       "colours-distinct": "warning",
@@ -248,6 +249,41 @@ test("scale-rows: a row without a start and a higher end is named; long names ar
   assert.match(found.message, /^2 rows are not drawn/);
   assert.deepEqual(found.route, { view: "data", column: "to" });
   assert.deepEqual(ids(scale([good, ["Extra", 10, 20]])), []);
+});
+
+test("tree-adds-up (DG-565): a parent's own value off what its items make blocks; an empty parent is worked out", () => {
+  const tree = (profit) =>
+    build({
+      form: "driver-tree",
+      columns: [
+        { key: "item", label: "Item", type: "text" },
+        { key: "parent", label: "Parent", type: "text" },
+        { key: "op", label: "Operator", type: "text" },
+        { key: "y2024", label: "2024", type: "number" },
+        { key: "y2025", label: "2025", type: "number" },
+      ],
+      rows: [
+        ["Profit", "", "", ...profit],
+        ["Revenue", "Profit", "+", null, null],
+        ["Costs", "Profit", "-", 60, 70],
+        ["Units", "Revenue", "", 100, 110],
+        ["Price", "Revenue", "x", 1.2, 1.25],
+      ],
+      encoding: { x: "item", y: ["y2024", "y2025"] },
+      tree: { parent: "parent", operator: "op" },
+      headline: "Profit grew",
+    });
+  // Revenue is 120 then 137.5, so Profit is 60 then 67.5; 68 is 0.74 % off, past the 0.5 %.
+  const found = find(tree([60, 68]), "tree-adds-up");
+  assert.equal(found?.severity, "blocking");
+  assert.match(found.message, /“Profit” in 2025 is 68, its items make 67\.5/);
+  assert.deepEqual(found.route, { view: "data", column: "y2025" });
+  assert.deepEqual(found.detail.mismatches, [
+    { row: 0, name: "Profit", period: "y2025", own: 68, made: 67.5 },
+  ]);
+  // Within the tolerance, or left empty for the tree to work out: nothing to fix.
+  assert.ok(!ids(tree([60, 67.6])).includes("tree-adds-up"));
+  assert.ok(!ids(tree([null, null])).includes("tree-adds-up"));
 });
 
 test("source-missing: no source line, or one hidden, is flagged; a shown source passes", () => {

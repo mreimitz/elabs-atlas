@@ -1,0 +1,374 @@
+/**
+ * DG-565: the driver tree (src/spec/chart-tree.mjs, contract docs/chart-format.md "tree"). How a
+ * tree is read from the grid and what it refuses, how parents are worked out, where an authored
+ * parent disagrees with its items, the round trip of the `tree` field, and the drawing model the
+ * sheet draws (src/chart/chart-tree-model.mjs).
+ */
+import assert from "node:assert/strict";
+import test from "node:test";
+import { loadChart, serializeChart } from "../../src/spec/chart-source.mjs";
+import {
+  TREE_LIMITS,
+  operatorOf,
+  readTree,
+  treeMismatches,
+  treeOfChart,
+} from "../../src/spec/chart-tree.mjs";
+import { treeDrawing } from "../../src/chart/chart-tree-model.mjs";
+import {
+  TREE_CARD,
+  treeCardWidth,
+  treeSpan,
+} from "../../src/chart/chart-tree-fit.mjs";
+import { CHART_FORM_STARTERS } from "../../src/spec/chart-starters.mjs";
+import { applyChartOperations } from "../../server/managed/chart-operations.mjs";
+import { chartSheetModel } from "../../src/chart/chart-sheet-model.mjs";
+
+const TEXT = `chart: 1
+title: Profit
+form: driver-tree
+data:
+  columns:
+    - { key: item, label: Item, type: text }
+    - { key: parent, label: Parent, type: text }
+    - { key: op, label: Operator, type: text }
+    - { key: y2024, label: "2024", type: number }
+    - { key: y2025, label: "2025", type: number }
+  rows:
+    - [Profit, "", "", null, null]
+    - [Revenue, Profit, "+", null, null]
+    - [Costs, Profit, "-", 60, 70]
+    - [Units, Revenue, "", 100, 110]
+    - [Price, Revenue, "x", 1.2, 1.25]
+encoding: { x: item, y: [y2024, y2025] }
+tree: { parent: parent, operator: op }
+parts: [{ id: main, kind: chart }]
+`;
+
+const load = (text = TEXT) => {
+  const result = loadChart(text);
+  assert.deepEqual(result.diagnostics, []);
+  return result.chart;
+};
+
+/** readTree over plain rows [name, parent, operator, ...values]. */
+const read = (rows) =>
+  readTree(rows, { x: 0, parent: 1, operator: 2, unit: -1, values: [3] });
+const messages = (rows) => read(rows).problems.map((item) => item.message);
+
+test("operators: + − × ÷ and their typed forms; an empty one is neutral", () => {
+  assert.equal(operatorOf("+")?.kind, "add");
+  assert.equal(operatorOf("-")?.sign, -1);
+  assert.equal(operatorOf("−")?.symbol, "−");
+  for (const typed of ["×", "*", "x"])
+    assert.equal(operatorOf(typed)?.symbol, "×", typed);
+  for (const typed of ["÷", "/"]) {
+    assert.equal(operatorOf(typed)?.kind, "multiply", typed);
+    assert.equal(operatorOf(typed)?.sign, -1, typed);
+  }
+  assert.equal(operatorOf("")?.kind, null);
+  assert.equal(operatorOf("%"), null);
+});
+
+test("parents with empty cells are worked out from their items, level by level", () => {
+  const tree = treeOfChart(load());
+  // Revenue = Units × Price; Profit = Revenue − Costs.
+  assert.deepEqual(tree.shown, [
+    [60, 67.5],
+    [120, 137.5],
+    [60, 70],
+    [100, 110],
+    [1.2, 1.25],
+  ]);
+  assert.deepEqual(treeMismatches(tree), []);
+});
+
+test("a parent's own value is checked against its items, within half a percent", () => {
+  const off = load(
+    TEXT.replace('[Profit, "", "", null, null]', '[Profit, "", "", 60, 68]'),
+  );
+  assert.deepEqual(treeMismatches(treeOfChart(off)), [
+    { item: 0, row: 0, name: "Profit", period: "y2025", own: 68, made: 67.5 },
+  ]);
+  const close = load(
+    TEXT.replace('[Profit, "", "", null, null]', '[Profit, "", "", 60, 67.6]'),
+  );
+  assert.equal(TREE_LIMITS.tolerance, 0.005);
+  assert.deepEqual(treeMismatches(treeOfChart(close)), []);
+});
+
+test("a gap in an item leaves its parent empty; division by zero too", () => {
+  const gap = treeOfChart(
+    load(
+      TEXT.replace(
+        '[Costs, Profit, "-", 60, 70]',
+        '[Costs, Profit, "-", null, 70]',
+      ),
+    ),
+  );
+  assert.deepEqual(gap.shown[0], [null, 67.5]);
+  const rows = [
+    ["Rate", "", "", null],
+    ["Done", "Rate", "", 5],
+    ["All", "Rate", "÷", 0],
+  ];
+  assert.deepEqual(read(rows).problems, []);
+});
+
+test("the tree refuses what it cannot add up, naming the row", () => {
+  assert.match(
+    messages([
+      ["A", "", "", 1],
+      ["A", "", "", 2],
+    ])[0],
+    /named twice/,
+  );
+  assert.match(
+    messages([
+      ["A", "", "", 1],
+      ["B", "A", "%", 2],
+    ])[0],
+    /no operator/,
+  );
+  assert.match(
+    messages([
+      ["A", "", "", 1],
+      ["B", "C", "", 2],
+    ])[0],
+    /no item of the tree/,
+  );
+  assert.match(
+    messages([
+      ["A", "", "", 1],
+      ["B", "B", "", 2],
+    ]).join(" "),
+    /names itself/,
+  );
+  assert.match(
+    messages([
+      ["A", "", "", 1],
+      ["B", "", "", 2],
+    ])[0],
+    /one top item/,
+  );
+  assert.match(
+    messages([
+      ["A", "B", "", 1],
+      ["B", "A", "", 2],
+    ]).join(" "),
+    /part of a loop/,
+  );
+  assert.match(
+    messages([
+      ["A", "", "", 1],
+      ["B", "A", "+", 2],
+      ["C", "A", "×", 3],
+    ])[0],
+    /both add and multiply/,
+  );
+  // An empty operator takes its siblings' kind: a product needs none on its first item.
+  assert.deepEqual(
+    messages([
+      ["A", "", "", null],
+      ["B", "A", "", 2],
+      ["C", "A", "×", 3],
+    ]),
+    [],
+  );
+  const many = [["Top", "", "", 1]];
+  for (let n = 0; n < TREE_LIMITS.items; n += 1)
+    many.push([`I${n}`, "Top", "", 1]);
+  assert.match(messages(many).join(" "), /at most 60 items/);
+  assert.equal(
+    read([
+      ["A", "", "", 1],
+      ["B", "C", "", 2],
+    ]).problems[0].row,
+    1,
+  );
+});
+
+test("the tree field round-trips and drops its defaults", () => {
+  const chart = load();
+  assert.deepEqual(chart.tree, {
+    parent: "parent",
+    operator: "op",
+    unit: null,
+    direction: "down",
+  });
+  const again = loadChart(serializeChart(chart));
+  assert.deepEqual(again.diagnostics, []);
+  assert.deepEqual(again.chart.tree, chart.tree);
+  assert.match(
+    serializeChart(chart),
+    /tree:\n\s+parent: parent\n\s+operator: op\n/,
+  );
+  assert.doesNotMatch(serializeChart(chart), /direction/);
+});
+
+test("a tree field outside a driver tree, or a driver tree without one, is refused", () => {
+  const codes = (text) => loadChart(text).diagnostics.map((item) => item.code);
+  assert.ok(
+    codes(TEXT.replace("form: driver-tree", "form: bars")).includes(
+      "unknown-prop",
+    ),
+  );
+  assert.ok(
+    codes(
+      TEXT.replace("tree: { parent: parent, operator: op }\n", ""),
+    ).includes("missing-prop"),
+  );
+  assert.ok(
+    codes(TEXT.replace("parent: parent,", "parent: item,")).includes(
+      "bad-encoding",
+    ),
+  );
+  assert.ok(
+    codes(TEXT.replace("parent: parent,", "parent: y2024,")).includes(
+      "bad-column-type",
+    ),
+  );
+  // A tree has no series: each row is one item.
+  assert.deepEqual(
+    codes(
+      TEXT.replace(
+        "encoding: { x: item, y: [y2024, y2025] }",
+        "encoding: { x: item, y: y2024, series: parent }",
+      ),
+    ),
+    ["bad-encoding"],
+  );
+});
+
+test("the drawing: cards top down, operators on the connectors, the tree read aloud", () => {
+  const drawing = treeDrawing(load());
+  assert.equal(drawing.direction, "tb");
+  assert.equal(drawing.root?.name, "Profit");
+  assert.deepEqual(
+    drawing.root?.children?.map((node) => node.name),
+    ["Revenue", "Costs"],
+  );
+  const by = Object.fromEntries(drawing.items.map((item) => [item.name, item]));
+  assert.equal(by.Profit.operator, null);
+  assert.equal(
+    by.Revenue.operator,
+    null,
+    "a plain first item of a sum carries none",
+  );
+  assert.equal(by.Costs.operator, "−");
+  assert.equal(by.Units.operator, null);
+  assert.equal(by.Price.operator, "×");
+  assert.equal(by.Profit.computed, true);
+  assert.equal(by.Costs.computed, false);
+  assert.equal(by.Profit.trend, "up");
+  assert.equal(by.Profit.points.length, 2);
+  assert.equal(drawing.lines[0], by.Profit.line);
+  assert.match(
+    by.Profit.line,
+    /^Profit = Revenue − Costs: 67\.5, \+7\.5 since 2024$/,
+  );
+  assert.match(drawing.description, /^Driver tree of 5 items\. Profit = /);
+  const right = treeDrawing(
+    load(TEXT.replace("operator: op }", "operator: op, direction: right }")),
+  );
+  assert.equal(right.direction, "lr");
+});
+
+test("the cards narrow so the whole open tree fits the sheet, within the card's bounds", () => {
+  // The sample: Units and Price under Revenue, Costs beside Revenue.
+  const drawing = treeDrawing(load());
+  assert.deepEqual(treeSpan(drawing.root), { across: 1.5, levels: 2 });
+  assert.equal(treeCardWidth(drawing, 2000), TREE_CARD.width);
+  // 2.5 cards, 1.5 gaps of 24 px and a margin of 16 px each side across 400 px.
+  assert.equal(treeCardWidth(drawing, 400), Math.floor((400 - 36 - 32) / 2.5));
+  assert.equal(treeCardWidth(drawing, 100), TREE_CARD.least);
+  // The starter: five items at the bottom, two families a quarter step further apart.
+  const starter = treeDrawing(
+    loadChart(CHART_FORM_STARTERS["driver-tree"]).chart,
+  );
+  assert.deepEqual(treeSpan(starter.root), { across: 4.25, levels: 2 });
+  const width = treeCardWidth(starter, 900);
+  assert.ok(width < TREE_CARD.width && width >= TREE_CARD.lined);
+  assert.ok(5.25 * width + 4.25 * 24 + 32 <= 900, "the starter fits 900 px");
+  // Grown to the right, the levels share the width: three cards and two gaps of 72 px.
+  const right = treeDrawing(
+    load(TEXT.replace("operator: op }", "operator: op, direction: right }")),
+  );
+  assert.equal(
+    treeCardWidth(right, 600),
+    Math.floor((600 - 32 - 16 - 144) / 3),
+  );
+  // Nothing drawn or not measured: the full card.
+  assert.equal(treeCardWidth({ ...drawing, root: null }, 400), TREE_CARD.width);
+  assert.equal(treeCardWidth(drawing, 0), TREE_CARD.width);
+});
+
+test("the sheet draws a driver tree as a tree, with its text alternative", () => {
+  const model = chartSheetModel(load(), { width: "full" });
+  assert.ok(model.plot.tree);
+  assert.match(model.plot.panels[0].description, /^Driver tree of 5 items/);
+});
+
+test("editing: the tree is set, patched, let go with its form, and read again on the way back", async () => {
+  const edit = await import("../../src/chart/chart-edit.mjs");
+  const chart = load();
+  const right = edit.patchTree(chart, { direction: "right" });
+  assert.deepEqual(right.diagnostics, []);
+  assert.equal(right.chart.tree.direction, "right");
+  assert.equal(right.chart.tree.parent, "parent");
+  // Taking the operator column away from the tree leaves the column in the data.
+  const plain = edit.patchTree(chart, { operator: undefined });
+  assert.equal(plain.chart.tree.operator, null);
+  assert.equal(plain.chart.data.columns.length, 5);
+  // A tree is refused on any other form, and one naming a missing column is refused whole.
+  const asBars = edit.setForm(chart, "bars");
+  assert.deepEqual(asBars.diagnostics, []);
+  assert.equal(asBars.chart.tree ?? null, null);
+  assert.deepEqual(
+    edit
+      .setTree(asBars.chart, { parent: "parent" })
+      .diagnostics.map((d) => d.code),
+    ["bad-encoding"],
+  );
+  assert.ok(edit.setTree(chart, { parent: "nope" }).diagnostics.length > 0);
+  // Back to the driver tree: the parent and operator columns are found again.
+  const back = edit.setForm(asBars.chart, "driver-tree");
+  assert.deepEqual(back.diagnostics, []);
+  assert.equal(back.chart.tree.parent, "parent");
+  assert.equal(back.chart.tree.operator, "op");
+  // Data without a parent column: the change is refused and says what to add.
+  const flat = edit.setForm(
+    edit.removeColumn(asBars.chart, 1).chart,
+    "driver-tree",
+  );
+  assert.equal(flat.chart, null);
+  assert.match(flat.diagnostics[0].message, /naming each item's parent/);
+  // Removing the operator column lets the tree's operator go; the tree still draws.
+  const without = edit.removeColumn(chart, 2);
+  assert.deepEqual(without.diagnostics, []);
+  assert.equal(without.chart.tree.operator, null);
+});
+
+test("MCP's setTree writes the tree's columns and direction; a stray field or another form refuses", () => {
+  const set = applyChartOperations(TEXT, [
+    { op: "setTree", tree: { parent: "parent", direction: "right" } },
+  ]);
+  assert.equal(set.ok, true, set.message);
+  assert.match(set.text, /^tree: \{ parent: parent, direction: right \}$/m);
+  for (const [source, tree] of [
+    [TEXT, { colour: "red" }],
+    [TEXT, { parent: "nope" }],
+    [TEXT, {}],
+    [
+      TEXT.replace("form: driver-tree", "form: bars").replace(
+        /^tree:.*\n/m,
+        "",
+      ),
+      { parent: "parent" },
+    ],
+  ]) {
+    const refused = applyChartOperations(source, [{ op: "setTree", tree }]);
+    assert.equal(refused.ok, false, JSON.stringify(tree));
+    assert.equal("text" in refused, false);
+  }
+});

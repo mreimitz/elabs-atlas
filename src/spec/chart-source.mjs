@@ -166,6 +166,7 @@ import {
 import { xRank } from "./chart-values.mjs";
 import { checkTable, normalTable, plainTable } from "./chart-table.mjs";
 import { checkMap, normalMap, plainMap } from "./chart-map.mjs";
+import { TREE_FORM, checkTree, normalTree, plainTree } from "./chart-tree.mjs";
 import {
   cardChartSource,
   checkCardChart,
@@ -188,6 +189,7 @@ const ROOT_KEYS = [
   "panels",
   "table",
   "map",
+  "tree",
   "marks",
   "emphasis",
   "text",
@@ -1612,6 +1614,15 @@ export function validateChart(value) {
       { table, form: value.form },
       TABLE_TOOLS,
     );
+  // DG-565: the tree a driver tree draws; the form needs one.
+  if (!isMissing(value.tree) || value.form === TREE_FORM)
+    checkTree(
+      report,
+      value.tree,
+      ["tree"],
+      { table, form: value.form, encoding: value.encoding },
+      TABLE_TOOLS,
+    );
   const ids = new Map();
   const markKinds = isMissing(value.marks)
     ? new Map()
@@ -1851,6 +1862,8 @@ export function normalizeChart(value) {
     ...(isMissing(value.table) ? {} : { table: normalTable(value.table) }),
     // DG-566: the map's settings, only when the source has them.
     ...(isMissing(value.map) ? {} : { map: normalMap(value.map) }),
+    // DG-565: the tree's columns, only when the source has them.
+    ...(isMissing(value.tree) ? {} : { tree: normalTree(value.tree) }),
     marks,
     emphasis: normalEmphasis(value.emphasis, x),
     text,
@@ -1990,6 +2003,7 @@ export function chartSource(chart) {
   if (chart.panels) out.panels = plainPanels(chart.panels);
   if (chart.table) out.table = plainTable(chart.table);
   if (chart.map) out.map = plainMap(chart.map);
+  if (chart.tree) out.tree = plainTree(chart.tree);
   if (chart.marks.length > 0)
     out.marks = chart.marks.map((mark) => {
       const label = mark.label ? { label: mark.label } : {};

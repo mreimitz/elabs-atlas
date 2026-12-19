@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Chart Studio verdict and concept"
 description: "Why the current chart editor fails, how Atlas compares with editorial chart platforms, and the concept the owner chose on 2026-12-05: one chart asset kind, a story-first full-screen workbench, on-chart editing and chart walkthroughs."
 tags: ["research", "output", "RS-42"]
-timestamp: "2026-12-19T10:06:45Z"
+timestamp: "2026-12-19T11:00:00Z"
 status: "review"
 ---
 
@@ -488,6 +488,52 @@ Emphasis round (product calls, 2026-12-19, DG-563).
   stands where the click was.
 - Product call (chart track): no MCP or API version change. The tool shapes are unchanged; only
   the check's answer for these two forms changes, and MCP already returns the checks.
+
+Driver tree round (product calls, 2026-12-19, DG-565).
+
+- Product call (chart track): a tree is written in the grid one row per item, wide: the item's
+  name, its parent, its operator and one number column per period. A long table (one row per item
+  and period) was the other option; wide won because the grid then reads as the tree, the parent
+  and the operator are written once, and switching the chart to a table keeps every row.
+- Product call (chart track): `encoding.x` is the item column (names unique), `encoding.y` the
+  period columns in order; the first is the start and the last the latest, as `{change.*}` reads
+  them everywhere else.
+- Product call (chart track): a new field `tree` names the parent column (required), the operator
+  column and the unit column (both optional, one unit per item) and the direction, `down` or
+  `right`.
+- Product call (chart track): operators are `+`, `−`, `×` and `÷`; the typed `-`, `*`, `x` and `/`
+  are accepted and kept as typed. An empty operator takes its siblings' kind: `+` among items
+  that add, `×` among items that multiply. So the first item of a sum or a product needs no
+  operator, and `÷` on the second of two children reads first ÷ second.
+- Product call (chart track): changing a chart to the driver tree reads the tree from its data:
+  the parent column is the first text column whose filled cells all name an item and that leaves
+  at least one item empty; the operator column the first other text column holding only
+  operators. Without such a column the change is refused and says what to add. Changing away
+  from the driver tree lets the tree go; its columns stay in the data.
+- Product call (chart track): one parent's children either all add or all multiply. A mix is
+  refused with the parent named; the author adds an intermediate item instead. Precedence rules
+  inside one parent would be a formula language, which a tree is meant to avoid.
+- Product call (chart track): exactly one top item. A parent that names no item, a loop, a second
+  top item and an unknown operator are refused, each naming the row.
+- Product call (chart track): a parent whose cells are empty is computed from its children. A
+  parent with its own values keeps them and is checked: off by more than 0.5 % of the larger of
+  the two is the blocking check `tree-adds-up`, naming the item and the period. The card shows the
+  authored value, so an author can see what they wrote.
+- Product call (chart track): an empty value of a child leaves the computed parent empty for that
+  period; Atlas never guesses a zero.
+- Product call (chart track): the drawing is the library's tree with Atlas's own cards (name,
+  latest value, a small line over the periods, the change) and the operator written on each
+  connector. `down` draws top to bottom, `right` left to right; the default is `down`.
+- Product call (chart track): the largest driver (the second part of the item) is the leaf whose
+  own change, with every other leaf at its first value, moves the top item most. It is
+  computed one leaf at a time, so it stays explainable in a sentence.
+- Product call (chart track): the whole open tree fits the sheet's width. The cards narrow from
+  176 px to 112 px at least so it does; below 136 px a card leaves its small line out and keeps
+  the name, the value and the change. A tree that does not fit even then scrolls in its box. The
+  tree is drawn once its box is measured, so it never jumps from the full card width to the
+  fitted one; nothing draws a tree on the server, so no export waits on that measurement.
+- Product call (chart track): a value never wraps inside its card; the small line beside it gives
+  way first.
 
 The owner also asked that the design think like someone who makes all sorts of charts and tells
 stories with them, and use the full breadth of the library and the public gallery.

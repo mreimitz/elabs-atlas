@@ -131,6 +131,8 @@ const FORM_STARTER_NOTES = {
     "Six regions as rows sorted by June: a small line of the half year, the June value, the change since January and June against each region's own target, one row set apart.",
   "filled-map":
     "Twelve European countries on the world's borders, coloured in four steps of their on-time share, the one below 85 % set apart.",
+  "driver-tree":
+    "Profit broken down into revenue (orders × average order) less three costs over three years, the parents worked out from their items.",
 };
 const DRAWN_STARTER_QUESTION = "Which regions ended the year below the target?";
 
@@ -139,6 +141,7 @@ const FORM_STARTER_QUESTIONS = {
   "table-with-small-charts":
     "Which regions are on target, and which are falling?",
   "filled-map": "Where are orders late?",
+  "driver-tree": "What moved profit, and by how much?",
 };
 
 /** What each key-figure card form's starter shows (the reader's question is the form's own). */
@@ -575,6 +578,7 @@ export function chartTools({
         panels: { type: ["object", "null"] },
         table: { type: ["object", "null"] },
         map: { type: ["object", "null"] },
+        tree: { type: "object" },
         set: { type: "object" },
         row: { type: "integer", minimum: 0 },
         at: { type: "integer", minimum: 0 },
@@ -595,7 +599,7 @@ export function chartTools({
       required: ["op"],
     },
     description:
-      "write: changes to data, parts, rows, texts, marks, emphasis, window, narrow sizes and steps, applied in order to expectedRevisionId's text as the chart editor makes them: {op: setText, slot, text?, show?}, {op: addPart, part: {kind, id?, ...}, row?, at?}, {op: setPart, id, set}, {op: movePart, id, row, at?} (row alone: a row of its own there; with at: into that row), {op: removePart, id}, {op: setSizeRow, size, id, fit}, {op: moveSizeRow, size, id, by}, {op: resetSize, size}, {op: addStep, step, index?}, {op: setStep, id, set}, {op: moveStep, id, index}, {op: removeStep, id}, {op: addMark, mark: {kind, id?, ...}}, {op: setMark, id, set}, {op: removeMark, id}, {op: setEmphasis, emphasis} (mode, rule; pick: one series, or picks: [{series?, x?}], series, x values or single points), {op: setWindow, window} (from, to or both; null: all of the data), {op: setPanels, panels} (by, order, sharedScale, columns, baseline, title; null: one chart), {op: setTable, table} (columns, sort, narrow as the format writes them; null: none), {op: setMap, map} (a filled map's layer, edition, scale, steps, breaks, symbols, labels, inset, fit; null: the defaults). Data, columns by key, row counted from 0: {op: setData, rows, columns?} (all rows anew), {op: addRows, rows, row?}, {op: removeRow, row}, {op: setCell, row, column, value}, {op: addColumn, column, set} (a number column; set: label, unit, format, formula), {op: setColumn, column, set} (also type), {op: removeColumn, column}, {op: setRole, column, role, on?} (x, y, series), {op: setLanguage, language}. A card chart places parts by index instead of row and at, and has no marks, emphasis, window, roles or language. The first that cannot be applied refuses the call. Instead of text.",
+      "write: changes to data, parts, rows, texts, marks, emphasis, window, narrow sizes and steps, applied in order to expectedRevisionId's text as the chart editor makes them: {op: setText, slot, text?, show?}, {op: addPart, part: {kind, id?, ...}, row?, at?}, {op: setPart, id, set}, {op: movePart, id, row, at?} (row alone: a row of its own there; with at: into that row), {op: removePart, id}, {op: setSizeRow, size, id, fit}, {op: moveSizeRow, size, id, by}, {op: resetSize, size}, {op: addStep, step, index?}, {op: setStep, id, set}, {op: moveStep, id, index}, {op: removeStep, id}, {op: addMark, mark: {kind, id?, ...}}, {op: setMark, id, set}, {op: removeMark, id}, {op: setEmphasis, emphasis} (mode, rule; pick: one series, or picks: [{series?, x?}], series, x values or single points), {op: setWindow, window} (from, to or both; null: all of the data), {op: setPanels, panels} (by, order, sharedScale, columns, baseline, title; null: one chart), {op: setTable, table} (columns, sort, narrow as the format writes them; null: none), {op: setMap, map} (a filled map's layer, edition, scale, steps, breaks, symbols, labels, inset, fit; null: the defaults), {op: setTree, tree} (a driver tree's parent, operator, unit, direction). Data, columns by key, row counted from 0: {op: setData, rows, columns?} (all rows anew), {op: addRows, rows, row?}, {op: removeRow, row}, {op: setCell, row, column, value}, {op: addColumn, column, set} (a number column; set: label, unit, format, formula), {op: setColumn, column, set} (also type), {op: removeColumn, column}, {op: setRole, column, role, on?} (x, y, series), {op: setLanguage, language}. A card chart places parts by index instead of row and at, and has no marks, emphasis, window, roles or language. The first that cannot be applied refuses the call. Instead of text.",
   };
   const dryRun = {
     type: "boolean",

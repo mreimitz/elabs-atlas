@@ -94,6 +94,7 @@ Every key not listed here is refused (`unknown-prop`). Required keys are marked.
 | `marks`    | no       | Reference lines, ranges and notes on the chart.                            |
 | `emphasis` | no       | Which series is drawn in colour. Default: `{ mode: off }`.                 |
 | `table`    | no       | The columns of a table and how it sorts (see [table](#table)).             |
+| `tree`     | no       | A driver tree's parent, operator and unit columns (see [tree](#tree)).     |
 | `text`     | no       | The frame texts: written ones and two switches (see below).                |
 | `parts`    | yes      | The arrangement: figures, the chart, short texts, in reading order.        |
 | `sizes`    | no       | What a text column or a phone arranges differently.                        |
@@ -458,6 +459,47 @@ map: { layer: DEU, edition: 1, breaks: [10, 20, 50], labels: off }
 
 The check `map-rows-unmatched` (see [Checks](#checks)) names the rows whose place names no region
 of the layer.
+
+### tree
+
+`{ parent, operator?, unit?, direction? }` (DG-565), required on a chart of form `driver-tree` and
+refused on any other (`unknown-prop`): one number broken down into the numbers that make it. The
+data holds the tree one row per item. The `x` column names the items (a text column, every name
+once); the `y` columns are the periods, first to latest. A driver tree has no `series`
+(`bad-encoding`).
+
+| Key         | Values                                                             | Default |
+| ----------- | ------------------------------------------------------------------ | ------- |
+| `parent`    | a text column: the item each row adds to, empty on the top item    |         |
+| `operator`  | a text column: how each item adds to its parent, `+` `−` `×` `÷`   | none    |
+| `unit`      | a text column: each item's own unit, such as `€` or `%`            | none    |
+| `direction` | `down` (the top item on top) or `right` (the top item on the left) | `down`  |
+
+The operator column also takes the typed `-`, `*`, `x` and `/`, kept as typed. One parent's items
+either all add (`+`, `−`) or all multiply (`×`, `÷`); an empty operator takes its siblings' kind,
+so the first item of a sum or a product needs none, and `÷` on the second of two items reads first
+÷ second. Without an operator column every item adds.
+
+A parent whose cell is empty in a period is worked out from its items; one with its own value keeps
+it, and the blocking check `tree-adds-up` (see [Checks](#checks)) says when its items make another
+number (more than 0.5 % of the larger apart). An empty value of an item leaves the parent it makes
+empty for that period: a gap is never read as zero, and a division by zero leaves the parent empty.
+
+The source is refused with `bad-tree`, naming the row, when a parent names no item, the items run
+in a loop, there is no top item or more than one, an item's name is empty or used twice, an
+operator is unknown, one parent's items mix adding and multiplying, or the tree holds more than 60
+items.
+
+```yaml
+form: driver-tree
+encoding: { x: item, y: [y2024, y2025] }
+tree: { parent: parent, operator: op, unit: unit }
+```
+
+Each item is drawn as a card: its name, its latest value (in italics when worked out), a small
+line over the periods and the change since the first period. The operator stands on the
+connector to its parent. The chart's description, and each card's name for a screen reader,
+say the item, how its parent is made and its latest value.
 
 ### text
 
@@ -825,7 +867,7 @@ says a drawing exists for the form; it does not say this format is connected to 
 | Which is bigger?             | `bars`, `ranked-bars`, `grouped-bars`, `stacked-bars`, `radar`                                   | `dot-plot`, `parallel-lines`               |
 | How far from the goal?       | `two-point-rows`, `bars-against-reference`, `area-against-threshold`, `scale`                    | `arrow-plot`, `target-bar`, `before-after` |
 | What makes up the whole?     | `stacked-bars`, `pie`, `donut`, `treemap`, `unit-chart`                                          |                                            |
-| What drove the change?       | `waterfall`                                                                                      | `bridge-subtotals`, `driver-tree`          |
+| What drove the change?       | `waterfall`, `driver-tree`                                                                       | `bridge-subtotals`                         |
 | How is it spread?            | `histogram`, `box`, `strip`, `scatter`                                                           | `bubble`, `density`                        |
 | Where is the pattern?        | `calendar`, `heat-grid`                                                                          | `cohort-grid`                              |
 | How does it flow or connect? | `funnel`                                                                                         | `flow`, `tree`, `network`                  |
@@ -848,8 +890,8 @@ is a card form); `CHART_CARD_FORMS` lists the card forms. They are not in the ta
 The fields above (`encoding`, panels, marks, emphasis, computed values) describe charts with an
 x column, value columns and series. A `filled-map` reads its regions from the x column and has
 [`map`](#map) of its own; it is in the table above but draws no regions until Atlas serves border
-layers. A form with another data shape (a tree) is accepted by name when buildable, but version 1
-defines no fields of its own for it.
+layers. A `driver-tree` reads its items from the x column and its periods from the y columns,
+and has [`tree`](#tree) of its own.
 
 ## Computed values
 
@@ -989,6 +1031,7 @@ line when it can be found. At most 200 are reported. The functions never throw o
 | `unknown-column-kind`  | a table column's `kind` is not one of the kinds of table column                                                      |
 | `bad-column-type`      | a column has the wrong type for its role; a unit on a column that is no number; a format on a text column            |
 | `bad-encoding`         | a column used twice, several `y` columns together with a `series` column, a `baseline` on panels not split by series |
+| `bad-tree`             | a driver tree's rows do not make one tree (see [tree](#tree))                                                        |
 | `bad-parts`            | no `chart` part                                                                                                      |
 | `unknown-reference`    | a series, an x value, a mark ID or a part ID that the chart does not have                                            |
 | `rule-needs-reference` | the rule `furthest-below-reference` on a chart with no reference line                                                |
@@ -1025,7 +1068,8 @@ region) and `small-charts` (the chart above three small charts, one region each)
 dialog offers them as illustrated arrangements, next to the single key-figure cards below.
 
 `CHART_FORM_STARTERS` holds `scale`, a form the time series of that sample says nothing in: it starts
-from a sample of its own, the storage use of a plan.
+from a sample of its own, the storage use of a plan. `driver-tree` starts from profit broken down
+into revenue (orders × average order) less three costs over three years.
 
 ## Key-figure card forms
 

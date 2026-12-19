@@ -17,6 +17,7 @@ import {
   searchForms,
 } from "../../src/chart/chart-create-model.mjs";
 import { CHART_FORMS } from "../../src/spec/chart-schema.mjs";
+import { TREE_FORM } from "../../src/spec/chart-tree.mjs";
 import { loadChart } from "../../src/spec/chart-source.mjs";
 import {
   CHART_CARD_STARTERS,
@@ -147,6 +148,12 @@ test("every form that can be created makes a valid chart from every arrangement 
           assert.match(made.error, /cannot be created yet/, form.id);
           continue;
         }
+        // DG-565: a driver tree reads its tree from the data; data without one is refused,
+        // saying what the tree needs.
+        if (form.id === TREE_FORM && pasted) {
+          assert.match(made.error, /naming each item's parent/, start);
+          continue;
+        }
         assert.equal(made.error, "", `${form.id} ${start}`);
         const loaded = loadChart(made.text);
         assert.deepEqual(loaded.diagnostics, [], `${form.id} ${start}`);
@@ -155,6 +162,21 @@ test("every form that can be created makes a valid chart from every arrangement 
       }
     }
   }
+});
+
+test("DG-565: a driver tree is made from pasted rows that name each item's parent", () => {
+  const made = newChartText({
+    form: TREE_FORM,
+    pasted:
+      "Item,Parent,Operator,2025\nProfit,,,\nRevenue,Profit,+,100\nCosts,Profit,-,60",
+    name: "Mine",
+  });
+  assert.equal(made.error, "");
+  const { chart, diagnostics } = loadChart(made.text);
+  assert.deepEqual(diagnostics, []);
+  assert.equal(chart.tree.parent, "parent");
+  assert.equal(chart.tree.operator, "operator");
+  assert.equal(chart.encoding.series, null);
 });
 
 test("a house template replaces the arrangement and takes the chosen form", () => {

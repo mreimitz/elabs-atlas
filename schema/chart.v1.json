@@ -47,6 +47,7 @@
             "treemap",
             "unit-chart",
             "waterfall",
+            "driver-tree",
             "histogram",
             "box",
             "strip",
@@ -453,6 +454,26 @@
             },
             "fit": {
               "enum": ["data", "all"]
+            }
+          }
+        },
+        "tree": {
+          "description": "DG-565: the form driver-tree; text columns. operator: + − × ÷, empty adds (× among items that multiply).",
+          "type": "object",
+          "required": ["parent"],
+          "additionalProperties": false,
+          "properties": {
+            "parent": {
+              "$ref": "#/$defs/columnKey"
+            },
+            "operator": {
+              "$ref": "#/$defs/columnKey"
+            },
+            "unit": {
+              "$ref": "#/$defs/columnKey"
+            },
+            "direction": {
+              "enum": ["down", "right"]
             }
           }
         },

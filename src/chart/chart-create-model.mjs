@@ -8,6 +8,7 @@
  * (chart-edit.mjs), so a chart made here is one the editor would make by hand.
  */
 import { CHART_FORMS, CHART_LIMITS, chartForm } from "../spec/chart-schema.mjs";
+import { TREE_FORM } from "../spec/chart-tree.mjs";
 import {
   loadChart,
   parseChart,
@@ -269,6 +270,11 @@ const NEEDS = {
   "filled-map": category({
     need: "a text column of regions and a number column",
   }),
+  // DG-565: one row per item, a column naming each item's parent.
+  "driver-tree": {
+    need: "a text column of items, a text column naming each item's parent and a number column",
+    test: (p) => p.texts >= 2 && p.numbers > 0,
+  },
   pie: category({
     rows: 8,
     need: "a text column, a number column and at most 8 rows",
@@ -441,11 +447,17 @@ export function newChartText({
   if (!read.table && loaded.chart.form === form)
     return { text: retitle(base, title, heads), error: "" };
   let chart = loaded.chart;
+  const theirData = read.table
+    ? [(c) => onTheirData(c, read.table, title, source)]
+    : [];
+  // DG-565: a driver tree reads its tree from the data, so their data comes in first.
+  const treeFirst = form === TREE_FORM;
   for (const edit of [
+    ...(treeFirst ? theirData : []),
     (c) => setForm(c, form),
     (c) => setTitle(c, title),
     ...(heads ? [(c) => setTextSlot(c, "headline", title)] : []),
-    ...(read.table ? [(c) => onTheirData(c, read.table, title, source)] : []),
+    ...(treeFirst ? [] : theirData),
   ]) {
     const result = edit(chart);
     if (!result.chart)

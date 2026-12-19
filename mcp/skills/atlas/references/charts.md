@@ -39,7 +39,7 @@ key-figure card form, the question the card `asks`.
 | Which is bigger?             | `bars`, `ranked-bars`, `grouped-bars`, `stacked-bars`                             |                                                                                         |
 | How far from the goal?       | `bars-against-reference`, `two-point-rows`, `scale`, `line` with a reference line | `target-bullet`, `multi-baseline`, `pace`, `status-threshold`, `streak`                 |
 | What makes up the whole?     | `stacked-bars`, `pie`, `donut`, `treemap`                                         | `composition` (What is it made of?)                                                     |
-| What drove the change?       | `waterfall`                                                                       | `movers` (What changed most?)                                                           |
+| What drove the change?       | `waterfall`, `driver-tree` (starter `driver-tree`)                                | `movers` (What changed most?)                                                           |
 | How is it spread?            | `histogram`, `box`, `strip`, `scatter`                                            | `distribution` (Is it consistent?)                                                      |
 | What is the number?          | `key-figure`, `table-with-small-charts`                                           | `hero-satellites` (What is the headline?), `ratio-unit` (How big is it in human terms?) |
 | Where is the pattern?        | `heat-grid`, `calendar`                                                           |                                                                                         |
@@ -54,7 +54,8 @@ column, area and scatter forms. The headline, figures and steps work for every f
 `pie` with the total in its middle (a small or short one is a plain pie). A `key-figure` chart is one tile per row: the name from
 `encoding.x`, the first `y` column in large type and, with a second `y` column, the change against
 it; twelve tiles at most. A `table-with-small-charts` is drawn by the chart sheet as a table, one row
-per name (see `table` below). Each of the twelve card forms states one measure as a card.
+per name (see `table` below). A `driver-tree` breaks one number into the numbers that make it
+(see "A driver tree" below). Each of the twelve card forms states one measure as a card.
 
 ## Workflow (story first)
 
@@ -324,6 +325,48 @@ steps:
     narration: Old Town and Ring Road stay below the plan.
 ```
 
+## A driver tree
+
+`form: driver-tree` holds the tree one row per item: `encoding.x` names the items (a text column,
+each name once), `encoding.y` the periods, first to latest, and `tree` names the other columns.
+No `series`.
+
+- `tree.parent` (required): a text column, the item each row adds to; empty on the one top item.
+- `tree.operator`: a text column, `+` `−` `×` `÷` (also `-` `*` `x` `/`). One parent's items all
+  add or all multiply; an empty cell takes its siblings' kind, so the first item needs none.
+- `tree.unit`: a text column, each item's own unit. `tree.direction`: `down` (default) or `right`.
+
+Leave a parent's cells empty: Atlas works it out from its items, and a gap in an item leaves the
+parent empty. A parent with its own value must match what its items make (within 0.5 %), or the
+blocking check `tree-adds-up` names it. `bad-tree` names the row of a parent naming no item, a
+loop, a second top item, a repeated name, an unknown operator, or a parent mixing adding and
+multiplying; at most 60 items.
+
+```yaml
+chart: 1
+title: What profit is made of
+form: driver-tree
+data:
+  columns:
+    - { key: item, label: Item, type: text }
+    - { key: parent, label: Parent, type: text }
+    - { key: op, label: Operator, type: text }
+    - { key: y2025, label: "2025", type: number }
+  rows:
+    - [Profit, "", "", null]
+    - [Revenue, Profit, "", 2376]
+    - [Costs, Profit, "−", 1870]
+encoding: { x: item, y: [y2025] }
+tree: { parent: parent, operator: op }
+text:
+  headline:
+    text: Costs took almost four fifths of revenue in 2025
+  source:
+    text: "Source: finance."
+parts:
+  - { id: chart, kind: chart }
+```
+
 ## A key-figure card chart
 
 A card form states measures instead of drawing columns: no `encoding`, `panels`, `marks` or
@@ -465,7 +508,8 @@ null` gives a note's text its automatic place back. `removeMark {id}` also takes
 title?}` (what you leave out stays), or `null` for one chart again. `setTable {table}`: the whole
   `{columns?, sort?, narrow?}` as the format writes it, or `null` for none. `setMap {map}`: a
   filled map's `{layer?, edition?, scale?, steps?, breaks?, symbols?, labels?, inset?, fit?}`, or
-  `null` for the defaults. A card chart takes none
+  `null` for the defaults. `setTree {tree}`: a driver tree's whole `{parent, operator?, unit?,
+direction?}`. A card chart takes none
   of the operations on marks, emphasis, window, panels and table.
 - In a card chart `addPart` and `movePart` take `index` (the place in the list) instead of `row`
   and `at`, and a step takes `title`, `narration` and `focus`.
@@ -547,6 +591,7 @@ validate again before saving.
 | `bad-column-type`          | `y` or a measure's `series` is not a number column, `series` is not a text column, or a `unit` sits on a text column.                                          |
 | `bad-formula`              | A `formula` that cannot be read, or that uses its own result: the message says where.                                                                          |
 | `bad-encoding`             | A column used twice, or several `y` columns together with `series`.                                                                                            |
+| `bad-tree`                 | A driver tree's rows do not make one tree: the message names the row and why.                                                                                  |
 | `bad-parts`                | No `chart` part (drawn), or no card (card form).                                                                                                               |
 | `unknown-reference`        | `emphasis.pick` or `picks`, a note's `at` or a step's `marks`, `focus`, `series` or `period` names a series, x value, mark or part ID the chart does not have. |
 | `rule-needs-reference`     | `furthest-below-reference` without a `reference-line` mark: add one or use another rule.                                                                       |
@@ -565,7 +610,7 @@ says what the reader would get wrong and, after the colon, what to do; `route` i
 fixes it. Severities:
 
 - `blocking`: the chart draws something untrue about its numbers (`pie-negative`,
-  `shares-negative`, `middle-negative`). Publishing refuses it, by any path (an approval, a story
+  `shares-negative`, `middle-negative`, `tree-adds-up`). Publishing refuses it, by any path (an approval, a story
   publishing its own charts): `validation-failed` with the same `checks`. Fix it with `write`; a
   draft still saves.
 - `warning`: a reader is likely to misread it, or cannot check or hear it (no source, no

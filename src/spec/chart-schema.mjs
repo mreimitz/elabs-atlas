@@ -74,6 +74,7 @@ export const CHART_DIAGNOSTIC_CODES = Object.freeze([
   "unknown-form",
   "form-not-buildable",
   "duplicate-column",
+  "bad-tree",
   "bad-row",
   "bad-cell",
   "bad-formula",
@@ -432,11 +433,14 @@ export const CHART_QUESTIONS = Object.freeze(
 // the form today (BLOCK_CHART_TYPES in server/managed/document-references.mjs), null when none
 // does. A fifth entry marks a key-figure card form: the question its pattern states; such a
 // form draws `CARD_DRAWS`, the card sheet, which is not a chart type of the chart block. The
-// table form draws `TABLE_DRAWS`, the chart sheet's own table (DG-564), not one either.
+// table form draws `TABLE_DRAWS`, the chart sheet's own table (DG-564), not one either, and the
+// driver tree `TREE_DRAWS`, the chart sheet's own tree of cards (DG-565).
 /** What a key-figure card form `draws`: the chart sheet's own cards. */
 export const CARD_DRAWS = "card";
 /** What the table form `draws`: the chart sheet's own table, one row per name (DG-564). */
 export const TABLE_DRAWS = "table";
+/** What the driver tree form `draws`: the chart sheet's own tree of cards (DG-565). */
+export const TREE_DRAWS = "tree";
 const FORMS = [
   ["line", "Line", ["change"], "line"],
   ["area", "Area", ["change"], "area"],
@@ -469,7 +473,7 @@ const FORMS = [
   ["unit-chart", "Unit chart", ["whole"], "unit"],
   ["waterfall", "Waterfall", ["drivers"], "waterfall"],
   ["bridge-subtotals", "Bridge with subtotals", ["drivers"], null],
-  ["driver-tree", "Driver tree", ["drivers"], null],
+  ["driver-tree", "Driver tree", ["drivers"], TREE_DRAWS],
   ["histogram", "Histogram", ["spread"], "histogram"],
   ["box", "Box", ["spread"], "box"],
   ["strip", "Strip", ["spread"], "strip"],

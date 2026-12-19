@@ -386,6 +386,9 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   // DG-566: the filled map's settings, which the source, the JSON Schema and the edits import
   // (constants only).
   "src/spec/chart-map.mjs",
+  // DG-565: the driver tree's fields and arithmetic, which the source, the JSON Schema and the
+  // checks import (constants only).
+  "src/spec/chart-tree.mjs",
   "src/spec/chart-starters.mjs",
   "src/spec/chart-card-source.mjs",
   "src/spec/chart-card-schema.mjs",
@@ -428,6 +431,8 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   "src/chart/chart-table-model.mjs",
   "src/chart/chart-value-scale.mjs",
   "src/chart/chart-map-model.mjs",
+  // DG-565: the driver tree's drawing model, which the sheet model imports.
+  "src/chart/chart-tree-model.mjs",
   "server/managed/migrations/*.sql",
   "starter-content/",
 ]);
@@ -1343,6 +1348,9 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   // DG-566: the filled map's settings, which the source, the JSON Schema and the edits import
   // (constants only).
   "src/spec/chart-map.mjs",
+  // DG-565: the driver tree's fields and arithmetic, which the source, the JSON Schema and the
+  // checks import (constants only).
+  "src/spec/chart-tree.mjs",
   "src/spec/chart-starters.mjs",
   "src/spec/chart-card-source.mjs",
   "src/spec/chart-card-schema.mjs",
@@ -1384,6 +1392,8 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/chart/chart-table-model.mjs",
   "src/chart/chart-value-scale.mjs",
   "src/chart/chart-map-model.mjs",
+  // DG-565: the driver tree's drawing model, which the sheet model imports.
+  "src/chart/chart-tree-model.mjs",
 ]);
 
 /**
@@ -1814,6 +1824,8 @@ export function opsImportAllowed(file) {
       // DG-566: the filled map's settings, which the source, the JSON Schema and the edits import
       // (constants only).
       "src/spec/chart-map.mjs",
+      // DG-565: the driver tree's fields and arithmetic, which the source imports (constants only).
+      "src/spec/chart-tree.mjs",
       "src/spec/chart-card-source.mjs",
       "src/spec/chart-card-schema.mjs",
       // DG-558: the resolved values a chart's steps are read with.

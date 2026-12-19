@@ -30,6 +30,7 @@ import type {
 import type { CardPart } from "./chart-card-source.mjs";
 import type { ChartTable } from "./chart-table.mjs";
 import type { ChartMap } from "./chart-map.mjs";
+import type { ChartTree } from "./chart-tree.mjs";
 
 export type { CardChart, CardPart } from "./chart-card-source.mjs";
 export { isCardChart } from "./chart-card-source.mjs";
@@ -226,6 +227,8 @@ export interface Chart {
   table?: ChartTable;
   /** DG-566: what a filled map shows; absent: the defaults (`normalMap()`). */
   map?: ChartMap;
+  /** DG-565: the columns a driver tree reads; absent on every other form. */
+  tree?: ChartTree | null;
   marks: ChartMark[];
   emphasis: ChartEmphasis;
   /** The frame texts (DG-562 adds the note, the byline, the data download and the logo). */

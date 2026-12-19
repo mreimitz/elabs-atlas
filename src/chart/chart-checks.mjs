@@ -57,6 +57,7 @@ import {
 import { SIMULATED_VISIONS, colourDistance } from "./chart-colour-vision.mjs";
 import { linkedSeries, partColouredBySeries } from "./chart-linked.mjs";
 import { scaleRows } from "./chart-scale.mjs";
+import { treeMismatches, treeOfChart } from "../spec/chart-tree.mjs";
 import { partChart } from "./chart-sheet-model.mjs";
 import {
   TABLE_COLUMN_PX,
@@ -127,6 +128,15 @@ export const CHART_CHECKS = Object.freeze(
       severity: "blocking",
       label: "Bars from a middle line have no negative amount",
       applies: "Stacked bars drawn from a middle line.",
+    },
+    {
+      id: "tree-adds-up",
+      group: "form",
+      // Blocking (RS-42, driver tree round, DG-565): a parent whose own value is not what its
+      // items make tells the reader a sum that is false.
+      severity: "blocking",
+      label: "A driver tree adds up",
+      applies: "Driver tree.",
     },
     {
       id: "source-missing",
@@ -514,6 +524,43 @@ export function mapRegionFindings(matching) {
 }
 
 /** DG-566: the rows of a filled map that name no region; one click renames the sure ones. */
+/**
+ * DG-565: a parent with a value of its own must equal what its items make, within half a
+ * percent; an empty cell is worked out instead, so it never fails.
+ */
+function treeAddsUp(chart, results) {
+  const found = treeMismatches(treeOfChart(chart));
+  if (found.length === 0) return;
+  const label = (key) =>
+    chart.data.columns.find((item) => item.key === key)?.label ?? key;
+  const number = (value) => String(Number(value.toFixed(2)));
+  const named = found.map(
+    (item) =>
+      `${quote(item.name)} in ${label(item.period)} is ${number(item.own)}, its items make ${number(item.made)}`,
+  );
+  const shown =
+    named.length > 3
+      ? `${named.slice(0, 3).join("; ")}; and ${named.length - 3} more`
+      : named.join("; ");
+  results.push(
+    result(
+      "tree-adds-up",
+      `The tree does not add up: ${shown}. Correct the numbers, or empty the parent's cell so the tree works it out.`,
+      { view: "data", column: found[0].period },
+      {
+        rows: new Set(found.map((item) => item.row)).size,
+        mismatches: found.map(({ row, name, period, own, made }) => ({
+          row,
+          name,
+          period,
+          own,
+          made,
+        })),
+      },
+    ),
+  );
+}
+
 function mapRows(chart, options, results, notRun) {
   const regions = options.regions;
   if (!regions || !Array.isArray(regions.unmatched))
@@ -621,6 +668,8 @@ function drawnChecks({ chart, part, small }, linked, options, results, notRun) {
         ),
       );
   }
+
+  if (draws === "tree") treeAddsUp(chart, results);
 
   // DG-566: a row whose place names no region of the border layer is left off the map.
   if (draws === "choropleth") mapRows(chart, options, results, notRun);

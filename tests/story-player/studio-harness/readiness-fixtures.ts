@@ -113,7 +113,7 @@ const mainRows = [
     sceneId: "in-lib",
     source: SOURCE_ID,
     blocking: false,
-    fix: "The shared section's source was republished since this story last saved it. Open source to see what changed, then Preview my story.",
+    fix: "The story it comes from was republished since this story last saved it. Open source to see what changed, then Preview my story.",
   },
 ];
 

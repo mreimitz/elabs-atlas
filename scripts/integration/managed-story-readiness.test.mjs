@@ -61,8 +61,12 @@ const CORPORATE_TEMPLATE = findStarterContent(
  *   and the response carries neither the diagram's title nor its id (nor the scene id).
  * - Criterion 4: three checks leave every table's row count unchanged.
  * - The uniform 404 for an outsider and an unknown id.
- * - Criterion 9: the report's time for the RS-26 study 8 story
- *   (tests/fixtures/stories/synthetic-large-story.json), printed beside the study's numbers.
+ * - DG-613: a linked scene and a whole linked route of another story whose source is
+ *   republished are Source changed rows (informational); a linked scene its source removed is
+ *   Unavailable (`missing`), never Unreachable.
+ * - Criterion 9: the report for the RS-26 study 8 story
+ *   (tests/fixtures/stories/synthetic-large-story.json) has a median of at most 250 ms over
+ *   five runs (lead decision 2026-12-19).
  */
 const connectionString = process.env.ATLAS_DB_TEST_URL;
 const container = process.env.ATLAS_DB_TEST_CONTAINER;
@@ -74,6 +78,8 @@ if (
   throw Error("Run only via scripts/test-managed-db.mjs");
 
 const opaque = () => randomBytes(32).toString("base64url");
+/** Criterion 9: the study 8 story's report, median of five runs (lead decision 2026-12-19). */
+const READINESS_BUDGET_MS = 250;
 const sha = (value) => createHash("sha256").update(value).digest("hex");
 const STORIES = new URL("../../tests/fixtures/stories/", import.meta.url);
 const fixture = (file) => readFileSync(new URL(file, STORIES), "utf8");
@@ -353,9 +359,77 @@ test("the story readiness report on PostgreSQL", async (t) => {
   await save(every, everyText.replace("The cover slide.", "The cover."));
   // Published as saved, so a reader has a publication-live view of the same revision.
   await publish(every);
+  // DG-613: a scene and a whole route of the library, and a scene of Parts that Parts later
+  // removes, linked live from another story. Saved now, so its revision pins both as they are.
+  const partsText = valid(`---
+kind: customer-pitch
+template: corporate
+title: Parts
+story:
+  routes:
+    - title: All parts
+      id: rt-parts
+      default: true
+      stops: [s-keep, s-drop]
+---
+
+--- {#s-keep}
+# Kept
+
+--- {#s-drop}
+# Dropped
+`);
+  const parts = await story(library.id, "Parts", partsText);
+  await publish(parts);
+  const linkedText = `---
+kind: customer-pitch
+template: corporate
+title: Linked parts
+customer: Fixture
+story:
+  sections:
+    - link: ws/${lib}#s-why
+      id: in-why
+      title: Why governance
+      exits: {}
+    - link: ws/${lib}#rt-lib
+      id: in-route
+      title: All of the library
+      exits: {}
+    - link: ws/${parts}#s-drop
+      id: in-drop
+      title: Dropped
+      exits: {}
+  routes:
+    - id: rt-main
+      title: Main
+      default: true
+      stops: [s-cover, in-why, in-route, in-drop, s-end]
+---
+
+--- {#s-cover}
+# Linked parts
+
+The cover slide.
+
+--- {#s-end}
+# Thank you
+
+The closing slide.
+`;
+  const linked = await story(team.id, "Linked parts", linkedText);
+  await save(linked, linkedText.replace("The cover slide.", "The cover."));
   // The library moves on after the pin (source changed); the diagram goes to the trash.
   await save(lib, libraryText.replace("The s-how slide.", "How it works now."));
   await publish(lib);
+  // Parts removes the scene the linked story shows (DG-613 S3: not refused at approval).
+  await save(
+    parts,
+    partsText
+      .replace("stops: [s-keep, s-drop]", "stops: [s-keep]")
+      .replace(/\n--- \{#s-drop\}[\s\S]*$/, "\n"),
+  );
+  await publish(parts);
   await deletion.deleteDocument({
     actor: alice,
     documentId: gone,
@@ -559,6 +633,29 @@ test("the story readiness report on PostgreSQL", async (t) => {
       "over-budget",
     ],
   );
+
+  // DG-613 (lead decisions 1 and 2, 2026-12-19): a republished source of a linked scene or
+  // route is Source changed, informational, naming the source; a removed linked scene is
+  // Unavailable (`missing`), never Unreachable.
+  const linkedReport = await readinessOf(linked, "B".repeat(43));
+  assert.equal(linkedReport.status, 200, linkedReport.text);
+  assert.deepEqual(
+    linkedReport.body.routes.map((r) => [r.id, r.ready]),
+    [["rt-main", false]],
+  );
+  const linkedRows = linkedReport.body.routes[0].problems;
+  assert.deepEqual(
+    linkedRows.map((p) => [p.class, p.cause, p.stop, p.sceneId, p.blocking]),
+    [
+      ["source-changed", "republished", 2, "in-why", false],
+      ["source-changed", "republished", 3, "in-route", false],
+      ["unavailable", "missing", 4, "in-drop", true],
+    ],
+  );
+  for (const row of linkedRows.filter((p) => p.class === "source-changed")) {
+    assert.equal(row.source, lib);
+    assert.equal(/shared section/i.test(row.fix), false, row.fix);
+  }
 
   // A clean story is ready on this device.
   const ready = await readinessOf(clean, "B".repeat(43));
@@ -769,10 +866,15 @@ test("the story readiness report on PostgreSQL", async (t) => {
   console.log(
     `story-readiness timing: ${JSON.stringify({
       study8: { runsMs: times, medianMs: sorted[2], maxMs: sorted.at(-1) },
-      // RS-26 study 8 sets no server budget for a manifest or readiness resolve; its client
-      // budgets (shell 55 ms, scene/beat/route switch and map 45 ms) are browser frames.
-      budget: null,
+      budgetMs: READINESS_BUDGET_MS,
       reference: "managed-story-manifest study 8 resolve, 74 ms (one run)",
     })}`,
+  );
+  // Criterion 9 (lead decision 2026-12-19): RS-26 study 8 sets no server budget (its budgets
+  // are browser frames), so the report's own is about twice the 2026-11-07 median measured
+  // under a parallel DB suite (123.7 ms): 250 ms, the median of five runs.
+  assert.ok(
+    sorted[2] <= READINESS_BUDGET_MS,
+    `the study 8 report's median ${sorted[2]} ms exceeds ${READINESS_BUDGET_MS} ms (${JSON.stringify(times)})`,
   );
 });

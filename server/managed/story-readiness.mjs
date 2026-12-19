@@ -30,8 +30,9 @@
  *   the presenter shows the poster when the video cannot play, study 7);
  * - `unreachable`: `unknown` or `empty-section` (src/spec/story-reachability.mjs, shared with
  *   MCP `story` (verb validate));
- * - `source-changed`: `republished` (a shared section's source moved past the revision the
- *   story pins, `observe.changed`);
+ * - `source-changed`: `republished` (the source of a linked instance, a shared section or,
+ *   DG-613, a scene or route of another story, moved past the revision the story pins,
+ *   `observe.changed`);
  * - `over-budget`: the budget exceeded (`embeds`, `pins`, `sourceBytes`, `resolvedBytes`,
  *   `includeDepth`) or `cycle`, the limit named in the fix;
  * - `unfinished`: `required-region` (owner ruling 2026-11-09: a slide of the story itself saved
@@ -125,7 +126,7 @@ export const READINESS_FIX = Object.freeze({
   unfinished: (sentence) =>
     `${sentence} Fill it or remove the stop. Until then the story cannot be approved or published, and readers keep any version already published.`,
   "source-changed":
-    "The shared section's source was republished since this story last saved it. Open source to see what changed, then Preview my story.",
+    "The story it comes from was republished since this story last saved it. Open source to see what changed, then Preview my story.",
 });
 
 const isHttps = (value) => {

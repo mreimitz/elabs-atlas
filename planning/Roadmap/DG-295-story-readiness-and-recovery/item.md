@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Story readiness and recovery: readiness check before presenting, failures during authoring and presenting"
 description: "Tell an author before a session what will not work: unavailable or restricted scenes, unreachable demos, missing video, routes with unreachable stops, linked sections whose source changed or broke; and give every failure during authoring and presenting (rejected save, conflicting save, blocked demo, revoked scene) a visible state and a way back that keeps the story going."
 tags: ["roadmap", "DG-295"]
-timestamp: "2026-11-11T08:56:59Z"
+timestamp: "2026-12-19T21:50:00Z"
 status: "active"
 depends_on: ["DG-291", "DG-292", "DG-293", "DG-294"]
 effort: "S (2–3 days)"
@@ -46,7 +46,7 @@ After this item: **Check readiness** in the studio header (DG-293), on the Explo
 ## Scope
 
 - Readiness report service: runs the DG-288 resolver per route in check mode (no session created, S16), adds the DG-283 link-info check for every external-demo scene and the media status for every video scene (study 7), and reports per route and per scene with class, cause and fix; results are computed on request and not stored.
-- Readiness UI: "Check readiness" in the studio (DG-293 header), on the Explore opening page for editors (DG-292) and in the presenter view's overflow menu (DG-291; Present has no opening page of its own); a per-route list with "Open scene" and the fix action where one exists; "Ready on this device" wording; re-run after each fix; a compact summary badge per route in the route editor.
+- Readiness UI: "Check readiness" in the studio's Readiness tab (DG-293) and, for editors only, in the story page's More menu (owner decision 2026-12-19; readers never see it, and the presenter view gets no new control: Present starts from the story page); a per-route list with "Open scene" and the fix action where one exists; "Ready on this device" wording; re-run after each fix. A route's readiness shows only in that list (lead decision 2026-12-19: the per-route badge in the route editor is dropped, since routes are built on the map and have no editor of their own, DG-413).
 - Authoring recovery (DG-293 gates): rejected save (422 with diagnostics), conflicting save (409 with "kept edits" and compare), precondition failure (412), permission loss during editing (403, read-only mode with edits exportable), invalid drop (snap back with reason), unavailable asset (placeholder with replace/remove/keep).
 - Presenting recovery (DG-291 and DG-292): scene revoked mid-session (placeholder, band continues, G-REVOCATION timings per `docs/managed-platform-contract.md`), demo blocked (fallback picture and new-tab link), video missing or failed (poster and explanation), resolver failure at session start (opening page explains and offers retry; the story does not start half-resolved).
 - Proof: one fixture story that contains every problem class on at least one route, used by the browser test and the walk step `storyReadinessWalk`.
@@ -108,7 +108,7 @@ After this item: **Check readiness** in the studio header (DG-293), on the Explo
 6. Demo framing: a scene whose URL refuses framing per `link-info` is reported with the switch-to-new-tab fix; applying the fix clears the row on re-check (browser test).
 7. Each authoring recovery state (rejected save, conflicting save, precondition failure, permission lost, invalid drop, unavailable asset) is reproduced in the studio and leaves the edits recoverable (browser test; permission loss via the DB test's revocation path).
 8. Each presenting recovery state (revoked scene, blocked demo, missing video, failed start) is reproduced in Present and in Explore and never ends the session or exposes restricted content (browser test, both modes).
-9. Timing: the report for the RS-26 study 8 representative story completes within the budgets study 8 reports (DB measurement once budgets exist).
+9. Timing: the report for the RS-26 study 8 representative story has a median of at most 250 ms over five runs (DB measurement in `managed-story-readiness`). Study 8 sets no server budget, so the lead set this one on 2026-12-19.
 10. MCP parity: `story_validate` (DG-227) returns the same Unreachable stop diagnostic the studio shows (fixture test shared with DG-227).
 
 ## Verification and evidence

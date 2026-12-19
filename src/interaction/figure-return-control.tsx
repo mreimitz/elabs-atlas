@@ -37,11 +37,12 @@ export function FigureReturnControl() {
       className="max-w-[calc(100%-2rem)] @3xl:max-w-[16rem]"
     >
       <Button
-        variant="outline"
+        // DG-164 S5: a labelled control that is not the accent is the gray plate.
+        variant="secondary"
         size="sm"
         title={label}
         onClick={returnToFigure}
-        className="max-w-full bg-surface-elevated [@media(pointer:coarse)]:h-11"
+        className="max-w-full [@media(pointer:coarse)]:h-11"
       >
         <ArrowLeft aria-hidden="true" />
         <span className="min-w-0 truncate">{label}</span>

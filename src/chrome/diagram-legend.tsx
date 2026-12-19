@@ -118,8 +118,9 @@ const PROVIDER_LABEL_OVERRIDE: Record<string, string> = {
 /**
  * The legend's one control: RS-24's labelled 32 px row, 44 px under a coarse pointer (DG-285).
  */
+// DG-164 S5: the trigger is the gray plate (`secondary`), the panel's labelled header row.
 const TRIGGER_CLASS =
-  "focus-ring-inset flex h-8 w-full shrink-0 items-center justify-between gap-1.5 rounded-none px-2.5 py-0 text-meta font-medium text-foreground hover:bg-accent [@media(pointer:coarse)]:h-11";
+  "focus-ring-inset flex h-8 w-full shrink-0 items-center justify-between gap-1.5 rounded-none px-2.5 py-0 text-meta font-medium [@media(pointer:coarse)]:h-11";
 
 /** Wave-2 review M1: the user's own open/closed choice, kept for the browser session. */
 const OPEN_KEY = "diagram-legend-open";
@@ -839,7 +840,7 @@ export function DiagramLegend({
             className={TRIGGER_CLASS}
             data-slot="diagram-legend-trigger"
             size="sm"
-            variant="ghost"
+            variant="secondary"
             onClick={() => setSheetOpen(true)}
           >
             {LABELS.trigger}
@@ -853,7 +854,7 @@ export function DiagramLegend({
               className={TRIGGER_CLASS}
               data-slot="diagram-legend-trigger"
               size="sm"
-              variant="ghost"
+              variant="secondary"
             >
               {LABELS.trigger}
               {/* The panel grows upward: up opens it, down folds it back to this row. */}

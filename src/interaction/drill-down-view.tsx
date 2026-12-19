@@ -201,7 +201,7 @@ export function DrillDownView({
           <Text>
             {"error" in target ? target.error : compiled?.issues[0]?.message}
           </Text>
-          <Button variant="outline" onClick={() => backFromDrill()}>
+          <Button variant="secondary" onClick={() => backFromDrill()}>
             {LABELS.back}
           </Button>
         </div>
@@ -439,7 +439,7 @@ function DrillCanvas({
             className="absolute end-2 top-2 z-10 flex max-h-[calc(100%-1rem)] w-72 max-w-[calc(100%-1rem)] flex-col gap-3 overflow-y-auto rounded-md bg-popover p-4 shadow-ring-md"
           >
             <Button
-              variant="ghost"
+              variant="secondary"
               size="sm"
               className="self-end"
               onClick={() => {

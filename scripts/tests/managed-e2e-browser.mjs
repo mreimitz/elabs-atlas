@@ -115884,6 +115884,44 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
   });
   const yamlPane = admin.locator('[data-slot="document-authoring-toolbar"]');
   /**
+   * DG-164 S5 (RS-12 proposal §5, criterion 1): the bar's controls a person counts, from the
+   * view switches to the end, as drawn: each button or link is one, the lens switch's choices
+   * are one together, and the app's own Feedback, Inbox and Theme (in every bar) are not counted.
+   */
+  const barControls = () =>
+    toolbar.evaluate((bar) => {
+      const start = bar.querySelector('[data-slot="diagram-view-controls"]');
+      const names = [];
+      const switches = new Set();
+      for (const element of bar.querySelectorAll("button, a[href]")) {
+        if (
+          !start ||
+          !(
+            start.contains(element) ||
+            start.compareDocumentPosition(element) &
+              Node.DOCUMENT_POSITION_FOLLOWING
+          )
+        )
+          continue;
+        if (
+          !element.getClientRects().length ||
+          getComputedStyle(element).visibility === "hidden"
+        )
+          continue;
+        const name = element.getAttribute("aria-label") ?? "";
+        const slot = element.getAttribute("data-slot") ?? "";
+        if (/feedback|inbox|theme/i.test(`${slot} ${name}`)) continue;
+        const lens = element.closest('[data-slot="lens-control"]');
+        if (lens) {
+          if (!switches.has(lens)) names.push("Lens");
+          switches.add(lens);
+          continue;
+        }
+        names.push(name || slot || element.textContent.trim());
+      }
+      return names;
+    });
+  /**
    * The diagram bar (owner decision 2026-11-01, Q6) at 1718 and 1280 px: direction and node
    * style behind one menu that says whose setting it changes, no Promote icon among the canvas
    * controls (it is in More). Reading, that menu is View options; editing (DG-164 S2, owner
@@ -115907,6 +115945,16 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
           ).toHaveCount(0);
         },
       );
+      if (width === 1718) {
+        const limit = mode === "edit" ? 12 : 8;
+        await expect(toolbar).toHaveAttribute("aria-busy", "false");
+        const names = await barControls();
+        check(
+          `${where}: at most ${limit} controls in the bar (DG-164, RS-12 proposal §5)`,
+          names.length <= limit,
+          `${names.length}: ${names.join(", ")}`,
+        );
+      }
       check(
         `${where}: no Promote icon among the canvas controls`,
         (await toolbar
@@ -116102,6 +116150,36 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
         },
       );
     }
+    // DG-164 S5 (criterion 6): at phone width the bar folds its tools into Diagram options and
+    // fits the screen, reading and editing, in both themes.
+    await admin.setViewportSize({ width: 390, height: 844 });
+    const phone = `${who} (diagram bar, ${mode}, 390, ${theme})`;
+    await verify(
+      `${phone}: the tools fold into Diagram options and the bar fits the screen`,
+      async () => {
+        await expect(
+          toolbar.getByRole("button", { name: "Diagram options", exact: true }),
+        ).toBeVisible({ timeout: 30000 });
+        await expect(toolbar).toHaveAttribute("aria-busy", "false");
+        await expect
+          .poll(() =>
+            toolbar.evaluate((bar) => bar.scrollWidth <= bar.clientWidth + 1),
+          )
+          .toBe(true);
+      },
+    );
+    {
+      const names = await barControls();
+      check(
+        `${phone}: at most ${mode === "edit" ? 12 : 8} controls in the bar`,
+        names.length <= (mode === "edit" ? 12 : 8),
+        `${names.length}: ${names.join(", ")}`,
+      );
+    }
+    await expect
+      .poll(() => appliedTheme(admin), { timeout: 10000 })
+      .toBe(theme);
+    await shot(admin, `dg164-bar-${mode}-390-${theme}`);
     await admin.setViewportSize({ width: 1718, height: 900 });
     await admin.waitForTimeout(400);
   };

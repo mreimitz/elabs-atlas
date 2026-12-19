@@ -184,6 +184,9 @@ test("Back returns through the link's own Back step and focuses the figure", asy
   assert.equal(active?.figure, 2);
   assert.equal(window.history.state?.[m.FIGURE_RETURN_STATE], active.id);
   assert.equal(view.control()?.textContent, "Back to API reference · Figure 2");
+  // DG-164 S5: a labelled control that is not the accent is the gray plate, never an outline.
+  assert.match(view.control().className, /(?<![-:\w])bg-secondary(?![-/\w])/);
+  assert.doesNotMatch(view.control().className, /(^| )border( |$)/);
   // A lens switch rewrites the address in place (`lens-store.ts`) and keeps the state.
   window.history.replaceState(
     window.history.state,

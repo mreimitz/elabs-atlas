@@ -99,6 +99,24 @@ async function mount(element, nodes = []) {
   };
 }
 
+/** DG-164 S5: a labelled control that is not the accent is the gray plate: `bg-secondary`, no
+ * border, no outline, never the ghost's bare hover. */
+function assertGrayPlate(button, name) {
+  assert.ok(button, `${name} renders`);
+  const classes = button.className;
+  assert.match(
+    classes,
+    /(?<![-:\w])bg-secondary(?![-/\w])/,
+    `${name} is the gray plate`,
+  );
+  assert.doesNotMatch(classes, /(^| )border( |$)/, `${name} has no border`);
+  assert.doesNotMatch(
+    classes,
+    /(^| )hover:bg-accent( |$)/,
+    `${name} is no ghost`,
+  );
+}
+
 const click = (el) =>
   act(async () => {
     el.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
@@ -185,6 +203,48 @@ test("the legend starts closed and its row is 32 px, 44 px under a coarse pointe
   } finally {
     await legend.close();
     sessionStorage.clear();
+  }
+});
+
+test("DG-164 S5: the canvas's labelled controls are the gray plate: Details, Legend, Exit presentation", async () => {
+  phone = false;
+  sessionStorage.clear();
+  const card = await mount(
+    h(m.TitleBlock, {
+      title: "Checkout",
+      description: "How an order reaches the warehouse.",
+      meta: "Atlas · 3 nodes · 2 flows",
+    }),
+  );
+  try {
+    assertGrayPlate(
+      card.host.querySelector('[data-slot="diagram-title-details-toggle"]'),
+      "Details",
+    );
+  } finally {
+    await card.close();
+  }
+  for (const onPhone of [false, true]) {
+    phone = onPhone;
+    const nodes = [zone("a", "customer"), zone("b", "saas")];
+    const legend = await mount(h(m.DiagramLegend, { mode: "auto" }), nodes);
+    try {
+      assertGrayPlate(
+        legend.host.querySelector('[data-slot="diagram-legend-trigger"]'),
+        onPhone ? "Legend (phone)" : "Legend",
+      );
+    } finally {
+      await legend.close();
+    }
+  }
+  phone = false;
+  const exit = await mount(h(m.ExitButton));
+  try {
+    const button = exit.host.querySelector("button");
+    assert.equal(button?.textContent, "Exit presentation");
+    assertGrayPlate(button, "Exit presentation");
+  } finally {
+    await exit.close();
   }
 });
 

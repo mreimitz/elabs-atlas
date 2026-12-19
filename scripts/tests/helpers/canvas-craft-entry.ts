@@ -6,6 +6,8 @@ export {
   LEGEND_SHEET_QUERY,
 } from "../../../src/chrome/diagram-legend";
 export { CanvasNavigation } from "../../../src/chrome/canvas-navigation";
+// DG-164 S5: the presentation's way out, a gray plate like the canvas's other labelled controls.
+export { ExitButton } from "../../../src/interaction/canvas-overlays";
 export { ArchNodeLayout } from "../../../src/nodes/service-node";
 export { CompositeNode } from "../../../src/nodes/composite-node";
 export { CLUSTER_CLASS } from "../../../src/edges/edge-label-size";

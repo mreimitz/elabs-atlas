@@ -26,10 +26,11 @@ export interface InteractionOverlaysProps {
   storyScene?: boolean;
 }
 
-/** The way out of presentation mode. */
-function ExitButton() {
+/** The way out of presentation mode: the gray plate (DG-164 S5), never an outline. Exported for
+ * the tests. */
+export function ExitButton() {
   return (
-    <Button variant="outline" size="sm" onClick={exitPresentation}>
+    <Button variant="secondary" size="sm" onClick={exitPresentation}>
       <Minimize2 aria-hidden="true" />
       {OVERLAY_LABELS.exit}
     </Button>

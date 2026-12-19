@@ -380,11 +380,12 @@ export function TitleBlock({
                   <Button
                     aria-controls={detailsId}
                     aria-expanded={detailsOpen}
-                    className="-ms-1.5 h-8 self-start px-1.5 text-meta font-medium [@media(pointer:coarse)]:h-11"
+                    className="h-8 self-start text-meta font-medium [@media(pointer:coarse)]:h-11"
                     data-diagram-export="exclude"
                     data-slot="diagram-title-details-toggle"
                     size="sm"
-                    variant="ghost"
+                    // DG-164 S5: a labelled control that is not the accent is the gray plate.
+                    variant="secondary"
                     onClick={() => setDetailsFor(detailsOpen ? null : identity)}
                   >
                     {TITLE_LABELS.details}

@@ -85,7 +85,7 @@ export function DrillBreadcrumb({
       {openPath ? (
         <Button
           size="sm"
-          variant="outline"
+          variant="secondary"
           onClick={() => openDoc(openPath, { mode: "view" })}
         >
           {DRILL_LABELS.open}

@@ -637,3 +637,38 @@ test("DG-164 S4: the diagram bar's tools take their names and keys from the diag
     assert.equal(keysOf(edit, tools[id].label), ui.toolAriaKeys(id), id);
   assert.equal(keysOf(edit, "Done"), ui.toolAriaKeys("edit"));
 });
+
+/**
+ * The bar's controls a person counts, from the view switches to the end: each button or link is
+ * one, a switch's choices are one together, and the app's own Feedback, Inbox and Theme (in
+ * every bar, not the diagram's) are not counted.
+ */
+function controlsOf(bar) {
+  const tail = bar.slice(bar.indexOf('data-slot="diagram-view-controls"'));
+  const names = [];
+  let inSwitch = false;
+  for (const match of tail.matchAll(/<(button|a)\b([^>]*)>/g)) {
+    const label = /aria-label="([^"]+)"/.exec(match[2])?.[1] ?? "";
+    const slot = /data-slot="([^"]+)"/.exec(match[2])?.[1] ?? "";
+    if (/feedback|inbox|theme/i.test(`${slot} ${label}`)) continue;
+    const choice = /role="radio"/.test(match[2]);
+    if (choice && inSwitch) continue;
+    inSwitch = choice;
+    names.push(choice ? "Lens" : label || slot || "?");
+  }
+  return names;
+}
+
+test("DG-164 S5 (RS-12 proposal §5, criterion 1): a diagram's bar holds at most 8 controls reading and 12 editing", () => {
+  // Comments draws only where the hosted page has comments; the static bar leaves it out, so
+  // one place is kept for it. The hosted walk counts the live bar with it.
+  const view = controlsOf(barOf(render("diagram", "view")));
+  assert.ok(view.length + 1 <= 8, `reading: ${view.join(", ")} and Comments`);
+  const edit = controlsOf(barOf(render("diagram", "edit")));
+  assert.ok(edit.length + 1 <= 12, `editing: ${edit.join(", ")} and Comments`);
+  assert.equal(
+    edit.filter((name) => name === "Lens").length,
+    1,
+    "one lens switch",
+  );
+});

@@ -303,9 +303,13 @@ const DESIGN_SECTIONS = Object.freeze({
  * until DG-610 decides whether administrators allow design systems in Public (400).
  */
 export const FOLDER_SYSTEM_PUBLIC_RULE = "folder-design-system-public";
-/** Whether package document `doc` (`followerCandidates`) is the workspace's, not a person's draft. */
+/**
+ * Whether package document `doc` (`followerCandidates`) is the workspace's (an official system in
+ * the Design area), not a person's draft or a design system in a folder. DG-611: a folder system
+ * is published too, so a publication no longer tells; where it lies does.
+ */
 export const inDesignArea = (doc) =>
-  Boolean(doc.publicationId) || doc.slot === DESIGN_SECTIONS.theme.slot;
+  doc.designArea === true || doc.slot === DESIGN_SECTIONS.theme.slot;
 
 export function createContentServices(config) {
   const c = createServiceContext(config),

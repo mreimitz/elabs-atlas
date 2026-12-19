@@ -18,6 +18,7 @@ import {
   withMember,
 } from "../../server/managed/design-packages.mjs";
 import { planPackageBackfill } from "../../server/managed/design-package-backfill.mjs";
+import { inDesignArea } from "../../server/managed/content-services.mjs";
 
 const valid = {
   package: "corporate",
@@ -550,5 +551,28 @@ test("DG-611: follow, the front-matter word for the folder's design system, is n
   assert.equal(
     parsePackage(packageText({ ...valid, package: "follow" })).manifest,
     null,
+  );
+});
+
+test("DG-611: a published design system in a folder is not the workspace's own", () => {
+  const candidate = (extra) => ({
+    documentId: "d",
+    publicationId: null,
+    slot: null,
+    designArea: false,
+    ...extra,
+  });
+  // A folder system with a publication: neither its name nor its package counts as official.
+  assert.equal(inDesignArea(candidate({ publicationId: "p" })), false);
+  // A person's draft in a Personal folder.
+  assert.equal(inDesignArea(candidate()), false);
+  // An official package, published or not, in Design › Themes or deeper in the Design area.
+  assert.equal(
+    inDesignArea(candidate({ slot: "design-themes", designArea: true })),
+    true,
+  );
+  assert.equal(
+    inDesignArea(candidate({ publicationId: "p", designArea: true })),
+    true,
   );
 });

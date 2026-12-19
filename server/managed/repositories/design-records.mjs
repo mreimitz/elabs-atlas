@@ -95,14 +95,16 @@ export function designRecordRepositories(tx) {
        * the revision that resolves: the current publication's, else the head. Whoever calls
        * this decides what of them a person may see. `slot` is the fixed folder the document lies
        * directly in, or null. DG-552: the documents `first` names come before the newest, so the
-       * bound never drops one.
+       * bound never drops one. DG-611: `designArea` says whether it lies in the Design area at any
+       * depth (an official system), not in a Personal or team folder (a folder system).
        */
       async followerCandidates({ kind, limit, first = [] }) {
         if (typeof kind !== "string") throw new StoreError("invalid-input");
         const chosen = ids(first);
         return (
           await tx.query(
-            `SELECT d.id,d.kind,d.title,d.owner_id,d.head_revision_id,d.publication_id,p.revision_id AS publication_revision_id,f.slot FROM documents d LEFT JOIN publications p ON p.id=d.publication_id LEFT JOIN folders f ON f.id=d.folder_id WHERE d.kind=$1 AND d.deleted_at IS NULL ORDER BY ${chosen.length ? "(d.id = ANY($3::uuid[])) DESC," : ""}d.created_at DESC,d.id DESC LIMIT $2`,
+            `WITH RECURSIVE area AS (SELECT id,0 AS depth FROM folders WHERE slot='design-root' AND deleted_at IS NULL UNION ALL SELECT f.id,area.depth+1 FROM folders f JOIN area ON f.parent_id=area.id WHERE area.depth<256 AND f.deleted_at IS NULL)
+             SELECT d.id,d.kind,d.title,d.owner_id,d.head_revision_id,d.publication_id,p.revision_id AS publication_revision_id,f.slot,(d.folder_id IN (SELECT id FROM area)) AS design_area FROM documents d LEFT JOIN publications p ON p.id=d.publication_id LEFT JOIN folders f ON f.id=d.folder_id WHERE d.kind=$1 AND d.deleted_at IS NULL ORDER BY ${chosen.length ? "(d.id = ANY($3::uuid[])) DESC," : ""}d.created_at DESC,d.id DESC LIMIT $2`,
             [kind, bound(limit) + 1, ...(chosen.length ? [chosen] : [])],
           )
         ).rows.map((row) => ({
@@ -114,6 +116,7 @@ export function designRecordRepositories(tx) {
           publicationId: row.publication_id,
           revisionId: row.publication_revision_id ?? row.head_revision_id,
           slot: row.slot ?? null,
+          designArea: row.design_area === true,
         }));
       },
       /** DG-326: title and owner of documents `documentIds`: a Map from id to `{ title, ownerId }`. */

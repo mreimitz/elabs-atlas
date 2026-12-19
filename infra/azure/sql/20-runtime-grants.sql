@@ -599,6 +599,11 @@ GRANT SELECT, INSERT ON public.document_publication_designs TO atlas_runtime;
 -- INSERT only, the immutability triggers refuse every change and removal.
 -- The Design area's default choice (DG-329) appends further rows the same way.
 GRANT SELECT, INSERT ON public.design_defaults TO atlas_runtime;
+-- DG-611 (schema 163): a folder's design system. Setting it inserts the
+-- folder's row or rewrites it (package_id, set_by, set_at); clearing it
+-- deletes the row. Every resolution reads it. The backup role has no access
+-- yet (content-coverage.mjs: open).
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.folder_design_systems TO atlas_runtime;
 -- DG-547 (schema 138): theme packages. A member's package membership, the
 -- member publications each package publication froze, and the package
 -- version content reached at approval are written once (the backfill, the

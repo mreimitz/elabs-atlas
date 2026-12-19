@@ -1,0 +1,174 @@
+import { StoreError } from "../store-errors.mjs";
+import { historySchema } from "./common.mjs";
+
+/** The most folders or documents one batched lookup takes. */
+export const MAX_FOLDER_DESIGN_BATCH = 2000;
+/** The deepest folder walk a nearest lookup takes (the folder tree's own bound is lower). */
+export const MAX_FOLDER_DESIGN_DEPTH = 256;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const uuid = (value) => {
+  if (typeof value !== "string" || !UUID.test(value))
+    throw new StoreError("invalid-input");
+  return value;
+};
+const ids = (values) => {
+  if (!Array.isArray(values) || values.length > MAX_FOLDER_DESIGN_BATCH)
+    throw new StoreError("invalid-input");
+  return [...new Set(values.map(uuid))];
+};
+const setting = (row) =>
+  row
+    ? {
+        folderId: row.folder_id,
+        packageId: row.package_id,
+        setBy: row.set_by,
+        setAt: new Date(row.set_at).toISOString(),
+      }
+    : null;
+// The nearest live setting of each start folder: the walk goes up `parent_id` from every start
+// (depth 0 is the start itself) and keeps, per start, the setting at the least depth whose
+// package is a live design-package document. A package in the Trash is passed over, so its
+// folders follow the next folder up.
+const NEAREST = `WITH RECURSIVE walk AS (
+    SELECT f.id AS start_id, f.id AS folder_id, f.parent_id, 0 AS depth FROM folders f WHERE f.id = ANY($1::uuid[])
+    UNION ALL
+    SELECT walk.start_id, p.id, p.parent_id, walk.depth + 1 FROM walk JOIN folders p ON p.id = walk.parent_id WHERE walk.depth < $2
+  )
+  SELECT DISTINCT ON (walk.start_id) walk.start_id, s.folder_id, s.package_id, s.set_by, s.set_at, walk.depth
+    FROM walk JOIN folder_design_systems s ON s.folder_id = walk.folder_id
+    JOIN documents d ON d.id = s.package_id AND d.kind = 'design-package' AND d.deleted_at IS NULL
+   ORDER BY walk.start_id, walk.depth`;
+
+/**
+ * DG-611 (RS-50 output 2026-12-19 §3; migration 163): a folder's design system, one row per
+ * folder that names one. Nothing here decides who may read or set what
+ * (folder-design-system-services.mjs does); every write takes the caller's audit row and
+ * appends it in the same transaction. On an older schema (an upgrade suite's, before 163)
+ * every read answers as if no folder named a design system, and every write is
+ * `unavailable`.
+ */
+export function folderDesignSystemRepositories(tx) {
+  const present = async () => (await historySchema(tx)).folderDesignSystems;
+  const requireAudit = (audit) => {
+    if (!audit?.actorId || !audit?.action || !audit?.requestId)
+      throw new StoreError("invalid-input");
+  };
+  const repository = {
+    /** Folder `folderId`'s own setting `{ folderId, packageId, setBy, setAt }`, or null. */
+    async get(folderId) {
+      uuid(folderId);
+      if (!(await present())) return null;
+      return setting(
+        (
+          await tx.query(
+            "SELECT folder_id,package_id,set_by,set_at FROM folder_design_systems WHERE folder_id=$1",
+            [folderId],
+          )
+        ).rows[0],
+      );
+    },
+    /**
+     * Sets folder `folderId`'s design system to package document `packageId` (inserting or
+     * rewriting its row) and appends `audit` (`{ actorId, action, requestId, details }`) for
+     * the folder. Answers the setting and the one it replaced (`was`, or null).
+     */
+    async set({ folderId, packageId, audit }) {
+      tx.write();
+      uuid(folderId);
+      uuid(packageId);
+      requireAudit(audit);
+      if (!(await present())) throw new StoreError("unavailable");
+      const was = setting(
+        (
+          await tx.query(
+            "SELECT folder_id,package_id,set_by,set_at FROM folder_design_systems WHERE folder_id=$1",
+            [folderId],
+          )
+        ).rows[0],
+      );
+      const value = setting(
+        (
+          await tx.query(
+            "INSERT INTO folder_design_systems(folder_id,package_id,set_by,set_at) VALUES($1,$2,$3,clock_timestamp()) ON CONFLICT (folder_id) DO UPDATE SET package_id=EXCLUDED.package_id,set_by=EXCLUDED.set_by,set_at=EXCLUDED.set_at RETURNING folder_id,package_id,set_by,set_at",
+            [folderId, packageId, uuid(audit.actorId)],
+          )
+        ).rows[0],
+      );
+      await tx.audit.append({ ...audit, resourceId: folderId });
+      return { value, was };
+    },
+    /**
+     * Clears folder `folderId`'s design system and appends `audit` for the folder. Answers the
+     * setting it removed, or null when the folder named none (no audit row then).
+     */
+    async clear({ folderId, audit }) {
+      tx.write();
+      uuid(folderId);
+      requireAudit(audit);
+      if (!(await present())) throw new StoreError("unavailable");
+      const was = setting(
+        (
+          await tx.query(
+            "DELETE FROM folder_design_systems WHERE folder_id=$1 RETURNING folder_id,package_id,set_by,set_at",
+            [folderId],
+          )
+        ).rows[0],
+      );
+      if (was) await tx.audit.append({ ...audit, resourceId: folderId });
+      return was;
+    },
+    /**
+     * The nearest live setting of each folder of `folderIds` (the folder itself first, then
+     * each ancestor up): a Map from start folder ID to `{ folderId, packageId, setBy, setAt,
+     * depth }`, `folderId` the supplying folder and `depth` its distance (0: the start
+     * itself). A folder with no such setting is absent. One statement.
+     */
+    async nearest(folderIds) {
+      const starts = ids(folderIds);
+      const out = new Map();
+      if (!starts.length || !(await present())) return out;
+      for (const row of (
+        await tx.query(NEAREST, [starts, MAX_FOLDER_DESIGN_DEPTH])
+      ).rows)
+        out.set(row.start_id, { ...setting(row), depth: Number(row.depth) });
+      return out;
+    },
+    /**
+     * `nearest` for the folders of documents `documentIds`: a Map from document ID to the
+     * nearest live setting of its folder. Two statements at most.
+     */
+    async forDocuments(documentIds) {
+      const docs = ids(documentIds);
+      const out = new Map();
+      if (!docs.length || !(await present())) return out;
+      const rows = (
+        await tx.query(
+          "SELECT id,folder_id FROM documents WHERE id = ANY($1::uuid[])",
+          [docs],
+        )
+      ).rows;
+      const nearest = await repository.nearest([
+        ...new Set(rows.map((r) => r.folder_id)),
+      ]);
+      for (const row of rows) {
+        const found = nearest.get(row.folder_id);
+        if (found) out.set(row.id, found);
+      }
+      return out;
+    },
+    /** The folders whose own setting names package `packageId`, at most `limit` (+1). */
+    async foldersOf(packageId, { limit = 500 } = {}) {
+      uuid(packageId);
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 10000)
+        throw new StoreError("invalid-input");
+      if (!(await present())) return [];
+      return (
+        await tx.query(
+          "SELECT folder_id FROM folder_design_systems WHERE package_id=$1 ORDER BY folder_id LIMIT $2",
+          [packageId, limit + 1],
+        )
+      ).rows.map((row) => row.folder_id);
+    },
+  };
+  return { folderDesignSystems: repository };
+}

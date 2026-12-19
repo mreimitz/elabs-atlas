@@ -1525,3 +1525,51 @@ test("theme packages: a package whose member numbers are above its own follows o
       "1.4.0",
     ]);
 });
+
+test("DG-611: the folder step, own choice first, then the folder's system, then the default", async () => {
+  const { FOLLOW, folderChoice, folderStep, followsFolder } = await import(
+    "../../src/spec/theme-resolution.mjs"
+  );
+  const system = {
+    name: "house-pack",
+    members: [
+      { kind: "theme", name: "zeta" },
+      { kind: "theme", name: "alpha" },
+      { kind: "story-template", name: "house-pack" },
+      { kind: "story-template", name: "aaa" },
+    ],
+  };
+  assert.equal(followsFolder("diagram", {}), true);
+  assert.equal(followsFolder("diagram", { theme: FOLLOW }), true);
+  assert.equal(followsFolder("diagram", { theme: " " }), true);
+  assert.equal(followsFolder("diagram", { theme: "corporate" }), false);
+  assert.equal(followsFolder("theme", {}), false);
+  assert.equal(followsFolder("story-template", {}), false);
+  // The member named like the package wins, else the first by name.
+  assert.deepEqual(folderChoice("story", system), {
+    key: "template",
+    kind: "story-template",
+    name: "house-pack",
+  });
+  assert.equal(folderChoice("diagram", system).name, "alpha");
+  assert.equal(folderChoice("document", system), null);
+  assert.deepEqual(folderStep("diagram", { theme: "own", x: 1 }, system), {
+    step: "own",
+    data: { theme: "own", x: 1 },
+  });
+  assert.deepEqual(folderStep("diagram", { theme: FOLLOW, x: 1 }, system), {
+    step: "folder",
+    data: { theme: "alpha", x: 1 },
+  });
+  assert.deepEqual(folderStep("document", { design: FOLLOW }, system), {
+    step: "default",
+    data: {},
+  });
+  assert.deepEqual(folderStep("story", {}, null), {
+    step: "default",
+    data: {},
+  });
+  // `follow` is never read as a design's name.
+  assert.equal(contentLinks("diagram", { theme: FOLLOW }).theme, null);
+  assert.equal(contentLinks("story", { template: FOLLOW }).design, null);
+});

@@ -54,9 +54,12 @@
  * - `clearDesignResolutionCache()` for tests.
  */
 import {
+  CHOICE_KEY,
   contentLinks,
   createDesignIndex,
   effectiveManifest,
+  folderStep,
+  followsFolder,
   resolveTheme,
   selectPublication,
 } from "../../src/spec/theme-resolution.mjs";
@@ -371,7 +374,14 @@ async function visitedIndex(
   { entries, current, chosen, packages = [] },
   { readable, subjects },
 ) {
-  const decisions = createDecisions(tx, readable);
+  // DG-611: the current publication of every package a subject's nearest folder names, and the
+  // publications a reader of that subject may read through it (`folderGrants`).
+  const folderSystems = currentPackages(packages, subjects);
+  const granted = folderGrants(folderSystems);
+  const decisions = createDecisions(
+    tx,
+    granted.size ? grantedReader(readable, granted) : readable,
+  );
   const nameOf = async (kind) => {
     const entry = current.get(chosen[kind]);
     return entry &&
@@ -393,15 +403,25 @@ async function visitedIndex(
     if (!kind) continue;
     if (kind === "story-template" || kind === "document-design")
       designs.add(`${kind}\u0000${subject.data?.[NAME_KEY[kind]]}`);
-    const { design } = contentLinks(kind, subject.data);
+    const { design } = contentLinks(
+      kind,
+      folderStep(
+        kind,
+        subject.data,
+        folderSystems.get(subject.folder?.packageId) ?? null,
+      ).data,
+    );
     if (design) designs.add(`${design.kind}\u0000${design.name}`);
     else if (kind === "story" && defaults.storyDesign)
       designs.add(`story-template\u0000${defaults.storyDesign}`);
     else if (kind === "document" && defaults.documentDesign)
       designs.add(`document-design\u0000${defaults.documentDesign}`);
   }
-  const reached = packages.filter((entry) =>
-    entry.members.some((m) => designs.has(`${m.kind}\u0000${m.name}`)),
+  const reached = packages.filter(
+    (entry) =>
+      entry.members.some((m) => designs.has(`${m.kind}\u0000${m.name}`)) ||
+      // DG-611: a diagram following a folder reaches the package's theme by name only.
+      [...folderSystems.values()].some((f) => f.name === entry.name),
   );
   const of = (kind) => entries.filter((entry) => entry.kind === kind);
   return {
@@ -417,6 +437,103 @@ async function visitedIndex(
     packages: reached,
     byPublication: new Map(entries.map((e) => [e.publicationId, e])),
     decisions,
+    folderSystems,
+  };
+}
+
+/**
+ * DG-611: the current publication of each package document a subject's nearest folder names
+ * (`subject.folder.packageId`): a Map from package document ID to `{ documentId, publicationId,
+ * name, members }`. A package with no current publication is absent, so its folders follow
+ * the workspace default until it is published.
+ */
+function currentPackages(packages, subjects) {
+  const wanted = new Set(
+    subjects.map((s) => s.folder?.packageId).filter((id) => id),
+  );
+  const out = new Map();
+  if (!wanted.size) return out;
+  for (const entry of packages)
+    if (entry.current && wanted.has(entry.documentId))
+      out.set(entry.documentId, {
+        documentId: entry.documentId,
+        publicationId: entry.publicationId,
+        name: entry.name,
+        members: entry.members,
+      });
+  return out;
+}
+
+/**
+ * DG-611 (RS-50 output 2026-12-19 §2: readers of an asset read the resolved values of its design
+ * system): the publications a reader of a following subject may read through it, the folder
+ * package's current publication and the member publications it froze. Only subjects the caller
+ * has already authorized carry a `folder` (resolvePublications: the caller checks each
+ * subject's `publication.read`), so this grants nothing past what those subjects draw with.
+ */
+function folderGrants(folderSystems) {
+  const out = new Set();
+  for (const system of folderSystems.values()) {
+    out.add(system.publicationId);
+    for (const m of system.members) out.add(m.publicationId);
+  }
+  return out;
+}
+
+const grantedReaders = new WeakMap();
+/** `readable` that also answers true for every publication of `granted` (memoised per reader). */
+function grantedReader(readable, granted) {
+  let byGrant = grantedReaders.get(readable);
+  if (!byGrant) grantedReaders.set(readable, (byGrant = new Map()));
+  const key = [...granted].sort().join(",");
+  let reader = byGrant.get(key);
+  if (!reader) {
+    reader = async (p) => granted.has(p?.publicationId) || readable(p);
+    byGrant.set(key, reader);
+  }
+  return reader;
+}
+
+/**
+ * DG-611: the step a subject's design comes from and its front matter for that step: `{ step,
+ * data, folder }` (`folderStep`). As approved, content that follows keeps the design its
+ * approval recorded (owner 2026-12-19: a later change of folder or design system never changes
+ * approved content silently), so a folder-aware subject (one that carries `folder`, set or
+ * null) with a recorded design of its kind resolves that name, step `as-approved`.
+ */
+function subjectStep(kind, data, subject, loaded, view) {
+  const system = loaded.folderSystems?.get(subject.folder?.packageId) ?? null;
+  const key = CHOICE_KEY[kind];
+  if (
+    view === "as-approved" &&
+    key &&
+    subject.folder !== undefined &&
+    followsFolder(kind, data)
+  ) {
+    const record =
+      kind === "story"
+        ? subject.records?.template
+        : kind === "document"
+          ? subject.records?.design
+          : subject.records?.theme;
+    if (typeof record?.name === "string")
+      return {
+        step: "as-approved",
+        data: { ...data, [key]: record.name },
+        folder: null,
+      };
+  }
+  const found = folderStep(kind, data, system);
+  return {
+    ...found,
+    folder:
+      found.step === "folder"
+        ? {
+            folderId: subject.folder.folderId,
+            packageId: system.documentId,
+            name: system.name,
+          }
+        : null,
   };
 }
 
@@ -431,7 +548,15 @@ async function visitedIndex(
 export async function resolveSubject(subject, loaded, { view = "live" } = {}) {
   const kind = RESOLVER_KIND[subject.kind];
   if (!kind) return null;
-  const data = isObject(subject.data) ? { ...subject.data } : {};
+  // DG-611: the asset's own choice, else the nearest folder's design system, else the defaults.
+  const step = subjectStep(
+    kind,
+    isObject(subject.data) ? subject.data : {},
+    subject,
+    loaded,
+    view,
+  );
+  const data = { ...step.data };
   const used = [];
   if (
     kind === "story" &&
@@ -465,7 +590,12 @@ export async function resolveSubject(subject, loaded, { view = "live" } = {}) {
         publicationId: subject.publicationId ?? null,
       },
       loaded.index,
-      { defaultTheme: loaded.defaults.theme, view, used: rests },
+      {
+        defaultTheme: loaded.defaults.theme,
+        view,
+        used: rests,
+        folder: step.folder,
+      },
     ),
   );
   const themeLinked =
@@ -480,7 +610,19 @@ export async function resolveSubject(subject, loaded, { view = "live" } = {}) {
     result.theme.name === loaded.defaults.theme
   )
     used.push("theme");
-  return { ...result, defaults: used };
+  return {
+    ...result,
+    defaults: used,
+    ...(CHOICE_KEY[kind]
+      ? {
+          source: {
+            step: step.step,
+            folderId: step.folder?.folderId ?? null,
+            packageId: step.folder?.packageId ?? null,
+          },
+        }
+      : {}),
+  };
 }
 
 /** The most artwork pieces an effective theme lists (`EffectiveTheme.effective.artwork`). */
@@ -538,6 +680,8 @@ export function presentResolution(resolution, { artworkFallback = null } = {}) {
     chain: resolution.chain.map((link) => ({ ...link })),
     problems: resolution.problems.map((p) => ({ ...p })),
     defaults: [...resolution.defaults],
+    // DG-611: which step the design came from (content kinds only).
+    ...(resolution.source ? { source: { ...resolution.source } } : {}),
     effective,
     root: emitThemeRoot(effective),
   };
@@ -569,31 +713,60 @@ export async function resolvePublications(
     (row) => row.live && RESOLVER_KIND[row.kind],
   );
   const known = await publicationFacts(tx, rows);
+  const folders = await nearestFolders(tx, rows);
+  const subjectOf = (row) => {
+    const fact = known.get(row.publicationId);
+    return {
+      kind: row.kind,
+      data: fact?.data ?? null,
+      records: fact?.records ?? null,
+      publicationId: row.publicationId,
+      ...folderOf(folders, row),
+    };
+  };
   const loaded = await loadVisitedIndex(tx, {
     readable,
     tenantId,
-    subjects: rows.map((row) => ({
-      kind: row.kind,
-      data: known.get(row.publicationId)?.data ?? null,
-    })),
+    subjects: rows.map(subjectOf),
   });
-  for (const row of rows) {
-    const fact = known.get(row.publicationId);
+  for (const row of rows)
     out.set(
       row.publicationId,
-      await resolveSubject(
-        {
-          kind: row.kind,
-          data: fact?.data ?? null,
-          records: fact?.records ?? null,
-          publicationId: row.publicationId,
-        },
-        loaded,
-        { view },
-      ),
+      await resolveSubject(subjectOf(row), loaded, { view }),
     );
-  }
   return out;
+}
+
+/**
+ * DG-611: the nearest folder design system of each content row's document (`{ documentId,
+ * kind }`; a design or a theme has none): a Map from document ID to `{ folderId, packageId }`,
+ * or null when the store has no folder design systems (a test double, an older schema).
+ */
+export async function nearestFolders(tx, rows) {
+  if (typeof tx.folderDesignSystems?.forDocuments !== "function") return null;
+  const ids = [
+    ...new Set(
+      rows
+        .filter((row) => CHOICE_KEY[RESOLVER_KIND[row.kind]])
+        .map((row) => row.documentId),
+    ),
+  ];
+  return ids.length ? tx.folderDesignSystems.forDocuments(ids) : new Map();
+}
+
+/**
+ * DG-611: `{ folder }` for a subject of `row` (`subject.folder`, read by `resolveSubject`):
+ * `{ folderId, packageId }` of its nearest folder design system, null when none (the subject
+ * is folder-aware and follows the default), or nothing when `folders` is null.
+ */
+export function folderOf(folders, row) {
+  if (folders === null || !CHOICE_KEY[RESOLVER_KIND[row.kind]]) return {};
+  const found = folders.get(row.documentId);
+  return {
+    folder: found
+      ? { folderId: found.folderId, packageId: found.packageId }
+      : null,
+  };
 }
 
 /** The as-approved records of the publication before `number` of `documentId` (or none). */
@@ -682,12 +855,18 @@ async function recordDesigns(
   const records = await previousRecords(tx, documentId, number);
   const data = subjectData(kind, text);
   const designs = await designEntries(tx, tenantId);
+  // DG-611: the approval records what the content draws now, its nearest folder's design system
+  // included; the records themselves are as before.
+  const folder = folderOf(await nearestFolders(tx, [{ documentId, kind }]), {
+    documentId,
+    kind,
+  });
   const loaded = await visitedIndex(
     tx,
     packageVersion ? withProposedDesigns(designs, [], packageVersion) : designs,
     {
       readable: packageVersion ? proposedReader(readable) : readable,
-      subjects: [{ kind, data }],
+      subjects: [{ kind, data, ...folder }],
     },
   );
   const resolution = await resolveSubject(
@@ -696,6 +875,7 @@ async function recordDesigns(
       data,
       records,
       publicationId,
+      ...folder,
     },
     loaded,
     { view: "live" },
@@ -724,7 +904,8 @@ async function recordDesigns(
   // version it resolved, so its live view keeps that major until the story is approved again.
   if (
     kind === "story" &&
-    resolution.defaults.includes("story-template") &&
+    (resolution.defaults.includes("story-template") ||
+      resolution.source?.step === "folder") &&
     designLink?.publicationId &&
     tx.presentationTemplates?.recordStoryTemplate
   ) {

@@ -317,6 +317,12 @@ export const TABLE_COVERAGE = Object.freeze({
     backup: "carried",
     restore: "restored",
   },
+  // DG-611: a folder's design system (migration 163).
+  folder_design_systems: {
+    backup: "open",
+    reason:
+      "a folder's design-system setting; the backup does not carry it yet, so a restored folder follows the workspace default until it is set again",
+  },
   design_defaults: {
     backup: "carried",
     restore: "restored",

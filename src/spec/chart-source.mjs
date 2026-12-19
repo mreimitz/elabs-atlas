@@ -171,11 +171,13 @@ import { checkTable, normalTable, plainTable } from "./chart-table.mjs";
 import { checkMap, normalMap, plainMap } from "./chart-map.mjs";
 import {
   TREE_FORM,
+  isTreeForm,
   checkTree,
   checkTreeOpen,
   normalTree,
   plainTree,
 } from "./chart-tree.mjs";
+import { checkLinks } from "./chart-links.mjs";
 import {
   cardChartSource,
   checkCardChart,
@@ -1643,8 +1645,10 @@ export function validateChart(value) {
       { table, form: value.form },
       TABLE_TOOLS,
     );
-  // DG-565: the tree a driver tree draws; the form needs one.
-  if (!isMissing(value.tree) || value.form === TREE_FORM)
+  // DG-565 part D: a flow and a network read one row per link, from x to series.
+  checkLinks(report, { table, form: value.form, encoding: value.encoding });
+  // DG-565: the tree a driver tree (or, part D, a plain tree) draws; the form needs one.
+  if (!isMissing(value.tree) || isTreeForm(value.form))
     checkTree(
       report,
       value.tree,

@@ -56,6 +56,12 @@ export interface TreeMismatch {
 }
 
 export declare const TREE_FORM: "driver-tree";
+/** DG-565 part D: the plain tree, the same rows without arithmetic. */
+export declare const PLAIN_TREE_FORM: "tree";
+/** The forms whose rows make a tree. */
+export declare const TREE_FORMS: readonly ["driver-tree", "tree"];
+/** Whether form `form` reads its rows as a tree. */
+export declare function isTreeForm(form: string | null | undefined): boolean;
 export declare const TREE_DIRECTIONS: readonly TreeDirection[];
 export declare const TREE_FIELDS: readonly string[];
 export declare const TREE_LIMITS: Readonly<{

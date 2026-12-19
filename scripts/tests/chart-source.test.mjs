@@ -11,6 +11,9 @@ import {
   CARD_DRAWS,
   TABLE_DRAWS,
   TREE_DRAWS,
+  HIERARCHY_DRAWS,
+  FLOW_DRAWS,
+  NETWORK_DRAWS,
   CHART_FORMS,
   CHART_LIMITS,
   CHART_QUESTIONS,
@@ -109,7 +112,7 @@ const VALUE_FIXTURES = [
   ["bad-id", "parts[0].id", change((v) => (v.parts[0].id = "1 chart"))],
   ["duplicate-id", "parts[0].id", change((v) => (v.parts[0].id = "target"))],
   ["unknown-form", "form", change((v) => (v.form = "spiral"))],
-  ["form-not-buildable", "form", change((v) => (v.form = "network"))],
+  ["form-not-buildable", "form", change((v) => (v.form = "slope"))],
   [
     "duplicate-column",
     "data.columns[1].key",
@@ -983,6 +986,10 @@ test("the form catalogue: ten questions, unique forms, buildable ones drawn by a
     else if (form.draws === TABLE_DRAWS)
       assert.equal(form.id, "table-with-small-charts");
     else if (form.draws === TREE_DRAWS) assert.equal(form.id, "driver-tree");
+    // DG-565 part D: the plain tree, the flow and the network, drawn by Atlas's own views.
+    else if (form.draws === HIERARCHY_DRAWS) assert.equal(form.id, "tree");
+    else if (form.draws === FLOW_DRAWS) assert.equal(form.id, "flow");
+    else if (form.draws === NETWORK_DRAWS) assert.equal(form.id, "network");
     else if (form.buildable)
       assert.ok(BLOCK_CHART_TYPES.includes(form.draws), form.id);
     assert.ok(!BLOCK_CHART_TYPES.includes(CARD_DRAWS));
@@ -992,7 +999,8 @@ test("the form catalogue: ten questions, unique forms, buildable ones drawn by a
   for (const question of CHART_QUESTIONS)
     assert.ok(formsForQuestion(question.id).length >= 2, question.label);
   assert.equal(chartForm("line").buildable, true);
-  assert.equal(chartForm("network").buildable, false);
+  assert.equal(chartForm("slope").buildable, false);
+  assert.equal(chartForm("network").buildable, true);
   // DG-565: the driver tree draws the library's tree with Atlas cards.
   assert.equal(chartForm("driver-tree").draws, TREE_DRAWS);
   assert.equal(chartForm("nope"), null);

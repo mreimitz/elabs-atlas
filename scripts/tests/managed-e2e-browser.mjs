@@ -101603,8 +101603,9 @@ async function chartMapWalk(origin, people) {
 
 /**
  * DG-565: a driver tree made from the Create window draws one metric card per item, works out the
- * parents from their drivers and puts the operators on the connectors; a reload draws it again
- * (scripts/tests/helpers/chart-tree-walk.mjs).
+ * parents from their drivers and puts the operators on the connectors; a reload draws it again.
+ * Part D: a flow, a network and a plain tree from their starters draw, and on a phone the flow
+ * and the network are lists (scripts/tests/helpers/chart-tree-walk.mjs).
  */
 async function chartTreeWalk(origin, people) {
   await runChartTreeWalk(origin, {

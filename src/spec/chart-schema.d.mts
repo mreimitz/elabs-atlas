@@ -258,6 +258,12 @@ export declare const CARD_DRAWS: "card";
 export declare const TABLE_DRAWS: "table";
 /** What the driver tree form draws: the chart sheet's own tree of cards (DG-565). */
 export declare const TREE_DRAWS: "tree";
+/** What the plain tree form draws: the sheet's tree of cards without arithmetic (DG-565 D). */
+export declare const HIERARCHY_DRAWS: "hierarchy";
+/** What the flow form draws: bands between stages, one row per link (DG-565 part D). */
+export declare const FLOW_DRAWS: "sankey";
+/** What the network form draws: names joined by links, one row per link (DG-565 part D). */
+export declare const NETWORK_DRAWS: "network";
 export declare const CHART_FORMS: readonly ChartForm[];
 /** The key-figure card forms, in catalogue order. */
 export declare const CHART_CARD_FORMS: readonly ChartForm[];

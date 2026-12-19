@@ -185,7 +185,7 @@ const common = {
             minLength: 1,
             maxLength: CHART_LIMITS.formula,
             description:
-              "A number column worked out from the others, in the formula language: Excel syntax with `{column}` references, such as `{revenue} - {cost}` or `{revenue} / SUM(ALLROWS({revenue}, {month})) * 100`, and the functions listed in docs/formula-language.md; at most 1,000 characters. A formula saved in the old chart language (bare column keys, `total(revenue, month)`) is still drawn as before until it is converted. The rows have no cell for it.",
+              "A number column worked out from the others, in the formula language: Excel syntax with `{column}` references, such as `{revenue} - {cost}` or `{revenue} / SUM(ALLROWS({revenue}, {month})) * 100`, and the functions listed in docs/formula-language.md; at most 1,000 characters. One in the old chart language (bare column keys, `total(revenue, month)`) draws as before until converted. Rows have no cell for it.",
           },
         }),
       },

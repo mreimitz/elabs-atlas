@@ -58,6 +58,7 @@ import { SIMULATED_VISIONS, colourDistance } from "./chart-colour-vision.mjs";
 import { linkedSeries, partColouredBySeries } from "./chart-linked.mjs";
 import { scaleRows } from "./chart-scale.mjs";
 import { treeMismatches, treeOfChart } from "../spec/chart-tree.mjs";
+import { LINK_LIMITS, linksOfChart } from "../spec/chart-links.mjs";
 import { partChart } from "./chart-sheet-model.mjs";
 import {
   TABLE_COLUMN_PX,
@@ -137,6 +138,16 @@ export const CHART_CHECKS = Object.freeze(
       severity: "blocking",
       label: "A driver tree adds up",
       applies: "Driver tree.",
+    },
+    {
+      id: "links-drawn",
+      group: "form",
+      // A warning (RS-42, driver tree round, DG-565 part D): the rows left out are named, and
+      // what is drawn of the others is true.
+      severity: "warning",
+      label: "Every row is a link",
+      applies:
+        "Flow and network: rows without both names, a name linked to itself, no or a negative amount, a flow that leads back, or past the most names.",
     },
     {
       id: "source-missing",
@@ -561,6 +572,40 @@ function treeAddsUp(chart, results) {
   );
 }
 
+/** Why a row of a flow or a network is not drawn, as the check says it. */
+const LEFT_OUT = {
+  empty: "it lacks a name at one end",
+  self: "it links a name to itself",
+  "no-amount": "it has no amount",
+  "not-positive": "its amount is not above zero",
+  "over-limit": `it brings in a name past the ${LINK_LIMITS.names} a reader can follow`,
+  loop: "it leads back to a name the flow already passed, and a flow runs one way",
+};
+
+/** DG-565 part D: the rows of a flow or a network that draw no link, each with its reason. */
+function linksDrawn(chart, results) {
+  const skipped = linksOfChart(chart)?.skipped ?? [];
+  if (skipped.length === 0) return;
+  const named = skipped.map(
+    (item) => `row ${item.row + 1} (${LEFT_OUT[item.reason]})`,
+  );
+  const shown =
+    named.length > 3
+      ? `${named.slice(0, 3).join("; ")}; and ${named.length - 3} more`
+      : named.join("; ");
+  results.push(
+    result(
+      "links-drawn",
+      `${skipped.length === 1 ? "One row is" : `${skipped.length} rows are`} not drawn: ${shown}. Correct the row or take it out.`,
+      { view: "data", column: chart.encoding.x },
+      {
+        rows: skipped.length,
+        skipped: skipped.map(({ row, reason }) => ({ row, reason })),
+      },
+    ),
+  );
+}
+
 function mapRows(chart, options, results, notRun) {
   const regions = options.regions;
   if (!regions || !Array.isArray(regions.unmatched))
@@ -670,6 +715,7 @@ function drawnChecks({ chart, part, small }, linked, options, results, notRun) {
   }
 
   if (draws === "tree") treeAddsUp(chart, results);
+  if (draws === "sankey" || draws === "network") linksDrawn(chart, results);
 
   // DG-566: a row whose place names no region of the border layer is left off the map.
   if (draws === "choropleth") mapRows(chart, options, results, notRun);

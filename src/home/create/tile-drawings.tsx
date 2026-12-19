@@ -301,6 +301,33 @@ const CHARTS: Readonly<Record<string, Drawing>> = {
     ["accent", box(72, 44, 36, 16)],
     ["full", box(78, 50, 16, 4)],
   ),
+  // DG-565 part D: bands between two stages, the widest set apart.
+  flow: draw(
+    ["dark", box(8, 8, 6, 40) + box(8, 54, 6, 18)],
+    ["dark", box(106, 8, 6, 22) + box(106, 36, 6, 14) + box(106, 56, 6, 16)],
+    [
+      "light",
+      "M14 30C60 30 60 36 106 36V50C60 50 60 48 14 48z" +
+        "M14 54C60 54 60 56 106 56V72C60 72 60 72 14 72z",
+    ],
+    ["mid", "M14 8C60 8 60 8 106 8V30C60 30 60 30 14 30z"],
+  ),
+  // DG-565 part D: a plain tree, the top item over three items.
+  tree: draw(
+    ["soft", "M60 24V33M22 33H98M22 33V48M60 33V48M98 33V48"],
+    ["open", box(6, 48, 32, 14) + box(44, 48, 32, 14) + box(82, 48, 32, 14)],
+    ["accent", box(42, 10, 36, 14)],
+    ["mid", box(12, 53, 14, 4) + box(50, 53, 14, 4) + box(88, 53, 14, 4)],
+  ),
+  // DG-565 part D: names joined by links, the most linked set apart.
+  network: draw(
+    [
+      "soft",
+      "M60 40L24 18M60 40L22 62M60 40L98 20M60 40L96 64M98 20L96 64M24 18L22 62",
+    ],
+    ["mid", dot(24, 18, 6) + dot(22, 62, 6) + dot(98, 20, 6) + dot(96, 64, 6)],
+    ["full", dot(60, 40, 9)],
+  ),
   // DG-564: a table whose rows each carry a small line.
   "table-with-small-charts": draw(
     ["soft", "M8 28H112M8 50H112M8 72H112"],

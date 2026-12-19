@@ -64,6 +64,9 @@ export type ChartWord =
   | "treeItems"
   | "treeSince"
   | "treeDriver"
+  | "treePlainItems"
+  | "flowLinks"
+  | "networkLinks"
   | "mapBorders"
   | "mapBorderSource";
 export declare function chartWords(

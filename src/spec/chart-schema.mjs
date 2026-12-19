@@ -450,13 +450,21 @@ export const CHART_QUESTIONS = Object.freeze(
 // does. A fifth entry marks a key-figure card form: the question its pattern states; such a
 // form draws `CARD_DRAWS`, the card sheet, which is not a chart type of the chart block. The
 // table form draws `TABLE_DRAWS`, the chart sheet's own table (DG-564), not one either, and the
-// driver tree `TREE_DRAWS`, the chart sheet's own tree of cards (DG-565).
+// driver tree `TREE_DRAWS`, the chart sheet's own tree of cards (DG-565). DG-565 part D: the plain
+// tree draws `HIERARCHY_DRAWS` (the same tree of cards, nothing worked out), the flow
+// `FLOW_DRAWS` and the network `NETWORK_DRAWS`, both drawn by the sheet from one row per link.
 /** What a key-figure card form `draws`: the chart sheet's own cards. */
 export const CARD_DRAWS = "card";
 /** What the table form `draws`: the chart sheet's own table, one row per name (DG-564). */
 export const TABLE_DRAWS = "table";
 /** What the driver tree form `draws`: the chart sheet's own tree of cards (DG-565). */
 export const TREE_DRAWS = "tree";
+/** What the plain tree form `draws`: the sheet's tree of cards without arithmetic (DG-565 D). */
+export const HIERARCHY_DRAWS = "hierarchy";
+/** What the flow form `draws`: bands between stages, one row per link (DG-565 part D). */
+export const FLOW_DRAWS = "sankey";
+/** What the network form `draws`: names joined by links, one row per link (DG-565 part D). */
+export const NETWORK_DRAWS = "network";
 const FORMS = [
   ["line", "Line", ["change"], "line"],
   ["area", "Area", ["change"], "area"],
@@ -499,9 +507,9 @@ const FORMS = [
   ["heat-grid", "Heat grid", ["pattern"], "heatmap"],
   ["cohort-grid", "Cohort grid", ["pattern"], null],
   ["funnel", "Funnel", ["flow"], "funnel"],
-  ["flow", "Flow between stages", ["flow"], null],
-  ["tree", "Tree", ["flow"], null],
-  ["network", "Network", ["flow"], null],
+  ["flow", "Flow between stages", ["flow"], FLOW_DRAWS],
+  ["tree", "Tree", ["flow"], HIERARCHY_DRAWS],
+  ["network", "Network", ["flow"], NETWORK_DRAWS],
   ["filled-map", "Filled map", ["place"], "choropleth"],
   ["symbol-map", "Map with sized symbols", ["place"], null],
   ["key-figure", "Key figure", ["number"], "kpi"],

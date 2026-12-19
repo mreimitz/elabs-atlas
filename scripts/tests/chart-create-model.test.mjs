@@ -154,6 +154,16 @@ test("every form that can be created makes a valid chart from every arrangement 
           assert.match(made.error, /naming each item's parent/, start);
           continue;
         }
+        // Part D: a plain tree too; a flow or network reads links, which the sample regions,
+        // months and days are not (one text column at most).
+        if (form.id === "tree" && pasted) {
+          assert.match(made.error, /naming each item's parent/, start);
+          continue;
+        }
+        if ((form.id === "flow" || form.id === "network") && pasted) {
+          assert.match(made.error, /reads one row per link/, start);
+          continue;
+        }
         assert.equal(made.error, "", `${form.id} ${start}`);
         const loaded = loadChart(made.text);
         assert.deepEqual(loaded.diagnostics, [], `${form.id} ${start}`);

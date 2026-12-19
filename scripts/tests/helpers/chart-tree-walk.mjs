@@ -16,10 +16,16 @@
  * The page shows the whole tree; the walkthrough's step shows Revenue closed, and the reader
  * opens it again. On a phone the tree is an indented list whose open/close buttons close and
  * open a branch.
+ *
+ * Part D: the same group's other forms, each made from its own starter in the same folder. A flow
+ * draws every name it passes through as a node, a network every team, and a plain tree one card
+ * per unit with nothing worked out and no operators. On a phone the flow and the network read as
+ * a list, one row per link.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
 import { loadChart } from "../../../src/spec/chart-source.mjs";
+import { linksOfChart } from "../../../src/spec/chart-links.mjs";
 import { createWindow } from "./create-window.mjs";
 
 const COMPUTED = ["Profit", "Revenue", "Costs"];
@@ -348,4 +354,122 @@ export async function runChartTreeWalk(
   );
   await shot(author, "chart-tree-phone");
   if (viewport) await author.setViewportSize(viewport);
+
+  // Part D: flow, network and plain tree, each from its starter.
+  /** Creates a chart of `form` from its starter tile and answers the chart the server holds. */
+  const made = async (form, words) => {
+    const named = `${form} ${stamp}`;
+    const home = await homeActions(author, origin, authorName);
+    await home.getByRole("button", { name: "New asset", exact: true }).click();
+    const again = createWindow(author);
+    const dialog = await again.opened();
+    await again.type("chart");
+    await again.search(words);
+    await verify(`${who}: searching "${words}" finds the ${form} starter`, () =>
+      again.tile(`chart:${form}`),
+    );
+    await again.name(named);
+    await again.folder(folderName);
+    await again.create();
+    await expect(dialog).toBeHidden({ timeout: 30000 });
+    await expect(page).toBeVisible({ timeout: 60000 });
+    const madeId = await page.getAttribute("data-managed-document-id");
+    const held = await api(author, "GET", `/api/v1/documents/${madeId}`);
+    const revision = await api(
+      author,
+      "GET",
+      `/api/v1/documents/${madeId}/revisions/${held.body?.headRevisionId}`,
+    );
+    const loaded = loadChart(String(revision.body?.yaml ?? "")).chart;
+    check(
+      `${who}: the server holds a ${form} chart in the folder`,
+      held.status === 200 &&
+        held.body?.folderId === folder.body.id &&
+        loaded?.form === form,
+      `${held.status} ${loaded?.form}`,
+    );
+    await expect(view).toHaveAttribute("data-state", "ready", {
+      timeout: 60000,
+    });
+    return loaded;
+  };
+  const sheet = view.locator('[data-part="chart-sheet"]');
+  /** On a phone a flow or network is a list with one row per link. */
+  const listed = async (form, count) => {
+    const wide = author.viewportSize();
+    await author.setViewportSize({ width: 390, height: 844 });
+    await verify(
+      `${who}: on a phone the ${form} is a list of its ${count} links`,
+      () =>
+        expect(
+          sheet.locator(
+            `[data-part="chart-links-list"][data-kind="${form}"] [data-part="chart-links-row"]`,
+          ),
+        ).toHaveCount(count, { timeout: 30000 }),
+    );
+    await shot(author, `chart-${form}-phone`);
+    if (wide) await author.setViewportSize(wide);
+  };
+
+  const flow = await made("flow", "flow");
+  const flowLinks = flow ? linksOfChart(flow) : null;
+  await verify(
+    `${who}: the flow draws a node for every stage it passes through`,
+    async () => {
+      expect(flowLinks?.names.length ?? 0).toBeGreaterThan(2);
+      const names = sheet.locator(
+        '[data-part="chart-flow"] [data-slot="sankey-node-name"]',
+      );
+      await expect(names).toHaveCount(flowLinks?.names.length ?? -1, {
+        timeout: 30000,
+      });
+      const drawn = await names.evaluateAll((nodes) =>
+        nodes.map((node) => (node.textContent ?? "").trim()),
+      );
+      expect([...drawn].sort()).toEqual([...(flowLinks?.names ?? [])].sort());
+      // The library fades the nodes in one after another: the picture waits for the last.
+      await expect
+        .poll(() =>
+          names.evaluateAll((nodes) =>
+            nodes.every((node) => getComputedStyle(node).opacity === "1"),
+          ),
+        )
+        .toBe(true);
+    },
+  );
+  await shot(author, "chart-flow-sheet");
+  await listed("flow", flowLinks?.links.length ?? -1);
+
+  const network = await made("network", "network");
+  const networkLinks = network ? linksOfChart(network) : null;
+  await verify(`${who}: the network draws a node for every team`, async () => {
+    expect(networkLinks?.names.length ?? 0).toBeGreaterThan(2);
+    await expect(
+      sheet.locator('[data-part="chart-network"] [data-network-node-id]'),
+    ).toHaveCount(networkLinks?.names.length ?? -1, { timeout: 30000 });
+  });
+  await shot(author, "chart-network-sheet");
+  await listed("network", networkLinks?.links.length ?? -1);
+
+  const plain = await made("tree", "tree");
+  const units = (plain?.data.rows ?? []).map((row) => String(row[0]));
+  await verify(
+    `${who}: the plain tree draws a card per unit, works out nothing and shows no operators`,
+    async () => {
+      expect(plain?.tree?.operator ?? null).toBeNull();
+      expect(units.length).toBeGreaterThan(2);
+      await expect(cardsOf(sheet)).toHaveCount(units.length, {
+        timeout: 30000,
+      });
+      await expect(
+        treeOf(sheet).locator(
+          '[data-part="chart-tree-card"][data-computed="true"]',
+        ),
+      ).toHaveCount(0);
+      await expect(
+        treeOf(sheet).locator('[data-part="chart-tree-operator"]'),
+      ).toHaveCount(0);
+    },
+  );
+  await shot(author, "chart-plain-tree-sheet");
 }

@@ -275,6 +275,101 @@ text:
   source:
     text: "Source: sample data."
 `,
+  // DG-565 part D: the other forms of the flow group.
+  flow: `chart: 1
+title: Where the orders went
+form: flow
+data:
+  columns:
+    - { key: from, label: From, type: text }
+    - { key: to, label: To, type: text }
+    - { key: visits, label: Visits, type: number }
+  rows:
+    - [Website, Checkout, 620]
+    - [App, Checkout, 380]
+    - [Website, Left, 900]
+    - [App, Left, 300]
+    - [Checkout, Paid, 870]
+    - [Checkout, Abandoned, 130]
+    - [Paid, Delivered, 820]
+    - [Paid, Returned, 50]
+encoding:
+  x: from
+  y: [visits]
+  series: to
+parts:
+  - { id: chart, kind: chart }
+text:
+  headline:
+    text: Four in ten visits reached the checkout, and most of those were delivered
+  subheader:
+    text: Visits from the website and the app, and where they went, in one month.
+  source:
+    text: "Source: sample data."
+`,
+  tree: `chart: 1
+title: How the company is organised
+form: tree
+data:
+  columns:
+    - { key: unit, label: Unit, type: text }
+    - { key: parent, label: Part of, type: text }
+    - { key: people, label: People, type: number }
+  rows:
+    - [Company, "", 120]
+    - [Sales, Company, 40]
+    - [Operations, Company, 50]
+    - [Product, Company, 30]
+    - [North, Sales, 22]
+    - [South, Sales, 18]
+    - [Warehouse, Operations, 35]
+    - [Delivery, Operations, 15]
+encoding:
+  x: unit
+  y: [people]
+tree:
+  parent: parent
+parts:
+  - { id: chart, kind: chart }
+text:
+  headline:
+    text: Operations is the largest unit, with 50 of 120 people
+  subheader:
+    text: The company's units, what each is part of, and how many people work there.
+  source:
+    text: "Source: sample data."
+`,
+  network: `chart: 1
+title: Which teams work together
+form: network
+data:
+  columns:
+    - { key: team, label: Team, type: text }
+    - { key: with, label: With, type: text }
+    - { key: projects, label: Shared projects, type: number }
+  rows:
+    - [Sales, Product, 6]
+    - [Sales, Operations, 4]
+    - [Product, Engineering, 9]
+    - [Operations, Engineering, 3]
+    - [Finance, Sales, 2]
+    - [Finance, Operations, 5]
+    - [Product, Design, 7]
+    - [Design, Engineering, 4]
+encoding:
+  x: team
+  y: [projects]
+  series: with
+parts:
+  - { id: chart, kind: chart }
+text:
+  headline:
+    text: Product and engineering share the most projects
+  subheader:
+    text: Pairs of teams and the projects they shared this year.
+  source:
+    text: "Source: sample data."
+`,
 });
 
 /** What each starter is called where it is offered. */
@@ -290,6 +385,9 @@ export const CHART_FORM_STARTER_LABELS = Object.freeze({
   "table-with-small-charts": "Table with small charts",
   "filled-map": "Filled map",
   "driver-tree": "Driver tree",
+  flow: "Flow between stages",
+  tree: "Tree",
+  network: "Network",
 });
 
 // The starters of the key-figure card forms (DG-562), two per form.

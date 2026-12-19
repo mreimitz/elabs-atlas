@@ -574,6 +574,26 @@ Driver tree round (product calls, 2026-12-19, DG-565).
   selected writes that step's `open`; with every branch open again the key is left out. Without
   a selected step nothing is stored. Leaving the driver-tree form clears `open` on every step;
   removing an item drops its name.
+- Product call (chart track, part D): the plain tree (`tree`) reads the same rows as a driver
+  tree but works nothing out: each card shows its own values, nothing has to add up, and it
+  takes no operator (the key is refused on it). Moving a chart from the driver tree to the plain
+  tree drops the operator; moving back finds it again from the data.
+- Product call (chart track, part D): a flow (`flow`, a sankey) and a network (`network`) read
+  one row per link: `encoding.x` where it starts, `encoding.series` where it goes, `encoding.y`
+  the amount or weight. Rows of one pair add up. A flow runs one way: a row that leads back to a
+  stage already passed, or has no amount above zero, is left out; both leave out a name linked
+  to itself and any name past the 60th. The warning check `links-drawn` names each row left out,
+  so nothing disappears silently.
+- Product call (chart track, part D): the network is laid out by force with a fixed seed, so the
+  same data always stands the same way; a node is as large as the weight of its links.
+- Product call (chart track, part D): on a phone a flow or a network is a list, one row per link
+  ("from → to" or "from – to" with its amount): bands and a cloud of nodes are unreadable at 360
+  pixels.
+- Product call (chart track, part D): emphasis is not drawn on a flow or a network yet; the
+  library's sankey and network take no per-node colour that keeps one accent.
+- Product call (chart track, part D): changing a chart's form to a flow or a network picks the
+  first two text columns as start and end when `x` and `series` are not both text, so a chart
+  moved there from another form draws at once or says which column is missing.
 
 The owner also asked that the design think like someone who makes all sorts of charts and tells
 stories with them, and use the full breadth of the library and the public gallery.

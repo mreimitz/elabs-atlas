@@ -133,6 +133,10 @@ const FORM_STARTER_NOTES = {
     "Twelve European countries on the world's borders, coloured in four steps of their on-time share, the one below 85 % set apart.",
   "driver-tree":
     "Profit broken down into revenue (orders × average order) less three costs over three years, the parents worked out from their items.",
+  flow: "Visits from two channels flowing through the checkout to paid, delivered and returned, one row per link with its amount.",
+  tree: "A company's units under their parent unit with the people in each, drawn as a tree without arithmetic.",
+  network:
+    "Six teams linked by the projects they share, one row per pair with its weight.",
 };
 const DRAWN_STARTER_QUESTION = "Which regions ended the year below the target?";
 
@@ -142,6 +146,9 @@ const FORM_STARTER_QUESTIONS = {
     "Which regions are on target, and which are falling?",
   "filled-map": "Where are orders late?",
   "driver-tree": "What moved profit, and by how much?",
+  flow: "Where do the visits end up?",
+  tree: "How is the company organised?",
+  network: "Which teams work together most?",
 };
 
 /** What each key-figure card form's starter shows (the reader's question is the form's own). */

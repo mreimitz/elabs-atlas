@@ -43,7 +43,7 @@ key-figure card form, the question the card `asks`.
 | How is it spread?            | `histogram`, `box`, `strip`, `scatter`                                            | `distribution` (Is it consistent?)                                                      |
 | What is the number?          | `key-figure`, `table-with-small-charts`                                           | `hero-satellites` (What is the headline?), `ratio-unit` (How big is it in human terms?) |
 | Where is the pattern?        | `heat-grid`, `calendar`                                                           |                                                                                         |
-| How does it flow or connect? | `funnel`                                                                          |                                                                                         |
+| How does it flow or connect? | `funnel`, `flow`, `tree`, `network` (starters of the same names)                  |                                                                                         |
 | Where does it happen?        | `filled-map` (starter `filled-map`)                                               |                                                                                         |
 
 What Atlas draws today: `line` is drawn by Atlas's own chart sheet with everything below (small
@@ -55,7 +55,9 @@ column, area and scatter forms. The headline, figures and steps work for every f
 `encoding.x`, the first `y` column in large type and, with a second `y` column, the change against
 it; twelve tiles at most. A `table-with-small-charts` is drawn by the chart sheet as a table, one row
 per name (see `table` below). A `driver-tree` breaks one number into the numbers that make it
-(see "A driver tree" below). Each of the twelve card forms states one measure as a card.
+(see "A driver tree" below); a `tree` draws the same rows without arithmetic, and a `flow` and a
+`network` read one row per link (see "Trees, flows and networks" below). Each of the twelve card
+forms states one measure as a card.
 
 ## Workflow (story first)
 
@@ -382,6 +384,38 @@ parts:
   - { id: chart, kind: chart }
 ```
 
+## Trees, flows and networks
+
+A `tree` holds the same rows as a driver tree (`encoding.x` the items, `tree.parent` each one's
+parent, `tree.unit`, `tree.direction`, steps' `open`) but works nothing out: every card shows its
+own values and nothing has to add up. Use it for an organisation, a catalogue or any hierarchy.
+An `operator` on it is `unknown-prop`; `largest-driver` stays with the driver tree.
+
+A `flow` (sankey) and a `network` read one row per link: `encoding.x` the text column where the
+link starts, `encoding.series` the text column where it goes (required, `missing-prop`), and
+`encoding.y` its amount (flow) or weight (network). The rows of one pair add up. At most 60
+names. A flow leaves out a row with an empty, zero or negative amount or one closing a loop; both
+leave out a name linked to itself; the warning check `links-drawn` names each row left out, so
+correct or remove it. Emphasis is not drawn on either. Changing a chart's form to `flow` or
+`network` picks the first two text columns when `x` and `series` are not text.
+
+```yaml
+chart: 1
+title: Where the visits went
+form: flow
+data:
+  columns:
+    - { key: from, label: From, type: text }
+    - { key: to, label: To, type: text }
+    - { key: visits, label: Visits, type: number }
+  rows:
+    - [Website, Checkout, 620]
+    - [Checkout, Paid, 410]
+encoding: { x: from, y: [visits], series: to }
+parts:
+  - { id: chart, kind: chart }
+```
+
 ## A key-figure card chart
 
 A card form states measures instead of drawing columns: no `encoding`, `panels`, `marks` or
@@ -524,8 +558,8 @@ null` gives a note's text its automatic place back. `removeMark {id}` also takes
 title?}` (what you leave out stays), or `null` for one chart again. `setTable {table}`: the whole
   `{columns?, sort?, narrow?}` as the format writes it, or `null` for none. `setMap {map}`: a
   filled map's `{layer?, edition?, scale?, steps?, breaks?, symbols?, labels?, inset?, fit?}`, or
-  `null` for the defaults. `setTree {tree}`: a driver tree's whole `{parent, operator?, unit?,
-direction?}`. A card chart takes none
+  `null` for the defaults. `setTree {tree}`: a driver tree's or tree's whole `{parent, operator?,
+unit?, direction?}` (no `operator` on a `tree`). A card chart takes none
   of the operations on marks, emphasis, window, panels and table.
 - In a card chart `addPart` and `movePart` take `index` (the place in the list) instead of `row`
   and `at`, and a step takes `title`, `narration` and `focus`.

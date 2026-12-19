@@ -26,8 +26,12 @@
  * unknown, one parent's children mix adding and multiplying, or the tree holds more than
  * `TREE_LIMITS.items` items.
  *
+ * Part D: the plain tree (`PLAIN_TREE_FORM`, form `tree`) reads the same rows without operators:
+ * every item shows its own value, no parent is worked out, and nothing is checked to add up.
+ *
  * Exports
- * - `TREE_FORM`, `TREE_DIRECTIONS`, `TREE_FIELDS`, `TREE_LIMITS`, `TREE_OPERATORS`.
+ * - `TREE_FORM`, `PLAIN_TREE_FORM`, `TREE_FORMS`, `isTreeForm(form)`, `TREE_DIRECTIONS`,
+ *   `TREE_FIELDS`, `TREE_LIMITS`, `TREE_OPERATORS`.
  * - `operatorOf(text)` the operator a cell writes: `{ sign, kind, symbol }`, or null when unknown.
  * - `readTree(rows, at)` the tree of data rows (`at`: the column indexes): `{ items, top, problems }`.
  * - `treeOfChart(chart)` the tree of a normalized chart, with every parent's computed values.
@@ -43,6 +47,16 @@
 
 /** The form that draws a tree. */
 export const TREE_FORM = "driver-tree";
+/**
+ * Part D: the plain tree, the same rows without arithmetic: each item stands under its parent with
+ * its own value, nothing is worked out and nothing has to add up. It takes `parent`, `unit` and
+ * `direction`; an `operator` belongs to the driver tree.
+ */
+export const PLAIN_TREE_FORM = "tree";
+/** The forms whose rows make a tree (`tree.parent`). */
+export const TREE_FORMS = Object.freeze([TREE_FORM, PLAIN_TREE_FORM]);
+/** Whether form `form` reads its rows as a tree. */
+export const isTreeForm = (form) => TREE_FORMS.includes(form);
 export const TREE_DIRECTIONS = Object.freeze(["down", "right"]);
 export const TREE_FIELDS = Object.freeze([
   "parent",
@@ -154,7 +168,7 @@ export function readTree(rows, at) {
     if (parent === undefined)
       problems.push({
         row: item.row,
-        message: `${quote(item.name)} adds to ${quote(item.parent)}, which is no item of the tree.`,
+        message: `${quote(item.name)} sits under ${quote(item.parent)}, which is no item of the tree.`,
       });
     else if (parent === index)
       problems.push({
@@ -167,7 +181,7 @@ export function readTree(rows, at) {
     for (const index of tops.slice(1))
       problems.push({
         row: items[index].row,
-        message: `${quote(items[index].name)} has no parent, and neither has ${quote(items[tops[0]].name)}: a tree has one top item, so name the item it adds to.`,
+        message: `${quote(items[index].name)} has no parent, and neither has ${quote(items[tops[0]].name)}: a tree has one top item, so name the item it sits under.`,
       });
 
   // Every item reached from a top item; the rest run in a loop.
@@ -322,15 +336,17 @@ const columnAt = (chart, key) =>
 
 /**
  * The tree of a normalized chart: `readTree`'s answer with `computed` and `shown` (`workOut`) and
- * `periods`, the keys of the period columns. Null when the chart has no tree.
+ * `periods`, the keys of the period columns. Null when the chart has no tree. A plain tree (part
+ * D) reads no operator and works nothing out: `shown` is each item's own values.
  */
 export function treeOfChart(chart) {
   const tree = chart.tree;
   if (!tree) return null;
+  const plain = chart.form === PLAIN_TREE_FORM;
   const at = {
     x: columnAt(chart, chart.encoding.x),
     parent: columnAt(chart, tree.parent),
-    operator: columnAt(chart, tree.operator),
+    operator: plain ? -1 : columnAt(chart, tree.operator),
     unit: columnAt(chart, tree.unit),
     values: chart.encoding.y
       .map((key) => columnAt(chart, key))
@@ -338,9 +354,13 @@ export function treeOfChart(chart) {
   };
   if (at.x < 0 || at.parent < 0) return null;
   const read = readTree(chart.data.rows, at);
+  // Part D: a plain tree shows every item's own values and works nothing out.
   const worked =
-    read.problems.length > 0
-      ? { computed: read.items.map(() => null), shown: [] }
+    read.problems.length > 0 || plain
+      ? {
+          computed: read.items.map(() => null),
+          shown: plain ? read.items.map((item) => [...item.values]) : [],
+        }
       : workOut(read);
   return {
     ...read,
@@ -383,25 +403,33 @@ export function treeMismatches(tree) {
  * agree.
  */
 export function checkTree(report, value, segments, context, tools) {
-  if (context.form !== TREE_FORM) {
+  if (!isTreeForm(context.form)) {
     if (!isMissing(value))
       report.add(
         "unknown-prop",
         segments,
-        `\`tree\` belongs to the form \`${TREE_FORM}\`; this chart is drawn as ${tools.describe(context.form)}.`,
+        `\`tree\` belongs to the forms \`${TREE_FORM}\` and \`${PLAIN_TREE_FORM}\`; this chart is drawn as ${tools.describe(context.form)}.`,
       );
     return;
   }
+  const plain = context.form === PLAIN_TREE_FORM;
+  const kind = plain ? "A tree" : "A driver tree";
   if (isMissing(value)) {
     report.add(
       "missing-prop",
       segments,
-      "A driver tree names the column of each item's parent in `tree: { parent: <column> }`.",
+      `${kind} names the column of each item's parent in \`tree: { parent: <column> }\`.`,
     );
     return;
   }
   if (!tools.checkRecord(report, value, segments, "`tree`")) return;
   tools.checkKeys(report, value, segments, TREE_FIELDS);
+  if (plain && !isMissing(value.operator))
+    report.add(
+      "unknown-prop",
+      [...segments, "operator"],
+      `A plain tree works nothing out, so it has no \`operator\`; the form \`${TREE_FORM}\` has one.`,
+    );
   if (!tools.requireKeys(report, value, segments, ["parent"])) return;
   const at = (field) => [...segments, field];
   let sound = true;
@@ -429,7 +457,7 @@ export function checkTree(report, value, segments, context, tools) {
     report.add(
       "bad-column-type",
       ["encoding", "x"],
-      `A driver tree names its items in a text column; \`${encoding.x}\` is a ${x.type} column.`,
+      `${kind} names its items in a text column; \`${encoding.x}\` is a ${x.type} column.`,
     );
     return;
   }
@@ -437,7 +465,7 @@ export function checkTree(report, value, segments, context, tools) {
     report.add(
       "bad-encoding",
       ["encoding", "series"],
-      "A driver tree has no series: each row is one item, and `tree.parent` says how they hang together.",
+      `${kind} has no series: each row is one item, and \`tree.parent\` says how they hang together.`,
     );
   for (const field of ["parent", "operator", "unit"])
     if (value[field] === encoding.x)
@@ -454,7 +482,7 @@ export function checkTree(report, value, segments, context, tools) {
   const { problems } = readTree(table.rows, {
     x: x.index,
     parent: index(value.parent),
-    operator: index(value.operator),
+    operator: plain ? -1 : index(value.operator),
     unit: index(value.unit),
     values: ys.map(index),
   });
@@ -463,16 +491,16 @@ export function checkTree(report, value, segments, context, tools) {
 }
 
 /**
- * DG-565 part C: a step's `state.open`, the items whose children the step shows. Only a driver
- * tree has items to open; every entry names one of them (`context` as for `checkTree`).
+ * DG-565 part C: a step's `state.open`, the items whose children the step shows. Only a tree
+ * (driver or plain, part D) has items to open; every entry names one of them (`context` as for `checkTree`).
  */
 export function checkTreeOpen(report, value, segments, context, tools) {
   if (isMissing(value)) return;
-  if (context.form !== TREE_FORM) {
+  if (!isTreeForm(context.form)) {
     report.add(
       "unknown-prop",
       segments,
-      `\`open\` opens the branches of a tree, and only the form \`${TREE_FORM}\` has one.`,
+      `\`open\` opens the branches of a tree, and only the forms \`${TREE_FORM}\` and \`${PLAIN_TREE_FORM}\` have one.`,
     );
     return;
   }

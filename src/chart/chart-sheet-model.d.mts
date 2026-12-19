@@ -18,6 +18,7 @@ import type { ScaleDrawing } from "./chart-scale.mjs";
 import type { TableDrawing } from "./chart-table-model.mjs";
 import type { MapDrawing } from "./chart-map-model.mjs";
 import type { TreeDrawing } from "./chart-tree-model.mjs";
+import type { LinkDrawing } from "./chart-links-model.mjs";
 import type { LinkedSeries } from "./chart-linked.mjs";
 
 /** The preview widths of a sheet. */
@@ -47,7 +48,7 @@ export function writesApart(
 ): boolean;
 /**
  * `line`: the sheet's own drawing; `auto`: the library's general drawing; `tiles`: one figure per
- * row; `scale`: one bar of segments; `table`: rows with small charts (DG-564); `map`: a filled map (DG-566); `tree`: a driver tree (DG-565); `card`: the card
+ * row; `scale`: one bar of segments; `table`: rows with small charts (DG-564); `map`: a filled map (DG-566); `tree`: a driver tree or a plain tree (DG-565); `links`: a flow or a network (DG-565 part D); `card`: the card
  * sheet; `none`: not yet.
  */
 export type SheetDrawMode =
@@ -58,6 +59,7 @@ export type SheetDrawMode =
   | "table"
   | "map"
   | "tree"
+  | "links"
   | "card"
   | "none";
 /** DG-557: one tile of a key-figure chart, every text as a reader reads it. */
@@ -404,6 +406,8 @@ export interface ChartSheetModel {
     map?: MapDrawing;
     /** DG-565: the drawing of a driver tree; absent for every other form. */
     tree?: TreeDrawing;
+    /** DG-565 part D: the drawing of a flow or a network; absent for every other form. */
+    links?: LinkDrawing;
   };
 }
 export interface ChartSheetOptions {

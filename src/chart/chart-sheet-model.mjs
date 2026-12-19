@@ -66,6 +66,7 @@ import { scaleDrawing } from "./chart-scale.mjs";
 import { tableDrawing } from "./chart-table-model.mjs";
 import { mapDrawing } from "./chart-map-model.mjs";
 import { treeDrawing } from "./chart-tree-model.mjs";
+import { linkDrawing } from "./chart-links-model.mjs";
 import { sizeLayout } from "./chart-sizes.mjs";
 import {
   chartFigure,
@@ -156,7 +157,9 @@ export function sheetDrawMode(formId) {
   // DG-566: a filled map is drawn by the sheet on the border layer it names.
   if (form?.draws === "choropleth") return "map";
   // DG-565: a driver tree is drawn by the sheet, a card per item.
-  if (form?.draws === "tree") return "tree";
+  // Part D: a plain tree draws the same cards; a flow and a network their links.
+  if (form?.draws === "tree" || form?.draws === "hierarchy") return "tree";
+  if (form?.draws === "sankey" || form?.draws === "network") return "links";
   return form?.draws && AUTO_TYPES.includes(form.draws) ? "auto" : "none";
 }
 
@@ -1310,6 +1313,8 @@ export function chartSheetModel(authoredChart, options = {}) {
   const tree =
     mode === "tree" ? treeDrawing(chart, { size: width, step }) : null;
   if (tree) panels[0].description = tree.description;
+  const links = mode === "links" ? linkDrawing(chart, { size: width }) : null;
+  if (links) panels[0].description = links.description;
 
   // The part that draws the panels; a size may put a small chart first (DG-562).
   const charts = laid.filter((part) => part.kind === "chart");
@@ -1405,6 +1410,7 @@ export function chartSheetModel(authoredChart, options = {}) {
       ...(table ? { table } : {}),
       ...(map ? { map } : {}),
       ...(tree ? { tree } : {}),
+      ...(links ? { links } : {}),
     },
   };
   // DG-562: what each chart part draws. A part that draws the chart as it is shares the

@@ -96,6 +96,26 @@ const ROLES = Object.freeze({
     series: null,
     many: true,
   },
+  // DG-565 part D: a plain tree, one card per item with its own value; a flow and a network,
+  // one row per link from the name on x to the name in the series column.
+  hierarchy: {
+    x: role("Items", "One card per name in this column."),
+    y: role("Size"),
+    series: null,
+    many: false,
+  },
+  sankey: {
+    x: role("From"),
+    y: role("Amount"),
+    series: role("To", "One flow per pair of names."),
+    many: false,
+  },
+  network: {
+    x: role("From"),
+    y: role("Weight"),
+    series: role("To", "One link per pair of names."),
+    many: false,
+  },
   unit: { x: role("Parts"), y: role("Count"), series: null, many: false },
   waterfall: {
     x: role("Steps"),

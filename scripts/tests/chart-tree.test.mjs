@@ -767,3 +767,117 @@ test("MCP's addStep and setStep take open; a value that is not a list of names r
     assert.equal(refused.ok, false, JSON.stringify(open));
   }
 });
+
+// Part D: the plain tree ------------------------------------------------------------------------
+
+const PLAIN = `chart: 1
+title: Teams
+form: tree
+data:
+  columns:
+    - { key: unit, label: Unit, type: text }
+    - { key: parent, label: Part of, type: text }
+    - { key: people, label: People, type: number }
+  rows:
+    - [Company, "", 100]
+    - [Sales, Company, 40]
+    - [Operations, Company, 50]
+    - [North, Sales, 22]
+encoding: { x: unit, y: [people] }
+tree: { parent: parent }
+parts: [{ id: main, kind: chart }]
+steps:
+  - { id: one, state: { open: [Sales] } }
+`;
+
+test("a plain tree reads the same rows without arithmetic: each item shows its own value", () => {
+  const chart = load(PLAIN);
+  const tree = treeOfChart(chart);
+  const by = Object.fromEntries(
+    tree.items.map((item, at) => [item.name, tree.shown[at]]),
+  );
+  // Company is 100 as written, not 90 worked out from its items; nothing has to add up.
+  assert.deepEqual(by.Company, [100]);
+  assert.deepEqual(by.Sales, [40]);
+  assert.deepEqual(treeMismatches(tree), []);
+  const drawing = treeDrawing(chart);
+  assert.ok(drawing.items.every((item) => item.operator === null));
+  assert.ok(drawing.items.every((item) => !item.computed));
+  assert.equal(
+    drawing.items.find((item) => item.name === "Company").line,
+    "Company: 100",
+  );
+  assert.match(drawing.description, /^Tree of 4 items\. Company: 100\./);
+  assert.doesNotMatch(drawing.description, /Largest driver/);
+  const model = chartSheetModel(chart, { width: "full" });
+  assert.ok(model.plot.tree);
+  assert.match(model.plot.panels[0].description, /^Tree of 4 items/);
+});
+
+test("a plain tree refuses an operator, a parent that is no item, and the driver rule", () => {
+  const diagnostics = (text) =>
+    loadChart(text).diagnostics.map((item) => [item.code, item.path]);
+  assert.deepEqual(
+    diagnostics(
+      PLAIN.replace(
+        "tree: { parent: parent }",
+        "tree: { parent: parent, operator: parent }",
+      ),
+    ),
+    [["unknown-prop", "tree.operator"]],
+  );
+  assert.match(
+    loadChart(
+      PLAIN.replace(
+        "tree: { parent: parent }",
+        "tree: { parent: parent, operator: parent }",
+      ),
+    ).diagnostics[0].message,
+    /A plain tree works nothing out/,
+  );
+  assert.match(
+    loadChart(PLAIN.replace("[North, Sales, 22]", "[North, Field, 22]"))
+      .diagnostics[0].message,
+    /sits under “Field”, which is no item of the tree/,
+  );
+  assert.ok(
+    diagnostics(PLAIN.replace("tree: { parent: parent }\n", "")).some(
+      ([code]) => code === "missing-prop",
+    ),
+  );
+  assert.ok(
+    diagnostics(
+      PLAIN.replace(
+        "parts:",
+        "emphasis: { mode: rule, rule: largest-driver }\nparts:",
+      ),
+    ).length > 0,
+  );
+});
+
+test("editing: from a driver tree to a plain tree the operator goes, and back it is found again", async () => {
+  const edit = await import("../../src/chart/chart-edit.mjs");
+  const plain = edit.setForm(load(), "tree");
+  assert.deepEqual(plain.diagnostics, []);
+  assert.equal(plain.chart.tree.parent, "parent");
+  assert.equal(plain.chart.tree.operator, null);
+  assert.match(serializeChart(plain.chart), /form: tree/);
+  // A plain tree's tree is patched as any other; an operator is refused.
+  assert.deepEqual(
+    edit.patchTree(plain.chart, { direction: "right" }).diagnostics,
+    [],
+  );
+  assert.ok(
+    edit.patchTree(plain.chart, { operator: "op" }).diagnostics.length > 0,
+  );
+  const back = edit.setForm(plain.chart, "driver-tree");
+  assert.deepEqual(back.diagnostics, []);
+  assert.equal(back.chart.tree.operator, "op");
+  // A step's open branches stay on the plain tree and go with any other form.
+  const stepped = load(PLAIN);
+  assert.deepEqual(stepped.steps[0].state.open, ["Sales"]);
+  const asBars = edit.setForm(stepped, "bars");
+  assert.deepEqual(asBars.diagnostics, []);
+  assert.equal(asBars.chart.steps[0].state.open ?? null, null);
+  assert.equal(asBars.chart.tree ?? null, null);
+});

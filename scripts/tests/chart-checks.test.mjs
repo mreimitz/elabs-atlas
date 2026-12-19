@@ -128,6 +128,7 @@ test("every check has an id, a group, a severity from the list and words for the
       "shares-negative": "blocking",
       "middle-negative": "blocking",
       "tree-adds-up": "blocking",
+      "links-drawn": "warning",
       "source-missing": "warning",
       "screen-reader-description": "warning",
       "colours-distinct": "warning",

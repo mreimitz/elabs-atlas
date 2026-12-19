@@ -516,10 +516,13 @@ test("DG-559 columnRoles: every drawn form names its roles without a trailing fr
     }
   for (const form of CHART_FORMS) {
     if (!form.draws || form.draws === "card") continue;
-    // DG-565: a driver tree needs rows that hang together; its own sample has them.
+    // DG-565: a tree needs rows that hang together, a flow or network rows of links; their own
+    // samples have them.
     const own = CHART_FORM_STARTERS[form.id];
     const columns = columnRoles(
-      form.id === "driver-tree" ? loadChart(own).chart : table(form.id),
+      ["driver-tree", "tree", "flow", "network"].includes(form.id)
+        ? loadChart(own).chart
+        : table(form.id),
     );
     for (const { roles } of columns)
       for (const role of roles) assert.doesNotMatch(role.label, / from$/);

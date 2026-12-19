@@ -1,6 +1,7 @@
 /**
- * DG-565: the inspector's "Tree" section, on a chart of form driver-tree only: the column naming
- * each item's parent, the columns of the operators and the units, and which way the tree grows.
+ * DG-565: the inspector's "Tree" section, on a chart of form driver-tree or tree: the column
+ * naming each item's parent, on a driver tree the column of the operators, the units, and
+ * which way the tree grows (a plain tree works nothing out, so it has no operator).
  * Every change is one `patchTree` edit (src/chart/chart-edit.mjs); the format is
  * src/spec/chart-tree.mjs. The items are the chart's x column, set in Data as on any chart.
  */
@@ -14,7 +15,11 @@ import {
   SelectValue,
 } from "@elabs-ai/components-ui";
 import type { Chart } from "../spec/chart-source.mjs";
-import { TREE_FORM, type TreeDirection } from "../spec/chart-tree.mjs";
+import {
+  PLAIN_TREE_FORM,
+  isTreeForm,
+  type TreeDirection,
+} from "../spec/chart-tree.mjs";
 import * as edits from "./chart-edit.mjs";
 import {
   Choices,
@@ -34,8 +39,9 @@ export function TreeSection({
   apply: ApplyEdit;
 }) {
   const [refusal, setRefusal] = useState<string | null>(null);
-  if (chart.form !== TREE_FORM || !chart.tree) return null;
+  if (!isTreeForm(chart.form) || !chart.tree) return null;
   const tree = chart.tree;
+  const plain = chart.form === PLAIN_TREE_FORM;
   const choose = (next: Record<string, unknown>) => {
     const refused = apply((now) => edits.patchTree(now, next));
     setRefusal(refused ? (refused[0]?.message ?? "This cannot be set.") : null);
@@ -77,20 +83,28 @@ export function TreeSection({
   return (
     <Section
       title="Tree"
-      names={["Tree", "Parent", "Operator", "Unit", "Grows"]}
+      names={
+        plain
+          ? ["Tree", "Parent", "Unit", "Grows"]
+          : ["Tree", "Parent", "Operator", "Unit", "Grows"]
+      }
     >
       {column(
         "parent",
         "Parent",
-        "The column naming the item each row adds to; empty on the top item.",
+        plain
+          ? "The column naming the item each row sits under; empty on the top item."
+          : "The column naming the item each row adds to; empty on the top item.",
         null,
       )}
-      {column(
-        "operator",
-        "Operator",
-        "How each item adds to its parent: + − × ÷. Empty cells add, or multiply among items that multiply.",
-        "All add",
-      )}
+      {plain
+        ? null
+        : column(
+            "operator",
+            "Operator",
+            "How each item adds to its parent: + − × ÷. Empty cells add, or multiply among items that multiply.",
+            "All add",
+          )}
       {column(
         "unit",
         "Unit",

@@ -61,6 +61,8 @@ import {
 import { MAP_FORM, keptMap, plainMap } from "../spec/chart-map.mjs";
 import {
   TREE_FORM,
+  PLAIN_TREE_FORM,
+  isTreeForm,
   keptTree,
   operatorOf,
   plainTree,
@@ -287,7 +289,7 @@ function repair(next) {
     if (step.state.emphasis !== null && !emphasisOk(step.state.emphasis))
       step.state.emphasis = { ...NO_EMPHASIS };
     if (!panelsOk(step.state.panels)) step.state.panels = null;
-    if (step.state.open && next.form !== TREE_FORM) step.state.open = null;
+    if (step.state.open && !isTreeForm(next.form)) step.state.open = null;
     if (step.state.open && seriesRead)
       step.state.open = step.state.open.filter((name) => xValues.has(name));
     if (!seriesRead) continue;
@@ -344,22 +346,58 @@ export function setForm(chart, form) {
   for (const step of next.steps ?? []) {
     if (step.state?.emphasis) step.state.emphasis = ruled(step.state.emphasis);
     // Part C: only a tree has branches to open.
-    if (step.state && next.form !== TREE_FORM) step.state.open = null;
+    if (step.state && !isTreeForm(next.form)) step.state.open = null;
   }
-  if (next.form !== TREE_FORM) delete next.tree;
-  else if (!next.tree) {
+  // Part D: the plain tree reads the same rows without arithmetic, so it keeps no operator.
+  if (!isTreeForm(next.form)) delete next.tree;
+  else if (next.tree && next.form === PLAIN_TREE_FORM && next.tree.operator)
+    next.tree = { ...next.tree, operator: null };
+  else if (next.tree && next.form === TREE_FORM && !next.tree.operator) {
+    // Back from the plain tree: the operator column the data holds is found again.
+    const operator = guessedTree(next)?.operator;
+    if (operator) next.tree = { ...next.tree, operator };
+  } else if (!next.tree) {
     // A tree has no series: each row is one item.
     next.encoding = { ...next.encoding, series: null };
     const tree = guessedTree(next);
     if (!tree)
       return refuse(
         "tree",
-        "A driver tree reads one row per item, with a text column naming each item's parent (empty on the top item). This data has no such column.",
+        `${next.form === TREE_FORM ? "A driver tree" : "A tree"} reads one row per item, with a text column naming each item's parent (empty on the top item). This data has no such column.`,
         "missing-prop",
       );
+    if (next.form === PLAIN_TREE_FORM) delete tree.operator;
     next.tree = tree;
   }
+  // Part D: flow and network read one row per link: where it starts (x), where it goes (series).
+  if (LINK_FORMS.includes(next.form) && !linkSeriesOk(next)) {
+    const texts = next.data.columns
+      .filter((column) => column.type === "text")
+      .map((column) => column.key);
+    // Where a link starts is a text column: x when it is one, else the first.
+    const from = texts.includes(next.encoding.x) ? next.encoding.x : texts[0];
+    const to = texts.find((key) => key !== from);
+    if (!to)
+      return refuse(
+        "encoding.series",
+        `${next.form === "flow" ? "A flow" : "A network"} reads one row per link: a text column of where it starts, one of where it goes and a number column.`,
+        "bad-encoding",
+      );
+    next.encoding = { ...next.encoding, x: from, series: to };
+  }
   return finish(next);
+}
+
+/** Part D: the forms that read one row per link, from x to series. */
+const LINK_FORMS = ["flow", "network"];
+
+/** Whether x and the series are two text columns, as a link form needs. */
+function linkSeriesOk(chart) {
+  const { series, x } = chart.encoding;
+  if (!series || series === x) return false;
+  const text = (key) =>
+    chart.data.columns.find((column) => column.key === key)?.type === "text";
+  return text(x) && text(series);
 }
 
 /**
@@ -1177,10 +1215,10 @@ export function setWindow(chart, window) {
  * `direction?`), replacing the one the chart has; checked whole. A driver tree always has one.
  */
 export function setTree(chart, tree) {
-  if (chart.form !== TREE_FORM)
+  if (!isTreeForm(chart.form))
     return refuse(
       "tree",
-      `Only a ${TREE_FORM} chart has a tree; this one is drawn as ${chart.form}.`,
+      `Only a ${TREE_FORM} or ${PLAIN_TREE_FORM} chart has a tree; this one is drawn as ${chart.form}.`,
       "bad-encoding",
     );
   const next = copied(chart);

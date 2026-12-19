@@ -19,6 +19,7 @@ export type ChartCheckId =
   | "pie-too-many-slices"
   | "scale-rows"
   | "tree-adds-up"
+  | "links-drawn"
   | "line-unordered-categories"
   | "phone-categories"
   | "table-too-wide"

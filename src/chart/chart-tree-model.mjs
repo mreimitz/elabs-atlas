@@ -21,11 +21,19 @@
  *   which step the open branches belong to. Each item carries its `depth` and its `parent`, for
  *   the indented list a phone draws.
  *
+ * - Part D: a plain tree (form `tree`) draws the same cards with no operator on any connector,
+ *   no largest driver and no sum in its lines: each item says its own value.
+ *
  * Exports
  * - `treeDrawing(chart, { size?, step? })`: the drawing and every text written. How wide its cards are
  *   drawn is the browser's alone (chart-tree-fit.mjs), so the server never loads its layout.
  */
-import { largestDriver, openItems, treeOfChart } from "../spec/chart-tree.mjs";
+import {
+  PLAIN_TREE_FORM,
+  largestDriver,
+  openItems,
+  treeOfChart,
+} from "../spec/chart-tree.mjs";
 import { chartWords, sayChart } from "../spec/chart-language.mjs";
 import {
   computeChartValues,
@@ -57,6 +65,8 @@ function linePoints(values) {
 export function treeDrawing(chart, options = {}) {
   const size = options.size ?? "full";
   const words = chartWords(chart.language);
+  const plain = chart.form === PLAIN_TREE_FORM;
+  const counted = plain ? words.treePlainItems : words.treeItems;
   const direction = chart.tree?.direction === "right" ? "lr" : "tb";
   const tree = treeOfChart(chart);
   const stepState =
@@ -72,7 +82,7 @@ export function treeDrawing(chart, options = {}) {
     emphasis: false,
     periods: { from: null, to: null },
     lines: [],
-    description: sayChart(words.treeItems, { count: 0 }),
+    description: sayChart(counted, { count: 0 }),
   };
   if (!tree || tree.top < 0 || tree.problems.length > 0) return empty;
 
@@ -151,12 +161,13 @@ export function treeDrawing(chart, options = {}) {
       line: item.name,
     };
   });
-  // The operator on the connector into each item.
-  for (const item of tree.items)
-    for (const [place, child] of item.children.entries()) {
-      const { sign, symbol } = tree.items[child].operator;
-      items[child].operator = place === 0 && sign > 0 ? null : symbol;
-    }
+  // The operator on the connector into each item; a plain tree has none.
+  if (!plain)
+    for (const item of tree.items)
+      for (const [place, child] of item.children.entries()) {
+        const { sign, symbol } = tree.items[child].operator;
+        items[child].operator = place === 0 && sign > 0 ? null : symbol;
+      }
 
   const node = (index) => {
     const item = items[index];
@@ -180,7 +191,7 @@ export function treeDrawing(chart, options = {}) {
         : "";
     const children = tree.items[index].children;
     const made =
-      children.length > 0
+      !plain && children.length > 0
         ? ` = ${children
             .map((child, place) => {
               const symbol = items[child].operator;
@@ -197,7 +208,7 @@ export function treeDrawing(chart, options = {}) {
   say(tree.top);
 
   // The largest driver, said once after the count (DG-565): how far it moved the top item.
-  const driver = largestDriver(tree);
+  const driver = plain ? null : largestDriver(tree);
   const driverLine =
     driver && periods.from
       ? sayChart(words.treeDriver, {
@@ -227,7 +238,7 @@ export function treeDrawing(chart, options = {}) {
     periods,
     lines,
     description: [
-      sayChart(words.treeItems, { count: items.length }),
+      sayChart(counted, { count: items.length }),
       ...(driverLine ? [driverLine] : []),
       ...lines,
     ].join(". "),

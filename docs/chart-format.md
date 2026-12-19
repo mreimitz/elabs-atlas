@@ -94,7 +94,7 @@ Every key not listed here is refused (`unknown-prop`). Required keys are marked.
 | `marks`    | no       | Reference lines, ranges and notes on the chart.                            |
 | `emphasis` | no       | Which series is drawn in colour. Default: `{ mode: off }`.                 |
 | `table`    | no       | The columns of a table and how it sorts (see [table](#table)).             |
-| `tree`     | no       | A driver tree's parent, operator and unit columns (see [tree](#tree)).     |
+| `tree`     | no       | A tree's parent, operator and unit columns (see [tree](#tree)).            |
 | `text`     | no       | The frame texts: written ones and two switches (see below).                |
 | `parts`    | yes      | The arrangement: figures, the chart, short texts, in reading order.        |
 | `sizes`    | no       | What a text column or a phone arranges differently.                        |
@@ -465,8 +465,9 @@ of the layer.
 
 ### tree
 
-`{ parent, operator?, unit?, direction? }` (DG-565), required on a chart of form `driver-tree` and
-refused on any other (`unknown-prop`): one number broken down into the numbers that make it. The
+`{ parent, operator?, unit?, direction? }` (DG-565), required on a chart of form `driver-tree` or
+`tree` and refused on any other (`unknown-prop`): one number broken down into the numbers that
+make it, or (form `tree`) items under the items they belong to. The
 data holds the tree one row per item. The `x` column names the items (a text column, every name
 once); the `y` columns are the periods, first to latest. A driver tree has no `series`
 (`bad-encoding`).
@@ -526,6 +527,39 @@ a bare disclosure button on each item with children, the operator, the name, the
 emphasis colour when set apart, in italics when worked out) and the change since the first
 period. The rows open and close like the cards, and each row's name for a screen reader is the
 same line the card has.
+
+The plain tree (form `tree`, DG-565 part D) reads the same rows and draws the same cards, list
+and open branches, without arithmetic: every item shows its own values, nothing is worked out and
+nothing has to add up, so `tree-adds-up` does not apply. It takes `parent`, `unit` and
+`direction`; an `operator` is refused (`unknown-prop` at `tree.operator`), and the rule
+`largest-driver` belongs to the driver tree. Its description starts "Tree of N items". Changing
+a driver tree to a plain tree lets the operator go (the column stays in the data); changing back
+finds it again.
+
+### Flow and network
+
+A `flow` (sankey) and a `network` (DG-565 part D) read one row per link: `encoding.x` is the text
+column of where the link starts, `encoding.series` the text column of where it goes, and the first
+`y` column its amount (a flow) or weight (a network). Without `series` the source is refused
+(`missing-prop` at `encoding.series`); an `x` that is not a text column is `bad-column-type`.
+
+```yaml
+form: flow
+encoding: { x: from, y: [visits], series: to }
+```
+
+The rows of one pair add up into one link. A name is drawn once, in the order it first appears;
+60 names at most. A row is left out of the drawing, and the warning `links-drawn` names it, when a
+name is empty, it links a name to itself, the chart holds 60 names already, or (in a flow) its
+amount is empty, zero or negative or it would close a loop. A network keeps a link without a
+weight and one of weight 0; a negative weight is left out.
+
+A flow draws each name as a bar as tall as what flows through it (the larger of what comes in and
+what goes out) and each link as a band as wide as its amount. A network draws names as circles
+joined by lines, laid out by force from a fixed seed so the same data draws the same picture;
+a name's size is the sum of its links' weights. The description counts the names and links and
+reads every link (`Home → Search: 50` in a flow, `Sales – Product: 6` in a network). On a phone
+both are a list of their links. Emphasis and steps' `series` and `period` are not drawn on either.
 
 ### text
 
@@ -737,7 +771,7 @@ Each step is `{ id, title?, narration?, state? }`. `state` overrides, for that s
 - `period`: `{ from?, to? }`, values of the x column, both included; at least one of them. An
   absent end is open. Dates and numbers compare by value, text by its order in the data. Absent: the
   chart's `window`. A step may show more than the window by naming its ends.
-- `open` (driver tree only, DG-565): the names of the items whose children the step shows. Each
+- `open` (driver tree and tree only, DG-565): the names of the items whose children the step shows. Each
   opens every item above it too, so `[Units]` opens the path down to Units. An item the step's own
   `emphasis` sets apart is brought in sight the same way; the chart's emphasis opens nothing. `[]`
   shows the top item alone. Absent: the whole tree. A name that is not an item is
@@ -904,7 +938,7 @@ says a drawing exists for the form; it does not say this format is connected to 
 | What drove the change?       | `waterfall`, `driver-tree`                                                                       | `bridge-subtotals`                         |
 | How is it spread?            | `histogram`, `box`, `strip`, `scatter`                                                           | `bubble`, `density`                        |
 | Where is the pattern?        | `calendar`, `heat-grid`                                                                          | `cohort-grid`                              |
-| How does it flow or connect? | `funnel`                                                                                         | `flow`, `tree`, `network`                  |
+| How does it flow or connect? | `funnel`, `flow`, `tree`, `network`                                                              |                                            |
 | Where does it happen?        | `filled-map`                                                                                     | `symbol-map`                               |
 | What is the number?          | `key-figure`, `table-with-small-charts`                                                          | `figure-with-trend`, `gauge`               |
 
@@ -924,8 +958,9 @@ is a card form); `CHART_CARD_FORMS` lists the card forms. They are not in the ta
 The fields above (`encoding`, panels, marks, emphasis, computed values) describe charts with an
 x column, value columns and series. A `filled-map` reads its regions from the x column and has
 [`map`](#map) of its own; it is in the table above but draws no regions until Atlas serves border
-layers. A `driver-tree` reads its items from the x column and its periods from the y columns,
-and has [`tree`](#tree) of its own.
+layers. A `driver-tree` and a `tree` read their items from the x column and their periods from
+the y columns, and have [`tree`](#tree) of their own; a `flow` and a `network` read one row per
+link (see [Flow and network](#flow-and-network)).
 
 ## Computed values
 

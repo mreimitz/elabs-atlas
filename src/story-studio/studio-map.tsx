@@ -224,6 +224,7 @@ import {
   refusalSentence,
   STUDIO_MESSAGES,
   studioActions,
+  studioState,
   useStudioState,
 } from "./studio-store";
 import { studioRefusedToast, studioUndoToast } from "./studio-toast";
@@ -3493,7 +3494,7 @@ function cardUnder(event: MouseEvent | TouchEvent): string | null {
 
 function EditMap({
   path,
-  context,
+  context: given,
   extensions,
   readOnly,
   notice,
@@ -3507,8 +3508,23 @@ function EditMap({
   navigatorInset,
   route,
 }: StudioMapProps) {
+  // The map's context: the one of the last change to anything but the selection, so a click on a
+  // card hands the other cards and the map's handlers nothing new (DG-293 S3: a select drew every
+  // card again). A card shows its selection through `selected`; the map reads the selection from
+  // the store (`state.selection`, `studioState`), never from `context.selection`.
+  const lastContext = useRef(given);
+  if (
+    (Object.keys(given) as (keyof StudioContext)[]).some(
+      (key) => key !== "selection" && lastContext.current[key] !== given[key],
+    )
+  )
+    lastContext.current = given;
+  const context = lastContext.current;
   const { model } = context;
   const state = useStudioState(path);
+  // A card's data keeps its identity while its card and its lift do: the memoised card then draws
+  // again only when its own `selected` changes (DG-293 S3).
+  const cardData = useRef(new Map<string, SceneNodeData>());
   const view = useMemo<MapView>(
     () => ({
       collapsed: state.collapsed,
@@ -3860,6 +3876,7 @@ function EditMap({
         measured: { width: frame.width, height: frame.height },
       }),
     );
+    const kept = new Map<string, SceneNodeData>();
     for (const card of graph.cards) {
       // A picked card the held one carries (B1): the same move, so the block keeps its shape.
       const inBlock =
@@ -3872,6 +3889,13 @@ function EditMap({
           : (inBlock ?? (nudge?.id === card.id ? nudge : null));
       const hidden = card.kind === "scene" && isRestricted(card.id);
       const aside = moved ? 0 : asideOf(card.id);
+      const lifted = drag?.id === card.id || Boolean(inBlock);
+      const prior = cardData.current.get(card.id);
+      const data =
+        prior?.card === card && prior.lifted === lifted
+          ? prior
+          : { card, lifted };
+      kept.set(card.id, data);
       out.push(
         groups.cardNode(card, {
           id: card.id,
@@ -3891,7 +3915,7 @@ function EditMap({
           // ports and drew none of its lines until reload (critic BLOCK, 2026-11-08). Given its
           // size from the first render, the ports React Flow measures are never dropped.
           measured: { width: card.width, height: card.height },
-          data: { card, lifted: drag?.id === card.id || Boolean(inBlock) },
+          data,
           selected:
             state.selection === card.id || groups.picked.includes(card.id),
           draggable: !readOnly,
@@ -3899,6 +3923,7 @@ function EditMap({
         }),
       );
     }
+    cardData.current = kept;
     // Reduced motion, opening: the section's cards, mounted unseen at the places they will stand
     // in, so that frame, cards and lines all arrive in the one frame the section opens in.
     for (const card of preparedCards)
@@ -4531,7 +4556,7 @@ function EditMap({
   const onToggle = useCallback(
     (section: string, collapsed: boolean) => {
       studioActions.setCollapsed(path, section, collapsed);
-      const selected = context.selection;
+      const selected = studioState(path).selection;
       // A selected child hidden by the collapse: the section is selected instead.
       if (
         collapsed &&
@@ -4544,7 +4569,7 @@ function EditMap({
         `${collapsed ? "Collapsed" : "Expanded"} section ${nameOf(section)}.`,
       );
     },
-    [path, model, context.selection, nameOf],
+    [path, model, nameOf],
   );
   toggleRef.current = onToggle;
   const { focusCards } = groups;

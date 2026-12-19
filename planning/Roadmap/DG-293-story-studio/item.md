@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas"
 description: "Author a story visually: a map built from the brand-ui flow components with scene cards, expandable sections, contextual insertion of slides and assets, connection editing with meanings, a route editor for named routes with essential and optional stops, an outline for keyboard-only authoring, drag that moves position without changing navigation unless dropped on a route, focused scene editing that returns to the map, and Undo with source-preserving saves."
 tags: ["roadmap", "DG-293"]
-timestamp: "2026-11-13T12:57:53Z"
+timestamp: "2026-12-19T14:52:43Z"
 status: "active"
 depends_on: ["DG-287", "DG-225", "DG-292"]
 effort: "L (7–8 days)"
@@ -130,7 +130,7 @@ An author today has a Markdown-only presentation source with no editor (the kind
 12. Authoring parity: each of the operations above, replayed as the DG-227 MCP operation on the same source, yields a byte-identical revision (fixture test shared with DG-227).
 13. Read-only: a reader without edit rights opens the studio with every editing control disabled and labelled, and no save route is called (browser test plus DB test that the save is refused if attempted, with 403 or 404 as every other write of a reader is in the managed platform contract).
 14. Phone: at 360 × 740 the outline performs insert, reorder and rename; no horizontal page scroll (browser test, both themes).
-15. Timing: opening the studio and selecting a card within the budgets RS-26 study 8 reports; the representative large story stays usable (browser measurement once budgets exist).
+15. Timing: opening the studio and selecting a card within the budgets re-derived on 2026-12-19 with RS-26 study 8's own rule (worst + 25 %, rounded up to 5 ms; the study 8 note, its dated section): map open 90 ms (sections collapsed) and 115 ms (30 cards), phone open 50 ms, card select 60 ms, script and layout of a select 15 ms; the representative large story stays usable (browser measurement, run by hand).
 16. Design review: screenshots of the empty, populated, large and failure states in light and dark reviewed by the owner before landing (owner rule 2026-10-27: green gates are not design approval).
 
 ## Verification and evidence

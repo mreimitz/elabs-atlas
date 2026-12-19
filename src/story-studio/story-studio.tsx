@@ -285,13 +285,16 @@ export function StoryStudio({
   }, [undoOff, redoOff]);
 
   const linkedSection = extensions.linkedSection;
-  const context = useMemo<StudioContext>(() => {
+  // Everything but the selection: the same object while only the selection moves, so a click on a
+  // card does not hand the map, the outline and every card a new context (DG-293 S3: a select drew
+  // the whole studio again). `context` below adds the selection.
+  const settled = useMemo<StudioContext>(() => {
     const contextOf = (model: StudioModel): StudioContext => ({
       path,
       text,
       model,
       editable: !readOnly,
-      selection: state.selection,
+      selection: null,
       apply(operations, label, refused) {
         if (readOnly) return false;
         const result = studioActions.apply(
@@ -382,19 +385,24 @@ export function StoryStudio({
     read,
     restricted,
     readOnly,
-    state.selection,
     write,
     undoChange,
     refuse,
     linkedSection,
   ]);
+  const context = useMemo<StudioContext>(
+    () => ({ ...settled, selection: state.selection }),
+    [settled, state.selection],
+  );
+  const contextRef = useRef(context);
+  contextRef.current = context;
   const model = context.model;
 
   const insert = useCallback(
     (at: StudioInsertPoint) => {
       if (readOnly) return;
       if (extensions.onInsert) {
-        extensions.onInsert(at, context);
+        extensions.onInsert(at, contextRef.current);
         return;
       }
       const id = freshId(textRef.current, "s-");
@@ -428,7 +436,7 @@ export function StoryStudio({
           at.origin === "outline" ? true : "focus",
         );
     },
-    [readOnly, extensions, context, path, write, refuse],
+    [readOnly, extensions, path, write, refuse],
   );
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -546,7 +554,7 @@ export function StoryStudio({
       restricted={restricted}
       linkedNames={model.shown}
       sceneIssues={outlineIssues}
-      onInsert={(at) => insert(at)}
+      onInsert={insert}
     />
   );
   // An empty story's map shows the "Add first scene" placeholder card (owner review
@@ -559,7 +567,7 @@ export function StoryStudio({
       readOnly={readOnly || phone}
       canInsert={!readOnly}
       notice={phone && !empty ? STUDIO_LABELS.larger : undefined}
-      onInsert={(at) => insert(at)}
+      onInsert={insert}
       onUndo={undoChange}
     />
   );

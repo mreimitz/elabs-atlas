@@ -4,8 +4,9 @@
  * story with a page variable as the text store (`harness.text()`, every write in
  * `harness.edits`), in place of the hosted page's `markdownTextActions.setText` and its save.
  *
- * Query: `theme=light|dark`, `fixture=pilot|mixed|nested|empty`, `phone=1`, `focus=<id>,<id>`
- * (a focused section chain), `reorder=1` (the pilot's s-missing moved one stop earlier, made at
+ * Query: `theme=light|dark`, `fixture=pilot|mixed|nested|empty|large` (large: the RS-26 study 8
+ * story, `large-story.ts`), `phone=1`, `focus=<id>,<id>`
+ * (a focused section chain), `expand=<id>,<id>` (those sections drawn expanded), `reorder=1` (the pilot's s-missing moved one stop earlier, made at
  * once as the studio makes it: DG-365, no Confirm), `select=<id>` (selected and framed once the map is up, the scene
  * panel open), `readonly=1` (read-only mode: every editing control disabled and labelled).
  */
@@ -23,6 +24,7 @@ import { applyStoryOperations } from "../../../src/spec/story-ops/story-ops";
 import { StoryStudio } from "../../../src/story-studio/story-studio";
 import { studioActions } from "../../../src/story-studio/studio-store";
 import { packCheckText } from "../../pack-content";
+import { largeStoryText } from "./large-story";
 
 const params = new URLSearchParams(location.search);
 document.documentElement.dataset.theme = harnessTheme(params.get("theme"));
@@ -39,6 +41,7 @@ const FIXTURES: Record<string, string> = {
   mixed: mixedText,
   nested,
   empty: emptyText,
+  large: largeStoryText(),
 };
 const fixture = FIXTURES[params.get("fixture") ?? "pilot"] ?? pilotText;
 const reorder =
@@ -55,6 +58,11 @@ let current = initial;
   text: () => current,
   edits,
 };
+
+const expand = params.get("expand");
+if (expand)
+  for (const id of expand.split(","))
+    studioActions.setCollapsed(PATH, id, false);
 
 const focus = params.get("focus");
 if (focus) studioActions.focus(PATH, focus.split(","));
@@ -83,6 +91,8 @@ function Harness() {
   );
 }
 
+// Criterion 15's timing (scripts/tests/story-studio-timing-browser.mjs) measures from here.
+(window as unknown as { studioStart: number }).studioStart = performance.now();
 createRoot(document.getElementById("app")!).render(
   <TooltipProvider>
     <Harness />

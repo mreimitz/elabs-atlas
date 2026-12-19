@@ -3,7 +3,7 @@ type: "Research Note"
 title: "RS-26 study 8: representative large-story performance and budgets"
 description: "A generated 40-scene story (46 scene instances, 7 section instances, 3 routes) drawn by the shipped static slide renderer plus stand-ins for the other scene types, measured in Chromium on an M4 Max: shell open, scene switch, beat, route switch, map render and a phone viewport, seven runs each; the budgets that follow from the observed worst values, and what the measurement cannot yet say (React Flow diagrams, hosted network, manifest resolve with database reads)."
 tags: ["research", "RS-26", "spike", "evidence"]
-timestamp: "2026-12-19T08:59:10Z"
+timestamp: "2026-12-19T14:52:43Z"
 status: "review"
 ---
 
@@ -205,6 +205,28 @@ refused link is read.
 - The map is a simple grid layout of stops, not the layered layout the product will use
   (DG-292); 0.8 ms of script says only that drawing 46 nodes and 53 paths as SVG is cheap.
 - The machine was loaded by other sessions (load 6 to 12 on 16 cores); an idle run was not made.
+
+## Studio budgets re-derived (2026-12-19, DG-293)
+
+DG-293's studio (the React Flow map, not the grid stand-in above) missed the map render and the
+tripwire budgets. Per the lead's ruling of 2026-12-19, a select that drew every card again was
+fixed first (script and layout of a select: worst 16.4 ms before, 10.2 ms after), then the studio's
+own budgets were re-derived with this note's rule (worst + 25 %, rounded up to the next 5 ms) from
+two runs after the fix, on the harness built for production, at load about 10 on 16 cores, seven
+runs per mode. The budgets in the table above stay as they are for Present and Explore.
+
+| Studio budget                                              | Observed worst | Budget     |
+| ---------------------------------------------------------- | -------------- | ---------- |
+| Studio open to map interactive, sections collapsed         | 68.9           | **90 ms**  |
+| Studio open to map interactive, A, B, C expanded (30 cards) | 88.4           | **115 ms** |
+| Studio open, phone 390 x 844                               | 39.2           | **50 ms**  |
+| Card select, pointer to second frame                       | 47.0           | **60 ms**  |
+| Card select, script and layout (the tripwire)              | 10.2           | **15 ms**  |
+
+The map's 45 ms is out of reach for the studio: React Flow draws the cards unseen, measures them
+and only then shows them, and that floor is most of the time. The guard is
+[story-studio-timing-browser.mjs](../../../../scripts/tests/story-studio-timing-browser.mjs), run by
+hand; the DG-293 log holds the numbers and the fix.
 
 # Citations
 

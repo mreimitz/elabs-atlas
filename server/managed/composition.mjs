@@ -107,6 +107,8 @@ import { pruneAccessMarks } from "./access-mark-prune.mjs";
 import { pruneRequestAnswers } from "./request-answer-prune.mjs";
 import { recordDatabaseTelemetry } from "./db-telemetry.mjs";
 import { recordRestoreTestStatus } from "./restore-test-status.mjs";
+import { createChartConversionServices } from "./chart-conversion-services.mjs";
+import { runChartConversion } from "./chart-conversion-run.mjs";
 import { announceRelease as announceReleaseOnce } from "./release-announcement.mjs";
 import { locksAdapter } from "./routes/locks.mjs";
 import { tableRowsAdapter } from "./routes/table-rows.mjs";
@@ -2025,6 +2027,35 @@ function composeWith({
         });
         logSafely(logger ?? (() => {}), { event: "change-digest", ...result });
       });
+      // DG-557: the one-time conversion of the older charts in documents and
+      // stories, only when the operator turned it on (ATLAS_CHART_CONVERSION,
+      // off by default until they reviewed it on copies). At every start and
+      // once a day; a run that finds another converting (another replica)
+      // stops (chart-conversion-services.mjs, its advisory lock). Once nothing
+      // is left it looks and converts nothing. The totals line names ids and
+      // codes only.
+      if (services?.chartConversion === true)
+        dailyJobs.register("chart-conversion", async () => {
+          const totals = await runChartConversion({
+            conversion: createChartConversionServices({ store }),
+            apply: true,
+          });
+          logSafely(logger ?? (() => {}), {
+            event: "chart-conversion",
+            status:
+              totals.stopped === "busy"
+                ? "busy"
+                : Object.keys(totals.failed).length
+                  ? "incomplete"
+                  : "complete",
+            ...totals,
+          });
+        });
+      else
+        logSafely(logger ?? (() => {}), {
+          event: "chart-conversion",
+          status: "off",
+        });
       // DG-572: one line a day on how the operator's restore tests stand; the
       // recovery-test alert reads it (restore-test-status.mjs).
       dailyJobs.register("restore-test", () =>

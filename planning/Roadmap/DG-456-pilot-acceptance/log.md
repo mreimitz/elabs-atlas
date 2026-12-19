@@ -2,6 +2,8 @@
 
 ## 2026-12-19
 
+* **Added from DG-557**: the owner reviews the chart conversion on copies of real documents (its milestone 2), then sets the switch `ATLAS_CHART_CONVERSION=on`; the conversion job is built off by default (lead ruling 2026-12-19).
+
 * **Added from DG-293**: whether the owner wants a per-scene conflict choice in the story studio; the studio ships the whole-story conflict state every hosted editor has (lead ruling 2026-12-19).
 
 * **Added from DG-293 (retirement)**: creator usability sessions with the story studio, the item's observed evidence, which needs real creators.

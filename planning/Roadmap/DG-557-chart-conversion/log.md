@@ -1,5 +1,14 @@
 # One-time conversion of existing charts Update Log
 
+## 2026-12-19
+
+* **Slice 1, the conversion runs behind a switch (lead ruling 2026-12-19, option A)**: the server runs the conversion itself as the daily job `chart-conversion`, at every start without holding up readiness and once a day after `change-digest`, only when the operator sets `ATLAS_CHART_CONVERSION=on`. It is off by default: the owner has not yet reviewed the conversion on copies of real documents (milestone 2), and a job on by default would convert real documents at the first start after a release. With the switch off the server logs one line `chart-conversion` `off` at start; the count of documents left is not cheap (it reads every document's text), so the line names none. Any other value of the switch stops the server at start. The job logs the totals line with ids, counts and codes only.
+* **One run at a time**: the daily jobs share no lease (lead decision 2026-11-30, docs/managed-deployment.md). Every converting transaction first takes the transaction advisory lock `atlas.chart-conversion` without waiting, the pattern of the search repair; a run that finds it held stops (`stopped: "busy"`) and leaves the rest to the run that holds it. The operator command says `busy` and exits 1. The preview takes no lock. No migration and no new store transaction.
+* **`--apply` no longer refused**: a restore of the content backup brings the conversion's records back since DG-572 C6b, which was the condition of the refusal (log of 2026-12-17). The operator command converts by hand with `--apply`, with the switch on or off.
+* **Milestone 4 reworded and ticked**: it said the conversion runs "as a migration". A database migration cannot do it: each document is converted with the content engine in a transaction of its own, next to a running app, and must be repeatable and resumable. The lead ruled a server job behind a switch, off by default, plus the operator command; options of a deployment step in the reference kit and of a run as the migrator role were rejected (Atlas never deploys; the migrator role is the wrong context). The milestone now names the job and the switch; the revision per document, the repeat and the undo by restoring the previous revision are unchanged and proven (DB suite `managed-chart-conversion-copies`).
+* **Moved to pilot acceptance (DG-456)**: the owner reviews the conversion on copies of real documents (milestone 2), then sets the switch on.
+* **Slice 2 waits**: removing the old forms (milestones 5 and 6) waits for the lead's go in a later release.
+
 ## 2026-12-17
 
 * **Replayed on current main**: the inventory and dry run of 2026-12-06 sit on main `c82d733f84` (branch `wp/DG-557-convert`); its 16 unit tests pass there. No database has been read with it yet.

@@ -238,6 +238,17 @@ export const SCHEDULER_ENVIRONMENT = Object.freeze({
  */
 export const RESTORE_TEST_DAYS_ENVIRONMENT = "ATLAS_RESTORE_TEST_DAYS";
 /**
+ * DG-557: whether the server converts the older charts in documents and
+ * stories itself, as a daily job (`chart-conversion`, at every start and once
+ * a day). `on` turns it on; unset or empty leaves it off, the default, until
+ * the operator has reviewed the conversion on copies of their documents. Any
+ * other value stops the server, naming it. The operator command
+ * (scripts/convert-charts-managed.mjs) converts by hand either way. Not a
+ * secret.
+ */
+export const CHART_CONVERSION_ENVIRONMENT = "ATLAS_CHART_CONVERSION";
+export const CHART_CONVERSION_VALUES = Object.freeze(["on", "off"]);
+/**
  * DG-403 storage port (contract E3, server/managed/byte-store.mjs): where
  * uploaded image bytes live. Only `database` exists (owner decision
  * 2026-11-21); unset means the same. Storage is the one port whose bad
@@ -546,6 +557,9 @@ function servicesFrom(env) {
   return Object.freeze({
     ...(scheduler ? { scheduler } : {}),
     ...(restoreTestDays ? { restoreTestDays } : {}),
+    ...(env[CHART_CONVERSION_ENVIRONMENT] === "on"
+      ? { chartConversion: true }
+      : {}),
     ...(tables ? { tableLimits: tables } : {}),
     ...(mail ? { mail } : {}),
     ...(storage ? { storage } : {}),
@@ -775,6 +789,19 @@ export function loadManagedConfig(
     throw new ManagedConfigError(
       `${PROBE_PRIVATE_NETWORKS_ENVIRONMENT} is set to ${JSON.stringify(value)}, which Atlas does not know. Set it to allow or deny, or unset it for the default (allow).`,
       { setting: PROBE_PRIVATE_NETWORKS_ENVIRONMENT, value },
+    );
+  }
+  // DG-557: the conversion job's switch is exactly `on` or `off` (unset or
+  // empty: off); a typo must not leave the operator believing it runs.
+  const chartConversion = env[CHART_CONVERSION_ENVIRONMENT];
+  if (
+    present(chartConversion) &&
+    !CHART_CONVERSION_VALUES.includes(chartConversion)
+  ) {
+    const value = chartConversion.slice(0, 64);
+    throw new ManagedConfigError(
+      `${CHART_CONVERSION_ENVIRONMENT} is set to ${JSON.stringify(value)}, which Atlas does not know. Set it to on or off, or unset it for the default (off).`,
+      { setting: CHART_CONVERSION_ENVIRONMENT, value },
     );
   }
   if (restoreTestDaysFrom(env) === undefined) {

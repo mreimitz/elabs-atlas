@@ -722,6 +722,38 @@ test("DG-557 on PostgreSQL: converted charts of documents, copies and Public", a
   );
 
   await t.test(
+    "while another run holds the conversion lock, a conversion answers busy and writes nothing",
+    async () => {
+      const held = await create(bob, team, "Held", "doc", doc("Held", revenue));
+      const before = (await row(held)).head_revision_id;
+      const other = new pg.Client({ connectionString: url.href });
+      await other.connect();
+      try {
+        await other.query("BEGIN");
+        await other.query(
+          "SELECT pg_advisory_xact_lock(hashtextextended('atlas.chart-conversion',0))",
+        );
+        assert.deepEqual(await convert(held), {
+          status: "busy",
+          reason: null,
+          charts: [],
+        });
+        // The preview takes no lock: it still says what a run would do.
+        assert.equal(
+          (await conversion.previewDocument(held)).status,
+          "would-convert",
+        );
+        assert.equal((await row(held)).head_revision_id, before);
+        assert.deepEqual(await chartsOf(held), {});
+        await other.query("COMMIT");
+      } finally {
+        await other.end();
+      }
+      await converted(held);
+    },
+  );
+
+  await t.test(
     "a copy made after the conversion shows the original's charts and needs none of its own",
     async () => {
       const late = await create(bob, team, "Late", "doc", doc("Late", revenue));
@@ -1635,7 +1667,7 @@ test("DG-557 on PostgreSQL: converted charts of documents, copies and Public", a
             ATLAS_CHART_CONVERSION_DATABASE_TLS: "disable",
           },
           write: (line) => lines.push(line),
-          deps: { restoresConversions: true, createConversion },
+          deps: { createConversion },
         });
         assert.equal(exit, 0, JSON.stringify(lines));
         assert.doesNotMatch(JSON.stringify(lines), /Private|Revenue|Costs|Run/);

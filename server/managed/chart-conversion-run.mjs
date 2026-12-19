@@ -59,6 +59,9 @@ export function chartsLeft({ status, charts }) {
  *   left            { documents, charts } that still hold an older chart
  *   publishedOld    documents whose published version still holds one: the
  *                   conversion publishes nothing
+ *   stopped         `busy` when the run stopped because another run held the
+ *                   conversion lock (a document answered `busy`); absent when
+ *                   it went through every document
  */
 export async function runChartConversion({
   conversion,
@@ -104,6 +107,9 @@ export async function runChartConversion({
     for (const document of page.documents) {
       const done = await attempt(() => one(document.id));
       if (done === null) continue;
+      // Another run converts now (another replica, or the operator's
+      // command next to the daily job): it does the rest.
+      if (done.value?.status === "busy") return { ...totals, stopped: "busy" };
       if (done.code) {
         totals.documents++;
         tell(document, {

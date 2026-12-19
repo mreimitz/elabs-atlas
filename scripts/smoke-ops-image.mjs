@@ -495,13 +495,14 @@ try {
       /\{"chartConversion":"failed","code":"usage"\}$/,
     ],
     [
-      "chart conversion refuses to convert",
+      "chart conversion with an unknown TLS mode",
       ["scripts/convert-charts-managed.mjs", "--apply"],
       {
         ATLAS_CHART_CONVERSION_DATABASE_URL: `postgresql://atlas_runtime:${sentinel}@db.invalid/atlas`,
+        ATLAS_CHART_CONVERSION_DATABASE_TLS: "off",
       },
       1,
-      /\{"chartConversion":"failed","code":"restore-not-ready"\}$/,
+      /\{"chartConversion":"failed","code":"database-config-required"\}$/,
     ],
     [
       "import usage",

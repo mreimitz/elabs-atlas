@@ -8,7 +8,14 @@ import {
   REFUSALS,
   refusalCode,
 } from "../../server/managed/chart-conversion.mjs";
+import { composeManagedServices } from "../../server/managed/composition.mjs";
+import {
+  loadManagedConfig,
+  ManagedConfigError,
+} from "../../server/managed/config.mjs";
+import { createScheduler } from "../../server/managed/scheduler.mjs";
 import { StoreError } from "../../server/managed/store-errors.mjs";
+import { configInput } from "./helpers/identity-harness.mjs";
 import {
   ConvertChartsError,
   parseConvertArgs,
@@ -76,6 +83,8 @@ function documents(entries) {
           d.stop = false;
           throw new StoreError("store-unavailable");
         }
+        // Another run holds the conversion lock: nothing read or written.
+        if (d.busy) return { status: "busy", reason: null, charts: [] };
         const result = answer(d, "converted");
         calls.converted.push(id);
         d.charts = d.charts.filter((c) => !c.asset || !c.placements.length);
@@ -186,6 +195,33 @@ test("a run that lost its database stops, and starting it again finishes", async
   assert.deepEqual(totals.converted, { documents: 2, charts: 2 });
 });
 
+test("a run that finds another run converting stops, and leaves the rest to it", async () => {
+  const store = documents([
+    ["a", { charts: [chart(0)] }],
+    ["b", { charts: [chart(0)], busy: true }],
+    ["c", { charts: [chart(0)] }],
+  ]);
+  const { totals, lines } = await run(store, { apply: true });
+  assert.equal(totals.stopped, "busy");
+  assert.deepEqual(store.calls.converted, ["a"]);
+  assert.deepEqual(totals.converted, { documents: 1, charts: 1 });
+  assert.deepEqual(
+    lines.map((r) => r.documentId),
+    ["a"],
+  );
+  // The command says so and does not report success.
+  const busy = command(["--apply"], {
+    store: documents([["b", { charts: [chart(0)], busy: true }]]),
+  });
+  assert.equal(await busy.result, 1);
+  assert.equal(busy.lines.at(-1).chartConversion, "busy");
+  // A run that went through every document names no stop.
+  const whole = await run(documents([["a", { charts: [chart(0)] }]]), {
+    apply: true,
+  });
+  assert.equal("stopped" in whole.totals, false);
+});
+
 test("documents without a chart do not end the run", async () => {
   const plain = { charts: [], plain: true };
   const store = documents([
@@ -263,7 +299,7 @@ function command(argv, { store = mixed(), ready = true, ...rest } = {}) {
 const code = (expectedCode) => (error) =>
   error instanceof ConvertChartsError && error.code === expectedCode;
 
-test("the command previews unless told to apply, and refuses to apply before it connects", async () => {
+test("the command previews unless told to apply", async () => {
   const preview = command([]);
   assert.equal(await preview.result, 1); // one document failed
   assert.deepEqual(preview.lines.at(-1), {
@@ -278,19 +314,11 @@ test("the command previews unless told to apply, and refuses to apply before it 
     },
     "closed",
   ]);
-
-  const apply = command(["--apply"]);
-  await assert.rejects(apply.result, code("restore-not-ready"));
-  assert.deepEqual(apply.opened, []);
-  assert.deepEqual(apply.store.calls.converted, []);
 });
 
-test("once backups restore conversions, the same command converts", async () => {
+test("--apply converts: a restore brings the conversion's records back (DG-572 C6b)", async () => {
   const store = documents([["a", { charts: [chart(0)] }]]);
-  const apply = command(["--apply"], {
-    store,
-    deps: { restoresConversions: true },
-  });
+  const apply = command(["--apply"], { store });
   assert.equal(await apply.result, 0);
   assert.equal(apply.lines.at(-1).chartConversion, "complete");
   assert.deepEqual(store.calls.converted, ["a"]);
@@ -310,4 +338,107 @@ test("the command's arguments and settings are explicit", async () => {
   const stale = command([], { ready: false });
   await assert.rejects(stale.result, code("store-not-ready"));
   assert.equal(stale.opened.at(-1), "closed");
+});
+
+test("ATLAS_CHART_CONVERSION: on or off, unset is off, anything else stops the start", () => {
+  const switchOf = (value) =>
+    loadManagedConfig(
+      value === undefined ? {} : { ATLAS_CHART_CONVERSION: value },
+      { requireDist: false },
+    ).services.chartConversion;
+  assert.equal(switchOf(undefined), undefined);
+  assert.equal(switchOf(""), undefined);
+  assert.equal(switchOf("off"), undefined);
+  assert.equal(switchOf("on"), true);
+  for (const value of ["ON", "yes", "true", "1", "on "])
+    assert.throws(
+      () => switchOf(value),
+      (error) =>
+        error instanceof ManagedConfigError &&
+        error.setting === "ATLAS_CHART_CONVERSION" &&
+        error.message.includes(JSON.stringify(value)),
+      value,
+    );
+});
+
+/** The server with its daily jobs, `chartConversion` as configured. */
+function composed(chartConversion) {
+  const schedulers = [],
+    logged = [];
+  const ledger = {
+    lastDays: async (names) =>
+      new Map(
+        names.map((n) => [n, n === "chart-conversion" ? null : "2999-01-01"]),
+      ),
+    record: async () => {},
+  };
+  // A server with no document left to convert.
+  const tx = {
+    scheduledJobs: ledger,
+    query: async () => ({ rows: [] }),
+    chartConversions: {
+      candidates: async () => ({ documents: [], next: null }),
+    },
+  };
+  const work = async (run) => run(tx);
+  const server = composeManagedServices({
+    services: {
+      identity: configInput,
+      cursorKeys: `k1:${"A".repeat(43)}`,
+      ...(chartConversion ? { chartConversion: true } : {}),
+    },
+    logger: (event) => logged.push(event),
+    seams: {
+      store: {
+        ready: async () => true,
+        read: work,
+        transaction: work,
+        close: async () => {},
+      },
+      createDailyJobs: (options) => {
+        const scheduler = createScheduler(options);
+        schedulers.push(scheduler);
+        return scheduler;
+      },
+    },
+  });
+  return { server, scheduler: schedulers[0], logged };
+}
+
+test("the conversion job runs only when switched on, after the change summary", async () => {
+  const off = composed(false);
+  assert.equal(off.scheduler.names().includes("chart-conversion"), false);
+  assert.deepEqual(
+    off.logged.filter((e) => e.event === "chart-conversion"),
+    [{ event: "chart-conversion", status: "off" }],
+  );
+  await off.server.close();
+
+  const on = composed(true);
+  const names = on.scheduler.names();
+  assert.equal(
+    names.indexOf("chart-conversion"),
+    names.indexOf("change-digest") + 1,
+  );
+  assert.deepEqual(
+    await on.scheduler.runDue({ now: Date.parse("2026-12-19T12:00:00Z") }),
+    { ran: ["chart-conversion"], failed: [] },
+  );
+  assert.deepEqual(
+    on.logged.filter((e) => e.event === "chart-conversion"),
+    [
+      {
+        event: "chart-conversion",
+        status: "complete",
+        documents: 0,
+        converted: { documents: 0, charts: 0 },
+        skipped: {},
+        refused: {},
+        failed: {},
+        left: { documents: 0, charts: 0 },
+        publishedOld: 0,
+      },
+    ],
+  );
+  await on.server.close();
 });

@@ -80,6 +80,16 @@ const readOnly = (store, fn) =>
 /** The rows a conversion read changed before it held them; it starts again. */
 class Moved extends Error {}
 
+/**
+ * One conversion run at a time on a server, even with several replicas: each
+ * converting transaction first takes this transaction advisory lock, without
+ * waiting, so while one run converts another answers `busy` and stops (the
+ * pattern of the search repair, search-text.mjs). Derived from a name, as the
+ * store's other advisory locks are.
+ */
+const CONVERSION_LOCK =
+  "SELECT pg_try_advisory_xact_lock(hashtextextended('atlas.chart-conversion',0)) AS locked";
+
 /** `work`'s answer, started again up to twice when its rows moved. */
 async function settled(work) {
   for (let attempt = 1; ; attempt++)
@@ -232,6 +242,11 @@ export function createChartConversionServices({ store }) {
     requestId,
     { preview = false } = {},
   ) {
+    if (!preview) {
+      tx.write();
+      if (!(await tx.query(CONVERSION_LOCK, [])).rows[0].locked)
+        return { status: "busy", reason: null, charts: [] };
+    }
     const first = await tx.documents.get(documentId);
     if (!CONVERSION_KINDS.includes(first.kind))
       throw new StoreError("invalid-input");
@@ -507,8 +522,9 @@ export function createChartConversionServices({ store }) {
     /**
      * Converts document `documentId` (kind `doc` or `story`). Answers
      * `{ status, reason, charts }`: `converted`; `unchanged` (no old chart
-     * that could be converted is placed in it); or `skipped` with a `reason`
-     * of `CONVERSION_SKIPS`, nothing written. `charts` are the inventory's,
+     * that could be converted is placed in it); `skipped` with a `reason`
+     * of `CONVERSION_SKIPS`, nothing written; or `busy`, nothing read or
+     * written, while another run holds the conversion lock. `charts` are the inventory's,
      * a chart that cannot be converted among them with its `refusals`.
      * Running it again converts what is left.
      */

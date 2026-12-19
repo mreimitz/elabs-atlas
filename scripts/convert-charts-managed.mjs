@@ -11,7 +11,8 @@ import { StoreError } from "../server/managed/store-errors.mjs";
  * stories into charts of their own (server/managed/chart-conversion-run.mjs).
  * Preview is the default and cannot write; converting needs --apply. It runs
  * with the app's own database role, next to a running app, and can be stopped
- * and started again at any time.
+ * and started again at any time. A restore of the content backup brings back
+ * what the conversion records (DG-572 C6b), so --apply is no longer refused.
  *
  * Output is for a job log: one JSON line per document, then the totals, with
  * ids, counts and codes only.
@@ -26,18 +27,10 @@ Environment:
   ATLAS_CHART_CONVERSION_DATABASE_CA    CA certificate file for a private CA
   ATLAS_CHART_CONVERSION_DATABASE_TLS   verify (default) or disable
 
-Exit codes: 0 done, 1 refused or any document failed, 2 usage.`;
-
-/**
- * Whether a content backup of this release can be restored with everything the
- * conversion records (DG-572). Until it can, --apply is refused: a line in a
- * log would be read after the documents had changed.
- */
-const BACKUP_RESTORES_CONVERSIONS = false;
+Exit codes: 0 done, 1 refused, another run converting now (busy) or any
+document failed, 2 usage.`;
 
 const MESSAGES = {
-  "restore-not-ready":
-    "Converting is switched off in this release: a content backup does not bring converted charts back completely yet. The preview works.",
   "database-config-required":
     "Set ATLAS_CHART_CONVERSION_DATABASE_URL to the managed database, and ATLAS_CHART_CONVERSION_DATABASE_TLS only to verify or disable. The command never falls back to defaults.",
   "store-not-ready": "The managed database schema is not ready.",
@@ -90,8 +83,6 @@ export async function runConvertCharts({ argv, env, write, deps = {} }) {
     write(CONVERT_USAGE);
     return 0;
   }
-  if (apply && !(deps.restoresConversions ?? BACKUP_RESTORES_CONVERSIONS))
-    throw new ConvertChartsError("restore-not-ready");
   const store = (deps.createStore ?? createPostgresStore)(
     await storeOptions(env),
   );
@@ -105,11 +96,19 @@ export async function runConvertCharts({ argv, env, write, deps = {} }) {
       report: (entry) => write({ chartConversion: "document", ...entry }),
     });
     const failed = Object.keys(totals.failed).length > 0;
+    // `busy`: another run (the daily job of a replica) converts now.
+    const busy = totals.stopped === "busy";
     write({
-      chartConversion: failed ? "incomplete" : apply ? "complete" : "preview",
+      chartConversion: busy
+        ? "busy"
+        : failed
+          ? "incomplete"
+          : apply
+            ? "complete"
+            : "preview",
       ...totals,
     });
-    return failed ? 1 : 0;
+    return failed || busy ? 1 : 0;
   } finally {
     await store.close();
   }

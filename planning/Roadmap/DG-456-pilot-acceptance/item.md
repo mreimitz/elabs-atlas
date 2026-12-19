@@ -182,6 +182,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] API keys created before MCP contract 1.36.0 list every tool group: count them in production, measure what their tool list costs, and the owner decides whether they move to the default set (from DG-343)
 - [ ] In Claude Code and Claude Desktop with a live key, measure whether a tool answer may carry a shorter text part when its structured result is present (the MCP specification asks for the JSON in text for older clients); Atlas changes nothing until this is measured (from DG-343)
 - [ ] The owner decides whether the personal API key may open a diagram's picture link from diagram_render, as it opens a slide's and a chart's; the support is built switched off, and a yes turns the switch on and adds the address to the contract test's list (from DG-343)
+- [ ] The owner reviews the conversion of older charts on copies of real documents (DG-557 milestone 2: the rendered pictures before and after, every difference resolved or accepted), then sets the server switch `ATLAS_CHART_CONVERSION=on` (from DG-557)
 
 ## Linked research
 

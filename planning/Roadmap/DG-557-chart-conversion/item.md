@@ -24,7 +24,7 @@ Owner decision 2026-12-05: convert all once, so one format and one editor remain
 - [x] An inventory lists every stored chart with its form, type and unknown keys, and a dry run reports what would change without writing; its run on the hosted data is the first step of the next milestone
 - [ ] Conversion proven on copies of real documents: rendered output compared before and after, with every difference listed and resolved or accepted by the owner
 - [x] A percent area in a document is still drawn as shares of 100 percent after it is converted to a chart asset (moved here from DG-576)
-- [ ] Conversion runs as a migration with a revision per document, is repeatable, and can be undone by restoring the previous revision
+- [x] Conversion runs in the upgrade path as a server job behind a switch (off by default) with a revision per document, is repeatable, and can be undone by restoring the previous revision
 - [ ] The inline chart form, the chart block form, their parsers and MCP paths are removed; the MCP reference and skills name only the chart asset
 - [ ] The old chart dialog and the generic chart form are removed, after the conversion, once nothing opens them (moved here from DG-555)
 

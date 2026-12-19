@@ -122,6 +122,29 @@ async function corporateStoryText() {
 
 const shipped = await starterDesignContent(root);
 const storyText = await corporateStoryText();
+// The stored pictures that design draws, read from its own text so the stored-looks checks hold
+// under every pack: a picture is drawn by its `design/<slug>` slug (`placedArtwork` in
+// src/design/design-source.ts), the master's art zones are its placed `fixed` zones that name
+// an `artwork`, and a layout draws its first artwork variant.
+const storyDesign = parse(storyText);
+const storySlugOf = (key) => {
+  const ref = storyDesign.artwork?.[key]?.ref;
+  return typeof ref === "string" && ref.startsWith("design/")
+    ? ref.slice("design/".length)
+    : undefined;
+};
+const storyMasterArt = Object.entries(storyDesign.fixed ?? {})
+  .filter(
+    ([, zone]) =>
+      typeof zone?.artwork === "string" &&
+      ["x", "y", "w", "h"].every((side) => typeof zone[side] === "number"),
+  )
+  .map(([id, zone]) => ({ id, slug: storySlugOf(zone.artwork) }))
+  .filter((zone) => zone.slug);
+const storyCover = storyDesign.layouts?.cover ?? {};
+const storyCoverArt = Array.isArray(storyCover.artwork)
+  ? storySlugOf(storyCover.artwork[0])
+  : undefined;
 const DESIGNS = [];
 let next = 0x200;
 for (const [path, text] of shipped) {
@@ -1082,19 +1105,25 @@ try {
         );
         assert.equal(await zone.locator("li,ul").count(), 0, `${id}: bullets`);
       }
-      assert.equal(
-        (await editor.locator('[data-zone-art="slide-contrail-top"]').count()) >
-          0,
-        true,
-        "the master's stored artwork",
+      // The master's stored artwork, named by the design the harness serves (the pack's own:
+      // the contrail in a pack that ships one, the corner ticks under neutral).
+      assert.ok(
+        storyMasterArt.length > 0,
+        "the design's master names an art zone",
       );
+      for (const { id, slug } of storyMasterArt) {
+        const art = editor.locator(`[data-zone-art="${slug}"]`);
+        assert.equal(
+          (await art.count()) > 0,
+          true,
+          `the master's ${id} artwork`,
+        );
+        const src = await art.first().getAttribute("src");
+        assert.match(src, new RegExp(slug));
+        // Never the sample wash a zone without stored art draws.
+        if (slug !== "wash-corner") assert.doesNotMatch(src, /wash-corner/);
+      }
       assert.equal(await editor.locator('[data-zone-art="sample"]').count(), 0);
-      const src = await editor
-        .locator('[data-zone-art="slide-contrail-top"]')
-        .first()
-        .getAttribute("src");
-      assert.match(src, /slide-contrail-top/);
-      assert.doesNotMatch(src, /wash-corner/);
       const open_ = await editor
         .locator("[data-zone]")
         .evaluateAll((zones) =>
@@ -1169,18 +1198,27 @@ try {
         .waitFor({ timeout: 5_000 });
       // The cover stands on its own stored art, and that art must have loaded: an element whose
       // file answers nothing draws nothing.
-      const art = cover.locator('[data-layout-art="slide-cover-a"]');
+      // Its first artwork variant, named by the design the harness serves.
+      assert.ok(storyCoverArt, "the design's cover names stored art");
+      const art = cover.locator(`[data-layout-art="${storyCoverArt}"]`);
       assert.equal(await art.count(), 1, "the cover's stored art");
       assert.ok(
         await art.evaluate((image) => image.complete && image.naturalWidth > 0),
         "the cover's stored art has drawn",
       );
-      // Corporate 1.2.0: the cover's art runs the top edge, so it carries no contrail.
-      assert.equal(
-        await cover.locator('[data-zone-art="slide-contrail-top"]').count(),
-        0,
-        "the cover carries no contrail",
+      // The cover's art runs the top edge, so it turns off the master art there (corporate 1.2.0:
+      // the contrail; neutral: the corner ticks; `fixedFor` in server/managed/story-look.mjs):
+      // each art zone it turns off is not drawn.
+      const turnedOff = storyMasterArt.filter(
+        ({ id }) => storyCover.fixed?.[id] === false,
       );
+      assert.ok(turnedOff.length > 0, "the cover turns off the master's art");
+      for (const { id, slug } of turnedOff)
+        assert.equal(
+          await cover.locator(`[data-zone-art="${slug}"]`).count(),
+          0,
+          `the cover carries no ${id}`,
+        );
       assert.deepEqual(errors, []);
       await close();
     },

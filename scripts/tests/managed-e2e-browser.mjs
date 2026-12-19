@@ -21650,6 +21650,200 @@ async function storyStepWalk(origin, { admin, adminName }) {
 }
 
 /**
+ * Step 21d2 (DG-164 gate): the story bar in both themes, read and edited, and at phone width.
+ * storyStepWalk proves the bar's controls in the default theme at desktop width; this step
+ * repeats the bar's one-accent rule in light and dark: while read, Play is the accent and End
+ * a bare icon; while edited, Play is the gray plate and Done holds the accent (until now proven
+ * by the unit test only); the top bar's Present opens and leaves presentation mode; and at
+ * 390 px the bar fits the screen and still steps.
+ */
+async function storyBarThemesWalk(origin, { admin, adminName }) {
+  const who = `${adminName}: story bar in both themes (DG-164)`;
+  const stamp = randomUUID().slice(0, 6);
+  const yaml = [
+    'diagram: "1"',
+    `title: Story bar ${stamp}`,
+    "direction: LR",
+    "nodes:",
+    ...["a", "b", "c"].map(
+      (id) => `  - { id: ${id}, icon: lucide/server, title: Node ${id} }`,
+    ),
+    "flows:",
+    "  - a -> b",
+    "  - b -> c",
+    "story:",
+    "  steps:",
+    ...["a", "b", "c"].flatMap((id, i) => [
+      `    - title: Step ${i + 1}`,
+      `      targets: [${id}]`,
+      `      text: Node ${id}.`,
+    ]),
+    "",
+  ].join("\n");
+  const created = await apiAgain(admin, "POST", "/api/v1/documents", {
+    folderId: await personalRootId(admin),
+    title: `Story bar ${stamp}`,
+    kind: "diagram",
+    yaml,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  if (created.status !== 201)
+    check(
+      `${who}: the three-step diagram is saved`,
+      false,
+      `${created.status} ${JSON.stringify(created.body)}`,
+    );
+  const id = created.body.id;
+  const accent = /(?<![-:\w])bg-primary(?![-/\w])/;
+  const plate = /(?<![-:\w])bg-secondary(?![-/\w])/;
+  const filled = /(?<![-:\w])bg-(primary|secondary)(?![-/\w])/;
+  // A document another step left open in a tab keeps its story bar mounted but hidden.
+  const storyBar = admin
+    .locator('[data-slot="story-bar"]')
+    .filter({ visible: true });
+  const start = storyBar.getByRole("button", { name: "Walk through 3 steps" });
+  const play = storyBar.getByRole("button", { name: "Play story" });
+  const end = storyBar.getByRole("button", { name: "End story" });
+  const edit = admin.locator('[data-slot="managed-document-edit"]');
+  const shows = (step, where, label) =>
+    verify(`${where}: ${label} shows step ${step} of 3`, () =>
+      expect(
+        admin.locator(`[aria-label="Step ${step} of 3"]`).first(),
+      ).toBeVisible({ timeout: 30000 }),
+    );
+  const open = async (theme) => {
+    await preferTheme(admin, theme);
+    await admin.goto(`${origin}/#m/doc/${id}`, {
+      waitUntil: "domcontentloaded",
+    });
+    // The preference applies when the page loads; a hash change alone does not reload it.
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await expect
+      .poll(() => appliedTheme(admin), { timeout: 15000 })
+      .toBe(theme);
+    await verify(`${who} (${theme}): the story offers its walk`, () =>
+      expect(start).toBeVisible({ timeout: 120000 }),
+    );
+  };
+  const kept = await keepTheme(admin);
+  try {
+    for (const theme of [LIGHT, DARK]) {
+      await admin.setViewportSize(VIEWPORT);
+      await open(theme);
+      let where = `${who} (read, ${VIEWPORT.width}, ${theme})`;
+      await verify(`${where}: Walk through is the gray plate`, () =>
+        expect(start).toHaveClass(plate),
+      );
+      await start.click();
+      await shows(1, where, "Walk through");
+      await verify(`${where}: Play is the story bar's accent`, () =>
+        expect(play).toHaveClass(accent),
+      );
+      await verify(
+        `${where}: End, Previous and Next are bare icons`,
+        async () => {
+          for (const name of ["End story", "Previous step", "Next step"])
+            await expect(
+              storyBar.getByRole("button", { name, exact: true }),
+            ).not.toHaveClass(filled);
+        },
+      );
+      check(
+        `${where}: the theme is applied as the bar is captured`,
+        (await appliedTheme(admin)) === theme,
+        await appliedTheme(admin),
+      );
+      await shot(admin, `dg164-story-bar-read-${theme}`);
+      await storyBar.getByRole("button", { name: "Next step" }).click();
+      await shows(2, where, "Next step");
+      await admin.getByRole("button", { name: "Present", exact: true }).click();
+      const presentation = admin.locator('[data-slot="presentation-controls"]');
+      await verify(
+        `${where}: the top bar's Present opens presentation mode`,
+        () => expect(presentation).toBeVisible({ timeout: 30000 }),
+      );
+      await shows(2, where, "Present from the top bar");
+      await shot(admin, `dg164-story-present-${theme}`);
+      await presentation
+        .getByRole("button", { name: "Exit presentation" })
+        .click();
+      await expect(presentation).toHaveCount(0, { timeout: 30000 });
+
+      where = `${who} (edit, ${VIEWPORT.width}, ${theme})`;
+      await edit.click();
+      await expect(edit).toHaveAccessibleName("Done", { timeout: 30000 });
+      // Edit keeps the walk (it ends only on a route or lens change): Play stays on the bar.
+      await verify(`${where}: Play is the gray plate`, async () => {
+        await expect(play.or(start)).toBeVisible({ timeout: 30000 });
+        await expect(play).toBeVisible();
+        await expect(play).toHaveClass(plate);
+        await expect(play).not.toHaveClass(accent);
+      });
+      await verify(`${where}: Done holds the screen's accent`, () =>
+        expect(edit).toHaveClass(accent),
+      );
+      await verify(`${where}: End story is a bare icon`, () =>
+        expect(end).not.toHaveClass(filled),
+      );
+      check(
+        `${where}: the theme is applied as the bar is captured`,
+        (await appliedTheme(admin)) === theme,
+        await appliedTheme(admin),
+      );
+      await shot(admin, `dg164-story-bar-edit-${theme}`);
+      await edit.click();
+      await expect(edit).not.toHaveAccessibleName("Done", { timeout: 30000 });
+
+      where = `${who} (read, ${PHONE.width}, ${theme})`;
+      await admin.setViewportSize(PHONE);
+      await admin.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
+      await admin.goto(`${origin}/#m/doc/${id}&step=1`, {
+        waitUntil: "domcontentloaded",
+      });
+      await admin.reload({ waitUntil: "domcontentloaded" });
+      await expect
+        .poll(() => appliedTheme(admin), { timeout: 15000 })
+        .toBe(theme);
+      await shows(1, where, "a fresh load of step=1");
+      await verify(`${where}: Play is the story bar's accent`, () =>
+        expect(play).toHaveClass(accent),
+      );
+      const box = await storyBar.boundingBox();
+      const compact = await storyBar.getAttribute("data-compact");
+      check(
+        `${where}: the story bar fits the screen`,
+        box !== null && box.x >= 0 && box.x + box.width <= PHONE.width + 0.5,
+        `${JSON.stringify(box)} compact=${compact}`,
+      );
+      await verify(`${where}: End story is in reach`, () =>
+        expect(end).toBeVisible(),
+      );
+      await storyBar.getByRole("button", { name: "Next step" }).click();
+      await shows(2, where, "Next step");
+      await shot(admin, `dg164-story-bar-${PHONE.width}-${theme}`);
+      await end.click();
+      await verify(
+        `${where}: ended, Walk through is the gray plate again`,
+        () => expect(start).toHaveClass(plate, { timeout: 10000 }),
+      );
+    }
+  } finally {
+    await admin.setViewportSize(VIEWPORT);
+    await restoreTheme(admin, kept);
+    // The test diagram goes to Trash, so later steps and shards never list it.
+    try {
+      const current = await api(admin, "GET", `/api/v1/documents/${id}`);
+      await api(admin, "DELETE", `/api/v1/documents/${id}`, undefined, {
+        "If-Match": current.etag,
+      });
+    } catch {
+      // Cleanup only; a failure here must not hide the step's own result.
+    }
+  }
+}
+
+/**
  * Step 21e (bug report 2026-10-11): a document another client moves shows in one place. With
  * two Personal folders listed in the sidebar (the source open, the destination read once and
  * closed), the document moves through the API, not through this page. Opening it by address
@@ -108519,6 +108713,8 @@ function walkSteps(origin) {
     admin(flowAnimationWalk),
     // Step 21d (bug report 2026-10-11): the story step in the address follows the player.
     admin(storyStepWalk),
+    // Step 21d2 (DG-164 gate): the story bar read and edited, light and dark, and at 390 px.
+    admin(storyBarThemesWalk),
     // Step 21e (bug report 2026-10-11): a document another client moves shows in one place.
     admin(remoteMoveWalk),
     // DG-338 (C2): a colleague's save shows within two seconds; an idle page reads nothing.

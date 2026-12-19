@@ -16,7 +16,6 @@
 * [Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording](DG-32-present-mode-v2/) - Browse present mode v2: full-screen, presenter window with speaker notes, story links, per-step png/svg, webm recording.
 * [Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries](DG-33-live-ops-layer/) - Browse live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries.
 * [Hosted events for the rest and read safety nets retired](DG-339-hosted-events-and-safety-nets/) - Browse hosted events for the rest and read safety nets retired.
-* [MCP first-class client experience](DG-343-mcp-first-class-client/) - Browse mcp first-class client experience.
 * [Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side](DG-39-vendor-profiles/) - Browse vendor profiles from public material: sap (repo), aws, azure, gcp technical + visual; databricks pill set; the organization deck's 11 diagrams reproduced side by side.
 * [Convert the first edition from a fork to an edition repository](DG-394-convert-the-first-edition/) - Browse convert the first edition from a fork to an edition repository.
 * [PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses](DG-40-pptx-export/) - Browse pptx export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses.

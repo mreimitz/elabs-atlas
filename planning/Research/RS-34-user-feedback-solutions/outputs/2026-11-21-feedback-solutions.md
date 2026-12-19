@@ -3,7 +3,7 @@ type: "Research Output"
 title: "User feedback of 20 November: cause and best solution per item"
 description: "The ten items of the first outside review of Atlas (a colleague building a story through Claude Desktop and the Atlas MCP), each with its cause, the options, the recommended solution with acceptance criteria and its roadmap home; what was verified in the hosted app and what was not; a proposed order and the decisions left to the owner."
 tags: ["research", "output", "RS-34"]
-timestamp: "2026-12-06T19:28:42Z"
+timestamp: "2026-12-19T16:10:38Z"
 status: "review"
 ---
 
@@ -428,7 +428,7 @@ names the milestone its decision gates.
   `src/story-studio/studio-map.tsx`, `story-studio.tsx`; `src/history/story-scene-tiles.tsx`,
   `src/history/compare/visual-tab.tsx`; `LICENSE`.
 - Roadmap: [DG-226](../../../Roadmap/completed/DG-226-export-and-visual-gate/item.md) (owner decision
-  2026-11-06), [DG-343](../../../Roadmap/DG-343-mcp-first-class-client/item.md),
+  2026-11-06), [DG-343](../../../Roadmap/completed/DG-343-mcp-first-class-client/item.md),
   [DG-365](../../../Roadmap/completed/DG-365-slide-editor-shell/item.md),
   [DG-366](../../../Roadmap/completed/DG-366-element-identity/item.md),
   [DG-313](../../../Roadmap/completed/DG-313-mcp-picture-upload/item.md).

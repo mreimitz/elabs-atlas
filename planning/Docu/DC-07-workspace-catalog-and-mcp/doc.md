@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-19T14:46:00Z"
+timestamp: "2026-12-19T16:10:38Z"
 status: "current"
 ---
 
@@ -545,6 +545,23 @@ Completed 2026-11-24. Roadmap item: [DG-335](/Roadmap/completed/DG-335-mcp-colla
 - `server/managed/mcp/activity-trash-tools.mjs`
 - `server/managed/mcp/project-product-tools.mjs`
 - `server/managed/mcp/story-tools.mjs`
+
+### DG-343 — MCP first-class client experience
+
+Completed 2026-12-19. Roadmap item: [DG-343](/Roadmap/completed/DG-343-mcp-first-class-client/item.md).
+
+**Shipped:** An MCP client that follows Atlas's guidance finishes diagram, document and story tasks on the default tools (61,220-byte list, every guide section under 20 KB, the story write operations served as their own part); diagram_render answers a picture drawn by the render service as a sealed, short-lived link that opens only in the asking person's signed-in browser; answers carry the offending value, cursors or totals, etags and retryAfterSeconds; creates and writes replay one answer per idempotencyKey; the top of Public/Projects takes only projects; the coverage test has no blind spots; timed-out reads stop their database work (landed 53036a1e5d, 05059bbe43, 25440b3086, 5e5f40d110; MCP contract 5.22.0, API contract 1.119.0).
+
+**Planned vs delivered:** Visible results: a picture comes as a link, not as an image inside the reply (lead ruling 2026-12-19), as for slides and charts, to keep the reply's context small.; Opening the diagram picture link with a personal API key is built and switched off (DIAGRAM_PICTURE_KEYS false), with both states pinned in tests; the owner's yes is a DG-456 step.; Slice 2c's guide part argument pushed the default tools/list 25 bytes over its 60 KiB budget on main; the 2a+2b squash shortened four guide texts and brought it back under.
+
+**Known gaps:** Moved to DG-456 (pilot acceptance): keys created before contract 1.36.0 that list every group (production count, owner decision); whether text content may shrink when structuredContent is present (live Claude Code and Claude Desktop measurement); the owner's decision on opening the diagram picture link with a personal API key.
+
+**Where the code lives:**
+
+- `server/managed/mcp/`
+- `server/managed/diagram-render-images.mjs`
+- `server/managed/render-image-links.mjs`
+- `src/managed/figures/diagram-picture-route.tsx`
 
 ### DG-35 — Atlas MCP server
 

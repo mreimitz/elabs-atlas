@@ -266,6 +266,7 @@
 * [Slides follow the corporate story design's contract](DG-340-slides-follow-design-contract/) - Browse slides follow the corporate story design's contract.
 * [Publish big folders to Public in batches](DG-341-folder-publish-in-batches/) - Browse publish big folders to public in batches.
 * [Hosted writes send fewer database statements](DG-342-hosted-write-statement-budget/) - Browse hosted writes send fewer database statements.
+* [MCP first-class client experience](DG-343-mcp-first-class-client/) - Browse mcp first-class client experience.
 * [Publish approval and grant add at their write targets](DG-344-hosted-approve-write-cost/) - Browse publish approval and grant add at their write targets.
 * [Open-source split 1: inventory of organization-specific files](DG-345-split-inventory/) - Browse open-source split 1: inventory of organization-specific files.
 * [Open-source split 2a: pack manifest, loader, theme and product wording](DG-346-pack-manifest-theme-wording/) - Browse open-source split 2a: pack manifest, loader, theme and product wording.

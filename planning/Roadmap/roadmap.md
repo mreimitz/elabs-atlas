@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T15:52:50Z"
+timestamp: "2026-12-19T16:10:38Z"
 status: "active"
 ---
 
@@ -51,7 +51,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-32-present-mode-v2](DG-32-present-mode-v2/item.md) — Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording · `planned`
 * [DG-33-live-ops-layer](DG-33-live-ops-layer/item.md) — Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries · `planned`
 * [DG-339-hosted-events-and-safety-nets](DG-339-hosted-events-and-safety-nets/item.md) — Hosted events for the rest and read safety nets retired · `active`
-* [DG-343-mcp-first-class-client](DG-343-mcp-first-class-client/item.md) — MCP first-class client experience · `active`
 * [DG-39-vendor-profiles](DG-39-vendor-profiles/item.md) — Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side · `planned`
 * [DG-394-convert-the-first-edition](DG-394-convert-the-first-edition/item.md) — Convert the first edition from a fork to an edition repository · `planned`
 * [DG-40-pptx-export](DG-40-pptx-export/item.md) — PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses · `planned`
@@ -361,6 +360,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-340-slides-follow-design-contract](completed/DG-340-slides-follow-design-contract/item.md) — Slides follow the corporate story design's contract · `done`
 * [DG-341-folder-publish-in-batches](completed/DG-341-folder-publish-in-batches/item.md) — Publish big folders to Public in batches · `done`
 * [DG-342-hosted-write-statement-budget](completed/DG-342-hosted-write-statement-budget/item.md) — Hosted writes send fewer database statements · `done`
+* [DG-343-mcp-first-class-client](completed/DG-343-mcp-first-class-client/item.md) — MCP first-class client experience · `done`
 * [DG-344-hosted-approve-write-cost](completed/DG-344-hosted-approve-write-cost/item.md) — Publish approval and grant add at their write targets · `done`
 * [DG-345-split-inventory](completed/DG-345-split-inventory/item.md) — Open-source split 1: inventory of organization-specific files · `done`
 * [DG-346-pack-manifest-theme-wording](completed/DG-346-pack-manifest-theme-wording/item.md) — Open-source split 2a: pack manifest, loader, theme and product wording · `done`

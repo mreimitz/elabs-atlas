@@ -98635,6 +98635,305 @@ async function storyStudioWalk(origin, { admin }) {
 }
 
 /**
+ * DG-293 (lead ruling 2026-12-19): a conflicting save in the story studio gets the whole-story
+ * conflict every hosted editor has. Someone else's save lands while the studio is open; the
+ * studio's next save is refused (412) and never overwrites; the banner keeps the text and offers
+ * Compare, Keep mine and Use theirs. Keep mine (from Compare) saves the studio's text on top; in a
+ * second conflict Use theirs takes their text into the map and sends nothing.
+ */
+async function storyStudioConflictWalk(origin, { admin }) {
+  const folderId = await personalRootId(admin);
+  const tag = `studio conflict ${Date.now()}`;
+  const created = await api(admin, "POST", "/api/v1/stories", {
+    folderId,
+    title: `Studio conflict ${Date.now()}`,
+    yaml: await mixedStoryYaml(admin, folderId, tag),
+  });
+  check(
+    "Setup: a four-stop story for the studio conflict",
+    created.status === 201,
+    `${created.status} ${JSON.stringify(created.body).slice(0, 400)}`,
+  );
+  if (created.status !== 201) return;
+  const storyId = created.body.id;
+  const documentPath = `/api/v1/documents/${storyId}`;
+  const saves = answers(
+    "POST",
+    (pathname) => pathname === `${documentPath}/revisions`,
+  );
+  // The walk's own reads carry a mark, so the hold below never holds them.
+  const walkRead = { "X-Atlas-Walk-Read": "1" };
+  const head = async () => {
+    const doc = await api(admin, "GET", documentPath, undefined, walkRead);
+    const id = doc.body?.headRevisionId;
+    const revision = id
+      ? await api(
+          admin,
+          "GET",
+          `${documentPath}/revisions/${id}`,
+          undefined,
+          walkRead,
+        )
+      : null;
+    return { id, etag: doc.etag, yaml: revision?.body?.yaml ?? "" };
+  };
+  const diagramsIn = (text) =>
+    (text.match(/^ {4}- type: diagram$/gm) ?? []).length;
+  const themeBefore = await keepTheme(admin);
+  await wearTheme(admin, origin, LIGHT);
+
+  // The open studio follows its head (a read every second, and on focus), so it could learn of
+  // their save before sending its own. Its document reads wait while `holding`: its save goes out
+  // stale, and the server's precondition refuses it. The route stays; later reads pass through.
+  const heldReads = [];
+  let holding = false;
+  const isDocument = (url) => url.pathname === documentPath;
+  await admin.route(isDocument, (route) =>
+    holding &&
+    route.request().method() === "GET" &&
+    !route.request().headers()["x-atlas-walk-read"]
+      ? heldReads.push(route)
+      : route.fallback(),
+  );
+  const release = async () => {
+    holding = false;
+    for (const route of heldReads.splice(0))
+      await route.fallback().catch(() => {});
+  };
+  // Their save, sent from this page's session while its reads are held (a POST is not held).
+  const theirSave = async (from, to) => {
+    const before = await head();
+    holding = true;
+    const saved = await api(
+      admin,
+      "POST",
+      `${documentPath}/revisions`,
+      {
+        expectedRevisionId: before.id,
+        yaml: before.yaml.replace(from, to),
+        schemaVersion: "1",
+        summary: "",
+      },
+      { "If-Match": before.etag, "Idempotency-Key": randomUUID() },
+    );
+    return { status: saved.status, before };
+  };
+  // The studio's own change: a diagram scene added after the slide through the chooser.
+  const map = admin
+    .locator('[data-slot="studio-map"]')
+    .filter({ visible: true });
+  const node = (id) => map.locator(`.react-flow__node[data-id="${id}"]`);
+  const addDiagram = async () => {
+    await node("s-open").locator('[data-slot="studio-card-add-after"]').click();
+    const chooser = admin.locator('[data-slot="studio-chooser"]');
+    await expect(chooser).toBeVisible({ timeout: 15000 });
+    await chooser.locator('[data-kind="asset"]').click();
+    await chooser
+      .locator('input[data-slot="chooser-search"]')
+      .fill(`Mixed story diagram ${tag}`);
+    await chooser
+      .locator('[data-slot="chooser-assets"] [role="treeitem"]')
+      .filter({ hasText: `Mixed story diagram ${tag}` })
+      .first()
+      .click();
+    await chooser.locator('[data-slot="chooser-add"]').click();
+    await expect(chooser).toBeHidden({ timeout: 15000 });
+  };
+  const banner = admin.locator('[data-slot="managed-conflict"]');
+  const mapDiagrams = () =>
+    map.locator('.react-flow__node [data-scene-type="diagram"]').count();
+  const slideText = () =>
+    node("s-open").evaluate((card) =>
+      [...card.querySelectorAll("*")]
+        .map(
+          (element) =>
+            element.shadowRoot?.textContent ?? element.textContent ?? "",
+        )
+        .join(" "),
+    );
+
+  await openStoryMap(admin, origin, storyId);
+  await expect(node("s-open")).toBeVisible({ timeout: 60000 });
+  await settledDone(admin);
+
+  // First conflict, resolved with Compare and Keep mine.
+  const first = await theirSave(
+    "# A minimal mixed story\n",
+    "# A minimal mixed story theirs\n",
+  );
+  check(
+    "Setup: their save lands first while the studio is open (201)",
+    first.status === 201,
+    first.status,
+  );
+  const diagramsBefore = await mapDiagrams();
+  const stale = await responseTo(admin, saves, addDiagram);
+  await release();
+  check(
+    "Studio: its save after theirs is refused (412), never overwriting",
+    stale.status() === 412,
+    stale.status(),
+  );
+  await verify(
+    "Studio: the conflict banner names the story and offers Compare, Keep mine and Use theirs",
+    async () => {
+      await expect(banner).toBeVisible({ timeout: 30000 });
+      await expect(banner).toContainText(
+        "Someone else saved this story while you were editing",
+      );
+      for (const name of ["Compare…", "Keep mine", "Use theirs"])
+        await expect(
+          banner.getByRole("button", { name, exact: true }),
+        ).toBeVisible();
+    },
+  );
+  const diagramsWaiting = await mapDiagrams();
+  check(
+    "Studio: the map keeps the studio's change while the conflict waits",
+    diagramsWaiting === diagramsBefore + 1,
+    `${diagramsBefore} then ${diagramsWaiting}`,
+  );
+  await shot(admin, "studio-conflict-banner-light");
+  await banner.getByRole("button", { name: "Compare…", exact: true }).click();
+  const compare = admin.getByRole("dialog", {
+    name: "Their version and yours",
+  });
+  await verify("Studio: Compare shows their version beside the studio's", () =>
+    expect(compare.locator(".monaco-diff-editor")).toBeVisible({
+      timeout: 60000,
+    }),
+  );
+  await shot(admin, "studio-conflict-compare-light");
+  const kept = await responseTo(admin, saves, () =>
+    compare.getByRole("button", { name: "Keep mine", exact: true }).click(),
+  );
+  const keptYaml = JSON.parse(kept.request().postData() ?? "{}").yaml ?? "";
+  check(
+    "Studio: Keep mine saves the studio's text on top of theirs (201)",
+    kept.status() === 201 &&
+      diagramsIn(keptYaml) === diagramsIn(first.before.yaml) + 1 &&
+      !keptYaml.includes("# A minimal mixed story theirs\n"),
+    `${kept.status()} ${keptYaml.slice(0, 600)}`,
+  );
+  // The story page's bar shows its save state the whole time ("Saved"), unlike a diagram's.
+  const saveStatus = admin
+    .locator('[data-slot="managed-save-status"]')
+    .filter({ visible: true })
+    .first();
+  await verify("Studio: the conflict is resolved and saved", async () => {
+    await expect(banner).toBeHidden({ timeout: 30000 });
+    await expect(saveStatus).toHaveAttribute("data-status", "saved", {
+      timeout: 30000,
+    });
+  });
+
+  // Second conflict, resolved with Use theirs from the banner.
+  const second = await theirSave(
+    "# A minimal mixed story\n",
+    "# A minimal mixed story second\n",
+  );
+  check(
+    "Setup: a second save of theirs lands first (201)",
+    second.status === 201,
+    second.status,
+  );
+  const theirHead = (await head()).id;
+  const diagramsKept = await mapDiagrams();
+  const staleAgain = await responseTo(admin, saves, addDiagram);
+  await release();
+  check(
+    "Studio: the next save after theirs is refused again (412)",
+    staleAgain.status() === 412,
+    staleAgain.status(),
+  );
+  await expect(banner).toBeVisible({ timeout: 30000 });
+  let sentAfterTheirs = false;
+  const watch = (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === `${documentPath}/revisions`
+    )
+      sentAfterTheirs = true;
+  };
+  admin.on("request", watch);
+  await banner.getByRole("button", { name: "Use theirs", exact: true }).click();
+  await verify(
+    "Studio: Use theirs draws their text in the map and clears the conflict",
+    async () => {
+      await expect(banner).toBeHidden({ timeout: 30000 });
+      await expect
+        .poll(slideText, { timeout: 30000 })
+        .toContain("A minimal mixed story second");
+      await expect.poll(mapDiagrams, { timeout: 30000 }).toBe(diagramsKept);
+    },
+  );
+  await admin.waitForTimeout(2500);
+  admin.off("request", watch);
+  check(
+    "Studio: Use theirs sends nothing; their revision stays the head",
+    !sentAfterTheirs && (await head()).id === theirHead,
+    `sent ${sentAfterTheirs}, head ${(await head()).id} vs ${theirHead}`,
+  );
+  await shot(admin, "studio-conflict-theirs-light");
+  await admin.unroute(isDocument);
+
+  // A rejected save (not a conflict): the server answers 503 once. The studio keeps its change,
+  // says "Not saved." with Try again, and Try again saves the same text.
+  const isSave = (url) => url.pathname === `${documentPath}/revisions`;
+  const refuseSave = (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          headers: { [ROUTED_FAILURE_HEADER]: "1" },
+          body: JSON.stringify({ code: "store-unavailable" }),
+        })
+      : route.fallback();
+  await admin.route(isSave, refuseSave);
+  const diagramsBeforeRefusal = await mapDiagrams();
+  const yamlBeforeRefusal = (await head()).yaml;
+  const refused = await responseTo(admin, saves, addDiagram);
+  await admin.unroute(isSave, refuseSave);
+  check(
+    "Setup: the studio's next save is refused (503)",
+    refused.status() === 503,
+    refused.status(),
+  );
+  const retry = admin
+    .getByRole("button", { name: "Try again", exact: true })
+    .filter({ visible: true })
+    .first();
+  await verify(
+    "Studio: a rejected save keeps the change and offers Try again",
+    async () => {
+      await expect(saveStatus).toHaveAttribute("data-status", "failed", {
+        timeout: 30000,
+      });
+      await expect(retry).toBeVisible({ timeout: 15000 });
+      await expect
+        .poll(mapDiagrams, { timeout: 15000 })
+        .toBe(diagramsBeforeRefusal + 1);
+    },
+  );
+  await shot(admin, "studio-save-rejected-light");
+  const retried = await responseTo(admin, saves, () => retry.click());
+  const retriedYaml =
+    JSON.parse(retried.request().postData() ?? "{}").yaml ?? "";
+  check(
+    "Studio: Try again saves the kept change (201)",
+    retried.status() === 201 &&
+      diagramsIn(retriedYaml) === diagramsIn(yamlBeforeRefusal) + 1,
+    `${retried.status()} ${retriedYaml.slice(0, 600)}`,
+  );
+  await verify("Studio: after Try again the story is saved", () =>
+    expect(saveStatus).toHaveAttribute("data-status", "saved", {
+      timeout: 30000,
+    }),
+  );
+  await restoreTheme(admin, themeBefore);
+}
+
+/**
  * Puts the page in a theme for the wire walk's pictures. The preference applies on the next load,
  * and a hash change is no load: without this the "dark" pictures came out light.
  */
@@ -107014,6 +107313,9 @@ function walkSteps(origin) {
     admin(storyStudioWalk, starter),
     // DG-229: comments on a story map's scene and connection, and re-attaching an orphaned one.
     admin(storyCommentsWalk, starter),
+    // DG-293 (lead ruling 2026-12-19): a conflicting save in the studio, Compare and Keep mine,
+    // then Use theirs.
+    admin(storyStudioConflictWalk, starter),
     // DG-360: Edit opens the story page, which edits the title, description, routes and scenes.
     admin(storyPageEditWalk, starter),
     // DG-413: the story page's Flow tab in Edit (chooser, a route's stations, the shelf, Whole story).

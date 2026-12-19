@@ -52,6 +52,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] A live check on the reusable sections, if the owner asks (from DG-294)
 - [ ] The revocation timing on the live tenant is observed once Present exists (from DG-288)
 - [ ] The owner reviews the design of the story studio (from DG-293)
+- [ ] The owner says whether a per-scene conflict choice is wanted in the story studio (Keep mine or Use theirs per scene); it ships with the whole-story choice every hosted editor has (from DG-293, lead ruling 2026-12-19)
 - [ ] The owner's own recording for the story pilot is made (from DG-225)
 - [ ] The owner reviews the named frames of the spike subject, the line compute store figure model (the assembly at a quarter, a half and three quarters and the hero in its click state, from `illustration_preview` with that model as `figure`); the unit tests prove them deterministic and correctly ordered, no person has looked at them (from DG-472)
 - [ ] The owner approves the look of the Design area's read screens and of the story and document design and theme pickers against the approved prototype, from the screenshot sets of `designAreaWalk` and `designPickerWalk`; no design-critic PASS was logged after the last correction of either item (from DG-325, DG-329)

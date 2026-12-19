@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas"
 description: "Author a story visually: a map built from the brand-ui flow components with scene cards, expandable sections, contextual insertion of slides and assets, connection editing with meanings, a route editor for named routes with essential and optional stops, an outline for keyboard-only authoring, drag that moves position without changing navigation unless dropped on a route, focused scene editing that returns to the map, and Undo with source-preserving saves."
 tags: ["roadmap", "DG-293"]
-timestamp: "2026-12-19T14:52:43Z"
+timestamp: "2026-12-19T15:11:24Z"
 status: "active"
 depends_on: ["DG-287", "DG-225", "DG-292"]
 effort: "L (7–8 days)"
@@ -26,7 +26,7 @@ Owner decisions S6, S7, S10 and S21: visual editing on the existing flow surface
 - [ ] Map and outline over the compiled story structure; positions stored separately from topology; the ten studio review gates pass in the real app (browser test).
 - [ ] Scene editing: a slide scene opens the DG-225 editor in place; native scenes edit entry state and explanation; the source changes only in the intended lines (byte-diff test).
 - [ ] Connections and routes: Continue/Explore/Go-to editing, route editor with essential/optional stops and route-only transitions; the default route is the main path.
-- [ ] Recovery: invalid drop, unavailable asset, rejected save and a conflicting save (kept edits) each have a visible state and a way back (browser test).
+- [x] Recovery: invalid drop, unavailable asset, rejected save (Try again and a download of what is on screen) and a conflicting save (the whole-story conflict every hosted editor has: Compare, Keep mine, Use theirs; edits kept) each have a visible state and a way back (browser test).
 
 ## Linked research
 
@@ -61,7 +61,7 @@ An author today has a Markdown-only presentation source with no editor (the kind
 - Connection editing: create, retarget, relabel, change meaning, delete; a Go-to that leaves a route context is drawn and labelled as such; cycle and dangling-connection diagnostics from the DG-287 story stage shown at the card and in a Validation tab.
 - Route editor: named routes with essential and optional stops, drag a stop in/out, reorder, set the default route (S21: the author's main path), estimated duration per route from scene estimates, route-only transitions.
 - Scene editing: slide scenes in the DG-225 editor in place (its views, slot editing, box drag stay DG-225's); native scenes in a scene panel (entry state, explanation, notes, fallback for demos, poster for video); "Open asset" opens the asset's own editor in a new tab.
-- Save: source-preserving splices, conflicting-save state with kept edits and compare (DG-213 compare chrome), rejected save with Retry and explicit Discard.
+- Save: source-preserving splices, the shared hosted conflicting-save state with kept edits and compare (DG-213 compare chrome; Keep mine or Use theirs for the whole story), rejected save with Try again and a download of what is on screen (lead ruling 2026-12-19; see the log).
 - Ten studio review gates (studio design §12) run as task-based browser tests on the hosted app.
 - Walk step `storyStudioWalk`.
 
@@ -109,8 +109,8 @@ An author today has a Markdown-only presentation source with no editor (the kind
 | Restricted (asset the author may not read, or a linked section whose source is restricted) | Card shows the placeholder status, no title or thumbnail; the author can remove the scene or keep it; opening is refused with the status. Reader of the story without edit rights: studio opens read-only with every editing control disabled and labelled. |
 | Failure: invalid drop | Named reason at the target and an announced message; card restored; "Move to…" offered as an alternative. |
 | Failure: unavailable asset during insertion | Chooser row disabled with the status; nothing inserted. |
-| Failure: rejected save | Draft kept, Retry, explicit Discard with confirmation; no silent navigation loss. |
-| Failure: conflicting save | Draft kept, Compare (DG-213 chrome) between the draft and the new revision, Keep mine or Take theirs per scene; nothing duplicated. |
+| Failure: rejected save | Draft kept, "Not saved." with Try again and a download of what is on screen (the shared hosted save state); no silent navigation loss. |
+| Failure: conflicting save | Draft kept, the shared hosted conflict banner: Compare (DG-213 chrome) between the new revision and the draft, Keep mine or Use theirs for the whole story; nothing duplicated (lead ruling 2026-12-19: one conflict model across hosted editors). |
 | Source updated while authoring (linked section) | Informational notice on the frame, refreshed preview, local framing intact (DG-294 supplies the event). |
 | Reduced motion | Immediate camera changes, no zoom flights, same focus destinations. |
 

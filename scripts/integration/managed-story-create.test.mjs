@@ -885,6 +885,66 @@ test("a story is created over HTTP and MCP with a save's pins and the create's p
     },
   );
 
+  // DG-293 (lead ruling 2026-12-19): the story studio saves through the REST revision write under
+  // the document If-Match, like every hosted editor. A save on a stale precondition is refused and
+  // writes nothing, so the studio can show the whole-story conflict.
+  await t.test(
+    "a story save on a stale If-Match is refused 412 and writes nothing",
+    async () => {
+      const renamed = (title) => {
+        const result = engine.dispatchStoryOperations(HOST, [
+          { op: "renameScene", id: "sc-arch", title },
+        ]);
+        assert.equal(result.ok, true, result.message);
+        return result.text;
+      };
+      const made = await post(editor, "/api/v1/stories", {
+        folderId: team.id,
+        title: "Two editors at once",
+        yaml: HOST,
+      });
+      assert.equal(made.status, 201, made.body);
+      const id = made.json.id;
+      created.push(id);
+      const read = await get(editor, `/api/v1/documents/${id}`);
+      assert.equal(read.status, 200, read.body);
+      const base = await headOf(id);
+      const save = (yaml) =>
+        post(
+          editor,
+          `/api/v1/documents/${id}/revisions`,
+          { expectedRevisionId: base, yaml, schemaVersion: "1", summary: "" },
+          { "If-Match": read.headers.etag, "Idempotency-Key": randomUUID() },
+        );
+      const revisionsOf = async () =>
+        (
+          await query(
+            "SELECT count(*)::int AS n FROM public.revisions WHERE document_id=$1",
+            [id],
+          )
+        )[0].n;
+
+      // Theirs lands first on the read's precondition.
+      const theirs = await save(renamed("Their platform"));
+      assert.equal(theirs.status, 201, theirs.body);
+      const theirHead = await headOf(id);
+      assert.notEqual(theirHead, base);
+      const count = await revisionsOf();
+
+      // Mine, on the same (now stale) precondition: refused, nothing written.
+      const mine = await save(renamed("My platform"));
+      assert.equal(mine.status, 412, mine.body);
+      assert.equal(mine.json.code, "precondition-failed", mine.body);
+      assert.equal(await revisionsOf(), count);
+      assert.equal(await headOf(id), theirHead);
+      const head = await query(
+        "SELECT source_bytes FROM public.revisions WHERE id=$1",
+        [theirHead],
+      );
+      assert.match(head[0].source_bytes.toString(), /Their platform/);
+    },
+  );
+
   // Owner ruling 2026-11-09. A new slide on a layout with a required region saves unfinished.
   const unfinishedOf = (text) =>
     text

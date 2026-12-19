@@ -95,6 +95,7 @@ import {
 } from "./system-overview-documents-diagrams";
 import { SystemOverviewSlides } from "./system-overview-slides";
 import { SystemSlidesPage } from "./system-slides-page";
+import { SystemUsagePage } from "./system-usage-page";
 
 type Read =
   | { status: "none" }
@@ -506,6 +507,7 @@ const OWN_PAGES: ReadonlySet<DesignPage> = new Set<DesignPage>([
   "slides",
   "documents",
   "diagrams",
+  "usage",
 ]);
 /**
  * The own pages whose bar offers Edit of the theme (it holds their colours, logos, artwork and
@@ -517,6 +519,7 @@ const EDIT_PAGES: ReadonlySet<DesignPage> = new Set<DesignPage>([
   "logos",
   "artwork",
   "diagrams",
+  "usage",
 ]);
 
 /** Whether someone may change one kind of design here (the area's rules for its lists). */
@@ -768,7 +771,7 @@ export function DesignSystemPage({
         : system
           ? pageScreen(page, system)
           : null;
-  const showOverview = !unfiled && (!page || page === "usage");
+  const showOverview = !unfiled && !page;
   // DG-605 (lead decision 2026-12-19): the Logos page's per-ground upload and the Artwork page's
   // "+" add the picture to the person's draft of the system's theme; the same people as the
   // Colours page's create actions see them. A refusal throws, and the page shows its sentence.
@@ -832,11 +835,6 @@ export function DesignSystemPage({
       data.documentDesigns.filter((d) => d.isDefault).map((d) => d.name),
     ),
   };
-
-  useEffect(() => {
-    if (page === "usage" && overview)
-      document.getElementById("health")?.scrollIntoView({ block: "start" });
-  }, [page, overview]);
 
   const heading = unfiled ? (
     <div className="px-3 pb-2" data-system-heading="">
@@ -935,6 +933,8 @@ export function DesignSystemPage({
         />
       ) : page === "diagrams" ? (
         <SystemDiagramsPage diagrams={system.diagrams} />
+      ) : page === "usage" ? (
+        <SystemUsagePage system={system} />
       ) : page === "logos" ? (
         <SystemLogosPage
           part={system.logos}

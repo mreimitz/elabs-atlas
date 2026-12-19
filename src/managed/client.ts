@@ -1581,6 +1581,11 @@ export interface ManagedClient {
   /** DG-603: `GET /api/v1/design-systems/{system}` (a package's document ID, or `base`). */
   getDesignSystem(system: string, signal?: AbortSignal): Promise<DesignSystem>;
   /**
+   * DG-607: `GET /api/v1/design-systems/{system}/export?format=design-md`, the system's DESIGN.md
+   * as text (the same file for Download and Copy).
+   */
+  getDesignSystemExport(system: string, signal?: AbortSignal): Promise<string>;
+  /**
    * DG-325: makes the published design of `kind` named `name` the tenant's default of its kind
    * (`PUT /api/v1/admin/design-defaults`, administrators only); the defaults after the change.
    */
@@ -3583,6 +3588,13 @@ export function createManagedClient(
         parseDesignSystem,
         signal,
       ),
+    getDesignSystemExport: async (system, signal) =>
+      (
+        await send(
+          `${V1}/design-systems/${encodeURIComponent(system)}/export?format=design-md`,
+          { signal, headers: { Accept: "text/markdown" } },
+        )
+      ).text(),
     setDesignDefault: async ({ kind, name }) =>
       json(
         await command("PUT", `${V1}/admin/design-defaults`, {

@@ -189,8 +189,8 @@ export function unfiledSummary(
 /**
  * The existing screen of a page: colours, type and diagrams show the theme's screen; logos and
  * artwork the artwork screen; slides the system's story design; documents its document design;
- * versions the theme's screen with its versions. `usage` is the overview scrolled to Health
- * (null: the overview draws it). A page whose member the system lacks shows that section's list.
+ * versions the theme's screen with its versions. `usage` is the system's own page (null: the
+ * page draws it from the system read). A page whose member the system lacks shows that section's list.
  */
 export function pageScreen(
   page: DesignPage,

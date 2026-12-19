@@ -4,7 +4,7 @@ title: "Story studio: map, outline, scene, connection and route editing on the b
 description: "Author a story visually: a map built from the brand-ui flow components with scene cards, expandable sections, contextual insertion of slides and assets, connection editing with meanings, a route editor for named routes with essential and optional stops, an outline for keyboard-only authoring, drag that moves position without changing navigation unless dropped on a route, focused scene editing that returns to the map, and Undo with source-preserving saves."
 tags: ["roadmap", "DG-293"]
 timestamp: "2026-11-13T12:57:53Z"
-status: "blocked"
+status: "active"
 depends_on: ["DG-287", "DG-225", "DG-292"]
 effort: "L (7–8 days)"
 priority: "P1"

@@ -98122,6 +98122,221 @@ async function openStudioOnPhone(page, origin, id) {
 }
 
 /**
+ * DG-293 gate 2 and DG-225's amendment: a slide scene opened from the story map shows the slide
+ * editor in place; a slot edited there changes only its own line; Back returns to the map with
+ * the same card selected and focused and the camera where it was. Then a diagram scene added
+ * through the chooser, and the story reopened with both changes. Connections and Make main route
+ * are proven on the same map by storyStudioMapWalk and storyRouteMapEditWalk.
+ */
+async function storyStudioWalk(origin, { admin }) {
+  const folderId = await personalRootId(admin);
+  const tag = `studio ${Date.now()}`;
+  const created = await api(admin, "POST", "/api/v1/stories", {
+    folderId,
+    title: `Studio round trip ${Date.now()}`,
+    yaml: await mixedStoryYaml(admin, folderId, tag),
+  });
+  check(
+    "Setup: a four-stop story for the studio round trip",
+    created.status === 201,
+    `${created.status} ${JSON.stringify(created.body).slice(0, 400)}`,
+  );
+  if (created.status !== 201) return;
+  const storyId = created.body.id;
+  const headText = async () => {
+    const doc = await api(admin, "GET", `/api/v1/documents/${storyId}`);
+    const head = doc.body?.headRevisionId;
+    if (!head) return null;
+    const revision = await api(
+      admin,
+      "GET",
+      `/api/v1/documents/${storyId}/revisions/${head}`,
+    );
+    return typeof revision.body?.yaml === "string" ? revision.body.yaml : null;
+  };
+  const savedWhen = async (previous, done) => {
+    let last = previous;
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const text = await headText();
+      if (text !== null) {
+        last = text;
+        if (text !== previous && done(text)) return text;
+      }
+      await admin.waitForTimeout(500);
+    }
+    return last;
+  };
+  const themeBefore = await keepTheme(admin);
+  await wearTheme(admin, origin, LIGHT);
+
+  await openStoryMap(admin, origin, storyId);
+  const map = admin
+    .locator('[data-slot="studio-map"]')
+    .filter({ visible: true });
+  const node = (id) => map.locator(`.react-flow__node[data-id="${id}"]`);
+  await expect(node("s-open")).toBeVisible({ timeout: 60000 });
+  await settledDone(admin);
+  const before = await headText();
+
+  // Select the slide's card, then move the camera off its first fit so "as it was" means something.
+  await node("s-open").click();
+  await expect(node("s-open")).toHaveClass(/\bselected\b/, { timeout: 15000 });
+  const camera = () =>
+    map.locator(".react-flow__viewport").evaluate((element) => {
+      const m = new DOMMatrixReadOnly(getComputedStyle(element).transform);
+      return { x: m.e, y: m.f, zoom: m.a };
+    });
+  const fitted = await camera();
+  const pane = await map.locator(".react-flow__pane").boundingBox();
+  if (pane) {
+    // Empty ground at the lower left: the zoom controls take the lower right.
+    const at = { x: pane.x + 60, y: pane.y + pane.height - 80 };
+    await admin.mouse.move(at.x, at.y);
+    await admin.mouse.down();
+    await admin.mouse.move(at.x + 90, at.y - 40, { steps: 8 });
+    await admin.mouse.up();
+    await admin.waitForTimeout(300);
+    const dragged = await camera();
+    if (dragged.x === fitted.x && dragged.y === fitted.y) {
+      await admin.mouse.move(at.x, at.y);
+      await admin.mouse.wheel(120, 60);
+    }
+  }
+  // The drag on the empty pane may clear the selection; pick the card again without moving the camera.
+  if (!/\bselected\b/.test((await node("s-open").getAttribute("class")) ?? ""))
+    await node("s-open").click();
+  await admin.waitForTimeout(800);
+  const cameraBefore = await camera();
+  check(
+    "Setup: the camera was moved off its first fit before the slide is opened",
+    Math.abs(cameraBefore.x - fitted.x) > 20 ||
+      Math.abs(cameraBefore.y - fitted.y) > 10,
+    `${JSON.stringify(fitted)} then ${JSON.stringify(cameraBefore)}`,
+  );
+  await shot(admin, "studio-round-trip-map-light");
+
+  // Double-click opens the slide editor in place, with a way back to the map.
+  await node("s-open").dblclick();
+  const back = admin.locator('[data-slot="studio-return-button"]');
+  await expect(back).toBeVisible({ timeout: 30000 });
+  const slides = admin
+    .locator('[data-slot="story-slides"]')
+    .filter({ visible: true });
+  check(
+    "Gate 2: a slide scene opened from the map shows the slide editor on that slide, with Back to the map",
+    (await slides.first().getAttribute("data-slide-id")) === "s-open",
+    String(await slides.first().getAttribute("data-slide-id")),
+  );
+  await admin
+    .locator('[data-slot-target="title"]')
+    .filter({ visible: true })
+    .first()
+    .click();
+  await expect(admin.locator('[data-slot="story-slot-editor"]')).toBeVisible();
+  await admin.keyboard.type(" now");
+  await admin.keyboard.press("Escape");
+  const titled = await savedWhen(before, (text) =>
+    text.includes("# A minimal mixed story now\n"),
+  );
+  const a = (before ?? "").split("\n");
+  const b = titled.split("\n");
+  const changed =
+    a.length === b.length ? b.filter((line, i) => line !== a[i]) : null;
+  check(
+    "Gate 2: the slot edit made in the slide editor opened from the map changes only the slide's # line",
+    JSON.stringify(changed) === JSON.stringify(["# A minimal mixed story now"]),
+    JSON.stringify(changed),
+  );
+  await shot(admin, "studio-round-trip-slide-light");
+
+  await back.click();
+  await expect(node("s-open")).toBeVisible({ timeout: 30000 });
+  await admin.waitForTimeout(1200);
+  const cameraAfter = await camera();
+  const focusedCard = await admin.evaluate(
+    () =>
+      document.activeElement
+        ?.closest(".react-flow__node")
+        ?.getAttribute("data-id") ?? null,
+  );
+  check(
+    "Gate 2: Back returns to the map with the same card selected and focused",
+    /\bselected\b/.test((await node("s-open").getAttribute("class")) ?? "") &&
+      focusedCard === "s-open",
+    `class ${await node("s-open").getAttribute("class")}, focus ${focusedCard}`,
+  );
+  check(
+    "Gate 2: Back returns the camera to where it was (1 px, 0.01 zoom)",
+    Math.abs(cameraAfter.x - cameraBefore.x) <= 1 &&
+      Math.abs(cameraAfter.y - cameraBefore.y) <= 1 &&
+      Math.abs(cameraAfter.zoom - cameraBefore.zoom) <= 0.01,
+    `${JSON.stringify(cameraBefore)} then ${JSON.stringify(cameraAfter)}`,
+  );
+  await shot(admin, "studio-round-trip-back-light");
+
+  // A diagram scene through the chooser, after the slide.
+  await node("s-open").locator('[data-slot="studio-card-add-after"]').click();
+  const chooser = admin.locator('[data-slot="studio-chooser"]');
+  await expect(chooser).toBeVisible({ timeout: 15000 });
+  await chooser.locator('[data-kind="asset"]').click();
+  await chooser
+    .locator('input[data-slot="chooser-search"]')
+    .fill(`Mixed story diagram ${tag}`);
+  await chooser
+    .locator('[data-slot="chooser-assets"] [role="treeitem"]')
+    .filter({ hasText: `Mixed story diagram ${tag}` })
+    .first()
+    .click();
+  await chooser.locator('[data-slot="chooser-add"]').click();
+  await expect(chooser).toBeHidden({ timeout: 15000 });
+  const scenesOf = (text) =>
+    (text.match(/^ {4}- type: diagram$/gm) ?? []).length;
+  const added = await savedWhen(titled, (text) => scenesOf(text) === 2);
+  check(
+    "A diagram scene added through the chooser after the slide is saved",
+    scenesOf(added) === 2,
+    added.slice(0, 900),
+  );
+
+  // Reopen: the slot edit and the new scene are both there.
+  await admin.reload({ waitUntil: "domcontentloaded" });
+  await openStoryMap(admin, origin, storyId);
+  await expect(node("s-open")).toBeVisible({ timeout: 60000 });
+  await expect
+    .poll(
+      () =>
+        node("s-open").evaluate((card) =>
+          [...card.querySelectorAll("*")]
+            .map(
+              (element) =>
+                element.shadowRoot?.textContent ?? element.textContent ?? "",
+            )
+            .join(" "),
+        ),
+      { timeout: 30000 },
+    )
+    .toContain("A minimal mixed story now");
+  check(
+    "Reopened: the map draws the edited slide and one more diagram card",
+    (await map
+      .locator('.react-flow__node [data-scene-type="diagram"]')
+      .count()) >= 2,
+    String(
+      await map
+        .locator('.react-flow__node [data-scene-type="diagram"]')
+        .count(),
+    ),
+  );
+  await shot(admin, "studio-round-trip-reopened-light");
+  await wearTheme(admin, origin, DARK);
+  await openStoryMap(admin, origin, storyId);
+  await expect(node("s-open")).toBeVisible({ timeout: 60000 });
+  await settledDone(admin);
+  await shot(admin, "studio-round-trip-reopened-dark");
+  await restoreTheme(admin, themeBefore);
+}
+
+/**
  * Puts the page in a theme for the wire walk's pictures. The preference applies on the next load,
  * and a hash change is no load: without this the "dark" pictures came out light.
  */
@@ -106496,6 +106711,9 @@ function walkSteps(origin) {
     admin(storyStartersWalk, starter),
     // DG-293: the studio map's insert +, empty placeholder and reorder with Undo.
     admin(storyStudioMapWalk, starter),
+    // DG-293 gate 2: a slide opened from the map, a slot edited, Back to the same card, selection
+    // and camera; a diagram scene added through the chooser; reopened.
+    admin(storyStudioWalk, starter),
     // DG-360: Edit opens the story page, which edits the title, description, routes and scenes.
     admin(storyPageEditWalk, starter),
     // DG-413: the story page's Flow tab in Edit (chooser, a route's stations, the shelf, Whole story).

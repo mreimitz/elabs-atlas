@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T14:04:51Z"
+timestamp: "2026-12-19T14:16:43Z"
 status: "active"
 ---
 
@@ -46,9 +46,9 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-148-document-wysiwyg-editing](DG-148-document-wysiwyg-editing/item.md) — WYSIWYG document editing with live embeds · `planned`
 * [DG-150-change-notification-email](DG-150-change-notification-email/item.md) — Change notification email, daily digest and inbox fan-out limit · `planned`
 * [DG-164-diagram-tool-set-for](DG-164-diagram-tool-set-for/item.md) — Diagram tool set for the shared toolbar shell · `planned`
-* [DG-229-collaboration-comments-on-slides](DG-229-collaboration-comments-on-slides/item.md) — Collaboration: comments on slides and areas, thumbnails in history and compare · `planned`
+* [DG-229-collaboration-comments-on-slides](DG-229-collaboration-comments-on-slides/item.md) — Collaboration: comments on slides and areas, thumbnails in history and compare · `active`
 * [DG-29-catalog-panel-palette](DG-29-catalog-panel-palette/item.md) — Catalog panel with drag-to-canvas and ⌘K command palette insert · `planned`
-* [DG-293-story-studio](DG-293-story-studio/item.md) — Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas · `blocked`
+* [DG-293-story-studio](DG-293-story-studio/item.md) — Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas · `active`
 * [DG-294-reusable-sections](DG-294-reusable-sections/item.md) — Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance · `active`
 * [DG-295-story-readiness-and-recovery](DG-295-story-readiness-and-recovery/item.md) — Story readiness and recovery: readiness check before presenting, failures during authoring and presenting · `active`
 * [DG-305-atlas-illustration-toolkit](DG-305-atlas-illustration-toolkit/item.md) — Versioned standalone illustration authoring toolkit · `active`

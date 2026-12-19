@@ -8101,7 +8101,7 @@
         "x-status": "implemented",
         "x-authorization-action": "folder.read",
         "x-work-item": "DG-611",
-        "description": "DG-611: the folder's own design-system setting (own, null when it names none) and the nearest setting at or above it (nearest: packageId, folderId of the supplying folder, null when the reader may not read that folder, and inherited, true when it comes from an ancestor). Content in the folder that names no design of its own (front matter without the key, or design: follow) resolves through nearest; approved content keeps the design its approval recorded. A reader of the folder only; anyone else and an unknown folder: 404.",
+        "description": "DG-611: the folder's own design-system setting (own, null when it names none) and the nearest setting at or above it (nearest: packageId, null when the reader may not read that design system, as in own; folderId of the supplying folder, null when the reader may not read that folder; and inherited, true when it comes from an ancestor). A folder whose design system is in the Trash or not yet published is passed over. Content in the folder that names no design of its own (front matter without the key, or design: follow) resolves through nearest; approved content keeps the design its approval recorded. A reader of the folder only; anyone else and an unknown folder: 404.",
         "parameters": [
           {
             "name": "folderId",
@@ -37396,7 +37396,7 @@
       },
       "FolderDesignSystem": {
         "type": "object",
-        "description": "DG-611: a folder's design-system state.",
+        "description": "DG-611: a folder's design-system state. packageId (in own and nearest) is null when the caller may not read that design system (RS-50: a reader of content reads the resolved design only).",
         "properties": {
           "folderId": {
             "type": "string",
@@ -37407,7 +37407,7 @@
             "type": ["object", "null"],
             "properties": {
               "packageId": {
-                "type": "string",
+                "type": ["string", "null"],
                 "format": "uuid",
                 "maxLength": 36
               },
@@ -37428,7 +37428,7 @@
             "type": ["object", "null"],
             "properties": {
               "packageId": {
-                "type": "string",
+                "type": ["string", "null"],
                 "format": "uuid",
                 "maxLength": 36
               },

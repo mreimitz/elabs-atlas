@@ -475,6 +475,35 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
     },
   );
 
+  // DG-611 review (RS-50 output 2026-12-19 §2): a reader of a folder reads what its content
+  // resolves to, not the design system itself; it is named only to a reader of it.
+  await t.test(
+    "a reader of the folder who may not read its design system is not told which it is",
+    async () => {
+      const vera = await w.employee("Vera");
+      const open = await w.restricted("Open", w.owner, [[vera, "reader"]]);
+      const value = await set(w.owner, open.id, {
+        packageId: system.documentId,
+      });
+      assert.equal(value.own.packageId, system.documentId);
+      assert.equal(value.nearest.packageId, system.documentId);
+      const seen = await get(vera, open.id);
+      assert.equal(seen.own.packageId, null);
+      assert.equal(seen.own.setBy, w.owner.actor.id);
+      assert.deepEqual(seen.nearest, {
+        packageId: null,
+        folderId: open.id,
+        inherited: false,
+      });
+      // The official design system, which everyone reads, stays named.
+      await set(w.owner, open.id, { packageId });
+      const official = await get(vera, open.id);
+      assert.equal(official.own.packageId, packageId);
+      assert.equal(official.nearest.packageId, packageId);
+      await clear(w.owner, open.id);
+    },
+  );
+
   await t.test(
     "a published folder design system has no private draft: refused up front with its rule; nothing is written",
     async () => {

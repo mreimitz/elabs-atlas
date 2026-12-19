@@ -1872,7 +1872,7 @@ export function designFacade({
       "folder-get": {
         hint: "read",
         summary:
-          "DG-611: a folder's design-system setting, for whoever may read the folder (else not-found): {folderId, own (the folder's own setting {packageId, setBy, setAt}, or null), nearest (the setting its content follows {packageId, folderId, inherited}: its own, else the nearest folder above with one; null when none)}.",
+          "DG-611: a folder's design-system setting, for whoever may read the folder (else not-found): {folderId, own (the folder's own setting {packageId, setBy, setAt}, or null), nearest (the setting its content follows {packageId, folderId, inherited}: its own, else the nearest folder above with one whose design system is published and not in the Trash; null when none)}; packageId is null where you may not read that design system, folderId where you may not read that folder.",
         properties: { folderId: FOLDER_ID },
         required: ["folderId"],
         example: { folderId: SAMPLE_FOLDER },

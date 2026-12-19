@@ -5,7 +5,7 @@
  *
  * - `get` (GET /api/v1/folders/{id}/design-system): a reader of the folder (`folder.read`; else
  *   `not-found`) sees its own setting and the nearest one above it. The supplying folder is
- *   named only when the reader may read it.
+ *   named only when the reader may read it, the design system only when they may read that.
  * - `set` (PUT): a current owner of the folder (`folder.manage`, as rename and grants; else
  *   `not-found`) names a design system they may read (`document.read` on the package; an
  *   unknown, unreadable, deleted or other-kind document is `invalid-input`, the same answer
@@ -120,9 +120,23 @@ export function createFolderDesignSystemServices(config) {
     );
   }
 
-  /** The answer for folder `folderId` (FolderDesignSystem). */
+  /**
+   * The answer for folder `folderId` (FolderDesignSystem). DG-611 review (RS-50 output
+   * 2026-12-19 §2: a reader of content that uses a design system reads the resolved design
+   * only, not the system): a design system is named (`packageId`) only to whoever may read it,
+   * else null, in `own` and `nearest` alike. A package in the Trash is never named.
+   */
   async function present(tx, actor, state, folderId) {
     if (!tx.folderDesignSystems) throw new StoreError("unavailable");
+    const readable = new Map();
+    const shown = async (packageId) => {
+      if (!readable.has(packageId))
+        readable.set(
+          packageId,
+          await readablePackage(tx, actor, state, packageId),
+        );
+      return readable.get(packageId) ? packageId : null;
+    };
     const own = await tx.folderDesignSystems.get(folderId);
     const nearest =
       (await tx.folderDesignSystems.nearest([folderId])).get(folderId) ?? null;
@@ -148,12 +162,16 @@ export function createFolderDesignSystemServices(config) {
             throw error;
         }
       from = {
-        packageId: nearest.packageId,
+        packageId: await shown(nearest.packageId),
         folderId: named ? nearest.folderId : null,
         inherited: nearest.folderId !== folderId,
       };
     }
-    return { folderId, own: setting(own), nearest: from };
+    return {
+      folderId,
+      own: own ? { ...setting(own), packageId: await shown(own.packageId) } : null,
+      nearest: from,
+    };
   }
 
   return {

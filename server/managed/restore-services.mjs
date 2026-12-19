@@ -284,6 +284,11 @@ export function widensAudience({
  * as it stands or as this restore writes it (`{ curated, visibility, authorId,
  * personalOwnerId }`), or null when there is none; undefined for any other item.
  * `placementRefusal` names the rule of its kind the folder breaks, if any.
+ * `ownerDraft`, set when `folder` is the fallback folder and the owner does not
+ * read it, is where shared text that does not check goes once it becomes the
+ * owner's private draft: `{ folder, placeable, placementRefusal }` for the top of
+ * the owner's Personal area, or a folder with a reason when they have none
+ * (`fallback-unreadable-by-owner`). A restore never grants a folder (DG-572).
  */
 export function planRestoreItem({
   kind,
@@ -298,6 +303,7 @@ export function planRestoreItem({
   folder,
   placeable,
   placementRefusal = null,
+  ownerDraft = null,
   parent,
   valid,
 }) {
@@ -352,13 +358,24 @@ export function planRestoreItem({
   if (folder.reason) return rejected(folder.reason);
   if (!placeable) return rejected("folder-refuses-kind");
   if (placementRefusal) return rejected(placementRefusal);
-  return {
-    action: "create",
-    disposition:
-      valid || originalVisibility === "private"
-        ? "original-visibility"
-        : "private-draft",
-  };
+  const disposition =
+    valid || originalVisibility === "private"
+      ? "original-visibility"
+      : "private-draft";
+  // Nobody but its owner reads it now, so it goes only where they can open it.
+  if (
+    disposition === "private-draft" &&
+    folder.folderSource === "fallback" &&
+    ownerDraft
+  ) {
+    if (ownerDraft.folder.reason)
+      return rejected("fallback-unreadable-by-owner");
+    if (!ownerDraft.placeable) return rejected("folder-refuses-kind");
+    if (ownerDraft.placementRefusal)
+      return rejected(ownerDraft.placementRefusal);
+    return { action: "create", disposition, folder: ownerDraft.folder };
+  }
+  return { action: "create", disposition };
 }
 
 export function restorePlanDigest({
@@ -911,6 +928,32 @@ export function createRestoreServices(config) {
             authorRoot: await place(authorRootId),
           });
         }
+        // Shared text that does not check becomes its owner's private draft, which is decided only
+        // once the text is checked: where it would go if the owner cannot read the fallback folder.
+        if (
+          facts.folder.folderSource === "fallback" &&
+          l.originalVisibility !== "private" &&
+          !(await reads(fallbackFolderId, l.ownerId))
+        ) {
+          const ownerRootId = await personalRootId(l.ownerId);
+          const folder = chooseRestoreFolder({
+            ...choice,
+            authorId: l.ownerId,
+            authorReadsFallback: false,
+            authorRootId: ownerRootId,
+            authorRoot: await place(ownerRootId),
+          });
+          facts.ownerDraft = { folder };
+          if (folder.folderId)
+            Object.assign(facts.ownerDraft, {
+              placeable: await takes(folder.folderId, l.kind),
+              placementRefusal: await profileRefusal(folder.folderId, l.kind),
+            });
+          if (folder.folderId)
+            folder.personalOwnerId = (
+              await place(folder.folderId)
+            ).personalOwnerId;
+        }
         if (facts.folder.folderId) {
           facts.folder.personalOwnerId = (
             await place(facts.folder.folderId)
@@ -1374,7 +1417,7 @@ export function createRestoreServices(config) {
           placementRefusal: null,
         });
       run.folder = known.folder;
-      decision = planRestoreItem({
+      const { folder, ...planned } = planRestoreItem({
         kind: l.kind,
         contentHash: l.contentHash,
         originalVisibility: l.originalVisibility,
@@ -1384,6 +1427,9 @@ export function createRestoreServices(config) {
         parent: run.parent,
         valid: run.valid,
       });
+      // A private draft its owner cannot open in the fallback folder goes to their Personal area.
+      if (folder) run.folder = folder;
+      decision = planned;
     }
     run.report = reportItem(
       l,

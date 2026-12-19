@@ -34,7 +34,8 @@ test("a restore never widens who can read a private draft or a Personal area", (
       carol = await person("Carol"),
       bob = await person("Bob"),
       erin = await person("Erin"),
-      people = { operator, carol, bob, erin };
+      dave = await person("Dave"),
+      people = { operator, carol, bob, erin, dave };
     const reads = createManagedReadServices(settings);
     const readers = async (documentId) => {
       const out = [];
@@ -55,6 +56,8 @@ test("a restore never widens who can read a private draft or a Personal area", (
     });
     const carolPersonal = await personalRoot(carol);
     await personalRoot(operator);
+    // Dave has a Personal area and reads no team folder.
+    const davePersonal = await personalRoot(dave);
     const notes = await folder("Notes", carol, { parentId: carolPersonal.id });
     const draft = { visibility: "private" };
     const docs = {
@@ -127,6 +130,19 @@ test("a restore never widens who can read a private draft or a Personal area", (
       visibility: "shared",
       author: { id: bob.id, displayName: "Bob" },
     });
+    // DG-572 C5: shared, does not check, and its own folder is gone, so it would become its
+    // owner's private draft in the fallback folder, which its owner cannot read.
+    const unchecked = (name, owner) =>
+      extra(name, 'diagram: "1"\nnodes: [\n', {
+        area: "team",
+        visibility: "shared",
+        owner: { id: owner.id, displayName: owner.displayName },
+        author: { id: bob.id, displayName: "Bob" },
+        folderId: randomUUID(),
+        folderPath: "Gone",
+      });
+    const rehomed = await unchecked("rehomed", dave),
+      stranded = await unchecked("stranded", erin);
     // From the Personal area of a person who has none on this server.
     manifest.areas.push({
       path: "personal/erin",
@@ -195,6 +211,7 @@ test("a restore never widens who can read a private draft or a Personal area", (
     for (const key of ["own", "deep", "team", "guest", "note", "public"])
       found[key] = await readers(result(itemOf(docs[key])).documentId);
     found.broken = await readers(result(broken).documentId);
+    found.rehomed = await readers(result(rehomed).documentId);
     // Fault 1 (drafts) and fault 2 (the note of a Personal area), in one comparison.
     assert.deepEqual(found, {
       own: ["carol"],
@@ -204,13 +221,25 @@ test("a restore never widens who can read a private draft or a Personal area", (
       note: ["carol"],
       public: ["operator", "carol", "bob"],
       broken: ["carol"],
+      rehomed: ["dave"],
     });
+    // Dave's draft lies at the top of his own Personal area, not in the team's fallback folder.
+    assert.deepEqual(
+      [
+        result(rehomed).folderId,
+        result(rehomed).folderSource,
+        result(rehomed).disposition,
+      ],
+      [davePersonal.id, "personal-area", "private-draft"],
+    );
 
     // The rejections, each in the preview already, with its own reason.
     for (const [entry, reason] of [
       [orphan, "author-missing"],
       [homeless, "personal-area-missing"],
       [itemOf(docs.open), "audience-wider-now"],
+      // Erin has no Personal area and reads no part of the fallback folder.
+      [stranded, "fallback-unreadable-by-owner"],
     ])
       for (const report of [preview, applied])
         assert.deepEqual(

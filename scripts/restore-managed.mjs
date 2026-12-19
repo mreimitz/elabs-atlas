@@ -450,6 +450,8 @@ const inWords = (reason) => reason.replaceAll("-", " ");
 const REASON_WORDS = Object.freeze({
   "fallback-unreadable-by-author":
     "its author cannot read the fallback folder and has no Personal area here; Atlas grants nobody a folder, so give them access or let them sign in once, then preview again",
+  "fallback-unreadable-by-owner":
+    "its text does not check, so it would come back as its owner's private draft, but its owner cannot read the fallback folder and has no Personal area here; Atlas grants nobody a folder, so give them access or let them sign in once, then preview again",
 });
 const leftOut = (what, reasons) =>
   Object.entries(reasons ?? {}).map(

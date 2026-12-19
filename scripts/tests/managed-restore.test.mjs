@@ -474,6 +474,56 @@ test("item decision: append, skip, create, private draft and every refusal", () 
     planRestoreItem({ ...item, originalVisibility: "private", valid: false }),
     { action: "create", disposition: "original-visibility" },
   );
+  // DG-572 C5: shared text that does not check becomes its owner's draft, so in a fallback folder
+  // its owner cannot read it goes to the top of their Personal area, or nowhere.
+  const fallback = { folderId: F, folderSource: "fallback" };
+  const area = { folderId: A, folderSource: "personal-area" };
+  const ownerDraft = {
+    folder: area,
+    placeable: true,
+    placementRefusal: null,
+  };
+  const inFallback = (extra) =>
+    planRestoreItem({ ...item, folder: fallback, ownerDraft, ...extra });
+  assert.deepEqual(inFallback({ valid: false }), {
+    action: "create",
+    disposition: "private-draft",
+    folder: area,
+  });
+  assert.equal(
+    inFallback({
+      valid: false,
+      ownerDraft: { folder: { reason: "fallback-unreadable-by-author" } },
+    }).reason,
+    "fallback-unreadable-by-owner",
+  );
+  assert.equal(
+    inFallback({
+      valid: false,
+      ownerDraft: { ...ownerDraft, placeable: false },
+    }).reason,
+    "folder-refuses-kind",
+  );
+  assert.equal(
+    inFallback({
+      valid: false,
+      ownerDraft: {
+        ...ownerDraft,
+        placementRefusal: "only-a-story-belongs-here",
+      },
+    }).reason,
+    "only-a-story-belongs-here",
+  );
+  // Text that checks stays shared in the fallback folder, where its readers are.
+  assert.deepEqual(inFallback({ valid: true }), {
+    action: "create",
+    disposition: "original-visibility",
+  });
+  // An owner who reads the fallback folder has no `ownerDraft`: the draft stays there.
+  assert.deepEqual(inFallback({ valid: false, ownerDraft: null }), {
+    action: "create",
+    disposition: "private-draft",
+  });
 });
 
 test("item decision: a chart goes back to what it belongs to, never to more readers", () => {

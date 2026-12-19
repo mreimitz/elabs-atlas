@@ -864,4 +864,54 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       );
     },
   );
+
+  // Review round 2 (lead decision 2026-12-20): a system's description falls back to its
+  // theme's only for a reader who may read the theme; it is authored text of that theme.
+  await t.test(
+    "a system without a description shows its theme's only to a reader of the theme",
+    async () => {
+      const theme = await kopraTheme();
+      const rewrite = async (documentId, change) => {
+        const { headRevisionId } = await w.record(documentId);
+        const text = YAML.parseDocument(await d.revisionText(headRevisionId));
+        change(text);
+        await d.saveDraft(w.owner, documentId, text.toString());
+      };
+      const words = "Kopra theme words, for its readers";
+      await rewrite(theme, (text) => text.set("description", words));
+      await rewrite(system.documentId, (text) => text.delete("description"));
+      const record = await w.record(system.documentId);
+      await publishIn(
+        w.owner,
+        system.documentId,
+        record.headRevisionId,
+        randomUUID(),
+        record.publicationId,
+      );
+      // Nick may not read Brand; the package's own grant lets him read the package alone.
+      await w.db.query(
+        "INSERT INTO asset_grants(id,document_id,tenant_id,principal_type,object_id,role) VALUES($1,$2,$3,'user',$4,'reader')",
+        [randomUUID(), system.documentId, tenantId, nick.actor.objectId],
+      );
+      const read = async (who) => {
+        const response = await w.get(
+          who,
+          `/api/v1/design-systems/${system.documentId}`,
+        );
+        assert.equal(response.status, 200, response.body);
+        return response.json;
+      };
+      const hidden = await read(nick);
+      assert.equal(
+        hidden.members.some((m) => m.documentId === theme),
+        false,
+        "the theme is hidden from Nick",
+      );
+      assert.equal(hidden.description, null);
+      // Carl contributes to Brand, so he reads the theme and its words.
+      const shown = await read(carl);
+      assert.ok(shown.members.some((m) => m.documentId === theme));
+      assert.equal(shown.description, words);
+    },
+  );
 });

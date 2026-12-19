@@ -539,9 +539,9 @@ export async function loadDesignSystems(
   // carry-over 3), and the theme is never named here. `isDefault` answers only a boolean
   // against `defaultThemeId`, which is null unless the reader may read the default theme's
   // publication (`readableDefaults` in read-services.mjs), so it is true only for a theme the
-  // reader already reads. Not established as intended: the
-  // description's fallback to the theme's authored description (`systemDescription`) also
-  // reads `themeOf`, so a reader who may not read the theme still sees that text.
+  // reader already reads. The description is authored text, not a resolved value: it falls back
+  // to the theme's own description (`systemDescription`) only for a reader who may read the
+  // theme, so when `listed` holds the theme member (lead decision 2026-12-20).
   const listed = new Map();
   for (const entry of visible)
     listed.set(entry, await readableMembers(entry.members, mayRead));
@@ -607,7 +607,12 @@ export async function loadDesignSystems(
       id: entry.documentId,
       name: entry.name,
       label: entry.manifest.label ?? humanName(entry.name),
-      description: systemDescription(entry.manifest, themeOf(entry)?.manifest),
+      description: systemDescription(
+        entry.manifest,
+        theme && listed.get(entry).includes(theme)
+          ? themeOf(entry)?.manifest
+          : undefined,
+      ),
       version: entry.version,
       publicationId: entry.publicationId,
       ...placed,

@@ -184,9 +184,14 @@ const open = (page) => page.click('button[data-slot="chart-checks"]');
 
 test("the entry counts what is found, the list names it, and both follow the chart as it changes", async () => {
   const source = chartText({
-    form: "waterfall",
-    design: { zoomToDifferences: true },
-    data: { columns: COLUMNS, rows: rows(["Northern coastal depot", "Beta"]) },
+    form: "pie",
+    data: {
+      columns: COLUMNS,
+      rows: [
+        ["Northern coastal depot", -1],
+        ["Beta", 2],
+      ],
+    },
     text: { headline: { text: "" }, source: { text: "" } },
   });
   await edit(source, async (page) => {

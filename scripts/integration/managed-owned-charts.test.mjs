@@ -1285,6 +1285,47 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
   );
 
   await t.test(
+    "DG-561: a chart with a blocking check saved in Public stays a draft; its published version stands",
+    async () => {
+      const before = [await row(trend), await row(handbook)];
+      // A pie of a negative value: the pie-negative check blocks its publication.
+      const pie = JSON.stringify({
+        chart: 1,
+        title: "Trend",
+        form: "pie",
+        data: {
+          columns: [
+            { key: "k", label: "Name", type: "text" },
+            { key: "v", label: "Value", type: "number" },
+          ],
+          rows: [
+            ["Alpha", 3],
+            ["Beta", -5],
+          ],
+        },
+        encoding: { x: "k", y: "v" },
+        text: {
+          headline: { text: "Beta leads" },
+          source: { text: "Source: sample data." },
+        },
+        parts: [{ id: "chart", kind: "chart", width: "full" }],
+      });
+      assert.deepEqual(loadChart(pie).diagnostics, []);
+      const saved = await saveHttp(erin, trend, pie);
+      ok(saved, 201);
+      const [chart, parent] = [await row(trend), await row(handbook)];
+      assert.equal(chart.head_revision_id, saved.json.id);
+      assert.equal(chart.publication_id, before[0].publication_id);
+      assert.equal(chart.published_revision_id, before[0].head_revision_id);
+      assert.equal(parent.publication_id, before[1].publication_id);
+      assert.equal(refusedPublications(trend), 1);
+      const read = await get(zoe, `documents/${trend}/published`);
+      ok(read);
+      assert.match(read.body, /# State 31\b/);
+    },
+  );
+
+  await t.test(
     "while someone else edits the document, the chart's save in Public is refused whole",
     async () => {
       const before = [await row(trend), await row(handbook)];
@@ -1305,6 +1346,7 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
     "a chart whose document cannot be published again stays a draft, and readers keep the published one",
     async () => {
       const before = [await row(trend), await row(handbook)];
+      const refused = refusedPublications(trend);
       const bobs = await saveHttp(bob, trend, chartText(33));
       assert.ok([403, 404].includes(bobs.status), bobs.body);
       assert.deepEqual([await row(trend), await row(handbook)], before);
@@ -1328,7 +1370,7 @@ test("DG-574 on PostgreSQL: charts that belong to a document", async (t) => {
       assert.equal(chart.publication_id, before[0].publication_id);
       assert.notEqual(chart.head_revision_id, before[0].head_revision_id);
       assert.deepEqual(await row(handbook), before[1]);
-      assert.equal(refusedPublications(trend), 1);
+      assert.equal(refusedPublications(trend), refused + 1);
       const read = await get(zoe, `documents/${trend}/published`);
       ok(read);
       assert.match(read.body, /# State 32\b/);

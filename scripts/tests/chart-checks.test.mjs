@@ -123,7 +123,7 @@ test("every check has an id, a group, a severity from the list and words for the
   assert.deepEqual(
     Object.fromEntries(CHART_CHECKS.map((check) => [check.id, check.severity])),
     {
-      "bars-from-zero": "blocking",
+      "bars-from-zero": "warning",
       "pie-negative": "blocking",
       "shares-negative": "blocking",
       "middle-negative": "blocking",
@@ -175,11 +175,12 @@ test("the starters pass every check, the map's rows against the world borders At
 
 // One positive and one negative case per check --------------------------------------------------
 
-test("bars-from-zero: a waterfall zoomed to its changes is blocked; one from zero passes", () => {
+test("bars-from-zero: a waterfall zoomed to its changes is warned about, not blocked; one from zero passes", () => {
   const waterfall = (design) =>
     build({ form: "waterfall", ...(design ? { design } : {}) });
   const found = find(waterfall({ zoomToDifferences: true }), "bars-from-zero");
-  assert.equal(found?.severity, "blocking");
+  // The zoom is an offered choice the library draws honestly: a warning, so it may publish.
+  assert.equal(found?.severity, "warning");
   assert.deepEqual(found.route, { view: "chart", setting: "waterfall-zoom" });
   assert.ok(!ids(waterfall()).includes("bars-from-zero"));
   assert.ok(
@@ -558,6 +559,74 @@ test("pie-too-many-slices: seven slices are flagged; six, or seven grouped as Ot
     view: "chart",
     setting: "slices-kept",
   });
+});
+
+test("a pie with slices kept checks the slices the library keeps: the largest, then Other", () => {
+  // The chart library keeps the largest values and folds the smallest (a tie folds the earlier
+  // slice first), keeps the kept ones in data order and draws Other last, in the next colour.
+  const pie = (rows, max) =>
+    build({ form: "pie", rows, design: { groupSmall: { max } } });
+  // Two near colours first, then clear ones: only the slices drawn in them are reported.
+  const near = ["#3366aa", "#3467ab", "#e8890c", "#111111"];
+  const pair = (chart) =>
+    find(chart, "colours-distinct", { palette: near })?.detail.things;
+  const smallFirst = pie(
+    [
+      ["Alpha", 1],
+      ["Beta", 2],
+      ["Gamma", 50],
+      ["Delta", 40],
+    ],
+    2,
+  );
+  assert.deepEqual(pair(smallFirst), ["Gamma", "Delta"]);
+  // A tie folds the earlier slice: Beta is kept, Alpha goes into Other.
+  const tied = pie(
+    [
+      ["Alpha", 5],
+      ["Beta", 5],
+      ["Gamma", 9],
+    ],
+    2,
+  );
+  assert.deepEqual(pair(tied), ["Beta", "Gamma"]);
+  // Two rows of one name are two slices, as drawn.
+  const repeated = pie(
+    [
+      ["Alpha", 9],
+      ["Alpha", 8],
+      ["Beta", 1],
+    ],
+    3,
+  );
+  assert.deepEqual(pair(repeated), ["Alpha", "Alpha"]);
+  // Nothing to fold, or no positive total: the slices stay as written.
+  const zero = pie(
+    [
+      ["Alpha", 0],
+      ["Beta", 0],
+      ["Gamma", 0],
+    ],
+    1,
+  );
+  assert.deepEqual(pair(zero), ["Alpha", "Beta"]);
+  assert.ok(
+    ids(
+      pie(
+        [
+          ["Alpha", 0],
+          ["Beta", 0],
+          ["Gamma", 0],
+          ["Delta", 0],
+          ["Echo", 0],
+          ["Foxtrot", 0],
+          ["Golf", 0],
+        ],
+        2,
+      ),
+    ).includes("pie-too-many-slices"),
+    "with no positive total nothing is grouped, so seven slices stay seven",
+  );
 });
 
 test("emphasis-whole-series: single values on an area are flagged; on lines and bars, or whole series, they pass", () => {

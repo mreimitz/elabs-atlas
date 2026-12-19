@@ -395,7 +395,7 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   "src/spec/chart-json-schema.mjs",
   // DG-562: the chart editor's pure edits server/managed/chart-operations.mjs applies for the MCP
   // chart facade's verb write (SHARED_SPEC_RUNTIME; they import each other, the chart modules
-  // above and yaml only). No other module of src/chart/ ships.
+  // above and yaml only). Of src/chart/, only these and the DG-561 checks below ship.
   "src/spec/chart-language.mjs",
   "src/spec/chart-values.mjs",
   // DG-557: stacks as shares of 100 %; the values read it, and it imports nothing.
@@ -412,6 +412,16 @@ export const RUNTIME_ALLOWLIST = Object.freeze([
   "src/chart/chart-sizes.mjs",
   "src/chart/chart-text.mjs",
   "src/chart/chart-design-options.mjs",
+  // DG-561: the chart checks a chart's publication is refused by (chart-publish-checks.mjs) and
+  // the MCP chart facade answers, and the pure drawing models they read (each other, the chart
+  // modules above and colour-contrast only).
+  "src/chart/chart-checks.mjs",
+  "src/chart/chart-colour-vision.mjs",
+  "src/chart/chart-scale.mjs",
+  "src/chart/chart-sheet-model.mjs",
+  "src/chart/chart-table-model.mjs",
+  "src/chart/chart-value-scale.mjs",
+  "src/chart/chart-map-model.mjs",
   "server/managed/migrations/*.sql",
   "starter-content/",
 ]);
@@ -1351,6 +1361,16 @@ export const SHARED_SPEC_RUNTIME = Object.freeze([
   "src/chart/chart-sizes.mjs",
   "src/chart/chart-text.mjs",
   "src/chart/chart-design-options.mjs",
+  // DG-561: the chart checks a chart's publication is refused by (chart-publish-checks.mjs) and
+  // the MCP chart facade answers, and the pure drawing models they read (each other, the chart
+  // modules above and colour-contrast only).
+  "src/chart/chart-checks.mjs",
+  "src/chart/chart-colour-vision.mjs",
+  "src/chart/chart-scale.mjs",
+  "src/chart/chart-sheet-model.mjs",
+  "src/chart/chart-table-model.mjs",
+  "src/chart/chart-value-scale.mjs",
+  "src/chart/chart-map-model.mjs",
 ]);
 
 /**

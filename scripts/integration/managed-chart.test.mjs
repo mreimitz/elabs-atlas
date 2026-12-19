@@ -30,7 +30,9 @@ import { CHART_LIMITS } from "../../src/spec/chart-schema.mjs";
  * creates, reads, writes and lists as the key's person; and a chart placed in a document
  * (`::chart-asset`) is pinned at save, listed in its used-in, shown to a person who may not
  * read it as the neutral placeholder, and repinned by a save after a newer revision; and the
- * same on a story's slide (a story's revision references carry its stale pins too).
+ * same on a story's slide (a story's revision references carry its stale pins too). DG-561:
+ * approving a chart with a blocking check is refused with 422 and the check, nothing is
+ * published, and the fixed chart publishes.
  *
  * Run: node scripts/test-managed-db.mjs --suite managed-chart
  */
@@ -342,6 +344,91 @@ test("DG-554: the chart kind is created, read, saved, refused, restored, found a
       );
       assert.equal(await headText(chart.id), text);
       assert.equal(await revisionCount(chart.id), 1);
+    },
+  );
+
+  await t.test(
+    "DG-561: publishing refuses a chart with a blocking check; the draft still saves, and the fixed chart publishes",
+    async () => {
+      // A pie of a negative value: the pie-negative check blocks it.
+      const pie = (value) =>
+        JSON.stringify(
+          {
+            chart: 1,
+            title: "Signed pie",
+            form: "pie",
+            data: {
+              columns: [
+                { key: "k", label: "Name", type: "text" },
+                { key: "v", label: "Value", type: "number" },
+              ],
+              rows: [
+                ["Alpha", 3],
+                ["Beta", value],
+              ],
+            },
+            encoding: { x: "k", y: "v" },
+            text: {
+              headline: { text: "Beta leads" },
+              source: { text: "Source: sample data." },
+            },
+            parts: [{ id: "chart", kind: "chart", width: "full" }],
+          },
+          null,
+          1,
+        );
+      assert.deepEqual(loadChart(pie(-5)).diagnostics, []);
+      // The draft with the blocking check is created and saved: the rule is publication's only.
+      const chart = await made("Signed pie", pie(-5));
+      const resaved = await save(author, chart.id, pie(-6), "Still negative");
+      assert.equal(resaved.status, 201, resaved.body);
+      const proposal = await w.propose(author, chart.id);
+      const refused = await w.approve(owner, proposal);
+      assert.equal(refused.status, 422, refused.body);
+      assert.equal(refused.json.code, "validation-failed");
+      assert.match(
+        refused.json.error,
+        /^This chart cannot be published\. “Signed pie”: A pie /,
+      );
+      assert.deepEqual(
+        refused.json.problems.map(({ code, sceneId, line }) => ({
+          code,
+          sceneId,
+          line,
+        })),
+        [{ code: "pie-negative", sceneId: null, line: null }],
+      );
+      assert.equal(refused.json.problems[0].route?.view, "chart");
+      // Nothing is published, and the proposal stays undecided.
+      assert.equal((await w.record(chart.id)).publicationId ?? null, null);
+      const unpublished = await send(
+        owner,
+        "GET",
+        `/api/v1/documents/${chart.id}/published`,
+      );
+      assert.equal(unpublished.status, 404, unpublished.body);
+      const pending = await send(
+        owner,
+        "GET",
+        `/api/v1/proposals/${proposal.id}`,
+      );
+      assert.equal(pending.status, 200, pending.body);
+      assert.equal(pending.json.status, "submitted");
+      // Fixed, saved and proposed again: it publishes.
+      const fixed = await save(author, chart.id, pie(5), "Fixed");
+      assert.equal(fixed.status, 201, fixed.body);
+      const approved = await w.approve(
+        owner,
+        await w.propose(author, chart.id),
+      );
+      assert.equal(approved.status, 201, approved.body);
+      const published = await send(
+        owner,
+        "GET",
+        `/api/v1/documents/${chart.id}/published`,
+      );
+      assert.equal(published.status, 200, published.body);
+      assert.ok(published.body.includes("Signed pie"));
     },
   );
 

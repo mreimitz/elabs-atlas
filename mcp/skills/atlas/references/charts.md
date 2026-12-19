@@ -66,7 +66,9 @@ per name (see `table` below). Each of the twelve card forms states one measure a
    anything. `part: "schema"` answers the JSON Schema to check a text locally.
 3. Pick the starter closest to the question, or write the text from an example below. Keep the
    data small: only the rows and columns the answer needs.
-4. `validate` the text and fix every diagnostic by its `path` (see below).
+4. `validate` the text and fix every diagnostic by its `path` (see below), then read its
+   `checks` ("Chart checks" below): fix every `blocking` one, and the warnings unless the person
+   has a reason.
 5. `create` with `title` and `text` (or a `starter`, which takes your title) in the folder the
    person chose; the default is the top of their Personal area. A create in a Public folder lands
    in Personal, and a write to a Public chart saves a Personal copy, unless the person confirmed
@@ -554,6 +556,25 @@ validate again before saving.
 | `bad-thresholds`           | `atRisk` on the wrong side of `onTrack` for the measure's `direction`.                                                                                         |
 | `unknown-card-placeholder` | A card or chart text names a value the card cannot fill; on the chart's own texts write `{<measure id>.<value>}`.                                              |
 | `capacity-exceeded`        | Over a limit: cut rows, series or text.                                                                                                                        |
+
+## Chart checks
+
+A valid chart's `validate`, `create` and `write` also answer `checks` `{results, notRun}`: what
+the chart editor's checks find, each `{id, group, severity, message, route, detail}`. `message`
+says what the reader would get wrong and, after the colon, what to do; `route` is where the editor
+fixes it. Severities:
+
+- `blocking`: the chart draws something untrue about its numbers (`pie-negative`,
+  `shares-negative`, `middle-negative`). Publishing refuses it, by any path (an approval, a story
+  publishing its own charts): `validation-failed` with the same `checks`. Fix it with `write`; a
+  draft still saves.
+- `warning`: a reader is likely to misread it, or cannot check or hear it (no source, no
+  description for a screen reader, colours too close, too many slices or series). Fix it unless
+  the person has a reason.
+- `hint`: a small improvement.
+
+`notRun` lists a check that could not run, with its reason (`map-rows-unmatched` needs the border
+layer the server does not load). The colours are checked against the light scheme's chart colours.
 
 ## Placing a chart
 

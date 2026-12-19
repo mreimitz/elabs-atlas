@@ -39,6 +39,8 @@ import {
 import {
   chartSeries,
   computeChartValues,
+  distinctNames,
+  plainName,
   windowChart,
 } from "../spec/chart-values.mjs";
 import {
@@ -98,7 +100,10 @@ export const CHART_CHECKS = Object.freeze(
     {
       id: "bars-from-zero",
       group: "axis",
-      severity: "blocking",
+      // A warning, not a block (DG-561 log 2026-12-19): the only bars off zero are a waterfall's
+      // when its author switches on Zoom to the changes, an offered choice the library draws
+      // honestly (each step keeps its true length, the totals become points), so it may publish.
+      severity: "warning",
       label: "Bars start at zero",
       applies: "Bar-drawn forms and waterfalls.",
     },
@@ -393,13 +398,34 @@ function seriesThings(chart, part) {
   }));
 }
 
-/** The slices a pie draws: the categories, the smallest grouped as Other past `groupSmall`. */
+/**
+ * The slices a pie draws, in drawing (and colour) order: one per row with a value (two rows of
+ * one name are two slices), and past `groupSmall.max` the largest kept in data order with the
+ * rest folded into Other, last. As the chart library's `groupSmallSlices` folds: smallest value
+ * first, the earlier of two equal slices first, never every slice, and nothing at all when the
+ * values add up to zero or less.
+ */
 function drawnSlices(chart, spec = designSpec(chart)) {
-  const all = xValues(chart);
+  const points = chartSeries(distinctNames(chart))[0]?.points ?? [];
+  const slices = points.map((point) => ({
+    name: plainName(String(point.x)),
+    value: Number.isFinite(point.y) ? point.y : 0,
+  }));
   const kept = spec.groupSmall?.max;
-  return typeof kept === "number" && all.length > kept
-    ? [...all.slice(0, kept), "Other"]
-    : all;
+  const total = slices.reduce((sum, slice) => sum + slice.value, 0);
+  if (typeof kept !== "number" || slices.length <= kept || total <= 0)
+    return slices.map((slice) => slice.name);
+  const fold = new Set(
+    slices
+      .map((slice, at) => ({ value: slice.value, at }))
+      .sort((a, b) => a.value - b.value)
+      .slice(0, Math.min(slices.length - kept, slices.length - 1))
+      .map((slice) => slice.at),
+  );
+  return [
+    ...slices.filter((_, at) => !fold.has(at)).map((slice) => slice.name),
+    "Other",
+  ];
 }
 
 const sliceRoute = (draws) =>
@@ -565,7 +591,7 @@ function drawnChecks({ chart, part, small }, linked, options, results, notRun) {
     results.push(
       result(
         "bars-from-zero",
-        "The value axis is zoomed to the changes, so it no longer starts at zero and a small change looks large: switch off Zoom to the changes so every bar shows its true size.",
+        "The value axis is zoomed to the changes, so it no longer starts at zero and a small change looks large next to the totals: switch off Zoom to the changes unless the changes are the story.",
         { view: "chart", setting: "waterfall-zoom" },
         { setting: "waterfall-zoom" },
       ),

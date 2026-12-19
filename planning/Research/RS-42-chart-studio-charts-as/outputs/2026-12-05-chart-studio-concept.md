@@ -456,6 +456,19 @@ Map round (product calls, 2026-12-18, DG-566).
   the renaming back in one step.
 - The source line for borders arrives with the border files, not before.
 
+Checks round (product calls, 2026-12-19, DG-561).
+
+- Product call (chart track): publishing refuses a chart with a blocking check, in every folder,
+  through the hosted app and MCP alike. There is no folder setting. The rule holds only at
+  publication: a draft still saves, Export and preview still draw it, and a version published
+  before stays as it is.
+- Product call (chart track): `bars-from-zero` (a waterfall zoomed to its changes) is a warning,
+  not blocking. The zoom is an option the editor offers and the library draws honestly; an offered
+  option must not make a chart unpublishable.
+- Product call (chart track): MCP checks colours against the shipped theme's light chart palette,
+  the colours the editor reads; the server's publish refusal reads no palette, so colour checks
+  never decide a publication.
+
 The owner also asked that the design think like someone who makes all sorts of charts and tells
 stories with them, and use the full breadth of the library and the public gallery.
 

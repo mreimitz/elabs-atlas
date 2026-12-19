@@ -826,6 +826,78 @@ test("DG-554: an invalid chart is refused on create and write with validation-fa
   assert.equal(docs.get(chart).headRevisionId, first);
 });
 
+test("DG-561: validate, create and write answer the chart checks; a blocking one still saves as a draft", async () => {
+  const { call, chart, first, saves, creates, tag } = await chartWorld();
+  // A pie with a negative value: the pie-negative check blocks it.
+  const pie = JSON.stringify({
+    chart: 1,
+    title: "Signed pie",
+    form: "pie",
+    data: {
+      columns: [
+        { key: "k", label: "Name", type: "text" },
+        { key: "v", label: "Value", type: "number" },
+      ],
+      rows: [
+        ["Alpha", 3],
+        ["Beta", -5],
+      ],
+    },
+    encoding: { x: "k", y: "v" },
+    text: {
+      headline: { text: "Beta leads" },
+      source: { text: "Source: sample data." },
+    },
+    parts: [{ id: "chart", kind: "chart", width: "full" }],
+  });
+  const checked = await call({ verb: "validate", text: pie });
+  assert.equal(checked.ok, true, JSON.stringify(checked.value));
+  assert.equal(checked.value.valid, true);
+  const blocking = checked.value.checks.results.filter(
+    (result) => result.severity === "blocking",
+  );
+  assert.deepEqual(
+    blocking.map(({ id }) => id),
+    ["pie-negative"],
+  );
+  assert.equal(blocking[0].route.view, "chart");
+  assert.equal(typeof blocking[0].message, "string");
+  // The colour checks ran against the theme's palette: they are not listed as not run.
+  const notRun = checked.value.checks.notRun.map((entry) => entry.id);
+  assert.ok(!notRun.includes("colours-distinct"), JSON.stringify(notRun));
+  assert.ok(!notRun.includes("colours-colour-blind"), JSON.stringify(notRun));
+  // An invalid text has diagnostics, never checks.
+  const invalid = await call({ verb: "validate", text: INVALID });
+  assert.equal(invalid.value.checks, undefined);
+  // The draft is created and saved all the same: only publishing refuses it.
+  const created = await call({
+    verb: "create",
+    folderId: ID(1),
+    title: "Signed pie",
+    text: pie,
+  });
+  assert.equal(created.ok, true, JSON.stringify(created.value));
+  assert.deepEqual(
+    created.value.checks.results
+      .filter((result) => result.severity === "blocking")
+      .map(({ id }) => id),
+    ["pie-negative"],
+  );
+  assert.equal(creates.length, 1);
+  const written = await call({
+    verb: "write",
+    documentId: chart,
+    etag: tag(first),
+    expectedRevisionId: first,
+    text: pie,
+  });
+  assert.equal(written.ok, true, JSON.stringify(written.value));
+  assert.ok(
+    written.value.checks.results.some((result) => result.id === "pie-negative"),
+  );
+  assert.equal(saves.length, 1);
+});
+
 test("DG-554: a text past the byte limit is refused before any service is called", async () => {
   const { call, creates } = await chartWorld();
   const big = `${STARTER}# ${"x".repeat(CHART_LIMITS.bytes)}\n`;

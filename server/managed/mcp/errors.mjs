@@ -448,6 +448,10 @@ export function toolFailure(error, mapError = domainError) {
   return limitReason(error) ? { ...LIMIT_REACHED } : { ...READ_BUDGET };
 }
 
+/** DG-561: the advice beside a chart's publication refused for a blocking check. */
+const CHART_CHECKS_HINT =
+  "The chart draws something untrue about its numbers, so it cannot be published. Fix what each of checks says (chart write), then propose or publish again; the chart tool's validate answers the same checks.";
+
 /**
  * Tool error result for `error`, mapped like the equivalent HTTP route.
  * `extra` adds tool-specific fields (for example the idempotency key an
@@ -471,6 +475,19 @@ export function toolError(
   else if (error instanceof ToolSizeError) body.limitBytes = error.limitBytes;
   // A document refusal's hint is the decision itself, and a timed-out call's
   // depends on whether it writes: no tool advice replaces either.
+  // DG-561: a chart refused for a blocking check answers its checks as the chart tool's
+  // `checks.results` lists them (id, message, route), with advice of its own.
+  if (error?.name === "StoreError" && error.code === "chart-checks-refused") {
+    body.checks = (Array.isArray(error.checks) ? error.checks : []).map(
+      ({ id, message, route }) => ({
+        id,
+        severity: "blocking",
+        message,
+        route,
+      }),
+    );
+    extra = { hint: CHART_CHECKS_HINT, ...(extra ?? {}) };
+  }
   const own =
     error instanceof DocumentReadOnlyError || error instanceof ToolTimeoutError;
   const hint =

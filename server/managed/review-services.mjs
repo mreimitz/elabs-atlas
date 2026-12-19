@@ -75,6 +75,7 @@ import {
   projectProductIcon,
 } from "./product-catalog.mjs";
 import { followPublicationAnchors } from "./comment-anchors.mjs";
+import { chartPublishRefusal, revisionText } from "./chart-publish-checks.mjs";
 import { hasCatalogEntry, withCatalogEntry } from "./catalog-entry-text.mjs";
 import {
   APPROVED_COPY_SWITCH_AUDIT_ACTION,
@@ -294,9 +295,19 @@ const planned = (plan) => plan !== null && (plan.ids.size || plan.pins.size);
  * DG-238: every publication insert. In the same transaction, the reader
  * anchor of each comment thread on the document follows its current anchor
  * when the published revision has it, with an empty reader label
- * (comment-anchors.mjs).
+ * (comment-anchors.mjs). DG-561: `title` is the title the publication is under, which a
+ * chart's refusal names.
  */
-async function insertPublication(tx, kind, publication) {
+async function insertPublication(tx, kind, publication, title) {
+  // DG-561: a chart with a blocking check is never published, by whatever path; a version
+  // published before stays as it is (chart-publish-checks.mjs).
+  if (kind === "chart") {
+    const refusal = chartPublishRefusal(
+      revisionText(await tx.revisions.get(publication.revisionId)),
+      title,
+    );
+    if (refusal) throw refusal;
+  }
   const pub = await tx.publications.insert(publication);
   await followPublicationAnchors(tx, {
     documentId: publication.documentId,
@@ -1754,19 +1765,24 @@ export function createReviewServices(config) {
       createdRevisionId: created.headRevisionId,
       audit,
     });
-    const pub = await insertPublication(tx, submitted.kind, {
-      tenantId: c.settings.tenantId,
-      documentId: created.id,
-      number: "1",
-      revisionDocumentId: created.id,
-      revisionId: created.headRevisionId,
-      proposalId: p.id,
-      authorId: p.authorId,
-      approverId: actor.id,
-      rendererVersion: r.rendererVersion,
-      boundedReturn: true,
-      audit,
-    });
+    const pub = await insertPublication(
+      tx,
+      submitted.kind,
+      {
+        tenantId: c.settings.tenantId,
+        documentId: created.id,
+        number: "1",
+        revisionDocumentId: created.id,
+        revisionId: created.headRevisionId,
+        proposalId: p.id,
+        authorId: p.authorId,
+        approverId: actor.id,
+        rendererVersion: r.rendererVersion,
+        boundedReturn: true,
+        audit,
+      },
+      p.displayMetadata?.title,
+    );
     await tx.documents.advancePublication({
       documentId: created.id,
       expectedVersion: created.version,
@@ -4015,21 +4031,26 @@ export function createReviewServices(config) {
       ...(plan === null ? {} : { approvedRevisionId: published.revisionId }),
       audit,
     });
-    const pub = await insertPublication(tx, target.kind, {
-      tenantId: c.settings.tenantId,
-      documentId: target.id,
-      number,
-      revisionDocumentId: published.documentId,
-      revisionId: published.revisionId,
-      proposalId: p.id,
-      authorId: p.authorId,
-      approverId: actor.id,
-      rendererVersion:
-        merged?.rendererVersion ??
-        f.revisions[p.submittedRevisionId].rendererVersion,
-      boundedReturn: true,
-      audit,
-    });
+    const pub = await insertPublication(
+      tx,
+      target.kind,
+      {
+        tenantId: c.settings.tenantId,
+        documentId: target.id,
+        number,
+        revisionDocumentId: published.documentId,
+        revisionId: published.revisionId,
+        proposalId: p.id,
+        authorId: p.authorId,
+        approverId: actor.id,
+        rendererVersion:
+          merged?.rendererVersion ??
+          f.revisions[p.submittedRevisionId].rendererVersion,
+        boundedReturn: true,
+        audit,
+      },
+      p.displayMetadata?.title ?? target.title,
+    );
     await tx.documents.advancePublication({
       documentId: target.id,
       expectedVersion: targetVersion,

@@ -346,6 +346,75 @@ export interface RefusedProblem {
   path?: string;
   /** DG-533: a refused whiteboard's dialect diagnostic code (`reused-id`, …). */
   code?: string;
+  /** DG-561: where the chart editor fixes a chart check that refused a publication. */
+  route?: ProblemRoute;
+}
+
+/** DG-561: a chart check's route to its fix (`ChartCheckRoute` in src/chart/chart-checks.d.mts). */
+export type ProblemRoute =
+  | {
+      view: "chart";
+      select: {
+        kind: "headline" | "subheader" | "source" | "series" | "axis" | "part";
+        id?: string;
+      };
+    }
+  | { view: "chart"; section: string }
+  | { view: "chart"; setting: string }
+  | { view: "data"; column?: string };
+
+const ROUTE_SELECT_KINDS = [
+  "headline",
+  "subheader",
+  "source",
+  "series",
+  "axis",
+  "part",
+] as const;
+
+/** DG-561: one route of the contract's `Error.problems[].route`. */
+function problemRoute(value: unknown, where: string): ProblemRoute {
+  const r = shape(
+    value,
+    where,
+    ["view"],
+    ["select", "section", "setting", "column"],
+  );
+  const view = oneOf(r.view, `${where}.view`, ["chart", "data"] as const);
+  const keys = ["select", "section", "setting", "column"].filter(
+    (key) => key in r,
+  );
+  if (view === "data") {
+    if (keys.some((key) => key !== "column")) fail(where);
+    return "column" in r
+      ? {
+          view,
+          column: string(r.column, `${where}.column`, { min: 1, max: 4096 }),
+        }
+      : { view };
+  }
+  if (keys.length !== 1) fail(where);
+  if ("select" in r) {
+    const s = shape(r.select, `${where}.select`, ["kind"], ["id"]);
+    return {
+      view,
+      select: {
+        kind: oneOf(s.kind, `${where}.select.kind`, ROUTE_SELECT_KINDS),
+        ...("id" in s
+          ? { id: string(s.id, `${where}.select.id`, { min: 1, max: 4096 }) }
+          : {}),
+      },
+    };
+  }
+  if ("section" in r)
+    return {
+      view,
+      section: string(r.section, `${where}.section`, { min: 1, max: 64 }),
+    };
+  return {
+    view,
+    setting: string(r.setting, `${where}.setting`, { min: 1, max: 64 }),
+  };
 }
 
 export interface ErrorBody {
@@ -1922,9 +1991,12 @@ export function parseErrorBody(value: unknown): ErrorBody | null {
                 item,
                 where,
                 ["message", "sceneId", "line"],
-                ["code"],
+                ["code", "route"],
               );
               return {
+                ...("route" in p
+                  ? { route: problemRoute(p.route, `${where}.route`) }
+                  : {}),
                 ...("code" in p
                   ? {
                       code: string(p.code, `${where}.code`, {

@@ -9,9 +9,10 @@ and a route to the place in the chart editor where it is fixed.
 **What exists today.** The checks are one pure module, `src/chart/chart-checks.mjs` (types in
 `chart-checks.d.mts`), with no React, DOM or Node dependency, so the editor, the server and MCP
 can share it. The chart editor runs them while a chart is edited and lists what they find (below).
-Requiring blocking checks before a chart is published and returning the results over MCP are a
-later milestone of DG-561. Tests: `scripts/tests/chart-checks.test.mjs` (the module) and
-`scripts/tests/chart-editor-checks.test.mjs` (the editor).
+Publishing refuses a chart with a blocking check, and the MCP `chart` tool answers the same results
+(both below). Tests: `scripts/tests/chart-checks.test.mjs` (the module),
+`scripts/tests/chart-editor-checks.test.mjs` (the editor), `scripts/tests/chart-publish-checks.test.mjs`
+(the refusal and its answers) and the DB suite `managed-chart` (the refusal on the publish path).
 
 ## In the chart editor
 
@@ -80,7 +81,7 @@ severities, the most severe first.
 
 | Field      | Meaning                                                                                   |
 | ---------- | ----------------------------------------------------------------------------------------- |
-| `id`       | The check, from the table below. Stable: tests, a folder policy and MCP refer to it.      |
+| `id`       | The check, from the table below. Stable: tests, a publish refusal and MCP refer to it.    |
 | `group`    | `axis`, `form`, `source`, `screen-reader`, `colour`, `series` or `phone`, for a panel.    |
 | `severity` | `blocking`, `warning` or `hint`, as below.                                                |
 | `message`  | One plain sentence: what is wrong for the reader, then, after a colon, what to do.        |
@@ -89,8 +90,8 @@ severities, the most severe first.
 
 ### Severities
 
-- `blocking`: the chart says something untrue about its numbers. A folder may later require
-  that no blocking check fails before a chart is published.
+- `blocking`: the chart says something untrue about its numbers. Such a chart is never published
+  (below).
 - `warning`: a reader is likely to misread the chart, or cannot check or hear it.
 - `hint`: a reader loses some ease; the author may well have a reason.
 
@@ -109,11 +110,37 @@ A route is one of four shapes. The editor follows it with one click (`goToFix` i
 A finding that is fixed in one chart part (its own form, or the series it draws) leads to that part
 and names it in `detail.part`.
 
+## When a chart is published
+
+A chart with a blocking check is never published, in any folder, through the hosted app or MCP:
+there is no folder setting that lets one through (DG-561, a product call of the chart track,
+2026-12-19). The rule applies only when a version is published, so a draft still saves, Export and
+preview still draw it, and a version published before stays as it is.
+
+The refusal is 422 `validation-failed`. Its sentence names the chart and each check's fix ("This
+chart cannot be published. “Sales by region”: A pie cannot show the negative value of -5: …"), and each
+problem carries the check's `id` as `code` and its `route`, so a reviewer opens the fix. The server
+runs the checks without a palette (`server/managed/chart-publish-checks.mjs`): the colour checks are
+warnings and never decide a publication.
+
+`bars-from-zero` is a warning, not blocking: Zoom to the changes is an option the editor offers for
+a waterfall, the library draws it honestly (true step lengths, the totals as points), and an
+option the editor offers must not make a chart unpublishable. The check still says what the zoom
+costs the reader.
+
+## Over MCP
+
+The `chart` tool's `create`, `write` (its `dryRun` too) and `validate` answer `checks`
+(`{ results, notRun }`, the same shape as above). Colours are checked against the shipped theme's
+light chart palette (`server/managed/chart-palette.mjs`), the colours the editor reads from the app
+theme. A refused publication answers MCP with `checks` (id, severity, message, route) and advice of
+its own.
+
 ## The checks
 
 | Id                          | Severity | Reads                                                                                     | Fires when                                                                                                                                                                                      | Route                                                                                                                                                                                                                           |
 | --------------------------- | -------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `bars-from-zero`            | blocking | Bar-drawn forms and waterfall                                                             | The value axis of bars does not start at zero: today, a waterfall with Zoom to the changes on                                                                                                   | setting `waterfall-zoom`                                                                                                                                                                                                        |
+| `bars-from-zero`            | warning  | Bar-drawn forms and waterfall                                                             | The value axis of bars does not start at zero: today, a waterfall with Zoom to the changes on                                                                                                   | setting `waterfall-zoom`                                                                                                                                                                                                        |
 | `pie-negative`              | blocking | Pie, donut                                                                                | Any value is below zero                                                                                                                                                                         | section `form`                                                                                                                                                                                                                  |
 | `shares-negative`           | blocking | Stacked area and stacked bars drawn as shares of 100 %                                    | Any value is below zero, also one outside the window; the chart then draws the amounts                                                                                                          | setting `stack-shares`                                                                                                                                                                                                          |
 | `middle-negative`           | blocking | Stacked bars drawn from a middle line                                                     | Any value is below zero, also one outside the window; the chart then draws ordinary stacks                                                                                                      | setting `stack-middle`                                                                                                                                                                                                          |

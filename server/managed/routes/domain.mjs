@@ -365,6 +365,16 @@ const MEDIA_MOVE = Object.freeze({
   cycle: "A folder cannot be moved into itself or into one of its sub-folders.",
   depth: "Folders in Media cannot be nested any deeper.",
 });
+/** DG-561: a refused chart's blocking checks as the 422's problems (the contract's `Error.problems`). */
+function chartCheckProblems(checks) {
+  return (Array.isArray(checks) ? checks : []).slice(0, 16).map((check) => ({
+    message: String(check.message).slice(0, 2000),
+    sceneId: null,
+    line: null,
+    code: check.id,
+    route: check.route,
+  }));
+}
 /**
  * DG-222-D: the sentence of a refused design or (DG-547) theme package version from the
  * service's `reasons` (plain strings), control characters removed, within the
@@ -885,6 +895,24 @@ export function writeError(error) {
         422,
         "validation-failed",
         templateRefusal(error.reasons, error.lead),
+      );
+    case "chart-checks-refused":
+      // DG-561: a chart with a blocking check is never published (chart-publish-checks.mjs). The
+      // sentence names the chart and each check's fix; each problem carries the check's id and
+      // the route to the editor control that fixes it.
+      return Object.assign(
+        new TransportError(
+          422,
+          "validation-failed",
+          templateRefusal(
+            (Array.isArray(error.checks) ? error.checks : []).map(
+              (check) =>
+                `“${error.title || "Untitled chart"}”: ${check.message}`,
+            ),
+            "This chart cannot be published.",
+          ),
+        ),
+        { problems: chartCheckProblems(error.checks) },
       );
     case "story-sections-refused":
       // DG-294: the story's section instance tree has an error at approval

@@ -77,6 +77,23 @@ Native libraries bundled inside wheels:
   - RapidOcr: PaddleOCR models converted by RapidOCR, Apache-2.0. Attribution and
     checksums: MODEL_LICENSES.md and LICENSE in
     /opt/venv/lib/python3.12/site-packages/rapidocr-<version>.dist-info/licenses/.
+    That list names the .onnx files only. The service runs RapidOCR on torch, so it uses
+    the three .pth files below, from the same Apache-2.0 repository at RapidOCR 3.10.0
+    (https://www.modelscope.cn/models/RapidAI/RapidOCR), each with the SHA-256 that
+    RapidOCR's rapidocr/default_models.yaml records for it:
+      - PP-OCRv6_det_small.pth
+        SHA-256 fbdc74c97ea7b770ab22cbdc1bba01a52bdf1975efcf3442057356d622b05d54
+        https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/torch/PP-OCRv6/det/PP-OCRv6_det_small.pth
+      - PP-OCRv6_rec_small.pth
+        SHA-256 0107b2ad694ccc9b1db7cf9ed3ffbc93d1795d9e08d9cf823127243a87bce516
+        https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/torch/PP-OCRv6/rec/PP-OCRv6_rec_small.pth
+      - ch_ppocr_mobile_v2.0_cls_mobile.pth
+        SHA-256 bfe13860824b3365c0c7f7ccfcddc8ff11645c60051739ff18bc9913f60c98e1
+        https://www.modelscope.cn/models/RapidAI/RapidOCR/resolve/v3.10.0/torch/PP-OCRv4/cls/ch_ppocr_mobile_v2.0_cls_mobile.pth
+    Each of the three: Converted from an official PaddleOCR model to the indicated
+    inference format and packaged for use with RapidOCR. The upstream model weights are
+    copyright Baidu and/or the applicable PaddleOCR rights holders and are licensed under
+    the Apache License, Version 2.0.
 
 
 4. Intel Simplified Software License (oneMKL inside torch, linux/amd64 image only)

@@ -144,6 +144,14 @@ test("the convert image pins its layout models and ships a notice for every mode
     "https://gcc.gnu.org/",
     "libgomp",
     "autocommand under LGPL-3.0",
+    // The OCR .pth read (docs/findings/2026-12-19-convert-ocr-torch-models.md): the service
+    // runs RapidOCR on torch, whose three model files RapidOCR's own licence list does not
+    // name, so the notice credits each with its hash and source (owner decision 2026-12-19).
+    "fbdc74c97ea7b770ab22cbdc1bba01a52bdf1975efcf3442057356d622b05d54",
+    "0107b2ad694ccc9b1db7cf9ed3ffbc93d1795d9e08d9cf823127243a87bce516",
+    "bfe13860824b3365c0c7f7ccfcddc8ff11645c60051739ff18bc9913f60c98e1",
+    "https://www.modelscope.cn/models/RapidAI/RapidOCR",
+    "The upstream model weights are",
   ])
     assert.ok(notice.includes(needed), needed);
 });

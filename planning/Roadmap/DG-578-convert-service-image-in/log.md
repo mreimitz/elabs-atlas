@@ -1,5 +1,9 @@
 # Convert service image in every release Update Log
 
+## 2026-12-19
+
+* **OCR `.pth` read (the release blocker)**: the service runs RapidOCR on torch, so it uses the three `.pth` model files, not the `.onnx` ones the first read covered. Their SHA-256 values match RapidOCR 3.10.0's model registry, and they come from the same ModelScope repository, which declares Apache License 2.0; RapidOCR's licence notice lists only the `.onnx` files ([findings](../../../docs/findings/2026-12-19-convert-ocr-torch-models.md); not a legal review). Owner decision (2026-12-19, relayed by the orchestrator session), in the owner's words: "Ship as is, add credit (Recommended)". `/app/NOTICE` now names each `.pth` file with its hash, source URL and RapidOCR's Apache-2.0 attribution sentence, and the image test checks them. The open check is closed; the release blocker is lifted.
+
 ## 2026-12-18
 
 * **OCR `.pth` read is a release blocker (lead, 2026-12-18)**: the open check on the `.pth` copies of the OCR models now blocks the next `/release` until its licence read is recorded; the read follows tonight's timing study.

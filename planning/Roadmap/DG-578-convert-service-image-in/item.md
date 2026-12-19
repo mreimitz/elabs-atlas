@@ -27,7 +27,7 @@ The deployment guide tells operators to move the convert service to the release'
 
 ## Open checks
 
-- **Release blocker until done:** the `.pth` copies of the OCR models are not in RapidOCR's model licence list; read their licence record before publishing. Since milestone 2 every release publishes the image, so no `/release` runs before this read is recorded here.
+- None. The `.pth` OCR read is recorded ([findings](../../../docs/findings/2026-12-19-convert-ocr-torch-models.md)) and the owner decided on 2026-12-19 to ship the files with credit in the image's notice; it no longer blocks a release.
 
 ## Linked research
 

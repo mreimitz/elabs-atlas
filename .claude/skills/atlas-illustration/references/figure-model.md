@@ -63,6 +63,8 @@ On screen the figure is a still; `on.hover` gives the hero Atlas's small hover l
 2. **Preview.** Call `illustration_preview` (or `illustration_build`) with the same `figure` and `title`. It answers the still as `svg` and `sidecar`, the named frames as `frames`, and `omitted`. Check them (below) before you save. Nothing is stored and no link is made.
 3. **Save.** Write the illustration file: `diagram: "2"`, `kind: illustration`, `title`, the model under `figure`, and `parts` with a title for every model part. Run `spec_validate` on it (`yaml`, `schemaVersion: "2"`), then `diagram_create` (`folderId`, `title`, `yaml`, `schemaVersion: "2"`) or `diagram_write` (`documentId`, `etag`, `expectedRevisionId`, `yaml`, `schemaVersion: "2"`) with the real permission and fresh `etag` and `expectedRevisionId`. Save the model only: never the still, never an SVG. A successful preview is not permission to save or publish.
 
+**Style.** A figure is shown in one of five styles: `line` (the default), `accent`, `dots`, `pencil` or `walls`. The style is how the file is shown, never part of the model. To choose one, give `style` (and, for `line`, optionally `hero`: `accent-line` or `dark-line`) with `figure` to any of the three tools. The answer adds `display`; save it as the file's root `display:` beside `figure:` (only the line style keeps a `hero`). Line and accent are drawn in the answer. Dots, pencil and walls are drawn by the browser and the exports only: their answer is the line still with `styleDrawn: false` and a `note`, so check the model on that still and say the style itself was not seen. An unknown style or hero is `bad-figure` at `style` or `hero`.
+
 ## The named frames
 
 The preview's `frames` are keyed in this order:

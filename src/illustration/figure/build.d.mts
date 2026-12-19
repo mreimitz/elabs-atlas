@@ -15,9 +15,20 @@ export type FigureDiagnostic = {
 export declare function figureBuildInput(call?: {
   figure?: unknown;
   title?: unknown;
+  style?: unknown;
+  hero?: unknown;
 }):
-  | { ok: true; figure: Record<string, unknown>; title: string }
+  | {
+      ok: true;
+      figure: Record<string, unknown>;
+      title: string;
+      style?: string | { type: string };
+      hero?: string | { type: string };
+    }
   | { ok: false; message: string };
+
+/** DG-476: the line answered beside a shader style's line still. */
+export declare function SHADER_STILL_NOTE(style: string): string;
 
 export type FigureBuildFrame = {
   svg: string;
@@ -33,7 +44,10 @@ export type FigureBuild =
       sidecar: Record<string, unknown>;
       frames: Partial<Record<FrameName, FigureBuildFrame>>;
       omitted: { name: FrameName; reason: string }[];
-      diagnostics: [];
+      diagnostics: (FigureDiagnostic & { severity?: "warning" })[];
+      display?: { style: string; hero?: string };
+      styleDrawn?: boolean;
+      note?: string;
     }
   | {
       ok: false;
@@ -47,4 +61,6 @@ export type FigureBuild =
 export declare function buildFigure(call: {
   figure: unknown;
   title?: string;
+  style?: unknown;
+  hero?: unknown;
 }): FigureBuild;

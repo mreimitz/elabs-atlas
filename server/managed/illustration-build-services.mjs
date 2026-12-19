@@ -157,8 +157,14 @@ export const FIGURE_FRAME_SIZE_REASON = `size: the result with this frame would 
  * from the last (`FRAME_NAMES` order) with `FIGURE_FRAME_SIZE_REASON`. `validate: true` returns
  * `{ ok, diagnostics }` only, so no drawing crosses from the worker.
  */
-function checkedFigure({ figure, title, validate = false }) {
-  const built = buildFigure({ figure, title });
+function checkedFigure({ figure, title, style, hero, validate = false }) {
+  // DG-476: the display asked for (`style`, `hero`), checked by the build.
+  const built = buildFigure({
+    figure,
+    title,
+    ...(style !== undefined ? { style } : {}),
+    ...(hero !== undefined ? { hero } : {}),
+  });
   const why = built.ok ? stillProblem(built.svg, built.sidecar) : null;
   const result = why
     ? {
@@ -286,6 +292,8 @@ const defaultWorker = (input, palette, kind = "atlas-illustration-build-v1") =>
  * time and size bounds, no palette, and the worker kind `atlas-figure-build-v1`
  * (`workerFactory(call, null, kind)`; `validate: true` in the call when validating, so only
  * `{ ok, diagnostics }` comes back). A call with both `input` and `figure` is refused.
+ * DG-476: a figure call may name `style` and `hero` (the file's display); the build draws in it
+ * and answers `display`, `styleDrawn` and, for a shader style, `note`.
  */
 export function createIllustrationBuildServices({
   authorize,
@@ -380,6 +388,12 @@ export function createIllustrationBuildServices({
                 {
                   figure: figureCall.figure,
                   title: figureCall.title,
+                  ...(Object.hasOwn(figureCall, "style")
+                    ? { style: figureCall.style }
+                    : {}),
+                  ...(Object.hasOwn(figureCall, "hero")
+                    ? { hero: figureCall.hero }
+                    : {}),
                   ...(validate ? { validate: true } : {}),
                 },
                 null,

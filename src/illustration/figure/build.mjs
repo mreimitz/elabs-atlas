@@ -13,6 +13,15 @@
  * service (server/managed/illustration-build-services.mjs), which owns that contract.
  */
 import { BUILD_LIMITS } from "../authoring/contract.mjs";
+import {
+  FIGURE_HEROES,
+  FIGURE_STYLES,
+  isFigureHero,
+  isFigureStyle,
+  isShaderStyle,
+  resolveDisplay,
+  stillHero,
+} from "./display.mjs";
 import { FRAME_NAMES, deriveFrames } from "./frames.mjs";
 
 export { FRAME_NAMES };
@@ -97,8 +106,10 @@ function jsonCopy(value) {
  * `title` a string, "" when left out), or `{ ok: false, message }` when the call is not plain
  * data within the bounds, its figure is not an object, or its title is not a string of at most
  * `FIGURE_BUILD_TITLE_MAX` characters. The model itself is not checked here (`buildFigure` does).
+ * DG-476: `style` and `hero`, when given, are carried as plain data (`style`, `hero`) for
+ * `buildFigure` to check.
  */
-export function figureBuildInput({ figure, title } = {}) {
+export function figureBuildInput({ figure, title, style, hero } = {}) {
   let copy;
   try {
     copy = jsonCopy(figure);
@@ -115,8 +126,94 @@ export function figureBuildInput({ figure, title } = {}) {
       ok: false,
       message: `The title must be text of at most ${FIGURE_BUILD_TITLE_MAX} characters.`,
     };
-  return { ok: true, figure: copy, title: title ?? "" };
+  return {
+    ok: true,
+    figure: copy,
+    title: title ?? "",
+    // DG-476: the display asked for; checked by `buildFigure`, which answers a bad one with a
+    // diagnostic, as it does a bad model. Only plain strings cross to the worker.
+    ...(style !== undefined ? { style: plainArgument(style) } : {}),
+    ...(hero !== undefined ? { hero: plainArgument(hero) } : {}),
+  };
 }
+
+/** A display argument as data: a short string as given, anything else as its JSON type name. */
+const plainArgument = (value) =>
+  typeof value === "string"
+    ? value.slice(0, 64)
+    : { type: value === null ? "null" : typeof value };
+
+/**
+ * DG-476 (lead call 2026-12-19): the plain line answered beside a shader style's line still. The
+ * server draws no shader style; the browser and the export draw it from the saved file.
+ */
+export const SHADER_STILL_NOTE = (style) =>
+  `The ${STYLE_NAMES[style]} style is drawn by the browser; this is its line still.`;
+
+/** The style names a reader reads, as the export note names them. */
+const STYLE_NAMES = Object.freeze({
+  line: "Line",
+  accent: "Accent",
+  dots: "Dots",
+  pencil: "Pencil",
+  walls: "Walls",
+});
+
+/**
+ * DG-476: the display of a figure build, `{ ok: true, display, warnings }` (`display` null when
+ * neither style nor hero is given, so the build is the one it always was) or
+ * `{ ok: false, diagnostics }`, a `bad-figure` diagnostic at `style` or `hero` for a value that
+ * is not a figure style or hero. `display` is what the file saves as its root `display` without a
+ * finding: `{ style, hero }` for the line style, `{ style }` for another, whose own hero the
+ * dialect draws. A hero given with another style is left out with the dialect's warning.
+ */
+function buildDisplay({ style, hero }) {
+  if (style === undefined && hero === undefined)
+    return { ok: true, display: null };
+  const diagnostics = [];
+  if (style !== undefined && !isFigureStyle(style))
+    diagnostics.push(
+      diagnostic({
+        path: "style",
+        message: `style: ${shown(style)} is not a figure style; use one of ${FIGURE_STYLES.join(", ")}.`,
+      }),
+    );
+  if (hero !== undefined && !isFigureHero(hero))
+    diagnostics.push(
+      diagnostic({
+        path: "hero",
+        message: `hero: ${shown(hero)} is not a hero drawing; use one of ${FIGURE_HEROES.join(", ")}.`,
+      }),
+    );
+  if (diagnostics.length) return { ok: false, diagnostics };
+  const resolved = resolveDisplay({
+    ...(style !== undefined ? { style } : {}),
+    ...(hero !== undefined ? { hero } : {}),
+  });
+  if (resolved.style === "line")
+    return { ok: true, display: resolved, warnings: [] };
+  return {
+    ok: true,
+    display: { style: resolved.style },
+    warnings:
+      hero === undefined
+        ? []
+        : [
+            {
+              ...diagnostic({
+                path: "hero",
+                message: `The hero drawing is the line style's choice; the ${resolved.style} style draws its own hero, so hero is left out (set style line to use it).`,
+              }),
+              severity: "warning",
+            },
+          ],
+  };
+}
+
+const shown = (value) =>
+  typeof value === "string"
+    ? JSON.stringify(value)
+    : `a value of type ${value?.type ?? (value === null ? "null" : typeof value)}`;
 
 const refusal = (diagnostics) => ({
   ok: false,
@@ -140,11 +237,25 @@ const diagnostic = ({ path, message }) => ({
  * (`{ svg, at, time, parts }` for an assembly frame, `{ svg, parts }` for `click`), `omitted`
  * each named frame not drawn (`{ name, reason }`); or `{ ok: false, svg: null, sidecar: null,
  * frames: null, omitted: [], diagnostics }`, every diagnostic `bad-figure` with the finding's path.
+ * DG-476: with `style` or `hero` (lead call 2026-12-19), the still and frames are drawn in that
+ * display as the dialect compile draws the file's still, and the result adds `display` (to save
+ * as the file's root `display`: `{ style, hero }` for line, `{ style }` else), `styleDrawn` (false for a
+ * shader style, whose answer is its line still) and, for a shader style, `note` saying so. A value
+ * that is not a figure style or hero is a `bad-figure` diagnostic at `style` or `hero`.
  */
-export function buildFigure({ figure, title = "" }) {
+export function buildFigure({ figure, title = "", style, hero }) {
+  const asked = buildDisplay({ style, hero });
+  if (!asked.ok) return refusal(asked.diagnostics);
+  const { display, warnings = [] } = asked;
+  // DG-476: the display's hero drawing, as the dialect compile derives the file's still (accent:
+  // solid-accent; a shader style: the line still, its fallback).
+  const stillDrawing = display ? stillHero(display) : undefined;
   let out;
   try {
-    out = deriveFrames(figure, { title: figureStillName(title) });
+    out = deriveFrames(figure, {
+      title: figureStillName(title),
+      ...(stillDrawing ? { hero: stillDrawing } : {}),
+    });
   } catch (error) {
     return refusal([
       diagnostic({
@@ -174,6 +285,18 @@ export function buildFigure({ figure, title = "" }) {
     sidecar: out.still.meta,
     frames,
     omitted: out.omitted,
-    diagnostics: [],
+    // DG-476: a hero left out of a style that draws its own is a warning; the build stands.
+    diagnostics: warnings,
+    // DG-476: the display to save as the file's root `display`, and whether this answer is drawn
+    // in it (a shader style is not: its line still, with the note saying so).
+    ...(display
+      ? {
+          display,
+          styleDrawn: !isShaderStyle(display.style),
+          ...(isShaderStyle(display.style)
+            ? { note: SHADER_STILL_NOTE(display.style) }
+            : {}),
+        }
+      : {}),
   };
 }

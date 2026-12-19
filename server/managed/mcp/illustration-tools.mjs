@@ -3,6 +3,11 @@ import {
   TOOLKIT_VERSION,
 } from "../../../src/illustration/authoring/index.mjs";
 import { FIGURE_BUILD_TITLE_MAX } from "../../../src/illustration/figure/build.mjs";
+import {
+  FIGURE_HEROES,
+  FIGURE_STYLES,
+  SHADER_STYLES,
+} from "../../../src/illustration/figure/display.mjs";
 import { FIGURE_MODEL } from "../../../src/illustration/figure/model.mjs";
 import { ILLUSTRATION_BUILD_LIMITS } from "../illustration-build-services.mjs";
 
@@ -48,6 +53,17 @@ export function illustrationTools({ tool, envelope, illustrationBuild }) {
         description:
           "With figure only: the file's title, which names the still (aria-label and title; its first 160 characters).",
       },
+      // DG-476 (lead call 2026-12-19): the file's display, add-only. No enum: the builder checks
+      // the value, so a wrong one is a bad-figure diagnostic at `style` or `hero`, as validate
+      // reports a wrong model.
+      style: {
+        type: "string",
+        description: `With figure only: the figure style (${FIGURE_STYLES.join(", ")}; default line). line and accent are drawn here; ${SHADER_STYLES.join(", ")} are drawn by the browser, so the answer is their line still with styleDrawn false and a note. Save the answer's display as the file's root display.`,
+      },
+      hero: {
+        type: "string",
+        description: `With figure only: the line style's hero drawing (${FIGURE_HEROES.join(", ")}; default ${FIGURE_HEROES[0]}).`,
+      },
     },
     // Neither alone is required in every call (as file_import's data or url); oneOf says which.
     required: [],
@@ -55,7 +71,11 @@ export function illustrationTools({ tool, envelope, illustrationBuild }) {
       { type: "object", properties: { input: true }, required: ["input"] },
       { type: "object", properties: { figure: true }, required: ["figure"] },
     ],
-    dependentRequired: { title: ["figure"] },
+    dependentRequired: {
+      title: ["figure"],
+      style: ["figure"],
+      hero: ["figure"],
+    },
   };
   const capabilities = [
     { category: "schema", id: "atlas-illustration-build", version: "1" },
@@ -85,14 +105,16 @@ export function illustrationTools({ tool, envelope, illustrationBuild }) {
     },
   };
   // DG-472: `input` (a recipe) or `figure` (a model), exactly one; `title` with `figure` only.
-  const args = "`input` or `figure` (exactly one), `title` (only with figure)";
+  // DG-476: `style` and `hero`, the file's display, with `figure` only.
+  const args =
+    "`input` or `figure` (exactly one), `title`, `style`, `hero` (only with figure)";
   const reference = {
     illustration_build: {
       arguments: args,
       whenNot: "only checking; use illustration_validate.",
       errors: ["invalid-request", "request-too-large", "forbidden"],
       result:
-        "Inline SVG, sidecar, normalized input and diagnostics; no saved artifact. themeProfile atlas-line/1 (the line look) alone takes hero and dense. With figure: the still (svg, sidecar), frames keyed assembly-25, assembly-50, assembly-75 and click, omitted (frames not drawn, or left out from the last to keep the result within its size) and diagnostics (bad-figure with the model path); nothing stored",
+        "Inline SVG, sidecar, normalized input and diagnostics; no saved artifact. themeProfile atlas-line/1 (the line look) alone takes hero and dense. With figure: the still (svg, sidecar), frames keyed assembly-25, assembly-50, assembly-75 and click, omitted (frames not drawn, or left out from the last to keep the result within its size) and diagnostics (bad-figure with the model path); with style or hero: display (save as the file's root display), styleDrawn and, for dots, pencil or walls, a note (the answer is their line still); nothing stored",
       operation:
         "Bounded builder; session authorization before and after computation",
     },
@@ -101,7 +123,7 @@ export function illustrationTools({ tool, envelope, illustrationBuild }) {
       whenNot: "the drawing; use illustration_build.",
       errors: ["invalid-request", "request-too-large", "forbidden"],
       result:
-        "Recipe or figure validity and diagnostics (a refused figure: bad-figure with the model path)",
+        "Recipe or figure validity and diagnostics (a refused figure: bad-figure with the model path; an unknown style or hero: bad-figure at style or hero)",
       operation: "Same builder authorization",
     },
     illustration_preview: {
@@ -109,7 +131,7 @@ export function illustrationTools({ tool, envelope, illustrationBuild }) {
       whenNot: "saving; use diagram_create or diagram_write.",
       errors: ["invalid-request", "request-too-large", "forbidden"],
       result:
-        "Inline SVG and sidecar (with figure: also the named frames); no retained preview or public URL",
+        "Inline SVG and sidecar (with figure: also the named frames, and with style or hero: display, styleDrawn and a note for a shader style); no retained preview or public URL",
       operation: "Same builder authorization",
     },
   };
@@ -142,7 +164,10 @@ export function illustrationTools({ tool, envelope, illustrationBuild }) {
         ". Input is declarative data only: no code, network, files or stored references. Does not create a document or revision. Save successful SVG as kind illustration YAML through existing diagram_create or diagram_write, with their permission, etag and expectedRevisionId rules." +
         " Or give figure (an " +
         FIGURE_MODEL +
-        " model) and optional title instead of input: the result is the derived still and the named frames assembly-25, assembly-50, assembly-75 and click, inline only. Save a figure as an illustration file whose figure key holds the model (never the still) through the same diagram tools.",
+        " model) and optional title instead of input: the result is the derived still and the named frames assembly-25, assembly-50, assembly-75 and click, inline only. Save a figure as an illustration file whose figure key holds the model (never the still) through the same diagram tools." +
+        " With figure, style and hero choose its display (" +
+        FIGURE_STYLES.join(", ") +
+        "): line and accent are drawn in it; a shader style answers its line still with styleDrawn false. Save the answer's display as the file's root display.",
       inputSchema,
       maxBodyBytes: envelope(ILLUSTRATION_BUILD_LIMITS.inputBytes),
       kind: "read",
@@ -155,6 +180,8 @@ export function illustrationTools({ tool, envelope, illustrationBuild }) {
               actor,
               figure: args.figure,
               ...(Object.hasOwn(args, "title") ? { title: args.title } : {}),
+              ...(Object.hasOwn(args, "style") ? { style: args.style } : {}),
+              ...(Object.hasOwn(args, "hero") ? { hero: args.hero } : {}),
               signal,
             })
           : illustrationBuild[method]({ actor, input: args.input, signal }),

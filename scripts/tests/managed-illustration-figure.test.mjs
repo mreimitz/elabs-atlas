@@ -712,3 +712,201 @@ test("a still the dialect accepts is built though its UTF-8 bytes pass the recip
     s.dispose();
   }
 });
+
+// DG-476 slice 4 (lead calls 2026-12-19): `style` and `hero` with `figure` on all three tools.
+const STYLES = ["line", "accent", "dots", "pencil", "walls"];
+const SHADERS = ["dots", "pencil", "walls"];
+/** The still the dialect compile derives for the crate file with `display`. */
+const compiledStill = (display) => {
+  const yaml = stringify({ ...CRATE, ...(display ? { display } : {}) });
+  const compiled = M.checkText(yaml, M.ICON_NAMES);
+  assert.deepEqual(compiled.issues, [], JSON.stringify(display));
+  return compiled.spec.nodes[0].data.svg;
+};
+
+test("a figure build with a style draws the still the dialect compile draws for that display, and answers the display to save", () => {
+  const plain = buildFigure({ figure: CRATE.figure, title: CRATE.title });
+  assert.equal(Object.hasOwn(plain, "display"), false);
+  assert.equal(Object.hasOwn(plain, "styleDrawn"), false);
+  const asks = [
+    ...STYLES.map((style) => ({ style })),
+    { hero: "dark-line" },
+    { style: "line", hero: "dark-line" },
+    { style: "accent", hero: "dark-line" },
+    { style: "dots", hero: "dark-line" },
+  ];
+  for (const ask of asks) {
+    const what = JSON.stringify(ask);
+    const built = buildFigure({
+      figure: CRATE.figure,
+      title: CRATE.title,
+      ...ask,
+    });
+    assert.equal(built.ok, true, what);
+    const style = ask.style ?? "line";
+    // The display to save: the line style keeps its hero; another style draws its own.
+    assert.deepEqual(
+      built.display,
+      style === "line" ? { style, hero: ask.hero ?? "accent-line" } : { style },
+      what,
+    );
+    // Saved as the file's root display, it compiles with no finding to the same still.
+    assert.equal(built.svg, compiledStill(built.display), what);
+    // A hero given with another style is left out with the dialect's warning.
+    assert.deepEqual(
+      built.diagnostics.map((d) => [d.code, d.path, d.severity]),
+      style !== "line" && ask.hero ? [["bad-figure", "hero", "warning"]] : [],
+      what,
+    );
+    const shader = SHADERS.includes(style);
+    assert.equal(built.styleDrawn, !shader, what);
+    if (shader) {
+      // A shader style's answer is the line still, with the plain line saying so.
+      assert.equal(built.svg, plain.svg, what);
+      assert.equal(
+        built.note,
+        `The ${style[0].toUpperCase()}${style.slice(1)} style is drawn by the browser; this is its line still.`,
+      );
+    } else assert.equal(Object.hasOwn(built, "note"), false, what);
+    assert.deepEqual(Object.keys(built.frames), Object.keys(plain.frames));
+  }
+  // The accent style and the dark-line hero are drawings of their own, not the line still.
+  for (const ask of [{ style: "accent" }, { hero: "dark-line" }]) {
+    const built = buildFigure({ figure: CRATE.figure, title: "", ...ask });
+    assert.notEqual(built.svg, buildFigure({ figure: CRATE.figure }).svg);
+    assert.notEqual(
+      built.frames.click.svg,
+      buildFigure({ figure: CRATE.figure }).frames.click.svg,
+    );
+  }
+});
+
+test("an unknown style or hero is bad-figure at style or hero; validate answers it as it answers a bad model", async () => {
+  for (const [ask, paths, says] of [
+    [
+      { style: "neon" },
+      ["style"],
+      /style: "neon" is not a figure style; use one of line, accent, dots, pencil, walls\./,
+    ],
+    [
+      { hero: "solid-accent" },
+      ["hero"],
+      /hero: "solid-accent" is not a hero drawing; use one of accent-line, dark-line\./,
+    ],
+    [{ style: "Dots", hero: "x" }, ["style", "hero"], /style: "Dots"/],
+    [
+      { style: 3 },
+      ["style"],
+      /style: a value of type number is not a figure style/,
+    ],
+  ]) {
+    const input = figureBuildInput({ figure: CRATE.figure, ...ask });
+    assert.equal(input.ok, true);
+    const built = buildFigure(input);
+    assert.equal(built.ok, false);
+    assert.equal(built.svg, null);
+    assert.deepEqual(
+      built.diagnostics.map((d) => [d.code, d.path]),
+      paths.map((p) => ["bad-figure", p]),
+    );
+    assert.match(built.diagnostics[0].message, says);
+  }
+  const s = createIllustrationBuildServices({ authorize: async () => {} });
+  try {
+    const call = { actor, figure: CRATE.figure, style: "neon" };
+    const valid = await s.validate(call);
+    assert.equal(valid.valid, false);
+    assert.deepEqual(
+      valid.diagnostics.map((d) => [d.code, d.path]),
+      [["bad-figure", "style"]],
+    );
+    const preview = await s.preview(call);
+    assert.equal(preview.ok, false);
+    assert.equal(preview.svg, null);
+  } finally {
+    s.dispose();
+  }
+});
+
+test("the real worker draws the asked display; a shader style answers its line still with styleDrawn false and the note", async () => {
+  const s = createIllustrationBuildServices({ authorize: async () => {} });
+  try {
+    for (const style of ["accent", "pencil"]) {
+      const call = { figure: CRATE.figure, title: CRATE.title, style };
+      const built = await s.build({ actor, ...call });
+      assert.deepEqual(built, buildFigure(call));
+      assert.equal(built.display.style, style);
+      assert.equal(built.styleDrawn, style === "accent");
+      const preview = await s.preview({ actor, ...call });
+      assert.deepEqual(preview, {
+        ...built,
+        preview: { delivery: "inline", retained: false },
+      });
+      assert.deepEqual(await s.validate({ actor, ...call }), {
+        valid: true,
+        diagnostics: [],
+      });
+    }
+    const pencil = await s.preview({
+      actor,
+      figure: CRATE.figure,
+      style: "pencil",
+    });
+    assert.equal(
+      pencil.note,
+      "The Pencil style is drawn by the browser; this is its line still.",
+    );
+  } finally {
+    s.dispose();
+  }
+});
+
+test("the tool schema takes style and hero with figure only, as strings the builder checks", async () => {
+  const seen = [];
+  const fake = Object.fromEntries(
+    ["build", "validate", "preview"].map((m) => [
+      m,
+      async (call) => {
+        seen.push([m, Object.keys(call), call.style, call.hero]);
+        return { ok: true };
+      },
+    ]),
+  );
+  for (const t of tools(fake)) {
+    assert.match(
+      t.inputSchema.properties.style.description,
+      /line, accent, dots, pencil, walls/,
+    );
+    assert.match(t.arguments, /`style`, `hero` \(only with figure\)/);
+    const { validate } = compileInput(t.inputSchema);
+    for (const [args, ok] of [
+      [{ figure: CRATE.figure, style: "dots" }, true],
+      [{ figure: CRATE.figure, style: "line", hero: "dark-line" }, true],
+      // An unknown value passes the schema; the builder answers it with bad-figure.
+      [{ figure: CRATE.figure, style: "neon" }, true],
+      [{ figure: CRATE.figure, style: 3 }, false],
+      [{ input: recipe, style: "dots" }, false],
+      [{ input: recipe, hero: "dark-line" }, false],
+      [{ style: "dots" }, false],
+    ])
+      assert.equal(
+        validate(args),
+        ok,
+        `${t.name} ${JSON.stringify(args.style ?? args.hero)} ${Object.keys(args)}`,
+      );
+    await t.run({
+      actor,
+      args: { figure: CRATE.figure, style: "walls", hero: "dark-line" },
+      signal: new AbortController().signal,
+    });
+  }
+  assert.deepEqual(
+    seen,
+    ["build", "validate", "preview"].map((m) => [
+      m,
+      ["actor", "figure", "style", "hero", "signal"],
+      "walls",
+      "dark-line",
+    ]),
+  );
+});

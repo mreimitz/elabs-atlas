@@ -820,6 +820,58 @@ ${links.map((link, i) => `    - link: ${link}\n      id: in-${i + 1}\n      titl
     );
   }
 
+  // DG-613 milestone 1: one scene or a whole route of another story, linked live. Each session
+  // checks the reader may read the source: Bob reads the Library and not the Secret library, so
+  // the Library's scene and route resolve for him and the Secret ones are the three-key
+  // placeholder that names nothing of it; Alice reads both.
+  {
+    const picks = await story(
+      team.id,
+      "Picks",
+      many([
+        `ws/${lib}#s-why`,
+        `ws/${lib}#rt-lib`,
+        `ws/${hidden}#s-why`,
+        `ws/${hidden}#rt-lib`,
+      ]),
+    );
+    const OK = {
+      "in-1": ["in-1/s-why"],
+      "in-2": ["in-2/s-why", "in-2/s-how"],
+      "in-3": ["in-3/s-why"],
+      "in-4": ["in-4/s-why", "in-4/s-how"],
+    };
+    const forAlice = await manifest(alice, picks);
+    for (const [key, scenes] of Object.entries(OK)) {
+      assert.equal(section(forAlice, key).status, "ok", key);
+      assert.deepEqual(section(forAlice, key).scenes, scenes, key);
+      for (const id of scenes) assert.equal(scene(forAlice, id).status, "ok");
+    }
+    const forBob = await manifest(bob, picks);
+    for (const key of ["in-1", "in-2"]) {
+      assert.equal(section(forBob, key).status, "ok", key);
+      assert.deepEqual(section(forBob, key).scenes, OK[key], key);
+    }
+    for (const key of ["in-3", "in-4"])
+      assert.deepEqual(section(forBob, key), {
+        id: key,
+        status: "restricted",
+        fallback: "",
+      });
+    const text = JSON.stringify(forBob);
+    assert.ok(!text.includes(hidden), "no id of the restricted library");
+    assert.ok(!text.includes("Secret library"));
+    for (const id of ["in-3/s-why", "in-4/s-why", "in-4/s-how"])
+      assert.ok(!text.includes(id), id);
+    assert.deepEqual(
+      forBob.diagnostics.map((d) => [d.code, d.key]),
+      [
+        ["L-311", "in-3"],
+        ["L-311", "in-4"],
+      ],
+    );
+  }
+
   // A trashed library the reader could otherwise read: `withdrawn`, three keys, one L-313 per
   // instance, nothing of the source.
   await trash(archived);

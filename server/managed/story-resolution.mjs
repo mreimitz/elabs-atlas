@@ -31,6 +31,7 @@ import {
   STORY_COMPLETION_EXIT,
   STORY_ID,
   storyDuration,
+  storyLinkTarget,
 } from "./story-envelope.mjs";
 import { MOTION_DEFAULTS } from "./story-compile.mjs";
 import { lru } from "./lru.mjs";
@@ -44,7 +45,9 @@ import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
  * DG-288 (RS-26 studies 3 and 6): the story resolver and the session manifest.
  *
  * A story (kind `story`) names things it does not own: shared sections of other stories
- * (`link: ws/<story id>#<section id>` in the `story:` envelope) and the assets of its asset
+ * (`link: ws/<story id>#<section id>` in the `story:` envelope; DG-613: the id may also name one
+ * scene or one route of that story, which plays as an instance with the single exit `done`) and
+ * the assets of its asset
  * scenes (`ref: ws/<id>` of a diagram, illustration, chart, document excerpt or image scene). This
  * module resolves them for one reader into the session manifest the player, Explore, the
  * handout and MCP read (consumer contract: src/story-player/manifest.ts).
@@ -61,7 +64,8 @@ import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
  * scenes, asset scenes and shared sections alike). Placeholders, the document resolver's names
  * where it has them: `restricted` (unknown, unreadable or wrong-kind target; identical for all
  * three), `withdrawn` (the source is in the Trash and the reader could read it otherwise),
- * `missing` (a readable source lacks the shared section, or the reference is not a `ws/` one),
+ * `missing` (a readable source lacks the shared section, scene or route, or the reference is not
+ * a `ws/` one),
  * `cycle`, `too-deep`, `over-budget`. A placeholder is exactly `{ id, status, fallback }`:
  * the consumer's own key, the status and the consuming author's fallback ("" when none). No
  * title, thumbnail, notes, scenes, exits or source id of the unreadable target.
@@ -801,11 +805,38 @@ export async function resolveStory({
     }
     return out;
   }
+  /**
+   * DG-613: the scene ids and linked-instance ids a scene or route link reaches in its source,
+   * through the owned sections on it (their details included).
+   */
+  function coveredIds(src, ids, seen = new Set()) {
+    const { scenes: sceneById, sections: sectionById } = index(src);
+    const out = { scenes: new Set(), linked: new Set() };
+    for (const id of ids) {
+      if (sceneById.has(id)) out.scenes.add(id);
+      else if (sectionById.get(id)?.kind === "linked") out.linked.add(id);
+      else if (sectionById.get(id)?.kind === "owned" && !seen.has(id)) {
+        seen.add(id);
+        const owned = sectionById.get(id);
+        const inner = coveredIds(
+          src,
+          [...owned.scenes, ...owned.details],
+          seen,
+        );
+        for (const key of ["scenes", "linked"])
+          for (const value of inner[key]) out[key].add(value);
+      }
+    }
+    return out;
+  }
   /** UTF-8 JSON of the section's own member scenes plus their slide notes. */
   function sectionBytes(src, section) {
+    return scenesBytes(src, ownedSceneIds(src, section));
+  }
+  function scenesBytes(src, ids) {
     let size = 0;
     const { scenes: sceneById } = index(src);
-    for (const id of ownedSceneIds(src, section)) {
+    for (const id of ids) {
       size += utf8Bytes(JSON.stringify(sceneById.get(id)));
       size += utf8Bytes(src.notes.get(id) ?? "");
     }
@@ -838,11 +869,18 @@ export async function resolveStory({
     if (!charge(revisionId, hit.text))
       return settle("over-budget", "sourceBytes");
     const src = compileOnce(revisionId, hit.text);
-    const section = src.story ? index(src).sections.get(ref.fragment) : null;
-    if (!section || section.kind !== "owned") return settle("missing");
+    // DG-613: the link names an owned section, or any scene or route of the source.
+    const target = src.story ? storyLinkTarget(src.story, ref.fragment) : null;
+    if (!target) return settle("missing");
+    const section = target.kind === "section" ? target.section : null;
+    const covered = section
+      ? null
+      : coveredIds(src, [...target.scenes, ...target.details]);
     const sectionKey = `${revisionId}#${ref.fragment}`;
     if (!sectionsCharged.has(sectionKey)) {
-      const size = sectionBytes(src, section);
+      const size = section
+        ? sectionBytes(src, section)
+        : scenesBytes(src, covered.scenes);
       if (usage.resolvedBytes + size > limits.resolvedBytes)
         return settle("over-budget", "resolvedBytes");
       usage.resolvedBytes += size;
@@ -861,13 +899,17 @@ export async function resolveStory({
       sourceKey: revisionId,
     };
     const details = [];
-    const sequence = await members(inner, section.scenes, details);
-    details.push(...(await members(inner, section.details, details)));
+    const sequence = await members(inner, target.scenes, details);
+    details.push(...(await members(inner, target.details, details)));
     // Exits: what this instance maps, checked against what the source declares now.
     // DG-294: an old exit name the source keeps as an alias maps its current exit, unless the
-    // instance maps the current name itself.
-    const declared = new Set(section.exits.map((exit) => exit.name));
-    const aliases = section.exitAliases ?? {};
+    // instance maps the current name itself. DG-613: a scene or a route declares only `done`.
+    const declared = new Set(
+      section
+        ? section.exits.map((exit) => exit.name)
+        : [STORY_COMPLETION_EXIT],
+    );
+    const aliases = section?.exitAliases ?? {};
     const direct = new Set(def.exits.map((exit) => exit.name));
     const mapped = new Map();
     let complete = null;
@@ -889,10 +931,13 @@ export async function resolveStory({
       if (exit.name === STORY_COMPLETION_EXIT) complete = to;
     }
     // The source's own connections between this section's scenes, and those ending in exits.
-    const own = ownedSceneIds(src, section);
+    // DG-613: a scene's or route's, between the scenes and instances it reaches; a connection
+    // ending in an exit belongs to the section that declares it, which here is the source's.
+    const own = section ? ownedSceneIds(src, section) : covered.scenes;
     for (const c of src.story.connections) {
       if (!validId(c.id) || !c.from || !own.has(c.from) || !c.meaning) continue;
       const from = join(key, c.from);
+      if (c.exit && !section) continue;
       if (c.exit) {
         const to = mapped.get(c.exit);
         if (!to) {
@@ -903,8 +948,9 @@ export async function resolveStory({
         }
         connections.push(connection(join(key, c.id), from, to, c, key));
       } else if (c.to) {
-        const inside =
-          own.has(c.to) || index(src).sections.get(c.to)?.kind === "linked";
+        const inside = section
+          ? own.has(c.to) || index(src).sections.get(c.to)?.kind === "linked"
+          : own.has(c.to) || covered.linked.has(c.to);
         if (!inside) continue;
         const to = await targetOf(inner, c.to);
         if (to) connections.push(connection(join(key, c.id), from, to, c));
@@ -922,7 +968,14 @@ export async function resolveStory({
     sections.set(key, {
       id: key,
       status: READABLE_STATUS,
-      title: clamp(def.title ?? section.title ?? def.id, MANIFEST_LIMITS.title),
+      title: clamp(
+        def.title ??
+          (target.kind === "scene"
+            ? sceneTitle(src, target.scene)
+            : target.title) ??
+          def.id,
+        MANIFEST_LIMITS.title,
+      ),
       parent: ctx.path || null,
       scenes: sequence,
       details: [...new Set(details)],

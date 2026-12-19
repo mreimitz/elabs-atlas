@@ -96,7 +96,11 @@ test("loadStorySections reads each linked source once, never the story itself, a
     stories: {
       [B]: {
         restricted: true,
-        sections: { "se-b": [{ id: "in-a", link: `ws/${A}#se-a` }] },
+        // DG-613: a route may be linked too, so its linked members are listed under its id.
+        sections: {
+          "se-b": [{ id: "in-a", link: `ws/${A}#se-a` }],
+          "rt-lib": [{ id: "in-a", link: `ws/${A}#se-a` }],
+        },
       },
     },
   });

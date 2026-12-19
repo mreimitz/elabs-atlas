@@ -1,0 +1,91 @@
+{
+  "instances": [
+    {
+      "path": "in-intro",
+      "id": "in-intro",
+      "link": "brief#s-intro",
+      "parent": null,
+      "depth": 1,
+      "title": "Who the customer is",
+      "scenes": [
+        "in-intro/s-intro"
+      ],
+      "details": [],
+      "exits": {
+        "done": "in-all"
+      },
+      "inputs": {}
+    },
+    {
+      "path": "in-all",
+      "id": "in-all",
+      "link": "outer#rt-lib",
+      "parent": null,
+      "depth": 1,
+      "title": "The partner library, whole",
+      "scenes": [
+        "in-all/s-o-intro",
+        "in-all/in-nested"
+      ],
+      "details": [],
+      "exits": {
+        "done": "s-close"
+      },
+      "inputs": {}
+    },
+    {
+      "path": "in-all/in-nested",
+      "id": "in-nested",
+      "link": "brief#se-brief",
+      "parent": "in-all",
+      "depth": 2,
+      "title": "Partner brief",
+      "scenes": [
+        "in-all/in-nested/s-intro",
+        "in-all/in-nested/s-ask"
+      ],
+      "details": [
+        "in-all/in-nested/sc-estate"
+      ],
+      "exits": {},
+      "inputs": {
+        "customer": "Nested Partner"
+      }
+    },
+    {
+      "path": "in-estate",
+      "id": "in-estate",
+      "link": "brief#sc-estate",
+      "parent": null,
+      "depth": 1,
+      "title": "Their estate, reused",
+      "scenes": [
+        "in-estate/sc-estate"
+      ],
+      "details": [],
+      "exits": {},
+      "inputs": {
+        "customer": "Acme Retail"
+      }
+    }
+  ],
+  "scenes": [
+    "in-intro/s-intro",
+    "in-all/s-o-intro",
+    "in-all/in-nested/s-intro",
+    "in-all/in-nested/s-ask",
+    "in-all/in-nested/sc-estate",
+    "in-estate/sc-estate"
+  ],
+  "diagnostics": [
+    {
+      "code": "L-503",
+      "severity": "error",
+      "stage": "story",
+      "message": "Section instance in-estate sets input customer, which brief#sc-estate does not declare.",
+      "line": 16,
+      "sectionId": "in-estate",
+      "repair": "Set only the inputs the section declares: text as text, an asset as a ws/ reference."
+    }
+  ]
+}

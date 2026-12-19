@@ -260,7 +260,8 @@ A section groups scenes. It is one of two forms:
   section).
 - **Linked**, an instance of a published section: `id` (the instance id, distinct from the source
   section's id), an optional local `title` (without one, the instance shows its source's current
-  title), `link` (`<source>#<section id>`), `exits` (a map from each exit name of
+  title), `link` (`<source>#<id>`, the id of an owned section, a scene or a route of the
+  source; see section 11), `exits` (a map from each exit name of
   the source to a scene id of this story, written in this story's coordinates) and `inputs` (a
   map of per-instance inputs). A mapped exit the source does not declare is L-407. The same
   source may be linked more than once, each time with its own instance id.
@@ -528,6 +529,25 @@ instance held (or writes a given local title) so it shows the new source's, and 
 interface does not declare (an input whose value no longer fits its type included); the result
 lists them as `dropped: { exits: [{ name, to }], inputs: [{ name, value }] }` so the author can
 map or fill them again. Neither leaves a title or anything else of the old source in the file.
+
+### Scenes and routes of another story (DG-613)
+
+A linked section's `link` may name one scene or one route of the source instead of an owned
+section (owner decisions 2026-12-19: any scene or whole route of a story the reader may read is
+inserted live, without its author sharing it first). Scene, section and route ids share one
+namespace, so the id alone says which it is; an id that is none of them in the source (a linked
+instance's own id included) makes no instance and the session shows `missing`.
+
+- A **scene** link is an instance with that one scene as its continuation.
+- A **route** link is an instance whose continuation is the route's effective stops, each owned
+  section expanded into its members and its details kept as details; a linked instance among the
+  stops is nested as usual.
+- Either declares no inputs (setting one is L-503) and the single exit `done` (mapping another is
+  L-316). Its title, without a local one, is the scene's or the route's.
+- The source's connections between the scenes and instances the link covers come with it; one to
+  a scene outside them, or through a source exit, does not.
+- It follows the source's current publication the reader may read, checked on every session, and
+  shows the same placeholders as a shared section (`restricted`, `withdrawn`, `missing`, `cycle`).
 
 ## 12. The stamp (DG-386)
 

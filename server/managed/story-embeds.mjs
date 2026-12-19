@@ -1,6 +1,6 @@
 import { parsePresentation } from "./story-source.mjs";
 import { presentationReferences } from "./story-compile.mjs";
-import { compileStory } from "./story-envelope.mjs";
+import { compileStory, storyLinkTarget } from "./story-envelope.mjs";
 import { SECTION_DEPTH_BUDGET } from "./story-diagnostics.mjs";
 
 /**
@@ -222,7 +222,8 @@ export function storyEmbedResolver({ self = null, targets = {} } = {}, text) {
  * it), or null (no story, no publication, trashed). The story being checked (`self`) is never
  * looked up: its own text is the one given. The result `{ self, stories }` is plain JSON:
  * `stories[documentId]` is `{ text }`, `{ restricted: true, sections }` (the linked members
- * `{ id, link }` of each owned section, nothing else of the restricted story) or null.
+ * `{ id, link }` of each owned section and, DG-613, each route, nothing else of the restricted
+ * story) or null.
  *
  * `storySectionLoader({ self, stories })` is the compiler resolver's `loadStory(ref)`.
  */
@@ -233,12 +234,21 @@ const linkedMembers = (story) => {
       .map((s) => [s.id, s]),
   );
   const out = {};
+  const membersOf = (ids) =>
+    [...new Set(ids)]
+      .map((id) => linked.get(id))
+      .filter((s) => s && typeof s.link === "string")
+      .map((s) => ({ id: s.id, link: s.link }));
   for (const section of story.sections)
     if (section.kind === "owned" && typeof section.id === "string")
-      out[section.id] = [...new Set([...section.scenes, ...section.details])]
-        .map((id) => linked.get(id))
-        .filter((s) => s && typeof s.link === "string")
-        .map((s) => ({ id: s.id, link: s.link }));
+      out[section.id] = membersOf([...section.scenes, ...section.details]);
+  // DG-613: a route may be linked too; its members run through the owned sections on it.
+  for (const route of story.routes) {
+    const target =
+      typeof route.id === "string" ? storyLinkTarget(story, route.id) : null;
+    if (target?.kind === "route")
+      out[route.id] = membersOf([...target.scenes, ...target.details]);
+  }
   return out;
 };
 const storyOf = (text) => {

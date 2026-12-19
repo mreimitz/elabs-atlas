@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Live scenes and routes from other stories"
 description: "Add stop can take any scene, or a whole route, from another story the person may read, as a live reference that follows its source: a scene without its author first making it a shared section, and a route as one sequence that plays the source route's stops in order."
 tags: ["roadmap", "DG-613"]
-timestamp: "2026-12-19T12:29:07Z"
-status: "planned"
+timestamp: "2026-12-19T17:25:46Z"
+status: "active"
 mcp: "in-item"
 depends_on: ["DG-294", "DG-293"]
 ---
@@ -21,7 +21,7 @@ Owner review 2026-12-19: reusing scenes, sections and routes across stories is a
 
 ## Milestones
 
-- [ ] Story grammar and compiler: a stop or section member may reference a scene of another story, and an instance may reference another story's route; the resolver checks the reader may read the source on every session, and an unreadable source shows the placeholder that leaks nothing (spec fixtures plus DB test).
+- [x] Story grammar and compiler: a stop or section member may reference a scene of another story, and an instance may reference another story's route; the resolver checks the reader may read the source on every session, and an unreadable source shows the placeholder that leaks nothing (spec fixtures plus DB test).
 - [ ] Add stop offers From another story: find a story, choose a scene or a route, preview it, insert it live; the card shows the source and opens it (unit tests plus walk check).
 - [ ] A source change flows into the consumer's next session with one informational notification per consuming story; a removed source scene or route shows the recovery choices shared sections already have (DB test).
 - [ ] MCP inserts a scene or route of another story with the same operations the UI writes, documented in the MCP reference, with a contract version bump (MCP tests).

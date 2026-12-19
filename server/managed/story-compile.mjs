@@ -63,6 +63,7 @@ import {
   compileStory,
   effectiveStops,
   storyDuration,
+  storyLinkTarget,
 } from "./story-envelope.mjs";
 import { pairDescriptors } from "../../src/spec/story-pairing.mjs";
 import { resolveFormulas } from "../../src/spec/document-formulas.mjs";
@@ -2446,7 +2447,11 @@ const joinPath = (path, id) => (path ? `${path}/${id}` : id);
  * The section instance tree of a story (DG-294; RS-26 study 2): every shared section, nested
  * ones included, named by its instance path (`in-plat/in-pgov`), its member scenes by the path
  * plus the source scene id (`in-plat/in-pgov/s-why`), and its exit map written in its host's
- * coordinates. `loadStory(ref)` returns the source text of the story a link names (`ref` the
+ * coordinates. DG-613: a link's id may also name a scene of the source (a one-scene instance) or
+ * a route (its effective stops, owned sections expanded into their members and details); such an
+ * instance declares no inputs and the single exit `done`, and a restricted source's `sections`
+ * also lists each route's linked members. `loadStory(ref)` returns the source text of the story
+ * a link names (`ref` the
  * part of the link before `#`) or null when it cannot be read; such an instance is skipped here
  * (its placeholder and L-311 are the resolver's). `self` is the story's own ref, so a story
  * that links its own section is a cycle, as in the resolver.
@@ -2650,11 +2655,9 @@ export function compileStorySections(text, { self = null, loadStory } = {}) {
       const nested = source.restricted
         ? (source.sections[sectionId] ?? [])
         : (() => {
-            const own = source.sections.find(
-              (s) => s.kind === "owned" && s.id === sectionId,
-            );
-            return own
-              ? [...own.scenes, ...own.details]
+            const target = storyLinkTarget(source, sectionId);
+            return target
+              ? [...target.scenes, ...target.details]
                   .map((id) => linkedOf(source, id))
                   .filter(Boolean)
               : [];
@@ -2664,18 +2667,23 @@ export function compileStorySections(text, { self = null, loadStory } = {}) {
           instantiate(inner, path, [...chain, ref], at, below);
       return;
     }
-    const section = source?.sections.find(
-      (s) => s.kind === "owned" && s.id === sectionId,
+    // DG-613: an owned section, or any scene or route of the source (no inputs, exit `done`).
+    const target = source ? storyLinkTarget(source, sectionId) : null;
+    if (!target) return;
+    checkInputs(
+      def,
+      target.kind === "section" ? target.section : { inputSchema: [] },
+      def.link,
+      path,
+      at,
     );
-    if (!section) return;
-    checkInputs(def, section, def.link, path, at);
     const instance = {
       path,
       id: def.id,
       link: def.link,
       parent: parentPath || null,
       depth,
-      title: def.title ?? section.title,
+      title: def.title ?? target.title ?? undefined,
       scenes: [],
       details: [],
       exits: Object.fromEntries(
@@ -2686,8 +2694,8 @@ export function compileStorySections(text, { self = null, loadStory } = {}) {
     instances.push(instance);
     const inner = [...chain, ref];
     for (const [list, out] of [
-      [section.scenes, instance.scenes],
-      [section.details, instance.details],
+      [target.scenes, instance.scenes],
+      [target.details, instance.details],
     ])
       for (const id of list) {
         out.push(joinPath(path, id));
@@ -2695,7 +2703,7 @@ export function compileStorySections(text, { self = null, loadStory } = {}) {
         if (nested) instantiate(nested, path, inner, at);
         else scenes.push(joinPath(path, id));
       }
-    checkSequence(source, section.scenes, path, `section ${path}`, at);
+    checkSequence(source, target.scenes, path, `${target.kind} ${path}`, at);
   };
 
   for (const route of root.routes)

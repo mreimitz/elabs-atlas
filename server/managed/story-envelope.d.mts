@@ -256,6 +256,34 @@ export function compileStory(
  */
 export function effectiveStops(story: Story | null): Record<string, string[]>;
 
+/** DG-613: what a link's `#<id>` names in a source story; null for anything else. */
+export type StoryLinkTarget =
+  | {
+      kind: "section";
+      section: StorySection;
+      title: string | null;
+      scenes: string[];
+      details: string[];
+    }
+  | {
+      kind: "scene";
+      scene: StoryScene;
+      title: string | null;
+      scenes: string[];
+      details: string[];
+    }
+  | {
+      kind: "route";
+      route: StoryRoute;
+      title: string | null;
+      scenes: string[];
+      details: string[];
+    };
+export function storyLinkTarget(
+  story: Story | null,
+  id: string | null | undefined,
+): StoryLinkTarget | null;
+
 /** DG-371: the bounds of an autoplay duration in whole seconds and the fallback. */
 export declare const STORY_DURATION: Readonly<{
   min: 1;

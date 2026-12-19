@@ -1366,3 +1366,205 @@ test("a slide's scene title is its first text, then its layout's name, never its
   assert.equal(title("s-none"), "Title content");
   for (const scene of scenes) assert.doesNotMatch(scene.title, /^s-/);
 });
+
+// DG-613: a stop links one scene or a whole route of another story, live (owner decisions C
+// and D, 2026-12-19). The id names an owned section, a scene or a route of the source.
+const PICKS = (target = "") => `---
+title: Picks
+story:
+  sections:
+    - link: ws/${ID.lib}#s-why${target}
+      id: in-why
+      title: "The why"
+      exits:
+        done: in-lib
+    - link: ws/${ID.lib}#rt-lib
+      id: in-lib
+      exits:
+        done: s-close
+  routes:
+    - { id: rt-main, title: Main, default: true, stops: [s-open, in-why, in-lib, s-close] }
+---
+
+--- {#s-open}
+# Opening
+
+--- {#s-close}
+# Close
+`;
+const LIB_LINKS = (text) =>
+  text.replace(
+    "  routes:",
+    `  connections:
+    - { id: cn-next, from: s-why, to: s-how, meaning: goto, label: "Next" }
+    - { id: cn-deep, from: s-why, exit: deep, meaning: explore, label: "Go deep" }
+  routes:`,
+  );
+
+test("DG-613: a linked scene is a one-scene instance, a linked route plays the route's scenes; both follow the source's publication", async () => {
+  const store = memory({ texts: { lib: LIB_LINKS(fixture("lib")) } });
+  const out = await resolve("host", store, { text: PICKS() });
+  const sections = byId(out.sections);
+  const source = {
+    documentId: ID.lib,
+    revisionId: "lib-r1",
+    publicationId: "lib-r1-p",
+  };
+  assert.deepEqual(sections.get("in-why"), {
+    id: "in-why",
+    status: "ok",
+    title: "The why",
+    parent: null,
+    scenes: ["in-why/s-why"],
+    details: [],
+    complete: "in-lib",
+    ...source,
+  });
+  assert.deepEqual(sections.get("in-lib"), {
+    id: "in-lib",
+    status: "ok",
+    title: "All",
+    parent: null,
+    scenes: ["in-lib/s-why", "in-lib/s-how"],
+    details: [],
+    complete: "s-close",
+    ...source,
+  });
+  assert.deepEqual(
+    out.scenes.map((s) => [s.id, s.title]),
+    [
+      ["s-open", "Opening"],
+      ["s-close", "Close"],
+      ["in-why/s-why", "Why governance"],
+      ["in-lib/s-why", "Why governance"],
+      ["in-lib/s-how", "How it works"],
+    ],
+  );
+  // A connection between scenes the instance covers comes with it; one to a scene outside the
+  // instance does not, nor one through a source exit (a scene or route declares only `done`).
+  assert.deepEqual(
+    out.connections.map((c) => c.id),
+    ["in-lib/cn-next"],
+  );
+  assert.deepEqual(out.diagnostics, []);
+  assert.deepEqual(structural(out), []);
+  // Unpinned: the lookup is asked for the source's current publication.
+  const libCalls = store.calls.filter((c) => c.documentId === ID.lib);
+  assert.ok(libCalls.length > 0);
+  assert.ok(libCalls.every((c) => c.pin === null));
+});
+
+test("DG-613: a scene or route instance declares only done; mapping another exit is L-316 and dropped", async () => {
+  const text = PICKS().replace(
+    "        done: in-lib",
+    "        done: in-lib\n        deep: s-close",
+  );
+  const out = await resolve("host", memory(), { text });
+  assert.equal(byId(out.sections).get("in-why").complete, "in-lib");
+  assert.deepEqual(
+    out.diagnostics
+      .filter((d) => d.code === "L-316")
+      .map((d) => [d.key, d.exit]),
+    [["in-why", "deep"]],
+  );
+});
+
+test("DG-613: an unreadable, a trashed or an unknown source scene or route is the placeholder that leaks nothing", async () => {
+  const restricted = await resolve("host", memory({ deny: ["lib"] }), {
+    text: PICKS(),
+  });
+  for (const id of ["in-why", "in-lib"])
+    assert.deepEqual(byId(restricted.sections).get(id), {
+      id,
+      status: "restricted",
+      fallback: "",
+    });
+  const text = JSON.stringify(restricted);
+  for (const leak of [
+    ID.lib,
+    "Why governance",
+    "How it works",
+    "in-why/s-why",
+    "in-lib/s-how",
+    "lib-r1",
+  ])
+    assert.ok(!text.includes(leak), leak);
+  assert.deepEqual(structural(restricted), []);
+
+  const trashed = await resolve("host", memory({ trash: ["lib"] }), {
+    text: PICKS(),
+  });
+  assert.deepEqual(
+    trashed.sections.map((s) => [s.id, s.status]),
+    [
+      ["in-why", "withdrawn"],
+      ["in-lib", "withdrawn"],
+    ],
+  );
+  assert.ok(!JSON.stringify(trashed).includes("Why governance"));
+
+  const unknown = await resolve("host", memory(), { text: PICKS("-gone") });
+  assert.deepEqual(byId(unknown.sections).get("in-why"), {
+    id: "in-why",
+    status: "missing",
+    fallback: "",
+  });
+  assert.equal(byId(unknown.sections).get("in-lib").status, "ok");
+});
+
+test("DG-613: a route through an owned section with details charges the details' bytes and keeps their connections", async () => {
+  const lib = fixture("lib")
+    .replace(
+      "      scenes: [s-why, s-how]\n",
+      "      scenes: [s-why, s-how]\n      details: [s-more]\n",
+    )
+    .replace(
+      "  routes:",
+      `  connections:
+    - { id: cn-more, from: s-how, to: s-more, meaning: explore, label: "More" }
+  routes:`,
+    )
+    .concat("\n--- {#s-more}\n# More detail\n\nThe long version.\n");
+  const text = PICKS().replace(
+    `    - link: ws/${ID.lib}#s-why
+      id: in-why
+      title: "The why"
+      exits:
+        done: in-lib
+`,
+    "",
+  );
+  const ok = await resolve("host", memory({ texts: { lib } }), { text });
+  const route = byId(ok.sections).get("in-lib");
+  assert.equal(route.status, "ok");
+  assert.deepEqual(route.scenes, ["in-lib/s-why", "in-lib/s-how"]);
+  assert.deepEqual(route.details, ["in-lib/s-more"]);
+  assert.deepEqual(
+    ok.connections.map((c) => c.id),
+    ["in-lib/cn-more"],
+  );
+  // The route plays scenes and details, so it is charged for both: a resolvedBytes limit one
+  // byte under the root plus all three scenes refuses it.
+  const src = compileStorySource(lib);
+  const bytes = (id) =>
+    Buffer.byteLength(
+      JSON.stringify(src.story.scenes.find((s) => s.id === id)),
+    ) + Buffer.byteLength(src.notes.get(id) ?? "");
+  const full =
+    Buffer.byteLength(text) +
+    ["s-why", "s-how", "s-more"].reduce((n, id) => n + bytes(id), 0);
+  const fits = await resolve("host", memory({ texts: { lib } }), {
+    text,
+    budgets: { resolvedBytes: full },
+  });
+  assert.equal(byId(fits.sections).get("in-lib").status, "ok");
+  const over = await resolve("host", memory({ texts: { lib } }), {
+    text,
+    budgets: { resolvedBytes: full - 1 },
+  });
+  assert.deepEqual(byId(over.sections).get("in-lib"), {
+    id: "in-lib",
+    status: "over-budget",
+    fallback: "",
+  });
+});

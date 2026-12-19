@@ -447,3 +447,115 @@ test("section codes are their own table: the story codes are unchanged and an un
     true,
   );
 });
+
+// DG-613: a link may name a scene or a route of another story, not only an owned section. Scene,
+// section and route ids share one namespace, so the id alone says which it is.
+test("a linked scene or route compiles to an instance; a route's owned sections and nested links come with it", () => {
+  const { instances, diagnostics } = compiled("reuse-scene-route");
+  assert.deepEqual(
+    instances.map((i) => [i.path, i.link, i.depth, i.title, i.scenes]),
+    [
+      [
+        "in-intro",
+        "brief#s-intro",
+        1,
+        "Who the customer is",
+        ["in-intro/s-intro"],
+      ],
+      [
+        "in-all",
+        "outer#rt-lib",
+        1,
+        "The partner library, whole",
+        ["in-all/s-o-intro", "in-all/in-nested"],
+      ],
+      [
+        "in-all/in-nested",
+        "brief#se-brief",
+        2,
+        "Partner brief",
+        ["in-all/in-nested/s-intro", "in-all/in-nested/s-ask"],
+      ],
+      [
+        "in-estate",
+        "brief#sc-estate",
+        1,
+        "Their estate, reused",
+        ["in-estate/sc-estate"],
+      ],
+    ],
+  );
+  // A scene or route declares no inputs: setting one is refused like an undeclared section input.
+  assert.deepEqual(
+    diagnostics.map((d) => [d.code, d.sectionId, d.line, d.message]),
+    [
+      [
+        "L-503",
+        "in-estate",
+        16,
+        "Section instance in-estate sets input customer, which brief#sc-estate does not declare.",
+      ],
+    ],
+  );
+});
+
+test("a link to an id the source does not own as a section, scene or route makes no instance", () => {
+  const host = read("reuse-scene-route");
+  for (const target of ["brief#nope", "outer#in-nested"]) {
+    const { instances } = compileStorySections(
+      host.replace("brief#s-intro", target),
+      { self: "reuse-scene-route", loadStory },
+    );
+    assert.deepEqual(
+      instances.map((i) => i.path),
+      ["in-all", "in-all/in-nested", "in-estate"],
+      target,
+    );
+  }
+});
+
+test("a link cycle through a route gives the cycle path", () => {
+  const viaRoute = read("cycle-a").replace("cycle-b#se-b", "cycle-b#rt-lib");
+  const { diagnostics } = compileStorySections(read("cycle-host"), {
+    self: "cycle-host",
+    loadStory: (ref) => (ref === "cycle-a" ? viaRoute : loadStory(ref)),
+  });
+  assert.deepEqual(
+    diagnostics.map((d) => [d.code, d.message]),
+    [
+      [
+        "L-312",
+        "Section instance in-a/in-b/in-a links cycle-a, which is already on its link path: cycle-host → cycle-a → cycle-b → cycle-a.",
+      ],
+    ],
+  );
+});
+
+test("a cycle through a route of a story the reader cannot read is the fixed sentence, and the loader keeps only that route's links", async () => {
+  const { loadStorySections, storySectionLoader } =
+    await import("../../server/managed/story-embeds.mjs");
+  const A = "00000000-0000-4000-8000-00000000000a";
+  const B = "00000000-0000-4000-8000-00000000000b";
+  const storyA = read("cycle-a").replace("cycle-b#se-b", `ws/${B}#rt-lib`);
+  const storyB = read("cycle-b").replace("cycle-a#se-a", `ws/${A}#se-a`);
+  const loaded = await loadStorySections({
+    text: storyA,
+    self: A,
+    lookup: async (id) =>
+      id === B ? { restricted: true, text: storyB } : null,
+  });
+  const linksOnly = [{ id: "in-a", link: `ws/${A}#se-a` }];
+  assert.deepEqual(loaded.stories[B], {
+    restricted: true,
+    sections: { "se-b": linksOnly, "rt-lib": linksOnly },
+  });
+  assert.ok(!JSON.stringify(loaded).includes("Cycle b"));
+  const { diagnostics } = compileStorySections(storyA, {
+    self: `ws/${A}`,
+    loadStory: storySectionLoader(loaded),
+  });
+  assert.deepEqual(
+    diagnostics.map((d) => d.message),
+    ["Section instance in-b forms a cycle through a part you cannot read."],
+  );
+});

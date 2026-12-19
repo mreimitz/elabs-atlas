@@ -29,6 +29,8 @@
  *   value as those seconds, or null when it is not a whole number in the bounds (L-414).
  * - `effectiveStops(story)` each route's stops less the slides a retired `hidden=true` keeps
  *   off every route (RS-32 motion contract section 7, L-413), by route id.
+ * - `storyLinkTarget(story, id)` what a link's `#<id>` names in a source story: an owned
+ *   section, a scene or a route (DG-613), or null.
  *
  * Identity. Every scene, beat, section, section instance, connection and route has an `id` in
  * the source, written by the author or by the save pass; the compiler never makes one up, so a
@@ -1229,6 +1231,60 @@ export function effectiveStops(story) {
   for (const route of story.routes)
     if (route.id) out[route.id] = route.stops.filter((stop) => !off.has(stop));
   return out;
+}
+
+/**
+ * DG-613 (owner decisions C and D, 2026-12-19): what a link `<source>#<id>` names in the
+ * compiled source story `story`. Scene, section and route ids share one namespace, so the id
+ * alone says which: an owned section `{ kind: "section", section, title, scenes, details }`
+ * (its continuation and details), a scene `{ kind: "scene", scene, title, scenes: [id],
+ * details: [] }` (any scene the reader may read, without its author sharing it first) or a
+ * route `{ kind: "route", route, title, scenes, details }` (one sequence: the route's effective
+ * stops, each owned section on it expanded into its continuation and its details into
+ * `details`, as a host's route plays an owned section). A scene or a route declares
+ * one exit, the completion exit `done`, and no inputs.
+ * Null for anything else: an unknown id, a linked section of the source, a malformed id.
+ */
+export function storyLinkTarget(story, id) {
+  if (!story || typeof id !== "string" || !STORY_ID.test(id)) return null;
+  const section = story.sections.find((s) => s.id === id);
+  if (section)
+    return section.kind === "owned"
+      ? {
+          kind: "section",
+          section,
+          title: section.title ?? null,
+          scenes: section.scenes,
+          details: section.details,
+        }
+      : null;
+  const scene = story.scenes.find((s) => s.id === id);
+  if (scene)
+    return {
+      kind: "scene",
+      scene,
+      title: scene.title ?? null,
+      scenes: [id],
+      details: [],
+    };
+  const route = story.routes.find((r) => r.id === id);
+  if (!route) return null;
+  const details = [];
+  const seen = new Set();
+  const expand = (ids) =>
+    ids.flatMap((member) => {
+      const owned = story.sections.find(
+        (s) => s.kind === "owned" && s.id === member,
+      );
+      if (!owned) return [member];
+      if (seen.has(member)) return [];
+      seen.add(member);
+      const sequence = expand(owned.scenes);
+      details.push(...expand(owned.details));
+      return sequence;
+    });
+  const scenes = expand(effectiveStops(story)[id] ?? route.stops);
+  return { kind: "route", route, title: route.title ?? null, scenes, details };
 }
 
 function keyOf(pair) {

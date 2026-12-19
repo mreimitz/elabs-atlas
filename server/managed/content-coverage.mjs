@@ -272,7 +272,6 @@ export const TABLE_COVERAGE = Object.freeze({
       "a reader list; sharing is not part of the content backup": [
         "reader_ids",
       ],
-      "read when folder requests come back (DG-572)": ["named_audience"],
     },
   },
   folder_publication_folders: {

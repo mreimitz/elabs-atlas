@@ -4037,6 +4037,7 @@ function withHistory(w) {
         failure_at: null,
         stopped_actor_id: null,
         stopped_at: null,
+        named_audience: false,
       },
     ],
     folders: [
@@ -4496,6 +4497,8 @@ test("every publication, proposal and folder request exports with its people, de
   const request = json(`review-history/folder-requests/${id(850)}.json`);
   assert.equal(request.status, "rejected");
   assert.equal(request.decision.comment, "Split it first");
+  // Whether only named people were to read it, never who (DG-572).
+  assert.equal(request.namedAudience, false);
   assert.equal(request.items[0].sourceRevisionId, id(103));
   assert.deepEqual(json("review-history/people.json").people, {
     [id(1)]: "Ada Lovelace",
@@ -4776,6 +4779,8 @@ test("history rows that do not fit the snapshot, changed bytes and the history l
     (w) => (w.history.proposals[4].target_folder_id = id(99)),
     (w) => (w.history.proposals[2].tenant_id = id(99)),
     (w) => (w.history.proposals[2].author_id = id(4)),
+    // A folder request without the fact whether it was for named people.
+    (w) => (w.history.requests[0].named_audience = null),
     // A version record or a text that belongs to another document.
     (w) => (w.history.themes[0].document_id = id(202)),
     (w) => (w.history.revisions[0].document_id = id(202)),

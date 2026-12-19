@@ -196,7 +196,9 @@ GRANT SELECT (revision_id, document_id, block_id, block_revision_id) ON public.r
 -- publication request of a live folder, read inside the snapshot. The exact
 -- texts they name are revisions, pictures and block revisions, read through
 -- the grants above. Nothing here reads a reader list
--- (folder_publications.reader_ids), a grant or an owner change;
+-- (folder_publications.reader_ids), a grant or an owner change; only whether
+-- a request was for named people (folder_publications.named_audience, DG-572),
+-- without naming them, so a restore never opens a request to everyone;
 -- documents.publication_id names the current publication, and
 -- documents.published_as the document an approval created.
 GRANT SELECT (publication_id) ON public.documents TO atlas_backup;
@@ -236,6 +238,7 @@ GRANT SELECT (revision_id, registration_snapshot) ON public.revision_catalog_man
 GRANT SELECT (revision_id, reference, position, requested_references, canonical_metadata, metadata_hash, adapter_version, icon_index_hash, provenance) ON public.revision_catalog_snapshots TO atlas_backup;
 GRANT SELECT (revision_id, reference, position, role, vendor, document_id, source_revision_id, content_hash, source_publication_id, source_target_document_id) ON public.revision_catalog_sources TO atlas_backup;
 GRANT SELECT (folders_done, batch_count, failure_code, failure_position, failure_at) ON public.folder_publications TO atlas_backup;
+GRANT SELECT (named_audience) ON public.folder_publications TO atlas_backup;
 -- What belongs to a live document beside its text (DG-572): the document it
 -- was copied from, the folders and pictures of its Media, and the file it was
 -- imported from. The bytes come through the asset grants above.

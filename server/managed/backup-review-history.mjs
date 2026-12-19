@@ -368,7 +368,7 @@ export async function readReviewHistory(
   const requests = new Map();
   await readPages(
     tx,
-    "SELECT p.id, p.tenant_id, p.mode, p.status, p.requester_id, p.source_folder_id, p.destination_folder_id, p.public_folder_id, p.summary, p.created_at, p.decision_actor_id, p.decision_at, p.decision_comment, p.published_count, p.folders_done, p.batch_count, p.failure_code, p.failure_position, p.failure_at, p.stopped_actor_id, p.stopped_at FROM folder_publications p LEFT JOIN folders s ON s.id=p.source_folder_id LEFT JOIN folders t ON t.id=p.public_folder_id WHERE ((s.id IS NOT NULL AND s.deleted_at IS NULL) OR (t.id IS NOT NULL AND t.deleted_at IS NULL)) AND ($1::uuid IS NULL OR p.id>$1) ORDER BY p.id LIMIT $2",
+    "SELECT p.id, p.tenant_id, p.mode, p.status, p.requester_id, p.source_folder_id, p.destination_folder_id, p.public_folder_id, p.summary, p.created_at, p.decision_actor_id, p.decision_at, p.decision_comment, p.published_count, p.folders_done, p.batch_count, p.failure_code, p.failure_position, p.failure_at, p.stopped_actor_id, p.stopped_at, p.named_audience FROM folder_publications p LEFT JOIN folders s ON s.id=p.source_folder_id LEFT JOIN folders t ON t.id=p.public_folder_id WHERE ((s.id IS NOT NULL AND s.deleted_at IS NULL) OR (t.id IS NOT NULL AND t.deleted_at IS NULL)) AND ($1::uuid IS NULL OR p.id>$1) ORDER BY p.id LIMIT $2",
     (r) => [r?.id ?? null],
     (r) => {
       ofTenant(r.tenant_id);
@@ -382,6 +382,9 @@ export async function readReviewHistory(
         publicFolderId: asId(r.public_folder_id),
         summary: textOrNull(r.summary),
         createdAt: iso(r.created_at),
+        // Whether only named people were to read it, never who they are: a
+        // restore brings back only a request open to everyone (DG-572).
+        namedAudience: r.named_audience,
         decision:
           asIdOrNull(r.decision_actor_id) === null
             ? null
@@ -416,6 +419,7 @@ export async function readReviewHistory(
       };
       if (
         !REQUEST_STATES.has(record.status) ||
+        typeof record.namedAudience !== "boolean" ||
         !(
           liveFolderIds.has(record.sourceFolderId) ||
           liveFolderIds.has(record.publicFolderId)

@@ -1144,6 +1144,7 @@ test("nightly backup of every live document as the atlas_backup role against act
       "folder_publications.folders_done",
       "folder_publications.id",
       "folder_publications.mode",
+      "folder_publications.named_audience",
       "folder_publications.public_folder_id",
       "folder_publications.published_count",
       "folder_publications.requester_id",
@@ -1462,6 +1463,24 @@ test("nightly backup of every live document as the atlas_backup role against act
     ])
       await assert.rejects(role.query(sql), denied, sql);
     assert.deepEqual(await contentCounts(), before);
+    // DG-572: whether a request was for named people is readable, and of the
+    // request's reader facts only that: the reader list and the two locking
+    // columns are the only columns the backup cannot read.
+    assert.deepEqual(
+      (await role.query("SELECT named_audience FROM folder_publications")).rows,
+      [{ named_audience: true }],
+    );
+    const { rows: requestColumns } = await client.query(
+      `SELECT a.attname,
+         has_column_privilege('atlas_backup', a.attrelid, a.attnum, 'SELECT') AS readable
+       FROM pg_attribute a
+       WHERE a.attrelid='public.folder_publications'::regclass AND a.attnum>0 AND NOT a.attisdropped
+       ORDER BY a.attname`,
+    );
+    assert.deepEqual(
+      requestColumns.filter((c) => !c.readable).map((c) => c.attname),
+      ["creation_xid", "reader_ids", "version"],
+    );
 
     // --- Shared with me arrangements (DG-300, owner decision 2026-11-01). ---
     // Nobody has arranged anything yet: the export, as atlas_backup, has no
@@ -2101,6 +2120,8 @@ test("nightly backup of every live document as the atlas_backup role against act
       ["submitted", bob.id],
     );
     assert.equal(JSON.stringify(requestHistory).includes("reader"), false);
+    // For named people only, without naming them (DG-572).
+    assert.equal(requestHistory.namedAudience, true);
     const historyPeople = await historyFile("people");
     assert.deepEqual(historyPeople.people, {
       [alice.id]: "Alice Example",

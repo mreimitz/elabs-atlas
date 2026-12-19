@@ -3,18 +3,35 @@
  * comments, editing and reviews. A switched-off kind is not written to the person's inbox at all.
  * Each switch saves at once. Part changes (DG-143) are not switchable. A server without the
  * settings (or a failed read) shows no section.
+ *
+ * DG-150 S3: below the switches, one choice for email about changes to parts the person's
+ * documents use: never (the default), for each change, or once a day. It saves at once and keeps
+ * the switches; without a system mail sender it stays visible, disabled, and says why.
  */
 import { organizationName } from "../pack/wording";
-import { useEffect, useState } from "react";
-import { DialogSection, Label, Switch, Text } from "@elabs-ai/components-ui";
+import { useEffect, useId, useState } from "react";
+import {
+  DialogSection,
+  Label,
+  RadioGroup,
+  RadioGroupItem,
+  Switch,
+  Text,
+} from "@elabs-ai/components-ui";
 import { isAbort, managedErrorMessage } from "../managed/client";
-import { NOTIFICATION_EVENTS, type NotificationEvent } from "../managed/guards";
+import {
+  CHANGE_EMAIL_MODES,
+  NOTIFICATION_EVENTS,
+  type ChangeEmailMode,
+  type NotificationEvent,
+  type NotificationSettings,
+} from "../managed/guards";
 import { managedClient } from "../managed/store";
 
 export const NOTIFICATION_LABELS = {
   title: "Notifications",
   description:
-    "What comes to your inbox. Email notifications come in a later release.",
+    "What comes to your inbox, and which changes also come by email.",
   failed: "Could not save the change",
   paused: `Changing notifications is paused while Atlas cannot reach the ${organizationName} directory.`,
   events: {
@@ -39,7 +56,83 @@ export const NOTIFICATION_LABELS = {
       "When your request to publish is decided.",
     ],
   } satisfies Record<NotificationEvent, readonly [string, string]>,
+  email: {
+    label: "Email me about changes to parts my documents use",
+    choices: {
+      off: ["Never", "Part changes show in your inbox only."],
+      each: [
+        "For each change",
+        "One email when a part is updated or withdrawn.",
+      ],
+      daily: ["Once a day", "One summary of the part changes since the last."],
+    } satisfies Record<ChangeEmailMode, readonly [string, string]>,
+    unavailable: "Email is off on this server: no mail sender is set up.",
+  },
 } as const;
+
+/**
+ * The email choice (DG-150 S3): a radio group of CHANGE_EMAIL_MODES. `available` false (no
+ * system mail sender) disables it and says why; `disabled` covers a save in flight or a paused
+ * directory.
+ */
+export function NotificationEmailChoice({
+  email,
+  available,
+  disabled,
+  onChange,
+}: {
+  email: ChangeEmailMode;
+  available: boolean;
+  disabled: boolean;
+  onChange: (email: ChangeEmailMode) => void;
+}) {
+  const id = useId();
+  const labels = NOTIFICATION_LABELS.email;
+  return (
+    <div className="flex flex-col gap-2" data-notification-email={email}>
+      <Label id={`${id}-label`}>{labels.label}</Label>
+      {available ? null : (
+        <Text id={`${id}-reason`} variant="caption" tone="muted">
+          {labels.unavailable}
+        </Text>
+      )}
+      <RadioGroup
+        value={email}
+        onValueChange={(value) => onChange(value as ChangeEmailMode)}
+        aria-labelledby={`${id}-label`}
+        aria-describedby={available ? undefined : `${id}-reason`}
+        disabled={disabled || !available}
+        className="flex flex-col gap-2"
+      >
+        {CHANGE_EMAIL_MODES.map((mode) => {
+          const [label, hint] = labels.choices[mode];
+          const optionId = `${id}-${mode}`;
+          return (
+            <div key={mode} className="flex items-start gap-2">
+              <RadioGroupItem
+                id={optionId}
+                value={mode}
+                data-notification-email-choice={mode}
+                className="mt-0.5"
+              />
+              <Label
+                htmlFor={optionId}
+                className="flex flex-col items-start gap-0.5 font-normal"
+              >
+                <span className="text-body font-medium text-foreground">
+                  {label}
+                </span>
+                <span className="text-caption text-muted-foreground">
+                  {hint}
+                </span>
+              </Label>
+            </div>
+          );
+        })}
+      </RadioGroup>
+    </div>
+  );
+}
 
 export function NotificationsSection({
   paused,
@@ -49,7 +142,7 @@ export function NotificationsSection({
   paused: boolean;
   client?: typeof managedClient;
 }) {
-  const [off, setOff] = useState<readonly NotificationEvent[] | null>(null);
+  const [settings, setSettings] = useState<NotificationSettings | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -57,27 +150,32 @@ export function NotificationsSection({
     const request = new AbortController();
     client()
       .notificationSettings(request.signal)
-      .then(({ offEvents }) => setOff(offEvents))
+      .then(setSettings)
       .catch((failure) => {
-        if (!isAbort(failure)) setOff(null);
+        if (!isAbort(failure)) setSettings(null);
       });
     return () => request.abort();
   }, [client]);
 
-  if (off === null) return null;
+  if (settings === null) return null;
+  const off = settings.offEvents;
 
-  async function toggle(event: NotificationEvent, on: boolean) {
-    const next = on ? off!.filter((kind) => kind !== event) : [...off!, event];
+  async function save(
+    offEvents: readonly NotificationEvent[],
+    email?: ChangeEmailMode,
+  ) {
     setBusy(true);
     setError(null);
     try {
-      setOff((await client().setNotificationSettings(next)).offEvents);
+      setSettings(await client().setNotificationSettings(offEvents, email));
     } catch (failure) {
       setError(managedErrorMessage(failure));
     } finally {
       setBusy(false);
     }
   }
+  const toggle = (event: NotificationEvent, on: boolean) =>
+    save(on ? off.filter((kind) => kind !== event) : [...off, event]);
 
   return (
     <DialogSection
@@ -109,6 +207,12 @@ export function NotificationsSection({
           );
         })}
       </ul>
+      <NotificationEmailChoice
+        email={settings.email}
+        available={settings.emailAvailable}
+        disabled={busy || paused}
+        onChange={(email) => void save(off, email)}
+      />
       {error ? (
         <Text role="alert" variant="caption" className="text-destructive">
           {NOTIFICATION_LABELS.failed}: {error}

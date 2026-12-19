@@ -9,7 +9,6 @@
 * [Completed Roadmap Items](completed/) - Browse completed roadmap items.
 * [Permanent purge under approved retention](DG-125-permanent-purge/) - Browse permanent purge under approved retention.
 * [WYSIWYG document editing with live embeds](DG-148-document-wysiwyg-editing/) - Browse wysiwyg document editing with live embeds.
-* [Change notification email, daily digest and inbox fan-out limit](DG-150-change-notification-email/) - Browse change notification email, daily digest and inbox fan-out limit.
 * [Diagram tool set for the shared toolbar shell](DG-164-diagram-tool-set-for/) - Browse diagram tool set for the shared toolbar shell.
 * [Collaboration: comments on slides and areas, thumbnails in history and compare](DG-229-collaboration-comments-on-slides/) - Browse collaboration: comments on slides and areas, thumbnails in history and compare.
 * [Catalog panel with drag-to-canvas and ⌘K command palette insert](DG-29-catalog-panel-palette/) - Browse catalog panel with drag-to-canvas and ⌘k command palette insert.

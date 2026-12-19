@@ -79570,6 +79570,28 @@ async function notificationsWalk(browser, origin, { ownerName }) {
         await expect(section.getByRole("switch")).toHaveCount(8);
       },
     );
+    // DG-150 S3: the change email choice. The walk's server sends no email (ATLAS_MAIL none),
+    // so the three choices show the stored Never, disabled, with the reason.
+    const email = section.getByRole("radiogroup", {
+      name: "Email me about changes to parts my documents use",
+    });
+    await email.scrollIntoViewIfNeeded().catch(() => {});
+    await verify(
+      `Dana (${label}): the change email choice shows Never, disabled, with why`,
+      async () => {
+        await expect(email.getByRole("radio")).toHaveCount(3);
+        await expect(
+          email.getByRole("radio", { name: /^Never/ }),
+        ).toBeChecked();
+        for (const radio of await email.getByRole("radio").all())
+          await expect(radio).toBeDisabled();
+        await expect(
+          section.getByText(
+            "Email is off on this server: no mail sender is set up.",
+          ),
+        ).toBeVisible();
+      },
+    );
     await shot(dana, `notifications-settings-${label}`);
     return { dialog, section };
   };
@@ -79595,6 +79617,15 @@ async function notificationsWalk(browser, origin, { ownerName }) {
     "Dana: switching Mentions on again is saved",
     JSON.stringify(switchedOn) === "[]",
     JSON.stringify(switchedOn),
+  );
+  // DG-150: the server reports no mail sender, and the switches left the email choice alone.
+  const stored = (
+    await apiAgain(dana, "GET", "/api/v1/me/notification-settings")
+  ).body;
+  check(
+    "Dana: the server reports change email unavailable and still off",
+    stored?.email === "off" && stored?.emailAvailable === false,
+    JSON.stringify(stored),
   );
   await closeSettings(dana, dialog);
 

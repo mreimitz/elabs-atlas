@@ -3,13 +3,13 @@ type: "Roadmap Item"
 title: "Change notification email, daily digest and inbox fan-out limit"
 description: "A document owner can choose to get an email for each change to a part their document uses, or one daily digest, both off by default and set per person; inbox and email entries are written after the change commits, with a cap on recipients per event, so trashing or approving a widely used part no longer does unbounded work while holding the policy lock."
 tags: ["roadmap", "DG-150", "v2", "V2", "documents"]
-timestamp: "2026-11-11T09:22:26Z"
-status: "active"
+timestamp: "2026-12-19T15:18:10Z"
+status: "done"
 deferred_by: "V2 parallel authoring track; follow-up of DG-143 (owner decision 2026-10-15 moved email out of DG-143)"
-milestone: "V2"
-release: "v2"
 depends_on: ["DG-143"]
 mcp: "in-item"
+milestone: "V2"
+release: "v2"
 ---
 
 # Change notification email, daily digest and inbox fan-out limit
@@ -28,9 +28,9 @@ Settings and delivery follow decisions D23 to D25 in RS-10: email per change and
 
 ## Milestones
 
-- [ ] Per-person email settings, off by default
-- [ ] Email per change and a daily digest through the existing mail service
-- [ ] Inbox and email entries written after commit, with a recipient cap per event (S1: inbox entries done, email in S2)
+- [x] Per-person email settings, off by default
+- [x] Email per change and a daily digest through the existing mail service
+- [x] Inbox and email entries written after commit, with a recipient cap per event (S1: inbox entries done, email in S2)
 
 ## Linked research
 

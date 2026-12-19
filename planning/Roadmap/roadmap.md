@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T15:05:43Z"
+timestamp: "2026-12-19T15:18:10Z"
 status: "active"
 ---
 
@@ -44,7 +44,6 @@ This concept is the live project-level index of roadmap items and research topic
 
 * [DG-125-permanent-purge](DG-125-permanent-purge/item.md) — Permanent purge under approved retention · `active`
 * [DG-148-document-wysiwyg-editing](DG-148-document-wysiwyg-editing/item.md) — WYSIWYG document editing with live embeds · `planned`
-* [DG-150-change-notification-email](DG-150-change-notification-email/item.md) — Change notification email, daily digest and inbox fan-out limit · `active`
 * [DG-164-diagram-tool-set-for](DG-164-diagram-tool-set-for/item.md) — Diagram tool set for the shared toolbar shell · `planned`
 * [DG-229-collaboration-comments-on-slides](DG-229-collaboration-comments-on-slides/item.md) — Collaboration: comments on slides and areas, thumbnails in history and compare · `active`
 * [DG-29-catalog-panel-palette](DG-29-catalog-panel-palette/item.md) — Catalog panel with drag-to-canvas and ⌘K command palette insert · `planned`
@@ -152,6 +151,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-147-node-docs-to-document-sections](completed/DG-147-node-docs-to-document-sections/item.md) — Diagram node docs linking to document sections · `done`
 * [DG-149-canvas-undo-save-ids](completed/DG-149-canvas-undo-save-ids/item.md) — Canvas undo joins save-time ids to the edit · `done`
 * [DG-15-manual-layout-and-reparenting](completed/DG-15-manual-layout-and-reparenting/item.md) — layout: manual — first-drag prompt, positions written back, drag re-parenting between zones · `done`
+* [DG-150-change-notification-email](completed/DG-150-change-notification-email/item.md) — Change notification email, daily digest and inbox fan-out limit · `done`
 * [DG-151-attached-image-housekeeping](completed/DG-151-attached-image-housekeeping/item.md) — Attached image housekeeping: backup export, unused uploads and read limits · `done`
 * [DG-152-policy-lock-wait-under-load](completed/DG-152-policy-lock-wait-under-load/item.md) — Policy lock waits no longer fail requests under load · `done`
 * [DG-153-sidebar-sash-and-explorer](completed/DG-153-sidebar-sash-and-explorer/item.md) — Resizable sidebar and the file explorer · `done`

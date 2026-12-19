@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Comment and collaboration notifications"
 description: "Inbox entries for new threads, replies, mentions, resolve and reopen, lock take-over requests and review decisions, grouped per asset and thread with burst collapsing, Watch, Unwatch and Mute, and mention emails plus the daily digest."
 tags: ["roadmap", "DG-210"]
-timestamp: "2026-10-27T14:19:29Z"
+timestamp: "2026-12-19T15:18:10Z"
 status: "done"
 ---
 
@@ -19,7 +19,7 @@ Comments without notifications go unread. Plan §2.5, §11 row 5 and §8 criteri
 
 ## Problem
 
-The inbox today (DG-143) records only part changes: `notification_entries` has an event CHECK limited to part events, and `part_document_id` and `publication_id` are required. The plan adds comment events, group mentions (§11 row 5), muting, watching and a 10-minute burst collapse. Email delivery belongs to [DG-150](../../DG-150-change-notification-email/item.md), which owns per-person settings, the daily digest, and after-commit delivery with a recipient cap. Prototype: comments prototype scene 3, "Notifications and the MCP loop".
+The inbox today (DG-143) records only part changes: `notification_entries` has an event CHECK limited to part events, and `part_document_id` and `publication_id` are required. The plan adds comment events, group mentions (§11 row 5), muting, watching and a 10-minute burst collapse. Email delivery belongs to [DG-150](../DG-150-change-notification-email/item.md), which owns per-person settings, the daily digest, and after-commit delivery with a recipient cap. Prototype: comments prototype scene 3, "Notifications and the MCP loop".
 
 ## Design
 
@@ -72,7 +72,7 @@ Source areas: `server/managed`, `server/managed/routes`, `src/managed`, `src/set
 
 ## Dependencies
 
-[DG-203](../DG-203-comments-core/item.md); [DG-207](../DG-207-diagram-comments/item.md) for deep links; [DG-204](../DG-204-draft-lock-presence/item.md) for the take-over event (that step waits if DG-204 has not merged). Emails need [DG-150](../../DG-150-change-notification-email/item.md) (planned, not part of this plan's numbering); this item does not build email delivery.
+[DG-203](../DG-203-comments-core/item.md); [DG-207](../DG-207-diagram-comments/item.md) for deep links; [DG-204](../DG-204-draft-lock-presence/item.md) for the take-over event (that step waits if DG-204 has not merged). Emails need [DG-150](../DG-150-change-notification-email/item.md) (planned, not part of this plan's numbering); this item does not build email delivery.
 
 ## Parallel work
 
@@ -90,7 +90,7 @@ Source areas: `server/managed`, `server/managed/routes`, `src/managed`, `src/set
 
 ## Out of scope
 
-Email delivery, settings storage and the digest job ([DG-150](../../DG-150-change-notification-email/item.md)); push notifications; Microsoft Teams. Plan-wide exclusions: no realtime sync (inbox polling as today); no comments in exports (decision 10); no audit or GDPR screens (decision 11); no visible "via MCP" badge (decision 9).
+Email delivery, settings storage and the digest job ([DG-150](../DG-150-change-notification-email/item.md)); push notifications; Microsoft Teams. Plan-wide exclusions: no realtime sync (inbox polling as today); no comments in exports (decision 10); no audit or GDPR screens (decision 11); no visible "via MCP" badge (decision 9).
 
 ## Decisions needed
 

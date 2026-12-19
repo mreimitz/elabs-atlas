@@ -3,7 +3,7 @@ type: "Research Topic"
 title: "Collaboration: comments, history, reviews, views"
 description: "Turn the owner's collaboration plan (comments, draft lock and presence, asset views, context menu, notifications, MCP comment tools, history timeline and compare review, reviews modal, search, statistics) into a data model and a sequence of one-worktree roadmap items that can run beside the parallel UI/UX batch DG-186..DG-202 without file collisions."
 tags: ["research", "RS-17"]
-timestamp: "2026-11-24T08:20:35Z"
+timestamp: "2026-12-19T15:18:10Z"
 status: "active"
 ---
 
@@ -119,7 +119,7 @@ A revision hook registry (DG-203) is called inside the revision transaction; it 
 
 The brief's items 1 to 13 map as follows: comments core (203); lock and presence (204); asset views (205); context menu (206); diagram comments (207); document comments (208), with suggestions split out (209) because together they exceeded six source areas; notifications (210); MCP tools (211); history split into server (212), timeline (213) and compare (214); Reviews modal (215); search (216); statistics (217); parity and proof (218).
 
-Email delivery is not built here: [DG-210](../../Roadmap/completed/DG-210-comment-notifications/item.md) hands mentions and the digest to [DG-150](../../Roadmap/DG-150-change-notification-email/item.md), which owns per-person settings, the daily digest and after-commit delivery with a recipient cap. Plan §5's "same transaction" fan-out is replaced by DG-150's after-commit rule.
+Email delivery is not built here: [DG-210](../../Roadmap/completed/DG-210-comment-notifications/item.md) hands mentions and the digest to [DG-150](../../Roadmap/completed/DG-150-change-notification-email/item.md), which owns per-person settings, the daily digest and after-commit delivery with a recipient cap. Plan §5's "same transaction" fan-out is replaced by DG-150's after-commit rule.
 
 ## Parallel-work map
 
@@ -153,7 +153,7 @@ Shared registration files edited additively by several new items (each adds only
 - `.local/review/menus/REVIEW-4-history-compare.md`, review part 4 (git-ignored).
 - [RS-16](../RS-16-ui-ux-consistency-review/topic.md), the UI/UX review behind DG-186 to DG-202.
 - [Master plan](../../Roadmap/plans/current.md), Collaboration section.
-- [DG-150](../../Roadmap/DG-150-change-notification-email/item.md), email and digest.
+- [DG-150](../../Roadmap/completed/DG-150-change-notification-email/item.md), email and digest.
 - [DG-77](../../Roadmap/completed/DG-77-version-history-compare-restore/item.md), version history, whose open steps moved here.
 - [content.mjs](../../../server/managed/repositories/content.mjs), the single revision insert.
 - [protocol.mjs](../../../server/managed/mcp/protocol.mjs), MCP dispatch and the user-data instruction.

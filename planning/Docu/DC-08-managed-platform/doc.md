@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-19T13:50:17Z"
+timestamp: "2026-12-19T15:18:10Z"
 status: "current"
 ---
 
@@ -590,6 +590,22 @@ Completed 2026-10-17. Roadmap item: [DG-147](/Roadmap/completed/DG-147-node-docs
 - `src/managed/section-heading-line.ts`
 - `src/viewer/create-snapshot.ts`
 - `src/viewer/adapters/document-section-link.ts`
+
+### DG-150 — Change notification email, daily digest and inbox fan-out limit
+
+Completed 2026-12-19. Roadmap item: [DG-150](/Roadmap/completed/DG-150-change-notification-email/item.md).
+
+**Shipped:** A person chooses in Settings › Personal › Notifications (or over MCP) whether changes to parts their documents use also come by email: never (the default), one email per change, or one daily summary; emails carry counts and a link only, from the system sender; inbox and email entries are written after the change commits, capped at 200 recipients per event (S1 d814a194cb, S2 45b356e871, S3 this commit).
+
+**Planned vs delivered:** One three-way choice replaces the two separate per-person settings of RS-10 D23 to D25 (plan decision): per change and daily summary are mutually exclusive.; Without a configured mail sender the choice stays visible but disabled, with the reason; the hosted walk proves that state (its server runs without mail), while the database suite proves sending through a recording transport.
+
+**Known gaps:** Real delivery from a live mail tenant is checked in DG-456 (pilot acceptance), never faked.; Emails name no documents or parts, by design: counts and a link only.
+
+**Where the code lives:**
+
+- `server/managed/notification-services.mjs`
+- `server/managed/atlas-email.mjs`
+- `src/settings/notifications-section.tsx`
 
 ### DG-151 — Attached image housekeeping: backup export, unused uploads and read limits
 

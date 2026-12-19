@@ -951,6 +951,49 @@ test("the watch and settings parsers accept the contract and refuse other shapes
   assert.deepEqual(Object.keys(ui.NOTIFICATION_LABELS.events), COLLABORATION);
 });
 
+test("Settings offers the change email as one choice, disabled with a reason without mail", () => {
+  const choice = (over) =>
+    renderToStaticMarkup(
+      h(ui.NotificationEmailChoice, {
+        email: "off",
+        available: true,
+        disabled: false,
+        onChange() {},
+        ...over,
+      }),
+    );
+  const labels = ui.NOTIFICATION_LABELS.email;
+  const html = choice({ email: "daily" });
+  assert.ok(html.includes(labels.label));
+  // Never, For each change and Once a day, in that order, the stored one checked.
+  assert.deepEqual(Object.keys(labels.choices), ["off", "each", "daily"]);
+  assert.deepEqual(
+    [...html.matchAll(/data-notification-email-choice="(\w+)"/g)].map(
+      (m) => m[1],
+    ),
+    ["off", "each", "daily"],
+  );
+  for (const [label] of Object.values(labels.choices))
+    assert.ok(html.includes(`>${label}<`), label);
+  assert.match(
+    html,
+    /role="radio" aria-checked="true"[^>]*data-state="checked"[^>]*value="daily"/,
+  );
+  assert.equal(html.match(/aria-checked="true"/g)?.length, 1);
+  // Available: enabled, no reason.
+  assert.ok(!html.includes(labels.unavailable));
+  assert.ok(!/<button[^>]*role="radio"[^>]*disabled=""/.test(html));
+  // Without a system mail sender: every choice disabled, the reason shown and linked.
+  const off = choice({ available: false });
+  assert.ok(off.includes(labels.unavailable));
+  assert.equal(off.match(/role="radio"[^>]*disabled=""/g)?.length, 3);
+  assert.match(off, /aria-describedby="[^"]+-reason"/);
+  // A save in flight disables it too, without the reason.
+  const busy = choice({ disabled: true });
+  assert.equal(busy.match(/role="radio"[^>]*disabled=""/g)?.length, 3);
+  assert.ok(!busy.includes(labels.unavailable));
+});
+
 test("the client reads and writes Watch and the switches with the CSRF token", async () => {
   const { fetcher, calls } = scriptedFetch({
     "GET /api/auth/csrf": () => respond(200, { token: CSRF }),

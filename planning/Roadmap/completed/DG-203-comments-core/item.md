@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Comments core: threads, entries, participants and routes"
 description: "Server-side comment threads with anchors, entries, participants and read marks, with list, create, read, reply, resolve, reopen, re-attach, mine and people-suggest routes, enforced by folder policy."
 tags: ["roadmap", "DG-203"]
-timestamp: "2026-10-27T16:35:21Z"
+timestamp: "2026-12-19T15:18:10Z"
 status: "done"
 ---
 
@@ -134,7 +134,7 @@ Any UI; notifications ([DG-210](../DG-210-comment-notifications/item.md)); text,
 - Decided 2026-10-24 by the owner: comments are part of the content backup and restore (threads, entries, participants, pictures and the per-person marker colour), because they are authored by people and cannot be recreated.
 
 - Decided 2026-10-24 by the owner: Readers may comment; the author, owners and co-owners, and folder editors may resolve.
-- Assumption: plan §5 says notifications fan out in the same transaction; this plan follows [DG-150](../../DG-150-change-notification-email/item.md) instead (entries written after commit, with a recipient cap), because DG-143's security review found in-transaction fan-out unbounded. No notification work happens in this item.
+- Assumption: plan §5 says notifications fan out in the same transaction; this plan follows [DG-150](../DG-150-change-notification-email/item.md) instead (entries written after commit, with a recipient cap), because DG-143's security review found in-transaction fan-out unbounded. No notification work happens in this item.
 
 ## Linked research
 

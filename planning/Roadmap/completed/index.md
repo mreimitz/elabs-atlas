@@ -63,6 +63,7 @@
 * [Diagram node docs linking to document sections](DG-147-node-docs-to-document-sections/) - Browse diagram node docs linking to document sections.
 * [Canvas undo joins save-time ids to the edit](DG-149-canvas-undo-save-ids/) - Browse canvas undo joins save-time ids to the edit.
 * [layout: manual — first-drag prompt, positions written back, drag re-parenting between zones](DG-15-manual-layout-and-reparenting/) - Browse layout: manual — first-drag prompt, positions written back, drag re-parenting between zones.
+* [Change notification email, daily digest and inbox fan-out limit](DG-150-change-notification-email/) - Browse change notification email, daily digest and inbox fan-out limit.
 * [Attached image housekeeping: backup export, unused uploads and read limits](DG-151-attached-image-housekeeping/) - Browse attached image housekeeping: backup export, unused uploads and read limits.
 * [Policy lock waits no longer fail requests under load](DG-152-policy-lock-wait-under-load/) - Browse policy lock waits no longer fail requests under load.
 * [Resizable sidebar and the file explorer](DG-153-sidebar-sash-and-explorer/) - Browse resizable sidebar and the file explorer.

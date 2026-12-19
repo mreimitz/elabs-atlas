@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Collaboration statistics"
 description: "Nightly rollups per user, asset and platform, including views per channel, shown in an Activity tab, Settings Activity and Administration Statistics, with CSV export."
 tags: ["roadmap", "DG-217"]
-timestamp: "2026-10-27T14:19:29Z"
+timestamp: "2026-12-19T15:18:10Z"
 status: "done"
 ---
 
@@ -24,7 +24,7 @@ Plan §14 specifies daily rollups (per person, per asset, platform), the asset A
 ## Design
 
 - One migration (next free number after the parallel batch): `stats_user_daily`, `stats_asset_daily`, `stats_platform_daily`, each with per-channel view columns (`views_user`, `views_mcp`), unique viewers, comments created and resolved, revisions.
-- `server/managed/stats-rollup.mjs` runs nightly and on demand for a missing day. It shares one daily scheduler with [DG-150](../../DG-150-change-notification-email/item.md)'s digest; if neither exists when this item starts, it creates `server/managed/daily-jobs.mjs` and DG-150 reuses it.
+- `server/managed/stats-rollup.mjs` runs nightly and on demand for a missing day. It shares one daily scheduler with [DG-150](../DG-150-change-notification-email/item.md)'s digest; if neither exists when this item starts, it creates `server/managed/daily-jobs.mjs` and DG-150 reuses it.
 - `server/managed/routes/stats.mjs`: `GET /api/v1/documents/{documentId}/activity?window=30d`, `GET /api/v1/me/activity`, `GET /api/v1/admin/statistics` (administrators only), each with `format=csv`.
 - Client in `src/stats/`: `activity-tab.tsx` (asset panel tab, stacked sparkline with @elabs-ai/components-charts, toggle All / Users / MCP, readers list for owners), `personal-activity.tsx` (Settings › Activity), `statistics-page.tsx` (Administration › Statistics with tables and CSV export), `view-count.tsx` (eye count used on cards and in the Explorer, batched through DG-205's stats route).
 
@@ -69,7 +69,7 @@ Source areas: `server/managed`, `src/stats`, `src/settings`, `src/home`, `src/ex
 
 ## Dependencies
 
-[DG-205](../DG-205-asset-views-channels/item.md) (view events), [DG-203](../DG-203-comments-core/item.md) (comment counts). Coordinate the scheduler with [DG-150](../../DG-150-change-notification-email/item.md).
+[DG-205](../DG-205-asset-views-channels/item.md) (view events), [DG-203](../DG-203-comments-core/item.md) (comment counts). Coordinate the scheduler with [DG-150](../DG-150-change-notification-email/item.md).
 
 ## Parallel work
 

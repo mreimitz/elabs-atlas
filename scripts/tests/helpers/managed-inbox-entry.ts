@@ -26,7 +26,10 @@ export {
   resetSharedInbox,
 } from "../../../src/managed/inbox-button";
 export { watchMenuLabels } from "../../../src/managed/document-watch";
-export { NOTIFICATION_LABELS } from "../../../src/settings/notifications-section";
+export {
+  NOTIFICATION_LABELS,
+  NotificationEmailChoice,
+} from "../../../src/settings/notifications-section";
 export { createManagedClient } from "../../../src/managed/client";
 export { GateSessionProvider } from "../../../src/shell/sign-in-screen";
 export {

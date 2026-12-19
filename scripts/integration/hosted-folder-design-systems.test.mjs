@@ -414,13 +414,11 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
           .filter((p) => p.submitted_document_id !== system.documentId)
           .map((p) => p.id),
         ...parts.filter((id) => id !== system.documentId),
-        ...(
-          await Promise.all(
-            parts
-              .filter((id) => id !== system.documentId)
-              .map(async (id) => (await w.record(id)).publicationId),
-          )
-        ),
+        ...(await Promise.all(
+          parts
+            .filter((id) => id !== system.documentId)
+            .map(async (id) => (await w.record(id)).publicationId),
+        )),
       ];
       const onMembers = await auditsOn("publication.approve", memberIds);
       assert.equal(rows.length, onMembers.length, JSON.stringify(rows));
@@ -428,7 +426,8 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
         rows.map((row) => row.resourceId).sort(),
         onMembers.map((row) => row.resource_id).sort(),
       );
-      assert.equal(rows.length % (parts.length - 1), 0, JSON.stringify(rows));
+      // Review round 2: three rows per part (its proposal, its document, its publication).
+      assert.equal(rows.length, 3 * (parts.length - 1), JSON.stringify(rows));
       for (const row of rows) {
         assert.equal(row.details.reason, "design-package");
         assert.equal(row.details.packageProposalId, packageProposal.id);
@@ -568,8 +567,8 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
   const kindOf = (id) =>
     w.store.read(
       async (tx) =>
-        (await tx.query("SELECT kind FROM documents WHERE id=$1", [id]))
-          .rows[0].kind,
+        (await tx.query("SELECT kind FROM documents WHERE id=$1", [id])).rows[0]
+          .kind,
     );
   const publicationOf = (id) =>
     w.store.read(
@@ -684,6 +683,135 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
         record.publicationId,
       );
       assert.deepEqual(await proposalsOf(parts), proposalsBefore);
+    },
+  );
+
+  // Review round 2 (lead decision 2026-12-20): approving a changed member of a folder design
+  // system needs edit rights on that member's folder; being the package's owner of record does
+  // not stand in for it, even when the member lies in the package's own folder.
+  const kopraTheme = async () =>
+    (await Promise.all(parts.map(async (id) => [id, await kindOf(id)]))).find(
+      ([, kind]) => kind === "theme",
+    )[0];
+  // A fixture edit, so the protective triggers are skipped for it.
+  const makeOwnerOfRecord = async (who, documentId) => {
+    await w.db.query("BEGIN");
+    await w.db.query("SET LOCAL session_replication_role = replica");
+    await w.db.query("UPDATE documents SET owner_id=$2 WHERE id=$1", [
+      documentId,
+      who.actor.id,
+    ]);
+    await w.db.query("COMMIT");
+  };
+
+  await t.test(
+    "an owner of record who only reads the folder publishes a version that changes no design, and is refused once a design in the folder changed: forbidden; nothing is written",
+    async () => {
+      // Rosa reads Brand, contributes to the package through its own grant (DG-301) and is made
+      // its owner of record.
+      const rosa = await w.employee("Rosa");
+      await w.grant(w.brand, rosa, "reader");
+      await w.db.query(
+        "INSERT INTO asset_grants(id,document_id,tenant_id,principal_type,object_id,role) VALUES($1,$2,$3,'user',$4,'contributor')",
+        [randomUUID(), system.documentId, tenantId, rosa.actor.objectId],
+      );
+      await makeOwnerOfRecord(rosa, system.documentId);
+      // The package alone: the owner of record approves it for its own folder.
+      await relabel(rosa, system.documentId, "Kopra, by its owner of record");
+      const alone = await w.record(system.documentId);
+      const published = await publishIn(
+        rosa,
+        system.documentId,
+        alone.headRevisionId,
+        randomUUID(),
+        alone.publicationId,
+      );
+      assert.equal(published.value.documentId, system.documentId);
+      assert.notEqual(
+        (await w.record(system.documentId)).publicationId,
+        alone.publicationId,
+      );
+      // A design of it in Brand changes: approving that design needs edit rights on Brand.
+      const theme = await kopraTheme();
+      await relabel(carl, theme, "Kopra theme, third");
+      await relabel(rosa, system.documentId, "Kopra, with a changed design");
+      const [record, themeRecord] = [
+        await w.record(system.documentId),
+        await w.record(theme),
+      ];
+      const proposalsBefore = await proposalsOf(parts);
+      await refused(
+        publishIn(
+          rosa,
+          system.documentId,
+          record.headRevisionId,
+          randomUUID(),
+          record.publicationId,
+        ),
+        "forbidden",
+      );
+      assert.equal(
+        (await w.record(system.documentId)).publicationId,
+        record.publicationId,
+      );
+      assert.equal(
+        (await w.record(theme)).publicationId,
+        themeRecord.publicationId,
+      );
+      assert.deepEqual(await proposalsOf(parts), proposalsBefore);
+    },
+  );
+
+  // Review round 2: a changed design that is already published keeps the author who wrote its
+  // revision, not the person who owns it nor the one who publishes the system.
+  await t.test(
+    "a changed published design's proposal and publication name the writer of its revision",
+    async () => {
+      const theme = await kopraTheme();
+      const ownerOf = async (id) =>
+        (await w.db.query("SELECT owner_id FROM documents WHERE id=$1", [id]))
+          .rows[0].owner_id;
+      // The theme is the Author's; Carl wrote its head (the case above); the Owner publishes.
+      assert.equal(await ownerOf(theme), w.author.actor.id);
+      const themeBefore = await w.record(theme);
+      const head = await w.store.read(
+        async (tx) =>
+          (
+            await tx.query("SELECT actor_id FROM revisions WHERE id=$1", [
+              themeBefore.headRevisionId,
+            ])
+          ).rows[0].actor_id,
+      );
+      assert.equal(head, carl.actor.id);
+      await relabel(
+        w.owner,
+        system.documentId,
+        "Kopra, published by the Owner",
+      );
+      const record = await w.record(system.documentId);
+      await publishIn(
+        w.owner,
+        system.documentId,
+        record.headRevisionId,
+        randomUUID(),
+        record.publicationId,
+      );
+      const themeAfter = await w.record(theme);
+      assert.notEqual(themeAfter.publicationId, themeBefore.publicationId);
+      const pub = await publicationOf(themeAfter.publicationId);
+      assert.equal(pub.author_id, carl.actor.id);
+      assert.equal(pub.approver_id, w.owner.actor.id);
+      const proposalAuthor = await w.store.read(
+        async (tx) =>
+          (
+            await tx.query(
+              "SELECT pr.author_id FROM publications pu JOIN proposals pr ON pr.id=pu.proposal_id WHERE pu.id=$1",
+              [themeAfter.publicationId],
+            )
+          ).rows[0].author_id,
+      );
+      assert.equal(proposalAuthor, carl.actor.id);
+      assert.deepEqual(await designSectionIds(), sectionsBefore);
     },
   );
 

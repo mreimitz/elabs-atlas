@@ -329,6 +329,7 @@ async function engineSetup(t, protocol) {
     verification: [],
     passkey: [],
     atlasSsoMember: [],
+    atlasAssertedEmail: [],
   };
   const config = validateDevelopmentBetterAuthIdentityConfig(
     betterAuthInput({

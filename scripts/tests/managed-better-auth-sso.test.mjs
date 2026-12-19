@@ -108,6 +108,7 @@ async function setup(t, { sso = true, breakGlass, input = {} } = {}) {
     verification: [],
     passkey: [],
     atlasSsoMember: [],
+    atlasAssertedEmail: [],
   };
   const config = validateDevelopmentBetterAuthIdentityConfig(
     betterAuthInput({

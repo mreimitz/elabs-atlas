@@ -36,6 +36,37 @@ export const SCIM_USER_AUDIT_ACTIONS = Object.freeze({
 });
 /** The engine's single sign-on member model (better-auth.mjs, migration 113). */
 const SSO_MEMBER_MODEL = "atlasSsoMember";
+/** The asserted-email marker (better-auth.mjs, migration 161). */
+const ASSERTED_EMAIL_MODEL = "atlasAssertedEmail";
+const normalEmail = (value) =>
+  typeof value === "string" ? value.trim().toLowerCase() : "";
+
+/**
+ * DG-400 S3: records that the identity provider asserted `email` for the
+ * engine user (`source` `sso` or `scim`), through the engine's `database`
+ * inside the caller's engine transaction. One marker per user; a changed
+ * address replaces it.
+ */
+export async function recordAssertedEmail(
+  database,
+  { userId, email, source, at },
+) {
+  const marker = await database.findOne({
+    model: ASSERTED_EMAIL_MODEL,
+    where: [{ field: "userId", value: userId }],
+  });
+  if (!marker)
+    await database.create({
+      model: ASSERTED_EMAIL_MODEL,
+      data: { userId, email, source, assertedAt: at },
+    });
+  else if (marker.email !== email || marker.source !== source)
+    await database.update({
+      model: ASSERTED_EMAIL_MODEL,
+      where: [{ field: "id", value: marker.id }],
+      update: { email, source, assertedAt: at },
+    });
+}
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
@@ -43,12 +74,16 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * `tenantId` is the one tenant, `clock` answers milliseconds, and
  * `credentialRevocations` is the composition's shared registry (the same one
  * an administrator's suspension uses); without it only API keys are revoked.
+ * `ssoProviderId` (S3) is the engine's provider ID of the deployment's
+ * single sign-on (`sso` or `saml`), the one account kind a SCIM create may
+ * link to.
  */
 export function createScimIdentityHooks({
   store,
   tenantId,
   clock,
   credentialRevocations,
+  ssoProviderId,
 }) {
   if (typeof store?.transaction !== "function")
     throw new TypeError("SCIM identity hooks need a store.");
@@ -67,6 +102,45 @@ export function createScimIdentityHooks({
     ? (tx, input) => credentialRevocations.revokeAll(tx, input)
     : (tx, input) => tx.apiKeys.revokeAll(input);
   return Object.freeze({
+    /**
+     * DG-400 S3, linking (contract "Linking"): a SCIM create whose primary
+     * email equals the address of an engine user links to it, with profile
+     * mode `manage`, only when that user has exactly one account, of the
+     * deployment's single sign-on provider, carries the asserted-email
+     * marker for that address, is not the owner and has no SCIM source yet.
+     * Anything else is `create`, which the plugin answers 409 `uniqueness`
+     * when the address is taken. The plugin checks a tombstone first, so a
+     * person the directory deleted earlier links back without this hook.
+     */
+    async resolveUser(input, context) {
+      const create = { action: "create" };
+      const database = context?.database;
+      const email = normalEmail(input?.resource?.primaryEmail);
+      if (!email || typeof ssoProviderId !== "string") return create;
+      const user = await database.findOne({
+        model: "user",
+        where: [{ field: "email", value: email }],
+      });
+      if (!user || user.atlasOwner === true) return create;
+      const accounts = await database.findMany({
+        model: "account",
+        where: [{ field: "userId", value: user.id }],
+        limit: 2,
+      });
+      if (accounts.length !== 1 || accounts[0].providerId !== ssoProviderId)
+        return create;
+      const marker = await database.findOne({
+        model: ASSERTED_EMAIL_MODEL,
+        where: [{ field: "userId", value: user.id }],
+      });
+      if (marker?.email !== email) return create;
+      const scimUser = await database.findOne({
+        model: "scimUser",
+        where: [{ field: "userId", value: user.id }],
+      });
+      if (scimUser) return create;
+      return { action: "link", userId: user.id, profile: "manage" };
+    },
     async reconcileUser(input, context) {
       const tokenId = currentScimTokenId();
       const requestId = currentRequestId() ?? randomUUID();
@@ -82,6 +156,14 @@ export function createScimIdentityHooks({
         await context.database.deleteMany({
           model: SSO_MEMBER_MODEL,
           where: [{ field: "userId", value: userId }],
+        });
+      // S3: the directory asserted the primary email of the SCIM user that
+      // owns the person's profile; recorded when the engine user carries it.
+      else if (typeof input.profileSourceId === "string")
+        await recordScimEmail(context.database, {
+          userId,
+          scimUserId: input.profileSourceId,
+          at: new Date(clock()),
         });
       await store.transaction(
         async (tx) => {
@@ -140,4 +222,23 @@ export function createScimIdentityHooks({
       );
     },
   });
+}
+
+async function recordScimEmail(database, { userId, scimUserId, at }) {
+  const scimUser = await database.findOne({
+    model: "scimUser",
+    where: [{ field: "id", value: scimUserId }],
+  });
+  const user = await database.findOne({
+    model: "user",
+    where: [{ field: "id", value: userId }],
+  });
+  const email = normalEmail(scimUser?.primaryEmail);
+  if (
+    !email ||
+    scimUser.userId !== userId ||
+    normalEmail(user?.email) !== email
+  )
+    return;
+  await recordAssertedEmail(database, { userId, email, source: "scim", at });
 }

@@ -100,6 +100,7 @@ async function signInRig(
     verification: [],
     passkey: [],
     atlasSsoMember: [],
+    atlasAssertedEmail: [],
   };
   const lookups = [];
   const sent = [];
@@ -368,6 +369,7 @@ test("sso network: the engine installs the wrapper on the global fetch before it
           verification: [],
           passkey: [],
           atlasSsoMember: [],
+          atlasAssertedEmail: [],
         }),
       sso: async () => ({
         sso: (options) => {

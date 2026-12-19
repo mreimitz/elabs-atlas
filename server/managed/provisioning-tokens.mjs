@@ -279,6 +279,25 @@ export function createProvisioningTokenServices(config) {
 }
 
 /**
+ * DG-400 S3: whether SCIM is in use, that is whether the tenant ever created
+ * a provisioning token (contract "Groups decide admission": from the first
+ * token on; revoking every token does not switch back). `() => boolean`,
+ * read through the Atlas store; once true it stays true in this process
+ * without another read, since tokens are never deleted. A failed read is
+ * thrown, never answered as false.
+ */
+export function createScimInUse({ store, tenantId }) {
+  let inUse = false;
+  return async () => {
+    if (inUse) return true;
+    inUse = await store.read((tx) =>
+      tx.provisioningTokens.anyCreated({ tenantId }),
+    );
+    return inUse;
+  };
+}
+
+/**
  * The token lookup the SCIM adapter and the plugin's verifier call
  * (`lookupToken` of identity-port/scim.mjs): `({prefix, secretHash}) =>
  * {id, secretHash, expiresAt, revokedAt}` or null. Records the last use

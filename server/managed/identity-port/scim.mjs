@@ -128,8 +128,13 @@ function resourceType(pathname) {
 
 /**
  * The request-scoped context of one SCIM request that passed the adapter's
- * token check: `{ tokenId }`. Slice S2's `identity.reconcileUser` reads the
- * token ID for its audit from here; outside a request there is no store.
+ * token check: `{ tokenId, admissionChanges }`. Slice S2's
+ * `identity.reconcileUser` reads the token ID for its audit from here; slice
+ * S3's projection records each person it reconciled in `admissionChanges`
+ * (a Map by engine user ID of the decision before the request and after its
+ * last write), which the mount hands to
+ * `projection.afterCommit` once the engine answered with success. Outside a
+ * request there is no store.
  */
 export const scimRequestContext = new AsyncLocalStorage();
 
@@ -143,6 +148,17 @@ export function currentScimTokenId() {
   if (typeof tokenId !== "string" || tokenId === "")
     throw new Error("No verified SCIM request is running.");
   return tokenId;
+}
+
+/**
+ * The admission changes of the SCIM request running now (see
+ * scimRequestContext). Throws outside one, as currentScimTokenId does.
+ */
+export function currentScimAdmissionChanges() {
+  const changes = scimRequestContext.getStore()?.admissionChanges;
+  if (!(changes instanceof Map))
+    throw new Error("No verified SCIM request is running.");
+  return changes;
 }
 
 /** SHA-256 of a provisioning secret, as the token table stores it. */
@@ -242,7 +258,16 @@ export function scimPluginOptions({
       },
     },
     ...(identity ? { identity } : {}),
-    ...(projection ? { projection } : {}),
+    // The plugin gets the projection's two hooks; `afterCommit` is Atlas's
+    // own (the mount calls it).
+    ...(projection
+      ? {
+          projection: {
+            ...(projection.roles ? { roles: projection.roles } : {}),
+            reconcileUser: projection.reconcileUser,
+          },
+        }
+      : {}),
   };
 }
 
@@ -584,10 +609,32 @@ export function createScimMount({
             ...(write ? { body } : {}),
           },
         );
-        const engineAnswer = await scimRequestContext.run(
-          Object.freeze({ tokenId: verified.id }),
-          () => engineHandle(request),
+        const context = Object.freeze({
+          tokenId: verified.id,
+          admissionChanges: new Map(),
+        });
+        const engineAnswer = await scimRequestContext.run(context, () =>
+          engineHandle(request),
         );
+        // DG-400 S3: the admission audit, only after the engine committed
+        // (a success answer). A retried engine transaction records each
+        // person once, with the last attempt's decision. The engine's change
+        // stands even if the audit fails: that is logged, never answered.
+        if (
+          engineAnswer?.ok === true &&
+          context.admissionChanges.size > 0 &&
+          typeof projection?.afterCommit === "function"
+        ) {
+          try {
+            await projection.afterCommit(context);
+          } catch (error) {
+            logSafely(log, {
+              event: "scim-admission-audit-failed",
+              tokenId: verified.id,
+              errorClass: errorClass(error),
+            });
+          }
+        }
         return sendEngineAnswer(res, engineAnswer);
       }
     },

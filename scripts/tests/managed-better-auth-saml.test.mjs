@@ -110,6 +110,7 @@ async function setup(t, { protocol = "saml" } = {}) {
     verification: [],
     passkey: [],
     atlasSsoMember: [],
+    atlasAssertedEmail: [],
   };
   const sso =
     protocol === "saml"

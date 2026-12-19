@@ -801,6 +801,71 @@ test("the verified token ID is in the async context only inside the request", as
   assert.throws(() => currentScimTokenId());
 });
 
+test("DG-400 S3: the admission audit runs after a success answer only, with the request's changes; its failure is logged, never answered", async () => {
+  const runs = [];
+  let fail = false;
+  const logs = [];
+  const projection = {
+    async afterCommit(context) {
+      runs.push({
+        tokenId: context.tokenId,
+        changes: [...context.admissionChanges.keys()],
+      });
+      if (fail) throw new RangeError("audit down");
+    },
+  };
+  const mountWith = (status, change = true) =>
+    createScimMount({
+      adapter: NATIVE,
+      lookupToken: async ({ secretHash }) =>
+        secretHash.equals(HASH) ? activeRow() : null,
+      engineHandle: async () => {
+        if (change)
+          scimRequestContext.getStore().admissionChanges.set("user-1", {});
+        return okAnswer(status);
+      },
+      origin: ORIGIN,
+      log: (entry) => logs.push(entry),
+      now: () => 1_800_000_000_000,
+      projection,
+    });
+  const send = async (mount) => {
+    const res = fakeRes();
+    await mount.handle({
+      req: fakeReq({
+        method: "POST",
+        headers: writeHeaders(),
+        body: "{}",
+      }),
+      res,
+    });
+    return res;
+  };
+  assert.equal((await send(mountWith(201))).status, 201);
+  assert.deepEqual(runs, [{ tokenId: TOKEN_ID, changes: ["user-1"] }]);
+  // An engine failure (rolled back): no audit.
+  assert.equal((await send(mountWith(409))).status, 409);
+  assert.equal(runs.length, 1);
+  // Nothing changed: no audit.
+  assert.equal((await send(mountWith(200, false))).status, 200);
+  assert.equal(runs.length, 1);
+  // The audit fails: the engine's answer stands, the failure is logged.
+  fail = true;
+  assert.equal((await send(mountWith(201))).status, 201);
+  assert.equal(runs.length, 2);
+  const failed = logs.filter(
+    (entry) => entry.event === "scim-admission-audit-failed",
+  );
+  assert.deepEqual(failed, [
+    {
+      event: "scim-admission-audit-failed",
+      tokenId: TOKEN_ID,
+      errorClass: "RangeError",
+    },
+  ]);
+  assert.equal(JSON.stringify(logs).includes("audit down"), false);
+});
+
 test("the verifier (second layer) answers the one connection with all four scopes, only for the adapter's token", async () => {
   let row = activeRow({ expiresAt: new Date(Date.now() + 3_600_000) });
   const lookups = [];
@@ -857,16 +922,28 @@ test("the verifier (second layer) answers the one connection with all four scope
     null,
   );
   assert.equal(lookups.length, before);
-  // Injection points for S2 and S3 pass through untouched.
+  // Injection points for S2 and S3: the identity hooks pass through
+  // untouched; the plugin gets the projection's two hooks, never Atlas's
+  // own afterCommit (the mount calls that).
   const identity = { reconcileUser: async () => {} };
-  const projection = { reconcileUser: async () => {} };
+  const roles = { map: () => [], exists: () => false };
+  const projection = {
+    roles,
+    reconcileUser: async () => {},
+    afterCommit: async () => {},
+  };
   const filled = scimPluginOptions({
     lookupToken: async () => null,
     identity,
     projection,
   });
   assert.equal(filled.identity, identity);
-  assert.equal(filled.projection, projection);
+  assert.deepEqual(Object.keys(filled.projection).sort(), [
+    "reconcileUser",
+    "roles",
+  ]);
+  assert.equal(filled.projection.roles, roles);
+  assert.equal(filled.projection.reconcileUser, projection.reconcileUser);
 });
 
 test("the scim-request log line names method, resource type, status, token ID and duration, never a secret", async () => {

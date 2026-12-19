@@ -154,7 +154,7 @@ function setup({ google = GOOGLE, admission = fakeAdmission(), sso } = {}) {
     session: [],
     account: [],
     verification: [],
-    ...(sso ? { atlasSsoMember: [] } : {}),
+    ...(sso ? { atlasSsoMember: [], atlasAssertedEmail: [] } : {}),
   };
   const config = validateBetterAuthIdentityConfig(
     betterAuthInput({ ...(google ? { google } : {}), ...(sso ? { sso } : {}) }),

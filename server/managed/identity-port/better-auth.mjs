@@ -26,7 +26,10 @@ import { postgresPoolOptions } from "../postgres-options.mjs";
 import { isNavigation } from "../http.mjs";
 import { normaliseInvitationEmail } from "../repositories/administration.mjs";
 import { StoreError } from "../store-errors.mjs";
-import { createProvisioningTokenLookup } from "../provisioning-tokens.mjs";
+import {
+  createProvisioningTokenLookup,
+  createScimInUse,
+} from "../provisioning-tokens.mjs";
 // The engine's password bounds and hasher, shared with setup (DG-401).
 import {
   PASSWORD_MAX,
@@ -49,7 +52,11 @@ import {
   SCIM_ENDPOINTS,
   scimRequestContext,
 } from "./scim.mjs";
-import { createScimIdentityHooks } from "./scim-deactivation.mjs";
+import {
+  createScimIdentityHooks,
+  recordAssertedEmail,
+} from "./scim-deactivation.mjs";
+import { createScimAdmissionProjection } from "./scim-admission.mjs";
 
 /**
  * The Better Auth adapter of the identity port (DG-397, contract D6;
@@ -1757,6 +1764,12 @@ export function createBetterAuthEngine({
           request: networkSeams.request,
         })
       : null;
+  // DG-400 S3: whether SCIM is in use, only with the SCIM plugin mounted
+  // (single sign-on and native transactions) and a seam that can tell.
+  const scimInUse = (scimMount) =>
+    scimMount?.mounted === true && typeof scimSeam?.inUse === "function"
+      ? scimSeam.inUse
+      : null;
   let pending = null;
   // DG-398: the mail port, attached after composition built it (it needs
   // the identity's directory, so it comes later).
@@ -1851,12 +1864,14 @@ export function createBetterAuthEngine({
           log: scimSeam.log,
           ...(scimSeam.now ? { now: scimSeam.now } : {}),
           ...(scimSeam.identity ? { identity: scimSeam.identity } : {}),
+          ...(scimSeam.projection ? { projection: scimSeam.projection } : {}),
         });
       }
       auth = betterAuth(
         betterAuthOptions(config, store, {
           ...pluginSet,
           scimPlugin: scimMount?.plugin ?? null,
+          scimInUse: scimInUse(scimMount),
         }),
       );
       return { auth, pool, scimMount, context: await auth.$context };
@@ -1912,16 +1927,29 @@ export function createBetterAuthEngine({
       await (await engine()).context.internalAdapter.deleteSession(token);
     },
     async user(id) {
-      const { context } = await engine();
+      const { context, scimMount } = await engine();
       const user = await context.internalAdapter.findUserById(id);
       if (!user) return null;
       // DG-399: the single sign-on admission, read only while configured.
-      const member = config.sso
+      let member = config.sso
         ? await context.adapter.findOne({
             model: SSO_MEMBER_MODEL,
             where: [{ field: "userId", value: user.id }],
           })
         : null;
+      // DG-400 S3: while SCIM is in use a decision counts only with an
+      // active SCIM user, so a decision an earlier claim wrote admits no one.
+      const inUse = scimInUse(scimMount);
+      if (member && inUse && (await inUse())) {
+        const active = await context.adapter.findOne({
+          model: "scimUser",
+          where: [
+            { field: "userId", value: user.id },
+            { field: "active", value: true },
+          ],
+        });
+        if (!active) member = null;
+      }
       return {
         id: user.id,
         name: user.name,
@@ -2241,6 +2269,39 @@ export function ssoGroupDecision(sso, claim, { saml = false } = {}) {
 }
 
 /**
+ * DG-400 S3: whether the engine user has a SCIM decision that admits them:
+ * the admission decision (SSO_MEMBER_MODEL) and an active SCIM user. With
+ * SCIM in use only the projection (scim-admission.mjs) writes the decision.
+ */
+async function scimAdmitted(database, userId) {
+  const member = await database.findOne({
+    model: SSO_MEMBER_MODEL,
+    where: [{ field: "userId", value: userId }],
+  });
+  if (!member) return false;
+  const active = await database.findOne({
+    model: "scimUser",
+    where: [
+      { field: "userId", value: userId },
+      { field: "active", value: true },
+    ],
+  });
+  return Boolean(active);
+}
+
+/**
+ * DG-400 S3: the address the identity provider signed in this sign-in, or
+ * "": over OIDC the verified ID token's `email` claim (never the user info
+ * answer), over SAML the signed assertion's address.
+ */
+function signedSsoEmail(input, samlMode) {
+  const value = samlMode
+    ? input?.providerUser?.email
+    : input?.verifiedIdTokenClaims?.email;
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
+/**
  * DG-399: the single sign-on plugin's `resolveUser`, called with the
  * verified ID token's claims inside the engine's sign-in transaction before
  * the engine writes anything. Groups come only from the signed ID token's
@@ -2257,8 +2318,19 @@ export function ssoGroupDecision(sso, claim, { saml = false } = {}) {
  * - A new admitted person: Atlas creates the engine user and its member row
  *   here (the user hook refuses every other creation) and the engine links
  *   the provider account to that user.
+ *
+ * DG-400 S3: an admitted sign-in records the asserted-email marker when the
+ * signed address (signedSsoEmail) equals the engine user's address. While
+ * SCIM is in use (`scimInUse()`, from the first provisioning token on) the
+ * claim no longer decides and the sign-in writes no decision: only a person
+ * with a SCIM decision and an active SCIM user is admitted (scimAdmitted),
+ * and a new account whose signed address equals the address of a
+ * directory-provisioned engine user without any account (not the owner)
+ * links to that user, keeping the directory's name and email (`preserve`);
+ * every other new account is refused. The break-glass owner signs in with a
+ * password and is not affected.
  */
-export function resolveSsoUser(config, clock = Date.now) {
+export function resolveSsoUser(config, clock = Date.now, { scimInUse } = {}) {
   const refuse = (code) => ({ action: "reject", code });
   return async (input, { database }) => {
     const sso = config.sso;
@@ -2266,15 +2338,6 @@ export function resolveSsoUser(config, clock = Date.now) {
     // The engine resolves only the configured protocol's provider.
     if ((input?.protocol === "saml") !== samlMode)
       return refuse("access_denied");
-    // OIDC: the signed ID token's claim (a list). SAML (B1): the signed
-    // assertion's attribute, one value or several.
-    const { administrator, admitted } = ssoGroupDecision(
-      sso,
-      samlMode
-        ? input?.providerAttributes?.[sso.groupsClaim]
-        : input?.verifiedIdTokenClaims?.[sso.groupsClaim],
-      { saml: samlMode },
-    );
     const accountId = input?.accountKey?.accountId;
     if (typeof accountId !== "string" || !accountId)
       return refuse("access_denied");
@@ -2288,12 +2351,77 @@ export function resolveSsoUser(config, clock = Date.now) {
         { field: "accountId", value: accountId },
       ],
     });
+    const decidedAt = new Date(clock());
+    const signed = signedSsoEmail(input, samlMode);
+    const email =
+      typeof input?.providerUser?.email === "string"
+        ? input.providerUser.email.trim().toLowerCase()
+        : "";
+    // The marker, for an admitted sign-in whose signed address equals the
+    // engine user's stored one.
+    const assert = async (user) => {
+      if (signed && signed === String(user?.email ?? "").toLowerCase())
+        await recordAssertedEmail(database, {
+          userId: user.id,
+          email: signed,
+          source: "sso",
+          at: decidedAt,
+        });
+    };
+    if (typeof scimInUse === "function" && (await scimInUse())) {
+      if (account) {
+        if (!(await scimAdmitted(database, account.userId)))
+          return refuse("access_denied");
+        await assert(
+          await database.findOne({
+            model: "user",
+            where: [{ field: "id", value: account.userId }],
+          }),
+        );
+        return { action: "continue" };
+      }
+      if (!email) return refuse("access_denied");
+      const provisioned = await database.findOne({
+        model: "user",
+        where: [{ field: "email", value: email }],
+      });
+      if (!provisioned) return refuse("access_denied");
+      const [other, scimUser] = await Promise.all([
+        database.findOne({
+          model: "account",
+          where: [{ field: "userId", value: provisioned.id }],
+        }),
+        database.findOne({
+          model: "scimUser",
+          where: [{ field: "userId", value: provisioned.id }],
+        }),
+      ]);
+      if (
+        provisioned.atlasOwner === true ||
+        other ||
+        !scimUser ||
+        signed !== email
+      )
+        return refuse("account_not_linked");
+      if (!(await scimAdmitted(database, provisioned.id)))
+        return refuse("access_denied");
+      await assert(provisioned);
+      return { action: "link", userId: provisioned.id, profile: "preserve" };
+    }
+    // OIDC: the signed ID token's claim (a list). SAML (B1): the signed
+    // assertion's attribute, one value or several.
+    const { administrator, admitted } = ssoGroupDecision(
+      sso,
+      samlMode
+        ? input?.providerAttributes?.[sso.groupsClaim]
+        : input?.verifiedIdTokenClaims?.[sso.groupsClaim],
+      { saml: samlMode },
+    );
     if (!admitted) {
       const outcome = ssoOutcome.getStore();
       if (account && outcome) outcome.refusedUserId = account.userId;
       return refuse("access_denied");
     }
-    const decidedAt = new Date(clock());
     if (account) {
       const member = await database.findOne({
         model: SSO_MEMBER_MODEL,
@@ -2310,12 +2438,14 @@ export function resolveSsoUser(config, clock = Date.now) {
           where: [{ field: "id", value: member.id }],
           update: { administrator, decidedAt },
         });
+      await assert(
+        await database.findOne({
+          model: "user",
+          where: [{ field: "id", value: account.userId }],
+        }),
+      );
       return { action: "continue" };
     }
-    const email =
-      typeof input?.providerUser?.email === "string"
-        ? input.providerUser.email.trim().toLowerCase()
-        : "";
     if (!email) return refuse("access_denied");
     const taken = await database.findOne({
       model: "user",
@@ -2342,6 +2472,7 @@ export function resolveSsoUser(config, clock = Date.now) {
       model: SSO_MEMBER_MODEL,
       data: { userId: user.id, administrator, decidedAt },
     });
+    await assert(user);
     return { action: "link", userId: user.id, profile: "preserve" };
   };
 }
@@ -2601,7 +2732,7 @@ function ssoProtocolPlugin(config, sso, clock, resolveUser) {
       },
     ],
     trustEmailVerified: false,
-    resolveUser: resolveSsoUser(config, clock),
+    resolveUser: resolveUser ?? resolveSsoUser(config, clock),
   });
 }
 /**
@@ -2982,6 +3113,7 @@ export function betterAuthOptions(
     messages,
     clock = Date.now,
     scimPlugin = null,
+    scimInUse = null,
   } = {},
 ) {
   if (typeof passkey !== "function")
@@ -3149,7 +3281,18 @@ export function betterAuthOptions(
       passkeyPlugin(config, passkey),
       ...(config.sso
         ? [
-            ssoPlugin(config, sso, clock),
+            // DG-400 S3: while SCIM is in use the groups decide, not the
+            // claim; only with the SCIM plugin mounted.
+            ssoPlugin(
+              config,
+              sso,
+              clock,
+              resolveSsoUser(
+                config,
+                clock,
+                scimPlugin && scimInUse ? { scimInUse } : {},
+              ),
+            ),
             ssoMemberPlugin(),
             assertedEmailPlugin(),
           ]
@@ -3244,6 +3387,19 @@ export function createBetterAuthIdentity({
                 tenantId: config.tenantId,
                 clock,
                 credentialRevocations,
+                ssoProviderId:
+                  config.sso.protocol === "saml"
+                    ? SAML_PROVIDER_ID
+                    : SSO_PROVIDER_ID,
+              }),
+              // S3: the groups decide admission while SCIM is in use.
+              inUse: createScimInUse({ store, tenantId: config.tenantId }),
+              projection: createScimAdmissionProjection({
+                sso: config.sso,
+                store,
+                tenantId: config.tenantId,
+                clock,
+                log: scimLog,
               }),
             },
           }

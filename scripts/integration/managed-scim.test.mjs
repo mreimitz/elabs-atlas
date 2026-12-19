@@ -25,6 +25,7 @@ import { migrateManaged } from "../migrate-managed.mjs";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
 import { validateDevelopmentBetterAuthIdentityConfig } from "../../server/managed/identity-config.mjs";
 import {
+  createBetterAuthDirectory,
   createBetterAuthEngine,
   createBetterAuthIdentity,
 } from "../../server/managed/identity-port/better-auth.mjs";
@@ -37,7 +38,7 @@ import {
 import { createCredentialRevocations } from "../../server/managed/identity.mjs";
 import { betterAuthInput } from "../tests/helpers/better-auth-fake.mjs";
 import { startOidcProvider } from "../tests/helpers/oidc-provider.mjs";
-import { callRoute } from "../tests/helpers/webauthn.mjs";
+import { callRoute, jar } from "../tests/helpers/webauthn.mjs";
 import { FRESH_MIGRATION } from "./migration-expectations.mjs";
 
 const connectionString = process.env.ATLAS_DB_TEST_URL;
@@ -299,6 +300,37 @@ test("SCIM on PostgreSQL: tokens in public, the plugin's tables in auth, the run
       );
       assert.equal(await count('"auth"."scimGroup"'), 1);
       assert.equal(await count('"auth"."scimGroupMember"'), 1);
+      // DG-400 S3: the group's externalId is an admission group, so the
+      // engine's admission decision for Pat is written in the same SCIM
+      // transaction and audited once, after it committed, by the token's
+      // creator.
+      assert.deepEqual(
+        (
+          await db.query(
+            'SELECT "administrator" FROM "auth"."atlasSsoMember" WHERE "userId"=$1',
+            [engineUserId],
+          )
+        ).rows,
+        [{ administrator: false }],
+      );
+      assert.deepEqual(
+        (
+          await db.query(
+            "SELECT actor_id,resource_id,details FROM audit WHERE action='scim.admission.change'",
+          )
+        ).rows,
+        [
+          {
+            actor_id: adminId,
+            resource_id: tenantId,
+            details: {
+              userId: engineUserId,
+              admitted: true,
+              administrator: false,
+            },
+          },
+        ],
+      );
     },
   );
 
@@ -382,10 +414,7 @@ test("SCIM on PostgreSQL: tokens in public, the plugin's tables in auth, the run
       await addSession();
       await addKey();
       await addKey();
-      await db.query(
-        `INSERT INTO "auth"."atlasSsoMember"("userId","administrator","decidedAt") VALUES($1,false,now())`,
-        [engineUserId],
-      );
+      // The engine's admission decision is the group's (S3, above).
       assert.deepEqual(await patState(), {
         sessions: 2,
         keys: 2,
@@ -464,7 +493,9 @@ test("SCIM on PostgreSQL: tokens in public, the plugin's tables in auth, the run
         suspended_keys: 2,
         blocks: 0,
         audits: 2,
-        members: 0,
+        // S3: active again and still in the admission group, so SCIM
+        // decides the admission again.
+        members: 1,
         suspended: true,
       });
       const [audit] = (
@@ -495,10 +526,7 @@ test("SCIM on PostgreSQL: tokens in public, the plugin's tables in auth, the run
     async () => {
       await addSession();
       await addKey();
-      await db.query(
-        `INSERT INTO "auth"."atlasSsoMember"("userId","administrator","decidedAt") VALUES($1,false,now())`,
-        [engineUserId],
-      );
+      // Pat's admission decision is SCIM's since the reactivation (S3).
       // The block's insert fails (a trigger installed for this test only),
       // after the sessions and keys were revoked in the same transaction.
       await db.query(`
@@ -651,6 +679,419 @@ test("SCIM on PostgreSQL: tokens in public, the plugin's tables in auth, the run
       );
       assert.equal(res.status, 200, res.body);
       assert.deepEqual(await patState(), before);
+    },
+  );
+
+  // DG-400 S3: SCIM groups decide admission and linking. From here on the
+  // deployment has a provisioning token, so the single sign-on claim no
+  // longer admits anyone: only SCIM's decision does.
+  const PREFIX = "/api/identity/better-auth";
+  const scimUserOf = async (scimId) =>
+    (
+      await db.query('SELECT "userId" FROM "auth"."scimUser" WHERE id=$1', [
+        scimId,
+      ])
+    ).rows[0].userId;
+  const memberOf = async (engineId) =>
+    (
+      await db.query(
+        'SELECT "administrator" FROM "auth"."atlasSsoMember" WHERE "userId"=$1',
+        [engineId],
+      )
+    ).rows;
+  const admissionAudits = async (engineId) =>
+    (
+      await db.query(
+        "SELECT actor_id,resource_id,details FROM audit WHERE action='scim.admission.change' AND details->>'userId'=$1 ORDER BY created_at, id",
+        [engineId],
+      )
+    ).rows.map((row) => {
+      assert.equal(row.actor_id, adminId);
+      assert.equal(row.resource_id, tenantId);
+      return [row.details.admitted, row.details.administrator];
+    });
+  const groupBody = (displayName, externalId, members) =>
+    JSON.stringify({
+      schemas: ["urn:ietf:params:scim:schemas:core:2.0:Group"],
+      displayName,
+      ...(externalId ? { externalId } : {}),
+      members: members.map((value) => ({ value })),
+    });
+  const createScimUser = async (email, externalId) => {
+    const res = await call(identity, "POST", `${SCIM_BASE}/Users`, {
+      secret: token.secret,
+      body: user(email, externalId),
+    });
+    assert.equal(res.status, 201, res.body);
+    const scimId = JSON.parse(res.body).id;
+    return { scimId, engineId: await scimUserOf(scimId) };
+  };
+  let kim;
+  let adminsGroup;
+
+  await t.test(
+    "S3: SCIM groups decide admission by externalId only, audited once per change",
+    async () => {
+      kim = await createScimUser("kim@example.test", "ext-kim");
+      assert.deepEqual(await memberOf(kim.engineId), []);
+      // SCIM recorded the address it asserted for Kim.
+      assert.deepEqual(
+        (
+          await db.query(
+            'SELECT "email","source" FROM "auth"."atlasAssertedEmail" WHERE "userId"=$1',
+            [kim.engineId],
+          )
+        ).rows,
+        [{ email: "kim@example.test", source: "scim" }],
+      );
+      const created = await call(identity, "POST", `${SCIM_BASE}/Groups`, {
+        secret: token.secret,
+        body: groupBody("Atlas admins", "atlas-admins", [kim.scimId]),
+      });
+      assert.equal(created.status, 201, created.body);
+      adminsGroup = JSON.parse(created.body).id;
+      assert.deepEqual(await memberOf(kim.engineId), [{ administrator: true }]);
+      assert.deepEqual(await admissionAudits(kim.engineId), [[true, true]]);
+
+      // A display name equal to an admission group, without externalId:
+      // no decision changes, nothing audited, the group is logged by ID.
+      const unnamed = await call(identity, "POST", `${SCIM_BASE}/Groups`, {
+        secret: token.secret,
+        body: groupBody("atlas-users", null, [kim.scimId]),
+      });
+      assert.equal(unnamed.status, 201, unnamed.body);
+      const unnamedId = JSON.parse(unnamed.body).id;
+      assert.deepEqual(await memberOf(kim.engineId), [{ administrator: true }]);
+      assert.equal((await admissionAudits(kim.engineId)).length, 1);
+      const unmatched = logs.filter(
+        (entry) => entry.event === "scim-group-unmatched",
+      );
+      assert.equal(unmatched.length, 1);
+      assert.equal(unmatched[0].reason, "no-external-id");
+      assert.equal(unmatched[0].groupId, unnamedId);
+      assert.equal(JSON.stringify(unmatched).includes("atlas-users"), false);
+
+      // Removed from the group: the decision is deleted and audited.
+      const removed = await call(
+        identity,
+        "PUT",
+        `${SCIM_BASE}/Groups/${adminsGroup}`,
+        {
+          secret: token.secret,
+          body: groupBody("Atlas admins", "atlas-admins", []),
+        },
+      );
+      assert.equal(removed.status, 200, removed.body);
+      assert.deepEqual(await memberOf(kim.engineId), []);
+      assert.deepEqual(await admissionAudits(kim.engineId), [
+        [true, true],
+        [false, false],
+      ]);
+      const back = await call(
+        identity,
+        "PUT",
+        `${SCIM_BASE}/Groups/${adminsGroup}`,
+        {
+          secret: token.secret,
+          body: groupBody("Atlas admins", "atlas-admins", [kim.scimId]),
+        },
+      );
+      assert.equal(back.status, 200, back.body);
+      assert.deepEqual(await memberOf(kim.engineId), [{ administrator: true }]);
+      // A SCIM write that changes no decision audits nothing.
+      const renamed = await call(
+        identity,
+        "PATCH",
+        `${SCIM_BASE}/Users/${kim.scimId}`,
+        {
+          secret: token.secret,
+          body: JSON.stringify({
+            schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+            Operations: [
+              { op: "replace", path: "name.givenName", value: "Kimberly" },
+            ],
+          }),
+        },
+      );
+      assert.equal(renamed.status, 200, renamed.body);
+      assert.equal((await admissionAudits(kim.engineId)).length, 3);
+    },
+  );
+
+  await t.test(
+    "S3: a group add for an inactive person writes no decision and audits nothing",
+    async () => {
+      // Pat is inactive (deactivated above).
+      assert.equal(await engineActive(), false);
+      const audits = (await admissionAudits(engineUserId)).length;
+      const res = await call(
+        identity,
+        "PUT",
+        `${SCIM_BASE}/Groups/${adminsGroup}`,
+        {
+          secret: token.secret,
+          body: groupBody("Atlas admins", "atlas-admins", [kim.scimId, userId]),
+        },
+      );
+      assert.equal(res.status, 200, res.body);
+      assert.deepEqual(await memberOf(engineUserId), []);
+      assert.equal((await admissionAudits(engineUserId)).length, audits);
+      assert.deepEqual(await memberOf(kim.engineId), [{ administrator: true }]);
+    },
+  );
+
+  // Single sign-on through the real engine and the fake OpenID provider.
+  const ssoRows = async () =>
+    (
+      await db.query(
+        'SELECT (SELECT count(*)::int FROM "auth"."user") AS users, (SELECT count(*)::int FROM "auth"."account") AS accounts, (SELECT count(*)::int FROM "auth"."atlasSsoMember") AS members, (SELECT count(*)::int FROM public.subjects) AS subjects',
+      )
+    ).rows[0];
+  const oidcSignIn = async (claims) => {
+    const login = await identity.beginLogin({ returnPath: "/" });
+    const state = new URL(login.authorizationUrl).searchParams.get("state");
+    const cookies = jar();
+    const begun = await call(identity, "POST", `${PREFIX}/sign-in/sso`, {
+      headers: {
+        origin: [ORIGIN],
+        "content-type": ["application/json"],
+      },
+      body: JSON.stringify({
+        providerId: "oidc",
+        callbackURL: `${PREFIX}/bridge?state=${state}`,
+      }),
+    });
+    assert.equal(begun.status, 200, begun.body);
+    cookies.take(begun.headers["Set-Cookie"]);
+    const granted = provider.authorize(JSON.parse(begun.body).url, claims);
+    const answer = await call(
+      identity,
+      "GET",
+      `${PREFIX}/sso/callback/oidc?code=${granted.code}&state=${granted.state}`,
+      { headers: { cookie: [cookies.header()] } },
+    );
+    cookies.take(answer.headers["Set-Cookie"]);
+    assert.equal(answer.status, 302, answer.body);
+    const landing = new URL(answer.headers.Location, ORIGIN).pathname;
+    if (landing !== `${PREFIX}/bridge`) return { landing };
+    const callbackUrl = await identity.betterAuth.bridge({
+      state,
+      bindingToken: login.cookies[0].value,
+      headers: new Headers({ cookie: cookies.header() }),
+    });
+    const result = await identity.completeLogin({
+      callbackUrl,
+      bindingToken: login.cookies[0].value,
+    });
+    return {
+      landing,
+      groupIds: result.actor.groupIds,
+      tokens: {
+        sessionToken: result.cookies[0].value,
+        csrfToken: result.cookies[1].value,
+      },
+    };
+  };
+  // The evidence every recheck reads (the 15-minute re-check asks it).
+  const recheck = (engineId) =>
+    createBetterAuthDirectory({
+      config,
+      engine: identity.betterAuth.engine,
+      clock: Date.now,
+    }).inspect(engineId);
+  const refusedSignIn = async (label, claims) => {
+    const before = await ssoRows();
+    const { landing } = await oidcSignIn(claims);
+    assert.equal(landing, `${PREFIX}/error`, label);
+    assert.deepEqual(await ssoRows(), before, label);
+  };
+
+  await t.test(
+    "S3: with a token, single sign-on admits by SCIM's decision, never by the claim, and links to the directory's person",
+    async () => {
+      // Kim (SCIM: administrator) signs in with no group in the claim: the
+      // new account links to Kim's engine user, keeping the directory's
+      // formatted name ("Pat Provisioned": the givenName PATCH above leaves
+      // name.formatted as it was), never the claim's; the sign-in writes no
+      // decision.
+      const before = await ssoRows();
+      const signedIn = await oidcSignIn({
+        sub: "kim-sub",
+        email: "kim@example.test",
+        name: "Kim From The Claim",
+        groups: [],
+      });
+      assert.equal(signedIn.landing, `${PREFIX}/bridge`);
+      const principal = await identity.authenticate(signedIn.tokens);
+      assert.ok(principal, "Kim has an Atlas session");
+      const after = await ssoRows();
+      assert.deepEqual(after, {
+        ...before,
+        accounts: before.accounts + 1,
+        subjects: before.subjects + 1,
+      });
+      assert.deepEqual(
+        (
+          await db.query(
+            'SELECT u."name", a."providerId", a."accountId" FROM "auth"."user" u JOIN "auth"."account" a ON a."userId"=u."id" WHERE u."id"=$1',
+            [kim.engineId],
+          )
+        ).rows,
+        [
+          {
+            name: "Pat Provisioned",
+            providerId: "oidc",
+            accountId: "kim-sub",
+          },
+        ],
+      );
+      assert.deepEqual(await memberOf(kim.engineId), [{ administrator: true }]);
+      // SCIM's administrator group makes Kim an Atlas administrator, at
+      // sign-in and at the re-check.
+      assert.equal(signedIn.groupIds.length, 2);
+      assert.ok(signedIn.groupIds.includes(identity.administratorGroupId));
+      assert.deepEqual(
+        (await recheck(kim.engineId)).groupIds,
+        signedIn.groupIds,
+      );
+      assert.deepEqual(
+        (
+          await db.query(
+            'SELECT "email","source" FROM "auth"."atlasAssertedEmail" WHERE "userId"=$1',
+            [kim.engineId],
+          )
+        ).rows,
+        [{ email: "kim@example.test", source: "sso" }],
+      );
+
+      // The claim admits nobody SCIM did not: a stranger in the admission
+      // group, and a provisioned person in no group.
+      await refusedSignIn("stranger with the admission claim", {
+        sub: "lee-sub",
+        email: "lee@example.test",
+        groups: ["atlas-users", "atlas-admins"],
+      });
+      const max = await createScimUser("max@example.test", "ext-max");
+      await refusedSignIn("provisioned without a group", {
+        sub: "max-sub",
+        email: "max@example.test",
+        groups: ["atlas-admins"],
+      });
+      // The admission group (created above) admits Max, refused above, as a
+      // member only.
+      const found = await call(
+        identity,
+        "GET",
+        `${SCIM_BASE}/Groups?filter=${encodeURIComponent('externalId eq "atlas-users"')}`,
+        { secret: token.secret },
+      );
+      assert.equal(found.status, 200, found.body);
+      const [usersGroup] = JSON.parse(found.body).Resources;
+      const added = await call(
+        identity,
+        "PATCH",
+        `${SCIM_BASE}/Groups/${usersGroup.id}`,
+        {
+          secret: token.secret,
+          body: JSON.stringify({
+            schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+            Operations: [
+              { op: "add", path: "members", value: [{ value: max.scimId }] },
+            ],
+          }),
+        },
+      );
+      assert.equal(added.status, 200, added.body);
+      const maxIn = await oidcSignIn({
+        sub: "max-sub",
+        email: "max@example.test",
+        groups: ["atlas-admins"],
+      });
+      assert.equal(maxIn.landing, `${PREFIX}/bridge`);
+      assert.equal(maxIn.groupIds.length, 1);
+      assert.ok(!maxIn.groupIds.includes(identity.administratorGroupId));
+      assert.deepEqual(await memberOf(max.engineId), [
+        { administrator: false },
+      ]);
+
+      // SCIM removes Kim from the group: the claim cannot keep Kim in.
+      const removed = await call(
+        identity,
+        "PUT",
+        `${SCIM_BASE}/Groups/${adminsGroup}`,
+        {
+          secret: token.secret,
+          body: groupBody("Atlas admins", "atlas-admins", [userId]),
+        },
+      );
+      assert.equal(removed.status, 200, removed.body);
+      // The next re-check ends Kim's admission, whatever the claim says.
+      await assert.rejects(recheck(kim.engineId));
+      await refusedSignIn("removed by SCIM, admitted by the claim", {
+        sub: "kim-sub",
+        email: "kim@example.test",
+        groups: ["atlas-admins"],
+      });
+    },
+  );
+
+  await t.test(
+    "S3: a SCIM create links to a single sign-on person with the asserted address, never to the owner, a password person or an unasserted address",
+    async () => {
+      const seed = async (
+        email,
+        { providerId = "oidc", marker = true, owner = false } = {},
+      ) => {
+        const id = randomUUID();
+        await db.query(
+          'INSERT INTO "auth"."user"("id","name","email","emailVerified","atlasOwner") VALUES($1,$2,$3,false,$4)',
+          [id, "Before Scim", email, owner],
+        );
+        await db.query(
+          'INSERT INTO "auth"."account"("accountId","providerId","userId","updatedAt") VALUES($1,$2,$3,now())',
+          [`${email}-sub`, providerId, id],
+        );
+        if (marker)
+          await db.query(
+            `INSERT INTO "auth"."atlasAssertedEmail"("userId","email","source","assertedAt") VALUES($1,$2,'sso',now())`,
+            [id, email],
+          );
+        return id;
+      };
+      const sam = await seed("sam@example.test");
+      const users = await count('"auth"."user"');
+      const linked = await createScimUser("sam@example.test", "ext-sam");
+      assert.equal(linked.engineId, sam);
+      assert.equal(await count('"auth"."user"'), users);
+      assert.deepEqual(
+        (await db.query('SELECT "name" FROM "auth"."user" WHERE id=$1', [sam]))
+          .rows,
+        [{ name: "Pat Provisioned" }],
+      );
+      for (const [label, email, options] of [
+        ["no marker", "nina@example.test", { marker: false }],
+        ["owner", "otto@example.test", { owner: true }],
+        ["password person", "pia@example.test", { providerId: "credential" }],
+        ["Google person", "gil@example.test", { providerId: "google" }],
+      ]) {
+        const id = await seed(email, options);
+        const res = await call(identity, "POST", `${SCIM_BASE}/Users`, {
+          secret: token.secret,
+          body: user(email, `ext-${label}`),
+        });
+        assertScimError(res, 409);
+        assert.equal(JSON.parse(res.body).scimType, "uniqueness", label);
+        assert.equal(
+          (
+            await db.query(
+              'SELECT count(*)::int AS n FROM "auth"."scimUser" WHERE "userId"=$1',
+              [id],
+            )
+          ).rows[0].n,
+          0,
+          label,
+        );
+      }
     },
   );
 

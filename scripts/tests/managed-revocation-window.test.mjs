@@ -1108,6 +1108,22 @@ test("every managed write transaction site is gated or a reviewed identity exemp
         exempted.push("SCIM deactivation and reactivation without a session");
         continue;
       }
+      // DG-400 S3: the audit of a SCIM request's admission changes, after
+      // the engine committed them. The identity provider's server sends no
+      // session; the request was authenticated by the provisioning token,
+      // whose creator is the audit actor. It writes only audit rows; the
+      // decision itself is the engine's (auth."atlasSsoMember"), and the
+      // person's access is decided at their next re-check. Matched by its
+      // exact opening.
+      if (
+        file === "identity-port/scim-admission.mjs" &&
+        /^\s*async\s*\(tx\)\s*=>\s*\{\s*const actorId = await tx\.provisioningTokens\.creator\(\{/.test(
+          args,
+        )
+      ) {
+        exempted.push("SCIM admission audit without a session");
+        continue;
+      }
       // DG-210: the notifier's delivery. It runs after the comment, lock or
       // review command that caused it committed (that command gated itself),
       // as no person, and writes only inbox rows (notification_entries); each
@@ -1348,6 +1364,8 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // DG-400 S2: the SCIM client's deactivation and reactivation (reviewed
     // exemption above).
     "identity-port/scim-deactivation.mjs": 1,
+    // DG-400 S3: the SCIM admission audit (reviewed exemption above).
+    "identity-port/scim-admission.mjs": 1,
     // The document export record (DG-141) and the DG-226 story PDF record
     // (recordStoryPdf); each gates directly with c.authenticate(tx).
     "export-records.mjs": 2,
@@ -1557,7 +1575,7 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   // daily pruning of a table's changes. DG-400 S1 one more: the SCIM
   // provisioning token's lookup and last-use record, which no session reaches.
   // DG-400 S2 one more: the SCIM client's deactivation and reactivation.
-  assert.equal(exempted.length, 63);
+  assert.equal(exempted.length, 64);
 });
 
 test("evidence time is taken before the first directory request", async () => {

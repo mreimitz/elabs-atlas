@@ -21,10 +21,10 @@ The first edition cannot be converted (DG-394) while 133 of its check files reac
 ## Milestones
 
 - [x] The edition's gap list (against the 0.1.0-rc.3 builder: 325 imports in 131 check files, plus 102 files with source-path probes) is classified: each name mapped to a kit capability or to a check rewrite that keeps the assertion; the mapping recorded as a finding ([2026-12-05 classification](../../../docs/findings/2026-12-05-dg-529-kit-gap-classification.md))
-- [ ] Compile and inspection: the kit publishes stable high-level observations for the compiler, catalog, story, theme and document assertions the checks make, available in the builder image
-- [ ] UI observation: a kit-owned test server and render surface (server-side and DOM rendering of named surfaces) that works in the builder without the source tree
-- [ ] Portable fixtures: dialect, story and presentation fixture views ship in the builder image; nothing in the kit stays source-checkout-only for these names
-- [ ] Builder completeness: the `presentation-fixtures` kit name resolves in the released builder (its file is missing from the 0.1.0-rc.3 image), and the authoring-package build and check command is available there for pack guidance checks
+- [x] Compile and inspection: the kit publishes stable high-level observations for the compiler, catalog, story, theme and document assertions the checks make, available in the builder image
+- [x] UI observation: a kit-owned test server and render surface (server-side and DOM rendering of named surfaces) that works in the builder without the source tree
+- [x] Portable fixtures: dialect, story and presentation fixture views ship in the builder image; nothing in the kit stays source-checkout-only for these names
+- [x] Builder completeness: the `presentation-fixtures` kit name resolves in the released builder (its file is missing from the 0.1.0-rc.3 image), and the authoring-package build and check command is available there for pack guidance checks
 - [ ] Released and proven: a release's builder runs the edition's checks with no kit refusal and the neutral pack's checks still on the kit alone; KIT_VERSION bumped as a minor version
 
 ## Owner decisions (2026-12-05)

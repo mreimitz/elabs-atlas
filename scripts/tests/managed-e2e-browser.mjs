@@ -493,6 +493,7 @@ import { runWhiteboardCombineWalk } from "./helpers/whiteboard-combine-walk.mjs"
 import { runWhiteboardEmbedClosingWalk } from "./helpers/whiteboard-embed-closing-walk.mjs";
 import { runWhiteboardWalkthroughWalk } from "./helpers/whiteboard-walkthrough-walk.mjs";
 import { runWhiteboardJourneyWalk } from "./helpers/whiteboard-journey-walk.mjs";
+import { runWhiteboardAccessWalk } from "./helpers/whiteboard-access-walk.mjs";
 import { runChartExportWalk } from "./helpers/chart-export-walk.mjs";
 import { releaseDesignText } from "./helpers/release-design.mjs";
 import { layeredWorkspace } from "./helpers/layered-workspace.mjs";
@@ -103957,6 +103958,39 @@ async function whiteboardJourneyWalk(origin, people) {
 }
 
 /**
+ * DG-544 (G9, G10, G11): whiteboard access. An author in dark creates, edits, arranges, connects,
+ * adds a step and exports a board with the keyboard alone, with focus visible after every action;
+ * a reader on a phone in both themes reads a board, a Story and a Document, every control at
+ * least 44 px and no sideways scroll; with reduced motion asked for, no transition or animation
+ * runs where the same steps move without it (scripts/tests/helpers/whiteboard-access-walk.mjs).
+ */
+async function whiteboardAccessWalk(origin, people) {
+  await runWhiteboardAccessWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    record,
+    verify,
+    shot,
+    folderPrincipal,
+    ownPrincipal,
+    personalRootId,
+    headOf,
+    productImageAsset,
+    solidPng,
+    wearTheme,
+    light: LIGHT,
+    dark: DARK,
+    phone: PHONE,
+    renderService: RENDER_SERVICE_CONFIGURED,
+    skip: (message) => {
+      report.skipped.push(message);
+      console.log(`SKIP ${message}`);
+    },
+  });
+}
+
+/**
  * DG-560: a chart's Export menu. A reader takes the chart as PNG, SVG, PDF, CSV and as one
  * offline page, each but the CSV recorded for the revision on screen; Edit offers no Export. The
  * offline page opens from disk without a network in both themes, on a desktop and a phone, with
@@ -108789,6 +108823,22 @@ function walkSteps(origin) {
       const giveBack = await withoutAdministrator(people.admin, PEOPLE.dana);
       try {
         await whiteboardJourneyWalk(origin, {
+          ...people,
+          ...(await author(w)),
+          reader: await w.page("dana"),
+          readerName: PEOPLE.dana,
+        });
+      } finally {
+        await giveBack();
+      }
+    }),
+    // DG-544: keyboard, phone and reduced-motion access.
+    step(whiteboardAccessWalk, async (w) => {
+      await starter(w);
+      const people = await w.admin();
+      const giveBack = await withoutAdministrator(people.admin, PEOPLE.dana);
+      try {
+        await whiteboardAccessWalk(origin, {
           ...people,
           ...(await author(w)),
           reader: await w.page("dana"),

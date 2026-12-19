@@ -665,6 +665,10 @@ export const TABLE_COVERAGE = Object.freeze({
     backup: "excluded",
     reason: "whether a person has seen the guide",
   },
+  home_setup_hidden: {
+    backup: "excluded",
+    reason: "that a person hid Home's setup list, not content",
+  },
 
   // Notices and feedback.
   home_featured: {

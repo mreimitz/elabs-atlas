@@ -151,7 +151,6 @@ try {
     );
   }
   if (keep) console.log(`database ${name} kept`);
-  if (HEAVY) await heavy(db, folders);
   const words = await pick(db);
   for (const [label, found] of Object.entries(words))
     console.log(
@@ -160,6 +159,9 @@ try {
 
   store = createPostgresStore({ connectionString: url.href, ssl: false });
   const policy = await policyFixture(store, db);
+  // After the policy fixture: the heavy fixture's publications name a real
+  // subject as their author, and a fresh load has none before it.
+  if (HEAVY) await heavy(db, folders);
   // The caller reads half of the folders (their publications).
   const scope = {
     drafts: [],

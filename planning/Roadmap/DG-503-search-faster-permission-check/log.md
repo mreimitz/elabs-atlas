@@ -1,5 +1,38 @@
 # Search: faster permission check for a results page Update Log
 
+## 2026-12-19
+
+* **Re-time on main** (lead request: milestone 6 on main with `scripts/search-timing.mjs`; tick it if it meets the landed numbers). Base main 14aa59e69; scratch container `dg503-retime-pg` (PostgreSQL 16.16, port 58302, removed afterwards); 21 rounds per case, 147 policy asks. The machine never reached load 3 (a wait of up to 7.5 minutes for it expired each time; desktop processes keep it at 6 to 20), so every number below was taken under load and is slower than a quiet machine would give. Whole search median/p95, then ladder and evidence alone median/p95, ms.
+
+  | Case | Plain, 10:07 (load 8.8 to 7.4) | Plain, 10:23 (load 10.9 to 20.6) | Heavy, 10:37 (load 6.4 to 7.7) | DG-500 before p95 (statements) |
+  | --- | --- | --- | --- | --- |
+  | one word | 53.8/85.0; 18.8/29.8 | 52.7/58.5; 19.0/20.0 | 54.9/59.0; 20.0/20.6 | 49.1 |
+  | two words | 48.9/52.9; 16.2/17.8 | 52.1/58.7; 16.7/19.8 | 48.3/51.4; 16.2/16.9 | 32.7 |
+  | three words | 48.6/55.6; 14.3/15.7 | 46.5/51.9; 13.7/17.3 | 43.4/45.4; 12.6/14.3 | 22.3 |
+  | a word in every document | 118.7/134.7; 85.5/93.6 | 130.7/222.9; 88.0/144.6 | 126.1/149.5; 93.5/111.0 | 95.1 |
+  | a two-letter prefix | 120.9/131.1; 87.5/98.9 | 150.9/188.3; 103.7/127.6 | 130.7/171.7; 98.4/128.5 | 136.0 |
+  | a typo | 62.5/69.4; 29.3/35.2 | 81.9/95.0; 37.8/49.1 | 108.1/335.9; 51.1/160.7 | 71.1 |
+  | a question | 136.8/145.0; 103.6/108.0 | 153.2/205.9; 112.0/146.8 | 130.9/135.1; 98.8/101.6 | 225.0 |
+  | policy page alone | 33.3/41.7 | 37.9/64.0 | 32.4/62.7 | |
+
+  The heavy fixture: 1998 rows pin 20 parts, one part published 600 times (`ATLAS_TIMING_HEAVY=1`, on a template copy of the second plain run's kept database). Every statements median on it is at most DG-500's before p95, the closest being a word in every document (93.5 against 95.1), so milestone 6 is ticked. The bound itself is unchanged since round 2 (5c9d7eae); the rows it leaves out are pinned by `scripts/integration/managed-search-closure.test.mjs`, not run again here. Each run exits 1 only on DG-480's whole-search targets, which milestone 4 owns.
+* **Fix to the timing script**: a fresh heavy run crashed (`TypeError: Cannot read properties of undefined (reading 'id')` in `heavy()`), because the heavy fixture's publications name a subject as author and a fresh database has none before the policy fixture creates one; the 2026-12-01 runs reused a kept database. `heavy()` now runs after `policyFixture`.
+* **Where the policy page's 32 ms goes** (scratch profiler, git-ignored: it times every `pg` round trip by statement and by connection over 150 asks of the timing script's policy page, on the kept plain database; load about 10). Wall median 31.5 to 33.2 ms. The comment search runs beside it on its own connection and transaction (`searchCommentsAside`), so it is off the critical path: with `withoutComments` the wall stays 31.5 to 33.0 ms. On the main connection, 19 round trips take 23.8 to 25.1 ms together, and 7.5 to 8 ms is program work and waits.
+
+  | Group | Statements on the main connection | Median ms |
+  | --- | --- | --- |
+  | search statements | the ladder twice (6.0 to 6.2 together), the query words (0.4 to 0.9), the evidence (0.7 to 0.8), the index-ready check (0.4) | about 8.5 |
+  | permission check | closure walk (4.5), publication set (4.3), record prefetch (2.2), folder facts (0.8), document id page (0.5), tags (0.4) | about 12.5 |
+  | transaction and session | BEGIN (0.3), lock and statement settings (0.4), the epoch with its advisory lock (0.35 to 0.8), the session (0.8 to 1.6), ROLLBACK (0.3) | about 3 to 4.5 |
+  | savepoint seam | SAVEPOINT plus settings and RELEASE plus restore, twice | about 3.5 to 4.2 |
+
+  A bare BEGIN costs 0.3 ms at this load, so 19 sequential round trips cost about 6 to 8 ms before any statement does work. A whole service search, which is what "policy page alone" measures, cannot reach about 5 ms; the permission check proper (six statements, about 12.5 ms, plus its share of the program work) is the part the milestone's wording names.
+* **Proposal for milestone 4 (not applied; the lead decides)**: the 5 ms figure came from DG-480's breakdown, which counted the whole service search as the permission check, and the 20 ms one-word target is checked against a sum of two transactions (the ladder over the synthetic documents plus a whole service search), which counts the ladder twice. Two ways forward:
+  - Reword: measure the permission check on its own (the six statements above plus the policy evaluation), bound it at about 15 ms median, and bound the whole policy page at DG-480's 36.8 ms median. Both are met now under load (about 12.5 ms of statements; 31.5 to 37.9 ms whole). The 20 ms one-word whole search moves to a follow-up item that removes round trips structurally.
+  - Fix: fold the closure walk and the publication set into one statement (two recursive queries, about 8.8 ms, one round trip saved plus any shared work); fold the record prefetch into the set prefetch; run the ladder and the evidence in one bounded leg (DG-500's statements); drop the second savepoint pair. Estimated together at 6 to 9 ms off a 32 ms page: still far from 5 ms, and the 20 ms whole search would remain unmet.
+* **Checks**: Prettier and ESLint clean on `scripts/search-timing.mjs`; the heavy run itself is the proof of the script fix. `pnpm planning:check`, `pnpm words:check` and Prettier on this log and item before the commit.
+* **Not verified**: any timing at load under 3 (unreachable today); the closure suite against this tree (no code it reaches changed).
+
 ## 2026-12-01
 
 * **Initialization**: Created roadmap item [item.md](item.md).

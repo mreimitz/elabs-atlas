@@ -419,7 +419,7 @@ export const DIALOG_FOOTER_CLASS = "flex-col sm:flex-row";
 /** The footer row with `footerStart`: the hint at the start, the buttons grouped at the end. */
 export const DIALOG_FOOTER_START_CLASS = "sm:items-center sm:justify-between";
 
-/** An extra footer action: the gray plate, never closing; busy disables it like the primary. */
+/** An extra footer action: the gray plate, never closing; busy disables it. */
 function ActionButton({ action }: { action: DialogShellAction }) {
   return (
     <Button
@@ -887,11 +887,14 @@ const ContentDialog = forwardRef<
               variant={
                 primary.variant ?? (destructive ? "destructive" : "default")
               }
-              disabled={primary.disabled || primary.busy}
-              aria-busy={primary.busy || undefined}
-              aria-disabled={primary.ariaDisabled || undefined}
+              disabled={primary.disabled}
+              aria-busy={busy || undefined}
+              // Busy is announced, not `disabled` (DG-614): focus stays on the button, a second
+              // press does nothing (no click, and the form ignores a busy submit).
+              aria-disabled={primary.ariaDisabled || busy || undefined}
               data-slot={primary.slot ?? "dialog-shell-primary"}
-              onClick={primary.onClick}
+              className="aria-busy:opacity-50"
+              onClick={busy ? undefined : primary.onClick}
             >
               {primary.label}
             </Button>

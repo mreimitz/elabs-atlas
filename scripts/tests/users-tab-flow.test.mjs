@@ -243,7 +243,10 @@ test("Change role: confirm, and the Role column updates without a reload", async
     );
     await until(
       () =>
-        !document.querySelector('[data-slot="dialog-shell-primary"]')?.disabled,
+        // Busy (the fresh read) is announced, not disabled (DG-614).
+        !document
+          .querySelector('[data-slot="dialog-shell-primary"]')
+          ?.matches(":disabled, [aria-busy]"),
       "the fresh read",
     );
     await click(document.querySelector('[data-slot="dialog-shell-primary"]'));
@@ -730,7 +733,10 @@ test("Your own panel offers Change role only; removing your own role warns and r
     );
     await until(
       () =>
-        !document.querySelector('[data-slot="dialog-shell-primary"]')?.disabled,
+        // Busy (the fresh read) is announced, not disabled (DG-614).
+        !document
+          .querySelector('[data-slot="dialog-shell-primary"]')
+          ?.matches(":disabled, [aria-busy]"),
       "the fresh read",
     );
     await click(document.querySelector('[data-slot="dialog-shell-primary"]'));

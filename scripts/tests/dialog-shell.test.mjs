@@ -1121,12 +1121,51 @@ test("the shell owns the form submit: it prevents the default, stops at the dial
 
   const busy = await mount(props(true), () => {}, wrap);
   const primary = busy.footerButtons[1];
-  assert.equal(primary.disabled, true, "a busy primary is disabled");
+  // DG-614: busy is announced, not `disabled`, so focus stays on the button.
+  assert.equal(primary.disabled, false, "a busy primary stays focusable");
+  assert.equal(primary.getAttribute("aria-disabled"), "true");
   assert.equal(primary.getAttribute("aria-busy"), "true");
   await submit(busy);
   assert.equal(submits.length, 1, "a submit while busy is ignored");
   assert.equal(busy.lastEvent.defaultPrevented, true);
   assert.equal(outer.length, 0);
+});
+
+test("a busy primary keeps focus, and a click or Enter on it does nothing: no second submit (DG-614)", async () => {
+  const submits = [];
+  const clicks = [];
+  const view = await mount({
+    size: "md",
+    title: "Rename",
+    onSubmit: (event) => submits.push(event),
+    primary: { label: "Rename", busy: true, onClick: () => clicks.push(1) },
+    children: field("name"),
+  });
+  const primary = view.footerButtons[1];
+  const form = view.dialog.querySelector("form");
+  primary.focus();
+  assert.equal(
+    document.activeElement === primary
+      ? "the primary"
+      : describe(document.activeElement),
+    "the primary",
+    "a busy primary takes focus",
+  );
+  // A click on the submit button: its own handler and the form's submit.
+  await act(async () => primary.click());
+  // jsdom has no implicit submission: Enter in the field asks the form to submit, as a browser
+  // does, and Enter on the focused button is a click on it, as above.
+  await act(async () => form.requestSubmit());
+  await act(async () => form.requestSubmit(primary));
+  assert.equal(clicks.length, 0, "a press on a busy primary runs no handler");
+  assert.equal(submits.length, 0, "a press on a busy primary submits nothing");
+  assert.equal(
+    document.activeElement === primary
+      ? "the primary"
+      : describe(document.activeElement),
+    "the primary",
+    "focus stays on the busy primary",
+  );
 });
 
 // ── Layers (DG-186) ──────────────────────────────────────────────────────────────────────

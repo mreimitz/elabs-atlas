@@ -321,7 +321,10 @@ test("Suspend, chosen in a person's details panel, returns focus to that Suspend
     });
     await until(
       () =>
-        !document.querySelector('[data-slot="dialog-shell-primary"]')?.disabled,
+        // Busy (the fresh read) is announced, not disabled (DG-614).
+        !document
+          .querySelector('[data-slot="dialog-shell-primary"]')
+          ?.matches(":disabled, [aria-busy]"),
       "the fresh read",
     );
     await click(document.querySelector('[data-slot="dialog-shell-primary"]'));

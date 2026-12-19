@@ -56,6 +56,7 @@ before(async () => {
           id === `\0${ENTRY}`
             ? [
                 `export { WhiteboardEditor } from "${root}src/whiteboard/editor/whiteboard-editor.tsx";`,
+                `export { exportCalls } from "board-export-dialog-stub";`,
                 `export { WhiteboardView } from "${root}src/whiteboard/whiteboard-view.tsx";`,
                 `export { BOARD_MENU, menuShortcut } from "${root}src/whiteboard/editor/editor-labels.ts";`,
                 `export { contextActionsFor } from "${root}src/interaction/context-actions.ts";`,
@@ -64,6 +65,26 @@ before(async () => {
                 // The canvas's and the document's actions are registered too, as in the app.
                 `import "${root}src/interaction/context-menu.tsx";`,
                 `import "${root}src/interaction/document-context-menu.tsx";`,
+              ].join("\n")
+            : null,
+      },
+      {
+        // The export dialog draws board previews jsdom cannot; the stub records each open.
+        name: "board-export-dialog-stub",
+        enforce: "pre",
+        resolveId: (id) =>
+          id === "board-export-dialog-stub" ||
+          /\/board-export-dialog(\.tsx)?$/.test(id)
+            ? "\0board-export-dialog-stub"
+            : null,
+        load: (id) =>
+          id === "\0board-export-dialog-stub"
+            ? [
+                "export const exportCalls = [];",
+                "export function openBoardExportDialog(boardId, selection = [], opener) { exportCalls.push({ boardId, selection: [...selection], opener }); }",
+                "export function useNarrowBoard() { return false; }",
+                "export function BoardExportDialog() { return null; }",
+                "export const boardExportOpened = () => null;",
               ].join("\n")
             : null,
       },
@@ -751,4 +772,42 @@ test("the menu's keys follow the shell's one platform check, read when drawn", a
     /import \{ isMacPlatform \} from "\.\.\/\.\.\/shell\/keymap"/,
   );
   assert.doesNotMatch(labels, /navigator/);
+});
+
+test("Export… from the menu names the canvas as the control focus returns to when the dialog closes", async () => {
+  m.exportCalls.length = 0;
+  document.getElementById("root").innerHTML = "";
+  const host = document.createElement("div");
+  document.getElementById("root").append(host);
+  const boardId = "b-export-focus";
+  const reactRoot = client.createRoot(host);
+  await React.act(async () =>
+    reactRoot.render(
+      React.createElement(m.WhiteboardEditor, {
+        text: START,
+        title: "Ingest review",
+        boardId,
+        onChange: () => {},
+      }),
+    ),
+  );
+  const canvas = document.querySelector('[data-slot="whiteboard-editor"]');
+  assert.ok(canvas, "the editor mounts");
+  await rightClick(canvas, N1);
+  await choose("board-export");
+  assert.equal(m.exportCalls.length, 1, "the dialog is asked to open once");
+  const [call] = m.exportCalls;
+  assert.equal(call.boardId, boardId);
+  // The menu row that was chosen is gone once the dialog closes, so the dialog needs the canvas.
+  // Compared as a description: a failed equal on two DOM nodes prints the whole document.
+  const named = (element) =>
+    element
+      ? `${element.tagName.toLowerCase()}[data-slot=${element.getAttribute("data-slot")}]`
+      : String(element);
+  assert.equal(
+    call.opener === canvas ? "the canvas" : named(call.opener),
+    "the canvas",
+    "the canvas is the opener, not the vanished menu row",
+  );
+  await React.act(async () => reactRoot.unmount());
 });

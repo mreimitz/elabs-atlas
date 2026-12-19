@@ -319,7 +319,10 @@ function BoardExportBody({
           : status.kind === "failed" && !stopped
             ? L.retry
             : L.confirm,
-        disabled: !!problem || stopped || exporting,
+        disabled: !!problem,
+        // Pressed, the button keeps the focus: while it exports (busy) and once the server says
+        // it cannot export (announced, `submit` refuses), never `disabled` under the finger.
+        ariaDisabled: stopped,
         busy: exporting,
         slot: "board-export-confirm",
       }}
@@ -330,16 +333,20 @@ function BoardExportBody({
           if (exporting) abort.current?.abort();
         },
       }}
+      // The line is always there, so the footer keeps its layout and the pressed Export button
+      // its focus when a message arrives; the message itself is new (an alert is announced).
       footerStart={
-        footer ? (
-          <span
-            role={status.kind === "failed" || stopped ? "alert" : undefined}
-            data-slot="board-export-status"
-            className="text-caption text-muted-foreground"
-          >
-            {footer}
-          </span>
-        ) : null
+        <span data-slot="board-export-status-line">
+          {footer ? (
+            <span
+              role={status.kind === "failed" || stopped ? "alert" : undefined}
+              data-slot="board-export-status"
+              className="text-caption text-muted-foreground"
+            >
+              {footer}
+            </span>
+          ) : null}
+        </span>
       }
       bodyClassName="grid gap-6 sm:grid-cols-[minmax(0,18rem)_minmax(0,1fr)]"
     >

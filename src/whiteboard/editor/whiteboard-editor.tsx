@@ -344,7 +344,9 @@ export function WhiteboardEditor({
       get exportSelection() {
         const boardId = latest.current.boardId;
         return boardId
-          ? (ids: readonly string[]) => openBoardExportDialog(boardId, ids)
+          ? // The chosen menu row is gone when the dialog closes: focus goes back to the canvas.
+            (ids: readonly string[]) =>
+              openBoardExportDialog(boardId, ids, canvas.current)
           : undefined;
       },
       copy: (ids) => {

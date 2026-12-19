@@ -34,6 +34,8 @@ import {
 } from "./story-envelope.mjs";
 import { MOTION_DEFAULTS } from "./story-compile.mjs";
 import { lru } from "./lru.mjs";
+import { safeYaml } from "./safe-yaml.mjs";
+import { beatFigureProblem, figureTargets } from "./story-figure.mjs";
 import { STAGE_TRANSITIONS, storyStage } from "../../src/spec/story-stage.mjs";
 import { readChart } from "../../src/spec/chart-source.mjs";
 import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
@@ -82,6 +84,16 @@ import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
  * of a revision are remembered across requests (`steppedBeatsOf`), because reading a large chart
  * takes up to half a second; the lookup has checked the reader's access before they are asked for.
  * Whiteboard scenes (DG-539) play the board's own walkthrough steps the same way.
+ *
+ * Figure beats (DG-475): a beat of an illustration scene may name a figure progress or state
+ * (story-figure.mjs). Only here is the illustration read, so only here is the part and the
+ * state checked against its figure model (`figureTargets`, the hero parts with states): a beat
+ * figure that does not fit is left out (its `beatFigures` entry is null) and is the error L-317,
+ * naming the scene key and the beat; the story never invents a part. The illustration's text is
+ * read only when a beat names a figure, is charged to `sourceBytes` once per distinct revision as
+ * a chart's is (an over-budget scene is the `over-budget` placeholder), and its targets are
+ * remembered per revision. `beatFigures` is sent, aligned with the beats, only when at least one
+ * beat's figure fits.
  *
  * Follow model (study 3). A reference the containing revision pins (`dependencies`, recorded
  * at save, part b of DG-288) resolves exactly as a document's part (`partStatus`). A reference
@@ -161,6 +173,8 @@ export const STORY_REFERENCE_CODES = Object.freeze({
   "L-314": { severity: "error", status: ["too-deep"] },
   "L-315": { severity: "error", status: ["over-budget"] },
   "L-316": { severity: "warn", status: [] },
+  // DG-475: a beat's figure names a progress or state the illustration's figure model lacks.
+  "L-317": { severity: "error", status: [] },
 });
 const REPAIR = "Pin an older version or remove the link.";
 const MESSAGE = Object.freeze({
@@ -194,6 +208,16 @@ export const MANIFEST_LIMITS = Object.freeze({
   beatIds: 256,
   fragment: 400,
 });
+/** DG-475: a beat figure as the manifest sends it (a fresh copy, never the compiled object). */
+const copyFigure = (figure) =>
+  figure
+    ? {
+        progress: figure.progress,
+        ...(figure.state
+          ? { state: { part: figure.state.part, name: figure.state.name } }
+          : {}),
+      }
+    : null;
 /** An id the resolver follows: the compiler's own rule (story-envelope.mjs STORY_ID). */
 const validId = (id) => typeof id === "string" && STORY_ID.test(id);
 /** `text` cut to `max` code points (the schema's `maxLength` unit); never splits one. */
@@ -248,6 +272,30 @@ const STEPPED_SCENE_BEATS = {
 /** How many chart and whiteboard revisions keep their steps in memory. */
 export const CHART_BEATS_CACHE_ENTRIES = 2048;
 const chartBeats = lru(CHART_BEATS_CACHE_ENTRIES);
+
+/**
+ * DG-475: the figure targets of an illustration revision (`figureTargets` of its root
+ * `figure`), parsed once per revision; null when the text is no figure model or past the read
+ * budget.
+ */
+const illustrationFigures = lru(CHART_BEATS_CACHE_ENTRIES);
+export function illustrationFigureTargets(text) {
+  if (typeof text !== "string") return null;
+  try {
+    const read = safeYaml(text);
+    return read.ok ? figureTargets(read.value?.figure) : null;
+  } catch (error) {
+    if (error instanceof StoreError) return null;
+    throw error;
+  }
+}
+function figureTargetsOf(revisionId, text) {
+  if (illustrationFigures.has(revisionId))
+    return illustrationFigures.get(revisionId);
+  const targets = illustrationFigureTargets(text);
+  if (typeof text === "string") illustrationFigures.set(revisionId, targets);
+  return targets;
+}
 
 /**
  * The steps of a stored chart or whiteboard revision, parsed once: a revision's text never
@@ -667,6 +715,24 @@ export async function resolveStory({
         beats: steppedBeatsOf(scene.type, revisionId, hit.text),
       };
     }
+    // DG-475: each beat's figure, checked against the illustration's figure model.
+    let figures = null;
+    if (scene.type === "illustration" && scene.beats.some((b) => b.figure)) {
+      const { revisionId } = hit.target;
+      if (!charge(revisionId, hit.text ?? ""))
+        return settle("over-budget", "sourceBytes");
+      const targets = figureTargetsOf(revisionId, hit.text);
+      figures = scene.beats
+        .slice(0, MANIFEST_LIMITS.beatIds)
+        .map((beat, index) => {
+          if (!beat.figure) return null;
+          const problem = beatFigureProblem(beat.figure, targets);
+          if (problem === null) return beat.figure;
+          diagnostics.push(figureDiagnostic(key, index + 1, problem));
+          return null;
+        });
+      if (!figures.some(Boolean)) figures = null;
+    }
     scenes.set(
       key,
       ownedScene(ctx, key, shownScene, {
@@ -680,10 +746,21 @@ export async function resolveStory({
         ...(ref.fragment
           ? { fragment: clamp(ref.fragment, MANIFEST_LIMITS.fragment) }
           : {}),
+        ...(figures ? { beatFigures: figures.map(copyFigure) } : {}),
       }),
     );
     return key;
   }
+  const figureDiagnostic = (key, beat, problem) => ({
+    code: "L-317",
+    severity: STORY_REFERENCE_CODES["L-317"].severity,
+    stage: "references",
+    message: `${key}, beat ${beat}: ${problem}.`,
+    key,
+    beat,
+    repair:
+      "Name a part and a state the illustration's figure declares, or remove the beat's figure.",
+  });
 
   /**
    * The member keys of the ids in `ids` at `ctx`: scenes and instances as keys, owned sections

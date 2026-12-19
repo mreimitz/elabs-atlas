@@ -31,7 +31,6 @@
 * [A follower device and a phone remote for a story](DG-455-phone-presenter-remote/) - Browse a follower device and a phone remote for a story.
 * [Pilot acceptance: the steps only the owner or a live system can do](DG-456-pilot-acceptance/) - Browse pilot acceptance: the steps only the owner or a live system can do.
 * [Illustration skill: object figures](DG-473-illustration-skill-object-figures/) - Browse illustration skill: object figures.
-* [Figures in stories and slides](DG-475-figures-in-stories-and/) - Browse figures in stories and slides.
 * [Figure styles on screen and in print](DG-476-figure-styles-on-screen/) - Browse figure styles on screen and in print.
 * [Home for a new user: start here, examples and setup](DG-491-home-new-user/) - Browse home for a new user: start here, examples and setup.
 * [Pack test kit covers the first edition's checks](DG-529-pack-test-kit-edition-checks/) - Browse pack test kit covers the first edition's checks.

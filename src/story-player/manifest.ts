@@ -82,6 +82,22 @@ export interface PlaceholderEntry {
   readonly fallback: string;
 }
 
+/**
+ * DG-475: where an illustration scene's live figure stands at one beat (the envelope's beat
+ * `figure:`, docs/story-envelope.md section 4), by reference to the figure model the scene's
+ * illustration declares. `progress` 0 to 1 runs the assembly and then the hero move (a state
+ * without a written progress is the settled figure, progress 1); `state` puts one moving part
+ * (the hero, or a part of the hero family) in one of its declared states, `name` null for its
+ * rest pose. Part ids and state names are the model's own, checked when the manifest is
+ * resolved (server/managed/story-figure.mjs).
+ */
+export interface BeatFigure {
+  /** Always. 0 to 1. */
+  readonly progress: number;
+  /** Optional: a moving part in a declared state, or at rest (`name: null`). */
+  readonly state?: { readonly part: string; readonly name: string | null };
+}
+
 export interface ReadableScene {
   /** Always. */
   readonly id: SceneKey;
@@ -100,6 +116,13 @@ export interface ReadableScene {
   readonly beats?: number;
   /** Optional: beat ids, index = beat position, sent only when every beat has an id. */
   readonly beatIds?: readonly string[];
+  /**
+   * Optional (DG-475): an illustration scene's figure per beat, index = beat position (the same
+   * index as `beatIds`), null for a beat that names none. Sent only when at least one beat names
+   * a figure that fits the illustration's figure model; a beat whose figure does not fit is null
+   * here and diagnostic `L-317`. At most `beatIds`' 256 entries.
+   */
+  readonly beatFigures?: readonly (BeatFigure | null)[];
   /** Optional: the reader explanation (concept §14 "reader comprehension"); never the notes. */
   readonly explanation?: string;
   /**
@@ -232,8 +255,10 @@ export interface ManifestRoute {
 /**
  * One `references`-stage diagnostic of the resolution: `L-311` (restricted or missing),
  * `L-312` (cycle), `L-313` (withdrawn), `L-314` (too deep), `L-315` (over budget), `L-316` (an
- * exit no longer offered; the connection through it is suspended). Each names the runtime
- * `key` only, never the unreadable source.
+ * exit no longer offered; the connection through it is suspended), `L-317` (DG-475: a beat's
+ * figure names what the readable illustration's figure model does not have; `beat` is its
+ * 1-based position and its `beatFigures` entry is null). Each names the runtime `key` only,
+ * never the unreadable source.
  */
 export interface ManifestDiagnostic {
   /** Always. */

@@ -47,6 +47,7 @@ import {
   type StoryManifest,
 } from "../manifest";
 import type { LoadedSlide } from "../slide/slide-adapter";
+import type { LiveEmbedMount } from "../slide/slide-live-embed";
 import type { DocumentReferences } from "../../managed/document-embeds";
 import type { ManagedClient } from "../../managed/client";
 import type { ManifestView } from "./manifest-client";
@@ -101,6 +102,8 @@ export type DrawSlideEmbeds = (
   embed(node: PresentationTreeNode): string | null;
   release(): void;
   storySteps?(node: PresentationTreeNode): number;
+  /** DG-475: mounts the real canvas of a live diagram embed (Present only); absent: none. */
+  live?: LiveEmbedMount;
 }>;
 
 export interface PresenterStructure {
@@ -745,6 +748,7 @@ export function createHostedSceneSources(
             }
           : slide,
         release: embeds?.release,
+        ...(embeds?.live ? { live: embeds.live } : {}),
         template,
         contentTheme,
         options: {

@@ -140,6 +140,23 @@ The player, the slide editor, print, the PDF, the slide thumbnails and a publish
 the same way. `fit` takes `region` only; any other value is an error (L-006). Without `fit` an
 embedded diagram is drawn exactly as before.
 
+## An illustration figure on a slide
+
+`::diagram{ref=<illustration asset>}` places an illustration (a figure model) on a slide by
+reference (DG-475). The slide never copies the figure or changes its source: the reference names
+the asset, and the slide draws what the reader may read of it.
+
+- `figurestyle` (`line`, `accent`, `dots`, `pencil`, `walls`) and `figurehero` (`accent-line`,
+  `dark-line`) show the figure in another style or hero drawing than its file says, with the same
+  words and meaning as in a document. Any other word, and either attribute on another embed, is an
+  error (L-006).
+- Without `mode`, and in `mode=figure`, the slide shows the still: the settled whole figure, as
+  a picture. The static slide export, print, the PDF, thumbnails and renders draw that same
+  picture, from the same request, and never mount a live figure.
+- `mode=live` (the same mode a diagram takes) mounts the live figure in Present, through the live
+  canvas, over its still. When the slide leaves the stage the live figure is stopped and
+  disposed, and the same still shows; entering the slide again mounts it again.
+
 ## Generated legend
 
 An empty `<div class="u-legend"></div>` lists, in first-use order, every distinct element on the

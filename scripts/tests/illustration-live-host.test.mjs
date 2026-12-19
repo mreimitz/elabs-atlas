@@ -90,7 +90,13 @@ before(async () => {
       if (fake.fail) throw new Error("the runtime did not load");
       return {
         startLiveFigure(container, figure, options) {
-          const start = { container, figure, options, disposed: false };
+          const start = {
+            container,
+            figure,
+            options,
+            disposed: false,
+            calls: [],
+          };
           // As the engine does when staged: its wheel listener on the container, registered at
           // mount, takes a Ctrl+wheel (a trackpad pinch) to zoom the figure.
           const zoom = (event) => {
@@ -128,7 +134,17 @@ before(async () => {
             retheme(tokens, theme) {
               start.retheme = { tokens, theme };
             },
-            state: () => false,
+            state(part, name) {
+              start.calls.push(["state", part, name]);
+              return false;
+            },
+            // DG-475: the host contract a story scene drives, recorded in order.
+            progress(t) {
+              start.calls.push(["progress", t]);
+            },
+            release(part) {
+              start.calls.push(["release", part]);
+            },
             dispose() {
               start.disposed = true;
               container.removeEventListener("wheel", zoom);
@@ -167,7 +183,8 @@ before(async () => {
             if (id !== "\0illustration-live-host-test") return null;
             return [
               `export { IllustrationFigure } from "${root}src/nodes/illustration/figure-node.tsx";`,
-              `export { LiveFiguresContext, stillTokens } from "${root}src/nodes/illustration/use-live-figure.ts";`,
+              `export { LiveFiguresContext, LiveFigureDriveContext, stillTokens } from "${root}src/nodes/illustration/use-live-figure.ts";`,
+              `export { createFigureDrive } from "${root}src/story-player/adapters/figure-drive.ts";`,
               `export { IllustrationStoryContext } from "${root}src/illustration/runtime/story-context.ts";`,
               `export { IllustrationPrintContext } from "${root}src/illustration/inline/inline-illustration.tsx";`,
               `export { ILLUSTRATION_TOKEN_NAMES } from "${root}src/illustration/inline/sanitise.ts";`,
@@ -202,7 +219,7 @@ function figureData(text) {
 /** Renders the figure node, optionally under contexts; returns the host and an unmount. */
 async function renderFigure(
   data,
-  { live = true, print = null, story = null } = {},
+  { live = true, print = null, story = null, drive = null } = {},
 ) {
   const host = document.createElement("div");
   document.body.append(host);
@@ -227,6 +244,11 @@ async function renderFigure(
       { value: live },
       element,
     );
+    element = React.createElement(
+      M.LiveFigureDriveContext.Provider,
+      { value: drive },
+      element,
+    );
     return React.createElement(
       M.IllustrationPrintContext.Provider,
       { value: print },
@@ -245,6 +267,11 @@ async function renderFigure(
     still: host.querySelector("svg[data-atlas-illustration]"),
     async story(next) {
       await React.act(async () => reactRoot.render(tree(next)));
+      await settle();
+    },
+    /** Runs `change` (a drive's stage) and lets the node follow it. */
+    async act(change) {
+      await React.act(async () => change());
       await settle();
     },
     async unmount() {
@@ -456,6 +483,55 @@ test("a story step that highlights parts of a figure shows the still for that st
   await view.story(null);
   assert.equal(fake.starts.length, 2, "the step ending changes nothing more");
   await view.unmount();
+});
+
+test("a story scene's drive drives the figure it starts; off stage it is disposed and the still shows", async () => {
+  fake.reset();
+  const drive = M.createFigureDrive({
+    request: () => 0,
+    cancel() {},
+    now: () => 0,
+  });
+  drive.show({ progress: 1, state: { part: "lid", name: "open" } }, "settle");
+  const view = await renderFigure(figureData(FIGURE_TEXT), { drive });
+  assert.equal(fake.starts.length, 1);
+  assert.deepEqual(
+    fake.starts[0].calls,
+    [
+      ["progress", 1],
+      ["state", "lid", "open"],
+    ],
+    "the beat's figure, progress first, from the start",
+  );
+  assert.equal(view.container.dataset.live, "live");
+  // Its element carries the drive's value, read-only (the hosted walk reads it).
+  assert.equal(view.container.dataset.figureProgress, "1");
+  assert.equal(view.container.dataset.figureState, "lid:open");
+  // The scene is left: the live figure stops and the still shows.
+  await view.act(() => drive.setStage(false));
+  assert.equal(fake.starts[0].disposed, true);
+  assert.equal(view.container.dataset.figureProgress, undefined);
+  assert.equal(view.container.dataset.figureState, undefined);
+  assert.equal(fake.starts.length, 1, "nothing starts off stage");
+  assert.equal(view.container.dataset.live, undefined);
+  const still = view.host.querySelector("svg[data-atlas-illustration]");
+  assert.equal(still.getAttribute("aria-hidden"), null, "the still shows");
+  // The beat changes off stage; entering again mounts the figure, settled, without its intro.
+  drive.show({ progress: 0.4, state: null }, "settle");
+  await view.act(() => drive.setStage(true));
+  assert.equal(fake.starts.length, 2);
+  assert.equal(fake.starts[1].options.intro, "none");
+  assert.deepEqual(fake.starts[1].calls, [["progress", 0.4]]);
+  // A disposed figure is no longer driven.
+  drive.show({ progress: 0.9, state: null }, "settle");
+  assert.equal(
+    fake.starts[0].calls.some((c) => c[1] === 0.9),
+    false,
+  );
+  assert.equal(fake.starts[1].calls.at(-1)[1], 0.9);
+  await view.unmount();
+  drive.show({ progress: 0.1, state: null }, "settle");
+  assert.equal(fake.starts[1].calls.at(-1)[1], 0.9, "unmounted: let go");
 });
 
 test("a picture's copy of a live figure shows the still: no engine canvas, no status, no hiding", () => {

@@ -30,6 +30,11 @@
 import type { ResolvedStory } from "../../story/types";
 import type { PlaceholderNode } from "../placeholder-adapter";
 import { storyFirstStep } from "./slide-steps";
+import {
+  isFigureHero,
+  isFigureStyle,
+} from "../../illustration/figure/display.mjs";
+import type { FigureDisplayOverride } from "../../managed/figures/figure-renderer";
 
 /** The modes of a diagram embed on a slide (contract section 6: `::diagram` takes two). */
 export const SLIDE_EMBED_MODES = {
@@ -37,6 +42,23 @@ export const SLIDE_EMBED_MODES = {
   story: ["figure", "stepping", "expand", "live"],
 } as const;
 export type SlideEmbedMode = "figure" | "live" | "stepping" | "expand";
+
+/**
+ * DG-475: a diagram embed's `figurestyle` / `figurehero`, a figure model's display over the
+ * file's own (documents' meaning); words the dialect does not know are ignored (the compiler
+ * refuses them). Undefined when the embed sets neither.
+ */
+export function embedDisplay(node: {
+  name?: unknown;
+  attributes?: unknown;
+}): FigureDisplayOverride | undefined {
+  if (node.name !== "diagram") return undefined;
+  const a = (node.attributes ?? {}) as Record<string, unknown>;
+  const style = isFigureStyle(a.figurestyle) ? a.figurestyle : undefined;
+  const hero = isFigureHero(a.figurehero) ? a.figurehero : undefined;
+  if (!style && !hero) return undefined;
+  return { ...(style ? { style } : {}), ...(hero ? { hero } : {}) };
+}
 
 /** Marks a live embed's viewport, for `slide-live-embed.ts`. */
 export const LIVE_EMBED_SELECTOR = '[data-embed-mode="live"]';
@@ -203,9 +225,18 @@ export function slideEmbedMarkup(
   if (!picture) return null;
   const stepAttr = step === null ? "" : ` data-story-step-shown="${step}"`;
   if (mode === "live")
-    return `<figure ${head} data-lens="${a.lens === "technical" ? "technical" : "visual"}" data-embed-live="true"><div data-part="viewport">${img(picture, alt, "")}</div>${figcaption}</figure>`;
+    return `<figure ${head} data-lens="${a.lens === "technical" ? "technical" : "visual"}"${displayAttributes(node)} data-embed-live="true"><div data-part="viewport">${img(picture, alt, "")}</div>${figcaption}</figure>`;
   // `figure`, and `expand` on its authored slide: the whole diagram.
   return `<figure ${head}${stepAttr}><div data-part="frames">${img(picture, alt, "", "frame")}</div>${figcaption}</figure>`;
+}
+
+/** DG-475: the display words a live embed's source is looked up by (only when set). */
+function displayAttributes(node: EmbedNode): string {
+  const display = embedDisplay(node);
+  return (
+    (display?.style ? ` data-figurestyle="${display.style}"` : "") +
+    (display?.hero ? ` data-figurehero="${display.hero}"` : "")
+  );
 }
 
 /**

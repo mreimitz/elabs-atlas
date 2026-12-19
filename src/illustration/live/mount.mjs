@@ -11,6 +11,10 @@
  * (`withHooks`), the hero's hover, leave, click and named state from outside, the view's reset,
  * pause and resume, and the first frame (`onDrawn`).
  *
+ * DG-475, the host contract: a host drives the figure by a progress from 0 to 1 (the engine's
+ * scrub: the assembly, then the hero's move), names a state per part while it drives, hears the
+ * action once the progress reaches 1, and turns the turntable on or off.
+ *
  * The engine is never told the page's hero action, ids or titles: given an action it would make
  * the plate a button with a keyboard of its own and post the action to a framing page with any
  * origin. It gets a counter id (`live-figure-N`); the action comes from the adapter's state.
@@ -286,17 +290,34 @@ export function frameScale(width, height, density, maxSide = PRINT_MAX_SIDE) {
   return Math.min(want, Math.min(maxSide, PRINT_MAX_SIDE) / side);
 }
 
+/** DG-475: a driven figure's progress where the assembly ends and the hero's move begins. */
+export const DRIVE_SPLIT = 0.75;
+
 /**
  * The definition with the runtime's hooks: every pointer event on every part (the hero's too) told
  * to `onPointer(id, event)` before the adapter's own handler runs, and `onOpened()` called each
  * time the hero reaches its click state (the adapter's `opened`, read from each frame's state).
- * The definition itself when there is neither.
+ * The definition itself when there is none of the hooks.
+ *
+ * DG-475, `driven()`: while it returns true a host drives the figure, so the hook tells nothing
+ * (the engine re-simulates the figure's motion on each progress, which would read as many
+ * openings), and a pointer event reaches neither `onPointer` nor the adapter (the figure plays
+ * nothing of its own), except the engine's own scripted hero click inside a re-simulation, which
+ * moves the hero over the last stretch of the progress: `scripted()` returns true during one.
  */
-export function withHooks(definition, { onPointer, onOpened } = {}) {
+export function withHooks(
+  definition,
+  { onPointer, onOpened, driven, scripted } = {},
+) {
   const tell = typeof onPointer === "function" ? onPointer : null;
   const open = typeof onOpened === "function" ? onOpened : null;
-  if (!tell && !open) return definition;
+  const held = typeof driven === "function" ? driven : null;
+  const inSim = typeof scripted === "function" ? scripted : () => false;
+  if (!tell && !open && !held) return definition;
   const H = definition.HERO;
+  const quiet = () => held?.() ?? false;
+  // a pointer event while driven: dropped; the engine's own script inside a re-simulation: kept
+  const pass = () => !quiet() || inSim();
   let was = false;
   return {
     ...definition,
@@ -305,29 +326,33 @@ export function withHooks(definition, { onPointer, onOpened } = {}) {
           state: (K) => {
             const st = definition.state(K);
             const now = H.opened(st);
-            if (now && !was) open();
+            if (now && !was && !quiet()) open();
             was = now;
             return st;
           },
         }
       : {}),
-    HERO: tell
-      ? {
-          ...H,
-          onHover: (id, p, K) => {
-            tell(id, "hover");
-            H.onHover(id, p, K);
-          },
-          onLeave: (id, K) => {
-            tell(id, "leave");
-            H.onLeave(id, K);
-          },
-          onClick: (id, p, K) => {
-            tell(id, "click");
-            H.onClick(id, p, K);
-          },
-        }
-      : H,
+    HERO:
+      tell || held
+        ? {
+            ...H,
+            onHover: (id, p, K) => {
+              if (!pass()) return;
+              if (!quiet()) tell?.(id, "hover");
+              H.onHover(id, p, K);
+            },
+            onLeave: (id, K) => {
+              if (!pass()) return;
+              if (!quiet()) tell?.(id, "leave");
+              H.onLeave(id, K);
+            },
+            onClick: (id, p, K) => {
+              if (!pass()) return;
+              if (!quiet()) tell?.(id, "click");
+              H.onClick(id, p, K);
+            },
+          }
+        : H,
   };
 }
 
@@ -343,8 +368,8 @@ export function withHooks(definition, { onPointer, onOpened } = {}) {
  * Returns `{ ok: false, findings }` for an invalid model, `{ ok: false, findings: [], error }`
  * when the engine cannot start (no WebGL): everything written on `el` is taken back. Else
  * `{ ok: true, members, order, targetOf(id), retheme(tokens, theme), replay(), click(id),
- * hover(id), leave(id), state(part, name), resetView(), pause(), resume(), onDrawn(fn),
- * style, printFrame(into), dispose() }`; dispose takes back what the mount wrote on `el` (tones, theme, the engine's
+ * hover(id), leave(id), state(part, name), release(part?), progress(t), driven, turntable(on),
+ * resetView(), pause(), resume(), onDrawn(fn), style, printFrame(into), dispose() }`; dispose takes back what the mount wrote on `el` (tones, theme, the engine's
  * classes, style name, position and cursor) and leaves the rest of `el` as it was.
  */
 export function mountLiveFigure(el, figure, options = {}) {
@@ -391,20 +416,36 @@ export function mountLiveFigure(el, figure, options = {}) {
   };
   let s = null;
   let live;
+  // DG-475: the host's drive: the progress (null: the figure's own clock), whether the action is
+  // armed (the hero has not reached its click state since the progress was last below the split),
+  // and whether a call into the engine re-simulates the figure (its scripted hero click then
+  // reaches the adapter); the states the host names while driving are held by the adapter
+  const drive = { at: null, armed: true, sim: false };
+  const onAction =
+    options.action && typeof options.onAction === "function"
+      ? () => options.onAction(options.action)
+      : null;
+  const driven = () => drive.at !== null;
+  const simulate = (fn) => {
+    drive.sim = true;
+    try {
+      return fn();
+    } finally {
+      drive.sim = false;
+    }
+  };
   try {
     setTheme(options.theme);
     names = paintTones(el, options.tokens, hero);
     s = acquireStage(options.createStage);
-    const onAction =
-      options.action && typeof options.onAction === "function"
-        ? () => options.onAction(options.action)
-        : null;
     live = mountFigure(
       s,
       el,
       withHooks(made.definition, {
         onPointer: options.onPointer,
         onOpened: onAction,
+        driven,
+        scripted: () => drive.sim,
       }),
       engineQuery({ ...options, style, brand: accentHex(el, options.tokens) }),
     );
@@ -522,15 +563,94 @@ export function mountLiveFigure(el, figure, options = {}) {
       figure.height = 0;
       return { canvas, width: canvas.width, height: canvas.height, scale };
     },
-    replay: () => live.replay(),
-    /** The hero part `id` clicked, as a pointer press on it would. */
-    click: (id) => live.click(id),
-    /** The hero part `id` in its hover state (false when it has no states). */
-    hover: (id) => move((K) => made.hero.hover(id, K)),
-    /** The hero part `id` back to rest (false when it has no states). */
-    leave: (id) => move((K) => made.hero.leave(id, K)),
-    /** The hero part `part` in its declared state `name` (`null`: rest); the host's named state. */
-    state: (part, name) => move((K) => made.hero.select(part, name, K)),
+    /** The figure's intro played again (nothing while driven: the host owns the clock). */
+    replay: () => {
+      if (!driven()) live.replay();
+    },
+    /** The hero part `id` clicked, as a pointer press on it would (nothing while driven). */
+    click: (id) => {
+      if (!driven()) live.click(id);
+    },
+    /** The hero part `id` in its hover state (false when it has no states, or while driven). */
+    hover: (id) => !driven() && move((K) => made.hero.hover(id, K)),
+    /** The hero part `id` back to rest (false when it has no states, or while driven). */
+    leave: (id) => !driven() && move((K) => made.hero.leave(id, K)),
+    /**
+     * The hero part `part` in its declared state `name` (`null`: rest); the host's named state.
+     * DG-475, while driven: the part is put in that state at once and kept there whatever the
+     * progress, rest included (`null` holds it at rest; `release` lets it follow the progress
+     * again). False for an unknown part or state.
+     */
+    state(part, name) {
+      if (!driven()) return move((K) => made.hero.select(part, name, K));
+      if (!made.hero.hold(part, name)) return false;
+      simulate(() => live.state({ part, state: name }));
+      return true;
+    },
+    /**
+     * DG-475, while driven: lets go of the hold on part `part` (every held part when left out),
+     * so it follows the progress again. Nothing when not driven or nothing is held.
+     */
+    release(part) {
+      if (gone || !driven()) return;
+      const ids = (part === undefined ? made.hero.members : [part]).filter(
+        (id) => made.hero.heldOf(id) !== undefined,
+      );
+      for (const id of ids) {
+        made.hero.unhold(id);
+        simulate(() => live.state({ part: id, state: null }));
+      }
+    },
+    /**
+     * DG-475: drives the figure at progress `t`, clamped to 0..1: the assembly up to
+     * `DRIVE_SPLIT`, the hero's move to its click state after it. While driven the figure plays
+     * nothing of its own (no intro, hover, pointer, turntable or hold; `resume` is a no-op) and
+     * moves only when the progress or a named state changes. The action is told once when the
+     * progress moves up to 1, and again only after the progress went below the split; never on
+     * the way back, and not for a drive that starts at 1. `null` hands the figure back to its own
+     * clock (it plays its intro again, or shows it settled under reduced motion) and lets go of
+     * every named state. A value that is not a number changes nothing.
+     */
+    progress(t) {
+      if (gone) return;
+      if (t === null || t === undefined) {
+        if (!driven()) return;
+        drive.at = null;
+        made.hero.unhold();
+        simulate(() => live.scrub(null));
+        return;
+      }
+      const v = Number(t);
+      if (typeof t === "boolean" || !Number.isFinite(v)) return;
+      const next = Math.min(1, Math.max(0, v));
+      const was = drive.at;
+      if (was === null) {
+        drive.armed = next < 1;
+        // a plate not built yet (never on screen) is built now: the engine finds the hero to
+        // script its click among the drawn parts, else it draws an export with a renderer of
+        // its own (a second WebGL context)
+        live.prebuild?.();
+      }
+      drive.at = next;
+      simulate(() => live.scrub(next, { split: DRIVE_SPLIT }));
+      if (next < DRIVE_SPLIT) drive.armed = true;
+      if (was !== null && was < 1 && next >= 1 && drive.armed) {
+        drive.armed = false;
+        onAction?.();
+      }
+    },
+    /** DG-475: whether a host drives the figure (`progress` with a number, until `null`). */
+    get driven() {
+      return driven();
+    },
+    /**
+     * DG-475: the turntable: a slow swing within the turn limits, with no pointer; off, the view
+     * springs back to rest. It does not turn while driven or under reduced motion.
+     */
+    turntable(on) {
+      if (gone) return;
+      live.setMode(on ? "turntable" : "interactive");
+    },
     /** The view back to its rest turn and zoom, on the engine's spring. */
     resetView: () => live.reset(),
     /** Whether the view is turned away from its rest direction (a drag, or springing back). */
@@ -551,6 +671,7 @@ export function mountLiveFigure(el, figure, options = {}) {
     dispose() {
       if (gone) return;
       gone = true;
+      drive.at = null;
       settlers.delete(settle);
       s.remove(el);
       loseContexts(exportContexts);

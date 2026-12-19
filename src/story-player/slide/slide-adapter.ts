@@ -49,6 +49,7 @@ import {
   type SceneRevisionKind,
 } from "./slide-banner";
 import { templateTransitions, type DeckSlide } from "./slide-deck";
+import type { LiveEmbedMount } from "./slide-live-embed";
 import type { SceneMotion } from "../stage/player-stage";
 import { clampBeat } from "./slide-steps";
 import { storyStage, storyStageStyle } from "../../spec/story-stage.mjs";
@@ -67,6 +68,11 @@ export interface LoadedSlide {
   readonly options?: SlideRenderOptions;
   /** Release figures held for this scene, after its view unmounts. */
   readonly release?: () => void;
+  /**
+   * DG-475: mounts the real canvas of a live diagram embed in Present. The adapter lets go of it
+   * when the slide leaves the stage (`pause`), so the embed's still shows and nothing runs.
+   */
+  readonly live?: LiveEmbedMount;
   /** DG-324: the story's resolved theme, from its template's contract. */
   readonly contentTheme?: ContentThemeInput | null;
 }
@@ -155,6 +161,8 @@ export function createSlideAdapter(
   let beat = 0;
   /** Left and not yet told a beat or a capture: the next `focus` opens it at beat 0. */
   let left = false;
+  /** DG-475: the slide left the stage: its live embeds are not mounted until it is entered. */
+  let paused = false;
   /** DG-369: the scale the slide view last drew its canvas at (0: none drawn). */
   let drawnScale = 0;
   /** DG-369: `fitted()` calls waiting for the canvas to fit its stage. */
@@ -237,6 +245,7 @@ export function createSlideAdapter(
           mode,
           focusable: true,
           onCanvas,
+          ...(loaded.live && !paused ? { live: loaded.live } : {}),
           // The largest box of the canvas's ratio that fits the stage (letterboxed).
           style: {
             width: `min(100cqw, calc(100cqh * ${width} / ${height}))`,
@@ -253,8 +262,16 @@ export function createSlideAdapter(
     flushSync(() => current.render(view));
   };
 
+  /** DG-475: entering again mounts the live embeds again. */
+  const resume = () => {
+    if (!paused) return;
+    paused = false;
+    draw();
+  };
+
   const goTo = (n: number) => {
     left = false;
+    resume();
     const next = clampBeat(n, count());
     if (next === beat) return;
     beat = next;
@@ -313,6 +330,7 @@ export function createSlideAdapter(
 
     render(container: SceneContainer) {
       if (!loaded) throw new Error(`slide scene ${scene.id}: not loaded`);
+      paused = false;
       host = container.ownerDocument.createElement("div");
       host.setAttribute("data-slot", "slide-scene-root");
       host.style.height = "100%";
@@ -322,6 +340,7 @@ export function createSlideAdapter(
     },
 
     focus() {
+      resume();
       if (left) goTo(0);
       const target = host?.querySelector<HTMLElement>(
         '[aria-roledescription="slide"]',
@@ -348,6 +367,11 @@ export function createSlideAdapter(
     pause() {
       // A slide has no media; leaving only marks it, so a later plain entry opens at beat 0.
       left = true;
+      // DG-475: a live figure embed is disposed (its still shows) while the slide is off the stage.
+      if (!paused) {
+        paused = true;
+        draw();
+      }
     },
 
     capture(): SlideCapture {

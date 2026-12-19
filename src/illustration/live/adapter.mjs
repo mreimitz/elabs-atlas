@@ -422,6 +422,10 @@ export function partAtPoint(hits, pt, tolerance = 0) {
  * had) or `spring` (the engine's spring). Reduced motion (`K.REDUCED`) puts every weight at its
  * target at once. Pointer events select states as the part's `on` says; `select` is the host's
  * way to name a state (`null` for rest).
+ *
+ * DG-475: `hold` is a driving host's named state. A held part is in that state at once (no tween,
+ * no spring), and stays there through the engine's `reset` (each re-simulation of a driven figure
+ * starts with one), hover, leave, click and `select`, until `unhold` lets it go.
  */
 export function heroController(ctx) {
   const { figure, index, heroIds } = ctx;
@@ -436,6 +440,8 @@ export function heroController(ctx) {
       target: null,
       hovered: false,
       until: null,
+      // DG-475: a driving host's named state (a name, or null for rest); undefined when not held
+      held: undefined,
       ch: new Map(names.map((n) => [n, channel()])),
     });
   }
@@ -443,7 +449,17 @@ export function heroController(ctx) {
     return { x: 0, v: 0, t: 0, m: 1, from: 0, t0: 0 };
   }
   const now = (K) => (Number.isFinite(K?.t) ? K.t : 0);
+  /** A held part, in its held state at once: every weight at its target, nothing in flight. */
+  function settleHeld(m) {
+    m.target = m.held;
+    m.until = null;
+    for (const [n, c] of m.ch) {
+      const to = n === m.held ? 1 : 0;
+      Object.assign(c, { x: to, v: 0, t: to, from: to });
+    }
+  }
   function aim(m, name, K) {
+    if (m.held !== undefined) return;
     m.target = name;
     for (const [n, c] of m.ch) {
       const to = n === name ? 1 : 0;
@@ -492,16 +508,36 @@ export function heroController(ctx) {
     select(id, name, K) {
       const m = members.get(id);
       if (!m || (name !== null && !m.names.includes(name))) return false;
+      if (m.held !== undefined) return false;
       m.until = null;
       aim(m, name, K);
       return true;
     },
+    /**
+     * DG-475: holds moving part `id` in its declared state `name` (`null`: rest) at once, through
+     * reset, pointer events and `select`, until `unhold`; false for an unknown part or state.
+     */
+    hold(id, name) {
+      const m = members.get(id);
+      if (!m || (name !== null && !m.names.includes(name))) return false;
+      m.held = name;
+      settleHeld(m);
+      return true;
+    },
+    /** DG-475: lets held part `id` go (every held part when `id` is left out); it stays put. */
+    unhold(id) {
+      for (const [mid, m] of members)
+        if (id === undefined || mid === id) m.held = undefined;
+    },
+    /** DG-475: the state part `id` is held in (`null`: rest), or undefined when it is not held. */
+    heldOf: (id) => members.get(id)?.held,
     reset() {
       for (const m of members.values()) {
         m.target = null;
         m.hovered = false;
         m.until = null;
         for (const c of m.ch.values()) Object.assign(c, channel());
+        if (m.held !== undefined) settleHeld(m);
       }
     },
     /**
@@ -518,8 +554,9 @@ export function heroController(ctx) {
           m.until = null;
           aim(m, m.hovered ? (m.part.on?.hover ?? null) : null, K);
         }
+        if (m.held !== undefined) settleHeld(m);
         for (const [n, c] of m.ch) {
-          if (K?.REDUCED) {
+          if (K?.REDUCED || m.held !== undefined) {
             c.x = c.t;
             c.v = 0;
           } else if (m.part.clock === "spring") K.step(c, K.dt ?? 0);

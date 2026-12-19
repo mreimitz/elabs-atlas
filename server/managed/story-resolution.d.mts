@@ -63,6 +63,13 @@ export const MANIFEST_LIMITS: Readonly<{
   fragment: 400;
 }>;
 export function clamp(text: unknown, max: number): string;
+/**
+ * DG-475: the parts of an illustration's figure model a beat may name a state of (its hero
+ * parts with states) and their state names; null when the text is no figure model.
+ */
+export function illustrationFigureTargets(
+  text: unknown,
+): Map<string, string[]> | null;
 export function wsReference(
   ref: unknown,
 ): { documentId: string; fragment: string | null } | null;

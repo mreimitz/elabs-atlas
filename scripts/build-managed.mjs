@@ -1776,6 +1776,10 @@ export function opsImportAllowed(file) {
       // DG-476: the figure display grammar (style and hero drawing) the document references read
       // for a figure embed's override; imports nothing.
       "src/illustration/figure/display.mjs",
+      // DG-475: the figure model's id the story beat figure rule (server/managed/story-figure.mjs)
+      // checks an illustration against; the story envelope and resolution reach it (imports
+      // nothing).
+      "src/illustration/figure/model.mjs",
       // DG-533: the whiteboard source format server/managed/content-compatibility.mjs checks
       // every whiteboard save with (the import CLI validates boards as the runtime does), and
       // the design splice it imports; both import the runtime dependency yaml only.

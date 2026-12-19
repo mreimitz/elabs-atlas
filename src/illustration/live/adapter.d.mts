@@ -60,6 +60,12 @@ export type HeroController = {
   leave(id: string, K?: Partial<EngineKit>): boolean;
   click(id: string, K?: Partial<EngineKit>): boolean;
   select(id: string, name: string | null, K?: Partial<EngineKit>): boolean;
+  /** DG-475: a driving host's named state, at once, kept through reset and pointer events. */
+  hold(id: string, name: string | null): boolean;
+  /** DG-475: lets held part `id` go (every held part when left out). */
+  unhold(id?: string): void;
+  /** DG-475: the state part `id` is held in (`null`: rest); undefined when not held. */
+  heldOf(id: string): string | null | undefined;
   reset(): void;
   /** Needs the engine's clock (`t`, `dt`, `REDUCED`) and its `step` and `tween`. */
   state(

@@ -38,7 +38,25 @@ export type LiveFigure = {
   click(id: string): void;
   hover(id: string): boolean;
   leave(id: string): boolean;
+  /**
+   * The hero part in a declared state (`null`: rest). DG-475, while driven: at once, kept
+   * whatever the progress, rest included; `release` lets the part follow the progress again.
+   */
   state(part: string, name: string | null): boolean;
+  /**
+   * DG-475, while driven: lets go of the hold on `part` (every held part when left out), so it
+   * follows the progress again. A no-op when not driven.
+   */
+  release(part?: string): void;
+  /**
+   * DG-475: drives the figure at progress `t` (clamped to 0..1: the assembly up to
+   * `DRIVE_SPLIT`, then the hero's move); `null` hands it back to its own clock.
+   */
+  progress(t: number | null): void;
+  /** DG-475: whether a host drives the figure. */
+  readonly driven: boolean;
+  /** DG-475: the turntable mode on or off (no turn while driven or under reduced motion). */
+  turntable(on: boolean): void;
   resetView(): void;
   viewTurned(): boolean;
   pause(): void;
@@ -92,11 +110,18 @@ export declare function engineQuery(options?: {
   brand?: string;
 }): string;
 
+/** DG-475: a driven figure's progress where the assembly ends and the hero's move begins. */
+export declare const DRIVE_SPLIT: 0.75;
+
 export declare function withHooks(
   definition: EngineFigure,
   hooks?: {
     onPointer?: (id: string, event: PartEvent) => void;
     onOpened?: () => void;
+    /** DG-475: true while a host drives the figure (no hook is told, pointer events dropped). */
+    driven?: () => boolean;
+    /** DG-475: true during the engine's re-simulation (its scripted hero click passes). */
+    scripted?: () => boolean;
   },
 ): EngineFigure;
 

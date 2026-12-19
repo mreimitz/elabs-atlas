@@ -4526,7 +4526,15 @@ export function createManagedTools({
   // DG-227: the story facade (contract, read, create, from-document, write, validate, render).
   if (stories)
     tools.push(
-      ...storyTools({ tool, reads, writes, stories, flow, personalRootId }),
+      ...storyTools({
+        tool,
+        reads,
+        writes,
+        stories,
+        flow,
+        personalRootId,
+        proposals,
+      }),
     );
   // DG-533: the whiteboard facade (contract, read, link, create, validate, write, restore).
   tools.push(

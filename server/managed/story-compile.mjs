@@ -66,6 +66,10 @@ import {
 } from "./story-envelope.mjs";
 import { pairDescriptors } from "../../src/spec/story-pairing.mjs";
 import { resolveFormulas } from "../../src/spec/document-formulas.mjs";
+import {
+  FIGURE_HEROES,
+  FIGURE_STYLES,
+} from "../../src/illustration/figure/display.mjs";
 import { STORY_STAMP_MAX, stampProblem, storyStamp } from "./story-stamp.mjs";
 import {
   SECTION_DEPTH_BUDGET,
@@ -207,7 +211,16 @@ const LENSES = ["technical", "visual"];
 // The embed directives' attributes (documents' grammar plus the slide modes of §6).
 export const EMBED_ATTRIBUTES = {
   // DG-464: `fit=region` draws the diagram to its slide region, on the slide's own ground.
-  diagram: { lens: LENSES, mode: ["figure", "live"], fit: ["region"] },
+  // DG-475: `figurestyle` and `figurehero` are a figure model's display over the file's own, with
+  // the document grammar's words (`document-references.mjs`); a diagram that is no figure model
+  // draws as it always did.
+  diagram: {
+    lens: LENSES,
+    mode: ["figure", "live"],
+    fit: ["region"],
+    figurestyle: [...FIGURE_STYLES],
+    figurehero: [...FIGURE_HEROES],
+  },
   story: { lens: LENSES, mode: ["figure", "stepping", "expand", "live"] },
   element: { lens: LENSES },
   image: {},
@@ -221,6 +234,7 @@ export const EMBED_ATTRIBUTES = {
   chart: {},
   datatable: {},
 };
+const FIGURE_DISPLAY_KEYS = new Set(["figurestyle", "figurehero"]);
 const EMBED_FREE = new Set([
   "ref",
   "scene",
@@ -1811,7 +1825,8 @@ export function compilePresentation(text, contract, resolver, options = {}) {
           !(
             node.name === "chart-asset" &&
             (attribute.key === "description" || attribute.key === "heading")
-          )
+          ) &&
+          !(node.name === "diagram" && FIGURE_DISPLAY_KEYS.has(attribute.key))
         ) {
           report(
             "L-006",

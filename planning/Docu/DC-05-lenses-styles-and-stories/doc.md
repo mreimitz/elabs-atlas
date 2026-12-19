@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-19T10:44:22Z"
+timestamp: "2026-12-19T12:13:07Z"
 status: "current"
 ---
 
@@ -1110,6 +1110,22 @@ Completed 2026-11-29. Roadmap item: [DG-464](/Roadmap/completed/DG-464-story-sli
 - `src/story-player/slide/`
 - `src/managed/figures/`
 - `server/managed/story-template.mjs`
+
+### DG-475 — Figures in stories and slides
+
+Completed 2026-12-19. Roadmap item: [DG-475](/Roadmap/completed/DG-475-figures-in-stories-and/item.md).
+
+**Shipped:** A story beat drives an illustration's live figure: the envelope beat key figure ({progress?, state?: {part, name|null}}) reaches the manifest as beatFigures (API contract 1.108.0); an illustration scene with figure beats plays the story's beats, each setting the figure's progress (assembly then hero move) or a part's named state, going back shows the settled figure, and a figure leaving the stage is stopped and hidden. The live figure host contract (progress, state, release, turntable, driven) is typed over the vendored engine. A slide embeds a figure by reference (figurestyle, figurehero; mode=live mounts it in Present) and its still is the settled figure at the slide's last beat, as the static export shows. MCP 5.11.0: story setSceneBeats takes figure on add and the new action figure; create, write and validate check each figure step against the illustration (L-317). Browser walk step storyFigureWalk proves stepping forward and back in hosted mode.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/story-player/adapters/figure-drive.ts`
+- `src/illustration/live/runtime.mjs`
+- `server/managed/mcp/story-figure-check.mjs`
 
 ### DG-520 — Search marks on a story, and one Escape closes the board's hover tip and clears them
 

@@ -26,6 +26,13 @@
  *   `onPrintFrame` and announced, never reduced; a frame that cannot be drawn leaves the line
  *   still in the print, told and announced the same way. Line and accent print their still,
  *   which is vector and the same drawing;
+ * - DG-475, the host contract: `progress(t)` drives the figure from 0 to 1 (the assembly, then the
+ *   hero's move to its click state) and `null` hands it back to its own clock; `state(part, name)`
+ *   names a part's state, at once and held while driven (rest too), until `release(part?)`; the
+ *   action is told once the progress reaches 1;
+ *   `turntable(on)` is the slow swing with no pointer. Called before the mount they wait for it,
+ *   a remount (a reduced-motion change) applies them again, and after a fallback or dispose they
+ *   do nothing;
  * - dispose: everything the runtime and the mount wrote is taken back and the still shows again.
  *
  * Turning (inside the engine's limits, back to rest after a release), zooming (only with Ctrl and
@@ -89,9 +96,9 @@ export function partName(id, titles) {
  * `onFallback(reason, detail)` with reason `no-webgl`, `load-failed`, `invalid-model` or
  * `engine-failed`. For tests: `load` (default the lazy loader) and `createStage`.
  *
- * Returns at once `{ ready, retheme(tokens, theme), state(part, name), dispose() }`; `ready`
- * resolves to `"live"` once the figure is mounted or `"still"` when it fell back or was disposed
- * first.
+ * Returns at once `{ ready, retheme(tokens, theme), state(part, name), release(part?),
+ * progress(t), turntable(on), driven, dispose() }`; `ready` resolves to `"live"` once the figure is mounted or
+ * `"still"` when it fell back or was disposed first.
  */
 export function startLiveFigure(container, figure, options = {}) {
   const doc = container.ownerDocument ?? document;
@@ -129,6 +136,11 @@ export function startLiveFigure(container, figure, options = {}) {
   let paused = false;
   let gone = false;
   let region = null;
+  // DG-475: the host's drive, kept so a mount that comes later (or again) takes it: the progress
+  // (null: the figure's own clock), the states named while driving, and the turntable
+  let progressAt = null;
+  const named = new Map();
+  let spinning = false;
   let settle;
   const ready = new Promise((resolve) => {
     settle = resolve;
@@ -437,6 +449,12 @@ export function startLiveFigure(container, figure, options = {}) {
     members = [...made.members];
     walk = walkOrder(figure, made.order);
     paused = false;
+    // DG-475: the host's drive, its named states and the turntable, on this mount too
+    if (spinning) made.turntable(true);
+    if (progressAt !== null) {
+      made.progress(progressAt);
+      for (const [part, name] of named) made.state(part, name);
+    }
     mountAc = new AbortController();
     watchPointer(mountAc.signal);
     const current = made;
@@ -527,7 +545,63 @@ export function startLiveFigure(container, figure, options = {}) {
       theme = nextTheme;
       m?.retheme(nextTokens, nextTheme);
     },
-    state: (part, name) => (m ? m.state(part, name) : false),
+    /**
+     * The hero part in a declared state (`null`: rest); false when nothing moved. While driven
+     * the part is put in that state at once and kept there whatever the progress, rest included;
+     * `release` lets it follow the progress again.
+     */
+    state(part, name) {
+      if (gone) return false;
+      const moved = m ? m.state(part, name) : false;
+      // kept for a later mount or a remount (a rest hold as null): before the mount, as asked;
+      // after, when it held
+      if (progressAt !== null && (moved || !m)) named.set(part, name);
+      return moved;
+    },
+    /**
+     * DG-475, while driven: lets go of the hold on `part` (every held part when left out), so it
+     * follows the progress again; for a later mount too. A no-op when not driven, after a
+     * fallback or dispose.
+     */
+    release(part) {
+      if (gone || progressAt === null) return;
+      if (part === undefined) named.clear();
+      else named.delete(part);
+      m?.release(part);
+    },
+    /**
+     * DG-475: drives the figure at progress `t` (0 to 1: the assembly over the first three
+     * quarters, the hero's move to its click state over the last); `null` hands it back to its
+     * own clock and lets go of the named states.
+     */
+    progress(t) {
+      if (gone) return;
+      if (t === null || t === undefined) {
+        if (progressAt === null) return;
+        progressAt = null;
+        named.clear();
+        if (!m) return;
+        m.progress(null);
+        // the engine kept its clock held while driven: pause or resume it as the page now asks
+        paused = null;
+        applyPause();
+        return;
+      }
+      const v = Number(t);
+      if (typeof t === "boolean" || !Number.isFinite(v)) return;
+      progressAt = Math.min(1, Math.max(0, v));
+      m?.progress(progressAt);
+    },
+    /** DG-475: whether a host drives the figure. */
+    get driven() {
+      return !gone && progressAt !== null;
+    },
+    /** DG-475: the turntable mode, a slow swing with no pointer; off, the view goes back to rest. */
+    turntable(on) {
+      if (gone) return;
+      spinning = Boolean(on);
+      m?.turntable(spinning);
+    },
     dispose() {
       if (gone) return;
       gone = true;

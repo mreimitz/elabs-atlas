@@ -76,6 +76,8 @@ export interface EngineFigure {
   HERO?: Record<string, unknown>;
   onReplay?(K: EngineKit): void;
   onState?(value: unknown, K: EngineKit): void;
+  /** The turntable's turn: `swing` (default, +-35 degrees over 40 s) or `full` (one turn in 40 s). */
+  turntable?: "swing" | "full";
 }
 
 /** A mounted figure: the calls Atlas uses. */
@@ -83,6 +85,26 @@ export interface EngineMounted {
   replay(): void;
   setTheme(theme?: "light" | "dark"): void;
   dispose(): void;
+  /**
+   * DG-475: the figure at progress `t` in [0, 1] (the stack intro up to `split`, default 0.75,
+   * then the hero's click to its opened state); its own clock is held. `null` gives the clock
+   * back and replays. Returns the progress shown, or null.
+   */
+  scrub(t: number | null, options?: { open?: boolean; split?: number }): number | null;
+  /** The live view at its state at `ms` on a fixed clock; `null` gives it back. */
+  seek(ms: number | null): number | null;
+  /** `turntable`: a slow turn, no pointer; `interactive`: the hand, the view back to rest. */
+  setMode(mode: "turntable" | "interactive"): void;
+  /** Builds the first frame's geometry while the plate is off screen; the clock does not start. */
+  prebuild?(): void;
+  pause(): void;
+  /** Resumes the clock (a no-op while scrubbing: the host owns it). */
+  resume(): void;
+  /**
+   * Atlas patch (DG-475): the embed contract's state message as a call: the figure's `onState`,
+   * its motion re-simulated, and while scrubbing the seek shown again.
+   */
+  state(value: unknown): void;
 }
 
 /** One shared WebGL context for many plates. */

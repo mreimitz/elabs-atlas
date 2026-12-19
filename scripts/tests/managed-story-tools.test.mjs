@@ -1586,3 +1586,477 @@ test("story verb contract exposes the authored waiting screen as a selectable se
   assert.deepEqual(result.contract, { waitingScreen });
   assert.equal(Object.hasOwn(result, "theme"), false);
 });
+
+// DG-475 milestone 4: verb write checks a figure step it adds or changes against the figure model
+// of the scene's illustration, as the person reads it, before anything is saved.
+const ILLUSTRATION = ID(70);
+const ILLUSTRATION_HEAD = ID(71);
+const LID_CASE = readFileSync(
+  new URL(
+    "../../src/illustration/figure/models/hinged-lid-case.figure.yaml",
+    import.meta.url,
+  ),
+  "utf8",
+);
+/** VALID with an envelope: an illustration scene (the hinged lid case) and a diagram scene. */
+const figureStory = (lidStep = "") =>
+  VALID.replace(
+    "\n---\n\n--- {#s-a",
+    [
+      "",
+      "story:",
+      "  scenes:",
+      "    - type: slide",
+      "      id: s-a",
+      "    - type: illustration",
+      "      id: sc-case",
+      `      ref: ws/${ILLUSTRATION}`,
+      "      beats:",
+      "        - id: bt-one",
+      "          label: Closed",
+      lidStep,
+      "    - type: diagram",
+      "      id: sc-arch",
+      `      ref: ws/${DIAGRAM}`,
+      "      beats:",
+      "        - id: bt-src",
+      "          label: Sources",
+      "---",
+      "",
+      "--- {#s-a",
+    ].join("\n"),
+  );
+const FIGURE_HEAD = figureStory().replace(
+  "\n\n    - type: diagram",
+  "\n    - type: diagram",
+);
+/** The world for figure steps: the story's head is FIGURE_HEAD, the illustration its draft. */
+function figureWorld({ publication = null } = {}) {
+  const illustration = {
+    id: ILLUSTRATION,
+    folderId: TEAM,
+    title: "Case",
+    kind: "diagram",
+    visibility: "shared",
+    headRevisionId: ILLUSTRATION_HEAD,
+    publicationId: publication ? ID(72) : null,
+    deletedAt: null,
+  };
+  const { calls, ...adapters } = world({
+    saveRevision: stored,
+    getDocument: ({ documentId }) => {
+      if (documentId === ILLUSTRATION)
+        return { value: illustration, etag: ETAG };
+      if (documentId === STORY)
+        return {
+          value: {
+            id: STORY,
+            folderId: TEAM,
+            title: "Pitch",
+            kind: "story",
+            visibility: "shared",
+            headRevisionId: HEAD,
+            publicationId: null,
+            deletedAt: null,
+          },
+          etag: ETAG,
+        };
+      throw new StoreError("not-found");
+    },
+    getRevision: ({ documentId, revisionId }) => {
+      if (documentId === ILLUSTRATION && revisionId === ILLUSTRATION_HEAD)
+        return { id: revisionId, yaml: LID_CASE };
+      if (documentId === STORY) return { id: revisionId, yaml: FIGURE_HEAD };
+      throw new StoreError("not-found");
+    },
+  });
+  const proposals = {
+    getPublishedDocument: async (input) => {
+      calls.push(["getPublishedDocument", input]);
+      if (!publication || input.documentId !== ILLUSTRATION)
+        throw new StoreError("not-found");
+      return {
+        document: illustration,
+        publication: { id: ID(72), revisionId: ID(73) },
+        snapshot: { root: { yaml: publication } },
+      };
+    },
+  };
+  return { calls, adapters: { ...adapters, proposals } };
+}
+/** A dispatch fake that answers `text` for any operations. */
+const answering = (calls, text) => ({
+  storyOperations: async (head, operations) => {
+    calls.push(["storyOperations", { text: head, operations }]);
+    return { ok: true, text, changed: true, previews: ["p"] };
+  },
+});
+const lidStep = (figure) => `          figure: ${figure}`;
+const illustrationReads = (calls) =>
+  calls.filter(
+    ([name, input]) =>
+      ["getDocument", "getRevision", "getPublishedDocument"].includes(name) &&
+      input.documentId === ILLUSTRATION,
+  );
+
+test("story verb write saves a figure step that names a part and state the illustration declares", async () => {
+  assert.ok(FIGURE_HEAD.includes("id: sc-case\n"), FIGURE_HEAD);
+  for (const figure of [
+    "{ progress: 0.4 }",
+    "{ state: { part: lid, name: open } }",
+    "{ progress: 0.8, state: { part: lid, name: null } }",
+  ]) {
+    const { calls, adapters } = figureWorld();
+    const after = figureStory(lidStep(figure));
+    const operations = [
+      {
+        op: "setSceneBeats",
+        sceneId: "sc-case",
+        action: "figure",
+        beatId: "bt-one",
+        figure: { progress: 0.4 },
+      },
+    ];
+    const tools = toolsOf({ ...adapters, flow: answering(calls, after) });
+    const result = await run(tools, "story", {
+      verb: "write",
+      ...WRITE,
+      operations,
+    });
+    assert.deepEqual(result.previews, ["p"], figure);
+    const saves = named(calls, "saveRevision");
+    assert.equal(saves.length, 1, figure);
+    assert.equal(saves[0][1].input.yaml, after);
+    // The illustration was read as the person: its head, as it has no publication.
+    assert.deepEqual(
+      illustrationReads(calls).map(([name, input]) => [name, input.actor]),
+      [
+        ["getDocument", actor],
+        ["getRevision", actor],
+      ],
+    );
+  }
+});
+
+test("story verb write refuses a figure part or state the illustration lacks, naming the ones it has, and saves nothing", async () => {
+  const cases = [
+    [
+      "{ state: { part: lid, name: shut } }",
+      "Scene sc-case, step bt-one: part lid has no state shut; its states are ajar and open.",
+    ],
+    [
+      "{ state: { part: clasp, name: null } }",
+      "Scene sc-case, step bt-one: the figure has no part clasp with states; the part with states is lid.",
+    ],
+  ];
+  for (const [figure, message] of cases) {
+    const after = figureStory(lidStep(figure));
+    // Operations and text alike.
+    for (const args of [
+      { operations: [{ op: "setSceneBeats", sceneId: "sc-case" }] },
+      { text: after },
+    ]) {
+      const { calls, adapters } = figureWorld();
+      const tools = toolsOf({ ...adapters, flow: answering(calls, after) });
+      const state = {};
+      await assert.rejects(
+        run(tools, "story", { verb: "write", ...WRITE, ...args }, state),
+        { name: "ToolArgumentError", issues: [message] },
+      );
+      assert.deepEqual(state.diagnosis.figure, {
+        sceneId: "sc-case",
+        beatId: "bt-one",
+        beat: 1,
+        message,
+      });
+      assert.match(state.diagnosis.hint, /^Nothing was saved\./);
+      assert.deepEqual(named(calls, "saveRevision"), [], figure);
+    }
+  }
+  // A dry run is refused the same way.
+  const { calls, adapters } = figureWorld();
+  const tools = toolsOf(adapters);
+  await assert.rejects(
+    run(tools, "story", {
+      verb: "write",
+      ...WRITE,
+      dryRun: true,
+      text: figureStory(lidStep("{ state: { part: lid, name: shut } }")),
+    }),
+    { name: "ToolArgumentError" },
+  );
+  assert.deepEqual(named(calls, "saveRevision"), []);
+});
+
+test("story verb write refuses a figure step on a scene that is not an illustration, and one whose illustration cannot be read", async () => {
+  const onDiagram = figureStory().replace(
+    "          label: Sources",
+    "          label: Sources\n          figure: { progress: 1 }",
+  );
+  const { calls, adapters } = figureWorld();
+  const tools = toolsOf(adapters);
+  const state = {};
+  await assert.rejects(
+    run(tools, "story", { verb: "write", ...WRITE, text: onDiagram }, state),
+    {
+      name: "ToolArgumentError",
+      issues: [
+        "Scene sc-arch, step bt-src: figure names where an illustration's live figure stands, and this is a diagram scene; only a step of an illustration scene takes it.",
+      ],
+    },
+  );
+  assert.equal(state.diagnosis.figure.sceneId, "sc-arch");
+  assert.deepEqual(named(calls, "saveRevision"), []);
+  // A story is no illustration: a wrong kind and an unknown or unreadable one read alike.
+  for (const ref of [STORY, ID(79)]) {
+    const unreadable = figureWorld();
+    const text = figureStory(lidStep("{ progress: 0.5 }")).replace(
+      `ref: ws/${ILLUSTRATION}`,
+      `ref: ws/${ref}`,
+    );
+    await assert.rejects(
+      run(toolsOf(unreadable.adapters), "story", {
+        verb: "write",
+        ...WRITE,
+        text,
+      }),
+      {
+        name: "ToolArgumentError",
+        issues: [
+          "Scene sc-case, step bt-one: the scene's illustration does not exist or you cannot read it, so its figure cannot be checked.",
+        ],
+      },
+    );
+    assert.deepEqual(named(unreadable.calls, "saveRevision"), []);
+  }
+});
+
+test("story verb write checks only the figure steps it changes, and reads a published illustration as the save pins it", async () => {
+  // The head already holds a figure the illustration lacks (it changed after that save): a write
+  // that leaves that step as it is reads no illustration and saves.
+  const stale = figureStory(lidStep("{ state: { part: lid, name: shut } }"));
+  const { calls, adapters } = figureWorld();
+  adapters.reads = {
+    ...adapters.reads,
+    getRevision: async (input) => {
+      calls.push(["getRevision", input]);
+      if (input.documentId === STORY) return { id: HEAD, yaml: stale };
+      return { id: input.revisionId, yaml: LID_CASE };
+    },
+  };
+  const tools = toolsOf(adapters);
+  await run(tools, "story", {
+    verb: "write",
+    ...WRITE,
+    text: stale.replace("label: Closed", "label: Shut case"),
+  });
+  assert.deepEqual(illustrationReads(calls), []);
+  assert.equal(named(calls, "saveRevision").length, 1);
+  // A published illustration is read as its publication, whose figure is the one the save pins.
+  const renamed = LID_CASE.replace(/\bajar\b/g, "half");
+  const published = figureWorld({ publication: renamed });
+  const half = figureStory(lidStep("{ state: { part: lid, name: half } }"));
+  await run(toolsOf(published.adapters), "story", {
+    verb: "write",
+    ...WRITE,
+    text: half,
+  });
+  assert.deepEqual(
+    illustrationReads(published.calls).map(([name]) => name),
+    ["getDocument", "getPublishedDocument"],
+  );
+  assert.equal(named(published.calls, "saveRevision").length, 1);
+  await assert.rejects(
+    run(toolsOf(figureWorld({ publication: renamed }).adapters), "story", {
+      verb: "write",
+      ...WRITE,
+      text: figureStory(lidStep("{ state: { part: lid, name: ajar } }")),
+    }),
+    {
+      issues: [
+        "Scene sc-case, step bt-one: part lid has no state ajar; its states are half and open.",
+      ],
+    },
+  );
+});
+
+test("the story write schema names the setSceneBeats figure argument", () => {
+  const { reads, writes, stories, personal } = world();
+  const schema = verbSchema(
+    toolsOf({ reads, writes, personal, stories }),
+    "write",
+  );
+  const figure = schema.properties.operations.items.properties.figure;
+  assert.deepEqual(figure.anyOf, [{ type: "object" }, { type: "null" }]);
+  assert.match(
+    figure.description,
+    /^setSceneBeats \(action add, or action figure/,
+  );
+  assert.match(
+    figure.description,
+    /refused with invalid-request naming the ones it has/,
+  );
+});
+
+test("story verb create checks every figure step of its text the same way, before createStory", async () => {
+  const { calls, adapters } = figureWorld();
+  const tools = toolsOf(adapters);
+  await assert.rejects(
+    run(tools, "story", {
+      verb: "create",
+      folderId: TEAM,
+      title: "Case",
+      text: figureStory(lidStep("{ state: { part: lid, name: shut } }")),
+    }),
+    {
+      issues: [
+        "Scene sc-case, step bt-one: part lid has no state shut; its states are ajar and open.",
+      ],
+    },
+  );
+  assert.deepEqual(named(calls, "createStory"), []);
+  await run(tools, "story", {
+    verb: "create",
+    folderId: TEAM,
+    title: "Case",
+    text: figureStory(lidStep("{ state: { part: lid, name: ajar } }")),
+  });
+  assert.equal(named(calls, "createStory").length, 1);
+});
+
+// Fix round 1: verb validate's save and create checks run the same figure check write and create
+// run, and answer a misfit as one L-317 error instead of refusing.
+const SHUT_MESSAGE =
+  "Scene sc-case, step bt-one: part lid has no state shut; its states are ajar and open.";
+/** figureStory on one default route, so the compiler alone finds the text valid. */
+const routed = (lidFigure) =>
+  figureStory(lidStep(lidFigure)).replace(
+    "          label: Sources\n---",
+    [
+      "          label: Sources",
+      "  routes:",
+      "    - id: rt-main",
+      "      title: Main",
+      "      default: true",
+      "      stops: [s-a, sc-case, sc-arch]",
+      "---",
+    ].join("\n"),
+  );
+const figureError = (message) => ({
+  code: "L-317",
+  severity: "error",
+  stage: "references",
+  slide: null,
+  region: null,
+  element: null,
+  range: null,
+  message,
+});
+
+test("story verb validate with documentId answers a figure state the illustration lacks as L-317, as write refuses it", async () => {
+  const { calls, adapters } = figureWorld();
+  const tools = toolsOf(adapters);
+  const shut = await run(tools, "story", {
+    verb: "validate",
+    documentId: STORY,
+    text: routed("{ state: { part: lid, name: shut } }"),
+  });
+  assert.equal(shut.valid, false);
+  // The L-317 is the only error: the misfit alone makes the text invalid.
+  assert.deepEqual(
+    shut.diagnostics
+      .filter((item) => item.severity === "error")
+      .map((item) => item.code),
+    ["L-317"],
+  );
+  assert.equal(shut.checked, "save");
+  assert.deepEqual(
+    shut.diagnostics.filter((item) => item.code === "L-317"),
+    [figureError(SHUT_MESSAGE)],
+  );
+  // The rest of the answer is kept.
+  assert.equal(shut.diagnosticCount, shut.diagnostics.length);
+  assert.ok(Array.isArray(shut.slides) && shut.slides.length > 0);
+  assert.equal(named(calls, "saveRevision")[0][1].dryRun, true);
+  // The head it compares with is the story's head revision, read as the person.
+  assert.ok(
+    calls.some(
+      ([name, input]) =>
+        name === "getRevision" &&
+        input.documentId === STORY &&
+        input.revisionId === HEAD,
+    ),
+  );
+  // A state the illustration has is valid and reads the illustration as the person.
+  const fresh = figureWorld();
+  const ajar = await run(toolsOf(fresh.adapters), "story", {
+    verb: "validate",
+    documentId: STORY,
+    text: routed("{ state: { part: lid, name: ajar } }"),
+  });
+  assert.equal(ajar.valid, true, JSON.stringify(ajar.diagnostics));
+  assert.deepEqual(
+    illustrationReads(fresh.calls).map(([name, input]) => [name, input.actor]),
+    [
+      ["getDocument", actor],
+      ["getRevision", actor],
+    ],
+  );
+});
+
+test("story verb validate with folderId answers a figure misfit as L-317, as create refuses it", async () => {
+  const { calls, adapters } = figureWorld();
+  const tools = toolsOf(adapters);
+  const shut = await run(tools, "story", {
+    verb: "validate",
+    folderId: TEAM,
+    text: routed("{ state: { part: lid, name: shut } }"),
+  });
+  assert.equal(shut.valid, false);
+  assert.deepEqual(
+    shut.diagnostics
+      .filter((item) => item.severity === "error")
+      .map((item) => item.code),
+    ["L-317"],
+  );
+  assert.equal(shut.checked, "create");
+  assert.deepEqual(
+    shut.diagnostics.filter((item) => item.code === "L-317"),
+    [figureError(SHUT_MESSAGE)],
+  );
+  assert.equal(named(calls, "createStory")[0][1].dryRun, true);
+  // A figure on a diagram scene reads as write's refusal, too.
+  const onDiagram = figureStory().replace(
+    "          label: Sources",
+    "          label: Sources\n          figure: { progress: 1 }",
+  );
+  const diagram = await run(toolsOf(figureWorld().adapters), "story", {
+    verb: "validate",
+    folderId: TEAM,
+    text: onDiagram,
+  });
+  assert.equal(diagram.valid, false);
+  assert.deepEqual(
+    diagram.diagnostics.filter((item) => item.code === "L-317"),
+    [
+      figureError(
+        "Scene sc-arch, step bt-src: figure names where an illustration's live figure stands, and this is a diagram scene; only a step of an illustration scene takes it.",
+      ),
+    ],
+  );
+});
+
+test("story verb validate of the text alone reads no illustration", async () => {
+  const { calls, adapters } = figureWorld();
+  const result = await run(toolsOf(adapters), "story", {
+    verb: "validate",
+    text: routed("{ state: { part: lid, name: shut } }"),
+  });
+  assert.equal(result.checked, "text");
+  assert.equal(result.valid, true, JSON.stringify(result.diagnostics));
+  assert.deepEqual(
+    result.diagnostics.filter((item) => item.code === "L-317"),
+    [],
+  );
+  assert.deepEqual(illustrationReads(calls), []);
+});

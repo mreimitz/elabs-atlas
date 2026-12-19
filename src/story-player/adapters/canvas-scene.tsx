@@ -30,6 +30,12 @@
  * - A beat chosen inside the pane (a story marker) is told to the chrome through
  *   `signals.beat`, when the chrome passes it.
  * - `dispose` unmounts the pane, so the runtime can evict the scene (scope 7).
+ * - Figure beats (DG-475): an illustration scene whose manifest carries `beatFigures` takes the
+ *   story's own beats (the envelope's, `scene.beats`), each driving the live figure through
+ *   `figure-drive.ts`; the illustration's walkthrough is not stepped, so the whole figure shows.
+ *   Without them the illustration's own steps play as before.
+ * - Stage (DG-475): `pause` takes every live figure in the scene off stage (stopped, disposed,
+ *   its still shows); entering again mounts it, settled at the beat (`LiveFigureDriveContext`).
  * - Live (owner report 2026-11-15): `live.read` is the area the camera shows and the node whose
  *   details card is open; `live.subscribe` hears either change. `live.apply` (the audience
  *   window) lets the step camera go, fits the presenter's area into this pane and opens the same
@@ -74,6 +80,15 @@ import type { ReadableScene } from "../manifest";
 import { placeholderForScene } from "../placeholder-adapter";
 import { SceneLoading } from "./scene-stage";
 import { stillLiveFigures } from "../../illustration/runtime/motion"; // DG-474
+import { LiveFigureDriveContext } from "../../nodes/illustration/use-live-figure";
+import { prefersReducedMotion } from "../../motion";
+import {
+  createFigureDrive,
+  figureBeatTargets,
+  figureMove,
+  type FigureDrive,
+  type FigureDriveClock,
+} from "./figure-drive";
 
 export type CanvasSceneKind = "diagram" | "illustration";
 
@@ -117,6 +132,8 @@ export interface CanvasSceneOptions {
   readonly ready?: Promise<unknown>;
   /** The chrome's calls: `beat` hears a step chosen inside the pane (a story marker). */
   readonly signals?: Pick<SceneSignals, "beat">;
+  /** DG-475, for tests: the figure drive's frames and time (default the page's). */
+  readonly figureClock?: FigureDriveClock;
 }
 
 /** The capture of a canvas scene: the beat and the camera it showed when it was left. */
@@ -172,6 +189,11 @@ export interface CanvasSceneAdapter extends SceneAdapter {
   state(): CanvasSceneState;
   /** Calls `listener` when the beat, the caption or the state changes. */
   subscribe(listener: () => void): () => void;
+  /**
+   * DG-475: the scene's live figure drive: its stage, and its beat's figure when the scene
+   * has figure beats.
+   */
+  readonly figure: FigureDrive;
 }
 
 /**
@@ -248,6 +270,7 @@ function CanvasSceneView(props: {
   context: StorySceneContext;
   ready: boolean;
   contentTheme?: ContentThemeInput | null;
+  drive: FigureDrive;
 }) {
   return createElement(
     "div",
@@ -267,7 +290,11 @@ function CanvasSceneView(props: {
       children: createElement(
         ContentArtworkContext.Provider,
         { value: themeArtwork(props.contentTheme) },
-        createElement(CanvasPane, { storyScene: props.context }),
+        createElement(
+          LiveFigureDriveContext.Provider,
+          { value: props.drive },
+          createElement(CanvasPane, { storyScene: props.context }),
+        ),
       ),
     }),
     props.ready
@@ -323,6 +350,17 @@ function createLiveCanvasAdapter(
   const notify = () => {
     for (const listener of listeners) listener();
   };
+  /** DG-475: the live figure's drive; figure beats when the manifest names any. */
+  const drive = createFigureDrive(options.figureClock);
+  const figureBeats =
+    kind === "illustration" && scene.beatFigures?.some(Boolean)
+      ? figureBeatTargets(
+          scene.beatFigures,
+          Math.max(1, scene.beats ?? scene.beatFigures.length),
+        )
+      : null;
+  /** Off stage, or not yet shown a beat: the next beat settles the figure at once. */
+  let entering = true;
 
   const holds = () => holder === lease;
   /** The walkthrough store is bound to this scene's drawing. */
@@ -333,7 +371,11 @@ function createLiveCanvasAdapter(
     storyStore.get().source !== "";
   const steps = () => (bound() ? storyStore.get().story.steps : []);
   const count = () =>
-    bound() ? Math.max(1, steps().length) : Math.max(1, scene.beats ?? 1);
+    figureBeats
+      ? figureBeats.length
+      : bound()
+        ? Math.max(1, steps().length)
+        : Math.max(1, scene.beats ?? 1);
 
   const describe = () => {
     const explanation = scene.explanation?.trim();
@@ -348,7 +390,8 @@ function createLiveCanvasAdapter(
   const apply = () => {
     if (!bound()) return;
     appliedSource = storyStore.get().source;
-    if (steps().length === 0) return;
+    // DG-475: figure beats drive the figure; the illustration's own steps stay unplayed.
+    if (figureBeats || steps().length === 0) return;
     beat = clampCanvasBeat(beat, steps().length);
     applying = true;
     try {
@@ -365,7 +408,7 @@ function createLiveCanvasAdapter(
    * navigation state); without signals it can still read `beat()` through `subscribe`.
    */
   const adopt = () => {
-    if (applying || left || !bound()) return;
+    if (figureBeats || applying || left || !bound()) return;
     const index = storyStore.get().index;
     if (index === null || index === beat) return;
     beat = clampCanvasBeat(index, steps().length);
@@ -420,6 +463,7 @@ function createLiveCanvasAdapter(
         context,
         ready: isReady(),
         contentTheme: loaded.contentTheme,
+        drive,
       }),
     );
     if (sync) flushSync(() => current.render(view));
@@ -471,11 +515,26 @@ function createLiveCanvasAdapter(
     },
   };
 
+  /** DG-475: the beat's figure, tweened one beat forward, otherwise settled at once. */
+  const driveFigure = (from: number) => {
+    drive.setStage(true);
+    if (figureBeats) {
+      const move = figureMove(from, beat, {
+        entering,
+        reduced: prefersReducedMotion(),
+      });
+      drive.show(figureBeats[beat] ?? null, move);
+    }
+    entering = false;
+  };
+
   const goTo = (n: number) => {
+    const from = beat;
     left = false;
     beat = clampCanvasBeat(n, count());
     pendingViewport = null;
     apply();
+    driveFigure(from);
     notify();
   };
 
@@ -521,6 +580,7 @@ function createLiveCanvasAdapter(
     kind,
     capabilities: SCENE_CAPABILITIES[kind],
     live,
+    figure: drive,
 
     async load(signal) {
       if (signal?.aborted) throw new Error(`${kind} scene: load aborted`);
@@ -573,6 +633,7 @@ function createLiveCanvasAdapter(
     focus() {
       acquire();
       if (left) goTo(0);
+      else if (entering) driveFigure(beat);
       host?.focus({ preventScroll: true });
     },
 
@@ -586,6 +647,8 @@ function createLiveCanvasAdapter(
     beat: () => beat,
 
     caption() {
+      // DG-475: figure beats are the story's, not the illustration's steps.
+      if (figureBeats) return null;
       const all = steps();
       const step = all[beat];
       if (!step) return null;
@@ -604,7 +667,13 @@ function createLiveCanvasAdapter(
       };
     },
 
-    beatIds: () => authoredStepIds(steps().length),
+    beatIds: () =>
+      figureBeats
+        ? Array.from(
+            { length: figureBeats.length },
+            (_, index) => scene.beatIds?.[index] ?? "",
+          )
+        : authoredStepIds(steps().length),
 
     state: () => (isReady() ? "ready" : "loading"),
 
@@ -615,6 +684,9 @@ function createLiveCanvasAdapter(
 
     pause() {
       left = true;
+      // DG-475: a figure that leaves the stage stops; its still shows until it is entered again.
+      entering = true;
+      drive.setStage(false);
       // Hidden, the step camera must not reframe or run on; the view stays where it is.
       if (bound() && storyStore.get().index !== null) storyActions.manual();
     },
@@ -633,6 +705,8 @@ function createLiveCanvasAdapter(
       left = false;
       beat = clampCanvasBeat(value.beat, count());
       apply();
+      // A restore settles the figure at its beat (from the beat itself: never a tween).
+      driveFigure(beat);
       pendingViewport = value.viewport;
       if (pendingViewport && bound() && storyStore.get().index !== null)
         storyActions.manual();
@@ -641,6 +715,7 @@ function createLiveCanvasAdapter(
     },
 
     dispose() {
+      drive.dispose();
       unsubscribeStory?.();
       unsubscribeStory = null;
       if (holds()) {

@@ -47,8 +47,13 @@ import { figureInputs } from "./offscreen-figure";
 const NO_PART = { documentId: "", revisionId: "", publicationId: null };
 
 /** The canvas inputs of `live`, falling back to the technical lens as a figure does. */
-function inputsOf(live: LiveEmbedSource) {
-  const request = (lens: FigureLens) => ({ part: NO_PART, lens });
+export function inputsOf(live: LiveEmbedSource) {
+  // DG-475: the embed's `figurestyle` / `figurehero` reach the canvas as they reach the still.
+  const request = (lens: FigureLens) => ({
+    part: NO_PART,
+    lens,
+    ...(live.display ? { display: live.display } : {}),
+  });
   try {
     return figureInputs(live.source, request(live.lens));
   } catch (error) {

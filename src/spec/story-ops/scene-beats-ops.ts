@@ -8,6 +8,12 @@
  * - `rename`: the step's `label` value, nothing else of it.
  * - `move`: the step's lines, cut and put after the step `after` (null: first).
  * - `remove`: the step's lines; removing the last step removes the `beats:` key.
+ * - `figure` (DG-475): the step's `figure:`, where the live figure of an illustration scene stands
+ *   at that step; a map sets it (written on one line), null clears it. `add` takes `figure` too.
+ *   The shape is the envelope's rule (`readBeatFigure`, server/managed/story-figure.mjs); only an
+ *   illustration scene's step takes one. Whether the part and the state exist is the figure
+ *   model's, which this text-only operation cannot read: the story MCP tool checks it when it
+ *   writes, and the story's resolution reports it (L-317).
  *
  * Same contract as the other tables (operations contract section 1): text in, text out, a splice
  * scoped to the lines it names, every other byte kept (comments inside a step move with it), a
@@ -24,9 +30,11 @@ import { parsePresentation } from "../../../server/managed/story-source.mjs";
 import { storyFrontMatter } from "../../../server/managed/story-envelope.mjs";
 import type { StoryFrontMatter } from "../../../server/managed/story-envelope.mjs";
 import { storyIdsOf } from "../../../server/managed/story-ids.mjs";
+import { readBeatFigure } from "../../../server/managed/story-figure.mjs";
+import type { BeatFigure } from "../../../server/managed/story-figure.mjs";
 import type { SlideOpRefusal, SlideOpResult } from "./slide-ops";
 
-export type SceneBeatsAction = "add" | "rename" | "move" | "remove";
+export type SceneBeatsAction = "add" | "rename" | "move" | "remove" | "figure";
 
 export interface SetSceneBeatsArgs {
   /** The diagram or illustration scene. */
@@ -40,6 +48,11 @@ export interface SetSceneBeatsArgs {
   focus?: string[];
   /** `add` and `move`: the step it goes after; null puts it first; omitted on `add`: last. */
   after?: string | null;
+  /**
+   * DG-475, `add` and `figure`, illustration scenes only: `{ progress?, state?: { part, name } }`
+   * (docs/story-envelope.md section 4). On `figure` null clears the step's figure.
+   */
+  figure?: unknown;
 }
 
 export type SceneBeatsOperation = { op: "setSceneBeats" } & SetSceneBeatsArgs;
@@ -49,6 +62,7 @@ const ACTIONS: readonly SceneBeatsAction[] = [
   "rename",
   "move",
   "remove",
+  "figure",
 ];
 const STEPPED_TYPES = new Set(["diagram", "illustration"]);
 const ID = /^[a-z][a-z0-9-]{0,63}$/;
@@ -136,6 +150,8 @@ interface Scene {
   text: string;
   eol: string;
   front: StoryFrontMatter;
+  /** The scene's type: diagram or illustration. */
+  type: string;
   map: YAMLMap;
   /** The `beats:` pair, when the scene has one. */
   pair: Pair | null;
@@ -244,7 +260,7 @@ function sceneOf(text: string, sceneId: unknown): Scene | SlideOpRefusal {
       beats.push({ id: idOf(item), item });
     }
   }
-  return { text, eol: eolOf(text), front, map, pair, beats };
+  return { text, eol: eolOf(text), front, type, map, pair, beats };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -338,14 +354,64 @@ function beatText(
   id: string,
   label: string,
   focus: readonly string[],
+  figure: string | null,
 ): string {
   const pad = " ".repeat(column);
   const inner = " ".repeat(column + 2);
   return (
     `${pad}- id: ${id}${eol}` +
     `${inner}label: ${beatLabelValue(label)}${eol}` +
-    (focus.length ? `${inner}focus: [${focus.join(", ")}]${eol}` : "")
+    (focus.length ? `${inner}focus: [${focus.join(", ")}]${eol}` : "") +
+    (figure ? `${inner}figure: ${figure}${eol}` : "")
   );
+}
+
+// ---------------------------------------------------------------------------------------------
+// A step's figure (DG-475)
+
+/** A part id or state name as YAML text: quoted when YAML would read it as something else. */
+const figureName = (name: string): string =>
+  RESERVED.test(name) ? JSON.stringify(name) : name;
+
+/**
+ * A figure argument read by the envelope's own rule: the one-line flow map to write (the keys the
+ * caller gave, in the envelope's order) and its normalized value, or a refusal naming its problems.
+ */
+function figureArg(
+  scene: Scene,
+  sceneId: string,
+  value: unknown,
+): { text: string; figure: BeatFigure } | SlideOpRefusal {
+  if (scene.type !== "illustration")
+    return refuse(
+      "invalid-value",
+      `Scene ${sceneId} is a ${scene.type} scene; only a step of an illustration scene takes figure, where the scene's live figure stands at that step.`,
+    );
+  const { figure, problems } = readBeatFigure(value);
+  if (!figure)
+    return refuse(
+      "invalid-value",
+      `The step's figure does not read: ${problems.join("; ")}.`,
+    );
+  const given = value as { progress?: unknown; state?: unknown };
+  const keys: string[] = [];
+  if (Object.hasOwn(given, "progress"))
+    keys.push(`progress: ${figure.progress}`);
+  if (figure.state)
+    keys.push(
+      `state: { part: ${figureName(figure.state.part)}, name: ${figure.state.name === null ? "null" : figureName(figure.state.name)} }`,
+    );
+  return { text: `{ ${keys.join(", ")} }`, figure };
+}
+
+/** How a preview names a figure. */
+function figureWords(figure: BeatFigure): string {
+  const state = figure.state
+    ? figure.state.name === null
+      ? `, part ${figure.state.part} at rest`
+      : `, part ${figure.state.part} in state ${figure.state.name}`
+    : "";
+  return `progress ${figure.progress}${state}`;
 }
 
 /** The offset a step goes at: after the step `after` (null: before the first), or at the end. */
@@ -404,6 +470,12 @@ function add(scene: Scene, args: SetSceneBeatsArgs): SlideOpResult {
       "invalid-value",
       "focus is a list of element ids (a lower-case letter, then letters, digits and hyphens).",
     );
+  let figure: string | null = null;
+  if (args.figure !== undefined && args.figure !== null) {
+    const read = figureArg(scene, args.sceneId, args.figure);
+    if ("ok" in read) return read;
+    figure = read.text;
+  }
   let id: string;
   if (args.beatId !== undefined) {
     if (typeof args.beatId !== "string" || !ID.test(args.beatId))
@@ -433,7 +505,7 @@ function add(scene: Scene, args: SetSceneBeatsArgs): SlideOpResult {
     );
     const block =
       `${" ".repeat(column)}beats:${eol}` +
-      beatText(column + 2, eol, id, label, [...new Set(focus)]);
+      beatText(column + 2, eol, id, label, [...new Set(focus)], figure);
     return done(
       text,
       text.slice(0, at) + block + text.slice(at),
@@ -449,7 +521,7 @@ function add(scene: Scene, args: SetSceneBeatsArgs): SlideOpResult {
   if (typeof at !== "number") return at;
   const next =
     text.slice(0, at) +
-    beatText(dashColumn(scene), eol, id, label, [...new Set(focus)]) +
+    beatText(dashColumn(scene), eol, id, label, [...new Set(focus)], figure) +
     text.slice(at);
   const where =
     args.after === undefined
@@ -552,7 +624,60 @@ function remove(scene: Scene, args: SetSceneBeatsArgs): SlideOpResult {
   );
 }
 
-/** Adds, renames, moves or removes one step of a diagram or illustration scene. */
+/**
+ * DG-475: sets (a map) or clears (null) the figure of one step of an illustration scene. A step
+ * without one gets `figure:` as its last line, at its keys' column; a written one is replaced in
+ * place (a block map becomes one line) or its lines go. Writing what is there writes nothing.
+ */
+function setFigure(scene: Scene, args: SetSceneBeatsArgs): SlideOpResult {
+  const step = stepOf(scene, args.sceneId, args.beatId);
+  if ("ok" in step) return step;
+  if (args.figure === undefined)
+    return refuse(
+      "invalid-value",
+      "Name the step's figure: { progress?, state?: { part, name } }, or null to clear it.",
+    );
+  const { text, eol } = scene;
+  const pair = pairOf(step.item, "figure");
+  const keyAt = pair ? scene.front.start + rangeOf(pair.key)![0] : 0;
+  const valueEnd = pair ? contentEnd(scene, pair.value ?? pair.key) : 0;
+  if (args.figure === null) {
+    const preview = `Scene ${args.sceneId}: step ${step.id} figure cleared.`;
+    if (!pair) return done(text, text, preview);
+    if (pair === step.item.items[0])
+      return refuse(
+        "unsupported-style",
+        `The figure of step ${step.id} is written on its dash line; write the step's id first.`,
+        scene.front.lineOf(rangeOf(pair.key)![0]),
+      );
+    const from = lineStart(text, keyAt);
+    const to = lineEndAfter(text, valueEnd - 1);
+    return done(text, text.slice(0, from) + text.slice(to), preview);
+  }
+  const read = figureArg(scene, args.sceneId, args.figure);
+  if ("ok" in read) return read;
+  const preview = `Scene ${args.sceneId}: step ${step.id} figure set to ${figureWords(read.figure)}.`;
+  const line = `figure: ${read.text}`;
+  if (pair) {
+    if (text.slice(keyAt, valueEnd) === line) return done(text, text, preview);
+    return done(
+      text,
+      text.slice(0, keyAt) + line + text.slice(valueEnd),
+      preview,
+    );
+  }
+  const first =
+    scene.front.start + rangeOf((step.item.items[0] as Pair).key)![0];
+  const column = first - lineStart(text, first);
+  const at = beatSpan(scene, step.item).to;
+  return done(
+    text,
+    text.slice(0, at) + `${" ".repeat(column)}${line}${eol}` + text.slice(at),
+    preview,
+  );
+}
+
+/** Adds, renames, moves or removes one step of a diagram or illustration scene, or sets its figure. */
 export function setSceneBeats(
   text: string,
   args: SetSceneBeatsArgs,
@@ -575,6 +700,8 @@ export function setSceneBeats(
       return move(scene, args);
     case "remove":
       return remove(scene, args);
+    case "figure":
+      return setFigure(scene, args);
   }
 }
 

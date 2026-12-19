@@ -17,9 +17,13 @@ Third-party material distributed with this product keeps its own licence:
   and @elabs-ai/components-editor 6.0.0 (MIT), applied at install time. Each
   patched package stays under its own licence.
 - src/illustration/live/vendor/: the reference engine for live figures,
-  Linejig, Copyright (c) 2026 Linejig, included unchanged under the MIT
-  License (full text in the LICENSE file in that folder). It needs
-  three 0.160.0 (MIT), an npm dependency pinned in package.json.
+  Linejig, Copyright (c) 2026 Linejig, under the MIT License (full text in
+  the LICENSE file in that folder), with small Atlas changes to linejig.js
+  marked 'Atlas patch' in the source: a seek draws its frame at once
+  (SEEN.fresh and the tick's early return) and the embed's state message is
+  also a call (api.state). An update of Linejig carries these three changes
+  forward. It needs three 0.160.0 (MIT), an npm dependency pinned in
+  package.json.
 - src/spec/chart-card-values.mjs: five calculation rules (quantile, pace,
   run-rate projection, nearest unit fraction, shared scale) follow the
   key-figure card blocks of elabs-components, Copyright (c) 2026 Manuel

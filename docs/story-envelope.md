@@ -172,7 +172,7 @@ The entry state of each type, the keys it takes besides those:
 | Type               | Keys                                                                                  | Required                        |
 | ------------------ | ------------------------------------------------------------------------------------- | ------------------------------- |
 | `diagram`          | `ref`, `lens` (`technical` or `visual`), `beats`                                      | `ref`                           |
-| `illustration`     | `ref`, `beats`                                                                        | `ref`                           |
+| `illustration`     | `ref`, `beats` (a beat may take `figure`, DG-475)                                     | `ref`                           |
 | `chart`            | `ref` (a saved chart, `ws/<id>`)                                                      | `ref`                           |
 | `whiteboard`       | `ref` (a saved whiteboard, `ws/<id>`)                                                 | `ref`                           |
 | `document-excerpt` | `ref` (a document or `ws/<id>#section:<heading id>`)                                  | `ref`                           |
@@ -198,6 +198,42 @@ or presenting.
 
 **Beats** of a diagram or illustration scene are a list of maps with `id`, `label` and `focus`
 (a list of element ids). A beat's `step` in the compiled structure is its position in the list.
+
+**Figure beats** (DG-475). A beat of an illustration scene whose illustration is a figure model
+(`atlas-figure/1`, [dialect v2 section 16](dialect-v2.md)) may also take `figure`, where the
+scene's live figure stands at that beat. The story names the figure by reference: it never copies
+the model, changes it or names a part the model does not declare.
+
+| Key          | Type         | Meaning                                                                                                                     |
+| ------------ | ------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `progress`   | number       | 0 to 1: the assembly (the model's `intro`), then the hero move. A finite number; `0.5` is written as a number, not as text. |
+| `state`      | map          | `{ part, name }`: one part that has states (the hero, or a part of the hero family) in one of its declared states.          |
+| `state.part` | part id      | A part id of the figure (`[A-Za-z][A-Za-z0-9_-]{0,63}`).                                                                    |
+| `state.name` | name or null | A state the part declares, or `null` for its rest pose. `rest` itself is not a state name, and `name` is always written.    |
+
+At least one of `progress` and `state` is written. A `state` without a `progress` is the settled
+figure: the compiled beat, and the manifest, carry `progress: 1`. For example
+`figure: { state: { part: lid, name: off } }` compiles to
+`figure: { progress: 1, state: { part: lid, name: off } }`, and `figure: { progress: 0.4 }`
+holds the figure part way through its assembly.
+
+Two checks, at two places:
+
+- The envelope reads the value's shape. `figure` on a beat of any other scene type, a value that
+  is not a map, an unknown key, a `progress` that is not a number from 0 to 1, a `state` without
+  `part` or `name`, or a part id or state name the figure model could never hold is an `L-001`
+  error (section 10), so a save is refused; the compiled beat then names no figure.
+- Only the resolver reads the illustration, so only it checks the part and the state against the
+  figure model the scene shows (the revision the story pins, or its current publication). A beat
+  figure whose part has no states, whose state the part does not declare, or whose illustration
+  is not a figure model is left out of the manifest and is the references diagnostic `L-317`
+  (error), naming the scene key and the beat. The story still plays; that beat leaves the figure
+  where it is.
+
+The manifest carries the figures on the scene as `beatFigures`, one entry per beat in the beats'
+order (the index of `beatIds`), `null` for a beat that names none; it is sent only when at least
+one beat's figure fits. Reading an illustration for its figure beats charges its text to the
+story's source bytes once per revision, as a chart scene's steps do.
 
 A **chart** scene (DG-558) takes no `beats`: its beats are the walkthrough steps of the chart it
 names, in the chart's order, at the revision the scene shows. The scene opens on the first step and

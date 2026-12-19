@@ -93407,6 +93407,347 @@ story:
 }
 
 /**
+ * DG-475 milestone 5 (hosted proof of figure beats, `storyFigureWalk`): a story on the hosted
+ * server whose illustration scene shows a live figure (the line crate, an `atlas-figure/1` model
+ * whose hero, the lid, declares the states `lift` and `off`) with three figure beats in its
+ * envelope: progress 0.3 (part way through the assembly), progress 1 (the settled figure), and
+ * progress 1 with the lid held in `lift`. Then a closing slide. Presented by its author:
+ * - Each beat: the live figure is mounted over its still (`data-live="drawn"`, the still hidden)
+ *   and driven at that beat's value, read from the drive's read-only marks on the figure's
+ *   element (`data-figure-progress`, `data-figure-state`; `figure-drive.ts`).
+ * - Forward, 0.3 to 1: a tween. The marks pass through values between the two, never going
+ *   down, over at least 300 ms (the drive's tween is about 600 ms), and end at 1.
+ * - Forward, 1 to 1 with the lid's state: the progress stays 1 and the lid is held in `lift`.
+ * - Back to the second and to the first beat: at once, with no tween. Every mark the move
+ *   writes is the beat's own value; the lid's hold is let go.
+ * - Leaving the scene for the closing slide: no live figure is left anywhere on the page; the
+ *   scene, kept mounted beside the slide, shows its still (no live state, no marks, the still
+ *   not hidden and drawn).
+ * - Back into the scene: the figure is mounted live again, settled at once at the beat it opens.
+ * The unit tests (`story-figure-drive.test.mjs`, `illustration-live-host.test.mjs`) cover the
+ * same rules on a fake clock and a stand-in runtime; this proves the hosted server's story,
+ * manifest and player reach them with the real engine.
+ */
+async function storyFigureWalk(origin, { admin }) {
+  const tag = Date.now();
+  const folderId = await personalRootId(admin);
+  const crate = readFileSync(
+    join(root, "src/illustration/figure/models/line-crate.figure.yaml"),
+    "utf8",
+  );
+  const illustrationTitle = `Figure crate ${tag}`;
+  const illustration = await api(admin, "POST", "/api/v1/documents", {
+    folderId,
+    title: illustrationTitle,
+    kind: "diagram",
+    yaml: crate.replace(/^title: .*$/m, `title: ${illustrationTitle}`),
+    schemaVersion: "2",
+    dependencySelections: [],
+  });
+  /** Where the figure stands at each beat, as the envelope below names it. */
+  const BEATS = [
+    { progress: 0.3, state: null },
+    { progress: 1, state: null },
+    { progress: 1, state: "lid:lift" },
+  ];
+  const source = `---
+kind: customer-pitch
+template: corporate
+title: Figure beats ${tag}
+customer: Figure proof
+story:
+  scenes:
+    - { id: s-open, type: slide }
+    - type: illustration
+      id: sc-figure
+      title: The crate comes together
+      ref: ws/${illustration.body?.id}
+      beats:
+        - id: bt-build
+          label: Part way
+          figure: { progress: 0.3 }
+        - id: bt-whole
+          label: Whole
+          figure: { progress: 1 }
+        - id: bt-lift
+          label: Lid lifted
+          figure: { progress: 1, state: { part: lid, name: lift } }
+    - { id: s-end, type: slide }
+  routes:
+    - id: rt-main
+      title: Main
+      default: true
+      stops: [s-open, sc-figure, s-end]
+---
+
+--- {#s-open layout=cover}
+# Figure beats ${tag}
+
+--- {#s-end layout=cover}
+# Thank you
+`;
+  const created = illustration.body?.id
+    ? await api(admin, "POST", "/api/v1/stories", {
+        folderId,
+        title: `Figure beats ${tag}`,
+        yaml: source,
+      })
+    : { status: 0, body: null };
+  const id = created.body?.id;
+  const manifest = id
+    ? await api(
+        admin,
+        "GET",
+        `/api/v1/stories/${id}/manifest?view=revision-live&mode=present`,
+      )
+    : { status: 0, body: null };
+  const scene = manifest.body?.scenes?.find((s) => s.id === "sc-figure");
+  const manifestBeats = (scene?.beatFigures ?? []).map((f) => ({
+    progress: f?.progress ?? null,
+    state: f?.state ? `${f.state.part}:${f.state.name ?? "rest"}` : null,
+  }));
+  check(
+    "Setup: a story whose illustration scene shows a live figure, with three figure beats in its manifest (0.3; 1; 1 and the lid in lift)",
+    illustration.status === 201 &&
+      created.status === 201 &&
+      manifest.status === 200 &&
+      Boolean(scene) &&
+      scene.status !== "restricted" &&
+      JSON.stringify(manifestBeats) === JSON.stringify(BEATS),
+    `illustration ${illustration.status} ${JSON.stringify(illustration.body?.error ?? "")}, story ${created.status} ${JSON.stringify(created.body?.error ?? "")}, manifest ${manifest.status} ${JSON.stringify(scene ? { status: scene.status, beats: scene.beats, beatFigures: scene.beatFigures } : (manifest.body?.scenes ?? []).map((s) => s.id))}`,
+  );
+  if (!id || manifest.status !== 200 || !scene) return;
+
+  const page = await admin.context().newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const view = page.locator('[data-slot="presenter-view"]');
+  const STAGE = '[data-story-stage][data-scene="sc-figure"]';
+  const SHOWN = `${STAGE}:not([hidden]):not([data-stage-layer="leave"]):not([inert])`;
+  const HOST = '[data-slot="illustration-figure"]';
+  const at = async (key, beat) => {
+    await expect(view).toHaveAttribute("data-scene", key, { timeout: 30000 });
+    if (beat !== undefined)
+      await expect(view).toHaveAttribute("data-beat", String(beat), {
+        timeout: 30000,
+      });
+  };
+  const blur = () =>
+    page.evaluate(() =>
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement.blur()
+        : undefined,
+    );
+  const press = async (key) => {
+    await blur();
+    await page.keyboard.press(key);
+  };
+  /** In the page: the figure hosts under `selector`, with the drive's marks and the still. */
+  const hosts = (selector) =>
+    page.evaluate((sel) => {
+      return [...document.querySelectorAll(sel)].map((host) => {
+        const still = host.querySelector("svg[data-atlas-illustration]");
+        return {
+          live: host.getAttribute("data-live"),
+          progress: host.getAttribute("data-figure-progress"),
+          state: host.getAttribute("data-figure-state"),
+          stillHidden: still?.getAttribute("aria-hidden") === "true",
+          stillOpacity: still ? getComputedStyle(still).opacity : null,
+          stillDrawn: Boolean(still) && still.getBoundingClientRect().width > 0,
+        };
+      });
+    }, selector);
+  /** The progress marks written since the last call (all figures; this story has one). */
+  const takeMarks = () =>
+    page.evaluate(() => (window.__figureMarks ?? []).splice(0));
+  /** The figure shown at beat `beat`, mounted live and driven at its value (polled). */
+  const shownAt = async (beat) => {
+    const want = BEATS[beat];
+    const fits = (list) =>
+      list.length === 1 &&
+      list[0].live === "drawn" &&
+      list[0].stillHidden &&
+      list[0].progress === String(want.progress) &&
+      list[0].state === want.state;
+    await expect
+      .poll(async () => fits(await hosts(`${SHOWN} ${HOST}`)), {
+        timeout: 120000,
+      })
+      .toBe(true)
+      .catch(() => undefined);
+    const list = await hosts(`${SHOWN} ${HOST}`);
+    return { ok: fits(list), host: list };
+  };
+  const values = (marks) => marks.map((mark) => Number(mark.v));
+
+  try {
+    await page.setViewportSize(VIEWPORT);
+    await page.goto(`${origin}/#story/${id}/s-open&present`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(view).toBeVisible({ timeout: 60000 });
+    await at("s-open");
+    // Every progress mark the drive writes, with the page's time (read-only, from outside).
+    await page.evaluate(() => {
+      window.__figureMarks = [];
+      new MutationObserver((records) => {
+        for (const record of records)
+          window.__figureMarks.push({
+            t: performance.now(),
+            v: record.target.getAttribute("data-figure-progress"),
+          });
+      }).observe(document.body, {
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["data-figure-progress"],
+      });
+    });
+
+    // Beat 1 (index 0): entering settles the figure part way through its assembly.
+    await press("PageDown");
+    await at("sc-figure", 0);
+    const first = await shownAt(0);
+    await shot(page, "story-figure-beat-1");
+    check(
+      "Figure beats: entering the scene mounts the live figure over its still, driven at the first beat's progress 0.3",
+      first.ok,
+      JSON.stringify(first),
+    );
+
+    // Beat 2: one beat forward tweens from 0.3 to 1.
+    await takeMarks();
+    await press("PageDown");
+    await at("sc-figure", 1);
+    const second = await shownAt(1);
+    const tween = await takeMarks();
+    const tweenValues = values(tween);
+    const tweened = {
+      between: tweenValues.filter((v) => v > 0.3 && v < 1).length,
+      rising: tweenValues.every((v, i) => i === 0 || v >= tweenValues[i - 1]),
+      last: tweenValues.at(-1),
+      spanMs: tween.length > 1 ? Math.round(tween.at(-1).t - tween[0].t) : 0,
+    };
+    check(
+      "Figure beats: one beat forward tweens the figure from 0.3 to 1 (values between, rising, over at least 300 ms) and it settles live at 1",
+      second.ok &&
+        tweened.between > 0 &&
+        tweened.rising &&
+        tweened.last === 1 &&
+        tweened.spanMs >= 300,
+      JSON.stringify({ tweened, values: tweenValues, host: second.host }),
+    );
+
+    // Beat 3: the progress stays 1 and the lid is held in its state.
+    await takeMarks();
+    await press("PageDown");
+    await at("sc-figure", 2);
+    const third = await shownAt(2);
+    const thirdValues = values(await takeMarks());
+    await shot(page, "story-figure-beat-3");
+    check(
+      "Figure beats: the third beat keeps the figure live at progress 1 and holds the lid in lift",
+      third.ok && thirdValues.every((v) => v === 1),
+      JSON.stringify({ values: thirdValues, host: third.host }),
+    );
+
+    // Back to beat 2 and beat 1: each settles at once, no tween; the lid's hold is let go.
+    const backTo = async (beat) => {
+      await takeMarks();
+      await press("PageUp");
+      await at("sc-figure", beat);
+      const shown = await shownAt(beat);
+      const written = values(await takeMarks());
+      return {
+        ok:
+          shown.ok &&
+          written.length > 0 &&
+          written.every((v) => v === BEATS[beat].progress),
+        written,
+        host: shown.host,
+      };
+    };
+    const backSecond = await backTo(1);
+    check(
+      "Figure beats: back to the second beat settles at once at progress 1 and lets go of the lid",
+      backSecond.ok,
+      JSON.stringify(backSecond),
+    );
+    const backFirst = await backTo(0);
+    await shot(page, "story-figure-back-to-beat-1");
+    check(
+      "Figure beats: back to the first beat settles at once at 0.3, with no tween (no value between 1 and 0.3 is shown)",
+      backFirst.ok,
+      JSON.stringify(backFirst),
+    );
+
+    // Leaving the scene: forward through its beats to the closing slide.
+    await press("PageDown");
+    await at("sc-figure", 1);
+    await shownAt(1);
+    await press("PageDown");
+    await at("sc-figure", 2);
+    await shownAt(2);
+    await press("PageDown");
+    await at("s-end");
+    const leftFits = (left) =>
+      left.anyLive === 0 &&
+      left.scene.length > 0 &&
+      left.scene.every(
+        (h) =>
+          h.live === null &&
+          h.progress === null &&
+          h.state === null &&
+          !h.stillHidden &&
+          h.stillOpacity !== "0" &&
+          h.stillDrawn,
+      );
+    const leftNow = async () => ({
+      anyLive: await page
+        .locator(`${HOST}:is([data-live="live"], [data-live="drawn"])`)
+        .count(),
+      scene: await hosts(`${STAGE} ${HOST}`),
+    });
+    await expect
+      .poll(async () => leftFits(await leftNow()), { timeout: 30000 })
+      .toBe(true)
+      .catch(() => undefined);
+    const left = await leftNow();
+    await shot(page, "story-figure-left");
+    check(
+      "Figure beats: leaving the scene for the next slide disposes the live figure (none left on the page) and the scene shows its still",
+      leftFits(left),
+      JSON.stringify(left),
+    );
+
+    // Back into the scene: mounted live again, settled at once at the beat it opens on.
+    await takeMarks();
+    await press("PageUp");
+    await at("sc-figure");
+    const beat = Number(await view.getAttribute("data-beat"));
+    const again = await shownAt(beat);
+    const againValues = values(await takeMarks());
+    check(
+      "Figure beats: entering the scene again mounts the live figure, settled at once at the beat it opens on",
+      Number.isInteger(beat) &&
+        again.ok &&
+        againValues.every((v) => v === BEATS[beat].progress),
+      JSON.stringify({ beat, values: againValues, host: again.host }),
+    );
+
+    check(
+      "Figure beats: no page error",
+      errors.length === 0,
+      errors.join(" | ").slice(0, 600),
+    );
+  } catch (error) {
+    await shot(page, "failure-story-figure");
+    throw error;
+  } finally {
+    await page.close();
+  }
+}
+
+/**
  * Opens the reader bar's More menu and returns its "Create follow-up draft" line. The reader is
  * the only place a follow-up starts (DG-412, owner ruling 2026-11-22): the presenter has none.
  */
@@ -105610,6 +105951,8 @@ function walkSteps(origin) {
     admin(presentDiagramWalk, starter),
     // DG-290: a diagram's and an illustration's walkthrough steps as beats, and two demos, in Present.
     admin(storyScenesWalk, starter),
+    // DG-475: an illustration scene's figure beats drive its live figure, forward and back.
+    admin(storyFigureWalk, starter),
     admin(storySessionIsolationWalk, starter),
     // DG-291 milestone 2: a deep link into the middle, Explore and Return with the step and camera,
     // and Find a scene then Back over actual history, the audience window following.

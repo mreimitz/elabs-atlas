@@ -5,6 +5,7 @@
 import type { Document } from "yaml";
 import type { ResolveSection, StoryDiagnostic } from "./story-diagnostics.mjs";
 import type { PresentationSourceSlide } from "./story-source.mjs";
+import type { BeatFigure } from "../../src/story-player/manifest";
 
 export const STORY_ID: RegExp;
 export type StoryElementKind =
@@ -36,6 +37,12 @@ export interface StoryBeat {
   label: string | null;
   step: number;
   focus: string[];
+  /**
+   * DG-475: an illustration scene's beat `figure:` as it reads (story-figure.mjs, a state
+   * without a progress normalized to progress 1); absent when the beat names none or the value
+   * is L-001. Its part and state are checked against the figure model when resolved (L-317).
+   */
+  figure?: BeatFigure;
   line: number | null;
 }
 

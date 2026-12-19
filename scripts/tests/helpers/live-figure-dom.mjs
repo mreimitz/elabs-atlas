@@ -399,8 +399,9 @@ export function installDom({ reduced = false } = {}) {
 
 /**
  * A maker of stand-in stages (see the header). Each stage is kept in `made`; a stage's `plates`
- * maps a plate element to `{ fig, cv, on, drawn, ticks }`, where `fig` is the engine's mounted
- * figure and `ticks` counts the frames it ran.
+ * maps a plate element to `{ fig, cv, on, drawn, ticks, painted }`, where `fig` is the engine's
+ * mounted figure, `ticks` counts the frames it ran and `painted` the frames the stage drew to the
+ * plate (DG-475: a tick that moved, or a dirty plate, as the engine's stage decides).
  */
 export function stageMaker() {
   const made = [];
@@ -435,6 +436,8 @@ export function stageMaker() {
         if (!p.on) continue;
         const moved = p.fig.tick();
         if (moved) p.ticks += 1;
+        // the engine's stage draws a plate only on a frame whose tick moved, or once it is dirty
+        if (moved || p.dirty) p.painted += 1;
         if ((moved || p.dirty) && !p.drawn) {
           p.drawn = true;
           for (const fn of p.first.splice(0)) fn();
@@ -481,6 +484,7 @@ export function stageMaker() {
           drawn: false,
           first: [],
           ticks: 0,
+          painted: 0,
         });
         seen.observe(el);
         request();

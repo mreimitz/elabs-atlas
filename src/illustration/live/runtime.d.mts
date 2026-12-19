@@ -58,8 +58,29 @@ export interface LiveFigureHandle {
   /** `"live"` once mounted; `"still"` when it fell back or was disposed first. */
   ready: Promise<"live" | "still">;
   retheme(tokens: Record<string, string>, theme?: "light" | "dark"): void;
-  /** The hero part in a declared state (`null`: rest); false when nothing moved. */
+  /**
+   * The hero part in a declared state (`null`: rest); false when nothing moved. DG-475, while
+   * driven: at once, kept whatever the progress, rest included (`null` holds the part at rest);
+   * `release` lets the part follow the progress again.
+   */
   state(part: string, name: string | null): boolean;
+  /**
+   * DG-475, while driven: lets go of the hold on `part` (every held part when left out), so it
+   * follows the progress again, on a later mount too. A no-op when not driven, after a fallback
+   * or dispose.
+   */
+  release(part?: string): void;
+  /**
+   * DG-475: drives the figure at progress `t`, clamped to 0..1: the assembly over the first
+   * three quarters, the hero's move to its click state over the last. While driven the figure
+   * plays nothing of its own; the action is told once the progress moves up to 1. `null` hands
+   * the figure back to its own clock. A no-op after a fallback or dispose.
+   */
+  progress(t: number | null): void;
+  /** DG-475: the turntable mode, a slow swing with no pointer (a no-op after fallback or dispose). */
+  turntable(on: boolean): void;
+  /** DG-475: whether a host drives the figure (false after a fallback or dispose). */
+  readonly driven: boolean;
   dispose(): void;
 }
 

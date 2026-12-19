@@ -63,6 +63,7 @@ import {
 import { yamlWriteProblem } from "./safe-yaml.mjs";
 import { checkStoryGraph, storyDiagnostic } from "./story-diagnostics.mjs";
 import { addPresentationIds, seededRandomId } from "./story-source.mjs";
+import { readBeatFigure } from "./story-figure.mjs";
 
 export const STORY_ID = /^[a-z][a-z0-9-]{0,63}$/;
 export const STORY_ID_PREFIXES = Object.freeze({
@@ -146,6 +147,9 @@ const REQUIRED = {
 };
 const LENSES = ["technical", "visual"];
 const BEAT_KEYS = ["id", "label", "focus"];
+// DG-475: a beat of an illustration scene may name where its live figure stands
+// (story-figure.mjs); no other scene's beat takes it.
+const FIGURE_BEAT_TYPES = ["illustration"];
 // DG-294: a reusable section's interface beside its exits. Each is compiled only when written,
 // so an owned section without them compiles exactly as before.
 const OWNED_KEYS = [
@@ -482,6 +486,29 @@ export function compileStory(
     return { duration: seconds };
   };
 
+  // DG-475: a beat's `figure:`, read only on an illustration scene; any other scene's beat, or a
+  // value that is not a figure progress or state, is L-001 and the beat names no figure. Whether
+  // the part and state exist is the resolver's check (L-317): only it reads the illustration.
+  const beatFigureOf = (pair, type, what, sceneId) => {
+    const line = lineAt(pair.value ?? pair.key);
+    if (!FIGURE_BEAT_TYPES.includes(type)) {
+      shape(
+        `${what}: figure names a figure progress or state, which only a beat of an illustration scene takes.`,
+        lineAt(pair.key),
+        { sceneId },
+      );
+      return null;
+    }
+    const value =
+      pair.value === null || pair.value === undefined
+        ? null
+        : pair.value.toJS(document);
+    const { figure, problems } = readBeatFigure(value);
+    for (const problem of problems)
+      shape(`${what}: ${problem}.`, line, { sceneId });
+    return figure;
+  };
+
   // Every id of the story, one namespace: slides first, then envelope elements as read.
   const nodes = new Map();
   const claimed = new Map(); // id -> line of its first use
@@ -684,15 +711,24 @@ export function compileStory(
             sceneId: id,
             idKey: "beatId",
           });
-          unknownKeys(beat, BEAT_KEYS, `${what}, beat ${index + 1}`, {
-            sceneId: id,
-          });
-          const focus = idList(beat, "focus", `${what}, beat ${index + 1}`);
+          const beatWhat = `${what}, beat ${index + 1}`;
+          const figurePair = pairOf(beat, "figure");
+          unknownKeys(
+            beat,
+            figurePair ? [...BEAT_KEYS, "figure"] : BEAT_KEYS,
+            beatWhat,
+            { sceneId: id },
+          );
+          const focus = idList(beat, "focus", beatWhat);
+          const figure = figurePair
+            ? beatFigureOf(figurePair, type, beatWhat, id)
+            : null;
           beats.push({
             id: beatId,
             label: text_(beat, "label", what),
             step: index + 1,
             focus: focus?.values ?? [],
+            ...(figure ? { figure } : {}),
             line: lineAt(beat),
           });
         });

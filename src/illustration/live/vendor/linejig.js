@@ -900,8 +900,11 @@ function mount(fig, host) {
     for (const [k, sp] of Object.entries(V)) { sp.x = sp.t = { az: REST.az, el: REST.el, z: 1, cx: VW / 2, cy: VH / 2 }[k]; sp.v = 0; }
     setView(REST.az, REST.el); frameCam(); FADE.clear(); ANIM.clear();
     build(st, K.stacking); built = 'seek'; pose(st, K.t, K.stacking);
-    if (STAGED) host.stage.request(); else draw();
+    // Atlas patch (DG-475): a staged plate draws only a frame whose tick moved, and a seek holds the loop, so the
+    // seek view is marked for the next tick (else a scrub after the plate's first frame never reaches the screen)
+    if (STAGED) { SEEN.fresh = true; host.stage.request(); } else draw();
   }
+  const SEEN = { fresh: false };
   /** Puts the live view at its state at ms (no real clock) until seek(null) gives it back to its own clock. */
   function seek(ms) {
     if (ms === null || ms === undefined) { if (EXP.seek === null) return null; EXP.seek = null; letGo(); return null; }
@@ -1204,7 +1207,8 @@ function mount(fig, host) {
   const reattach = () => attach(true); MOUNTS.add(reattach); attach(false);
   if (STAGED) {                                               // the stage calls tick() each frame the plate is on screen, then draw()
     let began = false;                                       // a plate's clock starts when it is first on screen
-    const tick = () => { if (!LOOP.running || LOOP.paused) return false; if (!began) { began = true; start = last = performance.now(); if (NONE) NONE = 1; } frame(false);
+    const tick = () => { if (SEEN.fresh) { SEEN.fresh = false; return true; }   // Atlas patch (DG-475): a seek view to draw
+      if (!LOOP.running || LOOP.paused) return false; if (!began) { began = true; start = last = performance.now(); if (NONE) NONE = 1; } frame(false);
       if (LOOP.still >= 3) { LOOP.running = false; LOOP.probe = setTimeout(peek, 64); } return true; };
     const setTheme = (v) => { if (v === 'light' || v === 'dark') root.dataset.theme = v; else delete root.dataset.theme; paint(); built = ''; };
     // prebuild: build the first frame's geometry now (a host calls it while the plate is still off screen); the clock does not start
@@ -1220,7 +1224,10 @@ function mount(fig, host) {
     }
     const api = { K, el: host.el, tick, draw, wake, prebuild, dispose, get running() { return LOOP.running; }, replay, reset, setMode, setTheme, setIntro, setStyle: (s) => { useStyle(s); },
       setBrand: (v) => { if (setBrand(v)) { paint(); built = ''; } }, setGrid: (v) => { GRID.on = !!v; built = ''; }, option, setDots, click: (id) => heroClick(id), pause: () => pause(false), resume, layout: () => { layout(); frameCam(); built = ''; },
-      get hits() { return hits; }, toClient, ...EXPORT };
+      get hits() { return hits; }, toClient, ...EXPORT,
+      // Atlas patch (DG-475): the embed contract's {type: 'state', value} message as a call: the figure's onState,
+      // its motion re-simulated, and while scrubbing the seek shown again with the change (as the message handler does)
+      state: (v) => { fig.onState?.(v, K); SIM.dirty = true; if (SCRUB.active && !EXP.hold) showSeek(); } };
     for (const [k, d] of Object.entries(Object.getOwnPropertyDescriptors(api))) if (typeof d.value === 'function' && !['tick', 'draw', 'wake', 'prebuild', 'dispose', 'toClient', ...Object.keys(EXPORT)].includes(k)) { const f = d.value; api[k] = (...a) => { const r = f(...a); wake(); return r; }; }
     host.stage.add(api); wake(); return api;
   }

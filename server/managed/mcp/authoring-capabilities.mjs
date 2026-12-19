@@ -86,7 +86,7 @@ import { inputObject } from "./schemas.mjs";
 // 5.7.0: DG-565 part B (charts: the emphasis rule largest-driver, the placeholders driver.name, driver.effect and driver.top, the diagnostic rule-needs-tree).
 // 5.8.0: DG-542 (whiteboard copy with ids: a frame or some objects onto a board, by the paste's rules).
 // 5.10.0: DG-565 part C (charts: the walkthrough step key open, which names the driver-tree items a step opens; setStep and addStep take it).
-export const MCP_CONTRACT_VERSION = "5.10.0";
+export const MCP_CONTRACT_VERSION = "5.11.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

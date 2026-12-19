@@ -23,6 +23,10 @@
  * A story step that highlights parts of the figure (`held`) shows the still for that step: the
  * engine has no highlight for an arbitrary part, the still's runtime has. The live figure starts
  * again after the step, without its intro.
+ *
+ * DG-475: a story scene's drive (`LiveFigureDriveContext`, the canvas scene adapter's) decides
+ * whether a live figure may run at all (off stage it is disposed and the still shows; entering
+ * again mounts it without its intro) and drives each one it starts from the story's beats.
  */
 import {
   createContext,
@@ -32,6 +36,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import { IllustrationPrintContext } from "../../illustration/inline/inline-illustration";
 import { ILLUSTRATION_TOKEN_NAMES } from "../../illustration/inline/sanitise";
@@ -68,6 +73,32 @@ export interface FigureFrameEntry {
 export const FigureFramesContext = createContext<
   ((entry: FigureFrameEntry) => () => void) | null
 >(null);
+
+/**
+ * DG-475: a story scene's hold on the live figures it shows. Off stage none runs; a figure that
+ * starts is attached, so the scene drives it (its host contract), until the returned function
+ * is called as it ends.
+ */
+export interface LiveFigureDrive {
+  /** False while the scene is off stage: no live figure runs, the still shows. */
+  onStage(): boolean;
+  /** Calls `listener` when the stage changes. */
+  subscribe(listener: () => void): () => void;
+  /**
+   * Drives `handle` until the returned function is called. `host`, the live figure's element,
+   * then carries the drive's value, read-only, for a reader of the page (`data-figure-progress`,
+   * `data-figure-state`; `figure-drive.ts`).
+   */
+  attach(handle: LiveFigureHandle, host?: HTMLElement): () => void;
+}
+
+/** The story scene's drive, or null outside a story scene (the figure plays by itself). */
+export const LiveFigureDriveContext = createContext<LiveFigureDrive | null>(
+  null,
+);
+
+const ALWAYS = () => () => undefined;
+const ON_STAGE = () => true;
 
 /**
  * The live figure's host element: 5:4, as the still's plate is, and at least 160 px tall. The
@@ -173,7 +204,13 @@ export function useLiveFigure({
   const allowed = useContext(LiveFiguresContext);
   const frames = useContext(FigureFramesContext);
   const printing = useContext(IllustrationPrintContext) !== null;
-  const enabled = allowed && !printing && !held;
+  const drive = useContext(LiveFigureDriveContext);
+  const onStage = useSyncExternalStore(
+    drive ? drive.subscribe : ALWAYS,
+    drive ? drive.onStage : ON_STAGE,
+    drive ? drive.onStage : ON_STAGE,
+  );
+  const enabled = allowed && !printing && !held && onStage;
   // Once the figure has been live, it comes back without its intro (after a story step).
   const shown = useRef(false);
   // A recompile hands a new model object for every edit; only a changed model (or, DG-476, a
@@ -199,6 +236,7 @@ export function useLiveFigure({
     if (!enabled || !container || !still || key === null) return;
     let gone = false;
     let made: LiveFigureHandle | null = null;
+    let detach: (() => void) | null = null;
     const keepZoom = zoomKeeper(container);
     let zoomHost: HTMLElement | null = null;
     const letGo = () => {
@@ -235,6 +273,9 @@ export function useLiveFigure({
           },
         });
         handle.current = made;
+        // DG-475: the story scene drives it from its first frame (the handle keeps the drive for
+        // the mount that follows).
+        detach = drive?.attach(made, container) ?? null;
         void made.ready.then((state) => {
           if (gone || state !== "live") return;
           shown.current = true;
@@ -253,12 +294,13 @@ export function useLiveFigure({
     return () => {
       gone = true;
       letGo();
+      detach?.();
       made?.dispose();
       if (handle.current === made) handle.current = null;
       setLive(false);
       setActive(null);
     };
-  }, [enabled, container, still, key]);
+  }, [enabled, container, still, key, drive]);
 
   useEffect(() => {
     if (!look || !still) return;

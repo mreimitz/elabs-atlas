@@ -121,6 +121,16 @@ async function refusedDiagrams(
       : null;
 }
 
+/** DG-475: whether a slide places a diagram in live mode (only then is the canvas module read). */
+const hasLiveDiagram = (slides: readonly PresentationTreeNode[]) =>
+  slides.some((slide) =>
+    slideNodes(slide).some(
+      (node) =>
+        (node as EmbedNode).name === "diagram" &&
+        embedMode(node as EmbedNode) === "live",
+    ),
+  );
+
 /**
  * No reference fallback: restricted, missing and stale entries must keep their placeholders.
  * DG-554: a slide's `::chart-asset` is drawn by the chart figures (`figures/slide-charts.tsx`,
@@ -178,15 +188,26 @@ export async function drawResolvedSlideEmbeds(
       liveSource: () => null,
       release: () => charts?.release(),
     };
+  const drawer =
+    renderer ?? (await import("./figures/render-figure")).figureRenderer();
   let figures;
   try {
     figures = await drawSlideEmbeds(slides, {
-      renderer:
-        renderer ?? (await import("./figures/render-figure")).figureRenderer(),
+      renderer: drawer,
       part: (ref) => parts.get(ref) ?? null,
       title: (ref) => parts.get(ref)?.title ?? "",
       scene: sceneOfReferences(references),
       slide: slideOfReferences(references),
+      // DG-475: a live embed's canvas reads the part's source; print and renders keep the still.
+      ...(strict
+        ? {}
+        : {
+            source: async (part, sig) =>
+              (await import("./figures/offscreen-figure")).loadFigureSource(
+                part,
+                sig ?? new AbortController().signal,
+              ),
+          }),
       signal,
       contentTheme,
       theme,
@@ -196,8 +217,16 @@ export async function drawResolvedSlideEmbeds(
     charts?.release();
     throw error;
   }
+  const live =
+    !strict && hasLiveDiagram(slides)
+      ? (await import("./figures/live-canvas-mount")).liveCanvasMount(
+          figures.liveSource,
+          theme ?? (await import("./figures/render-figure")).pageTheme(),
+        )
+      : undefined;
   return {
     ...figures,
+    ...(live ? { live } : {}),
     embed: (node: EmbedNode) =>
       charts && isChartEmbed(node)
         ? charts.embed(node)

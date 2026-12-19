@@ -434,6 +434,8 @@ const SENTENCES: Record<string, (d: WordedProblem) => string> = {
   "L-314": () => "Shared sections are nested too deeply.",
   "L-315": () => "This story shows more than can be gathered at once.",
   "L-316": () => "A path through a shared section is no longer offered.",
+  "L-317": () =>
+    "A beat names a part or a state its illustration's figure does not have.",
   "L-401": () =>
     "Two elements of the story share a name, or a name is not valid.",
   "L-402": () =>

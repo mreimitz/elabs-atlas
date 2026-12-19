@@ -41,6 +41,8 @@ import {
   type FigureArtwork,
   type FigureLens,
   type FigureLook,
+  type FigureDisplayOverride,
+  displayKey,
   type FigurePart,
   type FigureRenderer,
   type FigureRequest,
@@ -53,6 +55,7 @@ import { sceneThumbnailSource } from "../../managed/figures/story-part";
 import { scenePlaceholderCard } from "../placeholder-adapter";
 import { slideNodes } from "./slide-steps";
 import {
+  embedDisplay,
   embedMode,
   embedPictures,
   isSceneEmbed,
@@ -101,6 +104,8 @@ export interface LiveEmbedSource {
   artwork?: FigureArtwork;
   /** DG-324 (owner decision H12): the story's theme; the canvas draws under it, as the picture does. */
   contentTheme?: ContentThemeInput | null;
+  /** DG-475: the embed's `figurestyle` / `figurehero`, over the figure model's own display. */
+  display?: FigureDisplayOverride;
 }
 
 export interface SlideEmbedFigureOptions {
@@ -180,6 +185,8 @@ export function embedKey(node: EmbedNode): string {
     a.mode ?? "",
     a.lens ?? "",
     a.step ?? "",
+    // DG-475: only an embed with a display of its own has the segment.
+    ...(displayKey(embedDisplay(node)) ? [displayKey(embedDisplay(node))] : []),
     // DG-464: only a fitted embed has the segments, so every other key stays as it was.
     ...(fitted ? [fitted.fit, fitted.ground ?? ""] : []),
   ]);
@@ -189,7 +196,8 @@ const lensOf = (node: EmbedNode): FigureLens =>
   attributesOf(node).lens === "technical" ? "technical" : "visual";
 
 /** The key a live embed's source is filed under: its part and lens. */
-const liveKey = (ref: string, lens: string) => JSON.stringify([ref, lens]);
+const liveKey = (ref: string, lens: string, display?: FigureDisplayOverride) =>
+  JSON.stringify([ref, lens, displayKey(display)]);
 
 /** The key one `::scene` (or DG-224 `::slide`) drawing is filed under. */
 const sceneKey = (node: EmbedNode) => {
@@ -228,6 +236,7 @@ export async function drawSlideEmbeds(
     lens: FigureLens,
     step?: number,
     fitted: Fitted = null,
+    display?: FigureDisplayOverride,
   ): FigureRequest => {
     // DG-464: a fitted diagram is drawn without a ground, in the slide ground's scheme when the
     // compiler knows it, else (a surface colour that is not hex) with its canvas colour kept.
@@ -241,22 +250,24 @@ export async function drawSlideEmbeds(
       ...(options.contentTheme ? { contentTheme: options.contentTheme } : {}),
       look: bare ? REGION_FIGURE_LOOK : SLIDE_FIGURE_LOOK,
       ...(fitted ? { fit: fitted.fit } : {}),
+      ...(display ? { display } : {}),
     };
   };
   const whole = async (
     part: FigurePart,
     lens: FigureLens,
     fitted: Fitted = null,
+    display?: FigureDisplayOverride,
   ) => {
     try {
       return await renderer.render(
-        request(part, lens, undefined, fitted),
+        request(part, lens, undefined, fitted, display),
         signal,
       );
     } catch (error) {
       if (lens === "visual" && error instanceof FigureUnsupportedError)
         return renderer.render(
-          request(part, "technical", undefined, fitted),
+          request(part, "technical", undefined, fitted, display),
           signal,
         );
       throw error;
@@ -274,6 +285,7 @@ export async function drawSlideEmbeds(
     if (!part || !ref) continue;
     try {
       const mode = embedMode(node);
+      const display = embedDisplay(node);
       const count =
         mode === "stepping"
           ? steppingStepCount(await renderer.story(part, signal))
@@ -282,13 +294,15 @@ export async function drawSlideEmbeds(
       const steps = new Map<number, DrawnPicture>();
       for (const picture of embedPictures(node, count)) {
         if (picture.kind === "whole")
-          wholePicture = keep(await whole(part, lensOf(node), embedFit(node)));
+          wholePicture = keep(
+            await whole(part, lensOf(node), embedFit(node), display),
+          );
         else
           steps.set(
             picture.step,
             keep(
               await renderer.render(
-                request(part, "technical", picture.step),
+                request(part, "technical", picture.step, null, display),
                 signal,
               ),
             ),
@@ -301,10 +315,15 @@ export async function drawSlideEmbeds(
         steps,
       });
       const lens = lensOf(node);
-      if (mode === "live" && options.source && !sources.has(liveKey(ref, lens)))
-        sources.set(liveKey(ref, lens), {
+      if (
+        mode === "live" &&
+        options.source &&
+        !sources.has(liveKey(ref, lens, display))
+      )
+        sources.set(liveKey(ref, lens, display), {
           source: await options.source(part, signal),
           lens,
+          ...(display ? { display } : {}),
           artwork: themeArtwork(options.contentTheme),
           ...(options.contentTheme
             ? { contentTheme: options.contentTheme }
@@ -387,7 +406,14 @@ export async function drawSlideEmbeds(
       const figure = viewport.closest("[data-embed-live]");
       const ref = figure?.getAttribute("data-ref");
       const lens = figure?.getAttribute("data-lens");
-      return ref && lens ? (sources.get(liveKey(ref, lens)) ?? null) : null;
+      if (!ref || !lens) return null;
+      const style = figure?.getAttribute("data-figurestyle");
+      const hero = figure?.getAttribute("data-figurehero");
+      const display = embedDisplay({
+        name: "diagram",
+        attributes: { figurestyle: style, figurehero: hero },
+      });
+      return sources.get(liveKey(ref, lens, display)) ?? null;
     },
     storySteps: (node) => counts.get(embedKey(node)) ?? 0,
     release,

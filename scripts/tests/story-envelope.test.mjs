@@ -717,6 +717,8 @@ test("the story modules run in a browser bundle: no Node APIs, only yaml and sib
     "story-envelope.mjs",
     "story-diagnostics.mjs",
     "story-ids.mjs",
+    // DG-475: the beat figure rule the envelope reads.
+    "story-figure.mjs",
   ]) {
     const source = await readFile(
       fileURLToPath(new URL(`../../server/managed/${name}`, import.meta.url)),
@@ -730,7 +732,10 @@ test("the story modules run in a browser bundle: no Node APIs, only yaml and sib
         specifier === "yaml" ||
           /^\.\/story-[a-z]+\.mjs$/.test(specifier) ||
           // DG-441: the YAML write bounds the front matter is held to before it is parsed.
-          specifier === "./safe-yaml.mjs",
+          specifier === "./safe-yaml.mjs" ||
+          // DG-475: the beat figure rule names the figure model's id (an import-free module).
+          (name === "story-figure.mjs" &&
+            specifier === "../../src/illustration/figure/model.mjs"),
         `${name} imports ${specifier}`,
       );
     assert.doesNotMatch(

@@ -3689,13 +3689,19 @@ try {
       const { page, errors, close } = await open({
         hash: sectionHash("artwork"),
       });
-      await page.locator("[data-artwork] img").first().waitFor();
-      await page.waitForFunction(() =>
-        [...document.querySelectorAll("[data-artwork] img")].every(
-          (image) => image.complete && image.naturalWidth > 0,
-        ),
+      // DG-606: the system's Artwork page draws each catalog piece as a card, `catalog:<slug>`;
+      // a card names no kind, so a logo is a piece of the catalog's logo family.
+      const families = parse(releaseDesignText());
+      const CARDS = '[data-artwork-card^="catalog:"]';
+      await page.locator(`${CARDS} img`).first().waitFor();
+      await page.waitForFunction(
+        (cards) =>
+          [...document.querySelectorAll(`${cards} img`)].every(
+            (image) => image.complete && image.naturalWidth > 0,
+          ),
+        CARDS,
       );
-      const pieces = await page.locator("[data-artwork]").evaluateAll((nodes) =>
+      const drawn = await page.locator(CARDS).evaluateAll((nodes) =>
         nodes.map((node) => {
           const image = node.querySelector("img");
           const tile = image.parentElement;
@@ -3705,10 +3711,7 @@ try {
             (tile.clientHeight - 2 * padding) / image.naturalHeight,
           );
           return {
-            id: node.dataset.artwork,
-            logo: /^Logo\b/.test(
-              node.querySelector("span.text-caption").textContent,
-            ),
+            id: node.dataset.artworkCard.slice("catalog:".length),
             padding,
             // The band each side of the drawn piece, across and down the tile.
             bandX: (tile.clientWidth - image.naturalWidth * scale) / 2,
@@ -3717,6 +3720,10 @@ try {
           };
         }),
       );
+      const pieces = drawn.map((piece) => ({
+        ...piece,
+        logo: families[piece.id]?.family === "logo",
+      }));
       assert.ok(pieces.some((piece) => piece.logo));
       for (const piece of pieces)
         assert.equal(piece.padding, piece.logo ? 12 : 0, piece.id);

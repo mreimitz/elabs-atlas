@@ -14,7 +14,10 @@ import { useDesignDraftPage } from "../managed/profile/design-draft-place";
 import { useManagedNav } from "../managed/store";
 import { useEditKeyOff } from "./keymap";
 import { barComments, barControls, documentExports } from "./bar-controls";
-import { FlowAnimationControl } from "../particles/animation-control";
+import {
+  FlowAnimationControl,
+  FlowAnimationMenuItem,
+} from "../particles/animation-control";
 import { DrillBreadcrumb } from "../interaction/drill-breadcrumb";
 import { BrowserBreadcrumb } from "../home/browser-navigation";
 import { BrowserToolbarControls } from "../home/browser-toolbar-controls";
@@ -67,7 +70,6 @@ import {
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
-  IconButton,
   Popover,
   PopoverAnchor,
   PopoverContent,
@@ -113,7 +115,6 @@ import {
 import {
   DetailLevelAnnouncer,
   DetailLevelMenuItems,
-  DetailLevelToggle,
 } from "./detail-level-control"; // DG-234
 import {
   TreeShapeMenuItems,
@@ -286,15 +287,11 @@ const TOP_BAR_LABELS = {
   nodeStyleViewLabel: "Node style (only for you)",
   viewScopeHint:
     "Direction and node style are only for you, not saved, and forgotten on reload.",
-  // A viewer's own direction/node-style choice otherwise has no visible sign beyond the
-  // pressed toggle itself, which looks the same whether it is the file's own value or a
-  // personal override. `viewOverrideBadge` is a short, textual marker (never colour alone)
-  // next to the controls while either is overridden — never itself the reset control's name,
-  // which needs its own verb (`viewOverrideReset`) so it reads as an action, not a state.
-  viewOverrideBadge: "Your view",
+  // A viewer's own direction/node-style choice is marked by a dot on the View options icon
+  // (DG-164 S1, `viewOptionsOverride` says it in words); the reset is a menu item named for
+  // what it does (`viewOverrideReset`), so it reads as an action, not a state.
   viewOverrideReset: "Reset to the diagram’s own setting",
   viewOverrideResetHint: "Not saved, forgotten on reload.",
-  viewOverrideUnavailable: "No valid diagram is loaded.",
   // Neither control draws anything different while the visual lens shows (`VisualCanvasPane`
   // never reads either) — disabled there, with why, rather than doing nothing when touched.
   lensDisabledReason:
@@ -327,6 +324,8 @@ const TOP_BAR_LABELS = {
   inspector: "Inspector",
   /** DG-284 (owner decision 2026-11-01, Q6): direction and node style behind one menu. */
   viewOptions: "View options",
+  /** DG-164 S1: what the dot on the View options icon means, said to a screen reader. */
+  viewOptionsOverride: "Your own view is set; the diagram is not changed.",
   viewOptionsView: "For your view",
   viewOptionsEdit: "Changes this diagram",
   /** DG-284 (owner decision 2026-11-01, Q6): edit mode's Source toggle. */
@@ -679,6 +678,10 @@ export function TopBar() {
   // like "no AST to rewrite" already does below.
   const lensTarget = useLens((s) => s.target);
   const lensMoving = useLens((s) => s.position !== 0);
+  // DG-243: flow animation runs on the technical lens of an architecture diagram; DG-164 S1
+  // put its switch in View options.
+  const flowSwitch =
+    bar.canvasView && kind === "architecture" && lensTarget === "technical";
   // No AST (the text is not a diagram), or the visual lens is showing: the toggles have
   // nothing visible to rewrite.
   const disabled = !hasAst || lensTarget !== "technical" || lensMoving;
@@ -893,8 +896,8 @@ export function TopBar() {
               Lens switch (maintainer 2026-09-27): works in both view and edit mode, so it
               sits outside the `edit`/`viewing` gates below. */}
             {onDoc && !compact && lensSwitch ? <LensToggle /> : null}
-            {/* DG-234: the technical lens's detail level, beside the lens control. */}
-            {onDoc && !compact && lensSwitch ? <DetailLevelToggle /> : null}
+            {/* DG-234: the technical lens's detail level lives in View options (DG-164 S1);
+              its announcer stays mounted beside the lens control. */}
             {onDoc && lensSwitch ? <DetailLevelAnnouncer /> : null}
             {onDoc && !compact && sequenceLens ? <SequenceLensToggle /> : null}
             {onDoc && !compact && marketectureLens ? (
@@ -928,7 +931,9 @@ export function TopBar() {
             (edit ? !lensDisabled : viewing) &&
             (controls.direction.enabled ||
               controls.nodeStyle.enabled ||
-              foldsAvailable) ? (
+              foldsAvailable ||
+              lensSwitch ||
+              flowSwitch) ? (
               <ViewOptions
                 kind={kind}
                 edit={edit}
@@ -943,6 +948,8 @@ export function TopBar() {
                 onNodeStyleChange={onViewNodeStyleChange}
                 onReset={resetOverride}
                 folds={foldsAvailable}
+                detail={lensSwitch}
+                flow={flowSwitch}
               />
             ) : null}
             {/* DG-534 (D2c-2): a whiteboard's editor puts its tool row here (`AssetBarSlot`). */}
@@ -956,12 +963,6 @@ export function TopBar() {
                   compact={false}
                 />
               </Gated>
-            ) : null}
-            {onDoc &&
-            bar.canvasView &&
-            kind === "architecture" &&
-            lensTarget === "technical" ? (
-              <FlowAnimationControl />
             ) : null}
           </>
         }
@@ -1803,15 +1804,24 @@ interface ViewOptionsProps {
   onReset: () => void;
   /** Issue #17: Collapse all / Expand all (zones or tree branches) are available. */
   folds: boolean;
+  /** DG-164 S1: the technical lens's detail level (DG-234), once a segmented group of its own. */
+  detail: boolean;
+  /** DG-164 S1: the flow animation switch (DG-243), once an icon of its own. */
+  flow: boolean;
 }
 
 /**
  * DG-284 (RS-24 §"Diagram toolbar", owner decision 2026-11-01, Q6): direction and node style
- * behind one named "View options" menu, in view mode and edit mode alike. In view mode it says
- * "For your view" and sets this viewer's own choice (maintainer 2026-09-27); while either is
- * overridden, a short textual marker and the reset control stay in the bar beside it. In edit
- * mode it says "Changes this diagram" and rewrites the top-level `direction`/`nodeStyle` keys
- * (DG-12, plan D2). The compact bar's options menu holds the same groups (`DiagramOptionsMenu`).
+ * behind one "View options" menu, in view mode and edit mode alike. In view mode it says
+ * "For your view" and sets this viewer's own choice (maintainer 2026-09-27); in edit mode it
+ * says "Changes this diagram" and rewrites the top-level `direction`/`nodeStyle` keys (DG-12,
+ * plan D2). The compact bar's options menu holds the same groups (`DiagramOptionsMenu`).
+ *
+ * DG-164 S1 (owner decision 2026-12-19): a bare sliders icon, its name in the tooltip, that
+ * also holds the detail level (DG-234) and the flow animation switch (DG-243), each once its
+ * own control in the bar. While this viewer's own choice is set, a small filled dot on the icon
+ * shows it, with the same said in words to a screen reader; the reset is a menu item, so the
+ * "Your view" text and the reset icon left the bar.
  */
 function ViewOptions({
   kind,
@@ -1827,125 +1837,130 @@ function ViewOptions({
   onNodeStyleChange,
   onReset,
   folds,
+  detail,
+  flow,
 }: ViewOptionsProps) {
   const scopeHintId = useId();
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const overrideNoteId = useId();
+  const overridden = !edit && hasOverride;
+  const [open, setOpen] = useState(false);
   const itemsDisabled = disabled || lensDisabled;
   // Issue #17: a kind with folds but no direction or node style (a radial tree, a marketecture
   // with zones) shows the folds alone, without the scope label and hint that describe the two.
   const viewSettings = directionState.enabled || nodeStyleState.enabled;
-  // The reset control unmounts the instant the override clears; focus goes back to the menu's
-  // trigger, the bar's other view-option control, instead of the page body.
-  const handleReset = () => {
-    onReset();
-    requestAnimationFrame(() => triggerRef.current?.focus());
-  };
   return (
-    <div className="flex items-center gap-2">
-      <DropdownMenu>
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <WithTooltip label={TOP_BAR_LABELS.viewOptions} menuOpen={open}>
         <DropdownMenuTrigger asChild>
-          {/* DG-454: a gray plate. It keeps its label (owner decision 2026-11-01, Q6, a named
-              menu): the sliders alone would be guessed wrong, and it is not the accent. */}
           <Button
-            ref={triggerRef}
-            variant="secondary"
-            size="sm"
+            variant="ghost"
+            size="icon-sm"
             data-slot="view-options"
+            data-override={overridden ? "true" : undefined}
+            aria-describedby={overridden ? overrideNoteId : undefined}
+            className="relative"
             disabled={disabled}
           >
             <SlidersHorizontal aria-hidden="true" />
-            {TOP_BAR_LABELS.viewOptions}
+            {overridden ? (
+              <span
+                aria-hidden="true"
+                data-slot="view-override-dot"
+                className="absolute top-1 right-1 size-1.5 rounded-full bg-foreground"
+              />
+            ) : null}
           </Button>
         </DropdownMenuTrigger>
-        <DropdownMenuContent
-          align="center"
-          collisionPadding={8}
-          className="max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto"
-        >
-          {viewSettings ? (
-            <>
-              <DropdownMenuLabel className="text-caption font-normal text-muted-foreground">
-                {edit
-                  ? TOP_BAR_LABELS.viewOptionsEdit
-                  : TOP_BAR_LABELS.viewOptionsView}
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-            </>
-          ) : null}
-          <OptionsRadioSection
-            label={TOP_BAR_LABELS.direction}
-            value={directionState.enabled ? direction : undefined}
-            disabled={itemsDisabled || !directionState.enabled}
-            onValueChange={(value: string) =>
-              edit
-                ? writeDirection(kind, value)
-                : onDirectionChange(value as DiagramDirection)
-            }
-            options={DIRECTION_LABEL_OPTIONS}
-            hintId={edit ? undefined : scopeHintId}
-            reason={directionState.reason}
-          />
-          <OptionsRadioSection
-            label={TOP_BAR_LABELS.nodeStyle}
-            value={nodeStyleState.enabled ? nodeStyle : undefined}
-            disabled={itemsDisabled || !nodeStyleState.enabled}
-            onValueChange={(value: string) =>
-              edit
-                ? diagramActions.setTopLevel("nodeStyle", value)
-                : onNodeStyleChange(value as NodeStyle)
-            }
-            options={NODE_STYLE_LABEL_OPTIONS}
-            hintId={edit ? undefined : scopeHintId}
-            reason={nodeStyleState.reason}
-          />
-          {(edit && !lensDisabled) || !viewSettings ? null : (
-            // `max-w-56`: wraps instead of widening the menu.
-            <DropdownMenuLabel
-              id={scopeHintId}
-              className="max-w-56 pt-0 text-caption font-normal"
-            >
-              {lensDisabled
-                ? TOP_BAR_LABELS.lensDisabledReason
-                : TOP_BAR_LABELS.viewScopeHint}
+      </WithTooltip>
+      {overridden ? (
+        <span id={overrideNoteId} className="sr-only">
+          {TOP_BAR_LABELS.viewOptionsOverride}
+        </span>
+      ) : null}
+      <DropdownMenuContent
+        align="center"
+        collisionPadding={8}
+        className="max-h-(--radix-dropdown-menu-content-available-height) overflow-y-auto"
+      >
+        {detail ? (
+          <>
+            <DetailLevelMenuItems />
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
+        {viewSettings ? (
+          <>
+            <DropdownMenuLabel className="text-caption font-normal text-muted-foreground">
+              {edit
+                ? TOP_BAR_LABELS.viewOptionsEdit
+                : TOP_BAR_LABELS.viewOptionsView}
             </DropdownMenuLabel>
-          )}
-          {!edit && hasOverride ? (
-            <DropdownMenuItem onSelect={handleReset}>
+            <DropdownMenuSeparator />
+          </>
+        ) : null}
+        <OptionsRadioSection
+          label={TOP_BAR_LABELS.direction}
+          value={directionState.enabled ? direction : undefined}
+          disabled={itemsDisabled || !directionState.enabled}
+          onValueChange={(value: string) =>
+            edit
+              ? writeDirection(kind, value)
+              : onDirectionChange(value as DiagramDirection)
+          }
+          options={DIRECTION_LABEL_OPTIONS}
+          hintId={edit ? undefined : scopeHintId}
+          reason={directionState.reason}
+        />
+        <OptionsRadioSection
+          label={TOP_BAR_LABELS.nodeStyle}
+          value={nodeStyleState.enabled ? nodeStyle : undefined}
+          disabled={itemsDisabled || !nodeStyleState.enabled}
+          onValueChange={(value: string) =>
+            edit
+              ? diagramActions.setTopLevel("nodeStyle", value)
+              : onNodeStyleChange(value as NodeStyle)
+          }
+          options={NODE_STYLE_LABEL_OPTIONS}
+          hintId={edit ? undefined : scopeHintId}
+          reason={nodeStyleState.reason}
+        />
+        {(edit && !lensDisabled) || !viewSettings ? null : (
+          // `max-w-56`: wraps instead of widening the menu.
+          <DropdownMenuLabel
+            id={scopeHintId}
+            className="max-w-56 pt-0 text-caption font-normal"
+          >
+            {lensDisabled
+              ? TOP_BAR_LABELS.lensDisabledReason
+              : TOP_BAR_LABELS.viewScopeHint}
+          </DropdownMenuLabel>
+        )}
+        {/* DG-243 / DG-164 S1: the flow animation switch, technical lens only. */}
+        {flow ? (
+          <>
+            {viewSettings || detail ? <DropdownMenuSeparator /> : null}
+            <FlowAnimationMenuItem />
+          </>
+        ) : null}
+        {/* Issue #17 (owner): the folds, view-only in both modes, below the view settings. */}
+        {folds ? (
+          <>
+            {viewSettings || detail || flow ? <DropdownMenuSeparator /> : null}
+            <FoldMenuItems />
+          </>
+        ) : null}
+        {/* Never disabled by the lens: resetting is always harmless. */}
+        {overridden ? (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={onReset}>
               <RotateCcw aria-hidden="true" />
               {TOP_BAR_LABELS.viewOverrideReset}
             </DropdownMenuItem>
-          ) : null}
-          {/* Issue #17 (owner): the folds, view-only in both modes, below the view settings. */}
-          {folds ? (
-            <>
-              {viewSettings ? <DropdownMenuSeparator /> : null}
-              <FoldMenuItems />
-            </>
-          ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {/* A short, textual marker (never colour alone, WCAG 1.4.1) that either option holds
-          this viewer's own choice, not the diagram's, with the reset control beside it, named
-          for what it DOES (never disabled by the lens: resetting is always harmless). */}
-      {!edit && hasOverride ? (
-        <div className="flex items-center gap-1">
-          <span className="text-caption font-medium text-foreground">
-            {TOP_BAR_LABELS.viewOverrideBadge}
-          </span>
-          <IconButton
-            icon={<RotateCcw aria-hidden="true" />}
-            label={TOP_BAR_LABELS.viewOverrideReset}
-            disabledReason={
-              disabled ? TOP_BAR_LABELS.viewOverrideUnavailable : undefined
-            }
-            variant="ghost"
-            size="icon-sm"
-            disabled={disabled}
-            onClick={handleReset}
-          />
-        </div>
-      ) : null}
-    </div>
+          </>
+        ) : null}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -2615,6 +2630,9 @@ export function DiagramOptionsMenu({
           <>
             {kindHasLensSwitch(kind) ? <LensMenuItems /> : null}
             {kindHasLensSwitch(kind) ? <DetailLevelMenuItems /> : null}
+            {kind === "architecture" && !lensDisabled ? (
+              <FlowAnimationMenuItem />
+            ) : null}
             {kindHasSequenceLens(kind) ? <SequenceLensMenuItems /> : null}
             {kindHasMarketectureLens(kind) ? (
               <MarketectureLensMenuItems />

@@ -137,6 +137,9 @@ const ERD_PRIVACY = wording(
 /** The menu's strings, in one place (`conventions/i18n-strings`). */
 const EXPORT_LABELS = {
   export: "Export",
+  // DG-164 S1 (owner decision 2026-12-19): the items in two groups, a picture and a page.
+  picture: "Picture",
+  page: "Page",
   png: (scale: PictureScale) => `PNG ${scale}×`,
   svg: "SVG",
   copyPng: "Copy as PNG",
@@ -169,6 +172,9 @@ const EXPORT_LABELS = {
 } as const;
 
 const SCALES: readonly PictureScale[] = [1, 2, 3];
+
+/** A group's name in the diagram's Export menu (DG-164 S1): small and quiet, not an item. */
+const GROUP_LABEL = "text-caption font-normal text-muted-foreground";
 
 /** Copy as PNG draws at this scale: sharp on a slide, small enough to paste anywhere. */
 const COPY_SCALE: PictureScale = 2;
@@ -411,6 +417,11 @@ function ExportItems({
   };
   return (
     <>
+      {/* DG-164 S1: a picture first (its files, the clipboard and its background), then the
+          interactive page with its privacy note. */}
+      <DropdownMenuLabel className={GROUP_LABEL}>
+        {EXPORT_LABELS.picture}
+      </DropdownMenuLabel>
       {SCALES.map((scale) => (
         <DropdownMenuItem
           key={scale}
@@ -443,6 +454,27 @@ function ExportItems({
           </DropdownMenuItem>
         </>
       ) : null}
+      <DropdownMenuItem
+        disabled={disabled || !canCopy}
+        onSelect={withCanvas(copyPng)}
+      >
+        <Copy aria-hidden="true" />
+        {EXPORT_LABELS.copyPng}
+      </DropdownMenuItem>
+      <DropdownMenuCheckboxItem
+        checked={transparent}
+        onCheckedChange={(checked) =>
+          exportOptions.set({ transparent: checked === true })
+        }
+        // An option, not an action: the menu stays open.
+        onSelect={(event) => event.preventDefault()}
+      >
+        {EXPORT_LABELS.transparent}
+      </DropdownMenuCheckboxItem>
+      <DropdownMenuSeparator />
+      <DropdownMenuLabel className={GROUP_LABEL}>
+        {EXPORT_LABELS.page}
+      </DropdownMenuLabel>
       <DropdownMenuItem disabled={disabled} onSelect={publishHtml}>
         <FileCode aria-hidden="true" />
         {EXPORT_LABELS.publish}
@@ -454,25 +486,6 @@ function ExportItems({
             ? EXPORT_LABELS.erdPrivacy
             : EXPORT_LABELS.privacy}
       </DropdownMenuLabel>
-      <DropdownMenuSeparator />
-      <DropdownMenuItem
-        disabled={disabled || !canCopy}
-        onSelect={withCanvas(copyPng)}
-      >
-        <Copy aria-hidden="true" />
-        {EXPORT_LABELS.copyPng}
-      </DropdownMenuItem>
-      <DropdownMenuSeparator />
-      <DropdownMenuCheckboxItem
-        checked={transparent}
-        onCheckedChange={(checked) =>
-          exportOptions.set({ transparent: checked === true })
-        }
-        // An option, not an action: the menu stays open.
-        onSelect={(event) => event.preventDefault()}
-      >
-        {EXPORT_LABELS.transparent}
-      </DropdownMenuCheckboxItem>
     </>
   );
 }

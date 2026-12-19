@@ -205,9 +205,10 @@ export function managedFileMenuEntries(
   /**
    * DG-315: where it sits for the person. `inPersonal`: in their own Personal area (the copy
    * entry says "Make a copy", else "Copy to Personal"); `suggest`: a reader's Suggest changes…
-   * makes their copy (`readerSuggests`).
+   * makes their copy (`readerSuggests`). `template` (DG-164 S1): a template the person may copy
+   * (`hostedCollectionKind`, `canMakeCopy`), whose copy entry reads "Use this template".
    */
-  place: { inPersonal: boolean; suggest: boolean } = {
+  place: { inPersonal: boolean; suggest: boolean; template?: boolean } = {
     inPersonal: false,
     suggest: false,
   },
@@ -353,7 +354,15 @@ export function managedFileMenuEntries(
     kind === "product"
   )
     offers["used-in"] = { run: () => showDetails(full.document, "used-in") };
-  if (permissions.copy)
+  // DG-164 S1 (owner decision 2026-12-19): on a template, Use this template takes the copy
+  // entry's place in More instead of a gray plate in the bar; it makes the private copy in
+  // Personal at once, as the plate did (owner walk-through 2026-10-19).
+  if (place.template)
+    offers.copy = {
+      label: MANAGED_FILE_LABELS.useTemplate,
+      run: () => void makeCopy(full.document),
+    };
+  else if (permissions.copy)
     offers.copy = {
       label: copyMenuLabel(place.inPersonal),
       run: () => openAction({ kind: "copy", document: full.document }),
@@ -420,6 +429,9 @@ export function ManagedFileItems({ path }: { path: string }) {
         shown.permissions.copy,
         folders,
       ),
+      template:
+        hostedCollectionKind(shown.document, folders) === "template" &&
+        canMakeCopy(session, shown.document),
     },
     shown.document.kind === "doc"
       ? () =>
@@ -613,8 +625,6 @@ export function NewDesignDraftBadge({
 export function ManagedDocumentBadges({ path }: { path: string }) {
   const shown = useShownManagedDocument(path);
   const folders = useKnownFolders();
-  const session = useManagedSession();
-  const [copying, setCopying] = useState(false);
   const [updatingPins, setUpdatingPins] = useState(false);
   const folderId = shown?.document.folderId ?? null;
   const inPersonal = useManagedNav((s) =>
@@ -628,10 +638,9 @@ export function ManagedDocumentBadges({ path }: { path: string }) {
   if (!shown) return null;
   const { document, head } = shown;
   const pinsStale = shown.permissions.edit && stalePins.length > 0;
-  // Owner walk-through 2026-10-19: a document under Public/Templates says it is a template and
-  // offers "Use this template" (a private copy of its publication in Personal).
+  // Owner walk-through 2026-10-19: a document under Public/Templates says it is a template.
+  // DG-164 S1: its "Use this template" is in More (`managedFileMenuEntries`), not in the bar.
   const template = hostedCollectionKind(document, folders) === "template";
-  const copyable = template && canMakeCopy(session, document);
   return (
     <span
       data-slot="managed-document-badges"
@@ -647,22 +656,6 @@ export function ManagedDocumentBadges({ path }: { path: string }) {
           <LayoutTemplate aria-hidden="true" className="size-3" />
           {MANAGED_FILE_LABELS.template}
         </Badge>
-      ) : null}
-      {/* DG-454: a gray plate, not the accent: a story template's page has Play as its accent,
-          and making a copy is not the most likely next step of reading a template. */}
-      {copyable ? (
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={copying}
-          data-slot="use-template"
-          onClick={() => {
-            setCopying(true);
-            void makeCopy(document).finally(() => setCopying(false));
-          }}
-        >
-          {MANAGED_FILE_LABELS.useTemplate}
-        </Button>
       ) : null}
       {document.visibility === "private" ? (
         <Badge

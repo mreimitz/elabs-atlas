@@ -246,6 +246,44 @@ test("the File menu offers Copy Markdown after Copy link for a document only (ow
     );
 });
 
+test("on a template, More offers Use this template in the copy entry's place (DG-164 S1)", () => {
+  // Owner decision 2026-12-19: Use this template left the bar for More, replacing Make a copy.
+  const copyEntries = (place, permissions = PERMISSIONS) =>
+    ui
+      .managedFileMenuEntries(
+        {
+          document: { publicationId: "pub-1", kind: "diagram" },
+          head: revision(),
+          permissions,
+          settled: true,
+        },
+        true,
+        false,
+        null,
+        place,
+      )
+      .filter((entry) => entry.id === "copy")
+      .map((entry) => entry.label);
+  assert.deepEqual(
+    copyEntries({ inPersonal: false, suggest: false, template: true }),
+    ["Use this template"],
+    "one entry, named for the template",
+  );
+  assert.deepEqual(
+    copyEntries({ inPersonal: true, suggest: false }),
+    ["Make a copy"],
+    "not a template: the copy entry keeps its own words",
+  );
+  // A template the person may copy (`canMakeCopy`) offers it even without the copy right.
+  assert.deepEqual(
+    copyEntries(
+      { inPersonal: false, suggest: false, template: true },
+      { ...PERMISSIONS, copy: false },
+    ),
+    ["Use this template"],
+  );
+});
+
 test("the File menu offers Watch and Mute once the state is known, each toggling its own", () => {
   // DG-210: the state is read when the menu first opens; until then neither entry shows.
   const entries = (watch) =>

@@ -6369,6 +6369,31 @@ async function addStarterContent(
   await expect(
     admin.getByRole("heading", { level: 1, name: STARTER_TEMPLATE.title }),
   ).toBeVisible({ timeout: 60000 });
+  // DG-164 S1 (owner decision 2026-12-19): a template's page says so in its badge, and Use this
+  // template is in More, in the copy entry's place, not a gray plate in the bar.
+  const templateBar = admin.locator('[data-slot="diagram-toolbar"]');
+  await verify(
+    `${who}: the template's bar shows its badge and no Use this template button`,
+    async () => {
+      await expect(
+        templateBar.locator('[data-slot="template-badge"]'),
+      ).toBeVisible({ timeout: 30000 });
+      await expect(
+        templateBar.getByRole("button", { name: "Use this template" }),
+      ).toHaveCount(0);
+    },
+  );
+  await templateBar.locator('[data-slot="document-file-menu"]').click();
+  const templateMore = await openedMenuItems(admin);
+  check(
+    `${who}: the template's More offers Use this template, not Make a copy`,
+    templateMore.includes("Use this template") &&
+      !templateMore.includes("Make a copy") &&
+      !templateMore.includes("Copy to Personal"),
+    templateMore.join("|"),
+  );
+  await admin.keyboard.press("Escape");
+  await expect(admin.getByRole("menu")).toHaveCount(0, { timeout: 10000 });
   await fileMenu(admin, "Saved versions");
   const history = admin.locator('[data-slot="managed-history"]');
   await verify(
@@ -20452,17 +20477,28 @@ async function detailLevelWalk(origin, { admin, adminName }) {
       !/detail=/.test(faithful.search),
     JSON.stringify(faithful),
   );
-  const choose = async (level, name) => {
-    const button = admin.locator(
-      `[data-slot="detail-level-control"] [data-detail-level="${level}"]`,
-    );
-    if (await button.isVisible()) {
-      await expect(button).toBeEnabled({ timeout: 30000 });
-      await button.click();
+  // DG-164 S1 (owner decision 2026-12-19): the level is a View options entry, no longer a
+  // segmented group in the bar; a compact bar keeps it in Diagram options.
+  check(
+    `${who}: the bar has no segmented detail-level group (it is in View options)`,
+    (await admin
+      .locator(
+        '[data-slot="diagram-toolbar"] [data-slot="detail-level-control"]',
+      )
+      .count()) === 0,
+  );
+  const choose = async (_level, name) => {
+    const viewOptions = admin.getByRole("button", {
+      name: "View options",
+      exact: true,
+    });
+    if (await viewOptions.isVisible()) {
+      await expect(viewOptions).toBeEnabled({ timeout: 30000 });
+      await viewOptions.click();
     } else {
       await admin.getByRole("button", { name: "Diagram options" }).click();
-      await admin.getByRole("menuitemradio", { name, exact: true }).click();
     }
+    await admin.getByRole("menuitemradio", { name, exact: true }).click();
     await admin.waitForTimeout(1500);
   };
   await choose("balanced", "Balanced");
@@ -21222,9 +21258,35 @@ async function deploymentWalk(origin, { admin, adminName }) {
 }
 
 /**
+ * DG-164 S1 (owner decision 2026-12-19): the flow animation switch is View options' "Flow
+ * animation" entry, checked while the beams play. `checked` given: sets it (the entry keeps the
+ * menu open, so Escape closes it); left out: only reads it. Returns the entry's state.
+ */
+async function viewOptionsFlow(page, checked) {
+  await page.getByRole("button", { name: "View options", exact: true }).click();
+  const item = page.getByRole("menuitemcheckbox", {
+    name: "Flow animation",
+    exact: true,
+  });
+  await expect(item).toBeVisible({ timeout: 10000 });
+  if (checked !== undefined) {
+    if ((await item.getAttribute("aria-checked")) !== String(checked))
+      await item.click();
+    await expect(item).toHaveAttribute("aria-checked", String(checked), {
+      timeout: 10000,
+    });
+  }
+  const state = (await item.getAttribute("aria-checked")) === "true";
+  await page.keyboard.press("Escape");
+  await expect(item).toHaveCount(0, { timeout: 10000 });
+  return state;
+}
+
+/**
  * Step 21c3 (DG-243): flow motion. With no style written, a data flow pulses (one accent beam on
  * the particle canvas) and an access flow draws no motion; the pause control removes the beam
- * canvas, and resuming brings it back.
+ * canvas, and resuming brings it back. DG-164 S1: the switch is View options' Flow animation
+ * entry, not an icon in the bar.
  */
 async function flowAnimationWalk(origin, { admin, adminName }) {
   const who = `${adminName}: flow animation`;
@@ -21335,11 +21397,21 @@ async function flowAnimationWalk(origin, { admin, adminName }) {
     playing.data !== null && playing.data !== playing.primary,
     JSON.stringify(playing),
   );
-  const pause = admin
-    .getByRole("button", { name: "Pause flow animation" })
-    .filter({ visible: true })
-    .first();
-  await pause.click();
+  // DG-164 S1 (owner decision 2026-12-19): the switch is a View options entry.
+  check(
+    `${who}: the bar has no flow animation icon of its own (it is in View options)`,
+    (await admin
+      .locator(
+        '[data-slot="view-controls"], [data-slot="diagram-view-controls"]',
+      )
+      .getByRole("button", { name: /(Pause|Resume) flow animation/ })
+      .count()) === 0,
+  );
+  check(
+    `${who}: View options' Flow animation entry is checked while the beams play`,
+    (await viewOptionsFlow(admin)) === true,
+  );
+  await viewOptionsFlow(admin, false);
   await verify(`${who}: pausing removes the beam canvas`, () =>
     expect(canvas).toHaveCount(0, { timeout: 10000 }),
   );
@@ -21353,11 +21425,7 @@ async function flowAnimationWalk(origin, { admin, adminName }) {
     paused.data === paused.primary && paused.access !== paused.primary,
     JSON.stringify(paused),
   );
-  await admin
-    .getByRole("button", { name: "Resume flow animation" })
-    .filter({ visible: true })
-    .first()
-    .click();
+  await viewOptionsFlow(admin, true);
   await verify(`${who}: resuming brings the beam canvas back`, () =>
     expect(canvas).toHaveCount(1, { timeout: 10000 }),
   );
@@ -43076,8 +43144,6 @@ async function craftProofWalk(origin, { admin, adminName }) {
     '[data-lens-pane="technical"] .react-flow__node[data-id]',
   );
   const address = () => admin.evaluate(() => location.hash);
-  const flowControl = (name) =>
-    admin.getByRole("button", { name }).filter({ visible: true }).first();
   const viewport = admin.viewportSize() ?? VIEWPORT;
   const shotSet = async (piece, variant) =>
     shot(admin, `dg285-${piece}-${variant}`);
@@ -43948,10 +44014,8 @@ async function craftProofWalk(origin, { admin, adminName }) {
     .hover();
   await admin.mouse.wheel(0, -240);
   await admin.waitForTimeout(600);
-  await flowControl("Pause flow animation").click();
-  await expect(flowControl("Resume flow animation")).toBeVisible({
-    timeout: 10000,
-  });
+  // DG-164 S1: the bar's flow switch is View options' Flow animation entry.
+  await viewOptionsFlow(admin, false);
   const workspaceCamera = await cameraOf();
   await motion(
     "enter presentation",
@@ -43993,7 +44057,7 @@ async function craftProofWalk(origin, { admin, adminName }) {
   await verify(
     `${who}: the flow is still paused and the return still offered`,
     async () => {
-      await expect(flowControl("Resume flow animation")).toBeVisible();
+      expect(await viewOptionsFlow(admin)).toBe(false);
       await expect(returnControl).toHaveText(returnLabel);
     },
   );
@@ -44085,7 +44149,7 @@ async function craftProofWalk(origin, { admin, adminName }) {
     .click();
   await expect(presentationControls).toHaveCount(0, { timeout: 30000 });
   await admin.emulateMedia({ reducedMotion: null });
-  await flowControl("Resume flow animation").click();
+  await viewOptionsFlow(admin, true);
 
   // Phone (390 px): the document's narrow scale, the return, the legend sheet, a menu.
   await admin.setViewportSize(PHONE);
@@ -115381,6 +115445,61 @@ async function workspaceCompositionWalk(origin, { admin, adminName }) {
           `${where}: no Source toggle in View`,
           (await sourceToggle.count()) === 0,
         );
+        if (width === 1718) {
+          // DG-164 S1 (owner decision 2026-12-19): your own view is a dot on the icon, said in
+          // words to a screen reader, and its reset is a menu entry; no text or icon in the bar.
+          const dot = viewOptions.locator('[data-slot="view-override-dot"]');
+          await viewOptions.click();
+          await menu
+            .getByRole("menuitemradio", {
+              name: "TB, top to bottom",
+              exact: true,
+            })
+            .click();
+          await expect(menu).toHaveCount(0, { timeout: 10000 });
+          await verify(
+            `${where}: your own direction shows as a dot on View options, described in words, no "Your view" text`,
+            async () => {
+              await expect(dot).toBeVisible({ timeout: 10000 });
+              await expect(viewOptions).toHaveAccessibleName("View options");
+              await expect(viewOptions).toHaveAccessibleDescription(
+                "Your own view is set; the diagram is not changed.",
+              );
+              await expect(
+                toolbar.getByText("Your view", { exact: true }),
+              ).toHaveCount(0);
+            },
+          );
+          await shot(admin, `dg164-view-override-dot-${theme}`);
+          await viewOptions.click();
+          await menu
+            .getByRole("menuitem", {
+              name: "Reset to the diagram’s own setting",
+            })
+            .click();
+          await verify(`${where}: Reset clears the dot`, () =>
+            expect(dot).toHaveCount(0, { timeout: 10000 }),
+          );
+          // DG-164 S1: the Export menu names its two groups, the picture and the page.
+          await toolbar
+            .getByRole("button", { name: "Export", exact: true })
+            .click();
+          await verify(
+            `${where}: Export groups a Picture, then a Page`,
+            async () => {
+              await expect(
+                menu.getByText("Picture", { exact: true }),
+              ).toBeVisible({
+                timeout: 10000,
+              });
+              await expect(
+                menu.getByText("Page", { exact: true }),
+              ).toBeVisible();
+            },
+          );
+          await admin.keyboard.press("Escape");
+          await expect(menu).toHaveCount(0, { timeout: 10000 });
+        }
       }
       await expect
         .poll(() => appliedTheme(admin), { timeout: 10000 })

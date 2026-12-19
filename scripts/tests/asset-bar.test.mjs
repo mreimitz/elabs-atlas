@@ -316,6 +316,45 @@ for (const [kind, mode, opts, expected] of CASES) {
   });
 }
 
+test("reading a diagram, View options is one bare icon holding the detail level and flow animation (DG-164 S1)", () => {
+  const bar = barOf(render("diagram", "view"));
+  const views = bar.slice(
+    bar.indexOf('data-slot="diagram-view-controls"'),
+    bar.indexOf('data-slot="diagram-toolbar-actions"'),
+  );
+  const at = views.indexOf('data-slot="view-options"');
+  assert.ok(at >= 0, "View options sits among the view switches");
+  const trigger = views.slice(
+    views.lastIndexOf("<", at),
+    views.indexOf(">", at) + 1,
+  );
+  assert.match(
+    trigger,
+    /aria-label="View options"/,
+    "its name, in the tooltip",
+  );
+  assert.doesNotMatch(
+    trigger,
+    /(?<![-:\w])bg-(secondary|primary)(?![-/\w])/,
+    "a bare icon",
+  );
+  assert.ok(
+    !views.slice(at).includes(">View options<"),
+    "no label on the button",
+  );
+  // Owner decision 2026-12-19: the segmented detail level and the flow icon left the bar.
+  assert.ok(
+    !views.includes('data-slot="detail-level-control"'),
+    "no detail-level group",
+  );
+  assert.doesNotMatch(
+    views,
+    /aria-label="(Pause|Resume) flow animation"/,
+    "no flow icon",
+  );
+  assert.ok(!views.includes(">Your view<"), "no override text");
+});
+
 test("reading, Edit is the same bare pencil on a diagram, a document and a story, its key in the tooltip", () => {
   for (const kind of ["diagram", "doc", "story"]) {
     const bar = barOf(render(kind, "view"));
@@ -342,7 +381,7 @@ test("editing, Done is the one accent on a diagram, a document and a story", () 
   }
 });
 
-test("a template says so in a filled badge, and Use this template is a gray plate, not the accent", () => {
+test("a template says so in a filled badge; Use this template is in More, not the bar (DG-164 S1)", () => {
   const bar = barOf(render("doc", "view", { template: true }));
   const state = bar.slice(
     bar.indexOf('data-slot="asset-bar-state"'),
@@ -353,14 +392,13 @@ test("a template says so in a filled badge, and Use this template is a gray plat
   );
   assert.ok(badge, "the Template badge sits in the state slot");
   assert.match(badge, /border-transparent bg-secondary/);
-  const at = state.indexOf('data-slot="use-template"');
-  assert.ok(at >= 0, "Use this template sits in the state slot");
-  const use = state.slice(
-    state.lastIndexOf("<", at),
-    state.indexOf(">", at) + 1,
+  // Owner decision 2026-12-19: the gray plate left the bar; More's copy entry carries it
+  // (`managedFileMenuEntries`, managed-document-chrome.test.mjs).
+  assert.ok(
+    !bar.includes('data-slot="use-template"'),
+    "no Use this template control in the bar",
   );
-  assert.match(use, /(?<![-:\w])bg-secondary(?![-/\w])/, "a gray plate");
-  assert.doesNotMatch(use, /(?<![-:\w])bg-primary(?![-/\w])/, "not the accent");
+  assert.ok(!bar.includes(">Use this template<"));
 });
 
 /** The folder crumbs of a bar's breadcrumb, in order, and what follows the breadcrumb. */

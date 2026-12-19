@@ -172,15 +172,16 @@ const disabledEntries = (markup) =>
   ].length;
 
 const DOCUMENT_ENTRIES = ["PDF", "Markdown (zip)"];
-// The diagram's entries before DG-141 (Copy as PNG is disabled: Node has no clipboard).
+// The diagram's entries before DG-141 (Copy as PNG is disabled: Node has no clipboard), in
+// DG-164 S1's two groups: the picture, then the page.
 const DIAGRAM_ENTRIES = [
   "PNG 1×",
   "PNG 2×",
   "PNG 3×",
   "SVG",
-  "Interactive HTML",
   "Copy as PNG",
   "Transparent background",
+  "Interactive HTML",
 ];
 
 const CHART_ENTRIES = [
@@ -224,6 +225,12 @@ test("a diagram's Export menu and submenu keep their entries", () => {
   const wide = render(h(ui.ExportMenu, { compact: false }));
   assert.match(wide, /aria-label="Export"/);
   assert.deepEqual(entries(wide), DIAGRAM_ENTRIES);
+  // DG-164 S1 (owner decision 2026-12-19): two named groups, the page's privacy note last.
+  assert.deepEqual(entries(wide, "label"), [
+    "Picture",
+    "Page",
+    "Notes and metrics are excluded.",
+  ]);
   // The compact bar's diagram entries are in its options menu only.
   const compact = render(h(ui.ExportMenu, { compact: true }));
   assert.ok(!compact.includes("data-test-menu"));
@@ -234,9 +241,11 @@ test("a diagram's Export menu and submenu keep their entries", () => {
 
   globalThis.__exportMenuPhone = true;
   const phone = render(h(ui.ExportMenuItems));
-  // The group's label, then the diagram's own privacy line.
+  // The group's label, the picture's and the page's, then the diagram's own privacy line.
   assert.deepEqual(entries(phone, "label"), [
     "Export",
+    "Picture",
+    "Page",
     "Notes and metrics are excluded.",
   ]);
   assert.match(phone, /role="group" aria-label="Export"/);

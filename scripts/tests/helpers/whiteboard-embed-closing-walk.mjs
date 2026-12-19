@@ -14,10 +14,16 @@
  *   first page then inserts a board, its save is refused (412) and the document's own conflict
  *   banner shows. Separately, an insert whose save answer is lost (the save is stored, its answer
  *   aborted) ends with one placed board and one new revision, not two.
+ * - D9: Used in on the board's editor, the server's real answer: frame f-ingest and step st-1 each
+ *   name the six-figure document, once; step st-2, which no document places, has no Used in line.
  * - D3, in Dark, with the keyboard: Insert / Reference, Selected area, X, Y, Width and Height typed
  *   (a width of 0 is refused first), Insert; the typed rectangle is stored exactly. Then Tab from
  *   the second figure reaches its block menu, Edit reference… changes its scope to the named area,
  *   and only that line changes. The area picker is captured in Dark here and in Light after.
+ * - D5, the pin: a document saved with a step of the board pins the board's head; the board gets
+ *   a new revision (the step renamed); the document bar says the embed changed, with Update pins;
+ *   Update pins saves one new document revision that pins the board's new head, and the notice
+ *   goes.
  *
  * Moving the focus between controls is the walk's (`focus()`), and the caret is put into a
  * paragraph by a click; each control is then worked with keys only (Enter, Space, the arrows,
@@ -30,7 +36,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect } from "@playwright/test";
 import { pdfText } from "./pdf-text.mjs";
-import { sharedBoards } from "./whiteboard-walk-boards.mjs";
+import {
+  EDITOR,
+  openBoardEditor,
+  sharedBoards,
+} from "./whiteboard-walk-boards.mjs";
 
 const SMALL = readFileSync(
   new URL("../fixtures/whiteboards/wb-small.yaml", import.meta.url),
@@ -51,6 +61,10 @@ const SIX = [
 ];
 const TYPED = { x: "-160", y: "-40", w: "440", h: "200" };
 const TYPED_SCOPE = "rect:-160,-40,440,200";
+const PROPERTIES = '[data-slot="whiteboard-properties"]';
+const USED_IN = '[data-slot="whiteboard-used-in"]';
+// Frame f-ingest of `wb-small`, taken by its title band, in board units.
+const FRAME_BAND = { x: 300, y: -92 };
 
 /** The `::whiteboard` lines of `text` that place board `id`, in order. */
 const placedLines = (text, id) =>
@@ -430,6 +444,82 @@ export async function runWhiteboardEmbedClosingWalk(
   );
   await shot(reader, "whiteboard-embed-six-restricted");
   await boards.share([{ name: readerName, role: "reader" }]);
+
+  // ── D9: Used in, the server's own answer, names the six-figure document ──
+  // Only "Board embeds" places parts of the board so far: frame f-ingest, and steps st-3 and
+  // st-1 (a whole-board placement writes no part edge). Step st-2 is placed nowhere.
+  const sixTitle = `Board embeds ${stamp}`;
+  await openBoardEditor(author, origin, boardId);
+  const camera = await author
+    .locator(`${EDITOR} [data-slot="whiteboard-camera"]`)
+    .first()
+    .getAttribute("data-transform");
+  const t = /translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)/.exec(
+    camera ?? "",
+  );
+  const canvasBox = await author.locator(EDITOR).boundingBox();
+  check(
+    `${who} (D9): the board's editor is drawn, with its camera`,
+    Boolean(t && canvasBox),
+    camera,
+  );
+  await author.mouse.click(
+    canvasBox.x + +t[1] + FRAME_BAND.x * +t[3],
+    canvasBox.y + +t[2] + FRAME_BAND.y * +t[3],
+  );
+  const outline = author.locator('[data-slot="whiteboard-outline-toggle"]');
+  if ((await outline.getAttribute("aria-pressed")) !== "true")
+    await outline.click();
+  /** The Used in line `line` says one place, and its list links the six-figure document only. */
+  const namesSix = async (tag, line) => {
+    await verify(`${who} (D9): ${tag} says "Used in 1 place"`, () =>
+      expect(line).toHaveText("Used in 1 place", { timeout: 30000 }),
+    );
+    await line.click();
+    const list = author.getByRole("list", { name: "Places that show it" });
+    await verify(
+      `${who} (D9): ${tag} lists the document "${sixTitle}"`,
+      async () => {
+        await expect(list.getByRole("link", { name: sixTitle })).toBeVisible({
+          timeout: 15000,
+        });
+        await expect(list.getByRole("link")).toHaveCount(1);
+      },
+    );
+    await author.keyboard.press("Escape");
+    await expect(list).toHaveCount(0, { timeout: 10000 });
+  };
+  await namesSix(
+    "frame f-ingest, in Properties,",
+    author.locator(`${PROPERTIES} ${USED_IN}`),
+  );
+  await shot(author, "whiteboard-embed-used-in-frame");
+  await author.locator('[data-slot="whiteboard-walkthrough-tab"]').click();
+  const stepForm = author.locator('[data-slot="whiteboard-step-form"]');
+  await author.locator('[data-step-card="st-1"]').click();
+  await namesSix("step st-1, in its form,", stepForm.locator(USED_IN));
+  // st-2's own answer is awaited, so a missing line is the server's "nowhere", not a slow read.
+  const st2 = author
+    .waitForResponse(
+      (response) =>
+        response.url().includes("/used-in?") &&
+        new URL(response.url()).searchParams.get("part") === "step:st-2",
+      { timeout: 30000 },
+    )
+    .catch(() => null);
+  await author.locator('[data-step-card="st-2"]').click();
+  const st2Answer = await st2;
+  await verify(
+    `${who} (D9): step st-2, placed by no document, has no Used in line`,
+    async () => {
+      await expect(author.locator('[data-step-card="st-2"]')).toHaveAttribute(
+        "aria-current",
+        "step",
+      );
+      expect(st2Answer?.status() ?? "no answer").toBe(200);
+      await expect(stepForm.locator(USED_IN)).toHaveCount(0);
+    },
+  );
 
   // ── D11 a: a save from a second page; the first page's insert meets the conflict banner ──
   const sharedId = await makeDoc(
@@ -852,4 +942,70 @@ export async function runWhiteboardEmbedClosingWalk(
   } finally {
     await restoreTheme(author, kept);
   }
+
+  // ── D5, the pin: a new board revision makes the figure stale; Update pins pins it ──
+  const pinsId = await makeDoc(
+    `Board pins ${stamp}`,
+    `Before the pinned board ${stamp}.\n\n::whiteboard{ref="${ref}" scope="steps:st-1" caption="Pinned caption ${stamp}."}`,
+  );
+  const pinnedBoard = async (revisionId) =>
+    (
+      (
+        await api(
+          author,
+          "GET",
+          `/api/v1/documents/${pinsId}/revisions/${revisionId}/references?view=pinned`,
+        )
+      ).body?.embeds ?? []
+    ).find((entry) => entry.name === "whiteboard")?.target?.revisionId;
+  const pinsDoc = await api(author, "GET", `/api/v1/documents/${pinsId}`);
+  const boardBefore = await api(author, "GET", `/api/v1/documents/${boardId}`);
+  const firstPin = await pinnedBoard(pinsDoc.body?.headRevisionId);
+  check(
+    `${who} (D5): the saved document pins the board's head revision`,
+    typeof firstPin === "string" &&
+      firstPin === boardBefore.body?.headRevisionId,
+    `${firstPin} ${boardBefore.body?.headRevisionId}`,
+  );
+  const boardText = (await headOf(author, boardId)).yaml ?? "";
+  const RENAMED = "title: Where writes enter";
+  const renamedText = boardText.replace("title: Where requests enter", RENAMED);
+  check(
+    `Setup: ${who} renames step st-1 in the board's text`,
+    renamedText.includes(RENAMED),
+  );
+  const boardAfter = await boards.save(boardId, renamedText);
+  await read(author, pinsId);
+  const notice = author.locator('[data-slot="stale-pins"]');
+  const update = author.locator('[data-slot="update-pins"]');
+  await verify(
+    `${who} (D5): the document bar says once that the placed board changed, with Update pins`,
+    async () => {
+      await expect(notice).toHaveCount(1, { timeout: 60000 });
+      await expect(notice).toHaveText(
+        "1 embed changed since this revision pinned it",
+      );
+      await expect(update).toHaveCount(1);
+      await expect(update).toHaveText("Update pins");
+    },
+  );
+  await shot(author, "whiteboard-embed-stale-pin");
+  await update.click();
+  await verify(
+    `${who} (D5): after Update pins the notice is gone`,
+    async () => {
+      await expect(notice).toHaveCount(0, { timeout: 60000 });
+      await expect(update).toHaveCount(0);
+    },
+  );
+  const pinsAfter = await api(author, "GET", `/api/v1/documents/${pinsId}`);
+  const newPin = await pinnedBoard(pinsAfter.body?.headRevisionId);
+  check(
+    `${who} (D5): Update pins saved a new document revision that pins the board's new head`,
+    pinsAfter.body?.headRevisionId !== pinsDoc.body?.headRevisionId &&
+      typeof boardAfter === "string" &&
+      newPin === boardAfter &&
+      newPin !== firstPin,
+    `${pinsDoc.body?.headRevisionId} -> ${pinsAfter.body?.headRevisionId}; pin ${firstPin} -> ${newPin}, board head ${boardAfter}`,
+  );
 }

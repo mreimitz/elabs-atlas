@@ -11,6 +11,8 @@ export interface TreeDrawnItem {
   valueText: string;
   /** The latest value is what the item's children make, not the item's own. */
   computed: boolean;
+  /** DG-565: the emphasis sets this card apart. */
+  emphasised: boolean;
   change: number | null;
   changeText: string | null;
   trend: "up" | "down" | "flat" | null;
@@ -37,11 +39,13 @@ export interface TreeDrawing {
   /** Null when the chart holds no tree to draw. */
   root: TreeDrawnNode | null;
   items: TreeDrawnItem[];
+  /** DG-565: some card is set apart; the others' small lines are drawn grey. */
+  emphasis: boolean;
   /** The names of the first and the latest period; `from` null with one period. */
   periods: { from: string | null; to: string | null };
   /** Each item read aloud, top down: its name, what makes it, its value and its change. */
   lines: string[];
-  /** The text alternative: how many items, then every line. */
+  /** The text alternative: how many items, the largest driver, then every line. */
   description: string;
 }
 

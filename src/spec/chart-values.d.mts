@@ -102,6 +102,11 @@ export interface ChartValues extends ChartWriting {
   average: { last: number } | null;
   /** The series with the largest last minus first; `value` is that difference. */
   gain: NamedValue | null;
+  /**
+   * DG-565: the largest driver of a driver tree: the item whose own change moves the top item
+   * most; `value` how far, signed, and `top` the top item's name. Null on any other form.
+   */
+  driver: (NamedValue & { top: string }) | null;
   emphasis: {
     mode: EmphasisMode;
     /** The first series drawn in colour; null when none is. */

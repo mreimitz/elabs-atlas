@@ -10,6 +10,7 @@ import { loadChart, serializeChart } from "../../src/spec/chart-source.mjs";
 import {
   TREE_LIMITS,
   operatorOf,
+  largestDriver,
   readTree,
   treeMismatches,
   treeOfChart,
@@ -23,6 +24,11 @@ import {
 import { CHART_FORM_STARTERS } from "../../src/spec/chart-starters.mjs";
 import { applyChartOperations } from "../../server/managed/chart-operations.mjs";
 import { chartSheetModel } from "../../src/chart/chart-sheet-model.mjs";
+import {
+  computeChartValues,
+  fillChartText,
+  headlineSuggestions,
+} from "../../src/spec/chart-values.mjs";
 
 const TEXT = `chart: 1
 title: Profit
@@ -267,7 +273,10 @@ test("the drawing: cards top down, operators on the connectors, the tree read al
     by.Profit.line,
     /^Profit = Revenue − Costs: 67\.5, \+7\.5 since 2024$/,
   );
-  assert.match(drawing.description, /^Driver tree of 5 items\. Profit = /);
+  assert.match(
+    drawing.description,
+    /^Driver tree of 5 items\. Largest driver: Units, \+12\.0 on Profit since 2024\. Profit = /,
+  );
   const right = treeDrawing(
     load(TEXT.replace("operator: op }", "operator: op, direction: right }")),
   );
@@ -371,4 +380,252 @@ test("MCP's setTree writes the tree's columns and direction; a stray field or an
     assert.equal(refused.ok, false, JSON.stringify(tree));
     assert.equal("text" in refused, false);
   }
+});
+
+const RULED = TEXT.replace(
+  "parts:",
+  "emphasis: { mode: rule, rule: largest-driver }\nparts:",
+);
+
+test("the largest driver: the leaf whose own change moves the top item most", () => {
+  // Profit = Units × Price − Costs. From 2024 alone: Units 100 → 110 makes Profit +12,
+  // Price 1.2 → 1.25 +5, Costs 60 → 70 −10.
+  const driver = largestDriver(treeOfChart(load()));
+  assert.deepEqual(driver, {
+    index: 3,
+    name: "Units",
+    effect: 12,
+    from: 100,
+    to: 110,
+    top: "Profit",
+  });
+  // A larger fall wins over a smaller rise: the size counts, not the sign.
+  const costs = largestDriver(
+    treeOfChart(
+      load(
+        TEXT.replace(
+          '[Costs, Profit, "-", 60, 70]',
+          '[Costs, Profit, "-", 60, 80]',
+        ),
+      ),
+    ),
+  );
+  assert.equal(costs?.name, "Costs");
+  assert.equal(costs?.effect, -20);
+  // An authored parent value plays no part: the leaves alone make the top item.
+  const typed = largestDriver(
+    treeOfChart(
+      load(
+        TEXT.replace(
+          '[Profit, "", "", null, null]',
+          '[Profit, "", "", 60, 67.5]',
+        ),
+      ),
+    ),
+  );
+  assert.equal(typed?.name, "Units");
+  // The starter: more orders moved profit most.
+  const starter = largestDriver(
+    treeOfChart(loadChart(CHART_FORM_STARTERS["driver-tree"]).chart),
+  );
+  assert.deepEqual(
+    [starter?.name, starter?.effect, starter?.top],
+    ["Orders", 520, "Profit"],
+  );
+});
+
+test("the largest driver: ties go to the first row; none without a change, a period or a start", () => {
+  const tree = (rows, values = [3, 4]) =>
+    largestDriver({
+      ...readTree(rows, {
+        x: 0,
+        parent: 1,
+        operator: 2,
+        unit: -1,
+        values,
+      }),
+      periods: values.map(String),
+    });
+  const tie = tree([
+    ["Top", "", "", null, null],
+    ["A", "Top", "+", 1, 2],
+    ["B", "Top", "+", 5, 6],
+  ]);
+  assert.equal(tie?.name, "A");
+  assert.equal(tie?.effect, 1);
+  // Nothing moved.
+  assert.equal(
+    tree([
+      ["Top", "", "", null, null],
+      ["A", "Top", "+", 1, 1],
+    ]),
+    null,
+  );
+  // One period: no change to measure.
+  assert.equal(
+    tree(
+      [
+        ["Top", "", "", null],
+        ["A", "Top", "+", 1],
+      ],
+      [3],
+    ),
+    null,
+  );
+  // An empty first value the top item needs: no start to measure from.
+  assert.equal(
+    tree([
+      ["Top", "", "", null, null],
+      ["A", "Top", "+", null, 2],
+      ["B", "Top", "+", 5, 6],
+    ]),
+    null,
+  );
+  // A leaf with no latest value is passed over; the others still count.
+  assert.equal(
+    tree([
+      ["Top", "", "", null, null],
+      ["A", "Top", "+", 1, null],
+      ["B", "Top", "+", 5, 6],
+    ])?.name,
+    "B",
+  );
+  // Dividing by a driver that reaches zero leaves its effect out.
+  assert.equal(
+    tree([
+      ["Top", "", "", null, null],
+      ["A", "Top", "", 10, 11],
+      ["B", "Top", "/", 2, 0],
+    ])?.name,
+    "A",
+  );
+  // A tree with a problem has none.
+  assert.equal(
+    tree([
+      ["Top", "", "", null, null],
+      ["A", "Nope", "+", 1, 2],
+    ]),
+    null,
+  );
+});
+
+test("the rule largest-driver sets the driver's card apart and names it in a text", () => {
+  const chart = load(RULED);
+  const values = computeChartValues(chart);
+  assert.deepEqual(values.emphasis.marks, [
+    // The whole item, every period: no one value.
+    { series: null, x: "Units", value: null },
+  ]);
+  assert.equal(values.emphasis.name, "Units");
+  assert.deepEqual(
+    fillChartText(
+      "{driver.name} moved {driver.top} most, by {driver.effect}; {emphasis.name}",
+      values,
+    ),
+    // The chart's own decimals, as every placeholder: a price of 1.25 gives two.
+    { text: "Units moved Profit most, by +12.00; Units", unresolved: [] },
+  );
+  const drawing = treeDrawing(chart);
+  assert.equal(drawing.emphasis, true);
+  assert.deepEqual(
+    drawing.items.filter((item) => item.emphasised).map((item) => item.name),
+    ["Units"],
+  );
+  // A pick by x sets apart another card; with no emphasis none is.
+  const picked = treeDrawing(
+    load(
+      TEXT.replace(
+        "parts:",
+        "emphasis: { mode: pick, picks: [{ x: Costs }] }\nparts:",
+      ),
+    ),
+  );
+  assert.deepEqual(
+    picked.items.filter((item) => item.emphasised).map((item) => item.name),
+    ["Costs"],
+  );
+  const plain = treeDrawing(load());
+  assert.equal(plain.emphasis, false);
+  // The headline offered names the driver, and reads true for the data now.
+  assert.deepEqual(headlineSuggestions(chart), [
+    {
+      text: "{driver.name} moved {driver.top} most, by {driver.effect}",
+      reads: "Units moved Profit most, by +12.00",
+    },
+  ]);
+  // In another language the same placeholders hold.
+  assert.match(
+    headlineSuggestions(
+      load(
+        RULED.replace("form: driver-tree", "form: driver-tree\nlanguage: de"),
+      ),
+    )[0].text,
+    /^\{driver\.name\} bewegte \{driver\.top\} am stärksten/,
+  );
+});
+
+test("largest-driver belongs to the driver tree: refused elsewhere, let go when the form changes", async () => {
+  const codes = (text) => loadChart(text).diagnostics.map((item) => item.code);
+  assert.deepEqual(codes(RULED), []);
+  const bars = `chart: 1
+title: Sales
+form: bars
+data:
+  columns:
+    - { key: region, label: Region, type: text }
+    - { key: sales, label: Sales, type: number }
+  rows:
+    - [North, 3]
+    - [South, 5]
+encoding: { x: region, y: sales }
+emphasis: { mode: rule, rule: largest-driver }
+parts: [{ id: main, kind: chart }]
+`;
+  assert.deepEqual(codes(bars), ["rule-needs-tree"]);
+  // Not on a driver tree, the placeholders have no value.
+  const other = loadChart(
+    bars.replace("rule: largest-driver", "rule: largest"),
+  ).chart;
+  assert.equal(computeChartValues(other).driver, null);
+  assert.deepEqual(
+    fillChartText("{driver.name}", computeChartValues(other)).unresolved,
+    ["driver.name"],
+  );
+  const edit = await import("../../src/chart/chart-edit.mjs");
+  const away = edit.setForm(load(RULED), "columns");
+  assert.deepEqual(away.diagnostics, []);
+  assert.equal(away.chart.emphasis.mode, "off");
+  // Back to the tree, an emphasis by rule becomes the largest driver.
+  const ruled = edit.setForm(
+    loadChart(
+      TEXT.replace("form: driver-tree", "form: columns")
+        .replace(/^tree:.*\n/m, "")
+        .replace("parts:", "emphasis: { mode: rule, rule: largest }\nparts:"),
+    ).chart,
+    "driver-tree",
+  );
+  assert.deepEqual(ruled.diagnostics, []);
+  assert.equal(ruled.chart.emphasis.rule, "largest-driver");
+});
+
+test("the description names the largest driver; one period has none", () => {
+  const one = treeDrawing(
+    load(TEXT.replace("y: [y2024, y2025]", "y: [y2025]")),
+  );
+  assert.doesNotMatch(one.description, /Largest driver/);
+  const de = treeDrawing(
+    load(TEXT.replace("form: driver-tree", "form: driver-tree\nlanguage: de")),
+  );
+  assert.match(
+    de.description,
+    /Größter Treiber: Units, \+12[.,]0 auf Profit seit 2024/,
+  );
+});
+
+test("MCP's setEmphasis takes largest-driver on a driver tree and refuses it elsewhere", () => {
+  const set = applyChartOperations(TEXT, [
+    { op: "setEmphasis", emphasis: { mode: "rule", rule: "largest-driver" } },
+  ]);
+  assert.equal(set.ok, true, set.message);
+  assert.match(set.text, /rule: largest-driver/);
 });

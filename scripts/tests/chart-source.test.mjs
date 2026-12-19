@@ -184,6 +184,11 @@ const VALUE_FIXTURES = [
     }),
   ],
   [
+    "rule-needs-tree",
+    "emphasis.rule",
+    change((v) => (v.emphasis = { mode: "rule", rule: "largest-driver" })),
+  ],
+  [
     "unknown-placeholder",
     "text.headline.text",
     change((v) => (v.text = { headline: { text: "{below.total} regions" } })),

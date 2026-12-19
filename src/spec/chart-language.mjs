@@ -95,6 +95,7 @@ const WORDS = Object.freeze({
     suggestLargestOne: "The highest value is {largest.value} ({largest.at})",
     suggestContributor:
       "{contributor.name} makes up {contributor.share} % of the total",
+    suggestDriver: "{driver.name} moved {driver.top} most, by {driver.effect}",
     // DG-564: the table's words.
     tableTrend: "Trend",
     onTarget: "On target",
@@ -105,6 +106,7 @@ const WORDS = Object.freeze({
     mapRegions: "Map of {count} regions",
     treeItems: "Driver tree of {count} items",
     treeSince: "{change} since {from}",
+    treeDriver: "Largest driver: {name}, {effect} on {top} since {from}",
     mapBorders: "The borders for this map are not available yet.",
     mapBorderSource: "Borders: {source} ({viewpoint} lines)",
     lineFromTo: "from {from} to {to}",
@@ -167,6 +169,8 @@ const WORDS = Object.freeze({
     suggestLargestOne: "Der höchste Wert ist {largest.value} ({largest.at})",
     suggestContributor:
       "{contributor.name} macht {contributor.share} % der Summe aus",
+    suggestDriver:
+      "{driver.name} bewegte {driver.top} am stärksten, um {driver.effect}",
     // DG-564: the table's words.
     tableTrend: "Verlauf",
     onTarget: "Im Ziel",
@@ -177,6 +181,7 @@ const WORDS = Object.freeze({
     mapRegions: "Karte mit {count} Regionen",
     treeItems: "Treiberbaum mit {count} Größen",
     treeSince: "{change} seit {from}",
+    treeDriver: "Größter Treiber: {name}, {effect} auf {top} seit {from}",
     mapBorders: "Die Grenzen für diese Karte sind noch nicht verfügbar.",
     mapBorderSource: "Grenzen: {source} (Linien {viewpoint})",
     lineFromTo: "von {from} bis {to}",
@@ -240,6 +245,8 @@ const WORDS = Object.freeze({
       "La valeur la plus élevée est {largest.value} ({largest.at})",
     suggestContributor:
       "{contributor.name} représente {contributor.share} % du total",
+    suggestDriver:
+      "{driver.name} a le plus fait varier {driver.top}, de {driver.effect}",
     // DG-564: the table's words.
     tableTrend: "Tendance",
     onTarget: "Objectif atteint",
@@ -250,6 +257,7 @@ const WORDS = Object.freeze({
     mapRegions: "Carte de {count} régions",
     treeItems: "Arbre de facteurs de {count} éléments",
     treeSince: "{change} depuis {from}",
+    treeDriver: "Principal facteur : {name}, {effect} sur {top} depuis {from}",
     mapBorders: "Les frontières de cette carte ne sont pas encore disponibles.",
     mapBorderSource: "Frontières : {source} (tracés {viewpoint})",
     lineFromTo: "de {from} à {to}",
@@ -311,6 +319,8 @@ const WORDS = Object.freeze({
     suggestLargestOne: "El valor más alto es {largest.value} ({largest.at})",
     suggestContributor:
       "{contributor.name} supone el {contributor.share} % del total",
+    suggestDriver:
+      "{driver.name} movió {driver.top} más que nada, en {driver.effect}",
     // DG-564: the table's words.
     tableTrend: "Tendencia",
     onTarget: "En objetivo",
@@ -321,6 +331,7 @@ const WORDS = Object.freeze({
     mapRegions: "Mapa de {count} regiones",
     treeItems: "Árbol de factores de {count} elementos",
     treeSince: "{change} desde {from}",
+    treeDriver: "Mayor factor: {name}, {effect} en {top} desde {from}",
     mapBorders: "Los límites de este mapa aún no están disponibles.",
     mapBorderSource: "Límites: {source} (líneas {viewpoint})",
     lineFromTo: "de {from} a {to}",
@@ -382,6 +393,8 @@ const WORDS = Object.freeze({
     suggestLargestOne: "Il valore più alto è {largest.value} ({largest.at})",
     suggestContributor:
       "{contributor.name} rappresenta il {contributor.share} % del totale",
+    suggestDriver:
+      "{driver.name} ha mosso di più {driver.top}, di {driver.effect}",
     // DG-564: the table's words.
     tableTrend: "Andamento",
     onTarget: "In obiettivo",
@@ -392,6 +405,7 @@ const WORDS = Object.freeze({
     mapRegions: "Mappa di {count} regioni",
     treeItems: "Albero dei fattori di {count} voci",
     treeSince: "{change} da {from}",
+    treeDriver: "Fattore principale: {name}, {effect} su {top} da {from}",
     mapBorders: "I confini di questa mappa non sono ancora disponibili.",
     mapBorderSource: "Confini: {source} (linee {viewpoint})",
     lineFromTo: "da {from} a {to}",
@@ -454,6 +468,8 @@ const WORDS = Object.freeze({
     suggestLargestOne: "O valor mais alto é {largest.value} ({largest.at})",
     suggestContributor:
       "{contributor.name} representa {contributor.share} % do total",
+    suggestDriver:
+      "{driver.name} moveu {driver.top} mais do que tudo, em {driver.effect}",
     // DG-564: the table's words.
     tableTrend: "Tendência",
     onTarget: "Na meta",
@@ -464,6 +480,7 @@ const WORDS = Object.freeze({
     mapRegions: "Mapa de {count} regiões",
     treeItems: "Árvore de fatores de {count} elementos",
     treeSince: "{change} desde {from}",
+    treeDriver: "Maior fator: {name}, {effect} em {top} desde {from}",
     mapBorders: "Os limites deste mapa ainda não estão disponíveis.",
     mapBorderSource: "Limites: {source} (linhas {viewpoint})",
     lineFromTo: "de {from} a {to}",
@@ -525,6 +542,8 @@ const WORDS = Object.freeze({
     suggestLargestOne: "De hoogste waarde is {largest.value} ({largest.at})",
     suggestContributor:
       "{contributor.name} is goed voor {contributor.share} % van het totaal",
+    suggestDriver:
+      "{driver.name} bewoog {driver.top} het meest, met {driver.effect}",
     // DG-564: the table's words.
     tableTrend: "Verloop",
     onTarget: "Op doel",
@@ -535,6 +554,7 @@ const WORDS = Object.freeze({
     mapRegions: "Kaart met {count} regio's",
     treeItems: "Driverboom van {count} onderdelen",
     treeSince: "{change} sinds {from}",
+    treeDriver: "Grootste driver: {name}, {effect} op {top} sinds {from}",
     mapBorders: "De grenzen voor deze kaart zijn nog niet beschikbaar.",
     mapBorderSource: "Grenzen: {source} (lijnen {viewpoint})",
     lineFromTo: "van {from} tot {to}",

@@ -163,6 +163,9 @@ function freeId(chart, base) {
 const NO_EMPHASIS = Object.freeze({ mode: "off", rule: null, pick: null });
 const needsLine = (emphasis) =>
   emphasis?.mode === "rule" && emphasis.rule === "furthest-below-reference";
+/** DG-565: an emphasis by a rule that reads a tree, which only a driver tree has. */
+const readsTree = (emphasis) =>
+  emphasis?.mode === "rule" && emphasis.rule === "largest-driver";
 
 /**
  * Drops what points at something the chart no longer has, in a copy that is already cloned:
@@ -323,6 +326,19 @@ export function setForm(chart, form) {
   const next = { ...copied(chart), form: String(form) };
   // DG-565: a tree belongs to the driver tree. Leaving it lets the tree go (its columns stay in
   // the data); coming to it reads the tree from the data's columns, or says what is missing.
+  // An emphasis by rule follows: a driver tree sets apart its largest driver, and leaving the
+  // tree lets that rule go.
+  const ruled = (emphasis) =>
+    next.form === TREE_FORM
+      ? emphasis?.mode === "rule" && !readsTree(emphasis)
+        ? { ...emphasis, rule: "largest-driver" }
+        : emphasis
+      : readsTree(emphasis)
+        ? { ...NO_EMPHASIS }
+        : emphasis;
+  next.emphasis = ruled(next.emphasis);
+  for (const step of next.steps ?? [])
+    if (step.state?.emphasis) step.state.emphasis = ruled(step.state.emphasis);
   if (next.form !== TREE_FORM) delete next.tree;
   else if (!next.tree) {
     // A tree has no series: each row is one item.

@@ -85,6 +85,8 @@ test("the computed values of the sample", () => {
     gap: { key: "South", value: -6, text: "6 pp below Target" },
     contributor: null,
     points: null,
+    // DG-565: only a driver tree has a largest driver.
+    driver: null,
   });
 });
 
@@ -204,6 +206,10 @@ test("every placeholder that has a value on the sample is filled", () => {
     "contributor.share",
     "values.count",
     "values.below",
+    // DG-565: the sample is no driver tree.
+    "driver.name",
+    "driver.effect",
+    "driver.top",
   ];
   const text = CHART_PLACEHOLDERS.map((name) => `{${name}}`).join("|");
   assert.deepEqual(fillChartText(text, values).unresolved, none);

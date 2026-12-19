@@ -51,6 +51,7 @@ export type ChartDiagnosticCode =
   | "bad-parts"
   | "unknown-reference"
   | "rule-needs-reference"
+  | "rule-needs-tree"
   | "unknown-placeholder"
   | "unsafe-design"
   | "capacity-exceeded";
@@ -77,7 +78,8 @@ export type EmphasisRule =
   | "largest-change"
   | "largest"
   | "smallest"
-  | "latest";
+  | "latest"
+  | "largest-driver";
 export type PartKind = "figure" | "chart" | "text";
 export type FigureWidth = "quarter" | "third" | "half";
 export type ChartPartWidth =
@@ -152,7 +154,10 @@ export type ChartPlaceholder =
   | "contributor.value"
   | "contributor.share"
   | "values.count"
-  | "values.below";
+  | "values.below"
+  | "driver.name"
+  | "driver.effect"
+  | "driver.top";
 /** DG-563: a panel title also names its panel. */
 export type PanelPlaceholder = ChartPlaceholder | "panel.name";
 
@@ -169,6 +174,7 @@ export declare const MARK_SHADES: readonly MarkShade[];
 export declare const EMPHASIS_MODES: readonly EmphasisMode[];
 export declare const EMPHASIS_RULES: readonly EmphasisRule[];
 export declare const POINT_RULES: readonly EmphasisRule[];
+export declare const TREE_RULES: readonly EmphasisRule[];
 export declare const VALUE_DRAWS: readonly string[];
 export declare const PART_KINDS: readonly PartKind[];
 export declare const PART_WIDTHS: {

@@ -7,8 +7,9 @@
  * chart with its tree (the parent column named). The sheet draws one card per item; the three
  * parents whose values are worked out from their drivers say so (`data-computed`), and the
  * connectors carry the operators (−, ×). The cards narrow so the whole tree fits the sheet: no
- * card stands outside the tree's box, and no value breaks over two lines. After a reload the page
- * draws the same tree.
+ * card stands outside the tree's box, and no value breaks over two lines. The largest driver,
+ * Orders, is set apart: its card alone is emphasised, in a border colour no other card has
+ * (part B). After a reload the page draws the same tree.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
@@ -155,6 +156,24 @@ export async function runChartTreeWalk(
           );
         expect(operators).toContain("×");
         expect(operators).toContain("−");
+        // Part B: the starter sets the largest driver apart, in a colour of its own.
+        const emphasised = await tree
+          .locator('[data-part="chart-tree-card"][data-emphasised="true"]')
+          .evaluateAll((nodes) =>
+            nodes.map((node) => node.getAttribute("data-item")),
+          );
+        expect(emphasised).toEqual(["Orders"]);
+        const borders = await cards.evaluateAll((nodes) =>
+          nodes.map((node) => [
+            node.getAttribute("data-item"),
+            getComputedStyle(node).borderTopColor,
+          ]),
+        );
+        const driverBorder = borders.find(([name]) => name === "Orders")?.[1];
+        expect(
+          borders.filter(([, color]) => color === driverBorder).map(([n]) => n),
+          "only the largest driver's card has its border colour",
+        ).toEqual(["Orders"]);
         // The whole tree fits across once laid out: every card inside the tree's box.
         let fit = { outside: [], frame: "", card: null };
         await expect

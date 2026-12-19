@@ -264,6 +264,7 @@ tree:
   parent: parent
   operator: op
   unit: unit
+emphasis: { mode: rule, rule: largest-driver }
 parts:
   - { id: chart, kind: chart }
 text:

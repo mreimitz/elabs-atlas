@@ -26,6 +26,7 @@ export type ChartWord =
   | "suggestLargest"
   | "suggestLargestOne"
   | "suggestContributor"
+  | "suggestDriver"
   | "comparedWith"
   | "moreFigures"
   | "segment"
@@ -62,6 +63,7 @@ export type ChartWord =
   | "mapRegions"
   | "treeItems"
   | "treeSince"
+  | "treeDriver"
   | "mapBorders"
   | "mapBorderSource";
 export declare function chartWords(

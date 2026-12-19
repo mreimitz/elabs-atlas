@@ -285,7 +285,8 @@
                 "largest-change",
                 "largest",
                 "smallest",
-                "latest"
+                "latest",
+                "largest-driver"
               ]
             },
             "pick": {
@@ -718,7 +719,8 @@
                           "largest-change",
                           "largest",
                           "smallest",
-                          "latest"
+                          "latest",
+                          "largest-driver"
                         ]
                       },
                       "pick": {

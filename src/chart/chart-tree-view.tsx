@@ -8,6 +8,8 @@
  *   is written in italics.
  * - The operator an item adds with (+ − × ÷) sits on the connector into it; a plain first item
  *   of a sum carries none.
+ * - A card the emphasis sets apart (the largest driver, or an item picked) has its border and its
+ *   value in the emphasis colour; the other cards' small lines turn grey, so the one stands out.
  * - The cards narrow so the whole open tree fits the sheet's width (chart-tree-model.mjs,
  *   `treeCardWidth`); a card too narrow for its small line leaves the line out. The tree is
  *   drawn once its box is measured, so it never draws wide first and then moves.
@@ -52,7 +54,15 @@ const pathOf = (points: TreePoint[], width: number, height: number) => {
 /** The small line's width in a card: what the name and value leave, from 40 to 64 pixels. */
 const lineWidth = (card: number) => Math.max(40, Math.min(64, card - 100));
 
-function SmallLine({ points, width }: { points: TreePoint[]; width: number }) {
+function SmallLine({
+  points,
+  width,
+  ink,
+}: {
+  points: TreePoint[];
+  width: number;
+  ink: string;
+}) {
   const height = 20;
   const last = [...points].reverse().find((point) => point !== null);
   return (
@@ -67,7 +77,7 @@ function SmallLine({ points, width }: { points: TreePoint[]; width: number }) {
       <path
         d={pathOf(points, width, height)}
         fill="none"
-        stroke={SHEET_INK.emphasis}
+        stroke={ink}
         strokeWidth={1.5}
         strokeLinejoin="round"
       />
@@ -76,7 +86,7 @@ function SmallLine({ points, width }: { points: TreePoint[]; width: number }) {
           cx={last[0] * width}
           cy={(1 - last[1]) * (height - 4) + 2}
           r={2}
-          fill={SHEET_INK.emphasis}
+          fill={ink}
         />
       ) : null}
     </svg>
@@ -101,24 +111,40 @@ function useWidth(shown: boolean) {
   return [ref, width] as const;
 }
 
-function Card({ item, width }: { item: TreeDrawnItem; width: number }) {
+function Card({
+  item,
+  width,
+  quiet,
+}: {
+  item: TreeDrawnItem;
+  width: number;
+  /** Another card is set apart: this one's small line is drawn grey. */
+  quiet: boolean;
+}) {
   return (
     <div
       data-part="chart-tree-card"
       data-item={item.name}
       data-computed={item.computed ? "true" : undefined}
+      data-emphasised={item.emphasised ? "true" : undefined}
       className="flex size-full flex-col justify-between rounded-md border bg-background px-2.5 py-2 text-left"
+      style={item.emphasised ? { borderColor: SHEET_INK.emphasis } : undefined}
     >
       <div className="truncate text-xs text-muted-foreground">{item.name}</div>
       <div className="flex items-end justify-between gap-2">
         <span
           data-part="chart-tree-value"
           className={`shrink-0 text-lg leading-tight font-semibold whitespace-nowrap tabular-nums ${item.computed ? "italic" : ""}`}
+          style={item.emphasised ? { color: SHEET_INK.emphasis } : undefined}
         >
           {item.valueText}
         </span>
         {width >= TREE_CARD.lined && item.points.length > 1 ? (
-          <SmallLine points={item.points} width={lineWidth(width)} />
+          <SmallLine
+            points={item.points}
+            width={lineWidth(width)}
+            ink={quiet ? SHEET_INK.context : SHEET_INK.emphasis}
+          />
         ) : null}
       </div>
       {item.changeText && item.trend ? (
@@ -159,7 +185,13 @@ export function TreeView({ drawing }: { drawing: TreeDrawing }) {
           accessibleDescription={drawing.description}
           renderNode={(node: TreeChartNodeRenderProps<TreeDrawnItem>) => {
             const item = node.node.data ?? byId.get(node.id);
-            return item ? <Card item={item} width={cardWidth} /> : null;
+            return item ? (
+              <Card
+                item={item}
+                width={cardWidth}
+                quiet={drawing.emphasis && !item.emphasised}
+              />
+            ) : null;
           }}
           renderLink={(link) => {
             const operator = link.target.data?.operator;

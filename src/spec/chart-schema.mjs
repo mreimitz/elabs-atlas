@@ -85,6 +85,7 @@ export const CHART_DIAGNOSTIC_CODES = Object.freeze([
   "bad-parts",
   "unknown-reference",
   "rule-needs-reference",
+  "rule-needs-tree",
   "unknown-placeholder",
   "unsafe-design",
   "capacity-exceeded",
@@ -146,16 +147,26 @@ export const EMPHASIS_RULES = Object.freeze([
   "largest",
   "smallest",
   "latest",
+  // DG-565: the item of a driver tree whose own change moves the top item most.
+  "largest-driver",
 ]);
 /** DG-563: the rules that set points apart, not whole series. */
-export const POINT_RULES = Object.freeze(["largest", "smallest", "latest"]);
+export const POINT_RULES = Object.freeze([
+  "largest",
+  "smallest",
+  "latest",
+  "largest-driver",
+]);
+/** DG-565: the rules that read a tree; only the form `driver-tree` has one. */
+export const TREE_RULES = Object.freeze(["largest-driver"]);
 /**
  * DG-563: the drawings (a form's `draws`) that set one value apart: the sheet's own lines, and the
  * library drawings that wrap each mark in a selection state (every bar form, pie and donut,
  * treemap, unit chart; `chart-emphasis-drawing.test.mjs`), and (DG-564) the table, which tints a
  * row, a column or one cell. DG-566: a filled map stripes the regions it sets apart. The heat
  * grid greys every cell but the ones set apart, and so does the waterfall every step (a patch hands
- * it the selection states, `docs/brand-ui-updates.md`). Every other drawing sets apart whole series
+ * it the selection states, `docs/brand-ui-updates.md`). DG-565: the driver tree sets one card
+ * apart and greys the small lines of the others. Every other drawing sets apart whole series
  * only, and a check says so when single values are chosen.
  */
 export const VALUE_DRAWS = Object.freeze([
@@ -168,6 +179,7 @@ export const VALUE_DRAWS = Object.freeze([
   "choropleth",
   "heatmap",
   "waterfall",
+  "tree",
 ]);
 export const PART_KINDS = Object.freeze(["figure", "chart", "text"]);
 export const PART_WIDTHS = Object.freeze({
@@ -395,6 +407,10 @@ export const CHART_PLACEHOLDERS = Object.freeze([
   "contributor.share",
   "values.count",
   "values.below",
+  // DG-565: the largest driver of a driver tree, how far it moved the top item, and that item.
+  "driver.name",
+  "driver.effect",
+  "driver.top",
 ]);
 /**
  * DG-563: what a panel title may hold: every value placeholder, computed from that panel's data

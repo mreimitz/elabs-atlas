@@ -198,7 +198,8 @@ Rules worth knowing:
   `data`; do not delete rows to shorten a chart.
 - `emphasis`: `{mode: "off"}`, `{mode: pick, pick: <series>}` or `{mode: rule, rule}` with
   `furthest-below-reference` (needs a reference line), `highest-last` or `largest-change`; one
-  value: `largest`, `smallest`, `latest` (the last x value). `{mode: pick, picks: [...]}` instead
+  value: `largest`, `smallest`, `latest` (the last x value); on a driver tree only
+  `largest-driver` (see "A driver tree"). `{mode: pick, picks: [...]}` instead
   of `pick` sets apart single values: `{series, x}` one value, `{x}` all values at one x value
   (a month, a bar), `{series}` a whole series. `{emphasis.value}` and `{emphasis.at}` say the one
   value set apart. Emphasise one thing; colour that does not answer the question is noise.
@@ -341,6 +342,13 @@ parent empty. A parent with its own value must match what its items make (within
 blocking check `tree-adds-up` names it. `bad-tree` names the row of a parent naming no item, a
 loop, a second top item, a repeated name, an unknown operator, or a parent mixing adding and
 multiplying; at most 60 items.
+
+The largest driver is the item without items of its own whose change from the first period to
+the latest, with every other such item held at its first value, moves the top item most.
+`emphasis: {mode: rule, rule: largest-driver}` sets its card apart (`rule-needs-tree` on any other
+form), and `{driver.name}`, `{driver.effect}` (signed, how far it moved the top item, without a
+unit) and `{driver.top}` name it in the headline: "{driver.name} moved {driver.top} most". A pick
+`{x: <item>}` sets apart another card. With one period there is no driver.
 
 ```yaml
 chart: 1
@@ -595,6 +603,7 @@ validate again before saving.
 | `bad-parts`                | No `chart` part (drawn), or no card (card form).                                                                                                               |
 | `unknown-reference`        | `emphasis.pick` or `picks`, a note's `at` or a step's `marks`, `focus`, `series` or `period` names a series, x value, mark or part ID the chart does not have. |
 | `rule-needs-reference`     | `furthest-below-reference` without a `reference-line` mark: add one or use another rule.                                                                       |
+| `rule-needs-tree`          | `largest-driver` on a form other than `driver-tree`: use another rule.                                                                                         |
 | `unknown-placeholder`      | A placeholder name outside `contract`'s `placeholders`; write the number as text or use a listed name.                                                         |
 | `missing-role`             | The card form needs something the measure lacks (a target baseline, a series, thresholds): add it or pick another form.                                        |
 | `bad-unit`                 | `unit: currency` without `currency`, `unit: duration` without `duration`.                                                                                      |

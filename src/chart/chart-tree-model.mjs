@@ -10,14 +10,22 @@
  * - `down` draws the top item on top (`tb`), `right` on the left (`lr`).
  * - A number is written in the format of the first period column and the item's own unit, else
  *   that column's unit.
+ * - The emphasis sets cards apart (`emphasised`): the rule `largest-driver` the largest driver
+ *   (chart-tree.mjs, `largestDriver`), a pick the items it names by `x`. With any card set apart,
+ *   `emphasis` is true and the others' small lines are drawn grey. The text alternative names
+ *   the largest driver whenever the tree has one.
  *
  * Exports
  * - `treeDrawing(chart, { size? })`: the drawing and every text written. How wide its cards are
  *   drawn is the browser's alone (chart-tree-fit.mjs), so the server never loads its layout.
  */
-import { treeOfChart } from "../spec/chart-tree.mjs";
+import { largestDriver, treeOfChart } from "../spec/chart-tree.mjs";
 import { chartWords, sayChart } from "../spec/chart-language.mjs";
-import { decimalsOf, formatChartNumber } from "../spec/chart-values.mjs";
+import {
+  computeChartValues,
+  decimalsOf,
+  formatChartNumber,
+} from "../spec/chart-values.mjs";
 
 /** The most decimals a worked-out value is written with. */
 const MAX_DECIMALS = 2;
@@ -50,6 +58,7 @@ export function treeDrawing(chart, options = {}) {
     size,
     root: null,
     items: [],
+    emphasis: false,
     periods: { from: null, to: null },
     lines: [],
     description: sayChart(words.treeItems, { count: 0 }),
@@ -65,6 +74,13 @@ export function treeDrawing(chart, options = {}) {
     to: tree.periods.length > 0 ? periodName(tree.periods.at(-1)) : null,
   };
 
+  // The items the emphasis sets apart, by name (every mark of a tree is one item, at every period).
+  const marked = new Set(
+    computeChartValues(chart, { step: options.step }).emphasis.marks.map(
+      (mark) => String(mark.x),
+    ),
+  );
+  const writers = [];
   const items = tree.items.map((item, index) => {
     const values = tree.shown[index] ?? item.values;
     const decimals = Math.min(
@@ -79,6 +95,7 @@ export function treeDrawing(chart, options = {}) {
     const unit = item.unit ?? first?.unit ?? null;
     const write = (value, signed = false) =>
       withUnit(formatChartNumber(value, writing, { signed }), unit);
+    writers.push(write);
     const latest = values.at(-1) ?? null;
     const start = values.length > 1 ? values[0] : null;
     const change = latest !== null && start !== null ? latest - start : null;
@@ -90,6 +107,7 @@ export function treeDrawing(chart, options = {}) {
       value: latest,
       valueText: latest === null ? "–" : write(latest),
       computed: ownLatest === null && latest !== null,
+      emphasised: marked.has(item.name),
       change,
       changeText: change === null ? null : write(change, true),
       trend:
@@ -151,16 +169,30 @@ export function treeDrawing(chart, options = {}) {
   };
   say(tree.top);
 
+  // The largest driver, said once after the count (DG-565): how far it moved the top item.
+  const driver = largestDriver(tree);
+  const driverLine =
+    driver && periods.from
+      ? sayChart(words.treeDriver, {
+          name: driver.name,
+          effect: writers[tree.top](driver.effect, true),
+          top: driver.top,
+          from: periods.from,
+        })
+      : null;
+
   const root = node(tree.top);
   return {
     direction,
     size,
     root,
     items,
+    emphasis: items.some((item) => item.emphasised),
     periods,
     lines,
     description: [
       sayChart(words.treeItems, { count: items.length }),
+      ...(driverLine ? [driverLine] : []),
       ...lines,
     ].join(". "),
   };

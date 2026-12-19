@@ -32,6 +32,7 @@
  * - `readTree(rows, at)` the tree of data rows (`at`: the column indexes): `{ items, top, problems }`.
  * - `treeOfChart(chart)` the tree of a normalized chart, with every parent's computed values.
  * - `treeMismatches(tree)` the parents whose own values their children do not make.
+ * - `largestDriver(tree)` the leaf whose own change moves the top item most (part B).
  * - `checkTree(report, tree, segments, context, tools)` the diagnostics of `tree`.
  * - `normalTree(tree)` the tree with its defaults; `plainTree(tree)` as written back;
  *   `keptTree(tree, columns)` without an optional column the data no longer holds.
@@ -263,6 +264,52 @@ function workOut(tree) {
   };
   if (tree.top >= 0) visit(tree.top);
   return { computed, shown };
+}
+
+/**
+ * The largest driver of a tree (RS-42, "Driver tree round"): the leaf whose own change from the
+ * first period to the last, with every other leaf held at its first value, moves the top item
+ * most. Worked out one leaf at a time from the leaves alone; a parent's own value plays no part,
+ * so the answer never depends on totals typed by hand. `effect` is how far that change moves the
+ * top item, signed (the top item's unit); `from` and `to` are the leaf's own first and last value.
+ *
+ * Answers `{ index, name, effect, from, to, top }` (`top` the top item's name), or null when the
+ * tree has a problem, fewer than two periods, a leaf the top item needs left empty in the first
+ * period, or no leaf that moves it. On a tie the first leaf in row order wins.
+ */
+export function largestDriver(tree) {
+  if (!tree || tree.problems.length > 0 || tree.top < 0) return null;
+  const { items } = tree;
+  const last = (tree.periods?.length ?? items[tree.top].values.length) - 1;
+  if (last < 1) return null;
+  const leaves = items.flatMap((item, index) =>
+    item.children.length === 0 ? [index] : [],
+  );
+  // The top item made from the leaves at `at(leaf)`: null when a leaf it needs is empty.
+  const topWith = (at) => {
+    const value = (index) => {
+      const item = items[index];
+      if (item.children.length === 0) return at(index);
+      return combine(items, item, 0, (child) => value(child));
+    };
+    return value(tree.top);
+  };
+  const first = (index) => items[index].values[0];
+  const base = topWith(first);
+  if (base === null) return null;
+  let found = null;
+  for (const leaf of leaves) {
+    const from = items[leaf].values[0];
+    const to = items[leaf].values[last];
+    if (from === null || to === null) continue;
+    const moved = topWith((index) => (index === leaf ? to : first(index)));
+    if (moved === null) continue;
+    const effect = moved - base;
+    if (effect === 0) continue;
+    if (found === null || Math.abs(effect) > Math.abs(found.effect))
+      found = { index: leaf, name: items[leaf].name, effect, from, to };
+  }
+  return found && { ...found, top: items[tree.top].name };
 }
 
 const columnAt = (chart, key) =>

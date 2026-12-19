@@ -293,6 +293,49 @@ const CHARTS: Readonly<Record<string, Drawing>> = {
     ["light", box(67, 12, 14, 22) + box(86, 34, 14, 8)],
     ["soft", "M8 72H114M24 40h5M43 24h5M62 12h5M81 34h5M100 42h2"],
   ),
+  // DG-565: the top item over two drivers, the largest set apart.
+  "driver-tree": draw(
+    ["soft", "M60 24V33M30 33H90M30 33V44M90 33V44"],
+    ["open", box(42, 8, 36, 16) + box(12, 44, 36, 16)],
+    ["mid", box(48, 14, 18, 4) + box(18, 50, 16, 4)],
+    ["accent", box(72, 44, 36, 16)],
+    ["full", box(78, 50, 16, 4)],
+  ),
+  // DG-564: a table whose rows each carry a small line.
+  "table-with-small-charts": draw(
+    ["soft", "M8 28H112M8 50H112M8 72H112"],
+    ["mid", box(10, 14, 30, 5) + box(10, 36, 22, 5) + box(10, 58, 34, 5)],
+    [
+      "ink",
+      path([
+        [60, 20],
+        [72, 16],
+        [84, 18],
+        [96, 12],
+        [108, 14],
+      ]),
+    ],
+    [
+      "accent",
+      path([
+        [60, 40],
+        [72, 42],
+        [84, 36],
+        [96, 38],
+        [108, 30],
+      ]),
+    ],
+    [
+      "ink",
+      path([
+        [60, 60],
+        [72, 64],
+        [84, 62],
+        [96, 66],
+        [108, 64],
+      ]),
+    ],
+  ),
   histogram: draw(
     [
       "mid",

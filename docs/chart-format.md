@@ -339,6 +339,9 @@ at the end.
   - `largest`, `smallest` (DG-563): the one largest or smallest value drawn (the first of equal
     ones); none when the value columns have different units.
   - `latest`: the last x value of the data: every value there, or with one series its last value.
+  - `largest-driver` (DG-565): the largest driver of a driver tree (see [tree](#tree)). Only a
+    chart of form `driver-tree` takes it (`rule-needs-tree`), and it is the one rule a driver
+    tree offers in the editor; the other rules are not offered there.
 
 The emphasised series keeps its colour and the others are grey, in line, area, bar and scatter
 drawings. A table (DG-564) sets apart a row (`{ x }`), every column that shows a `y` column (`{ series }`)
@@ -347,7 +350,7 @@ is not a `y` column cannot be picked.
 
 A single value (`{ series, x }`, or `{ x }` across series) is set apart, and every other value
 drawn grey, in lines, every bar form, pie and donut, treemap, unit chart, table, filled map, heat grid
-(a cell) and waterfall (a step) (DG-563). Other drawings colour whole series only, and the check
+(a cell) and waterfall (a step) (DG-563), and the driver tree (an item's card, DG-565). Other drawings colour whole series only, and the check
 `emphasis-whole-series` says so (`docs/chart-checks.md`). On the chart, a second click selects the
 value under the pointer and "Make this the story" sets it apart; while a walkthrough step is shown,
 the same click sets that step's own emphasis and the chart's stays as it was.
@@ -500,6 +503,17 @@ Each item is drawn as a card: its name, its latest value (in italics when worked
 line over the periods and the change since the first period. The operator stands on the
 connector to its parent. The chart's description, and each card's name for a screen reader,
 say the item, how its parent is made and its latest value.
+
+The largest driver (DG-565) is the item without items of its own whose change from the first
+period to the latest, with every other such item held at its first value, moves the top item
+most. It is worked out one item at a time from those items alone, so a parent's own value plays
+no part; the first of equal ones wins. There is none with one period, with an empty first value
+the top item needs, or when no item moves it. `emphasis: { mode: rule, rule: largest-driver }` sets
+its card apart, and a pick `{ x: <item> }` any card: the border and the value of a card set apart
+take the emphasis colour, and the other cards' small lines turn grey. The chart's description
+names the largest driver after the number of items, with how far it moved the top item since the
+first period. `{driver.name}`, `{driver.effect}` and `{driver.top}` name it in a text (see
+[Computed values](#computed-values)).
 
 ### text
 
@@ -920,12 +934,13 @@ A headline, a subheader, a note, the description, a text part and a
 
 Single values, and what adds most to the sum:
 
-| Placeholder                                                        | Replaced by                                                          |
-| ------------------------------------------------------------------ | -------------------------------------------------------------------- |
-| `{largest.name}`, `{largest.value}`, `{largest.at}`                | the largest value drawn: its series, the value, its x value          |
-| `{smallest.name}`, `{smallest.value}`, `{smallest.at}`             | the smallest value drawn                                             |
-| `{contributor.name}`, `{contributor.value}`, `{contributor.share}` | what adds most to the sum, its amount, and its share in percent      |
-| `{values.count}`, `{values.below}`                                 | in a chart with one series: how many values, how many below the line |
+| Placeholder                                                        | Replaced by                                                              |
+| ------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `{largest.name}`, `{largest.value}`, `{largest.at}`                | the largest value drawn: its series, the value, its x value              |
+| `{smallest.name}`, `{smallest.value}`, `{smallest.at}`             | the smallest value drawn                                                 |
+| `{contributor.name}`, `{contributor.value}`, `{contributor.share}` | what adds most to the sum, its amount, and its share in percent          |
+| `{values.count}`, `{values.below}`                                 | in a chart with one series: how many values, how many below the line     |
+| `{driver.name}`, `{driver.effect}`, `{driver.top}`                 | a driver tree's largest driver, how far it moved the top item, that item |
 
 With one series, `name` is the x value (a bar, a slice, a waterfall step) instead of the series.
 The largest contributor is the series with the largest total or, with one series, the x value with
@@ -970,6 +985,7 @@ line at the end, how many end below it, the highest value, and the share of the 
 change and the gap need x values in order (dates or numbers); a share needs a form that shows a
 whole. A suggestion with a placeholder that has no value is left out. Only forms whose values are
 amounts of series get them (lines, areas, bars, columns, pies, donuts, treemaps and unit charts);
+a driver tree gets one, naming its largest driver ("Orders moved Profit most, by +520", DG-565);
 a card chart and every other form get none. The editor lists them at the top of a headline's value
 menu, and MCP `chart` verb `read` answers them as `headlineSuggestions`.
 
@@ -1035,6 +1051,7 @@ line when it can be found. At most 200 are reported. The functions never throw o
 | `bad-parts`            | no `chart` part                                                                                                      |
 | `unknown-reference`    | a series, an x value, a mark ID or a part ID that the chart does not have                                            |
 | `rule-needs-reference` | the rule `furthest-below-reference` on a chart with no reference line                                                |
+| `rule-needs-tree`      | the rule `largest-driver` on a chart whose form is not `driver-tree`                                                 |
 | `unknown-placeholder`  | a placeholder name the chart cannot fill                                                                             |
 | `unsafe-design`        | markup, script text or a prototype key in `design`                                                                   |
 | `capacity-exceeded`    | one over a limit                                                                                                     |

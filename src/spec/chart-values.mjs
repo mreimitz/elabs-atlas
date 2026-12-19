@@ -37,6 +37,8 @@
  *   DG-563: `largest` and `smallest` are single drawn values, `latest`, `change` and `gap` the last
  *   value of one series (the emphasised one, else the first), `contributor` what adds most to the
  *   sum. `change.text` and `gap.text` are whole phrases, so they stay true when a value turns.
+ *   DG-565: `driver` the largest driver of a driver tree (chart-tree.mjs, `largestDriver`): its
+ *   name, how far its own change moved the top item (signed) and the top item's name.
  * - `headlineSuggestions(chart, { step? })` DG-563: at most four headlines the data supports now,
  *   `[{ text, reads }]`: the text with placeholders, so it stays true when the data changes, and
  *   how it reads now. Each is offered only when every value in it has one.
@@ -61,6 +63,7 @@ import {
 } from "./chart-language.mjs";
 import { isCardChart } from "./chart-card-source.mjs";
 import { sharesChart } from "./chart-shares.mjs";
+import { TREE_FORM, largestDriver, treeOfChart } from "./chart-tree.mjs";
 
 const MAX_DECIMALS = 3;
 
@@ -483,7 +486,12 @@ function textValues(
  * the single points `{ series, x, value }` (`series` null: every point at that x of a chart with
  * more series), `point` the one point when exactly one is set apart, `at` its x as written.
  */
-function emphasisMarks(chart, series, emphasis, { below, highest, measured }) {
+function emphasisMarks(
+  chart,
+  series,
+  emphasis,
+  { below, highest, measured, driver },
+) {
   const type = xColumnOf(chart)?.type;
   const atText = (x) => formatChartX(x, type, xWriting(chart));
   const single = series.length === 1;
@@ -518,7 +526,10 @@ function emphasisMarks(chart, series, emphasis, { below, highest, measured }) {
               .filter((at) => at.y !== null)
               .map((at) => ({ key: item.key, at })),
           );
-    if (rule === "largest" || rule === "smallest") {
+    if (rule === "largest-driver") {
+      // DG-565: the item of a driver tree whose own change moves the top item most.
+      if (driver) add(null, driver.name);
+    } else if (rule === "largest" || rule === "smallest") {
       const found = extreme(
         all,
         (item) => item.at.y,
@@ -618,11 +629,23 @@ export function computeChartValues(whole, options = {}) {
   const highest = extreme(measured, (item) => item.last, -1);
   const gain = extreme(measured, (item) => item.last - item.first, -1);
   const below = line ? measured.filter((item) => item.last < line.value) : null;
+  const driven =
+    chart.form === TREE_FORM ? largestDriver(treeOfChart(chart)) : null;
+  const driver = driven
+    ? {
+        key: driven.name,
+        name: driven.name,
+        value: driven.effect,
+        top: driven.top,
+        ...seriesFormat(chart, chart.encoding.y[0]),
+      }
+    : null;
 
   const marked = emphasisMarks(chart, series, state.emphasis, {
     below,
     highest,
     measured,
+    driver,
   });
   const emphasised = series.find((item) => item.key === marked.keys[0]) ?? null;
 
@@ -655,6 +678,7 @@ export function computeChartValues(whole, options = {}) {
           }
         : null,
     gain: named(gain, gain ? gain.last - gain.first : undefined),
+    driver,
     emphasis: {
       mode: state.emphasis.mode,
       key: emphasised?.key ?? null,
@@ -1129,6 +1153,12 @@ function placeholderText(name, values) {
       return values.points?.count.toString() ?? null;
     case "values.below":
       return values.points?.below?.toString() ?? null;
+    case "driver.name":
+      return values.driver?.name ?? null;
+    case "driver.effect":
+      return named(values.driver, { signed: true });
+    case "driver.top":
+      return values.driver?.top ?? null;
     case "panel.name":
       return values.panel?.name ?? null;
     default:
@@ -1144,11 +1174,16 @@ function placeholderText(name, values) {
  * change, a last value and the gap to the line only where the x values have an order (dates or
  * numbers), since the last of a list of names is no result. Only forms whose values are amounts
  * of series get them: a rank, a delta, a range, a distribution or a map says something else.
+ * DG-565: a driver tree gets one, naming its largest driver.
  */
 export function headlineSuggestions(chart, options = {}) {
-  if (isCardChart(chart) || !SUGGESTING_FORMS.has(chart.form)) return [];
+  const tree = chart.form === TREE_FORM;
+  if (isCardChart(chart) || !(tree || SUGGESTING_FORMS.has(chart.form)))
+    return [];
   const values = computeChartValues(chart, options);
   const words = chartWords(chart.language);
+  // DG-565: a driver tree says what moved its top item most.
+  if (tree) return offerHeadlines([words.suggestDriver], values);
   const x = chart.data.columns.find(
     (column) => column.key === chart.encoding.x,
   );
@@ -1170,6 +1205,11 @@ export function headlineSuggestions(chart, options = {}) {
       values.contributor?.share != null &&
       words.suggestContributor,
   ];
+  return offerHeadlines(candidates, values);
+}
+
+/** The candidate headlines whose every value has one now, as `{ text, reads }`. */
+function offerHeadlines(candidates, values) {
   const offered = [];
   for (const text of candidates) {
     if (!text || offered.length === SUGGESTIONS_MAX) continue;

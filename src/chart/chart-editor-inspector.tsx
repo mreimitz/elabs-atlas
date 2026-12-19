@@ -37,6 +37,7 @@ import {
 import {
   CHART_FORMS,
   EMPHASIS_RULES,
+  TREE_RULES,
   FIGURE_VALUES,
   SERIES_FIGURE_VALUES,
   FRAME_TEXTS,
@@ -63,6 +64,7 @@ import {
 } from "./chart-panel-choices.mjs";
 import { formatSheetX } from "./chart-sheet-model.mjs";
 import { isCardChart, type CardPart } from "../spec/chart-card-source.mjs";
+import { TREE_FORM } from "../spec/chart-tree.mjs";
 import type {
   Chart,
   ChartEmphasis,
@@ -203,6 +205,7 @@ const RULE_LABELS: Record<EmphasisRule, string> = {
   largest: "Largest single value",
   smallest: "Smallest single value",
   latest: "Latest x value",
+  "largest-driver": "Largest driver",
 };
 /** The values a text can name, in menu order: the heading each is listed under, its label. */
 const PLACEHOLDER_LABELS: Record<ChartPlaceholder, [string, string]> = {
@@ -240,6 +243,9 @@ const PLACEHOLDER_LABELS: Record<ChartPlaceholder, [string, string]> = {
   "average.last": ["All series", "Average at the last point"],
   "gain.name": ["All series", "Largest gain, name"],
   "gain.value": ["All series", "Largest gain"],
+  "driver.name": ["Driver tree", "Largest driver, name"],
+  "driver.effect": ["Driver tree", "Largest driver, effect on the top"],
+  "driver.top": ["Driver tree", "Top item, name"],
 };
 export const WIDTH_LABELS: Record<PartWidth, string> = {
   quarter: "Quarter",
@@ -472,8 +478,12 @@ function EmphasisFields({
 }) {
   const series = chartSeries(chart);
   const hasLine = chart.marks.some((mark) => mark.kind === "reference-line");
+  // DG-565: a driver tree is set apart by the rules that read a tree, every other form by the rest.
+  const tree = chart.form === TREE_FORM;
   const rules = EMPHASIS_RULES.filter(
-    (rule) => hasLine || rule !== "furthest-below-reference",
+    (rule) =>
+      TREE_RULES.includes(rule) === tree &&
+      (hasLine || rule !== "furthest-below-reference"),
   );
   const now = computeChartValues(chart).emphasis;
   // DG-563: the values the toolbar set apart, listed here to be taken out again.

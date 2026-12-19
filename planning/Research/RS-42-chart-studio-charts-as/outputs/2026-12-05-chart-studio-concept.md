@@ -534,6 +534,25 @@ Driver tree round (product calls, 2026-12-19, DG-565).
   fitted one; nothing draws a tree on the server, so no export waits on that measurement.
 - Product call (chart track): a value never wraps inside its card; the small line beside it gives
   way first.
+- Product call (chart track, part B): the largest driver is an emphasis rule of its own,
+  `largest-driver`, offered only on the driver tree. On any other form it is refused
+  (`rule-needs-tree`), because no other form has a top item for a change to move. A leaf whose
+  first or latest value is empty is passed over; a tree with fewer than two periods, or with
+  nothing that moves the top item, has no largest driver; on a tie the first row wins.
+- Product call (chart track, part B): changing a chart to the driver tree turns an emphasis by
+  rule into `largest-driver`; changing away lets it go (no emphasis), in the chart and in every
+  walkthrough step, so a switch never leaves a refused rule behind. An emphasis by pick stays.
+- Product call (chart track, part B): the driver-tree starter sets the largest driver apart, so
+  the form shows what it is for on first sight.
+- Product call (chart track, part B): the set-apart card takes the emphasis colour on its border
+  and its value; the small lines of the other cards turn grey, as the context marks of every
+  other form do. Nothing else is added to the card.
+- Product call (chart track, part B): three placeholders name it in text: `{driver.name}`,
+  `{driver.effect}` (the change it alone makes to the top item, signed, in the chart's own
+  decimals, as every placeholder is written) and `{driver.top}`. The headline suggestion on a
+  driver tree is one sentence naming them.
+- Product call (chart track, part B): the description for screen readers names the largest driver
+  after the count of items whatever the emphasis, because it is the tree's main finding.
 
 The owner also asked that the design think like someone who makes all sorts of charts and tells
 stories with them, and use the full breadth of the library and the public gallery.

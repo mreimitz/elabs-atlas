@@ -138,6 +138,7 @@ import {
   DATE_FORMATS,
   EMPHASIS_MODES,
   EMPHASIS_RULES,
+  TREE_RULES,
   FIGURE_VALUES,
   SERIES_FIGURE_VALUES,
   FORMAT_DECIMALS,
@@ -1098,9 +1099,16 @@ function checkMarks(report, marks, ids, drawn, table, encoding) {
 
 /**
  * Checks an emphasis mapping. `hasReference` is whether the chart has a reference line: the
- * rule that reads one needs it.
+ * rule that reads one needs it. `form` is the chart's form: a rule that reads a tree needs the
+ * driver tree (DG-565).
  */
-function checkEmphasis(report, emphasis, segments, drawn, hasReference) {
+function checkEmphasis(
+  report,
+  emphasis,
+  segments,
+  drawn,
+  { hasReference, form },
+) {
   if (!checkRecord(report, emphasis, segments, "`emphasis`")) return;
   checkKeys(report, emphasis, segments, ["mode", "rule", "pick", "picks"]);
   if (!requireKeys(report, emphasis, segments, ["mode"])) return;
@@ -1131,6 +1139,12 @@ function checkEmphasis(report, emphasis, segments, drawn, hasReference) {
         "rule-needs-reference",
         [...segments, "rule"],
         "This rule reads a reference line, and the chart has none. Add a mark of kind `reference-line`, or choose another rule.",
+      );
+    else if (TREE_RULES.includes(emphasis.rule) && form !== TREE_FORM)
+      report.add(
+        "rule-needs-tree",
+        [...segments, "rule"],
+        `This rule reads a tree, and only the form \`${TREE_FORM}\` has one. Choose another rule.`,
       );
   } else if (
     emphasis.mode === "pick" &&
@@ -1363,6 +1377,7 @@ function checkSteps(
   markKinds,
   parts,
   encoding,
+  form,
 ) {
   if (!checkList(report, steps, ["steps"], "`steps`")) return;
   overLimit(report, steps.length, ["steps"], "steps", "steps");
@@ -1414,13 +1429,10 @@ function checkSteps(
       }
     // A step that hides the reference line may keep the rule: nothing is emphasised then.
     if (!isMissing(state.emphasis))
-      checkEmphasis(
-        report,
-        state.emphasis,
-        [...stateAt, "emphasis"],
-        drawn,
-        [...markKinds.values()].includes("reference-line"),
-      );
+      checkEmphasis(report, state.emphasis, [...stateAt, "emphasis"], drawn, {
+        hasReference: [...markKinds.values()].includes("reference-line"),
+        form,
+      });
     if (!isMissing(state.panels) && state.panels !== "off")
       checkPanels(
         report,
@@ -1628,13 +1640,10 @@ export function validateChart(value) {
     ? new Map()
     : checkMarks(report, value.marks, ids, drawn, table, value.encoding);
   if (!isMissing(value.emphasis))
-    checkEmphasis(
-      report,
-      value.emphasis,
-      ["emphasis"],
-      drawn,
-      [...markKinds.values()].includes("reference-line"),
-    );
+    checkEmphasis(report, value.emphasis, ["emphasis"], drawn, {
+      hasReference: [...markKinds.values()].includes("reference-line"),
+      form: value.form,
+    });
   if (!isMissing(value.text)) checkTextSlots(report, value.text);
   if (!isMissing(value.parts)) checkParts(report, value.parts, ids, drawn);
   if (!isMissing(value.sizes)) checkSizes(report, value.sizes, value.parts);
@@ -1648,6 +1657,7 @@ export function validateChart(value) {
       markKinds,
       value.parts,
       value.encoding,
+      value.form,
     );
   if (!isMissing(value.design)) checkDesign(report, value.design);
   return report.items;

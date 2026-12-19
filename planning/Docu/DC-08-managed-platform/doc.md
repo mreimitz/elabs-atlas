@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-19T09:57:10Z"
+timestamp: "2026-12-19T11:02:41Z"
 status: "current"
 ---
 
@@ -3519,6 +3519,20 @@ Completed 2026-12-18. Roadmap item: [DG-582](/Roadmap/completed/DG-582-sharing-c
 - `server/managed/postgres.mjs`
 - `scripts/integration/managed-sharing-under-load.test.mjs`
 - `scripts/integration/helpers/sharing-load.mjs`
+
+### DG-584 — Table row store and table kind
+
+Completed 2026-12-19. Roadmap item: [DG-584](/Roadmap/completed/DG-584-table-row-store/item.md).
+
+**Shipped:** Tables keep their rows in a row store beside a YAML definition (migrations 149 to 152): a new asset kind with create, rename, move, Trash, restore, access, tags, copy with or without rows, comments on a row and found rows; the rows API with every rights rule proven against the raw server answer and the session checked inside the write transaction; prepared statements and a cached folder tree in write transactions; a nightly row dump outside git with runbook 8c; the MCP table tool (describe, read, write) in its own opt-in tool group, MCP contract 5.5.0, API contract 1.103.0.
+
+**Planned vs delivered:** Edit rate: about 503 single-cell edits a second on the reference machine instead of 1,000; accepted by the owner 2026-12-19, the 1,000 goal moved to DG-602 (docs/findings/2026-12-19-table-api-edit-rate.md).; MCP: find returns found rows as a top-level rows list linking the table until DG-585 addresses a row; comment_create names a row as anchor {kind: row, rowId}, not as a part.; The table tool sits in an opt-in tool group of its own, tables (migration 152), like whiteboards and charts.
+
+**Known gaps:** Moved to pilot acceptance, DG-456: the nightly row dump as a scheduled Azure job with one restore drill, the table targets on production-sized hardware, and a fresh assistant session over the hosted MCP.; Pruning the change log after 90 days, erasure and restoring a table's definition with its rows belong to DG-594.
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-60 — YAML and API compatibility, migrations, and frozen corpus
 

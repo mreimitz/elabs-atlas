@@ -47,7 +47,6 @@
 * [Backup restore covers every content kind](DG-572-backup-restore-covers-every/) - Browse backup restore covers every content kind.
 * [Convert service image in every release](DG-578-convert-service-image-in/) - Browse convert service image in every release.
 * [Formula columns in tables](DG-583-table-formula-module/) - Browse formula columns in tables.
-* [Table row store and table kind](DG-584-table-row-store/) - Browse table row store and table kind.
 * [Table editor](DG-585-table-editor/) - Browse table editor.
 * [Links, lookups, rollups and colour rules](DG-586-table-links-and-colour/) - Browse links, lookups, rollups and colour rules.
 * [Workbooks, templates and the Create window](DG-587-table-workbooks-and-create/) - Browse workbooks, templates and the create window.

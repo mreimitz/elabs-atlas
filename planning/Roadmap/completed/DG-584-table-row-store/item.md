@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Table row store and table kind"
 description: "Tables become an Atlas asset kind: the definition in revisions, the rows in a shared row store in PostgreSQL with guarded writes, a rows API under the existing policy, and the table tool for assistants, measured at one million rows."
 tags: ["roadmap", "DG-584"]
-timestamp: "2026-12-19T10:40:00Z"
-status: "active"
+timestamp: "2026-12-19T11:02:41Z"
+status: "done"
 depends_on: ["DG-582"]
 mcp: "in-item"
 ---
@@ -29,11 +29,11 @@ Everything else in the user tables plan builds on this item. A revision per edit
 - [x] One guarded statement per write: it rechecks policy epoch, session and row version and appends the change, in one round trip
 - [x] Policy action `table.rows.write` with the row rules of the contract, section 5; reads by `document.read`; single-asset grants (DG-301) give Reader and Contributor their meaning for rows
 - [x] Type check in every sum and filter: a value that does not fit is skipped and counted, never fails a query
-- [x] Nightly row dump outside git (`scripts/backup-table-rows.mjs`, proven against PostgreSQL) and the restore step in `docs/managed-runbooks.md` (8c); running it as a scheduled job on Azure with one restore drill moved to pilot acceptance, [DG-456](../DG-456-pilot-acceptance/item.md)
+- [x] Nightly row dump outside git (`scripts/backup-table-rows.mjs`, proven against PostgreSQL) and the restore step in `docs/managed-runbooks.md` (8c); running it as a scheduled job on Azure with one restore drill moved to pilot acceptance, [DG-456](../../DG-456-pilot-acceptance/item.md)
 - [x] MCP `table` verbs `describe`, `read`, `write` (add, change, delete, `dryRun`), contract version raised, rows in `docs/managed-mcp.md`
 - [x] `docs/managed-platform-contract.md`, `docs/managed-policy.md` and `docs/managed-storage.md` describe what was built
 
-- [x] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; the MCP suites prove each tool, and the fresh assistant session over the hosted MCP moved to pilot acceptance, [DG-456](../DG-456-pilot-acceptance/item.md), with the two deviations from this table recorded in the log
+- [x] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; the MCP suites prove each tool, and the fresh assistant session over the hosted MCP moved to pilot acceptance, [DG-456](../../DG-456-pilot-acceptance/item.md), with the two deviations from this table recorded in the log
 ## Scope
 
 In: storage, kind, format v1 for plain columns (`text`, `number`, `date`, `check`, `choice`, `person`) rows API, rights, limits, backup, the three MCP verbs. Out: formula columns (DG-583, on DG-596's language); links, lookups, rollups, several links and colour rules (DG-586); the editor (DG-585); live changes (DG-589); publishing (DG-588); history view and restore (DG-594).
@@ -70,7 +70,7 @@ Skill: Creates `references/tables.md` in the served `atlas` skill (what a table 
 
 - The measurement milestone is recorded with numbers before any later milestone is merged.
 - At 100,000 rows: a page of 100 rows under 20 ms, a sum under 300 ms. At 1,000,000 rows: a page under 50 ms, a filter and sort under 1 s, a sum under 1 s (measured through the API on the reference machine, median of 5).
-- 1,000 single-cell edits a second for 60 s while 20 sharing changes a minute all succeed (needs DG-582). Owner decision 2026-12-19: about 500 a second is accepted on the reference machine (503 measured, every edit and sharing change answered, no retries, [findings](../../../docs/findings/2026-12-19-table-api-edit-rate.md)); the 1,000 goal moved to an item of its own, [DG-602](../DG-602-table-edit-rate-1000/item.md).
+- 1,000 single-cell edits a second for 60 s while 20 sharing changes a minute all succeed (needs DG-582). Owner decision 2026-12-19: about 500 a second is accepted on the reference machine (503 measured, every edit and sharing change answered, no retries, [findings](../../../../docs/findings/2026-12-19-table-api-edit-rate.md)); the 1,000 goal moved to an item of its own, [DG-602](../../DG-602-table-edit-rate-1000/item.md).
 - A revoked session's next write is refused; a person with Reader through a single-asset grant gets 403 on write; a person without access gets 404 on read.
 - "about 12" in a number column is kept, marked, and a sum over the column adds the rest and reports `marked: 1`.
 - The draft fixtures pass as tests of `schema/table.v1.json` and the validator.

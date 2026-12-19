@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T11:00:10Z"
+timestamp: "2026-12-19T11:02:41Z"
 status: "active"
 ---
 
@@ -82,7 +82,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-572-backup-restore-covers-every](DG-572-backup-restore-covers-every/item.md) — Backup restore covers every content kind · `active`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `active`
 * [DG-583-table-formula-module](DG-583-table-formula-module/item.md) — Formula columns in tables · `planned`
-* [DG-584-table-row-store](DG-584-table-row-store/item.md) — Table row store and table kind · `active`
 * [DG-585-table-editor](DG-585-table-editor/item.md) — Table editor · `planned`
 * [DG-586-table-links-and-colour](DG-586-table-links-and-colour/item.md) — Links, lookups, rollups and colour rules · `planned`
 * [DG-587-table-workbooks-and-create](DG-587-table-workbooks-and-create/item.md) — Workbooks, templates and the Create window · `planned`
@@ -588,6 +587,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-580-create-window-the-live](completed/DG-580-create-window-the-live/item.md) — Create window: the live sheet · `done`
 * [DG-581-closing-band-artwork](completed/DG-581-closing-band-artwork/item.md) — A document design decorates the closing band · `done`
 * [DG-582-sharing-changes-turn-under-load](completed/DG-582-sharing-changes-turn-under-load/item.md) — Sharing changes get their turn under load · `done`
+* [DG-584-table-row-store](completed/DG-584-table-row-store/item.md) — Table row store and table kind · `done`
 * [DG-596-formula-language](completed/DG-596-formula-language/item.md) — One formula language for all Atlas assets · `done`
 * [DG-598-a-dragged-closing-zone](completed/DG-598-a-dragged-closing-zone/item.md) — A dragged closing zone stays inside the closing band · `done`
 * [DG-599-visual-lens-follows-theme](completed/DG-599-visual-lens-follows-theme/item.md) — The visual lens follows a content theme's diagram roles · `done`

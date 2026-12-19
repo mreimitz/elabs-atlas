@@ -95,4 +95,4 @@ Measured on their own, at 150 edits a second before the session change:
 - Raw results: `bench-full-baseline.json`, `bench-pg-only-2.json` and `bench-pg-session-2.json`
   in the session scratchpad of the run. They are not kept in the repository.
 - [The SQL-level measurement](2026-12-18-table-store-1m-measurement.md)
-- [DG-584 item](../../planning/Roadmap/DG-584-table-row-store/item.md)
+- [DG-584 item](../../planning/Roadmap/completed/DG-584-table-row-store/item.md)

@@ -22,6 +22,7 @@ import { aggregateEtag } from "./preconditions.mjs";
 import { createProjectServices } from "./project-services.mjs";
 import { createManagedReadServices } from "./read-services.mjs";
 import { createReviewServices } from "./review-services.mjs";
+import { DESIGN_DEFAULT_SEED_AUDIT_ACTION } from "./design-default-seed-action.mjs";
 import { readStarterProjects, seedStarterProject } from "./starter-project.mjs";
 import { readStarterProducts, seedStarterProduct } from "./starter-product.mjs";
 import { StoreError } from "./store-errors.mjs";
@@ -1865,8 +1866,7 @@ export const STARTER_DEFAULT_KINDS = Object.freeze([
   "document-design",
   "story-template",
 ]);
-/** Audit action of a default the release seed writes (on the tenant). */
-export const DESIGN_DEFAULT_SEED_AUDIT_ACTION = "admin.design-defaults.seed";
+export { DESIGN_DEFAULT_SEED_AUDIT_ACTION };
 /**
  * DG-323: the shipped designs below `root/designs/`: `{ files, defaults }`, `files` the
  * manifests in seed order (`{ path, kind, slot, name, title, yaml }`, `name` null when the

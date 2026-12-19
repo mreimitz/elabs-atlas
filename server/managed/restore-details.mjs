@@ -211,12 +211,12 @@ function parentsFirst(folders) {
  * `{sourceDocumentId, kind, text}`). `details` is `{known, sections, read}`:
  * the parts the manifest says its writer knew (null or absent before C6c),
  * the manifest's sections by name, and the caller's reader of one listed file.
- * Returns `{empty, unknown, of, artwork, fonts, designDefaults, catalogImages, read, section,
- * readRecord}`:
+ * Returns `{empty, unknown, of, artwork, fonts, designDefaults, catalogImages, catalogHistory,
+ * read, section, readRecord}`:
  * the parts the backup does not have, split into those its writer knew (there
  * were none) and those it cannot speak for, each document's parts, the theme artwork and the
- * theme fonts by bare hash, the tenant's design default choices, the catalog's icons,
- * a reader that checks length and hash, and for restore-history.mjs the same
+ * theme fonts by bare hash, the tenant's design default choices, the catalog's icons and its
+ * change history, a reader that checks length and hash, and for restore-history.mjs the same
  * access to a section and to one record file. Pictures are only listed, never
  * read here.
  */
@@ -279,6 +279,9 @@ export async function readRestoreDetails(details, locals) {
     ),
     iconsFile = list(content?.files ?? []).find(
       (f) => object(f).kind === "catalog-images",
+    ),
+    catalogHistoryFile = list(content?.files ?? []).find(
+      (f) => object(f).kind === "catalog-history",
     ),
     tagFile = list(tags?.files ?? [])[0],
     labels = tagFile
@@ -454,6 +457,20 @@ export async function readRestoreDetails(details, locals) {
           await readRecord(file(iconsFile), "atlas-backup-catalog-images"),
         ).map((image) => ({ ...image, file: storedFile(image) }))
       : [],
+    // DG-572 C7b: the catalog's change history, oldest version first, each text a stored file.
+    catalogHistory: catalogHistoryFile
+      ? catalogHistoryOf(
+          await readRecord(
+            file(catalogHistoryFile),
+            "atlas-backup-catalog-history",
+          ),
+          (hash) => {
+            const found = stored.get(hash);
+            if (!found) invalid();
+            return file(found);
+          },
+        )
+      : [],
     read,
     section,
     readRecord: (f, format) => readRecord(file(f), format),
@@ -546,6 +563,118 @@ export function planCatalogImages({ images, here }) {
     else refused.push(image.name);
   }
   return { restore, alreadyHere, refused };
+}
+
+// What the catalog's history takes (migrations 012, 014 and 022).
+const HEX64 = /^[a-f0-9]{64}$/;
+const CHANGE_ACTIONS = ["seed", "write", "image", "upgrade", "remove"];
+const CHANGE_ROLES = ["vendor", "parts", "hierarchy", "image"];
+const CHANGE_TEXT_MAX_BYTES = 4000000;
+const revisionOrNull = (value) =>
+  value === null ? null : HEX64.test(text(value)) ? value : invalid();
+/**
+ * DG-572 C7b: the changes of the backup's catalog history. A text before or after is the
+ * stored file `storedOf` finds by hash, whose hash is the revision the change names.
+ */
+function catalogHistoryOf(value, storedOf) {
+  const ids = new Set();
+  return list(value.changes).map((ch) => {
+    object(ch);
+    const oldRevision = revisionOrNull(ch.oldRevision),
+      newRevision = revisionOrNull(ch.newRevision);
+    if (
+      ids.has(uuid(ch.id)) ||
+      !Number.isSafeInteger(ch.version) ||
+      ch.version < 1 ||
+      !CHANGE_ACTIONS.includes(ch.action) ||
+      !CHANGE_ROLES.includes(ch.role) ||
+      (ch.action === "remove") !== (newRevision === null)
+    )
+      invalid();
+    ids.add(ch.id);
+    const textOf = (v, revision) => {
+      if (v === null) return null;
+      const t = object(v);
+      if (
+        revision === null ||
+        t.contentHash !== `sha256:${revision}` ||
+        !Number.isSafeInteger(t.byteLength) ||
+        t.byteLength > CHANGE_TEXT_MAX_BYTES
+      )
+        invalid();
+      const found = storedOf(t.contentHash);
+      if (found.byteLength !== t.byteLength) invalid();
+      return {
+        path: found.path,
+        contentHash: found.contentHash,
+        byteLength: found.byteLength,
+      };
+    };
+    return {
+      id: ch.id,
+      version: ch.version,
+      action: ch.action,
+      role: ch.role,
+      vendor: text(ch.vendor),
+      actorId: uuidOrNull(ch.actorId),
+      createdAt: time(ch.createdAt),
+      oldRevision,
+      newRevision,
+      oldText: textOf(ch.oldText, oldRevision),
+      newText: textOf(ch.newText, newRevision),
+    };
+  });
+}
+
+// The actions the server records with nobody as the actor (migration 014).
+const UNATTRIBUTED = new Set(["seed", "upgrade"]);
+const changeKey = (c) =>
+  [c.action, c.role, c.vendor, c.oldRevision ?? "", c.newRevision ?? ""].join(
+    "\n",
+  );
+/**
+ * DG-572 C7b: which of the backup's catalog changes come back, from `here`: `ids`, the ids of
+ * the changes this server holds, and `versions`, each catalog version it holds to the changes
+ * it recorded under it (`{action, role, vendor, oldRevision, newRevision}`). A change this
+ * server holds, by id or as the same change under the same version, is already here. A change
+ * whose version this server used for anything else is refused, by version: a change is never
+ * overwritten or renumbered. Every other change comes back under its own id, version and time,
+ * by its person, or the operator in place of one this server does not know; a seed or an
+ * upgrade has nobody. `raiseTo` is the highest version that comes back, which the catalog's
+ * version must reach.
+ */
+export function planCatalogHistory({ changes, here, people, operatorId }) {
+  const restore = [],
+    refused = new Set();
+  let alreadyHere = 0,
+    actorsReplaced = 0,
+    raiseTo = 0;
+  for (const change of changes) {
+    const held = here.versions.get(change.version);
+    if (here.ids.has(change.id)) alreadyHere++;
+    else if (held?.some((h) => changeKey(h) === changeKey(change)))
+      alreadyHere++;
+    else if (held !== undefined) refused.add(change.version);
+    else {
+      let actorId = null;
+      if (!UNATTRIBUTED.has(change.action)) {
+        actorId =
+          change.actorId !== null && people.has(change.actorId)
+            ? change.actorId
+            : operatorId;
+        if (actorId !== change.actorId) actorsReplaced++;
+      }
+      restore.push({ ...change, actorId });
+      raiseTo = Math.max(raiseTo, change.version);
+    }
+  }
+  return {
+    restore,
+    alreadyHere,
+    refused: [...refused].sort((a, b) => a - b),
+    actorsReplaced,
+    raiseTo,
+  };
 }
 
 function tagsOf(labels) {

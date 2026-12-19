@@ -559,6 +559,7 @@ export function formatRestoreReport(report, { titles = true } = {}) {
       : []),
     ...(report.folderRequests ? [folderRequestLine(report)] : []),
     ...(report.designDefaults ? [designDefaultLine(report)] : []),
+    ...(report.catalogHistory ? [catalogHistoryLine(report)] : []),
     ...(report.catalogImages ? [catalogImageLine(report)] : []),
     "Nothing existing was overwritten or deleted; every write is a new version or a new document.",
   );
@@ -627,6 +628,28 @@ function designDefaultLine({ mode, designDefaults: d }) {
       : []),
   ];
   return `Default designs: ${parts.join("; ")}.`;
+}
+
+/** DG-572 C7b: what became of the backup's catalog changes, in one line. */
+function catalogHistoryLine({ mode, catalogHistory: h }) {
+  const preview = mode === "preview";
+  if (h.failed === true)
+    return `Catalog history: not restored (${printable(h.code ?? "unavailable")}); a rerun tries it again.`;
+  const parts = [
+    `${preview ? h.restore : h.restored} ${preview ? "changes will come back" : "changes came back"}`,
+    ...(h.alreadyHere ? [`${h.alreadyHere} are here already`] : []),
+    ...(h.actorsReplaced
+      ? [
+          `${h.actorsReplaced} by a person this server does not know, recorded as by you`,
+        ]
+      : []),
+    ...(h.refused.length
+      ? [
+          `refused, because this server used the version for another change: ${h.refused.join(", ")}`,
+        ]
+      : []),
+  ];
+  return `Catalog history: ${parts.join("; ")}. The catalog's sources stay as they are.`;
 }
 
 /** DG-572 C7a: what became of the backup's catalog icons, in one line. */

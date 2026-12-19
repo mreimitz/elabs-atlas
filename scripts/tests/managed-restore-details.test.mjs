@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
   peopleOfDetails,
+  planCatalogHistory,
   planCatalogImages,
   planRestoreDetails,
   readRestoreDetails,
@@ -859,5 +860,233 @@ test("the report says which catalog icons come back and names the refused ones",
   assert.doesNotMatch(
     formatRestoreReport({ ...report, catalogImages: undefined }),
     /Catalog icons/,
+  );
+});
+
+// DG-572 C7b: the catalog's change history.
+const BEFORE = Buffer.from("vendor: before\n"),
+  AFTER = Buffer.from("vendor: after\n");
+const PERSON = "11111111-1111-4111-8111-111111111111",
+  STRANGER = "22222222-2222-4222-8222-222222222222",
+  OPERATOR = "33333333-3333-4333-8333-333333333333";
+const changeId = (n) =>
+  `44444444-4444-4444-8444-${String(n).padStart(12, "0")}`;
+const textRef = (bytes) => ({
+  contentHash: sha(bytes),
+  byteLength: bytes.length,
+});
+const change = (n, version, more = {}) => ({
+  id: changeId(n),
+  version,
+  action: "write",
+  role: "vendor",
+  vendor: "acme",
+  actorId: PERSON,
+  createdAt: "2026-11-01T10:00:00.000Z",
+  oldRevision: bare(BEFORE),
+  newRevision: bare(AFTER),
+  oldText: textRef(BEFORE),
+  newText: textRef(AFTER),
+  ...more,
+});
+const historyBackup = (changes, stored = [BEFORE, AFTER]) =>
+  backup((put) => {
+    const files = stored.map((bytes) =>
+      put(`content-details/catalog/texts/${bare(bytes)}.yaml`, bytes, {
+        source: "catalog-text-after",
+      }),
+    );
+    return {
+      contentDetails: {
+        files: [
+          put(
+            "content-details/catalog/history.json",
+            json({
+              format: "atlas-backup-catalog-history",
+              formatVersion: 1,
+              changes,
+            }),
+            { kind: "catalog-history", id: null },
+          ),
+        ],
+        storedFiles: files,
+      },
+    };
+  });
+
+test("catalog history: read change by change, each text the stored file of its revision", async () => {
+  const seed = change(1, 1, {
+    action: "seed",
+    actorId: null,
+    oldRevision: null,
+    oldText: null,
+  });
+  const image = change(3, 3, {
+    action: "image",
+    role: "image",
+    vendor: "logo",
+    oldRevision: null,
+    newRevision: bare(LOGO),
+    oldText: null,
+    newText: null,
+  });
+  const removal = change(4, 4, {
+    action: "remove",
+    newRevision: null,
+    newText: null,
+  });
+  const b = historyBackup([seed, change(2, 2), image, removal]);
+  const read = await readRestoreDetails(b.details, []);
+  assert.deepEqual(
+    read.catalogHistory.map((c) => [
+      c.version,
+      c.action,
+      c.oldText?.path ?? null,
+      c.newText?.path ?? null,
+    ]),
+    [
+      [1, "seed", null, `content-details/catalog/texts/${bare(AFTER)}.yaml`],
+      [
+        2,
+        "write",
+        `content-details/catalog/texts/${bare(BEFORE)}.yaml`,
+        `content-details/catalog/texts/${bare(AFTER)}.yaml`,
+      ],
+      [3, "image", null, null],
+      [4, "remove", `content-details/catalog/texts/${bare(BEFORE)}.yaml`, null],
+    ],
+  );
+  assert.deepEqual(await read.read(read.catalogHistory[1].oldText), BEFORE);
+  // A backup without the history has none to restore.
+  assert.deepEqual(
+    (await readRestoreDetails({ sections: {}, read: async () => null }, []))
+      .catalogHistory,
+    [],
+  );
+  // A change the catalog would not take, or a text that is not its revision's, is broken.
+  for (const changes of [
+    [change(2, 0)],
+    [change(2, 2, { action: "rename" })],
+    [change(2, 2, { role: "theme" })],
+    [change(2, 2, { newRevision: null, newText: null })],
+    [removal, { ...removal, version: 5 }],
+    [change(2, 2, { oldText: textRef(AFTER) })],
+    [change(2, 2, { oldRevision: null })],
+  ])
+    await assert.rejects(
+      readRestoreDetails(historyBackup(changes).details, []),
+      refused("backup-manifest-invalid"),
+    );
+  await assert.rejects(
+    readRestoreDetails(historyBackup([change(2, 2)], [AFTER]).details, []),
+    refused("backup-manifest-invalid"),
+  );
+});
+
+test("catalog history: a version used here for another change is refused, never renumbered", () => {
+  const keyOf = ({ action, role, vendor, oldRevision, newRevision }) => ({
+    action,
+    role,
+    vendor,
+    oldRevision,
+    newRevision,
+  });
+  const changes = [
+    change(1, 1, { action: "seed", actorId: null }),
+    change(2, 2),
+    change(3, 2, { vendor: "other" }),
+    change(4, 3),
+    change(5, 4, { actorId: STRANGER }),
+    change(6, 5, { actorId: null }),
+    change(7, 6),
+  ];
+  const planned = planCatalogHistory({
+    changes,
+    here: {
+      // Change 7 is here under its own id; version 1 holds the same seed under another id;
+      // version 2 holds change 2 but nothing like change 3; version 3 holds another change.
+      ids: new Set([changeId(7)]),
+      versions: new Map([
+        [1, [keyOf(changes[0])]],
+        [2, [keyOf(changes[1])]],
+        [3, [keyOf({ ...changes[3], vendor: "other" })]],
+        [6, [keyOf(changes[6])]],
+      ]),
+    },
+    people: new Set([PERSON]),
+    operatorId: OPERATOR,
+  });
+  assert.equal(planned.alreadyHere, 3);
+  assert.deepEqual(planned.refused, [2, 3]);
+  assert.deepEqual(
+    planned.restore.map((c) => [c.id, c.version, c.actorId]),
+    [
+      [changeId(5), 4, OPERATOR],
+      [changeId(6), 5, OPERATOR],
+    ],
+  );
+  assert.equal(planned.actorsReplaced, 2);
+  assert.equal(planned.raiseTo, 5);
+  // A seed or an upgrade keeps nobody as its actor.
+  const seeded = planCatalogHistory({
+    changes: [change(8, 9, { action: "upgrade", actorId: null })],
+    here: { ids: new Set(), versions: new Map() },
+    people: new Set(),
+    operatorId: OPERATOR,
+  });
+  assert.equal(seeded.restore[0].actorId, null);
+  assert.equal(seeded.actorsReplaced, 0);
+  assert.equal(seeded.raiseTo, 9);
+});
+
+test("the report says which catalog changes come back and names the refused versions", () => {
+  const report = {
+    mode: "preview",
+    planDigest: sha("plan"),
+    manifestHash: sha("manifest"),
+    fallbackFolderId: null,
+    scope: { notRestored: [] },
+    backupEmpty: [],
+    backupUnknown: [],
+    summary: {},
+    items: [],
+    catalogHistory: {
+      restore: 4,
+      alreadyHere: 2,
+      refused: [3, 7],
+      actorsReplaced: 1,
+    },
+  };
+  assert.match(
+    formatRestoreReport(report),
+    /Catalog history: 4 changes will come back; 2 are here already; 1 by a person this server does not know, recorded as by you; refused, because this server used the version for another change: 3, 7\. The catalog's sources stay as they are\./,
+  );
+  assert.match(
+    formatRestoreReport({
+      ...report,
+      mode: "apply",
+      results: {},
+      catalogHistory: {
+        restored: 4,
+        alreadyHere: 0,
+        refused: [],
+        actorsReplaced: 0,
+        failed: false,
+      },
+    }),
+    /Catalog history: 4 changes came back\. The catalog's sources/,
+  );
+  assert.match(
+    formatRestoreReport({
+      ...report,
+      mode: "apply",
+      results: {},
+      catalogHistory: { failed: true, code: "not-found" },
+    }),
+    /Catalog history: not restored \(not-found\); a rerun tries it again\./,
+  );
+  assert.doesNotMatch(
+    formatRestoreReport({ ...report, catalogHistory: undefined }),
+    /Catalog history/,
   );
 });

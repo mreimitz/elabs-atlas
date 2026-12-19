@@ -114,6 +114,33 @@ export async function writeCatalogImages(
   await tx.restoreHistory.close();
 }
 
+/** DG-572 C7b: what the catalog already holds of a backup's changes (see the repository). */
+export function catalogHistoryHere(tx, args) {
+  return tx.restoreHistory.catalogHistoryHere(args);
+}
+
+/**
+ * DG-572 C7b: writes the catalog changes of `restore` (each with its `oldText` and `newText`
+ * read), under their own ids, versions, times and people, then raises the catalog's version to
+ * `raiseTo`, so every change after the restore stands above them. The catalog's sources stay as
+ * they are. One audit row, under the restore's request id, names the restore.
+ */
+export async function writeCatalogHistory(
+  tx,
+  { restore, raiseTo, tenantId, audit, details },
+) {
+  await tx.restoreHistory.open({ audit, resourceId: tenantId, details });
+  for (const { oldText, newText, ...change } of restore)
+    await tx.restoreHistory.insertCatalogChange({
+      tenantId,
+      change,
+      oldText,
+      newText,
+    });
+  await tx.restoreHistory.raiseCatalogVersion({ tenantId, to: raiseTo });
+  await tx.restoreHistory.close();
+}
+
 /**
  * DG-572 C6b: writes the records of the conversion of older charts (DG-557) that come back with
  * the versions a unit wrote, at the end of its transaction: the converted versions first, then

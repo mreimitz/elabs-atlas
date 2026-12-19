@@ -33,6 +33,7 @@ import { RESTORABLE_KINDS } from "./content-coverage.mjs";
 import { createByteStore } from "./byte-store.mjs";
 import {
   peopleOfDetails,
+  planCatalogHistory,
   planCatalogImages,
   planRestoreDetails,
   readRestoreDetails,
@@ -64,11 +65,13 @@ import {
   untilHistorySettles,
 } from "./restore-history.mjs";
 import {
+  catalogHistoryHere,
   folderRequestsHere,
   readHere,
   restoreHistoryWriter,
   writeFolderRequest,
   peopleHere,
+  writeCatalogHistory,
   writeCatalogImages,
   writeDesignDefaults,
   writeConversions,
@@ -1848,6 +1851,91 @@ export function createRestoreServices(config) {
     }
   }
 
+  /**
+   * DG-572 C7b: which of the backup's catalog changes come back, from what is here now. With
+   * `lock`, the catalog's version row is held to the end of the transaction.
+   */
+  async function planHistory(tx, actor, changes, lock = false) {
+    const here = await catalogHistoryHere(tx, {
+      tenantId: c.settings.tenantId,
+      ids: changes.map((x) => x.id),
+      versions: changes.map((x) => x.version),
+      lock,
+    });
+    const people = await peopleHere(tx, {
+      personIds: [...new Set(changes.map((x) => x.actorId).filter(Boolean))],
+      tenantId: c.settings.tenantId,
+    });
+    return planCatalogHistory({
+      changes,
+      here,
+      people,
+      operatorId: actor.id,
+    });
+  }
+  /** What the report says of a plan of `planHistory`. */
+  const historyReport = (p) => ({
+    restore: p.restore.length,
+    alreadyHere: p.alreadyHere,
+    refused: p.refused,
+    actorsReplaced: p.actorsReplaced,
+  });
+
+  /**
+   * DG-572 C7b: after the design defaults and before the icons, the catalog's change history,
+   * in one transaction, planned again from what is here now: a change whose version this server
+   * used for something else is refused, never overwritten or renumbered. The icons that follow
+   * are new changes, above every one that came back.
+   */
+  async function applyHistory({ actor, changes, read, requestId, receipt }) {
+    try {
+      return await c.store.transaction(async (tx) => {
+        await requireAdministrator(tx, actor, await c.authenticate(tx, actor));
+        const planned = await planHistory(tx, actor, changes, true);
+        const said = historyReport(planned);
+        if (planned.restore.length) {
+          const decoder = new TextDecoder("utf-8", { fatal: true });
+          const textOf = async (f) => {
+            if (f === null) return null;
+            try {
+              return decoder.decode(await read(f));
+            } catch (error) {
+              if (error instanceof TypeError)
+                throw new StoreError("backup-integrity-failed");
+              throw error;
+            }
+          };
+          const withTexts = [];
+          for (const change of planned.restore)
+            withTexts.push({
+              ...change,
+              oldText: await textOf(change.oldText),
+              newText: await textOf(change.newText),
+            });
+          await writeCatalogHistory(tx, {
+            restore: withTexts,
+            raiseTo: planned.raiseTo,
+            tenantId: c.settings.tenantId,
+            audit: commandAudit(
+              actor,
+              RESTORE_HISTORY_ACTION,
+              `${requestId.slice(0, 100)}/catalog-history`,
+            ),
+            details: { ...receipt, catalogHistory: said },
+          });
+        }
+        const { restore, ...rest } = said;
+        return { restored: restore, ...rest, failed: false };
+      });
+    } catch (error) {
+      if (PROPAGATED.has(error?.code)) throw error;
+      return {
+        failed: true,
+        code: error instanceof StoreError ? error.code : "unavailable",
+      };
+    }
+  }
+
   /** DG-572 C7a: which of the backup's catalog icons come back, from what is here now. */
   async function planIcons(tx, images) {
     const catalog = await tx.hostedCatalog.read({
@@ -1974,6 +2062,12 @@ export function createRestoreServices(config) {
           return planDefaults(tx, actor, backed.designDefaults, written);
         })
       : null;
+    const catalogChanges = backed.catalogHistory.length
+      ? await c.store.read(async (tx) => {
+          await c.authenticate(tx, actor);
+          return planHistory(tx, actor, backed.catalogHistory);
+        })
+      : null;
     const icons = backed.catalogImages.length
       ? await c.store.read(async (tx) => {
           await c.authenticate(tx, actor);
@@ -2022,6 +2116,10 @@ export function createRestoreServices(config) {
           : {}),
         // Design default choices, decided again when applied: not part of the digest.
         ...(defaults ? { designDefaults: defaultsReport(defaults) } : {}),
+        // Catalog changes, decided again when applied: not part of the digest.
+        ...(catalogChanges
+          ? { catalogHistory: historyReport(catalogChanges) }
+          : {}),
         // Catalog icons, decided again when applied: not part of the digest.
         ...(icons ? { catalogImages: iconsReport(icons) } : {}),
         summary,
@@ -2601,6 +2699,19 @@ export function createRestoreServices(config) {
             },
           })
         : null;
+      const catalogHistory = report.catalogHistory
+        ? await applyHistory({
+            actor: rest.actor,
+            changes: backed.catalogHistory,
+            read: backed.read,
+            requestId: rest.requestId,
+            receipt: {
+              receiptVersion: RESTORE_RECEIPT_VERSION,
+              manifestHash: report.manifestHash,
+              planDigest: report.planDigest,
+            },
+          })
+        : null;
       const catalogImages = report.catalogImages
         ? await applyIcons({
             actor: rest.actor,
@@ -2620,6 +2731,7 @@ export function createRestoreServices(config) {
         results: summary,
         ...(folderRequests ? { folderRequests } : {}),
         ...(designDefaults ? { designDefaults } : {}),
+        ...(catalogHistory ? { catalogHistory } : {}),
         ...(catalogImages ? { catalogImages } : {}),
         items: results,
       };

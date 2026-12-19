@@ -1409,8 +1409,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // the administrator check) before its one write, an audit row. DG-572
     // C3c: one folder request per transaction, gated the same way before
     // its writes. C6a: the design default choices, one transaction; C7a: the
-    // catalog icons, one transaction; both gated the same way.
-    "restore-services.mjs": 5,
+    // catalog icons, one transaction; C7b: the catalog history, one
+    // transaction; all three gated the same way.
+    "restore-services.mjs": 6,
     "review-services.mjs": 1,
     // DG-245 search index backfill: missing rows and the repair of
     // unextracted rows (reviewed exemption).

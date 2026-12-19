@@ -1089,3 +1089,195 @@ test("a restore brings back the catalog icons and refuses a different one of the
     );
     assert.equal(await version(), before + 1);
   }));
+
+test("a restore brings back the catalog history under its own versions, below the icons, and refuses a used version", () =>
+  withRestoreWorld(async (world) => {
+    const {
+      client,
+      store,
+      tenantId,
+      members,
+      administrators,
+      person,
+      folder,
+      create,
+      yaml,
+      exportBackup,
+      cli,
+    } = world;
+    const operator = await person("Operator", [members, administrators]),
+      bob = await person("Bob", [members, administrators]);
+    // A backup holds at least one document.
+    await create(bob, await folder("Team", bob), "Map", yaml("Map"));
+    const source = (n) => `vendor: acme\nstep: ${n}\n`;
+    await store.transaction((tx) =>
+      tx.hostedCatalog.seed({
+        tenantId,
+        release: { vendors: { acme: source(0) } },
+      }),
+    );
+    const write = (vendor, body, before) =>
+      store.transaction((tx) =>
+        tx.hostedCatalog.writeSource({
+          tenantId,
+          role: "vendor",
+          vendor,
+          text: body,
+          expectedRevision: hex(Buffer.from(before ?? "")),
+          actorId: bob.id,
+        }),
+      );
+    // Version 1 the seed, 2 and 3 two writes, 4 a new vendor, 5 an icon.
+    await write("acme", source(1), source(0));
+    await write("acme", source(2), source(1));
+    await write("beta", "vendor: beta\n", null);
+    await store.transaction((tx) =>
+      tx.hostedCatalog.addImage({
+        tenantId,
+        name: "logo",
+        mediaType: "image/png",
+        bytes: png(1),
+        actorId: bob.id,
+      }),
+    );
+    const rows = async (where = "", values = []) =>
+      (
+        await client.query(
+          `SELECT id,version::int AS version,action,role,vendor,old_revision,new_revision,old_text,new_text,actor_id,created_at FROM hosted_catalog_history WHERE tenant_id=$1 ${where} ORDER BY version,id`,
+          [tenantId, ...values],
+        )
+      ).rows;
+    const original = await rows();
+    assert.deepEqual(
+      original.map((r) => [r.version, r.action, r.vendor]),
+      [
+        [1, "seed", "acme"],
+        [2, "write", "acme"],
+        [3, "write", "acme"],
+        [4, "write", "beta"],
+        [5, "image", "logo"],
+      ],
+    );
+    const backup = await exportBackup("backup");
+
+    // Another server: it lost versions 2 to 5 and the icon, recorded the same change as
+    // version 3 under another id and used version 4 for a change of its own.
+    const v3 = original[2];
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(
+      "DELETE FROM hosted_catalog_history WHERE tenant_id=$1 AND version>=2",
+      [tenantId],
+    );
+    await client.query(
+      "DELETE FROM hosted_catalog_images WHERE tenant_id=$1 AND name='logo'",
+      [tenantId],
+    );
+    await client.query(
+      "INSERT INTO hosted_catalog_history(id,tenant_id,version,action,role,vendor,old_revision,new_revision,old_text,new_text,actor_id) VALUES($1,$2,3,'write','vendor','acme',$3,$4,$5,$6,$7),($8,$2,4,'write','vendor','gamma',NULL,$9,NULL,'vendor: gamma\n',$7)",
+      [
+        randomUUID(),
+        tenantId,
+        v3.old_revision,
+        v3.new_revision,
+        v3.old_text,
+        v3.new_text,
+        bob.id,
+        randomUUID(),
+        hex(Buffer.from("vendor: gamma\n")),
+      ],
+    );
+    await client.query(
+      "UPDATE hosted_catalog_versions SET version=4 WHERE tenant_id=$1",
+      [tenantId],
+    );
+    await client.query("COMMIT");
+    const sources = async () =>
+      (
+        await client.query(
+          "SELECT role,vendor,revision,updated_at,updated_by FROM hosted_catalog_sources WHERE tenant_id=$1 ORDER BY role,vendor",
+          [tenantId],
+        )
+      ).rows;
+    const version = async () =>
+      Number(
+        (
+          await client.query(
+            "SELECT version FROM hosted_catalog_versions WHERE tenant_id=$1",
+            [tenantId],
+          )
+        ).rows[0].version,
+      );
+    const sourcesBefore = await sources();
+
+    const preview = await cli(operator, ["--all"], backup);
+    assert.deepEqual(preview.catalogHistory, {
+      restore: 2,
+      alreadyHere: 2,
+      refused: [4],
+      actorsReplaced: 0,
+    });
+    assert.equal(await version(), 4, "a preview writes nothing");
+    const applied = await cli(
+      operator,
+      ["--all", "--apply", "--expect-plan", preview.planDigest],
+      backup,
+    );
+    assert.deepEqual(applied.catalogHistory, {
+      restored: 2,
+      alreadyHere: 2,
+      refused: [4],
+      actorsReplaced: 0,
+      failed: false,
+    });
+    assert.equal(applied.catalogImages.restored, 1);
+    // Versions 2 and 5 are back exactly as they were: id, person, time and texts. Version 4
+    // keeps this server's own change.
+    assert.deepEqual(await rows("AND version IN (2,5)"), [
+      original[1],
+      original[4],
+    ]);
+    assert.deepEqual(
+      (await rows("AND version=4")).map((r) => r.vendor),
+      ["gamma"],
+    );
+    // The history came first: the catalog's version reached 5, and the icon, added again by
+    // the operator, stands above it as version 6.
+    assert.equal(await version(), 6);
+    assert.deepEqual(
+      (await rows("AND version=6")).map((r) => [
+        r.action,
+        r.vendor,
+        r.actor_id,
+      ]),
+      [["image", "logo", operator.id]],
+    );
+    // The sources stay as they are.
+    assert.deepEqual(await sources(), sourcesBefore);
+    const { rows: audits } = await client.query(
+      "SELECT details FROM audit WHERE action='operator.restore.history' AND request_id LIKE '%/catalog-history'",
+    );
+    assert.equal(audits.length, 1);
+    assert.deepEqual(audits[0].details.catalogHistory, {
+      restore: 2,
+      alreadyHere: 2,
+      refused: [4],
+      actorsReplaced: 0,
+    });
+
+    // A rerun finds every change here, refuses version 4 again and changes nothing.
+    const again = await cli(operator, ["--all"], backup);
+    assert.deepEqual(again.catalogHistory, {
+      restore: 0,
+      alreadyHere: 4,
+      refused: [4],
+      actorsReplaced: 0,
+    });
+    await cli(
+      operator,
+      ["--all", "--apply", "--expect-plan", again.planDigest],
+      backup,
+    );
+    assert.equal(await version(), 6);
+    assert.equal((await rows()).length, 6);
+  }));

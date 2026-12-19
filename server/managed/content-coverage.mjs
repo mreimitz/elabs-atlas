@@ -317,8 +317,7 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   hosted_catalog_history: {
     backup: "carried",
-    restore: "open",
-    reason: "earlier states of the catalog files (DG-572)",
+    restore: "restored",
   },
   design_defaults: {
     backup: "carried",

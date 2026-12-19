@@ -713,6 +713,101 @@ export function restoreHistoryRepositories(tx) {
         );
         if (rowCount !== 1) throw new StoreError("not-found");
       },
+      /**
+       * DG-572 C7b: what the catalog of `tenantId` holds of a backup's changes, with `lock` its
+       * version row locked to the end of the transaction, as every catalog change locks it: `version`
+       * (null when the tenant has no catalog), the `ids` of the changes it holds, and the
+       * changes it recorded under each of `versions`.
+       */
+      async catalogHistoryHere({
+        tenantId,
+        ids: changeIds,
+        versions,
+        lock = false,
+      }) {
+        requireUuid(tenantId);
+        for (const v of versions)
+          if (!Number.isSafeInteger(v) || v < 1)
+            throw new StoreError("invalid-input");
+        const found = (
+          await tx.query(
+            `SELECT version FROM hosted_catalog_versions WHERE tenant_id=$1${lock ? " FOR UPDATE" : ""}`,
+            [tenantId],
+          )
+        ).rows[0];
+        const held = new Set();
+        const list = ids([...new Set(changeIds)]);
+        for (let from = 0; from < list.length; from += MAX_IDS)
+          for (const r of (
+            await tx.query(
+              "SELECT id FROM hosted_catalog_history WHERE tenant_id=$1 AND id=ANY($2::uuid[])",
+              [tenantId, list.slice(from, from + MAX_IDS)],
+            )
+          ).rows)
+            held.add(r.id);
+        const byVersion = new Map();
+        const wanted = [...new Set(versions)];
+        for (let from = 0; from < wanted.length; from += MAX_IDS)
+          for (const r of (
+            await tx.query(
+              "SELECT version,action,role,vendor,old_revision,new_revision FROM hosted_catalog_history WHERE tenant_id=$1 AND version=ANY($2::bigint[])",
+              [tenantId, wanted.slice(from, from + MAX_IDS).map(String)],
+            )
+          ).rows) {
+            const v = Number(r.version);
+            if (!byVersion.has(v)) byVersion.set(v, []);
+            byVersion.get(v).push({
+              action: r.action,
+              role: r.role,
+              vendor: r.vendor,
+              oldRevision: r.old_revision,
+              newRevision: r.new_revision,
+            });
+          }
+        return {
+          version: found ? Number(found.version) : null,
+          ids: held,
+          versions: byVersion,
+        };
+      },
+      /** DG-572 C7b: one catalog change, under its own id, version and time. */
+      async insertCatalogChange({ tenantId, change: ch, oldText, newText }) {
+        tx.write();
+        ids([tenantId, ch.id]);
+        if (ch.actorId !== null) requireUuid(ch.actorId);
+        await tx.query(
+          "INSERT INTO hosted_catalog_history(id,tenant_id,version,action,role,vendor,old_revision,new_revision,old_text,new_text,actor_id,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)",
+          [
+            ch.id,
+            tenantId,
+            String(ch.version),
+            ch.action,
+            ch.role,
+            ch.vendor,
+            ch.oldRevision,
+            ch.newRevision,
+            oldText,
+            newText,
+            ch.actorId,
+            at(ch.createdAt),
+          ],
+        );
+      },
+      /**
+       * DG-572 C7b: raises the catalog's version of `tenantId` to at least `to`, so the changes
+       * that come back stand below every change made after them. Its sources stay as they are.
+       */
+      async raiseCatalogVersion({ tenantId, to }) {
+        tx.write();
+        requireUuid(tenantId);
+        if (!Number.isSafeInteger(to) || to < 1)
+          throw new StoreError("invalid-input");
+        const { rowCount } = await tx.query(
+          "UPDATE hosted_catalog_versions SET version=GREATEST(version,$2::bigint),updated_at=clock_timestamp() WHERE tenant_id=$1",
+          [tenantId, String(to)],
+        );
+        if (rowCount !== 1) throw new StoreError("not-found");
+      },
       /** DG-572 C6b: where chart `chartId` was written before it was converted, with its date. */
       async insertChartConversion({ chartId, record: c }) {
         tx.write();

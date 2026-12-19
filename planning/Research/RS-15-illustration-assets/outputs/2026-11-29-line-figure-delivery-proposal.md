@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Line figures and live figures: proposed item split and order"
 description: "Proposed work packages for the owner's line-figure direction of 2026-11-29, both halves: spikes first, then the kit camera and curves, the line look profile, the figure model with its hosted build, the live engine, the skill, story integration and the styles; dependencies, MCP disposition, acceptance evidence, links to open roadmap items and the decisions the owner must take before intake."
 tags: ["research", "RS-15", "output"]
-timestamp: "2026-12-19T13:50:32Z"
+timestamp: "2026-12-19T14:21:00Z"
 status: "review"
 ---
 
@@ -16,7 +16,7 @@ Status: taken in. The owner confirmed the split on 2026-11-29 and the bundle's t
 | A | [DG-470](../../../Roadmap/completed/DG-470-illustration-kit-camera-as/item.md) | Kit: camera as a parameter and exact curves |
 | B | [DG-471](../../../Roadmap/completed/DG-471-line-look-profile-for/item.md) | Line look profile |
 | C | [DG-472](../../../Roadmap/completed/DG-472-figure-model-an-object/item.md) | Figure model |
-| D | [DG-473](../../../Roadmap/DG-473-illustration-skill-object-figures/item.md) | Skill: object figures |
+| D | [DG-473](../../../Roadmap/completed/DG-473-illustration-skill-object-figures/item.md) | Skill: object figures |
 | E | [DG-474](../../../Roadmap/completed/DG-474-live-figures-assembly-hero/item.md) | Live figures |
 | F | [DG-475](../../../Roadmap/completed/DG-475-figures-in-stories-and/item.md) | Figures in stories and slides |
 | G | [DG-476](../../../Roadmap/completed/DG-476-figure-styles-on-screen/item.md) | Figure styles on screen and in print |

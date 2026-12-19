@@ -2,6 +2,7 @@
 
 ## 2026-12-19
 
+* **Added from DG-473**: the object-figure skill's evaluation per client kind (coding-capable, MCP-only) with a reviewer who sees only the figures, from the kit in DG-473's log; it needs real external clients and a person.
 * **Added from DG-476 (figure styles on screen and in print)**: one step in "Other": a document with shader-style figures printed through a real browser's print dialog, and the owner's look at the machine proof. The walk proved print media, the render service's PDF and scene image, and the offline page.
 * **Added from DG-584 (table row store and table kind)**: three steps: the nightly row dump as a scheduled Azure job with one restore drill (G-OPS; the deployment has no job or storage for it yet), the table targets through the API on production-sized hardware (Production readings; the reference run is this Mac with the database held to 2 CPUs and 4 GB), and a fresh assistant session over the hosted MCP for the table tools (Other).
 

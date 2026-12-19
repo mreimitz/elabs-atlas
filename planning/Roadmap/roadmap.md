@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T14:26:38Z"
+timestamp: "2026-12-19T14:26:42Z"
 status: "active"
 ---
 
@@ -63,7 +63,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-404-run-the-vercel-deployment](DG-404-run-the-vercel-deployment/item.md) — Run the Vercel deployment test · `planned`
 * [DG-455-phone-presenter-remote](DG-455-phone-presenter-remote/item.md) — A follower device and a phone remote for a story · `blocked`
 * [DG-456-pilot-acceptance](DG-456-pilot-acceptance/item.md) — Pilot acceptance: the steps only the owner or a live system can do · `active`
-* [DG-473-illustration-skill-object-figures](DG-473-illustration-skill-object-figures/item.md) — Illustration skill: object figures · `active`
 * [DG-529-pack-test-kit-edition-checks](DG-529-pack-test-kit-edition-checks/item.md) — Pack test kit covers the first edition's checks · `active`
 * [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `planned`
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `active`
@@ -485,6 +484,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-470-illustration-kit-camera-as](completed/DG-470-illustration-kit-camera-as/item.md) — Illustration kit: camera as a parameter and exact curves · `done`
 * [DG-471-line-look-profile-for](completed/DG-471-line-look-profile-for/item.md) — Line look profile for object figures · `done`
 * [DG-472-figure-model-an-object](completed/DG-472-figure-model-an-object/item.md) — Figure model: an object described as data · `done`
+* [DG-473-illustration-skill-object-figures](completed/DG-473-illustration-skill-object-figures/item.md) — Illustration skill: object figures · `done`
 * [DG-474-live-figures-assembly-hero](completed/DG-474-live-figures-assembly-hero/item.md) — Live figures: assembly, hero response, turn and zoom · `done`
 * [DG-475-figures-in-stories-and](completed/DG-475-figures-in-stories-and/item.md) — Figures in stories and slides · `done`
 * [DG-476-figure-styles-on-screen](completed/DG-476-figure-styles-on-screen/item.md) — Figure styles on screen and in print · `done`

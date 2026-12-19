@@ -393,6 +393,7 @@
 * [Illustration kit: camera as a parameter and exact curves](DG-470-illustration-kit-camera-as/) - Browse illustration kit: camera as a parameter and exact curves.
 * [Line look profile for object figures](DG-471-line-look-profile-for/) - Browse line look profile for object figures.
 * [Figure model: an object described as data](DG-472-figure-model-an-object/) - Browse figure model: an object described as data.
+* [Illustration skill: object figures](DG-473-illustration-skill-object-figures/) - Browse illustration skill: object figures.
 * [Live figures: assembly, hero response, turn and zoom](DG-474-live-figures-assembly-hero/) - Browse live figures: assembly, hero response, turn and zoom.
 * [Figures in stories and slides](DG-475-figures-in-stories-and/) - Browse figures in stories and slides.
 * [Figure styles on screen and in print](DG-476-figure-styles-on-screen/) - Browse figure styles on screen and in print.

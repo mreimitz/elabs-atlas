@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-12-19T14:45:00Z"
+timestamp: "2026-12-19T15:40:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -122,6 +122,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The frozen routing evaluation of at least 20 task prompts (24 in DG-304's benchmark) runs with a real client that is signed in, and every case resolves to the intended workflow or an ambiguity question with no unrelated write (from DG-304)
 - [ ] The 192-cell comparison of the coding-capable and MCP-only authoring clients (broad skill against the focused package) runs with eligible client and model identities, with the benchmark and harness from the source repository, where the frozen task set and its adapters live; this checkout holds none of them (from DG-307)
 - [ ] The hosted guidance benchmark of 24 tasks runs once against the hosted server from Claude Code and Claude Desktop with recorded transcripts, at least 20 of 24 completed within two rounds, and the finding is appended to `docs/findings` (from DG-307, DG-333)
+- [ ] The object-figure skill's evaluation (DG-473 milestone 5), once per client kind: a coding-capable client with the installed authoring package (1.8.0 or later) and an MCP-only client through the hosted connector each run the three one-line object briefs and the explanation brief of the kit in DG-473's log, and record client, model, version and permissions; per brief the client sends the plan message with three concepts and no file, and after confirmation the saved figure model validates with no diagnostics and its named frames are checked; a person who sees only each saved figure, in both themes, names its object; the explanation brief gets an archetype with labels. Each result goes into DG-473's evidence table; an unrun client counts as not passed (from DG-473)
 
 ### G-OPS (logs, alerts, backups, restore timings)
 

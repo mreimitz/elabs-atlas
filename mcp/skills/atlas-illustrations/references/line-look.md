@@ -2,7 +2,7 @@
 
 # The line look (`atlas-line/1`)
 
-The line look is the object figure's profile: the same solids drawn as a fine line figure. Name it in the plan message ("a still in the line look"). A figure model is always drawn in it; a recipe build asks for it by name: `themeProfile: "atlas-line/1"` (tool contract 4.15.0; check that `authoring_capabilities` advertises it). The shaded profiles (`atlas-legacy/1`, `atlas-brand/1`) stay the look of explanations and technical assemblies; they refuse every line option below, and a line figure never uses their wash and shade.
+The line look is the object figure's profile: the same solids drawn as a fine line figure. Name it in the plan message ("a live figure in the line look", or "a still in the line look" for a recipe build). A figure model is always drawn in it; a recipe build asks for it by name: `themeProfile: "atlas-line/1"` (tool contract 4.15.0; check that `authoring_capabilities` advertises it). The shaded profiles (`atlas-legacy/1`, `atlas-brand/1`) stay the look of explanations and technical assemblies; they refuse every line option below, and a line figure never uses their wash and shade.
 
 ## What the profile draws
 

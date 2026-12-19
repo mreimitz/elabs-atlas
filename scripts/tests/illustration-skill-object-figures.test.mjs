@@ -1,7 +1,7 @@
 // DG-473 milestone 1 (stage 0): the illustration skill offers an object-figure family, chosen
 // first, with a concept step and one plan message of three concepts before any file. The
-// explanation and technical-assembly routes stay, and nothing teaches a capability Atlas cannot
-// host yet (live figures; the line profile since DG-473 stage 1, the figure model since stage 2) or names an outside project.
+// explanation and technical-assembly routes stay, and nothing names an outside project (the line
+// profile since DG-473 stage 1, the figure model since stage 2, live figures since stage 3).
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -16,6 +16,7 @@ const NEW_REFERENCES = [
   "choosing-the-object.md",
   "hero-and-one-move.md",
   "assembly-table.md",
+  "live-figures.md",
 ];
 const skill = read(`${SKILL}/SKILL.md`);
 const plan = read(`${SKILL}/references/selection-and-plan.md`);
@@ -110,7 +111,7 @@ test("the sentences the proposal changes now say the new thing", () => {
   );
 });
 
-test("the skill teaches nothing Atlas cannot host and names no outside source", () => {
+test("the skill names no outside source and no longer calls a figure model a still on screen", () => {
   const all = [
     skill,
     ...NEW_REFERENCES.map((f) => read(`${SKILL}/references/${f}`)),
@@ -118,13 +119,18 @@ test("the skill teaches nothing Atlas cannot host and names no outside source", 
     read(`${SKILL}/references/figure-model.md`),
     plan,
   ].join("\n");
-  // DG-473 stage 2 teaches the figure model; stage 3 (turn, zoom, the assembly intro, the hero
-  // response, styles, the host contract) stays untaught.
+  // DG-473 stage 3 teaches the live figure DG-474 shipped: the stage 2 sentences that kept it a
+  // still on screen are gone, and nothing promises the host-only turntable.
+  assert.doesNotMatch(all, /do not promise motion/i);
   assert.doesNotMatch(
     all,
-    /live figure|turn and zoom|host contract|assembly intro|intro animation|hero response|\bzoom|figure styles?\b/i,
+    /On screen (an object figure|the figure) is a still/,
   );
-  assert.match(all, /do not promise motion|Do not promise motion/);
+  assert.doesNotMatch(
+    all,
+    /say in the plan message that the figure is a still/,
+  );
+  assert.doesNotMatch(all, /turntable/i);
   assert.doesNotMatch(all, /\bspike\b/i);
 });
 
@@ -143,7 +149,8 @@ test("the skill teaches the line profile and routes object figures to it", () =>
   assert.match(skill, /references\/line-look\.md/);
   assert.match(skill, /themeProfile: "atlas-line\/1"/);
   assert.match(read(`${SKILL}/references/object-figures.md`), /line-look\.md/);
-  assert.match(plan, /still in the line look/);
+  assert.match(plan, /a live figure in the line look/);
+  assert.match(plan, /image asset: a still in the line look/);
   assert.equal(
     look.replace(/^<!--[^\n]*-->\n\n/, ""),
     read(".claude/skills/atlas-illustration/references/line-look.md"),
@@ -240,16 +247,23 @@ test("the skill teaches writing an object figure as a model through MCP, its sta
   );
   assert.match(model, /The click state is the hero's move, finished/);
   assert.match(hero, /at most 4/);
-  // On screen a hero with on.hover gets Atlas's hover lift, not its state's pose.
-  const lift =
-    /`on\.hover` gives the hero Atlas's small hover lift on screen, not its state's pose/;
+  // On the still a hero with on.hover gets only Atlas's hover lift; live, hover shows its state.
+  const lift = /`on\.hover` gives (the hero|it) only Atlas's small hover lift/;
   for (const [name, text] of [
     ["figure-model.md", model],
     ["SKILL.md", skill],
-    ["object-figures.md", hub],
     ["hero-and-one-move.md", hero],
   ])
-    assert.match(text, lift, `${name} says what hover does on screen`);
+    assert.match(text, lift, `${name} says what hover does on the still`);
+  for (const [name, text] of [
+    ["figure-model.md", model],
+    ["hero-and-one-move.md", hero],
+  ])
+    assert.match(
+      text,
+      /hover shows (the hero's|its) `on\.hover` state/,
+      `${name} says what hover does live`,
+    );
   // The figure model works through MCP alone: it is not in the checkout-only list.
   const checkout = skill.slice(
     skill.indexOf("## Repository checkout only"),
@@ -296,10 +310,130 @@ test("the skill teaches writing an object figure as a model through MCP, its sta
     "object-figures.md",
     "hero-and-one-move.md",
     "assembly-table.md",
+    "selection-and-plan.md",
+    "live-figures.md",
   ])
     assert.equal(
       read(`${SKILL}/references/${file}`).replace(/^<!--[^\n]*-->\n\n/, ""),
       read(`.claude/skills/atlas-illustration/references/${file}`),
       `${file}: the repository copy says the same`,
     );
+});
+
+// DG-473 milestone 4 (stage 3): the skill teaches the live figure DG-474 shipped (the intro, the
+// hero's answer, turn and zoom, the keyboard walk, reduced motion), the five styles DG-476 shipped
+// with the embed's override, and the host contract DG-475 shipped (a story step drives progress
+// and state). The numbers it teaches are the runtime's own, read from its documentation.
+test("the skill teaches live figures, their styles and what a host may drive", () => {
+  const live = read(`${SKILL}/references/live-figures.md`);
+  const model = read(`${SKILL}/references/figure-model.md`);
+  const hero = read(`${SKILL}/references/hero-and-one-move.md`);
+  const hub = read(`${SKILL}/references/object-figures.md`);
+  const runtime = read("docs/illustration-runtime.md");
+  for (const [name, text] of [
+    ["SKILL.md", skill],
+    ["figure-model.md", model],
+    ["hero-and-one-move.md", hero],
+    ["object-figures.md", hub],
+  ])
+    assert.match(
+      text,
+      /\(references\/live-figures\.md\)|\(live-figures\.md\)/,
+      `${name} links it`,
+    );
+  // Where it is live and where it is a picture.
+  for (const host of [
+    /\| The illustration on the canvas +\| Live/,
+    /\| A published page that shows it +\| Live/,
+    /\| A story's illustration scene, playing +\| Live/,
+    /\| A slide embed with `mode=live`, in Present +\| Live/,
+    /\| A document embed +\| A picture/,
+    /\| Print, a PDF, exported pictures[^|]*\| A picture/,
+    /\| A browser without WebGL[^|]*\| The still/,
+  ])
+    assert.match(live, host);
+  assert.match(
+    live,
+    /A recipe build has no model, so it stays a still everywhere/,
+  );
+  // The intro, the hero's answer, turn and zoom, keyboard and touch, reduced motion.
+  assert.match(
+    live,
+    /plays the model's `intro` once: `stack`[^\n]*`draw`[^\n]*`none`/,
+  );
+  assert.match(live, /Hover shows the hero's `on\.hover` state/);
+  assert.match(
+    live,
+    /leaving returns it to rest, and a click shows its `on\.click` state/,
+  );
+  assert.match(live, /`tween` \(a fixed 720 ms ease/);
+  assert.match(live, /`spring`/);
+  assert.match(live, /A click with `hold` returns/);
+  assert.match(live, /an elevation of 15 to 60 degrees/);
+  assert.match(live, /Zoom is 0\.8 to 2\.5 times/);
+  assert.match(live, /springs back to its rest view/);
+  assert.match(live, /The arrow keys walk the parts/);
+  assert.match(live, /Enter or Space clicks it, and Escape ends the walk/);
+  assert.match(live, /there is no intro, every state is reached at once/);
+  // The numbers are the runtime's.
+  assert.match(
+    runtime,
+    /within 40 degrees of that \(5 to 85\) and the elevation within 15 to 60/,
+  );
+  assert.match(runtime, /Zoom is 0\.8 to 2\.5 times/);
+  assert.match(runtime, /`tween` \(720 ms/);
+  assert.match(runtime, /About 2 s after the release/);
+  // Styles: the file's display and the embed's override.
+  for (const style of ["line", "accent", "dots", "pencil", "walls"]) {
+    assert.ok(live.includes(`\`${style}\``), `live names ${style}`);
+    assert.ok(model.includes(`\`${style}\``), `model names ${style}`);
+  }
+  assert.match(live, /figurestyle=dots/);
+  assert.match(live, /figurehero=dark-line/);
+  assert.match(model, /`figurestyle`, `figurehero`/);
+  assert.match(skill, /`figurestyle`/);
+  assert.match(
+    model,
+    /the style and the hero drawing are the file's `display`/,
+  );
+  assert.doesNotMatch(
+    model,
+    /the still always draws the hero in the accent line/,
+  );
+  // A story drives it; the page owns the words.
+  assert.match(live, /`setSceneBeats` with `figure`/);
+  assert.match(live, /`\{ progress \}` from 0 to 1/);
+  assert.match(live, /`\{ state: \{ part, name \} \}`/);
+  assert.match(live, /`name: null` is its rest pose/);
+  assert.match(
+    live,
+    /While a story drives it the figure plays nothing of its own/,
+  );
+  assert.match(live, /The figure draws no button, caption or text/);
+  // What not to promise, and the reduced-motion frame in verifying.
+  const not = live.slice(
+    live.indexOf("## What not to promise"),
+    live.indexOf("## Verifying the motion"),
+  );
+  assert.ok(not.length > 0, "has the section");
+  for (const word of [
+    /free spin/,
+    /loop, autoplay/,
+    /sound/,
+    /print/,
+    /only `hold` is yours/,
+  ])
+    assert.match(not, word);
+  assert.match(live, /The reduced-motion frame is the still itself/);
+  assert.match(hub, /The reduced-motion frame is the still/);
+  // The plan message names the style and the intro.
+  assert.match(
+    plan,
+    /style <line \| accent \| dots \| pencil \| walls>, intro <stack \| draw \| none>/,
+  );
+  // The authoring package carries the new reference.
+  assert.match(
+    read("mcp/authoring-package.json"),
+    /references\/live-figures\.md/,
+  );
 });

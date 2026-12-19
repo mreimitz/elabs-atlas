@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-19T13:50:32Z"
+timestamp: "2026-12-19T14:21:00Z"
 status: "current"
 ---
 
@@ -661,6 +661,21 @@ Completed 2026-12-02. Roadmap item: [DG-472](/Roadmap/completed/DG-472-figure-mo
 - `src/spec/dialect/`
 - `server/managed/illustration-build-services.mjs`
 - `server/managed/mcp/illustration-tools.mjs`
+
+### DG-473 — Illustration skill: object figures
+
+Completed 2026-12-19. Roadmap item: [DG-473](/Roadmap/completed/DG-473-illustration-skill-object-figures/item.md).
+
+**Shipped:** The illustration skill offers object figures end to end: family first, one plan message with three concepts, the object, the hero and its one move, the assembly table, the line look, the figure model through MCP with its named frames, and (stage 3) the live figure: the intro, the hero's answer to hover and click, turn and zoom within limits, the keyboard walk, reduced motion, the five styles with the embed's override, and a story step driving progress and state, with what not to promise (new reference live-figures.md; authoring package 1.8.0; no MCP contract change). Evidence: stages 9767f3ae, 32e4c767, ec3c68b3 and wp/DG-473-s3; illustration-skill-object-figures 8 of 8 with a revert proof (5 of 8 red on the base text).
+
+**Planned vs delivered:** Milestone 5 closed by decision: the evaluation kit (three object briefs, one explanation brief, pass checks, what each run records, the evidence table per client kind) is in the log; the runs need real external clients and a person and moved to DG-456 on 2026-12-19 (lead, no subagent rehearsal).; Stage 3 adds no tool or argument: the live figure, the styles and the story drive were shipped by DG-474, DG-476 and DG-475, and the skill teaches them; the skill test reads the runtime's limits from its documentation.
+
+**Known gaps:** No client kind has run the object-figure journeys yet; the coding-capable and MCP-only runs and the reviewer who names the object are in DG-456.; A shader style (dots, pencil, walls) cannot be seen in the MCP preview; the skill tells the client to say so in its report.
+
+**Where the code lives:**
+
+- `mcp/skills/atlas-illustrations/`
+- `scripts/tests/illustration-skill-object-figures.test.mjs`
 
 ### DG-476 — Figure styles on screen and in print
 

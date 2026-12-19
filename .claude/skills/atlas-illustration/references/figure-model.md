@@ -24,7 +24,7 @@ The plan message, the hero and the assembly table ([the assembly table](assembly
 The model is data: numbers, part and state ids, words from closed lists and `true` or `false`. There is no colour, no expression, no script and no reference outside the file. An unknown field is refused at every level.
 
 - `model: atlas-figure/1` (required).
-- `intro` (required): `stack` (in the assembly frames each part arrives along its `mounts.from`, in model order, the hero last), `draw` (each part appears in place, in the same order) or `none` (every assembly frame is the still). An object figure built from its assembly table takes `stack`.
+- `intro` (required), how the figure assembles when it is first drawn live and in the assembly frames: `stack` (in the assembly frames each part arrives along its `mounts.from`, in model order, the hero last), `draw` (each part appears in place, in the same order) or `none` (every assembly frame is the still). An object figure built from its assembly table takes `stack`.
 - `hero` (required): one part id, or a hero family: a list of 2 to 12 part ids that have the same solids up to a move and the same `states`, `on` and `clock`, written out on every member.
 - `parts` (required): 1 to 24 parts. Each has:
   - `id`: a letter, then up to 63 letters, digits, `-` or `_`; unique in the figure.
@@ -44,18 +44,18 @@ A solid is one footprint extruded along an axis:
 
 Limits: at most 24 parts and 80 solids (repeats counted); every coordinate, radius, move and step within plus or minus 1000; a turn within plus or minus 360 degrees.
 
-Not in version 1: openings and cut-outs, free curves, text on a face, more than one hero family, and choosing the hero drawing in the file: the still always draws the hero in the accent line. A figure that needs these is not a model yet; choose another object.
+Not in version 1: openings and cut-outs, free curves, text on a face, more than one hero family, and any colour or style inside the model: the style and the hero drawing are the file's `display`, beside the model (Style, below). A figure that needs these is not a model yet; choose another object.
 
 ## States
 
 A state is one named pose of the hero: `{ move: [x, y, z] }`, `{ turn: { about: [x, y, z], axis: x | y | z, degrees } }`, or both, relative to the hero at rest. `rest` is the pose every part returns to; it is not a state name.
 
 - Only the hero, or each member of its hero family, has states: 1 to 4 per part. Its one move needs one or two (a lid that lifts a little, and off).
-- `on` names which state each pointer event shows: `click: <state>`, or `click: { to: <state>, hold: <0 to 5000 ms> }`; `hover: <state>` is allowed too; `on.hover` gives the hero Atlas's small hover lift on screen, not its state's pose. A part with states needs a `clock` (`tween` or `spring`) and takes `on`; a part without states has neither.
+- `on` names which state each pointer event shows: `click: <state>`, or `click: { to: <state>, hold: <0 to 5000 ms> }`; `hover: <state>` is allowed too. A part with states needs a `clock` (`tween` or `spring`) and takes `on`; a part without states has neither.
 - The click state is the hero's move, finished. The preview draws it as the `click` frame, so give the hero a click: a hero without one has no click frame to check.
 - No state may push the hero into the part it mounts on: a drawer pulls out to the front, a lid lifts up, a knob turns about its own axis.
 
-On screen the figure is a still; `on.hover` gives the hero Atlas's small hover lift on screen, not its state's pose. The states are recorded in the model and checked in the preview's frames; do not promise motion, and do not claim the figure plays its move.
+Where the figure is drawn live (on the canvas, on a published page, in a playing story and on a slide in `mode=live`), hover shows the hero's `on.hover` state, leaving returns it to rest and a click plays its move to the `on.click` state on its `clock`. On the still, where nothing draws live (print, exports, a document embed, a browser without WebGL), the hero stands at rest and `on.hover` gives it only Atlas's small hover lift. The intro, the hero's answer, turning, zoom, the keyboard walk, reduced motion and what a host may drive are in [live figures and their hosts](live-figures.md).
 
 ## Validate, preview, save
 
@@ -63,7 +63,7 @@ On screen the figure is a still; `on.hover` gives the hero Atlas's small hover l
 2. **Preview.** Call `illustration_preview` (or `illustration_build`) with the same `figure` and `title`. It answers the still as `svg` and `sidecar`, the named frames as `frames`, and `omitted`. Check them (below) before you save. Nothing is stored and no link is made.
 3. **Save.** Write the illustration file: `diagram: "2"`, `kind: illustration`, `title`, the model under `figure`, and `parts` with a title for every model part. Run `spec_validate` on it (`yaml`, `schemaVersion: "2"`), then `diagram_create` (`folderId`, `title`, `yaml`, `schemaVersion: "2"`) or `diagram_write` (`documentId`, `etag`, `expectedRevisionId`, `yaml`, `schemaVersion: "2"`) with the real permission and fresh `etag` and `expectedRevisionId`. Save the model only: never the still, never an SVG. A successful preview is not permission to save or publish.
 
-**Style.** A figure is shown in one of five styles: `line` (the default), `accent`, `dots`, `pencil` or `walls`. The style is how the file is shown, never part of the model. To choose one, give `style` (and, for `line`, optionally `hero`: `accent-line` or `dark-line`) with `figure` to any of the three tools. The answer adds `display`; save it as the file's root `display:` beside `figure:` (only the line style keeps a `hero`). Line and accent are drawn in the answer. Dots, pencil and walls are drawn by the browser and the exports only: their answer is the line still with `styleDrawn: false` and a `note`, so check the model on that still and say the style itself was not seen. An unknown style or hero is `bad-figure` at `style` or `hero`.
+**Style.** A figure is shown in one of five styles: `line` (the default), `accent`, `dots`, `pencil` or `walls`. The style is how the file is shown, never part of the model. To choose one, give `style` (and, for `line`, optionally `hero`: `accent-line` or `dark-line`) with `figure` to any of the three tools. The answer adds `display`; save it as the file's root `display:` beside `figure:` (only the line style keeps a `hero`). Line and accent are drawn in the answer. Dots, pencil and walls are drawn by the browser and the exports only: their answer is the line still with `styleDrawn: false` and a `note`, so check the model on that still and say the style itself was not seen. An unknown style or hero is `bad-figure` at `style` or `hero`. A document or slide embed may show the file in another style without changing it (`figurestyle`, `figurehero`; [live figures and their hosts](live-figures.md)). Choose the style with the page it sits on: `line` is the quiet default, `accent` makes the hero a solid accent part, and `dots`, `pencil` and `walls` are textures for a page that wants one; say in the plan message which you chose.
 
 ## The named frames
 
@@ -76,7 +76,7 @@ The preview's `frames` are keyed in this order:
 | `assembly-75` | three quarters                                                                                | the hero is still to come, or arriving last                                                                                |
 | `click`       | every part at rest and the hero (each family member) in its click state                       | the move reads as the real part's move; the hero stays on the plate and clear of the part it mounts on; nothing else moved |
 
-An assembly frame carries `at` (0.25, 0.5 or 0.75), `time` (milliseconds into the assembly) and `parts` (each drawn part with its remaining offset); the click frame carries `parts` with each part's state. Every frame is drawn into the still's plate, so frames line up with the still and with each other. The still is the rest pose, the figure as it appears on screen and in print.
+An assembly frame carries `at` (0.25, 0.5 or 0.75), `time` (milliseconds into the assembly) and `parts` (each drawn part with its remaining offset); the click frame carries `parts` with each part's state. Every frame is drawn into the still's plate, so frames line up with the still and with each other. The still is the rest pose: the figure once its intro has played, before the reader touches it, and what print and exports show, and where a reader who asks for reduced motion starts.
 
 `omitted` lists each frame that was not drawn, as `{ name, reason }`: a hero with no click has no `click` frame; a frame the figure contract refuses or over 256 KiB is left out; and when the still and every frame together would pass the 768 KiB result, whole frames are left out from the last (`click` first) with a reason beginning `size:`. An omitted frame is not a refusal: the still is valid and can be saved. Name every omitted frame in the report as not checked; for a size omission, fewer solids or marks bring it back.
 

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
   peopleOfDetails,
+  planCatalogImages,
   planRestoreDetails,
   readRestoreDetails,
   RESTORE_DETAIL_PARTS,
@@ -713,4 +714,150 @@ test("the report says what comes back with a document and which parts were empty
     backupUnknown: [],
   });
   assert.doesNotMatch(neither, /This backup holds no|Unknown whether/);
+});
+
+// DG-572 C7a: the catalog icons an administrator added.
+const LOGO = Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>"),
+  BADGE = Buffer.from("\x89PNG badge");
+const icon = (name, bytes, contentType = "image/svg+xml") => ({
+  name,
+  contentType,
+  contentHash: sha(bytes),
+  byteLength: bytes.length,
+});
+const iconsBackup = (images, stored = images) =>
+  backup((put) => {
+    const files = stored.map(([, bytes]) =>
+      put(`content-details/catalog/images/${sha(bytes).slice(7)}`, bytes, {
+        source: "catalog-image",
+      }),
+    );
+    return {
+      contentDetails: {
+        files: [
+          put(
+            "content-details/catalog/images.json",
+            json({
+              format: "atlas-backup-catalog-images",
+              formatVersion: 1,
+              images: images.map(([name, bytes, type]) =>
+                icon(name, bytes, type),
+              ),
+            }),
+            { kind: "catalog-images", id: null },
+          ),
+        ],
+        storedFiles: files,
+      },
+    };
+  });
+
+test("catalog icons: read by name with the file that holds their bytes, checked again", async () => {
+  const b = iconsBackup([
+    ["badge", BADGE, "image/png"],
+    ["logo", LOGO],
+  ]);
+  const read = await readRestoreDetails(b.details, []);
+  assert.deepEqual(
+    read.catalogImages.map((i) => [i.name, i.contentType, i.file.path]),
+    [
+      ["badge", "image/png", `content-details/catalog/images/${bare(BADGE)}`],
+      ["logo", "image/svg+xml", `content-details/catalog/images/${bare(LOGO)}`],
+    ],
+  );
+  assert.deepEqual(await read.read(read.catalogImages[1].file), LOGO);
+  // A backup without icons has none to restore.
+  assert.deepEqual(
+    (await readRestoreDetails({ sections: {}, read: async () => null }, []))
+      .catalogImages,
+    [],
+  );
+  // A record that names an icon the catalog would not take, or no stored file, is broken.
+  for (const images of [
+    [["Logo", LOGO]],
+    [["logo", LOGO, "image/gif"]],
+    [
+      ["logo", LOGO],
+      ["logo", LOGO],
+    ],
+  ])
+    await assert.rejects(
+      readRestoreDetails(iconsBackup(images).details, []),
+      refused("backup-manifest-invalid"),
+    );
+  await assert.rejects(
+    readRestoreDetails(iconsBackup([["logo", LOGO]], []).details, []),
+    refused("backup-manifest-invalid"),
+  );
+  // Bytes that do not match the record are refused when read.
+  const changed = iconsBackup([["logo", LOGO]]);
+  const held = await readRestoreDetails(changed.details, []);
+  changed.files.set(held.catalogImages[0].file.path, BADGE);
+  await assert.rejects(
+    held.read(held.catalogImages[0].file),
+    refused("backup-integrity-failed"),
+  );
+});
+
+test("catalog icons: a missing one comes back, the same one is here, a different one is refused", () => {
+  const images = [icon("badge", BADGE), icon("logo", LOGO), icon("mark", LOGO)];
+  const planned = planCatalogImages({
+    images,
+    here: new Map([
+      ["logo", bare(LOGO)],
+      ["mark", bare(BADGE)],
+    ]),
+  });
+  assert.deepEqual(
+    planned.restore.map((i) => i.name),
+    ["badge"],
+  );
+  assert.equal(planned.alreadyHere, 1);
+  assert.deepEqual(planned.refused, ["mark"]);
+});
+
+test("the report says which catalog icons come back and names the refused ones", () => {
+  const report = {
+    mode: "preview",
+    planDigest: sha("plan"),
+    manifestHash: sha("manifest"),
+    fallbackFolderId: null,
+    scope: { notRestored: [] },
+    backupEmpty: [],
+    backupUnknown: [],
+    summary: {},
+    items: [],
+    catalogImages: { restore: 2, alreadyHere: 1, refused: ["mark"] },
+  };
+  assert.match(
+    formatRestoreReport(report),
+    /Catalog icons: 2 will come back; 1 are here already; 1 refused, because an icon of that name here is different: mark\./,
+  );
+  assert.match(
+    formatRestoreReport({
+      ...report,
+      mode: "apply",
+      results: {},
+      catalogImages: {
+        restored: 2,
+        alreadyHere: 0,
+        refused: [],
+        failed: false,
+      },
+    }),
+    /Catalog icons: 2 came back\./,
+  );
+  assert.match(
+    formatRestoreReport({
+      ...report,
+      mode: "apply",
+      results: {},
+      catalogImages: { failed: true, code: "not-found" },
+    }),
+    /Catalog icons: not restored \(not-found\); a rerun tries them again\./,
+  );
+  assert.doesNotMatch(
+    formatRestoreReport({ ...report, catalogImages: undefined }),
+    /Catalog icons/,
+  );
 });

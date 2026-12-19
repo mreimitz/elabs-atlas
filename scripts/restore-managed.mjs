@@ -559,6 +559,7 @@ export function formatRestoreReport(report, { titles = true } = {}) {
       : []),
     ...(report.folderRequests ? [folderRequestLine(report)] : []),
     ...(report.designDefaults ? [designDefaultLine(report)] : []),
+    ...(report.catalogImages ? [catalogImageLine(report)] : []),
     "Nothing existing was overwritten or deleted; every write is a new version or a new document.",
   );
   if (report.mode === "preview")
@@ -626,6 +627,23 @@ function designDefaultLine({ mode, designDefaults: d }) {
       : []),
   ];
   return `Default designs: ${parts.join("; ")}.`;
+}
+
+/** DG-572 C7a: what became of the backup's catalog icons, in one line. */
+function catalogImageLine({ mode, catalogImages: i }) {
+  const preview = mode === "preview";
+  if (i.failed === true)
+    return `Catalog icons: not restored (${printable(i.code ?? "unavailable")}); a rerun tries them again.`;
+  const parts = [
+    `${preview ? i.restore : i.restored} ${preview ? "will come back" : "came back"}`,
+    ...(i.alreadyHere ? [`${i.alreadyHere} are here already`] : []),
+    ...(i.refused.length
+      ? [
+          `${i.refused.length} refused, because an icon of that name here is different: ${i.refused.map((name) => printable(name)).join(", ")}`,
+        ]
+      : []),
+  ];
+  return `Catalog icons: ${parts.join("; ")}.`;
 }
 
 /**

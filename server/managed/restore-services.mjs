@@ -33,6 +33,7 @@ import { RESTORABLE_KINDS } from "./content-coverage.mjs";
 import { createByteStore } from "./byte-store.mjs";
 import {
   peopleOfDetails,
+  planCatalogImages,
   planRestoreDetails,
   readRestoreDetails,
   RESTORE_DETAIL_PARTS,
@@ -68,6 +69,7 @@ import {
   restoreHistoryWriter,
   writeFolderRequest,
   peopleHere,
+  writeCatalogImages,
   writeDesignDefaults,
   writeConversions,
 } from "./restore-history-write.mjs";
@@ -1846,6 +1848,61 @@ export function createRestoreServices(config) {
     }
   }
 
+  /** DG-572 C7a: which of the backup's catalog icons come back, from what is here now. */
+  async function planIcons(tx, images) {
+    const catalog = await tx.hostedCatalog.read({
+      tenantId: c.settings.tenantId,
+    });
+    return planCatalogImages({
+      images,
+      here: new Map((catalog?.images ?? []).map((i) => [i.name, i.revision])),
+    });
+  }
+  /** What the report says of a plan of `planIcons`. */
+  const iconsReport = (p) => ({
+    restore: p.restore.length,
+    alreadyHere: p.alreadyHere,
+    refused: p.refused,
+  });
+
+  /**
+   * DG-572 C7a: after the design defaults, the catalog icons, in one transaction, planned again
+   * from what is here now: an icon of the same name and other bytes is refused, never replaced.
+   */
+  async function applyIcons({ actor, images, read, requestId, receipt }) {
+    try {
+      return await c.store.transaction(async (tx) => {
+        await requireAdministrator(tx, actor, await c.authenticate(tx, actor));
+        const planned = await planIcons(tx, images);
+        const said = iconsReport(planned);
+        if (planned.restore.length) {
+          const withBytes = [];
+          for (const image of planned.restore)
+            withBytes.push({ ...image, bytes: await read(image.file) });
+          await writeCatalogImages(tx, {
+            restore: withBytes,
+            tenantId: c.settings.tenantId,
+            actorId: actor.id,
+            audit: commandAudit(
+              actor,
+              RESTORE_HISTORY_ACTION,
+              `${requestId.slice(0, 100)}/catalog-images`,
+            ),
+            details: { ...receipt, catalogImages: said },
+          });
+        }
+        const { restore, ...rest } = said;
+        return { restored: restore, ...rest, failed: false };
+      });
+    } catch (error) {
+      if (PROPAGATED.has(error?.code)) throw error;
+      return {
+        failed: true,
+        code: error instanceof StoreError ? error.code : "unavailable",
+      };
+    }
+  }
+
   async function plan(args, keys) {
     closedInput(args ?? {}, keys);
     const { actor, backup, requestId } = args;
@@ -1917,6 +1974,12 @@ export function createRestoreServices(config) {
           return planDefaults(tx, actor, backed.designDefaults, written);
         })
       : null;
+    const icons = backed.catalogImages.length
+      ? await c.store.read(async (tx) => {
+          await c.authenticate(tx, actor);
+          return planIcons(tx, backed.catalogImages);
+        })
+      : null;
     const summary = {};
     for (const i of items) summary[i.action] = (summary[i.action] ?? 0) + 1;
     return {
@@ -1959,6 +2022,8 @@ export function createRestoreServices(config) {
           : {}),
         // Design default choices, decided again when applied: not part of the digest.
         ...(defaults ? { designDefaults: defaultsReport(defaults) } : {}),
+        // Catalog icons, decided again when applied: not part of the digest.
+        ...(icons ? { catalogImages: iconsReport(icons) } : {}),
         summary,
         items,
       },
@@ -2536,12 +2601,26 @@ export function createRestoreServices(config) {
             },
           })
         : null;
+      const catalogImages = report.catalogImages
+        ? await applyIcons({
+            actor: rest.actor,
+            images: backed.catalogImages,
+            read: backed.read,
+            requestId: rest.requestId,
+            receipt: {
+              receiptVersion: RESTORE_RECEIPT_VERSION,
+              manifestHash: report.manifestHash,
+              planDigest: report.planDigest,
+            },
+          })
+        : null;
       return {
         ...report,
         mode: "apply",
         results: summary,
         ...(folderRequests ? { folderRequests } : {}),
         ...(designDefaults ? { designDefaults } : {}),
+        ...(catalogImages ? { catalogImages } : {}),
         items: results,
       };
     },

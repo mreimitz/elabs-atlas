@@ -93,6 +93,28 @@ export async function writeDesignDefaults(
 }
 
 /**
+ * DG-572 C7a: adds the catalog icons of `restore` (each `{name, contentType, bytes}`) as an
+ * administrator adds one, by the operator and now: each raises the catalog's version, tells
+ * every open page and leaves a row in the catalog's history. The backup records neither who
+ * added an icon nor when. One audit row, under the restore's request id, names the restore.
+ */
+export async function writeCatalogImages(
+  tx,
+  { restore, tenantId, actorId, audit, details },
+) {
+  await tx.restoreHistory.open({ audit, resourceId: tenantId, details });
+  for (const image of restore)
+    await tx.hostedCatalog.addImage({
+      tenantId,
+      name: image.name,
+      mediaType: image.contentType,
+      bytes: image.bytes,
+      actorId,
+    });
+  await tx.restoreHistory.close();
+}
+
+/**
  * DG-572 C6b: writes the records of the conversion of older charts (DG-557) that come back with
  * the versions a unit wrote, at the end of its transaction: the converted versions first, then
  * the charts that name them. `documents` is as `planConversions` takes it. Returns the number of

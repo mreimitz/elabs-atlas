@@ -312,8 +312,7 @@ export const TABLE_COVERAGE = Object.freeze({
   },
   hosted_catalog_images: {
     backup: "carried",
-    restore: "open",
-    reason: "the icons an administrator added to the catalog (DG-572)",
+    restore: "restored",
     omits: { [WHO]: ["created_by"], [WHEN]: ["created_at"] },
   },
   hosted_catalog_history: {

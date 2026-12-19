@@ -959,3 +959,133 @@ test("a restore brings back what the conversion of older charts recorded", () =>
       after.charts[0].head_revision_id,
     );
   }));
+
+// DG-572 C7a: the icons an administrator added to the catalog come back by name; one of the same
+// name and other bytes here is refused and reported, never replaced or renamed.
+test("a restore brings back the catalog icons and refuses a different one of the same name", () =>
+  withRestoreWorld(async (world) => {
+    const {
+      client,
+      store,
+      tenantId,
+      members,
+      administrators,
+      person,
+      folder,
+      create,
+      yaml,
+      exportBackup,
+      cli,
+    } = world;
+    const operator = await person("Operator", [members, administrators]),
+      bob = await person("Bob", [members, administrators]);
+    // A backup holds at least one document.
+    await create(bob, await folder("Team", bob), "Map", yaml("Map"));
+    await store.transaction((tx) =>
+      tx.hostedCatalog.seed({ tenantId, release: {} }),
+    );
+    const add = (name, bytes, actor = bob) =>
+      store.transaction((tx) =>
+        tx.hostedCatalog.addImage({
+          tenantId,
+          name,
+          mediaType: "image/png",
+          bytes,
+          actorId: actor.id,
+        }),
+      );
+    await add("kept", png(1));
+    await add("lost", png(2));
+    await add("changed", png(3));
+    const backup = await exportBackup("backup");
+
+    // Two icons are lost, and another administrator adds other bytes under one of the names.
+    await client.query("BEGIN");
+    await client.query("SET LOCAL session_replication_role = replica");
+    await client.query(
+      "DELETE FROM hosted_catalog_images WHERE tenant_id=$1 AND name IN ('lost','changed')",
+      [tenantId],
+    );
+    await client.query("COMMIT");
+    await add("changed", png(4));
+    const icon = async (name) =>
+      (
+        await client.query(
+          "SELECT image_bytes,media_type,created_by FROM hosted_catalog_images WHERE tenant_id=$1 AND name=$2",
+          [tenantId, name],
+        )
+      ).rows[0];
+    const version = async () =>
+      Number(
+        (
+          await client.query(
+            "SELECT version FROM hosted_catalog_versions WHERE tenant_id=$1",
+            [tenantId],
+          )
+        ).rows[0].version,
+      );
+    const before = await version();
+
+    const preview = await cli(operator, ["--all"], backup);
+    assert.deepEqual(preview.catalogImages, {
+      restore: 1,
+      alreadyHere: 1,
+      refused: ["changed"],
+    });
+    const applied = await cli(
+      operator,
+      ["--all", "--apply", "--expect-plan", preview.planDigest],
+      backup,
+    );
+    assert.deepEqual(applied.catalogImages, {
+      restored: 1,
+      alreadyHere: 1,
+      refused: ["changed"],
+      failed: false,
+    });
+    // The lost icon is back byte for byte, added by the operator; the other one here stays.
+    const lost = await icon("lost");
+    assert.deepEqual(Buffer.from(lost.image_bytes), png(2));
+    assert.equal(lost.media_type, "image/png");
+    assert.equal(lost.created_by, operator.id);
+    assert.deepEqual(Buffer.from((await icon("changed")).image_bytes), png(4));
+    assert.deepEqual(Buffer.from((await icon("kept")).image_bytes), png(1));
+    // As an administrator's addition: the catalog's version rises once, with a history row,
+    // and the restore is named in the audit.
+    assert.equal(await version(), before + 1);
+    const { rows: history } = await client.query(
+      "SELECT action,vendor,actor_id,new_revision FROM hosted_catalog_history WHERE tenant_id=$1 AND version=$2",
+      [tenantId, before + 1],
+    );
+    assert.deepEqual(history, [
+      {
+        action: "image",
+        vendor: "lost",
+        actor_id: operator.id,
+        new_revision: hex(png(2)),
+      },
+    ]);
+    const { rows: audits } = await client.query(
+      "SELECT request_id,details FROM audit WHERE action='operator.restore.history' AND request_id LIKE '%/catalog-images'",
+    );
+    assert.equal(audits.length, 1);
+    assert.deepEqual(audits[0].details.catalogImages, {
+      restore: 1,
+      alreadyHere: 1,
+      refused: ["changed"],
+    });
+
+    // A rerun finds the icons here, refuses the different one again and changes nothing.
+    const again = await cli(operator, ["--all"], backup);
+    assert.deepEqual(again.catalogImages, {
+      restore: 0,
+      alreadyHere: 2,
+      refused: ["changed"],
+    });
+    await cli(
+      operator,
+      ["--all", "--apply", "--expect-plan", again.planDigest],
+      backup,
+    );
+    assert.equal(await version(), before + 1);
+  }));

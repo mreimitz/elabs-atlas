@@ -211,10 +211,11 @@ function parentsFirst(folders) {
  * `{sourceDocumentId, kind, text}`). `details` is `{known, sections, read}`:
  * the parts the manifest says its writer knew (null or absent before C6c),
  * the manifest's sections by name, and the caller's reader of one listed file.
- * Returns `{empty, unknown, of, artwork, fonts, designDefaults, read, section, readRecord}`:
+ * Returns `{empty, unknown, of, artwork, fonts, designDefaults, catalogImages, read, section,
+ * readRecord}`:
  * the parts the backup does not have, split into those its writer knew (there
  * were none) and those it cannot speak for, each document's parts, the theme artwork and the
- * theme fonts by bare hash, the tenant's design default choices,
+ * theme fonts by bare hash, the tenant's design default choices, the catalog's icons,
  * a reader that checks length and hash, and for restore-history.mjs the same
  * access to a section and to one record file. Pictures are only listed, never
  * read here.
@@ -275,6 +276,9 @@ export async function readRestoreDetails(details, locals) {
     ),
     defaultsFile = list(content?.files ?? []).find(
       (f) => object(f).kind === "design-defaults",
+    ),
+    iconsFile = list(content?.files ?? []).find(
+      (f) => object(f).kind === "catalog-images",
     ),
     tagFile = list(tags?.files ?? [])[0],
     labels = tagFile
@@ -444,6 +448,12 @@ export async function readRestoreDetails(details, locals) {
           await readRecord(file(defaultsFile), "atlas-backup-design-defaults"),
         )
       : [],
+    // DG-572 C7a: the icons an administrator added to the catalog, by name.
+    catalogImages: iconsFile
+      ? catalogImagesOf(
+          await readRecord(file(iconsFile), "atlas-backup-catalog-images"),
+        ).map((image) => ({ ...image, file: storedFile(image) }))
+      : [],
     read,
     section,
     readRecord: (f, format) => readRecord(file(f), format),
@@ -490,6 +500,54 @@ function designDefaultsOf(value) {
     };
   });
 }
+// What the catalog takes as an icon (migration 012).
+const ICON_NAME = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const ICON_TYPES = ["image/svg+xml", "image/png"];
+const ICON_MAX_BYTES = 512 * 1024;
+function catalogImagesOf(value) {
+  const names = new Set();
+  return list(value.images).map((i) => {
+    object(i);
+    if (
+      typeof i.name !== "string" ||
+      !ICON_NAME.test(i.name) ||
+      names.has(i.name) ||
+      !ICON_TYPES.includes(i.contentType) ||
+      !SHA256.test(text(i.contentHash)) ||
+      !Number.isSafeInteger(i.byteLength) ||
+      i.byteLength < 1 ||
+      i.byteLength > ICON_MAX_BYTES
+    )
+      invalid();
+    names.add(i.name);
+    return {
+      name: i.name,
+      contentType: i.contentType,
+      contentHash: i.contentHash,
+      byteLength: i.byteLength,
+    };
+  });
+}
+
+/**
+ * DG-572 C7a: which of the backup's catalog icons come back, from `here` (name to the bare
+ * hash of the icon this server holds under it). An icon this server lacks comes back; one it
+ * holds with the same bytes is already here; one it holds with other bytes is refused, by
+ * name: an icon is never replaced or renamed.
+ */
+export function planCatalogImages({ images, here }) {
+  const restore = [],
+    refused = [];
+  let alreadyHere = 0;
+  for (const image of images) {
+    const found = here.get(image.name);
+    if (found === undefined) restore.push(image);
+    else if (`sha256:${found}` === image.contentHash) alreadyHere++;
+    else refused.push(image.name);
+  }
+  return { restore, alreadyHere, refused };
+}
+
 function tagsOf(labels) {
   try {
     return normalizeTagList(labels);

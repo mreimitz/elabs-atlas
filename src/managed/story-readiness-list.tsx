@@ -415,25 +415,30 @@ function ReadinessRow({
 
 /**
  * The list on a phone (≤ 480 px): a full-height sheet over the surface, closed with its own
- * close button or Escape.
+ * close button or Escape. DG-295 S2: the story page's sheet on a wider screen comes in from the
+ * right (`side`), so the page stays in view beside it.
  */
 export function ReadinessSheet({
   open,
   onOpenChange,
   children,
+  side = "bottom",
 }: {
   open: boolean;
   onOpenChange(open: boolean): void;
   children: ReactNode;
+  side?: "bottom" | "right";
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
-        side="bottom"
+        side={side}
         data-slot="readiness-sheet"
         className={cn(
-          // Stops under the app's header: the help mark stays on the dimmed header, not in the sheet.
-          "flex h-[calc(100dvh-3.5rem)] max-h-[calc(100dvh-3.5rem)] flex-col gap-4 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]",
+          side === "bottom"
+            ? // Stops under the app's header: the help mark stays on the dimmed header, not in the sheet.
+              "flex h-[calc(100dvh-3.5rem)] max-h-[calc(100dvh-3.5rem)] flex-col gap-4 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"
+            : "flex h-full w-full flex-col gap-4 p-4 sm:max-w-md",
         )}
       >
         <SheetHeader className="pr-8">

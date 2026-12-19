@@ -62,7 +62,13 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { Button, StatePanel, toast } from "@elabs-ai/components-ui";
+import {
+  Button,
+  StatePanel,
+  toast,
+  useIsMobile,
+} from "@elabs-ai/components-ui";
+import { StoryPageReadiness } from "./story-page-readiness"; // DG-295 S2
 import type { SceneSources, PresenterStructure } from "./scene-sources";
 import { PresenterStoryMap } from "../present/presenter-story-map";
 import {
@@ -611,6 +617,7 @@ function HostedExplore(props: StorySurfaceProps) {
     window.location.hash = studioHref;
   }, [view, session, studioHref, opened]);
   const version = opened.view ?? "publication-live";
+  const phone = useIsMobile();
   const play = usePlayLauncher({
     storyId: opened.storyId,
     session,
@@ -674,6 +681,16 @@ function HostedExplore(props: StorySurfaceProps) {
           />
         ) : null}
       </div>
+      {/* DG-295 S2: the More menu's Check readiness opens this sheet; an editor's only. */}
+      {studioHref ? (
+        <StoryPageReadiness
+          storyId={opened.storyId}
+          view={version}
+          manifest={opened.manifest}
+          studioHref={studioHref}
+          phone={phone}
+        />
+      ) : null}
     </PageFrame>
   );
 }

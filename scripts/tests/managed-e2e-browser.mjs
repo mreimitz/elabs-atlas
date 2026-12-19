@@ -99503,9 +99503,11 @@ async function storyStudioConflictWalk(origin, { admin }) {
  * editing rights were lost (403) leaves the studio read-only with "You can no longer edit this
  * story.", writes nothing, and Download a copy holds the unsaved change. A story whose manifest
  * cannot be read neither opens in Explore nor starts Present half-way: the page says "This story
- * could not be opened" with Try again, and Try again opens it.
+ * could not be opened" with Try again, and Try again opens it. S2 (owner decision 2026-12-19): an
+ * editor runs Check readiness from the story page's More menu, light and dark; the sheet lists
+ * the same rows, with Open in studio for the fix the studio makes; a reader (Chris) has no entry.
  */
-async function storyReadinessWalk(origin, { admin }) {
+async function storyReadinessWalk(origin, { admin, reader }) {
   const stamp = Date.now();
   const folderId = await personalRootId(admin);
   const publicRoot = await api(admin, "GET", "/api/v1/public?limit=50");
@@ -99713,6 +99715,60 @@ async function storyReadinessWalk(origin, { admin }) {
       },
     );
     await shot(admin, `readiness-linked-${name}`);
+
+    // S2: the story page's More menu runs the same check in a sheet over the page.
+    // A hash change alone keeps the open studio tab: reload so the page opens.
+    await admin.goto(`${origin}/#story/${hostId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    await expect(
+      admin
+        .locator('[data-slot="story-page"]')
+        .filter({ visible: true })
+        .first(),
+    ).toBeVisible({ timeout: 60000 });
+    await admin
+      .locator('[data-slot="document-file-menu"]:visible')
+      .first()
+      .click();
+    const pageItem = admin.locator('[data-story-menu="readiness"]');
+    await expect(pageItem).toHaveText("Check readiness", { timeout: 30000 });
+    const sheet = admin.locator('[data-slot="readiness-sheet"]');
+    const pageExec = sheet.locator('[data-readiness-route="rt-exec"]');
+    const pageRow = (stop) =>
+      pageExec.locator(`[data-readiness-row][data-stop="${stop}"]`);
+    const pageChecked = await responseTo(
+      admin,
+      answers("GET", (pathname) => pathname === readinessPath),
+      () => pageItem.click(),
+    );
+    await verify(
+      `Story page (${name}): an editor's Check readiness opens the sheet with the studio's rows`,
+      async () => {
+        check(
+          `Story page (${name}): the sheet's check answers 200`,
+          pageChecked.status() === 200,
+          pageChecked.status(),
+        );
+        await expect(sheet).toBeVisible({ timeout: 15000 });
+        await expect(pageRow(KEEP)).toHaveAttribute(
+          "data-class",
+          "source-changed",
+          { timeout: 30000 },
+        );
+        await expect(pageRow(KEEP)).toContainText("Open source");
+        await expect(pageRow(KEEP)).toContainText("Preview my story");
+        await expect(pageRow(DROP)).toHaveAttribute(
+          "data-class",
+          "unavailable",
+        );
+        await expect(pageRow(DROP)).toContainText("Open in studio");
+      },
+    );
+    await shot(admin, `readiness-page-${name}`);
+    await admin.keyboard.press("Escape");
+    await expect(sheet).toBeHidden({ timeout: 15000 });
   }
 
   // The author removes the stop, and the story is saved: the next check shows neither row.
@@ -99902,6 +99958,33 @@ async function storyReadinessWalk(origin, { admin }) {
       expect(opened.first()).toBeVisible({ timeout: 60000 }),
     );
   }
+  // S2: a reader never sees the entry. Chris reads the Public library story and may not edit it.
+  await reader.goto(`${origin}/#story/${sourceId}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await expect(
+    reader
+      .locator('[data-slot="story-page"]')
+      .filter({ visible: true })
+      .first(),
+  ).toBeVisible({ timeout: 60000 });
+  await reader
+    .locator('[data-slot="document-file-menu"]:visible')
+    .first()
+    .click();
+  await verify(
+    "Story page: a reader's More menu has no Check readiness",
+    async () => {
+      await expect(reader.locator('[data-story-menu="autoplay"]')).toBeVisible({
+        timeout: 30000,
+      });
+      await expect(reader.locator('[data-story-menu="readiness"]')).toHaveCount(
+        0,
+      );
+    },
+  );
+  await shot(reader, "readiness-page-reader");
+  await reader.keyboard.press("Escape");
   await admin.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
   await restoreTheme(admin, themeBefore);
 }
@@ -109163,8 +109246,9 @@ function walkSteps(origin) {
     admin(storyStudioConflictWalk, starter),
     // DG-295: readiness in the hosted studio (a report that cannot run, linked scenes Source
     // changed and Unavailable, a re-check after the fix), permission lost while editing, and a
-    // failed start in Explore and Present.
-    admin(storyReadinessWalk, starter),
+    // failed start in Explore and Present; S2: Check readiness from the story page's More menu,
+    // which Chris, a reader, does not see.
+    adminAndReader(storyReadinessWalk, starter),
     // DG-360: Edit opens the story page, which edits the title, description, routes and scenes.
     admin(storyPageEditWalk, starter),
     // DG-413: the story page's Flow tab in Edit (chooser, a route's stations, the shelf, Whole story).

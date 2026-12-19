@@ -137,6 +137,7 @@ import {
 import { PathCard } from "./path-card";
 import { useExternalDocuments } from "../state/external-documents";
 import { useStudioHref } from "../story-player/page/story-studio-link";
+import { StoryReadinessItem } from "../story-player/page/story-page-readiness"; // DG-295 S2
 import {
   ReaderBarActions,
   ReaderBarBack,
@@ -758,6 +759,11 @@ export function TopBar() {
         {promoteAction}
         {presentStoryId ? <StoryRehearseItem storyId={presentStoryId} /> : null}
         {presentStoryId ? <StoryAutoplayItem storyId={presentStoryId} /> : null}
+        {/* DG-295 S2 (owner decision 2026-12-19): the story page's Check readiness, for an
+          editor only (the item asks); in Edit the studio's Readiness tab is the one entry. */}
+        {presentStoryId && route.kind === "story" && !edit && !readerBar ? (
+          <StoryReadinessItem storyId={presentStoryId} />
+        ) : null}
         {readerBar ? <ReaderFollowUpItem model={readerBar} /> : null}
       </>
     ) : null;

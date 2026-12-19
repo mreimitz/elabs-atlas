@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-19T15:52:49Z"
+timestamp: "2026-12-19T20:21:18Z"
 status: "current"
 ---
 
@@ -2449,6 +2449,23 @@ Completed 2026-12-01. Roadmap item: [DG-399](/Roadmap/completed/DG-399-enterpris
 - `server/managed/`
 - `src/managed/setup/`
 - `src/settings/`
+
+### DG-400 — SCIM provisioning
+
+Completed 2026-12-19. Roadmap item: [DG-400](/Roadmap/completed/DG-400-scim-provisioning/item.md).
+
+**Shipped:** An identity provider provisions Atlas over SCIM 2.0 when single sign-on is configured: users are created, updated and deactivated (a deactivation blocks the person and revokes their sessions and personal API keys at once), SCIM groups decide admission and the administrator role by externalId, and administrators create, copy and revoke provisioning tokens under Administration → Provisioning (S0 to S4; last slice main 6f96f7cc9a; unit, PostgreSQL managed-scim and managed-better-auth, and walk step ssoProvisioningWalk 29/29 green)
+
+**Planned vs delivered:** SCIM counts as in use from the first provisioning token, not the first SCIM write, so the first token can sign out people who signed in through single sign-on; the create form says so and the sign-in screen waits until the secret's dialog closes (lead decision 2026-12-19, follow-up DG-617); The directory block is a separate table (subject_directory_blocks), not the suspension columns; Provisioning is its own Administration tab after Audit; The development server's single sign-on engine had no SCIM seam; S4 shares the production seam with it
+
+**Known gaps:** No limit on SCIM requests with a wrong token: the failed-authentication limiter proposed on 2026-12-01 was not built and is not in the contract (recorded in the threat model); The token limits (5 active; 1, 365 and 730 days) wait for the owner, and a live check that the pilot provider's group push sends a group externalId: both moved to DG-456; The administration list shows a SCIM-blocked person as active; the last administrator can be blocked by SCIM (the break-glass owner remains); mention and notification lookups include blocked people; The admission audit runs after the engine commit, so an Atlas failure there loses the audit (logged as scim-admission-audit-failed); the five-token cap is proven in unit tests only; the walk does not assert the creator's sign-out after Done
+
+**Where the code lives:**
+
+- `server/managed/identity-port/`
+- `server/managed/provisioning-tokens.mjs`
+- `src/settings/`
+- `src/managed/session-end.ts`
 
 ### DG-401 — Setup wizard on an empty database
 

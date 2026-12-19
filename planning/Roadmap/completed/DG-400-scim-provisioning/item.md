@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "SCIM provisioning"
 description: "An organization's identity provider creates, updates and deactivates Atlas accounts and group memberships over SCIM, so access ends when the person leaves."
 tags: ["roadmap", "DG-400"]
-timestamp: "2026-12-01T18:03:59Z"
-status: "active"
+timestamp: "2026-12-19T20:21:18Z"
+status: "done"
 depends_on: ["DG-399"]
 mcp: "excluded: SCIM is the identity provider's own interface, not a capability for a signed-in person; its 17 operations are the scim family of x-managed-mcp.exclusions (owner 2026-12-02, contract question 9), and the three provisioning-token operations are in the admin family (owner 2026-11-08)"
 ---
@@ -21,9 +21,9 @@ With single sign-on alone an account lives until someone removes it by hand. Pro
 
 ## Milestones
 
-- [ ] SCIM users: create, update, deactivate
-- [ ] SCIM groups mapped to admission and roles
-- [ ] A provisioning token, created and revoked by an administrator
+- [x] SCIM users: create, update, deactivate
+- [x] SCIM groups mapped to admission and roles
+- [x] A provisioning token, created and revoked by an administrator
 - [x] A deactivated person's sessions and personal API keys stop within the recheck window
 
 ## Acceptance
@@ -37,7 +37,7 @@ Taken from the contract draft `planning/Research/RS-35-open-source-distribution/
 
 ## Steps and checks
 
-The contract is written first (S0): [managed-platform-contract.md](../../../docs/managed-platform-contract.md), section "SCIM provisioning (DG-400, contract 1.57.0)". Each later slice lands with its own checks; nothing is built until S1. Lead decisions of 2026-12-01 (the owner may override them) and the open lead recommendations are marked there.
+The contract is written first (S0): [managed-platform-contract.md](../../../../docs/managed-platform-contract.md), section "SCIM provisioning (DG-400, contract 1.57.0)". Each later slice lands with its own checks; nothing is built until S1. Lead decisions of 2026-12-01 (the owner may override them) and the open lead recommendations are marked there.
 
 - [x] **S0, contract (2026-12-01).** Contract 1.57.0 (assigned by the supervisor at landing; DG-499 holds 1.56.0) reserves the `scimProvisioningToken` security scheme and the closed models `ProvisioningToken`, `ProvisioningTokenList`, `CreateProvisioningTokenRequest`, `CreatedProvisioningToken` and `ScimError`. Checks: `node --test scripts/tests/managed-contract.test.mjs` (new test "DG-400 SCIM provisioning: …": only SCIM routes may use the scheme and the root default never names it, the five models are closed with their full required lists, the secret and prefix patterns, the `scimType` values the plugin emits, a personal API key is not a provisioning secret) and the five version assertions. The operations stay in the contract document until S1 (below), because the contract tests accept an administration or identity operation only once it is mounted.
 - [x] **S1, plugin wiring, token operations and storage (built 2026-12-19, API placeholder 1.121.0).** Deferred from S0 and arriving here: the three token operations (`listProvisioningTokens`, `createProvisioningToken`, `revokeProvisioningToken`) and the SCIM operations in `schema/managed-api.v1.json`; the new action `admin.provisioning.manage` in the action registry and in `ADMINISTRATION_ACTIONS` (`server/managed/policy.mjs`); the token operations' rows in the `admin` family of `x-managed-mcp.exclusions` (with `pnpm mcp:reference --check`); their rows in `docs/managed-repeated-requests.md` (create: a second record; revoke: refused when repeated, 404; SCIM routes only if they enter the schema); a contract version bump. Also: `@better-auth/scim` pinned at exactly `1.7.29` in `package.json`; Atlas's adapter in front of the plugin (allowlist, Cookie 403, 262144-byte body limit 413, missing, malformed or `atlas_`-shaped token 401, hash lookup with constant-time compare, discovery included); `verifyBearerToken` as the second check; the engine user hook accepting a SCIM-created user; one add-only migration (first line `-- rollback: add-only`, number given at landing) with the plugin's `auth` tables, the asserted-email marker, the token table in `public` and the runtime role's grants. Checks:

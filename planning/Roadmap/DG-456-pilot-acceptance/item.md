@@ -61,6 +61,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] On a physical tablet with its pen, the owner draws 10 strokes and erases 10 on `wb-representative` with the palm resting: no stray marks, frame intervals within the stylus target by camera count, the pen feels right, and Smart assist fits strokes drawn by hand; recorded in a finding (from DG-535)
 - [ ] The owner opens and saves the formula conformance workbook once in Microsoft Excel, so its cached values are Excel's own; then the cached-value reader is written and the conformance test re-runs against them (98 % or more, every difference listed) (from DG-596)
 - [ ] The owner reads the chart formula conversion report from a copy of production before the conversion runs in production (from DG-596)
+- [ ] The owner confirms the SCIM provisioning-token limits: at most 5 active tokens, valid 1 to 730 days, 365 by default; an answer changes two constants, the server's (`server/managed/provisioning-tokens.mjs`) and the screen's (`PROVISIONING_TOKEN_RULES`, `src/settings/provisioning-client.ts`), and the contract's numbers (from DG-400)
 
 ### G-IDENTITY (real Entra, groups, sign-in)
 
@@ -74,6 +75,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] Google sign-in on a personal sign-in deployment works in a browser with a real Google OAuth client: an invited address gets an account and an Atlas session, an uninvited one is refused and leaves no account (from DG-397; the browser proof covers password, passkey, sign-out, invitations and account deletion, but no Google client exists for tests)
 - [ ] SAML single sign-on works with the organization's real enterprise SAML identity provider: metadata exchange, a signed assertion with the groups attribute, an admitted and a refused person (from DG-399; the negative tests against a local provider are covered by deliverable B1)
 - [ ] Before a personal sign-in deployment turns email and password owner-only, the owner checks who still signs in with a password (the query in `docs/managed-identity.md`): those people keep only a passkey they registered, because Google under the same address is refused and no migration path is built (from DG-509, owner 2026-12-01: accept, pilot note)
+- [ ] With the pilot's identity provider, its SCIM group push is checked to send a group `externalId`: Atlas matches the admission and administrator groups on `externalId` only, so without it nobody is admitted through single sign-on while SCIM is in use (the only sign is the `scim-group-unmatched` log line) (from DG-400)
 
 ### G-AZURE and G-DEPLOYMENT (live server, ingress, deployed checks, releases)
 

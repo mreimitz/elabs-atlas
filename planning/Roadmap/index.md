@@ -18,7 +18,6 @@
 * [Vendor profiles from public material: SAP (repo), AWS, Azure, GCP technical + visual; Databricks pill set; the organization deck's 11 diagrams reproduced side by side](DG-39-vendor-profiles/) - Browse vendor profiles from public material: sap (repo), aws, azure, gcp technical + visual; databricks pill set; the organization deck's 11 diagrams reproduced side by side.
 * [Convert the first edition from a fork to an edition repository](DG-394-convert-the-first-edition/) - Browse convert the first edition from a fork to an edition repository.
 * [PPTX export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses](DG-40-pptx-export/) - Browse pptx export with editable shapes (pptxgenjs): one slide per diagram or story step, both lenses.
-* [SCIM provisioning](DG-400-scim-provisioning/) - Browse scim provisioning.
 * [Run the Vercel deployment test](DG-404-run-the-vercel-deployment/) - Browse run the vercel deployment test.
 * [A follower device and a phone remote for a story](DG-455-phone-presenter-remote/) - Browse a follower device and a phone remote for a story.
 * [Pilot acceptance: the steps only the owner or a live system can do](DG-456-pilot-acceptance/) - Browse pilot acceptance: the steps only the owner or a live system can do.

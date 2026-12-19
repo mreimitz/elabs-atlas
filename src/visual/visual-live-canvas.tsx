@@ -58,6 +58,7 @@ import type { ResolvedStyle, StyleProfile } from "../style/types";
 import { buildVisualGraph } from "./build-visual-graph";
 import { layoutVisualLens } from "./lens-lane-grid";
 import { resolveVisual } from "./resolve-visual";
+import { visualFollowClasses } from "./follow-paint";
 import type { VisualLens } from "./visual-model";
 import { visualEdgeTypes, visualNodeTypes } from "./visual-node-types";
 
@@ -218,6 +219,8 @@ function VisualLiveFlow({
   }, [fitted, fit]);
   const drawable = built !== null && built.nodes.length > 0;
   const kind = diagramKind(ast);
+  // DG-599: the ground follows a content theme's `ground` role on the default canvas.
+  const ground = visualFollowClasses(profile, canvas)?.ground;
   return (
     <div
       ref={pane}
@@ -236,6 +239,7 @@ function VisualLiveFlow({
     >
       {drawable ? (
         <CanvasShell
+          className={ground}
           nodes={built.nodes}
           edges={built.edges}
           nodeTypes={visualNodeTypes}

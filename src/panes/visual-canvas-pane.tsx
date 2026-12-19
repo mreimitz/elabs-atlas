@@ -1,4 +1,5 @@
-import { useDiagramStyle } from "../style/react-style";
+import { useDiagramCanvas, useDiagramStyle } from "../style/react-style";
+import { visualFollowClasses } from "../visual/follow-paint";
 import { StoryBar } from "../story/story-bar";
 import {
   memo,
@@ -113,6 +114,11 @@ function VisualFlow({
 }: VisualFlowProps) {
   const { getNodes, fitView } = useReactFlow();
   const initialized = useNodesInitialized();
+  // DG-599: the ground follows a content theme's `ground` role on the default canvas.
+  const ground = visualFollowClasses(
+    useDiagramStyle().visual,
+    useDiagramCanvas(),
+  )?.ground;
   // DG-207-b: comment anchors name technical ids; this lens draws them as boxes and lanes.
   const resolveMark = useMemo(
     () =>
@@ -199,6 +205,7 @@ function VisualFlow({
 
   return (
     <CanvasShell
+      className={ground}
       nodes={built.nodes}
       edges={built.edges}
       nodeTypes={visualNodeTypes}

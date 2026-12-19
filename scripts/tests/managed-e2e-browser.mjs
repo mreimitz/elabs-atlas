@@ -87233,6 +87233,19 @@ function pdfMagentaFills(pdf) {
  * themed diagram nor the themed story's picture; the same holds for the lane radius and the
  * flow width.
  */
+/**
+ * DG-599: the diagram roles the walk's theme writes, which the visual lens of a diagram naming
+ * that theme paints under the application's (following) profile. Dark enough text on light
+ * fills and the reverse, so the lens stays legible in both schemes.
+ */
+const WALK_DIAGRAM_ROLES = {
+  ground: { light: "#F3EEE2", dark: "#17130C" },
+  zone: { light: "#E6DCC6", dark: "#2C2518" },
+  other: { light: "#FFF9EC", dark: "#3A3020" },
+  typography: { light: "#2E2210", dark: "#F5EBD7" },
+  muted: { light: "#5E4520", dark: "#D7BC8C" },
+};
+
 async function themeDiagramLookChecks(
   { admin },
   { who, suffix, themeName, designName, looklessDesign, made, open },
@@ -87337,8 +87350,8 @@ async function themeDiagramLookChecks(
   // The visual lens of a standalone diagram: its live canvas, the pills as elements.
   const PILLS = '[data-lens-pane="visual"] [data-slot="visual-processes"]';
   const BOXES = '[data-lens-pane="visual"] [data-slot="capability-box-title"]';
-  const openVisual = async (id) => {
-    await open(`#m/doc/${id}`, '[data-slot="lens-control"]', "light");
+  const openVisual = async (id, scheme = "light") => {
+    await open(`#m/doc/${id}`, '[data-slot="lens-control"]', scheme);
     await admin
       .locator('[data-slot="lens-control"]')
       .getByRole("radio", { name: "Visual view (L)", exact: true })
@@ -87401,6 +87414,75 @@ async function themeDiagramLookChecks(
       themedShape.widths.every((width) => width === "5px"),
     `default: radius ${plainShape.radius}, flows ${plainShape.widths.join(" ") || "none"}; themed: radius ${themedShape.radius}, flows ${themedShape.widths.join(" ") || "none"}`,
   );
+
+  // DG-599: the visual lens's colours as painted, as bytes, and the application tokens the
+  // following classes fall back to, read where they apply.
+  const lensPaint = () =>
+    admin.evaluate(() => {
+      const paint = (value) => {
+        const ctx = document.createElement("canvas").getContext("2d");
+        ctx.fillStyle = value;
+        ctx.fillRect(0, 0, 1, 1);
+        return Array.from(ctx.getImageData(0, 0, 1, 1).data).slice(0, 3);
+      };
+      const pane = document.querySelector('[data-lens-pane="visual"]');
+      const at = (slot) => pane?.querySelector(`[data-slot="${slot}"]`);
+      const lane = at("lane-panel");
+      const title = at("lane-panel-title");
+      const box = at("capability-box");
+      const ground = at("canvas-shell");
+      if (!lane || !title || !box || !ground) return null;
+      const token = (name) =>
+        paint(getComputedStyle(box).getPropertyValue(name).trim());
+      return {
+        zone: paint(getComputedStyle(lane).backgroundColor),
+        muted: paint(getComputedStyle(title).color),
+        other: paint(getComputedStyle(box).backgroundColor),
+        typography: paint(getComputedStyle(box).color),
+        ground: paint(getComputedStyle(ground).backgroundColor),
+        tokens: {
+          zone: token("--color-surface-muted"),
+          muted: token("--color-muted-foreground"),
+          other: token("--color-card"),
+          typography: paint(getComputedStyle(box.parentElement).color),
+          ground: token("--color-canvas"),
+        },
+      };
+    });
+  const hexBytes = (hex) =>
+    [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+  const near = (a, b) => a.every((value, at) => Math.abs(value - b[at]) <= 1);
+  const ROLES = Object.keys(WALK_DIAGRAM_ROLES);
+  for (const scheme of ["light", "dark"]) {
+    await openVisual(themed.id, scheme);
+    const painted = await lensPaint();
+    check(
+      `${who}, ${scheme}: the visual lens of a diagram naming the theme paints the theme's diagram roles: lane (zone), lane title (muted), box (other), box text (typography), ground (DG-599)`,
+      painted !== null &&
+        ROLES.every((role) =>
+          near(painted[role], hexBytes(WALK_DIAGRAM_ROLES[role][scheme])),
+        ),
+      painted === null
+        ? "the lens drew no lane, box or ground"
+        : ROLES.map(
+            (role) =>
+              `${role} ${painted[role]} against ${hexBytes(WALK_DIAGRAM_ROLES[role][scheme])}`,
+          ).join("; "),
+    );
+    await openVisual(plain.id, scheme);
+    const control = await lensPaint();
+    check(
+      `${who}, ${scheme}: the visual lens of the same diagram on the default theme keeps the application's colours (DG-599)`,
+      control !== null &&
+        ROLES.every((role) => near(control[role], control.tokens[role])),
+      control === null
+        ? "the lens drew no lane, box or ground"
+        : ROLES.map(
+            (role) =>
+              `${role} ${control[role]} against ${control.tokens[role]}`,
+          ).join("; "),
+    );
+  }
 
   // A story's slide draws its diagram as a picture: the process is a word in that picture's SVG.
   const PICTURE = 'figure[data-embed="diagram"] img';
@@ -87687,7 +87769,12 @@ async function themedDiagramWalk(origin, { admin, reader }) {
         // DG-550 (D2): a diagram look. The shipped profiles follow the application's theme, so
         // the look's colours are not drawn; its other fields are: the visual lens shows no
         // process pills, square lane panels and data flows five pixels wide.
+        // DG-599: and the diagram roles the visual lens follows, a colour each per scheme.
         "diagram:",
+        ...Object.entries(WALK_DIAGRAM_ROLES).map(
+          ([role, { light, dark }]) =>
+            `  ${role}: { light: "${light}", dark: "${dark}" }`,
+        ),
         "  visual:",
         "    pills: { enabled: false }",
         "    zones: { radius: 0 }",

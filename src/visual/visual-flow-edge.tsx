@@ -1,4 +1,5 @@
-import { useDiagramStyle } from "../style/react-style";
+import { useDiagramCanvas, useDiagramStyle } from "../style/react-style";
+import { visualFollowClasses } from "./follow-paint";
 import { profileShape } from "../style/profile-paint";
 import {
   FlowEdgePath,
@@ -85,6 +86,8 @@ function BudgetLabel({ budget }: { budget: LabelBudget }) {
 export function VisualFlowLabel({ data }: { data: VisualFlowEdgeData }) {
   const { visual: profile } = useDiagramStyle();
   const fixed = !profile.ground.followTheme;
+  // DG-599: the matte matches the ground, which follows a content theme's `ground` role.
+  const ground = visualFollowClasses(profile, useDiagramCanvas())?.ground;
   const protocols = data.protocols ?? [];
   const budget = labelBudget(data);
   const title =
@@ -123,11 +126,12 @@ export function VisualFlowLabel({ data }: { data: VisualFlowEdgeData }) {
       data-slot="visual-flow-label"
       // A budgeted label's hover card sits inside this transformed box, so it must not clip
       // (as with the protocol chips); the rule already sized the label to its corridor.
-      className={
+      className={cn(
         protocols.length || budget
           ? "pointer-events-auto absolute z-10 flex min-w-0 items-center gap-1 rounded-md bg-canvas px-1 text-meta text-foreground"
-          : "pointer-events-auto absolute z-10 flex min-w-0 items-center gap-1 overflow-hidden rounded-md bg-canvas px-1 text-meta text-foreground"
-      }
+          : "pointer-events-auto absolute z-10 flex min-w-0 items-center gap-1 overflow-hidden rounded-md bg-canvas px-1 text-meta text-foreground",
+        ground,
+      )}
       title={protocols.length || budget ? undefined : title}
       style={{
         ...(protocols.length

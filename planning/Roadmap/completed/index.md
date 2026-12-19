@@ -489,6 +489,7 @@
 * [A document design decorates the closing band](DG-581-closing-band-artwork/) - Browse a document design decorates the closing band.
 * [Sharing changes get their turn under load](DG-582-sharing-changes-turn-under-load/) - Browse sharing changes get their turn under load.
 * [One formula language for all Atlas assets](DG-596-formula-language/) - Browse one formula language for all atlas assets.
+* [The visual lens follows a content theme's diagram roles](DG-599-visual-lens-follows-theme/) - Browse the visual lens follows a content theme's diagram roles.
 * [YAML and API compatibility, migrations, and frozen corpus](DG-60-dialect-compatibility/) - Browse yaml and api compatibility, migrations, and frozen corpus.
 * [Theme typeface reaches story slides](DG-600-theme-typeface-reaches-story/) - Browse theme typeface reaches story slides.
 * [Managed contract, corpus, browser, and migration CI gates](DG-61-product-ci/) - Browse managed contract, corpus, browser, and migration ci gates.

@@ -6,7 +6,7 @@ import {
   Badge,
   cn,
 } from "@elabs-ai/components-ui";
-import { useDiagramStyle } from "../style/react-style";
+import { useDiagramCanvas, useDiagramStyle } from "../style/react-style";
 import { profileShape, type ProfileShape } from "../style/profile-paint";
 import { lazy, Suspense, useState } from "react";
 import { createPortal } from "react-dom";
@@ -26,6 +26,7 @@ import { soleMemberOf } from "./sole-member";
 import { lensActions, useLens } from "../shell/lens-store";
 import type { CapabilityBoxNodeType } from "./visual-node-data";
 import { OUTSIDE_BOUNDARY_CAPTION } from "./visual-model";
+import { visualFollowClasses } from "./follow-paint";
 
 // Lazy: the card imports the diagram store, which a static import here would pull into a cycle.
 const BoxDetailsCard = lazy(() => import("./box-details-card"));
@@ -53,6 +54,8 @@ function iconVariant(
 export function CapabilityBoxNode({ data }: NodeProps<CapabilityBoxNodeType>) {
   const { visual: profile, hero } = useDiagramStyle();
   const fixed = !profile.ground.followTheme;
+  // DG-599: a content theme's `other`, `typography` and `muted` roles, where it departs.
+  const follow = visualFollowClasses(profile, useDiagramCanvas());
   // DG-550: title, icon and bullet as the profile, or a theme's look under the app's colours, set.
   const shape = profileShape(profile);
   const paint =
@@ -179,6 +182,10 @@ export function CapabilityBoxNode({ data }: NodeProps<CapabilityBoxNodeType>) {
             // keeping whichever comes LAST.
             !fixed && zoneVariants({ owner, kind: "generic", fill, capped }),
             !fixed && zoneBodyVariants({ owner }),
+            // DG-599: after the zone classes, so tailwind-merge keeps this fill over the rung's;
+            // a SaaS box keeps its hatch and no fill, as `zoneVariants` gives it.
+            follow?.boxFill(owner === "saas" ? null : fill),
+            follow?.boxText,
             data.boundaryOf && "border-dashed",
             data.summary && "justify-center",
             // The node is deliberately not selectable/draggable/connectable, so React Flow's
@@ -257,7 +264,11 @@ export function CapabilityBoxNode({ data }: NodeProps<CapabilityBoxNodeType>) {
           ) : null}
           {data.owner === "unowned" ? (
             <span
-              className={cn("text-meta", !fixed && "text-muted-foreground")}
+              className={cn(
+                "text-meta",
+                !fixed && "text-muted-foreground",
+                follow?.muted,
+              )}
             >
               {BOX_LABELS.unowned}
             </span>

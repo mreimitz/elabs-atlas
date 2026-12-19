@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-19T10:23:33Z"
+timestamp: "2026-12-19T10:44:22Z"
 status: "current"
 ---
 
@@ -1264,6 +1264,21 @@ Completed 2026-12-18. Roadmap item: [DG-581](/Roadmap/completed/DG-581-closing-b
 
 - `src/managed/document-export/designs/`
 - `server/managed/document-design.mjs`
+
+### DG-599 — The visual lens follows a content theme's diagram roles
+
+Completed 2026-12-19. Roadmap item: [DG-599](/Roadmap/completed/DG-599-visual-lens-follows-theme/item.md).
+
+**Shipped:** A diagram's visual lens drawn with a theme-following profile inside a story or document now paints its ground, lanes, boxes, box text and muted captions from the content theme's diagram roles (ground, zone, other, typography, muted), as the marketecture drawing does; on the default theme, a fixed profile or a dark canvas every colour stays as before. Evidence: scripts/tests/visual-follow-theme.test.mjs 6/6 (three rendered tests fail without the wiring), hosted walk step themedDiagramWalk green in light and dark (2026-12-19).
+
+**Planned vs delivered:** The browser proof is the hosted walk step themedDiagramWalk, whose theme now writes the five diagram roles, not the DG-324 harness or visualRoundTripWalk: the latter drives the document visual editor, not a diagram's visual lens. The milestone was reworded to say so.
+
+**Known gaps:** Edges, box borders and process pills take no theme role, as in the marketecture paint. A SaaS box keeps its hatch and no fill. A frameless canvas keeps a transparent ground.
+
+**Where the code lives:**
+
+- `src/visual/`
+- `src/panes/`
 
 ### DG-600 — Theme typeface reaches story slides
 

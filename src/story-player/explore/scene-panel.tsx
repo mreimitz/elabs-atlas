@@ -62,6 +62,7 @@ export const SCENE_PANEL_LABELS = {
   duplicateAnimate: "Duplicate and animate",
   cover: "Set as cover",
   uncover: "Use the default cover",
+  makeShared: "Make shared section…",
   hideEverywhere: "Hide everywhere",
   hideEverywhereHelp: "Off every route; it stays as a backup scene.",
   visibility: (route: string) => `On ${route}`,
@@ -89,6 +90,11 @@ export interface SceneEditActions extends PageEditActions {
   onEditScene(key: SceneKey): void;
   onAddDetailScene(from: SceneKey, label: string): void;
   onDuplicate(key: SceneKey, autoAnimate: boolean): void;
+  /**
+   * DG-612: opens "Make shared section" with this scene chosen, so the routes and scenes pages
+   * reach it as the whole story's map does (DG-294). Left out, the menus do not offer it.
+   */
+  onMakeShared?(key: SceneKey): void;
 }
 
 function SceneMenu({

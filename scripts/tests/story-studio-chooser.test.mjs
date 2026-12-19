@@ -641,3 +641,115 @@ test("chooser: a failed search is a destructive alert with no eyebrow and one Tr
   assert.equal(inDialog("chooser-load-failed"), null);
   await view.unmount();
 });
+
+// DG-612: the pilot with a second, explicit route, so the story's scenes can be added to it.
+const PILOT = read("tests/fixtures/stories/concept-data-to-decisions.md");
+const TWO = PILOT.replace(
+  "      stops: [s-open, s-overview, s-value, s-demo, s-evidence, s-next]\n",
+  [
+    "      stops: [s-open, s-overview, s-value, s-demo, s-evidence, s-next]",
+    "    - title: Technical deep dive",
+    "      id: rt-tech",
+    "      stops: [s-open, s-arch, s-engine, s-demo, s-next]",
+    "",
+  ].join("\n"),
+);
+
+test("DG-612 chooser: Existing stop comes first and lists the scenes the route does not take", async () => {
+  assert.notEqual(TWO, PILOT, "the second route is written into the pilot");
+  const { context } = contextOf(TWO);
+  const view = await render(
+    chooserElement({ at: at("s-arch", "rt-tech"), context }),
+  );
+  await settle(20);
+  const kinds = [
+    ...document.querySelectorAll(
+      '[data-slot="studio-chooser"] [data-slot="chooser-kinds"] [data-kind]',
+    ),
+  ];
+  assert.equal(kinds[0]?.getAttribute("data-kind"), "existing");
+  assert.equal(kinds[0].getAttribute("data-state"), "on", "chosen by default");
+  const list = inDialog("chooser-existing-list");
+  assert.ok(list, "the existing scenes are listed");
+  const ids = [...list.querySelectorAll("[data-existing]")].map((el) =>
+    el.getAttribute("data-existing"),
+  );
+  assert.deepEqual(ids, [
+    "s-overview",
+    "s-value",
+    "s-evidence",
+    "s-security",
+    "s-query",
+  ]);
+  const value = list.querySelector('[data-existing="s-value"]');
+  assert.match(
+    value.querySelector('[data-slot="chooser-existing-routes"]').textContent,
+    /^On .+/,
+    "says which routes it is on",
+  );
+  const security = list.querySelector('[data-existing="s-security"]');
+  assert.match(security.textContent, /On no route yet/);
+  assert.equal(inDialog("chooser-add").disabled, true, "nothing chosen yet");
+  await view.unmount();
+});
+
+test("DG-612 chooser: search narrows the list; Add to route puts the scene right after the point", async () => {
+  const { context, calls } = contextOf(TWO);
+  const view = await render(
+    chooserElement({ at: at("s-arch", "rt-tech"), context }),
+  );
+  await settle(20);
+  const list = () => inDialog("chooser-existing-list");
+  await type(inDialog("chooser-existing-search"), "security");
+  const shown = [...list().querySelectorAll("[data-existing]")].map((el) =>
+    el.getAttribute("data-existing"),
+  );
+  assert.deepEqual(shown, ["s-security"], "the search narrows the list");
+  await type(inDialog("chooser-existing-search"), "zz no such scene");
+  assert.equal(list(), null);
+  assert.match(inDialog("chooser-existing-state").textContent, /No stop/);
+  await type(inDialog("chooser-existing-search"), "");
+  await click(list().querySelector('[data-existing="s-value"]'));
+  assert.equal(inDialog("chooser-add").disabled, false);
+  assert.match(inDialog("chooser-add").textContent, /Add to route/);
+  await click(inDialog("chooser-add"));
+  assert.equal(calls.apply.length, 1);
+  const add = calls.apply[0].operations.find((op) => op.op === "addStop");
+  assert.deepEqual(
+    { route: add.route, stop: add.stop, at: add.at },
+    { route: "rt-tech", stop: "s-value", at: 2 },
+  );
+  assert.deepEqual(calls.select, ["s-value"]);
+  await view.unmount();
+});
+
+test("DG-612 chooser: a slides-only story (its route takes every slide) offers no Existing stop", async () => {
+  const slides =
+    "---\ntitle: Slides\n---\n\n--- {#s-a}\n# A\n\n--- {#s-b}\n# B\n";
+  const { context } = contextOf(slides);
+  const view = await render(chooserElement({ at: at("s-a"), context }));
+  await settle(20);
+  // Booleans, not elements: a failed equal on a DOM element would print the whole page.
+  assert.equal(
+    Boolean(document.querySelector('[data-kind="existing"]')),
+    false,
+  );
+  assert.equal(
+    document.querySelector('[data-kind="slide"]')?.getAttribute("data-state"),
+    "on",
+  );
+  await view.unmount();
+});
+
+test("DG-612 chooser: a story with routes of its own offers its other scenes for the main route", async () => {
+  const { context } = contextOf(MIXED);
+  const view = await render(chooserElement({ at: at("sc-arch"), context }));
+  await settle(20);
+  assert.equal(
+    document
+      .querySelector('[data-kind="existing"]')
+      ?.getAttribute("data-state"),
+    "on",
+  );
+  await view.unmount();
+});

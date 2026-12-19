@@ -5,6 +5,7 @@ import type {
 } from "./story-source.mjs";
 
 export const UNTITLED_SLIDE: string;
+export function holdsTemplateToken(text: string | null | undefined): boolean;
 export function layoutDisplayName(id: string): string;
 export function plainSlideText(text: string): string;
 export function firstNodeText(

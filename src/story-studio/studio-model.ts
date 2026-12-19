@@ -11,6 +11,7 @@
  * unplaced on a row below. A placement never changes navigation; navigation never reads it.
  */
 import {
+  holdsTemplateToken,
   slideShownName,
   UNTITLED_SLIDE,
 } from "../../server/managed/story-slide-name.mjs";
@@ -626,7 +627,8 @@ export function titleOf(model: StudioModel, id: string): string {
   const scene = story?.scenes.find((s) => s.id === id);
   const section = story?.sections.find((s) => s.id === id);
   const title = plainTitle(scene?.title ?? section?.title ?? "").trim();
-  if (title) return title;
+  // DG-612: a template's raw `{{title}}` is no title; the place goes by its other names.
+  if (title && !holdsTemplateToken(title)) return title;
   if (scene?.type === "slide")
     return model.slideNames?.get(id) ?? UNTITLED_SLIDE;
   if (story && scene)

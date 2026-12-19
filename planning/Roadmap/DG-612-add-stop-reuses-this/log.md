@@ -1,0 +1,10 @@
+# Add stop reuses this story's scenes and shared sections Update Log
+
+## 2026-12-19
+
+* **Initialization**: Created roadmap item [item.md](item.md).
+* **Split** (supervisor, 2026-12-19): owner decisions A and B plus the raw `{{title}}` cover heading are this item; decisions C and D (scenes and whole routes from other stories, live) are DG-613, which waits for DG-294 and DG-293.
+* **Build**: `existingStops` and `existingStopPlan` (`src/story-studio/page-plans.ts`) list the scenes and sections a named route does not take, with the routes each is on, and place the chosen one after the + point (first when there is none, last when the point is off the route), with the main route's continues following. The chooser's new first kind, Existing scene, shows them as pictures with search; a slides-only story's implicit route takes every slide, so the kind is not shown there. The story page now gives the chooser the hosted section library (Shared section) and its pictures, and opens Make shared section from a frame's or a Scenes-tab card's More menu. A text holding a `{{…}}` token is never a scene's shown name; renaming the story fills `{{title}}` in its slides in the same undo step.
+* **Finding**: `tests/fixtures/stories/minimal-mixed.md` has two named routes, so its chooser opens on Existing scene; every existing test and walk step chooses its kind explicitly, except two standalone browser scripts (not run by the gate or CI), which now choose New slide or accept six kinds.
+* **Naming**: the stop-noun guard (owner decision 2026-11-09, N1: authors see "stop" in the studio, never "scene") reads the chooser's labels, so decision A's "Existing scene" ships as **Existing stop**, with "Find a stop", "Stops not on …" and "No stop matches.". The behaviour is decision A's, unchanged.
+* **Walk** (2026-12-19): the first walk of `storyRouteMapEditWalk` failed on the walk's own premise: an earlier step of the same walk ticks `s-value` onto `rt-tech`, so Existing stop rightly left it out. The check now adds `s-overview` and also asserts `s-value` is not offered; the step then passed 30 of 30 on main `24cc6d0d8`.

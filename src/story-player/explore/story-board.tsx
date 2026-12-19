@@ -44,6 +44,7 @@ import {
   ChevronRight,
   Ellipsis,
   ImageIcon,
+  Layers,
   Sparkles,
   GitBranch,
   Pencil,
@@ -1024,6 +1025,18 @@ export function StoryBoard({
                           picture={picture}
                         />
                       </button>
+                      {/* DG-612: the same More as a route's frame, so its scene actions (Make
+                          shared section among them) are reached from the Scenes tab too. */}
+                      {editing && !card.restricted ? (
+                        <div className="sb-tools">
+                          <FrameMore
+                            sceneKey={card.key}
+                            title={card.title}
+                            slide={card.type === "slide"}
+                            api={api}
+                          />
+                        </div>
+                      ) : null}
                       <h4 className="sb-cap">{card.title}</h4>
                       {card.kind ? (
                         <p className="sb-kind">{card.kind}</p>
@@ -1749,6 +1762,15 @@ function FrameMoreItems({
         <ImageIcon aria-hidden />
         {cover ? SCENE_PANEL_LABELS.uncover : SCENE_PANEL_LABELS.cover}
       </DropdownMenuItem>
+      {edit.onMakeShared ? (
+        <DropdownMenuItem
+          data-board-menu="make-shared"
+          onSelect={() => edit.onMakeShared?.(sceneKey)}
+        >
+          <Layers aria-hidden />
+          {SCENE_PANEL_LABELS.makeShared}
+        </DropdownMenuItem>
+      ) : null}
       <DropdownMenuSeparator />
       <DropdownMenuItem
         data-board-menu="earlier"

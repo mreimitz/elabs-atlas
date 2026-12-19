@@ -8,7 +8,10 @@
  * position on a route is "after the route's stops that sit in earlier columns". A change to the
  * main route's stops runs through `followMainLine`, so its continues follow as on the story map.
  */
-import type { StoryRoute } from "../../server/managed/story-envelope.mjs";
+import type {
+  StoryRoute,
+  StorySceneType,
+} from "../../server/managed/story-envelope.mjs";
 import type { AnyStoryOperation } from "../spec/story-ops/dispatch";
 import {
   mergeRouteOrder,
@@ -108,6 +111,86 @@ export function addStopAtPlan(
   return {
     operations: following(text, [
       { op: "addStop", route: routeId, stop: key, at },
+    ]),
+    done: ROUTE_LABELS.addedStop(titleOf(model, key), routeName(model, route)),
+  };
+}
+
+/** A scene or section of this story the Add stop dialog offers to put on a route (DG-612). */
+export interface ExistingStop {
+  readonly id: string;
+  readonly title: string;
+  /** The scene's type, or "section" for a section, for its picture's fallback mark. */
+  readonly type: StorySceneType | "section";
+  /** The names of the routes it is already on, in the story's order. */
+  readonly routes: readonly string[];
+}
+
+/** The route the Add stop dialog adds to: the named one, else the story's default. */
+const insertRouteOf = (
+  model: StudioModel,
+  routeId: string | null,
+): StoryRoute | null =>
+  (routeId ? routeOf(model, routeId) : null) ?? model.route ?? null;
+
+/**
+ * DG-612: the story's own top-level scenes and sections that are not on the route yet, in story
+ * order, each with the routes it is already on. Reuse is the point of routes: the same scene told
+ * again in another order. An implicit route (a slides-only story) takes every slide already.
+ */
+export function existingStops(
+  model: StudioModel,
+  routeId: string | null,
+): ExistingStop[] {
+  const story = model.story;
+  const route = insertRouteOf(model, routeId);
+  if (!story || !route?.id || implicit(route)) return [];
+  const taken = new Set(route.stops);
+  const named = story.routes.filter((r) => r.id && !implicit(r));
+  const onRoutes = (id: string) =>
+    named.filter((r) => r.stops.includes(id)).map((r) => routeName(model, r));
+  const entries: ExistingStop[] = [
+    ...story.scenes.flatMap((s) => (s.id ? [{ id: s.id, type: s.type }] : [])),
+    ...story.sections.flatMap((s) =>
+      s.id ? [{ id: s.id, type: "section" as const }] : [],
+    ),
+  ]
+    .filter(({ id }) => !taken.has(id) && canStop(model, id))
+    .map(({ id, type }) => ({
+      id,
+      type,
+      title: titleOf(model, id),
+      routes: onRoutes(id),
+    }));
+  return entries;
+}
+
+/**
+ * DG-612: the plan that puts an existing scene on the route at the dialog's insertion point: right
+ * after `at.after` (or its top-level section) when the route holds it, first when `after` is null,
+ * else at the route's end. The main route's continues follow, as for every stop change.
+ */
+export function existingStopPlan(
+  text: string,
+  model: StudioModel,
+  at: { after: string | null; route: string | null },
+  key: string,
+): Plan | string | null {
+  const route = insertRouteOf(model, at.route);
+  if (!route?.id || implicit(route)) return null;
+  if (!canStop(model, key)) return PAGE_PLAN_LABELS.notAStop;
+  if (route.stops.includes(key))
+    return PAGE_PLAN_LABELS.onRoute(
+      titleOf(model, key),
+      routeName(model, route),
+    );
+  const after =
+    at.after === null ? -1 : route.stops.indexOf(topLevelOf(model, at.after));
+  const position =
+    at.after === null ? { at: 0 } : after >= 0 ? { at: after + 1 } : {};
+  return {
+    operations: following(text, [
+      { op: "addStop", route: route.id, stop: key, ...position },
     ]),
     done: ROUTE_LABELS.addedStop(titleOf(model, key), routeName(model, route)),
   };

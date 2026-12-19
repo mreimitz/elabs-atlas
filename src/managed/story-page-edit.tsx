@@ -37,6 +37,8 @@ import type { StorylinePageEdit } from "../story-player/explore/storyline-page";
 import type { OpeningTab } from "../story-player/explore/explore-session";
 import type { BoardFlow } from "../story-player/explore/story-board-flow";
 import { WHOLE_STORY } from "../story-player/explore/story-board-flow-model";
+import { Dialog } from "@elabs-ai/components-ui";
+import { MakeSectionDialog } from "../story-studio/section-studio";
 import { StudioMap } from "../story-studio/studio-map";
 import { studioUndoToast } from "../story-studio/studio-toast";
 import {
@@ -92,6 +94,7 @@ import { studioActions, useStudioState } from "../story-studio/studio-store";
 import { studioRefusedToast } from "../story-studio/studio-toast";
 import { offeredTransitions } from "../design/transition-model";
 import { managedPath } from "../state/managed-path";
+import { fillPlaceholder } from "./document-placeholders";
 import {
   managedEditing,
   useManagedEditing,
@@ -99,7 +102,11 @@ import {
 import { applyManagedDocumentRename } from "./rename-effects";
 import { managedClient, managedNavActions } from "./store";
 import { renameStoryInLibrary } from "./story-library-title";
-import { documentHref, findStudioAssets } from "./story-section-library";
+import {
+  createHostedSectionLibrary,
+  documentHref,
+  findStudioAssets,
+} from "./story-section-library";
 import {
   chooserLayouts,
   hostedCardExtensions,
@@ -590,8 +597,25 @@ export function StoryPageEditor({
       findStudioAssets(reads.current, query, signal),
     [],
   );
+  // DG-612: the shared sections the person may read, so Add stop offers "Shared section" here as
+  // the whole story's map does (DG-294).
+  const library = useMemo(
+    () =>
+      createHostedSectionLibrary({
+        storyId,
+        reads: reads.current,
+        onChange: () => {},
+      }),
+    [storyId],
+  );
+  useEffect(
+    () => library.update(text, headManifest),
+    [library, text, headManifest],
+  );
 
   const [renameRoute, setRenameRoute] = useState<string | null>(null);
+  // DG-612: the scene "Make shared section…" was chosen on, from a frame's or a card's More.
+  const [makeShared, setMakeShared] = useState<string | null>(null);
   const contract =
     template.status === "ready" ? template.template.contract : null;
   const main = studio.route;
@@ -759,13 +783,23 @@ export function StoryPageEditor({
         ),
       description,
       onTitle: (next) => {
-        if (
-          !apply(
-            [{ op: "setFrontmatter", set: { title: next } }],
-            STORY_PAGE_LABELS.rename,
-          )
-        )
+        // DG-612: a story started without a name keeps its template's `{{title}}` on the cover;
+        // naming it fills every one, in the same undo step as the name.
+        const named = studioActions.apply(
+          path,
+          text,
+          [{ op: "setFrontmatter", set: { title: next } }],
+          STORY_PAGE_LABELS.rename,
+          onSourceEdit,
+          undefined,
+          next.trim()
+            ? (after) => fillPlaceholder(after, "title", next.trim())
+            : undefined,
+        );
+        if (!named.ok) {
+          refuse(named.message);
           return;
+        }
         // Owner decision 2026-11-19: the library shows the same name as the page.
         if (documentId && next.trim() && next.trim() !== documentTitle)
           void renameStoryInLibrary(
@@ -1035,6 +1069,7 @@ export function StoryPageEditor({
           ],
           STORY_PAGE_LABELS.addDetail,
         ),
+      onMakeShared: (id) => setMakeShared(id),
       onDuplicate: (id, autoAnimate) =>
         void apply(
           [
@@ -1238,7 +1273,23 @@ export function StoryPageEditor({
         layouts={layouts}
         findAssets={findAssets}
         assetHref={assetHref}
+        sections={library}
+        picture={picture}
       />
+      <Dialog
+        open={makeShared !== null}
+        onOpenChange={(open) => {
+          if (!open) setMakeShared(null);
+        }}
+      >
+        {makeShared !== null ? (
+          <MakeSectionDialog
+            context={flowContext}
+            initial={[makeShared]}
+            onClose={() => setMakeShared(null)}
+          />
+        ) : null}
+      </Dialog>
     </>
   );
 }

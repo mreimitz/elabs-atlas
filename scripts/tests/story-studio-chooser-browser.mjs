@@ -279,6 +279,8 @@ await check(
       query: "fixture=pilot&assets=fail",
     });
     await addAfter(page, "s-layer");
+    // DG-612: a story with routes of its own opens on Existing stop; the slide is chosen.
+    await chooseKind(page, "slide");
     await dialog(page)
       .locator('[data-slot="chooser-slide-title"]')
       .fill("Kept title");

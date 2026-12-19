@@ -3,6 +3,9 @@
  * Add after, the empty map, the toolbar). It plugs into the studio through `onInsert`
  * (`useStudioChooser`) and offers, at the insertion point:
  *
+ * - DG-612: a scene or section this story already has, when the route is a named one and the
+ *   scene is not on it yet: reuse in another order is what routes are for. It comes first, and
+ *   is what the dialog opens on when there is one to add;
  * - a new slide, with a layout from the story's template;
  * - an existing Atlas asset as a full-stage scene (diagram, illustration, chart, document
  *   excerpt, image), or, when the point follows a slide and the asset is a diagram or a document, inside
@@ -37,7 +40,14 @@ import {
   Tree,
   type TreeNode,
 } from "@elabs-ai/components-ui";
-import { ExternalLink, Link2, Lock, Search, X } from "lucide-react";
+import {
+  ExternalLink,
+  Link2,
+  Lock,
+  Search,
+  SquareStack,
+  X,
+} from "lucide-react";
 import { StudioFailed, TRY_AGAIN } from "./studio-failed";
 import {
   useCallback,
@@ -82,6 +92,12 @@ import {
   type SectionLibrary,
 } from "./section-model";
 import { followMainLine } from "./map-drop";
+import {
+  existingStopPlan,
+  existingStops,
+  type ExistingStop,
+} from "./page-plans";
+import { ScenePreview } from "../story-player/explore/scene-preview";
 
 /** An Atlas asset the chooser may offer. */
 export interface ChooserAsset {
@@ -143,6 +159,11 @@ export interface StudioChooserProps {
    * "Shared section" as a kind of its own.
    */
   sections?: SectionLibrary;
+  /**
+   * DG-612: a scene's picture, as the story page draws it (`ScenePicture`); without it an existing
+   * scene shows its kind's mark.
+   */
+  picture?(key: string, width: number): React.ReactNode;
 }
 
 export const CHOOSER_LABELS = {
@@ -151,6 +172,16 @@ export const CHOOSER_LABELS = {
   after: (title: string, route: string) =>
     `Adds after “${title}” on “${route}”.`,
   kinds: "What to add",
+  existing: "Existing stop",
+  existingSearch: "Find a stop",
+  existingSearchPlaceholder: "Search this story's stops",
+  existingResults: (route: string) => `Stops not on “${route}”`,
+  existingAllOn: (route: string) =>
+    `Every stop of this story is already on “${route}”.`,
+  existingNone: "No stop matches.",
+  existingOn: (routes: readonly string[]) =>
+    routes.length ? `On ${routes.join(", ")}` : "On no route yet",
+  addExisting: "Add to route",
   slide: "New slide",
   asset: "Atlas asset",
   demo: "Web demo",
@@ -233,7 +264,7 @@ export const CHOOSER_LABELS = {
     `Placed ${asset} inside ${slide}.`,
 } as const;
 
-type Kind = "slide" | "asset" | "demo" | "section" | "reuse";
+type Kind = "existing" | "slide" | "asset" | "demo" | "section" | "reuse";
 
 /** The DG-224 directive an asset type is placed inside a slide with; null when it cannot be. */
 export function slideDirectiveOf(
@@ -426,6 +457,7 @@ export function StudioChooser({
   assetHref,
   onLinkedSection,
   sections,
+  picture,
 }: StudioChooserProps) {
   const open = request !== null;
   // The control that opened the chooser (Add scene, Insert, a card's Add after): every entry
@@ -462,6 +494,7 @@ export function StudioChooser({
           assetHref={assetHref}
           onLinkedSection={onLinkedSection}
           sections={sections}
+          picture={picture}
           onCloseAutoFocus={onCloseAutoFocus}
         />
       ) : null}
@@ -477,6 +510,7 @@ function ChooserBody({
   assetHref,
   onLinkedSection,
   sections,
+  picture,
   onCloseAutoFocus,
 }: Omit<StudioChooserProps, "request"> & {
   request: StudioChooserRequest;
@@ -500,7 +534,20 @@ function ChooserBody({
       ) as Record<string, string>,
     [replacing],
   );
-  const [kind, setKind] = useState<Kind>(replacing ? "reuse" : "slide");
+  // DG-612: the scenes this story has that the route does not take yet; null where the route
+  // cannot take a stop by name (a slides-only story's implicit route).
+  const reusable = useMemo<readonly ExistingStop[] | null>(() => {
+    if (replacing) return null;
+    const route =
+      model.story?.routes.find((r) => r.id === at.route) ?? model.route;
+    if (!route?.id || route.implicit) return null;
+    return existingStops(model, at.route);
+  }, [replacing, model, at.route]);
+  const [kind, setKind] = useState<Kind>(
+    replacing ? "reuse" : reusable?.length ? "existing" : "slide",
+  );
+  const [existingQuery, setExistingQuery] = useState("");
+  const [chosenExisting, setChosenExisting] = useState<string | null>(null);
   const [layout, setLayout] = useState(layouts[0]?.name ?? "");
   const [slideTitle, setSlideTitle] = useState<string>(
     CHOOSER_LABELS.defaultSlideTitle,
@@ -612,18 +659,23 @@ function ChooserBody({
         ) ?? null)
       : null;
 
+  const existing =
+    reusable?.find((entry) => entry.id === chosenExisting) ?? null;
+
   const ready =
-    kind === "slide"
-      ? Boolean(layout && slideTitle.trim() && !/[\r\n]/.test(slideTitle))
-      : kind === "asset"
-        ? asset !== null
-        : kind === "demo"
-          ? Boolean(
-              address.trim() && !/\s/.test(address.trim()) && fallback.trim(),
-            )
-          : kind === "reuse"
-            ? section !== null
-            : Boolean(sectionTitle.trim());
+    kind === "existing"
+      ? existing !== null
+      : kind === "slide"
+        ? Boolean(layout && slideTitle.trim() && !/[\r\n]/.test(slideTitle))
+        : kind === "asset"
+          ? asset !== null
+          : kind === "demo"
+            ? Boolean(
+                address.trim() && !/\s/.test(address.trim()) && fallback.trim(),
+              )
+            : kind === "reuse"
+              ? section !== null
+              : Boolean(sectionTitle.trim());
 
   const chosenLayout = layouts.find((l) => l.name === layout);
   const add = () => {
@@ -632,6 +684,20 @@ function ChooserBody({
     let operations: AnyStoryOperation[];
     let select: string;
     let done: string;
+    if (kind === "existing" && existing) {
+      // One addStop at the point, the main line following: the same step a drag makes.
+      const plan = existingStopPlan(text, model, at, existing.id);
+      if (!plan || typeof plan === "string") {
+        if (typeof plan === "string") setRefused(plan);
+        return;
+      }
+      if (!context.apply(plan.operations, CHOOSER_LABELS.title, setRefused))
+        return;
+      context.select(existing.id, "gentle");
+      context.announce(plan.done);
+      onClose();
+      return;
+    }
     if (kind === "slide") {
       select = freshId(text, "s-");
       operations = chooserOperations(at, {
@@ -700,6 +766,7 @@ function ChooserBody({
   };
 
   const primaryLabel = {
+    existing: CHOOSER_LABELS.addExisting,
     slide: CHOOSER_LABELS.addSlide,
     asset: CHOOSER_LABELS.addAsset,
     demo: CHOOSER_LABELS.addDemo,
@@ -767,6 +834,11 @@ function ChooserBody({
             >
               {(
                 [
+                  ...(reusable
+                    ? ([
+                        ["existing", CHOOSER_LABELS.existing, "existing"],
+                      ] as const)
+                    : []),
                   ["slide", CHOOSER_LABELS.slide, "slide"],
                   ["asset", CHOOSER_LABELS.asset, "diagram"],
                   ["demo", CHOOSER_LABELS.demo, "demo"],
@@ -784,6 +856,8 @@ function ChooserBody({
                 >
                   {glyph === "linked" ? (
                     <Link2 aria-hidden="true" />
+                  ) : glyph === "existing" ? (
+                    <SquareStack aria-hidden="true" />
                   ) : (
                     <TypeGlyph type={glyph} />
                   )}
@@ -808,6 +882,49 @@ function ChooserBody({
             ) : null}
           </div>
         )}
+
+        {kind === "existing" && reusable ? (
+          <div
+            className="flex min-h-0 min-w-0 flex-1 flex-col gap-3"
+            data-slot="chooser-existing"
+          >
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${ids}-existing-search`}>
+                {CHOOSER_LABELS.existingSearch}
+              </Label>
+              <div className="relative">
+                <Search
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+                />
+                <Input
+                  id={`${ids}-existing-search`}
+                  type="search"
+                  className={SEARCH_INPUT_CLASS}
+                  placeholder={CHOOSER_LABELS.existingSearchPlaceholder}
+                  value={existingQuery}
+                  onChange={(e) => setExistingQuery(e.target.value)}
+                  data-slot="chooser-existing-search"
+                />
+                <ClearSearch
+                  query={existingQuery}
+                  onClear={() => setExistingQuery("")}
+                />
+              </div>
+            </div>
+            <ExistingList
+              entries={reusable}
+              query={existingQuery.trim()}
+              routeTitle={routeTitle}
+              chosen={existing?.id ?? null}
+              picture={picture}
+              onChoose={(id) => {
+                setChosenExisting(id);
+                setRefused(null);
+              }}
+            />
+          </div>
+        ) : null}
 
         {kind === "slide" ? (
           <div className="flex flex-col gap-3" data-slot="chooser-slide">
@@ -1050,6 +1167,112 @@ function ChooserBody({
         ) : null}
       </div>
     </DialogShell>
+  );
+}
+
+/** Whether every word of the query is in the scene's title or its kind's name. */
+function matchesQuery(entry: ExistingStop, query: string): boolean {
+  if (!query) return true;
+  const hay =
+    `${entry.title} ${SCENE_TYPE_NAMES[entry.type] ?? ""}`.toLowerCase();
+  return query
+    .toLowerCase()
+    .split(/\s+/)
+    .every((word) => hay.includes(word));
+}
+
+/**
+ * DG-612: the story's scenes the route does not take, as pictures to choose one from: each with
+ * its title and the routes it is on already, so an author sees what they are reusing.
+ */
+function ExistingList({
+  entries,
+  query,
+  routeTitle,
+  chosen,
+  picture,
+  onChoose,
+}: {
+  entries: readonly ExistingStop[];
+  query: string;
+  routeTitle: string;
+  chosen: string | null;
+  picture: StudioChooserProps["picture"];
+  onChoose(id: string): void;
+}) {
+  const shown = entries.filter((entry) => matchesQuery(entry, query));
+  const state = !entries.length ? (
+    <StatePanel
+      kind="empty"
+      size="sm"
+      className="border-0 bg-transparent"
+      title={CHOOSER_LABELS.existingAllOn(routeTitle)}
+    />
+  ) : !shown.length ? (
+    <StatePanel
+      kind="empty"
+      size="sm"
+      className="border-0 bg-transparent"
+      title={CHOOSER_LABELS.existingNone}
+    />
+  ) : null;
+  return (
+    <div
+      className="min-h-32 flex-1 overflow-auto rounded-md border border-border p-1"
+      data-slot="chooser-existing-results"
+    >
+      <div aria-live="polite" data-slot="chooser-existing-state">
+        {state}
+      </div>
+      {shown.length ? (
+        <ToggleGroup
+          type="single"
+          aria-label={CHOOSER_LABELS.existingResults(routeTitle)}
+          value={chosen ?? ""}
+          onValueChange={(value) => value && onChoose(value)}
+          className="grid grid-cols-2 gap-1 sm:grid-cols-3"
+          data-slot="chooser-existing-list"
+        >
+          {shown.map((entry) => (
+            <ToggleGroupItem
+              key={entry.id}
+              value={entry.id}
+              data-existing={entry.id}
+              className="h-auto min-w-0 flex-col items-stretch gap-1 p-1.5 text-left whitespace-normal"
+            >
+              {entry.type === "section" ? (
+                <span
+                  aria-hidden="true"
+                  className="flex aspect-video w-full items-center justify-center rounded-sm bg-muted text-muted-foreground"
+                >
+                  <TypeGlyph type="section" className="size-6" />
+                </span>
+              ) : (
+                <ScenePreview
+                  scene={{
+                    key: entry.id,
+                    title: entry.title,
+                    type: entry.type,
+                  }}
+                  {...(picture ? { picture } : {})}
+                  width={160}
+                  className="relative flex aspect-video w-full min-w-0 items-center justify-center overflow-hidden rounded-sm bg-muted"
+                />
+              )}
+              <span className="truncate text-body font-medium">
+                {entry.title}
+              </span>
+              <span
+                className="truncate text-caption text-muted-foreground"
+                data-slot="chooser-existing-routes"
+              >
+                {CHOOSER_LABELS.existingOn(entry.routes)}
+              </span>
+            </ToggleGroupItem>
+          ))}
+        </ToggleGroup>
+      ) : null}
+    </div>
   );
 }
 

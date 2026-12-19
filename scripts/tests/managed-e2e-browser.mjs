@@ -97354,6 +97354,67 @@ async function storyRouteMapEditWalk(origin, { admin }) {
         !routeOf(saved, "rt-exec").stops.includes(inserted),
       tech?.stops.join(","),
     );
+
+    // DG-612: the same "+" opens on Existing stop: the story's scenes the route does not take,
+    // first (s-value joined rt-tech above, so it is no longer offered); one chosen lands right
+    // after the frame. A shared section is offered beside it.
+    await cell("rt-tech", "s-arch")
+      .locator('[data-board-action="insert"]')
+      .click({ force: true });
+    await expect(chooser).toBeVisible({ timeout: 15000 });
+    const firstKind = chooser
+      .locator('[data-slot="chooser-kinds"] [data-kind]')
+      .first();
+    const offered = chooser.locator(
+      '[data-slot="chooser-existing-list"] [data-existing]',
+    );
+    await expect(offered.first()).toBeVisible({ timeout: 15000 });
+    const offeredIds = await offered.evaluateAll((els) =>
+      els.map((el) => el.dataset.existing),
+    );
+    check(
+      'DG-612: Add stop opens on "Existing stop", listing the scenes the route does not take, beside a shared section',
+      (await firstKind.getAttribute("data-kind")) === "existing" &&
+        (await firstKind.getAttribute("data-state")) === "on" &&
+        offeredIds.includes("s-overview") &&
+        !offeredIds.includes("s-value") &&
+        !offeredIds.includes("s-engine") &&
+        (await chooser.locator('[data-kind="reuse"]').count()) === 1,
+      offeredIds.join(","),
+    );
+    await chooser.locator('[data-existing="s-overview"]').click();
+    await chooser.locator('[data-slot="chooser-add"]').click();
+    await expect(chooser).toBeHidden();
+    saved = await savedWhen((text) =>
+      Boolean(routeOf(text, "rt-tech")?.stops.includes("s-overview")),
+    );
+    tech = routeOf(saved, "rt-tech");
+    await expect(cell("rt-tech", "s-overview")).toHaveCount(1, {
+      timeout: 15000,
+    });
+    check(
+      "DG-612: an existing scene added from Add stop lands right after the frame, once, on that route",
+      tech?.stops[tech.stops.indexOf("s-arch") + 1] === "s-overview" &&
+        tech.stops.filter((stop) => stop === "s-overview").length === 1,
+      tech?.stops.join(","),
+    );
+
+    // DG-612: a Scenes-tab card's menu makes a shared section, in the story page itself.
+    await tab("scenes");
+    const valueCard = opening.locator('[data-board-card="s-value"]');
+    await valueCard.hover();
+    await valueCard.locator('[data-board-action="frame-more"]').click();
+    await menuItem("make-shared").click();
+    const makeDialog = admin.locator('[data-slot="section-make-dialog"]');
+    await expect(makeDialog).toBeVisible({ timeout: 15000 });
+    check(
+      "DG-612: a Scenes-tab card's menu opens Make shared section on the story page",
+      true,
+    );
+    await admin.keyboard.press("Escape");
+    await expect(makeDialog).toBeHidden();
+    await tab("routes");
+
     await saveSettles(admin);
     check(
       "Editing the routes on the board raises no page error",

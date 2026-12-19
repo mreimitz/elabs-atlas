@@ -846,7 +846,10 @@
 }
 .sb-cell:hover .sb-tools,
 .sb-cell:focus-within .sb-tools,
-.sb-cell[data-selected] .sb-tools {
+.sb-cell[data-selected] .sb-tools,
+.sb-card:hover .sb-tools,
+.sb-card:focus-within .sb-tools,
+.sb-card[data-selected] .sb-tools {
   display: flex;
 }
 .sb-ins {

@@ -1312,7 +1312,7 @@ interface DraftInput {
   required: boolean;
 }
 
-function MakeSectionDialog({
+export function MakeSectionDialog({
   context,
   initial,
   onClose,

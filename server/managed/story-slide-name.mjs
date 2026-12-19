@@ -8,6 +8,16 @@
  */
 export const UNTITLED_SLIDE = "Untitled slide";
 
+const TEMPLATE_TOKEN = /\{\{[^{}]*\}\}/;
+
+/**
+ * DG-612: whether a text still holds a template's raw placeholder, such as `{{title}}` on the
+ * cover of a story started without a name. Such a text is no name: a person never reads the token.
+ */
+export function holdsTemplateToken(text) {
+  return typeof text === "string" && TEMPLATE_TOKEN.test(text);
+}
+
 /**
  * The name a layout is listed under (owner decision 2026-11-07, "generated from the id"): dashes
  * and underscores become spaces and the first letter is capitalised, so `title-2-content` reads
@@ -77,8 +87,9 @@ export function slideShownName(slide) {
   const layout = slide?.attributes?.attributes?.find(
     (a) => a.key === "layout",
   )?.value;
+  const first = slideFirstText(slide);
   return (
-    slideFirstText(slide) ||
+    (first && !holdsTemplateToken(first) ? first : "") ||
     (layout ? layoutDisplayName(layout) : "") ||
     UNTITLED_SLIDE
   );

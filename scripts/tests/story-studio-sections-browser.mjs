@@ -304,7 +304,8 @@ await check(
       (await chooser(page).locator('[data-kind="reuse"]').innerText()).trim(),
       "Shared section",
     );
-    // The five kinds as an even grid, three to a row: no option left alone on a row of its own.
+    // The kinds as an even grid, three to a row: no option left alone on a row of its own (five
+    // kinds, or six with DG-612's Existing stop where the route can take one).
     const boxes = await kinds.evaluateAll((all) =>
       all.map((k) => {
         const r = k.getBoundingClientRect();
@@ -312,9 +313,9 @@ await check(
       }),
     );
     const rows = [...new Set(boxes.map((b) => b.top))];
-    assert.deepEqual(
-      rows.map((top) => boxes.filter((b) => b.top === top).length),
-      [3, 2],
+    const perRow = rows.map((top) => boxes.filter((b) => b.top === top).length);
+    assert.ok(
+      perRow.slice(0, -1).every((n) => n === 3) && perRow.at(-1) >= 2,
       `three to a row: ${JSON.stringify(boxes)}`,
     );
     assert.equal(

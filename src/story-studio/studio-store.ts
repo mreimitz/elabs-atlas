@@ -327,13 +327,22 @@ export const studioActions = {
     label: string,
     write: (text: string) => void,
     done?: string,
+    /**
+     * DG-612: a last change to the operations' result in the same undo step (naming a story
+     * fills the `{{title}}` its template left in the slides); null keeps the result as it is.
+     */
+    finish?: (text: string) => string | null,
   ): StudioApplyResult {
-    const result = dispatchStoryOperations(text, operations);
-    if (!result.ok) {
-      const message = refusalSentence(result);
+    const dispatched = dispatchStoryOperations(text, operations);
+    if (!dispatched.ok) {
+      const message = refusalSentence(dispatched);
       announce(path, STUDIO_MESSAGES.refused(message));
-      return { ok: false, message, reason: result.reason };
+      return { ok: false, message, reason: dispatched.reason };
     }
+    const result = {
+      ...dispatched,
+      text: finish?.(dispatched.text) ?? dispatched.text,
+    };
     if (result.text === text) {
       announce(path, STUDIO_MESSAGES.unchanged);
       return { ok: true, text, changed: false };

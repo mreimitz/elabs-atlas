@@ -21,7 +21,7 @@ const load = async (path) =>
     })
   ).module;
 const plans = await load("src/story-studio/page-plans.ts");
-const { readStudio } = await load("src/story-studio/studio-model.ts");
+const { readStudio, titleOf } = await load("src/story-studio/studio-model.ts");
 const { dispatchStoryOperations } = await load(
   "src/spec/story-ops/dispatch.ts",
 );
@@ -241,4 +241,155 @@ test("topLevelOf climbs owned sections; canStop takes the story's own places", (
   const nested = { ...model, parent: { a: "b", b: "c" } };
   assert.equal(plans.topLevelOf(nested, "a"), "c");
   assert.equal(plans.canStop(nested, "a"), false);
+});
+
+// DG-612: Add stop offers the story's own scenes the route does not take yet, and puts the
+// chosen one at the dialog's point; the template's raw `{{title}}` is never a shown name.
+test("DG-612 existing scenes: the story's top-level scenes off the route, with the routes they are on", () => {
+  const model = readStudio(TWO);
+  const offered = plans.existingStops(model, "rt-tech");
+  assert.deepEqual(
+    offered.map((entry) => entry.id),
+    ["s-overview", "s-value", "s-evidence", "s-security", "s-query"],
+    "every scene of the story not on the route, in story order",
+  );
+  const value = offered.find((entry) => entry.id === "s-value");
+  assert.equal(value.title, "Business value");
+  assert.equal(value.type, "slide");
+  assert.deepEqual(value.routes, ["Executive walkthrough"]);
+  assert.deepEqual(
+    offered.find((entry) => entry.id === "s-security").routes,
+    [],
+    "a backup scene is on no route yet",
+  );
+  // A null route is the default route.
+  assert.deepEqual(
+    plans.existingStops(model, null).map((entry) => entry.id),
+    ["s-arch", "s-engine", "s-security", "s-query"],
+  );
+  // A slides-only story's implicit route takes every slide already: nothing to offer.
+  const slidesOnly = readStudio(
+    "---\ntitle: Slides\n---\n\n--- {#s-a}\n# A\n\n--- {#s-b}\n# B\n",
+  );
+  assert.deepEqual(plans.existingStops(slidesOnly, null), []);
+});
+
+test("DG-612 existing scenes: the chosen one goes right after the point, first, or last", () => {
+  const model = readStudio(TWO);
+  // After s-arch on rt-tech: between s-arch and s-engine.
+  let after = run(
+    TWO,
+    plans.existingStopPlan(
+      TWO,
+      model,
+      { after: "s-arch", route: "rt-tech" },
+      "s-value",
+    ),
+  );
+  assert.deepEqual(route(after.model, "rt-tech").stops, [
+    "s-open",
+    "s-arch",
+    "s-value",
+    "s-engine",
+    "s-demo",
+    "s-next",
+  ]);
+  // No point: first on the route.
+  after = run(
+    TWO,
+    plans.existingStopPlan(
+      TWO,
+      model,
+      { after: null, route: "rt-tech" },
+      "s-value",
+    ),
+  );
+  assert.equal(route(after.model, "rt-tech").stops[0], "s-value");
+  // A point the route does not hold: at its end.
+  after = run(
+    TWO,
+    plans.existingStopPlan(
+      TWO,
+      model,
+      { after: "s-overview", route: "rt-tech" },
+      "s-value",
+    ),
+  );
+  assert.equal(route(after.model, "rt-tech").stops.at(-1), "s-value");
+  // A scene already on the route, or one the story does not have, is refused in words.
+  assert.match(
+    plans.existingStopPlan(
+      TWO,
+      model,
+      { after: null, route: "rt-tech" },
+      "s-arch",
+    ),
+    /already on Technical deep dive/,
+  );
+  assert.equal(
+    plans.existingStopPlan(
+      TWO,
+      model,
+      { after: null, route: "rt-tech" },
+      "nope",
+    ),
+    plans.PAGE_PLAN_LABELS.notAStop,
+  );
+});
+
+test("DG-612 a template's raw {{title}} is never a scene's shown name", () => {
+  const text = [
+    "---",
+    'title: "{{title}}"',
+    "story:",
+    "  scenes:",
+    "    - id: s-cover",
+    "      type: slide",
+    "    - id: s-two",
+    "      type: slide",
+    '      title: "{{title}}"',
+    "---",
+    "",
+    "--- {#s-cover layout=cover}",
+    "# {{title}}",
+    "",
+    "--- {#s-two}",
+    "# Second",
+    "",
+  ].join("\n");
+  const model = readStudio(text);
+  assert.equal(titleOf(model, "s-cover"), "Cover", "the layout's name");
+  assert.equal(titleOf(model, "s-two"), "Second", "the slide's own text");
+});
+
+test("DG-612 naming a story fills the {{title}} its template left in the slides, in one undo step", async () => {
+  const { studioActions } = await load("src/story-studio/studio-store.ts");
+  const { fillPlaceholder } = await load(
+    "src/managed/document-placeholders.ts",
+  );
+  const text =
+    '---\ntitle: "{{title}}"\n---\n\n--- {#s-cover layout=cover}\n# {{title}}\n\n--- {#s-two}\n# Second\n';
+  const path = "/stories/dg-603-title";
+  let written = text;
+  const write = (next) => {
+    written = next;
+  };
+  const name = "Quarterly review";
+  const result = studioActions.apply(
+    path,
+    text,
+    [{ op: "setFrontmatter", set: { title: name } }],
+    "Rename story",
+    write,
+    undefined,
+    (after) => fillPlaceholder(after, "title", name),
+  );
+  assert.equal(result.ok, true);
+  assert.match(written, /^# Quarterly review$/m, "the cover heading is filled");
+  assert.doesNotMatch(written, /\{\{title\}\}/, "no placeholder is left");
+  assert.equal(readStudio(written).story?.title ?? name, name);
+  // One undo puts back the text as it was, placeholder and all.
+  assert.equal(studioActions.undo(path, written, write), true);
+  assert.equal(written, text);
+  studioActions.forget(path);
 });

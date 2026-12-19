@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T20:28:19Z"
+timestamp: "2026-12-19T20:29:25Z"
 status: "active"
 ---
 
@@ -92,6 +92,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-619-refresh-mocked-design-browser-scripts](DG-619-refresh-mocked-design-browser-scripts/item.md) — Refresh the mocked design browser scripts · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-620-the-audience-window-draws](DG-620-the-audience-window-draws/item.md) — The audience window draws a board scene without the board's zoom controls · `planned`
+* [DG-621-scim-failed-authentication-limiter](DG-621-scim-failed-authentication-limiter/item.md) — SCIM failed-authentication limiter · `planned`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 
 ## Completed Roadmap Items

@@ -128,9 +128,10 @@ export function folderDesignSystemRepositories(tx) {
     },
     /**
      * The nearest live setting of each folder of `folderIds` (the folder itself first, then
-     * each ancestor up; a setting whose package is trashed or unpublished is passed over): a Map from start folder ID to `{ folderId, packageId, setBy, setAt,
-     * depth }`, `folderId` the supplying folder and `depth` its distance (0: the start
-     * itself). A folder with no such setting is absent. One statement.
+     * each ancestor up; a setting whose package is trashed or unpublished is passed over): a
+     * Map from start folder ID to `{ folderId, packageId, setBy, setAt, depth }`, `folderId`
+     * the supplying folder and `depth` its distance (0: the start itself). A folder with no
+     * such setting is absent. One statement.
      */
     async nearest(folderIds) {
       const starts = ids(folderIds);

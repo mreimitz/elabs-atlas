@@ -532,6 +532,16 @@ export async function loadDesignSystems(
     prepare,
     max: MAX_SYSTEMS,
   });
+  // `listed` (the readable members) is what names, lists or draws members. Two reads below use
+  // every member instead, on purpose. `themeOf` gives the theme the system's resolved values
+  // come from (`effectiveOf`, the follower index): a member hidden from the reader is not
+  // listed, but the package's resolved values still draw on it (`readableMembers`, DG-603
+  // carry-over 3), and the theme is never named here. `isDefault` answers only a boolean
+  // against `defaultThemeId`, which is null unless the reader may read the default theme's
+  // publication (`readableDefaults` in read-services.mjs), so it is true only for a theme the
+  // reader already reads. Not established as intended: the
+  // description's fallback to the theme's authored description (`systemDescription`) also
+  // reads `themeOf`, so a reader who may not read the theme still sees that text.
   const listed = new Map();
   for (const entry of visible)
     listed.set(entry, await readableMembers(entry.members, mayRead));

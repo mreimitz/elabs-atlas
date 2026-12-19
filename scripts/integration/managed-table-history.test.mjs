@@ -21,6 +21,7 @@ import { loadManagedConfig } from "../../server/managed/config.mjs";
 import {
   copyRows,
   createStore,
+  deleteRows,
   removeColumnCells,
 } from "../../server/managed/table-rows.mjs";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
@@ -453,7 +454,12 @@ test("DG-594 table history and restore over HTTP", async (t) => {
       const kept = (await log(store.id)).filter((c) => c.row_id === secret);
       assert.deepEqual(
         kept.map((c) => [c.before, c.after]),
-        [[{ days: 999 }, { days: null }]],
+        [
+          [
+            { days: 999, "@private": true },
+            { days: null, "@private": true },
+          ],
+        ],
       );
 
       for (const who of [owner, reader]) {
@@ -626,6 +632,102 @@ test("DG-594 table history and restore over HTTP", async (t) => {
         written.map((c) => c.row_id),
         [open],
       );
+    },
+  );
+
+  await t.test(
+    "a private answer deleted by the server keeps its mark: a table restore never adds it back (DG-615)",
+    async () => {
+      const doc = await table("Deleted answers", { change: "contributors" });
+      const [open, gone] = await add(owner, doc, [
+        { no: "open", days: 1 },
+        { no: "gone", days: 2 },
+      ]);
+      const store = await storeOf(doc);
+      // No form writes yet (DG-590): the answer is added by hand, its
+      // counters with it, as a form would leave them.
+      const secret = randomUUID();
+      await w.db.query(
+        `INSERT INTO table_rows (store_id, id, position, cells, created_by, updated_by, private_answer)
+         VALUES ($1, $2, 1000, '{"no":"SECRET-DELETED","days":888}'::jsonb, $3, $3, true)`,
+        [store.id, secret, owner.actor.id],
+      );
+      await w.db.query(
+        `UPDATE table_stores SET row_count=row_count+1,
+           bytes=bytes+octet_length('{"no":"SECRET-DELETED","days":888}'::jsonb::text)
+         WHERE id=$1`,
+        [store.id],
+      );
+      const epoch = Number(
+        (await w.db.query("SELECT epoch FROM policy_state WHERE singleton"))
+          .rows[0].epoch,
+      );
+      const guard = {
+        actorId: owner.actor.id,
+        epoch,
+        credential: {
+          kind: "session",
+          id: owner.actor.sessionId,
+          version: owner.actor.sessionVersion,
+        },
+      };
+      // A caller that may not delete answers skips it as gone.
+      const skipped = await deleteRows(w.db, {
+        storeId: store.id,
+        guard,
+        rows: [{ id: secret }],
+        via: "browser",
+      });
+      assert.deepEqual(skipped, { seq: null, deleted: 0 });
+      const beforeDeletion = Number((await storeOf(doc)).change_seq);
+      const deleted = await deleteRows(w.db, {
+        storeId: store.id,
+        guard,
+        rows: [{ id: gone }, { id: secret }],
+        via: "browser",
+        includePrivate: true,
+      });
+      assert.equal(deleted.deleted, 2);
+      const written = (await log(store.id)).slice(beforeDeletion);
+      assert.deepEqual(
+        written.map((c) => [c.row_id, c.before?.["@private"], c.after]),
+        [
+          [gone, undefined, null],
+          [secret, true, null],
+        ],
+      );
+
+      // Back to before the deletion: only the open row comes back.
+      const listed = await restore(owner, doc, {
+        scope: "table",
+        seq: beforeDeletion,
+        dryRun: true,
+      });
+      assert.equal(listed.status, 200, listed.body);
+      assert.deepEqual(
+        listed.json.rows.map((r) => [r.rowId, r.action]),
+        [[gone, "add"]],
+      );
+      assert.ok(!listed.body.includes("SECRET"), listed.body);
+      assert.ok(!listed.body.includes(secret), listed.body);
+      const done = await restore(owner, doc, {
+        scope: "table",
+        seq: beforeDeletion,
+        basedOn: listed.json.basedOn,
+      });
+      assert.equal(done.status, 200, done.body);
+      assert.ok(!done.body.includes("SECRET"), done.body);
+      const now = await w.db.query(
+        "SELECT id FROM table_rows WHERE store_id=$1 ORDER BY position",
+        [store.id],
+      );
+      assert.deepEqual(
+        now.rows.map((r) => r.id),
+        [open, gone],
+      );
+      const hidden = await history(owner, doc, secret);
+      refused(hidden, 404, "not-found");
+      assert.ok(!hidden.body.includes("SECRET"), hidden.body);
     },
   );
 

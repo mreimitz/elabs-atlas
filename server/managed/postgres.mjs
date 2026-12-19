@@ -77,11 +77,6 @@ const policyLockTimeout = (error) =>
  * database; it ends at commit or rollback with the row lock. The key is
  * derived from a name, as the store's other advisory locks derive theirs.
  */
-const POLICY_LOCK_STATEMENTS = [false, true].map((exclusive) =>
-  prepared(
-    `SELECT epoch FROM policy_state WHERE singleton=true AND pg_advisory_xact_lock${exclusive ? "" : "_shared"}(hashtextextended('atlas.policy-queue',0)) IS NOT NULL FOR ${exclusive ? "UPDATE" : "SHARE"}`,
-  ),
-);
 /**
  * DG-602: the policy lock of a `genericPlans` transaction. The same lock and
  * row, and in the same statement (no extra round trip) `plan_cache_mode`
@@ -99,16 +94,18 @@ const POLICY_LOCK_STATEMENTS = [false, true].map((exclusive) =>
  * which cached plan runs, not how a plan is made, so a generic plan made
  * under it is the one `auto` would make: no other transaction inherits a
  * plan shaped by it.
+ * One text builds all four statements, so the lock is one reviewed site
+ * (managed-db-roles.test.mjs, LOCK_SITES).
  */
-const GENERIC_POLICY_LOCK_STATEMENTS = [false, true].map((exclusive) =>
-  prepared(
-    `SELECT epoch,set_config('plan_cache_mode','force_generic_plan',true) AS plan_cache_mode FROM policy_state WHERE singleton=true AND pg_advisory_xact_lock${exclusive ? "" : "_shared"}(hashtextextended('atlas.policy-queue',0)) IS NOT NULL FOR ${exclusive ? "UPDATE" : "SHARE"}`,
+const policyLockText = (exclusive, generic) =>
+  `SELECT epoch${generic ? ",set_config('plan_cache_mode','force_generic_plan',true) AS plan_cache_mode" : ""} FROM policy_state WHERE singleton=true AND pg_advisory_xact_lock${exclusive ? "" : "_shared"}(hashtextextended('atlas.policy-queue',0)) IS NOT NULL FOR ${exclusive ? "UPDATE" : "SHARE"}`;
+const POLICY_LOCK_STATEMENTS = [false, true].map((generic) =>
+  [false, true].map((exclusive) =>
+    prepared(policyLockText(exclusive, generic)),
   ),
 );
 const policyLockStatement = (exclusive, generic = false) =>
-  (generic ? GENERIC_POLICY_LOCK_STATEMENTS : POLICY_LOCK_STATEMENTS)[
-    exclusive ? 1 : 0
-  ];
+  POLICY_LOCK_STATEMENTS[generic ? 1 : 0][exclusive ? 1 : 0];
 /**
  * DG-584: a named statement whose prepared form this connection can no
  * longer run: its result columns changed under it (an add-only migration

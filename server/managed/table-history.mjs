@@ -7,6 +7,7 @@ import { lru } from "./lru.mjs";
 import {
   PLAIN_COLUMN_TYPES,
   POSITION_KEY,
+  PRIVATE_KEY,
   ROWS_PER_CALL,
   TABLE_LIMIT_DEFAULTS,
   TableRowsError,
@@ -83,8 +84,8 @@ export const RESTORE_LIMIT_NAMES = Object.freeze([
   "rowsPerRestore",
   "bytesPerRestore",
 ]);
-/** The key under which a private answer's change says it is one. */
-export const PRIVATE_KEY = "@private";
+/** The key under which a private answer's change says it is one (table-rows.mjs). */
+export { PRIVATE_KEY };
 
 const UTF8 = new TextDecoder("utf-8", { fatal: true });
 const notFound = () => new StoreError("not-found");

@@ -100,6 +100,16 @@ export const PLAIN_COLUMN_TYPES = Object.freeze([
 export const VIA = Object.freeze(["browser", "mcp", "form", "import"]);
 /** The key under which a change records a row's position. */
 export const POSITION_KEY = "@position";
+/**
+ * The key under which a private form answer's change says it is one
+ * (DG-594, DG-615): a deleted row's privacy lives nowhere else, so every
+ * change written for a private answer carries `"@private": true`, and a
+ * table restore never adds such a row back (table-history.mjs).
+ */
+export const PRIVATE_KEY = "@private";
+/** SQL: the mark for a change of the row `alias` (`.private`), or `{}`. */
+const privateMark = (alias) =>
+  `CASE WHEN ${alias}.private THEN jsonb_build_object('${PRIVATE_KEY}', true) ELSE '{}'::jsonb END`;
 
 export class TableRowsError extends Error {
   constructor(code, details = {}) {
@@ -1187,11 +1197,14 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
  * version is given and differs applies nothing (`cell-changed`); a row
  * already gone is skipped. The change keeps the whole row in `before`; the
  * row's own link entries go with it. A private form answer is absent here,
- * as in readPage: skipped as gone. Answers `{ seq, deleted }`.
+ * as in readPage: skipped as gone, unless `includePrivate` (a caller that may
+ * delete answers). A private answer's change is marked `"@private": true` on
+ * its `before` side (DG-615), so a table restore never adds it back.
+ * Answers `{ seq, deleted }`.
  */
 export async function deleteRows(
   db,
-  { storeId, guard, rows, via, ownOnly = false },
+  { storeId, guard, rows, via, ownOnly = false, includePrivate = false },
 ) {
   const store = uuid(storeId, "store");
   const g = guardOf(guard);
@@ -1211,14 +1224,14 @@ export async function deleteRows(
   const sql = `WITH ${[
     ...G.ctes,
     `inp AS (SELECT x.* FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, version integer)) WITH ORDINALITY AS x(id, version, ord))`,
-    `l AS (SELECT r.id, r.cells, r.version, r.position, r.created_by, r.updated_by, r.updated_at FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp) AND NOT r.private_answer AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
+    `l AS (SELECT r.id, r.cells, r.version, r.position, r.created_by, r.updated_by, r.updated_at, r.private_answer AS private FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp)${includePrivate ? "" : " AND NOT r.private_answer"} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
     `bad AS (SELECT inp.id FROM inp JOIN l ON l.id=inp.id WHERE inp.version IS NOT NULL AND l.version<>inp.version)`,
-    `nw AS (SELECT l.id, l.cells, l.position, inp.ord FROM l JOIN inp ON inp.id=l.id)`,
+    `nw AS (SELECT l.id, l.cells, l.position, l.private, inp.ord FROM l JOIN inp ON inp.id=l.id)`,
     `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, (SELECT count(*) FROM bad)::int AS clashes, ${foreign} AS foreign_rows FROM s)`,
     `go AS (SELECT * FROM chk WHERE clashes=0 AND foreign_rows=0)`,
     `w AS (DELETE FROM table_rows r USING nw, go WHERE r.store_id=${G.s} AND r.id=nw.id RETURNING r.id, octet_length(r.cells::text) AS size)`,
     `lk AS (DELETE FROM table_links k USING nw, go WHERE k.store_id=${G.s} AND k.row_id=nw.id)`,
-    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + row_number() OVER (ORDER BY nw.ord), nw.id, ${G.actor}, ${bind(viaOf(via))}, nw.cells || jsonb_build_object('${POSITION_KEY}', nw.position::text), NULL FROM nw, go RETURNING seq)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + row_number() OVER (ORDER BY nw.ord), nw.id, ${G.actor}, ${bind(viaOf(via))}, nw.cells || jsonb_build_object('${POSITION_KEY}', nw.position::text) || ${privateMark("nw")}, NULL FROM nw, go RETURNING seq)`,
     `n AS (UPDATE table_stores SET change_seq=go.change_seq + (SELECT count(*) FROM nw), row_count=go.row_count - (SELECT count(*) FROM nw), bytes=go.bytes - (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM nw) FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}
 SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT count(*) FROM w)::int AS deleted, (SELECT jsonb_agg(jsonb_build_object('id', b.id, 'found', true, 'version', l.version, 'updatedBy', l.updated_by, 'updatedAt', l.updated_at)) FROM bad b JOIN l ON l.id=b.id) AS clashes`;
@@ -1239,7 +1252,9 @@ SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) 
 /**
  * The step after the owner confirmed a column's removal: every cell of
  * `key` leaves `cells`, each kept in its row's change (`before`) for the 90
- * days changes are kept. One guarded statement. Answers `{ seq, rows }`.
+ * days changes are kept; a private answer's change is marked
+ * `"@private": true` on both sides (DG-615). One guarded statement.
+ * Answers `{ seq, rows }`.
  */
 export async function removeColumnCells(
   db,
@@ -1252,10 +1267,10 @@ export async function removeColumnCells(
   const G = guardSql(bind, store, g);
   const sql = `WITH ${[
     ...G.ctes,
-    `l AS (SELECT r.id, r.cells, r.position FROM table_rows r WHERE r.store_id=${G.s} AND r.cells ? ${k} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
-    `nw AS (SELECT l.id, l.cells->${k} AS value, octet_length(l.cells::text) - octet_length((l.cells - ${k})::text) AS freed, row_number() OVER (ORDER BY l.position, l.id) AS ord FROM l)`,
+    `l AS (SELECT r.id, r.cells, r.position, r.private_answer AS private FROM table_rows r WHERE r.store_id=${G.s} AND r.cells ? ${k} AND EXISTS (SELECT 1 FROM s) ORDER BY r.id FOR UPDATE OF r)`,
+    `nw AS (SELECT l.id, l.private, l.cells->${k} AS value, octet_length(l.cells::text) - octet_length((l.cells - ${k})::text) AS freed, row_number() OVER (ORDER BY l.position, l.id) AS ord FROM l)`,
     `w AS (UPDATE table_rows SET cells=table_rows.cells - ${k}, version=table_rows.version + 1, updated_by=${G.actor}, updated_at=clock_timestamp() FROM nw, s WHERE table_rows.store_id=${G.s} AND table_rows.id=nw.id RETURNING table_rows.id)`,
-    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, s.change_seq + nw.ord, nw.id, ${G.actor}, ${bind(viaOf(via))}, jsonb_build_object(${k}, nw.value), jsonb_build_object(${k}, NULL) FROM nw, s RETURNING seq)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, s.change_seq + nw.ord, nw.id, ${G.actor}, ${bind(viaOf(via))}, jsonb_build_object(${k}, nw.value) || ${privateMark("nw")}, jsonb_build_object(${k}, NULL) || ${privateMark("nw")} FROM nw, s RETURNING seq)`,
     `n AS (UPDATE table_stores SET change_seq=s.change_seq + (SELECT count(*) FROM nw), bytes=s.bytes - (SELECT COALESCE(sum(freed), 0) FROM nw) FROM s WHERE table_stores.id=s.id RETURNING table_stores.change_seq)`,
   ].join(",\n")}
 SELECT ${G.checks}, (SELECT max(seq) FROM c) AS seq, (SELECT count(*) FROM w)::int AS rows`;

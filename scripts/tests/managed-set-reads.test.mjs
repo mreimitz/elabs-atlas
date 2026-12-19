@@ -954,6 +954,8 @@ function accessTreeTx(db) {
             .map((o) => o.subject_id),
           batch_grants: null,
           batch_people: null,
+          // DG-602: the folder table's width, as on the current schema.
+          batch_width: 13,
           ...db.folders.get(id),
         }));
       if (rows.length) {

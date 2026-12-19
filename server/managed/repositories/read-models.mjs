@@ -712,18 +712,47 @@ const authorityKey = (documentId, revisionId) =>
 // administrator evidence of the same request reads again otherwise.
 const SESSION_SUBJECT_PREFIX = "batch_session_subject_";
 const IDENTITY_SUBJECT_PREFIX = "batch_identity_subject_";
-const SESSION_SUBJECT_SQL = `SELECT se.*,${[
-  "batch_bytes",
-  "batch_found",
+// DG-602: the session row's columns by name, never `se.*`, in the table's
+// order (migrations 001 and 007), so the statement is named (`prepared`). A
+// session row of another width (`batch_session_width`, a later add-only
+// migration) leaves the recheck to its two reads: `getWithSession` answers
+// null.
+export const SESSION_COLUMNS = Object.freeze([
   "id",
-  "tenant_id",
-  "object_id",
-  "display_name",
-]
-  .map((c) => `sub.${c} AS ${SESSION_SUBJECT_PREFIX}${c}`)
-  .join()},${[...SUBJECT_COLUMNS, "invited"]
-  .map((c) => `isub.${c} AS ${IDENTITY_SUBJECT_PREFIX}${c}`)
-  .join()} FROM (SELECT 1) one LEFT JOIN sessions se ON se.id=$3 AND se.version=$4 AND se.revoked_at IS NULL AND se.absolute_expires_at>$5 AND se.idle_expires_at>$5 LEFT JOIN LATERAL (${perRow.subject(null)[0]}) sub ON true LEFT JOIN LATERAL (${subjectRowSql("$1")}) isub ON true`;
+  "subject_id",
+  "token_hash",
+  "csrf_hash",
+  "absolute_expires_at",
+  "idle_expires_at",
+  "revoked_at",
+  "version",
+  "created_at",
+  "eligibility_checked_at",
+  "eligibility_identity_version",
+  "eligibility_group_ids",
+]);
+const SESSION_SELECT = SESSION_COLUMNS.map((c) => `se.${c}`).join();
+// The subject read `perRow.subject`, its row's columns listed by name.
+const SESSION_SUBJECT_READ = (() => {
+  const [sql] = perRow.subject(null),
+    star = "SELECT z.batch_bytes,x.* ";
+  if (!sql.startsWith(star)) throw new Error("subject read changed");
+  return `SELECT z.batch_bytes,x.batch_found,x.id,x.tenant_id,x.object_id,x.display_name ${sql.slice(star.length)}`;
+})();
+export const SESSION_SUBJECT_SQL = prepared(
+  `SELECT ${SESSION_SELECT},(SELECT count(*) FROM jsonb_object_keys(to_jsonb(se)))::int AS batch_session_width,${[
+    "batch_bytes",
+    "batch_found",
+    "id",
+    "tenant_id",
+    "object_id",
+    "display_name",
+  ]
+    .map((c) => `sub.${c} AS ${SESSION_SUBJECT_PREFIX}${c}`)
+    .join()},${[...SUBJECT_COLUMNS, "invited"]
+    .map((c) => `isub.${c} AS ${IDENTITY_SUBJECT_PREFIX}${c}`)
+    .join()} FROM (SELECT 1) one LEFT JOIN sessions se ON se.id=$3 AND se.version=$4 AND se.revoked_at IS NULL AND se.absolute_expires_at>$5 AND se.idle_expires_at>$5 LEFT JOIN LATERAL (${SESSION_SUBJECT_READ}) sub ON true LEFT JOIN LATERAL (${subjectRowSql("$1")}) isub ON true`,
+);
 // What a `sized` read returns for a batch row (`batch_bytes` and its other
 // columns): the row's columns only within the read's limit.
 const sizedAnswer = (r, max) =>
@@ -1180,20 +1209,6 @@ const SUBJECT_SEED_SELECT =
 // JavaScript ISO form in UTC to the millisecond (`row`), not PostgreSQL's
 // own text; NULL stays null.
 const GRANT_JSON = `to_jsonb(g0)||jsonb_build_object('created_at',to_char(date_trunc('milliseconds',g0.created_at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))`;
-// DG-337: the one statement of `seedFolders`. `$1` the folders, `$2` the
-// largest folder row, `$3` the largest grant row, `$4` one past the most
-// grants and people, `$5` further people. One row per folder within `$2`,
-// with its owners (at most 10,001); the first row also carries every grant
-// of the folders (`batch_grants`, the row's columns only within `$3`, as
-// the grant read measures it) and the people of their owners and of `$5`
-// (`batch_people`, `SUBJECT_SEED_SELECT`'s columns), each as JSON: a grant
-// (`GRANT_JSON`) and a person hold uuid, text and boolean values and a
-// grant's time as the row read writes it, so each arrives as the same
-// strings and booleans a row read returns.
-const SEED_FOLDERS_SQL = `SELECT z.batch_bytes,(SELECT array_agg(q.subject_id) FROM (SELECT subject_id FROM folder_owners o WHERE o.folder_id=t.id LIMIT 10001) q) AS batch_owners,
-  CASE WHEN row_number() OVER ()=1 THEN (SELECT coalesce(json_agg(g.v),'[]'::json) FROM (SELECT CASE WHEN gz.batch_bytes<=$3::bigint THEN ${GRANT_JSON} ELSE '{}'::jsonb END||jsonb_build_object('batch_bytes',gz.batch_bytes::text) AS v FROM folder_grants g0 CROSS JOIN LATERAL (SELECT ${canonicalBytes("to_jsonb(g0)")}::bigint AS batch_bytes) gz WHERE g0.folder_id=ANY($1::uuid[]) LIMIT $4) g) END AS batch_grants,
-  CASE WHEN row_number() OVER ()=1 THEN (SELECT coalesce(json_agg(p),'[]'::json) FROM (${SUBJECT_SEED_SELECT} WHERE s.id IN (SELECT subject_id FROM folder_owners WHERE folder_id=ANY($1::uuid[])) OR s.id=ANY($5::uuid[]) LIMIT $4) p) END AS batch_people,
-  x.* FROM folders t CROSS JOIN LATERAL (SELECT octet_length(canonical_catalog_json(to_jsonb(t)))::bigint AS batch_bytes) z JOIN LATERAL (SELECT t.* WHERE z.batch_bytes<=$2) x ON true WHERE t.id=ANY($1::uuid[])`;
 // DG-601: a folder row's columns by name, never `f.*` (a named statement
 // keeps its plan, so what it lists fixes its result), in the table's order.
 // The columns later migrations added (008, 019, 031, 073) are read through
@@ -1216,11 +1231,35 @@ export const FOLDER_COLUMNS = {
     deleted_root_id: "uuid",
   },
   FOLDER_WIDTH = Object.keys(FOLDER_COLUMNS).length,
-  FOLDER_SELECT = Object.entries(FOLDER_COLUMNS)
-    .map(([c, type]) =>
-      type ? `(to_jsonb(f)->>'${c}')::${type} AS ${c}` : `f.${c}`,
-    )
-    .join();
+  // DG-602: the columns of the folder row aliased `alias`.
+  folderSelect = (alias) =>
+    Object.entries(FOLDER_COLUMNS)
+      .map(([c, type]) =>
+        type
+          ? `(to_jsonb(${alias})->>'${c}')::${type} AS ${c}`
+          : `${alias}.${c}`,
+      )
+      .join(),
+  FOLDER_SELECT = folderSelect("f");
+// DG-337: the one statement of `seedFolders`. `$1` the folders, `$2` the
+// largest folder row, `$3` the largest grant row, `$4` one past the most
+// grants and people, `$5` further people. One row per folder within `$2`,
+// with its owners (at most 10,001); the first row also carries every grant
+// of the folders (`batch_grants`, the row's columns only within `$3`, as
+// the grant read measures it) and the people of their owners and of `$5`
+// (`batch_people`, `SUBJECT_SEED_SELECT`'s columns), each as JSON: a grant
+// (`GRANT_JSON`) and a person hold uuid, text and boolean values and a
+// grant's time as the row read writes it, so each arrives as the same
+// strings and booleans a row read returns.
+// DG-602: a named prepared statement (`prepared`): it runs on every table
+// row edit. It lists the folder's columns (`folderSelect`) with the row's
+// width (`batch_width`), as TREE_SQL does; a folder row of another width
+// (an older or a newer schema) leaves every folder to its own read.
+export const SEED_FOLDERS_SQL =
+  prepared(`SELECT z.batch_bytes,(SELECT array_agg(q.subject_id) FROM (SELECT subject_id FROM folder_owners o WHERE o.folder_id=t.id LIMIT 10001) q) AS batch_owners,
+  CASE WHEN row_number() OVER ()=1 THEN (SELECT coalesce(json_agg(g.v),'[]'::json) FROM (SELECT CASE WHEN gz.batch_bytes<=$3::bigint THEN ${GRANT_JSON} ELSE '{}'::jsonb END||jsonb_build_object('batch_bytes',gz.batch_bytes::text) AS v FROM folder_grants g0 CROSS JOIN LATERAL (SELECT ${canonicalBytes("to_jsonb(g0)")}::bigint AS batch_bytes) gz WHERE g0.folder_id=ANY($1::uuid[]) LIMIT $4) g) END AS batch_grants,
+  CASE WHEN row_number() OVER ()=1 THEN (SELECT coalesce(json_agg(p),'[]'::json) FROM (${SUBJECT_SEED_SELECT} WHERE s.id IN (SELECT subject_id FROM folder_owners WHERE folder_id=ANY($1::uuid[])) OR s.id=ANY($5::uuid[]) LIMIT $4) p) END AS batch_people,
+  (SELECT count(*) FROM jsonb_object_keys(to_jsonb(t)))::int AS batch_width,${folderSelect("t")} FROM folders t CROSS JOIN LATERAL (SELECT octet_length(canonical_catalog_json(to_jsonb(t)))::bigint AS batch_bytes) z WHERE t.id=ANY($1::uuid[]) AND z.batch_bytes<=$2`);
 // DG-337: the one statement of a transaction's tree (`readTree`; it was
 // three). Every folder in id order (at most `$1`, one past the bound), with
 // its size, its owners and the tenant's owner count up to `$2` (one past
@@ -2601,6 +2640,9 @@ export function readModelRepositories(
     // No folder within its limit: nothing to enter. Otherwise the first row
     // carries both lists; a missing one enters nothing (never "no grants").
     if (rows.length === 0) return;
+    // DG-602: a folder row of another width than the columns listed (an
+    // older or a newer schema): every folder is left to its own read.
+    if (rows.some((r) => r.batch_width !== FOLDER_WIDTH)) return;
     const grants = rows[0].batch_grants,
       found = rows[0].batch_people;
     // A grant past its limit has no columns: every folder is then left to
@@ -2617,6 +2659,7 @@ export function readModelRepositories(
     for (const r of rows) {
       delete r.batch_grants;
       delete r.batch_people;
+      delete r.batch_width;
     }
     const owners = rows.flatMap((r) =>
       (r.batch_owners ?? []).map((id) => ({ folder_id: r.id, subject_id: id })),
@@ -3303,6 +3346,11 @@ export function readModelRepositories(
           ])
         ).rows[0];
         if (!r) inconsistent();
+        // DG-602: a session row of another width than SESSION_COLUMNS (an
+        // older or a newer schema): the caller reads it as before.
+        const width = r.batch_session_width;
+        delete r.batch_session_width;
+        if (r.id != null && width !== SESSION_COLUMNS.length) return null;
         const session = {},
           read = {},
           identity = {};

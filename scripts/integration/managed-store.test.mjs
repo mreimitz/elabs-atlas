@@ -356,6 +356,58 @@ test("real PostgreSQL storage acceptance", async (t) => {
       },
     );
     await t.test(
+      "DG-602: a genericPlans transaction runs its named statements on the cached generic plan, for itself only",
+      async () => {
+        const planned = createPostgresStore({
+          connectionString,
+          ssl: false,
+          poolMax: 1,
+        });
+        // A bound array and a LIMIT: in `auto` mode PostgreSQL plans such a
+        // statement anew on every call (its generic estimate costs more).
+        const probe = prepared(
+          "SELECT id FROM folders WHERE id=ANY($1::uuid[]) ORDER BY id LIMIT $2 /* DG-602 generic plans */",
+        );
+        const plans = (tx) =>
+          tx.query(
+            "SELECT generic_plans::int AS generic,custom_plans::int AS custom,current_setting('plan_cache_mode') AS mode FROM pg_prepared_statements WHERE name=$1",
+            [statementName(probe)],
+          );
+        const calls = (tx, n) =>
+          Array.from({ length: n }).reduce(
+            (p) => p.then(() => tx.query(probe, [[randomUUID()], 5])),
+            Promise.resolve(),
+          );
+        try {
+          const generic = await planned.transaction(
+            async (tx) => {
+              await calls(tx, 3);
+              return (await plans(tx)).rows[0];
+            },
+            { genericPlans: true },
+          );
+          assert.deepEqual(generic, {
+            generic: 3,
+            custom: 0,
+            mode: "force_generic_plan",
+          });
+          // The same connection (one in the pool) afterwards: its own
+          // setting again, and a transaction without the option plans anew.
+          const after = await planned.transaction(async (tx) => {
+            await calls(tx, 3);
+            return (await plans(tx)).rows[0];
+          });
+          assert.deepEqual(after, { generic: 3, custom: 3, mode: "auto" });
+          await assert.rejects(
+            planned.transaction(async () => {}, { genericPlans: "yes" }),
+            (e) => e.code === "invalid-input",
+          );
+        } finally {
+          await planned.close();
+        }
+      },
+    );
+    await t.test(
       "structured timeouts reach PostgreSQL and cannot be disabled by URI options",
       async () => {
         const boundedStore = createPostgresStore({

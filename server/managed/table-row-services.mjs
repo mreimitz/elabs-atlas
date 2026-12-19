@@ -146,6 +146,15 @@ const definitions = lru(TABLE_DEFINITION_CACHE_ENTRIES);
 export const TABLE_STORE_CACHE_ENTRIES = 4096;
 const stores = lru(TABLE_STORE_CACHE_ENTRIES);
 
+/**
+ * DG-602: the store options of every row write (`write`): its named
+ * statements (the facts' set statement, the guarded write) run on their
+ * cached generic plans (postgres.mjs `genericPlans`), which run as fast as
+ * the plans PostgreSQL otherwise makes anew on every edit. Every check stays
+ * in the statements; only their planning goes.
+ */
+export const WRITE_OPTIONS = Object.freeze({ genericPlans: true });
+
 export function createTableRowServices(config) {
   const c = config.context ?? createServiceContext(config);
   const tenantId = c.settings.tenantId;
@@ -412,7 +421,7 @@ export function createTableRowServices(config) {
         if (keyed)
           await tx.idempotency.put({ ...keyed, fingerprint: print, result });
         return result;
-      });
+      }, WRITE_OPTIONS);
     } catch (error) {
       const cause = rowsCause(error);
       if (cause instanceof DryRunDone) return cause.result;

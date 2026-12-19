@@ -76,14 +76,20 @@ function database() {
       external_subject: null,
       invited: false,
     },
+    // DG-602: every column of the sessions table, in its order.
     session: {
       id: sessionId,
       subject_id: subjectId,
-      version: "3",
-      revoked_at: null,
+      token_hash: "a".repeat(64),
+      csrf_hash: "b".repeat(64),
       absolute_expires_at: new Date(NOW + 3600000),
       idle_expires_at: new Date(NOW + 600000),
+      revoked_at: null,
+      version: "3",
       created_at: new Date(NOW - 60000),
+      eligibility_checked_at: null,
+      eligibility_identity_version: null,
+      eligibility_group_ids: null,
     },
   };
 }
@@ -134,6 +140,10 @@ function fakeTx(db, { writable = false } = {}) {
         const sub = subjectRow(db, id, max) ?? {};
         const out = {};
         for (const k of Object.keys(db.session)) out[k] = s ? s[k] : null;
+        // The session row's width (`jsonb_object_keys(to_jsonb(se))`).
+        out.batch_session_width = s
+          ? Object.keys(s).length + (db.addedColumns ?? 0)
+          : 0;
         for (const c of [
           "batch_bytes",
           "batch_found",
@@ -222,6 +232,29 @@ test("the recheck reads the session and its subject in one statement and charges
     code("authentication-required"),
   );
   assert.equal(fresh.statements.length, 0);
+});
+
+// DG-602: the combined statement lists the session row's columns by name
+// (so it is a named statement); a session row of another width (a later
+// add-only migration) is not answered from it: the recheck reads the
+// session and the subject on their own, as without the combined read.
+test("a session row of another width than the listed columns is read on its own, not from the combined statement", async () => {
+  const db = database();
+  db.addedColumns = 1;
+  const tx = fakeTx(db);
+  const { session } = await recheck(tx);
+  assert.deepEqual(session, row(db.session));
+  assert.equal(tx.statements[0].includes("LEFT JOIN sessions se"), true);
+  assert.equal(
+    tx.statements.includes("SELECT * FROM sessions"),
+    true,
+    "the session is read on its own",
+  );
+  // A refused session is still refused on that path.
+  const stale = database();
+  stale.addedColumns = 1;
+  stale.session.version = "4";
+  await assert.rejects(recheck(fakeTx(stale)), code("authentication-required"));
 });
 
 // Each refusal comes from the one combined statement (the session joined

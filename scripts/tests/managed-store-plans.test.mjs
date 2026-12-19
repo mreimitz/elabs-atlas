@@ -23,9 +23,12 @@ import {
   prepared,
   statementName,
 } from "../../server/managed/statement-names.mjs";
+import { createTableRowServices } from "../../server/managed/table-row-services.mjs";
 import {
   CONTENT_SQL,
   PUBLICATION_SET_SQL,
+  SEED_FOLDERS_SQL,
+  SESSION_SUBJECT_SQL,
   TREE_SQL,
   setSql,
 } from "../../server/managed/repositories/read-models.mjs";
@@ -38,7 +41,7 @@ const changed = () =>
 // A pool whose every checkout is a new connection with its own prepared
 // statements; `stale` named statements fail once each with 0A000 on a
 // connection that prepared them before.
-function fakeStore(t, { stale = 0 } = {}) {
+function fakeStore(t, { stale = 0, named = true } = {}) {
   const trips = [];
   const released = [];
   const logs = [];
@@ -72,6 +75,7 @@ function fakeStore(t, { stale = 0 } = {}) {
   const store = createPostgresStore({
     connectionString: "postgres://atlas@127.0.0.1:1/atlas",
     ssl: false,
+    namedStatements: named,
     logger: (entry) => logs.push(entry),
   });
   t.after(() => store.close?.());
@@ -109,6 +113,9 @@ test("the folder tree and set prefetch statements are named and list their colum
     TREE_SQL,
     PUBLICATION_SET_SQL,
     CONTENT_SQL,
+    // DG-602: the folder seed and the session recheck of every edit.
+    SEED_FOLDERS_SQL,
+    SESSION_SUBJECT_SQL,
     ...Object.fromEntries(
       [false, true].flatMap((g) =>
         [false, true].map((o) => [`setSql(${g},${o})`, setSql(g, o)]),
@@ -189,4 +196,80 @@ test("a write transaction that meets a changed result is not run again", async (
   );
   assert.equal(calls, 1);
   assert.equal(logs.length, 1);
+});
+
+// DG-602: the statement a transaction takes the policy lock with, as sent.
+const lockOf = (trips) =>
+  trips
+    .map(([, sql]) => sql)
+    .find((sql) => /FROM policy_state/.test(sql?.text ?? sql));
+const FORCE_GENERIC =
+  /set_config\('plan_cache_mode','force_generic_plan',true\)/;
+
+test("a genericPlans transaction takes its named policy lock with plan_cache_mode forced generic for itself only", async (t) => {
+  const { store, trips } = fakeStore(t);
+  const probe = prepared("SELECT 1 AS one /* store-plans generic */");
+  await store.transaction((tx) => tx.query(probe), { genericPlans: true });
+  const lock = lockOf(trips);
+  assert.match(lock.text, FORCE_GENERIC);
+  assert.match(lock.text, /pg_advisory_xact_lock_shared\(.*FOR SHARE$/);
+  assert.match(String(lock.name), /^atlas_[0-9a-f]{32}$/);
+  assert.equal(
+    trips[0][1],
+    "BEGIN",
+    "after BEGIN: it ends with the transaction",
+  );
+  const sent = trips.find(([, sql]) => sql?.text === probe)[1];
+  assert.equal(sent.name, statementName(probe), "its statements stay named");
+  // An exclusive policy transaction takes its own lock the same way.
+  trips.length = 0;
+  await store.transaction(async () => {}, {
+    genericPlans: true,
+    policyMutation: true,
+  });
+  assert.match(lockOf(trips).text, FORCE_GENERIC);
+  assert.match(lockOf(trips).text, /FOR UPDATE$/);
+});
+
+test("without genericPlans, or with statements sent unnamed, no transaction changes plan_cache_mode", async (t) => {
+  const { store, trips } = fakeStore(t);
+  await store.transaction(async () => {});
+  await store.read(async () => {});
+  const unnamed = fakeStore(t, { named: false });
+  await unnamed.store.transaction(async () => {}, { genericPlans: true });
+  for (const [, sql] of [...trips, ...unnamed.trips])
+    assert.doesNotMatch(String(sql?.text ?? sql), /plan_cache_mode/);
+  await assert.rejects(
+    store.transaction(async () => {}, { genericPlans: 1 }),
+    (e) => e.code === "invalid-input",
+  );
+});
+
+test("every table row write asks the store for generic plans", async () => {
+  const asked = [];
+  const stop = new Error("stop after the store options");
+  const services = createTableRowServices({
+    context: {
+      settings: { tenantId: "00000000-0000-4000-8000-000000000001" },
+      store: {
+        async transaction(fn, options) {
+          asked.push(options);
+          throw stop;
+        },
+      },
+    },
+  });
+  const documentId = "00000000-0000-4000-8000-000000000002";
+  const rows = [{ rowId: "00000000-0000-4000-8000-000000000003", cells: {} }];
+  for (const call of [
+    () => services.add({ documentId, rows: [{ cells: {} }] }),
+    () => services.change({ documentId, rows }),
+    () => services.remove({ documentId, rows }),
+  ])
+    await assert.rejects(call(), (e) => e === stop);
+  assert.deepEqual(asked, [
+    { genericPlans: true },
+    { genericPlans: true },
+    { genericPlans: true },
+  ]);
 });

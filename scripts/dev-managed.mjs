@@ -467,6 +467,25 @@ async function requireDocker(signal, run = docker) {
 }
 
 /**
+ * Server settings for a throwaway database started with ATLAS_EPHEMERAL_DB_PROFILE=1: the
+ * statement statistics module, with planning time tracked, so a bench can say where the
+ * database's time goes (DG-602). Never applied to the persistent database.
+ */
+export function ephemeralProfileArgs(env = process.env) {
+  if (env.ATLAS_EPHEMERAL_DB_PROFILE !== "1") return [];
+  return [
+    "-c",
+    "shared_preload_libraries=pg_stat_statements",
+    "-c",
+    "pg_stat_statements.track=all",
+    "-c",
+    "pg_stat_statements.track_planning=on",
+    "-c",
+    "pg_stat_statements.max=5000",
+  ];
+}
+
+/**
  * DG-584: the PostgreSQL image of a throwaway (`--ephemeral`) database. Without
  * ATLAS_EPHEMERAL_DB_IMAGE it is the dev default; with it, a PostgreSQL 16 tag such as
  * `postgres:16.16`, so a measurement can run a native build where the local `postgres:16`
@@ -562,6 +581,7 @@ export async function ensureDatabase({
       "127.0.0.1::5432",
       ...postgresEnv(secrets),
       image,
+      ...ephemeralProfileArgs(env),
     ]);
     lifecycle.add(async () => {
       await created.catch(() => {});

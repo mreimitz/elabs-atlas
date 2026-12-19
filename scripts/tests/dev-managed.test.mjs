@@ -228,6 +228,48 @@ test("DG-584: a throwaway database takes ATLAS_EPHEMERAL_DB_IMAGE, a persistent 
   assert.notEqual(await imageOf({}), "postgres:16.16");
 });
 
+test("DG-602: ATLAS_EPHEMERAL_DB_PROFILE=1 starts a throwaway database with statement statistics, a persistent one never", async () => {
+  const runArgsOf = async (options, env) => {
+    const fake = fakeDocker();
+    await ensureDatabase({
+      options: { ephemeral: false, dbPort: 54329, ...options },
+      secrets,
+      log: () => {},
+      lifecycle: createLifecycle(),
+      target,
+      run: fake.run,
+      env,
+    }).catch(() => {});
+    return fake.argsOf("run") ?? [];
+  };
+  const profiled = await runArgsOf(
+    { ephemeral: true, dbPort: 0 },
+    { ATLAS_EPHEMERAL_DB_PROFILE: "1" },
+  );
+  const image = profiled.indexOf("postgres:16");
+  assert.ok(image > 0, "the image is named");
+  assert.ok(
+    hasPair(
+      profiled.slice(image),
+      "-c",
+      "shared_preload_libraries=pg_stat_statements",
+    ),
+    "the module is preloaded after the image",
+  );
+  assert.ok(hasPair(profiled, "-c", "pg_stat_statements.track_planning=on"));
+  const plain = await runArgsOf({ ephemeral: true, dbPort: 0 }, {});
+  assert.equal(
+    plain.at(-1),
+    "postgres:16",
+    "without the variable the image ends the command",
+  );
+  assert.ok(!plain.includes("-c"));
+  const persistent = await runArgsOf({}, { ATLAS_EPHEMERAL_DB_PROFILE: "1" });
+  assert.ok(
+    !persistent.includes("shared_preload_libraries=pg_stat_statements"),
+  );
+});
+
 test("command line: defaults, ports, flags and refusals", () => {
   assert.deepEqual(parseDevArgs([]), {
     port: LOCAL.devPort,

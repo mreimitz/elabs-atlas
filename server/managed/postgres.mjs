@@ -82,8 +82,33 @@ const POLICY_LOCK_STATEMENTS = [false, true].map((exclusive) =>
     `SELECT epoch FROM policy_state WHERE singleton=true AND pg_advisory_xact_lock${exclusive ? "" : "_shared"}(hashtextextended('atlas.policy-queue',0)) IS NOT NULL FOR ${exclusive ? "UPDATE" : "SHARE"}`,
   ),
 );
-const policyLockStatement = (exclusive) =>
-  POLICY_LOCK_STATEMENTS[exclusive ? 1 : 0];
+/**
+ * DG-602: the policy lock of a `genericPlans` transaction. The same lock and
+ * row, and in the same statement (no extra round trip) `plan_cache_mode`
+ * set to `force_generic_plan` for this transaction only (`set_config`'s
+ * third argument, as `SET LOCAL`): its commit or rollback restores the
+ * connection's own setting, so nothing outlives the transaction, also
+ * behind a pooler in transaction mode. Under it PostgreSQL runs every named
+ * statement of the transaction on the generic plan it keeps for the
+ * connection instead of planning it anew on each call: in `auto` mode the
+ * facts' set statement and the guarded row write never take their generic
+ * plan, whose estimate counts every partition of `table_rows` and ten
+ * elements for each bound array, although it runs as fast as the custom
+ * one (planning was about 1.4 ms of an edit's 4 ms of database time,
+ * planning/Roadmap/DG-602-table-edit-rate-1000/log.md). The setting changes
+ * which cached plan runs, not how a plan is made, so a generic plan made
+ * under it is the one `auto` would make: no other transaction inherits a
+ * plan shaped by it.
+ */
+const GENERIC_POLICY_LOCK_STATEMENTS = [false, true].map((exclusive) =>
+  prepared(
+    `SELECT epoch,set_config('plan_cache_mode','force_generic_plan',true) AS plan_cache_mode FROM policy_state WHERE singleton=true AND pg_advisory_xact_lock${exclusive ? "" : "_shared"}(hashtextextended('atlas.policy-queue',0)) IS NOT NULL FOR ${exclusive ? "UPDATE" : "SHARE"}`,
+  ),
+);
+const policyLockStatement = (exclusive, generic = false) =>
+  (generic ? GENERIC_POLICY_LOCK_STATEMENTS : POLICY_LOCK_STATEMENTS)[
+    exclusive ? 1 : 0
+  ];
 /**
  * DG-584: a named statement whose prepared form this connection can no
  * longer run: its result columns changed under it (an add-only migration
@@ -271,7 +296,13 @@ export function createPostgresStore(options = {}) {
   }
   async function once(
     fn,
-    { readOnly = false, policyMutation = false, registry = false, bounds } = {},
+    {
+      readOnly = false,
+      policyMutation = false,
+      registry = false,
+      bounds,
+      genericPlans = false,
+    } = {},
     after = [],
   ) {
     if (!pool || closed) throw new StoreError("store-unavailable");
@@ -365,8 +396,19 @@ export function createPostgresStore(options = {}) {
         );
       }
       stage = "policy-lock";
-      const policy = (await send(named(policyLockStatement(exclusiveLock), [])))
-        .rows[0];
+      // DG-602: a `genericPlans` transaction takes the lock with the
+      // statement that also keeps its named statements on their cached
+      // generic plans; only while statements are named (without names
+      // every statement is planned on each call anyway, and a generic plan
+      // made anew would only lose what the values tell the planner).
+      const policy = (
+        await send(
+          named(
+            policyLockStatement(exclusiveLock, genericPlans && namedStatements),
+            [],
+          ),
+        )
+      ).rows[0];
       if (!policy) throw new StoreError("store-unavailable");
       const guard = () => {
         if (!active || terminal) throw new StoreError("transaction-closed");
@@ -936,10 +978,25 @@ export function createPostgresStore(options = {}) {
         return once();
       }
     },
+    /**
+     * `genericPlans`, optional (DG-602): the transaction runs its named
+     * statements on their cached generic plans (`plan_cache_mode` set to
+     * `force_generic_plan` for this transaction only, with its policy lock).
+     * For a hot path whose statements were each checked to run as fast on
+     * the generic plan as on a custom one; it changes cost only, never an
+     * answer.
+     */
     async transaction(
       fn,
-      { policyMutation = false, registry = false, bounds } = {},
+      {
+        policyMutation = false,
+        registry = false,
+        bounds,
+        genericPlans = false,
+      } = {},
     ) {
+      if (typeof genericPlans !== "boolean")
+        throw new StoreError("invalid-input");
       // A call that writes first ends its shared read: its policy lock would
       // hold off the write's own exclusive one, and the write's reads must
       // not answer from before it.
@@ -951,7 +1008,7 @@ export function createPostgresStore(options = {}) {
         const done = retire(session);
         if (!session.busy) await done;
       }
-      return run(fn, { policyMutation, registry, bounds });
+      return run(fn, { policyMutation, registry, bounds, genericPlans });
     },
     /**
      * Resolves once no transaction of this process waits for or holds the

@@ -44,10 +44,14 @@
  * limits, every timing, each target with pass or fail and the error counts by status. Exits 0
  * when every target passes, 1 when one misses, 2 on a usage or setup problem.
  *
+ * `--profile` (DG-602) starts the throwaway database with the statement statistics module and
+ * adds `profile` to the summary: the database container's CPU per answered edit during the
+ * edits, and every statement with its calls, execution and planning time per edit.
+ *
  * Usage: node scripts/table-api-bench.mjs --ephemeral [--rows-large 1000000]
  *   [--rows-small 100000] [--edit-seconds 60] [--edit-rate 1000] [--sharing-per-minute 20]
  *   [--edit-sessions 16] [--db-cpus 2] [--db-memory 4g] [--load-large auto|api|sql]
- *   [--api-load-minutes 20] [--deep-fraction 0.5] [--json <file>]
+ *   [--api-load-minutes 20] [--deep-fraction 0.5] [--profile] [--json <file>]
  */
 import { execFileSync, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -60,7 +64,7 @@ import { parseArgs } from "node:util";
 import { devLifecycle } from "./load-managed-checks.mjs";
 
 const USAGE =
-  "usage: node scripts/table-api-bench.mjs --ephemeral [--rows-large 1000000] [--rows-small 100000] [--edit-seconds 60] [--edit-rate 1000] [--sharing-per-minute 20] [--edit-sessions 16] [--db-cpus 2] [--db-memory 4g] [--load-large auto|api|sql] [--api-load-minutes 20] [--deep-fraction 0.5] [--json <file>]";
+  "usage: node scripts/table-api-bench.mjs --ephemeral [--rows-large 1000000] [--rows-small 100000] [--edit-seconds 60] [--edit-rate 1000] [--sharing-per-minute 20] [--edit-sessions 16] [--db-cpus 2] [--db-memory 4g] [--load-large auto|api|sql] [--api-load-minutes 20] [--deep-fraction 0.5] [--profile] [--json <file>]";
 
 /** The targets of DG-584's acceptance list (ms; median of 5). */
 export const TARGETS = Object.freeze([
@@ -225,6 +229,7 @@ function options(argv) {
       "load-large": { type: "string", default: "auto" },
       "api-load-minutes": { type: "string", default: "20" },
       "deep-fraction": { type: "string", default: "0.5" },
+      profile: { type: "boolean", default: false },
       json: { type: "string" },
     },
     strict: true,
@@ -261,6 +266,7 @@ function options(argv) {
     loadLarge: values["load-large"],
     apiLoadMinutes: int("api-load-minutes", 1, 600),
     deepFraction: deep,
+    profile: values.profile,
     json: values.json,
   };
 }
@@ -427,9 +433,11 @@ const root = fileURLToPath(new URL("../", import.meta.url));
  * scripts/load-managed.mjs does) and waits for its ready line. Returns `{ ready, stop,
  * serverLog }`; `stop` sends SIGINT to the group and SIGKILL after 60 s.
  */
-async function startEphemeral() {
+async function startEphemeral({ profile = false } = {}) {
   const env = { ...process.env };
   delete env.ATLAS_DEV_IDENTITY;
+  if (profile) env.ATLAS_EPHEMERAL_DB_PROFILE = "1";
+  else delete env.ATLAS_EPHEMERAL_DB_PROFILE;
   const child = spawn(
     process.execPath,
     [
@@ -604,6 +612,124 @@ async function databaseClient(name, port) {
   });
   await client.connect();
   return client;
+}
+
+// --- the profile (DG-602) --------------------------------------------------------------------
+
+/** CPU the database container has used so far, in microseconds (its cgroup v2 `cpu.stat`). */
+function containerCpuUsec(name) {
+  ownContainer(name);
+  const stat = docker(["exec", name, "cat", "/sys/fs/cgroup/cpu.stat"]);
+  const line = String(stat)
+    .split("\n")
+    .find((l) => l.startsWith("usage_usec "));
+  if (!line) throw new SetupError(`no usage_usec in ${name}'s cpu.stat`);
+  return Number(line.split(" ")[1]);
+}
+
+/** Clears the statement statistics just before the edits and notes the container's CPU. */
+async function profileStart(db, container) {
+  await db.query("CREATE EXTENSION IF NOT EXISTS pg_stat_statements");
+  await db.query("SELECT pg_stat_statements_reset()");
+  return {
+    cpuUsec: containerCpuUsec(container),
+    at: Date.now(),
+    waits: sampleWaits(db),
+  };
+}
+
+/**
+ * Samples, every 200 ms until stopped, what the database's busy client sessions wait on
+ * (`pg_stat_activity`; no wait event counts as `CPU`), so a stall shows its cause: a lock,
+ * WAL or I/O inside the database, or `CPU` when the machine itself is starved.
+ */
+function sampleWaits(db) {
+  const total = {};
+  const bySecond = [];
+  const started = Date.now();
+  let samples = 0;
+  let stopped = false;
+  let failed = null;
+  const done = (async () => {
+    while (!stopped) {
+      const { rows } = await db.query(
+        `SELECT coalesce(wait_event_type || ':' || wait_event, 'CPU') AS wait, count(*)::int AS n
+           FROM pg_stat_activity
+          WHERE state = 'active' AND backend_type = 'client backend' AND pid <> pg_backend_pid()
+          GROUP BY 1`,
+      );
+      samples++;
+      const second = Math.floor((Date.now() - started) / 1000);
+      const at = (bySecond[second] ??= {});
+      for (const r of rows) {
+        total[r.wait] = (total[r.wait] ?? 0) + r.n;
+        at[r.wait] = Math.max(at[r.wait] ?? 0, r.n);
+      }
+      await sleep(200);
+    }
+  })().catch((e) => {
+    failed = String(e?.message ?? e);
+  });
+  return async () => {
+    stopped = true;
+    await done;
+    return {
+      samples,
+      everyMs: 200,
+      failed,
+      total,
+      maxBySecond: Array.from(bySecond, (x) => x ?? {}),
+    };
+  };
+}
+
+/**
+ * Where the database's time went during the edits: the container's CPU per answered edit,
+ * and every statement by execution plus planning time, with its calls per edit.
+ */
+async function profileEnd(db, container, from, routes) {
+  const waits = await from.waits();
+  const cpuUsec = containerCpuUsec(container) - from.cpuUsec;
+  const seconds = (Date.now() - from.at) / 1000;
+  const edits = Object.entries(routes)
+    .filter(([route]) => route === "table-rows-change")
+    .reduce((n, [, r]) => n + (r.byStatus?.["200"] ?? 0), 0);
+  const { rows } = await db.query(
+    `SELECT s.query, s.calls::bigint AS calls, s.rows::bigint AS rows,
+            s.total_exec_time AS exec_ms, s.total_plan_time AS plan_ms, s.plans::bigint AS plans,
+            s.shared_blks_hit::bigint AS hit, s.shared_blks_read::bigint AS read,
+            r.rolname AS role
+       FROM pg_stat_statements s LEFT JOIN pg_roles r ON r.oid = s.userid
+      WHERE s.query NOT ILIKE '%pg_stat_statements%'
+      ORDER BY s.total_exec_time + s.total_plan_time DESC`,
+  );
+  const per = (n) => (edits ? Number(n) / edits : null);
+  const statements = rows.map((r) => ({
+    role: r.role,
+    calls: Number(r.calls),
+    callsPerEdit: per(r.calls),
+    execMsPerEdit: per(r.exec_ms),
+    planMsPerEdit: per(r.plan_ms),
+    meanExecMs: Number(r.calls) ? r.exec_ms / Number(r.calls) : null,
+    plans: Number(r.plans),
+    rows: Number(r.rows),
+    blocksHit: Number(r.hit),
+    blocksRead: Number(r.read),
+    query: r.query.replace(/\s+/g, " ").slice(0, 600),
+  }));
+  const sum = (key) => statements.reduce((n, s) => n + (s[key] ?? 0), 0);
+  return {
+    seconds,
+    editsAnswered: edits,
+    cpuMs: cpuUsec / 1000,
+    cpuMsPerEdit: edits ? cpuUsec / 1000 / edits : null,
+    cpuShare: seconds ? cpuUsec / 1e6 / seconds : null,
+    statementsPerEdit: sum("callsPerEdit"),
+    execMsPerEdit: sum("execMsPerEdit"),
+    planMsPerEdit: sum("planMsPerEdit"),
+    waits,
+    statements,
+  };
 }
 
 // --- the run ---------------------------------------------------------------------------------
@@ -1060,6 +1186,7 @@ async function editRun({
           ? Math.round((edits.succeeded / edits.lastDoneMs) * 1000 * 10) / 10
           : null,
       fullSeconds: { slowest: Math.min(...full), fastest: Math.max(...full) },
+      perSecond: full,
       maxInFlight,
       lagFromScheduleMs: {
         ...stats(lag),
@@ -1248,6 +1375,9 @@ async function run(o, server, summary) {
       `Editing: ${o.editRate} a second for ${o.editSeconds} s over ${editors.length} sessions, ${o.sharingPerMinute} sharing changes a minute...`,
     );
     const logFrom = server.serverLog.length;
+    const profileFrom = o.profile
+      ? await profileStart(db, summary.database.container)
+      : null;
     const edited = await editRun({
       sessions: editors,
       sharer: owner,
@@ -1264,6 +1394,13 @@ async function run(o, server, summary) {
     summary.serverSide = {
       edits: serverSide(server.serverLog.slice(logFrom)),
     };
+    if (profileFrom)
+      summary.profile = await profileEnd(
+        db,
+        summary.database.container,
+        profileFrom,
+        summary.serverSide.edits,
+      );
     summary.loadAverage.end = load();
     summary.store = (
       await db.query(
@@ -1319,7 +1456,7 @@ async function main() {
   );
   let server;
   try {
-    server = await startEphemeral();
+    server = await startEphemeral({ profile: o.profile });
   } catch (error) {
     console.error(`Could not start: ${error.message}`);
     return 2;

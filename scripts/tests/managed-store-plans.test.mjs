@@ -127,6 +127,9 @@ test("the folder tree and set prefetch statements are named and list their colum
     // `x.*`, `SELECT *`, `, *` (never `count(*)`).
     assert.doesNotMatch(sql, /(?:\.|\bSELECT\s+|,\s*)\*/i, label);
   }
+  // DG-602: the session columns migration 007 added are read through the
+  // row's JSON, never by name, so the recheck parses on older schemas.
+  assert.doesNotMatch(SESSION_SUBJECT_SQL, /\bse\.eligibility_/);
 });
 
 test("a named statement whose result changed drops its connection, is logged, and the read runs once more on a fresh one", async (t) => {

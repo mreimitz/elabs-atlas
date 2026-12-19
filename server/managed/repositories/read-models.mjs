@@ -713,10 +713,12 @@ const authorityKey = (documentId, revisionId) =>
 const SESSION_SUBJECT_PREFIX = "batch_session_subject_";
 const IDENTITY_SUBJECT_PREFIX = "batch_identity_subject_";
 // DG-602: the session row's columns by name, never `se.*`, in the table's
-// order (migrations 001 and 007), so the statement is named (`prepared`). A
-// session row of another width (`batch_session_width`, a later add-only
-// migration) leaves the recheck to its two reads: `getWithSession` answers
-// null.
+// order (migrations 001 and 007), so the statement is named (`prepared`). The
+// columns migration 007 added are read through the row's JSON (as
+// FOLDER_COLUMNS reads later folder columns), so the statement also runs on
+// the older schemas the upgrade suites seed. A session row of another width
+// (`batch_session_width`: an older schema, or a later add-only migration)
+// leaves the recheck to its two reads: `getWithSession` answers null.
 export const SESSION_COLUMNS = Object.freeze([
   "id",
   "subject_id",
@@ -731,7 +733,17 @@ export const SESSION_COLUMNS = Object.freeze([
   "eligibility_identity_version",
   "eligibility_group_ids",
 ]);
-const SESSION_SELECT = SESSION_COLUMNS.map((c) => `se.${c}`).join();
+// Their types, for the columns read through the row's JSON (migration 007).
+const SESSION_LATER_COLUMNS = Object.freeze({
+  eligibility_checked_at: "timestamptz",
+  eligibility_identity_version: "text",
+  eligibility_group_ids: "jsonb",
+});
+const SESSION_SELECT = SESSION_COLUMNS.map((c) =>
+  SESSION_LATER_COLUMNS[c]
+    ? `(to_jsonb(se)->>'${c}')::${SESSION_LATER_COLUMNS[c]} AS ${c}`
+    : `se.${c}`,
+).join();
 // The subject read `perRow.subject`, its row's columns listed by name.
 const SESSION_SUBJECT_READ = (() => {
   const [sql] = perRow.subject(null),

@@ -538,7 +538,8 @@ async function openThemes(page, origin) {
  * keyboard where there is one; answers whether it did.
  */
 async function openColoursMore(page) {
-  const more = page.locator("[data-design-bar] [data-colours-more]");
+  // The hosted area draws its bar's actions into the shell's toolbar, never a `[data-design-bar]`.
+  const more = page.locator("[data-colours-more]");
   if ((await more.count()) === 0) return false;
   await more.first().focus();
   await page.keyboard.press("Enter");
@@ -615,7 +616,7 @@ async function newThemeChecks(page, browser, context, origin) {
   const inMenu = await openColoursMore(page);
   const offers = inMenu
     ? page.getByRole("menu")
-    : page.locator("[data-design-bar]");
+    : page.locator('[data-slot="page-toolbar-actions"]');
   check(
     "New theme: the Themes page offers New theme beside New draft",
     (await offers.locator("[data-create-theme]").count()) === 1 &&

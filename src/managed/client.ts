@@ -148,6 +148,7 @@ import {
   type DesignSample,
   parsePublishedTemplateContract,
   parseProposalStoryContract,
+  parseStoryConsumers,
   parseStoryTemplatePanel,
   parseTemplateMigrationDetail,
   parseTemplateProposalReview,
@@ -155,6 +156,7 @@ import {
   templateReviewStoriesBody,
   type PublishedTemplateContract,
   type ProposalStoryContract,
+  type StoryConsumers,
   type StoryTemplatePanel,
   type TemplateMigrationDetail,
   type TemplateProposalReview,
@@ -2055,6 +2057,14 @@ export interface ManagedClient {
     publicationId: string,
     signal?: AbortSignal,
   ): Promise<TemplateMigrationDetail>;
+  /**
+   * DG-294 "Used by": `GET /api/v1/stories/{documentId}/consumers` (`getStoryConsumers`), the
+   * stories using this story's shared sections that the person may read; the rest counted.
+   */
+  getStoryConsumers(
+    documentId: string,
+    signal?: AbortSignal,
+  ): Promise<StoryConsumers>;
 }
 
 /** `POST /api/v1/me/api-keys`. */
@@ -4249,6 +4259,12 @@ export function createManagedClient(
       get(
         `${V1}/stories/${id(documentId)}/template-migrations/${id(publicationId)}`,
         parseTemplateMigrationDetail,
+        signal,
+      ),
+    getStoryConsumers: async (documentId, signal) =>
+      get(
+        `${V1}/stories/${id(documentId)}/consumers`,
+        parseStoryConsumers,
         signal,
       ),
   };

@@ -367,3 +367,99 @@ test("a failed search fails the picker, so it offers a retry instead of a short 
     /server down/,
   );
 });
+
+// DG-294 "Used by": the open story's consumers, narrowed to one section; a reader (403) or an
+// unknown story (404) sees nothing; one read serves every section the author selects.
+const CONSUMER_A = "33333333-3333-4333-8333-333333333333";
+const CONSUMER_B = "44444444-4444-4444-8444-444444444444";
+const CONSUMERS = {
+  items: [
+    {
+      documentId: CONSUMER_A,
+      title: "Pitch A",
+      instanceCount: 3,
+      exits: ["deep", "done"],
+      sections: [
+        { sectionId: "sec-brief", instanceCount: 2, exits: ["deep", "done"] },
+        { sectionId: "sec-other", instanceCount: 1, exits: [] },
+      ],
+    },
+    {
+      documentId: CONSUMER_B,
+      title: "Pitch B",
+      instanceCount: 1,
+      exits: [],
+      sections: [{ sectionId: "sec-other", instanceCount: 1, exits: [] }],
+    },
+  ],
+  unreadable: 2,
+  capped: false,
+};
+
+function usedByOver(getStoryConsumers) {
+  const asked = [];
+  const library = createHostedSectionLibrary({
+    storyId: SELF,
+    reads: {
+      getPublishedDocument: () => Promise.reject(notFound()),
+      getDocument: () => Promise.reject(notFound()),
+      getRevision: () => Promise.reject(notFound()),
+      listLibrary: () => Promise.resolve({ items: [], nextCursor: null }),
+      getStoryConsumers: (id) => {
+        asked.push(id);
+        return getStoryConsumers(id);
+      },
+    },
+    onChange: () => {},
+  });
+  return { library, asked };
+}
+
+test("Used by lists the stories using one section, with its own count and exits, and counts the rest", async () => {
+  const { library, asked } = usedByOver(() => Promise.resolve(CONSUMERS));
+  assert.deepEqual(await library.usedBy("sec-brief", signal()), {
+    consumers: [
+      {
+        documentId: CONSUMER_A,
+        title: "Pitch A",
+        href: `#m/doc/${CONSUMER_A}`,
+        instanceCount: 2,
+        exits: ["deep", "done"],
+      },
+    ],
+    unreadable: 2,
+    capped: false,
+  });
+  const other = await library.usedBy("sec-other", signal());
+  assert.deepEqual(
+    other.consumers.map((c) => [c.title, c.instanceCount]),
+    [
+      ["Pitch A", 1],
+      ["Pitch B", 1],
+    ],
+  );
+  assert.deepEqual((await library.usedBy("sec-none", signal())).consumers, []);
+  assert.deepEqual(asked, [SELF], "one read serves every section");
+});
+
+test("Used by shows nothing to a reader or for an unknown story, and asks again after a failure", async () => {
+  const refusal = (status) =>
+    Object.assign(new Error("refused"), { status, name: "ManagedApiError" });
+  for (const status of [403, 404]) {
+    const { library } = usedByOver(() => Promise.reject(refusal(status)));
+    assert.equal(await library.usedBy("sec-brief", signal()), null, status);
+  }
+  let calls = 0;
+  const { library } = usedByOver(() => {
+    calls += 1;
+    return calls === 1
+      ? Promise.reject(refusal(500))
+      : Promise.resolve(CONSUMERS);
+  });
+  await assert.rejects(library.usedBy("sec-brief", signal()));
+  assert.equal(
+    (await library.usedBy("sec-brief", signal())).consumers.length,
+    1,
+  );
+  assert.equal(calls, 2);
+});

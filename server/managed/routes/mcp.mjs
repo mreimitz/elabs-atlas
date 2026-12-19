@@ -543,7 +543,8 @@ const pastWriteBound = (text) =>
  *   readiness service without link-info, DG-295) and `templateImports`
  *   (createTemplateImportServices, DG-222-C) are optional and back the
  *   story facade's verbs readiness and import-template (DG-335 E3); without
- *   them those verbs answer service-unavailable. `projects` and `products`
+ *   them those verbs answer service-unavailable. `storyConsumers` (storyConsumersAdapter, DG-294) is
+ *   optional and backs the story verb used-by the same way. `projects` and `products`
  *   also add the project and product facades (DG-335 E3). `copies` (copyAdapter with `createCopy`, DG-315) is
  *   optional and adds document_copy and the Personal copy a write to a
  *   Public document without editLive saves into. `tags` (tagsAdapter,
@@ -612,6 +613,7 @@ export function mcpAdapter({
   copies,
   stories,
   mcpStoryReadiness,
+  storyConsumers,
   templateImports,
   tags,
   blocks,
@@ -702,6 +704,8 @@ export function mcpAdapter({
         typeof stories.manifest !== "function")) ||
     (mcpStoryReadiness !== undefined &&
       typeof mcpStoryReadiness?.check !== "function") ||
+    (storyConsumers !== undefined &&
+      typeof storyConsumers?.consumers !== "function") ||
     (templateImports !== undefined &&
       !hasMethods(templateImports, TEMPLATE_IMPORT_METHODS)) ||
     (tags !== undefined && !hasMethods(tags, TAG_ADAPTER_METHODS)) ||
@@ -765,6 +769,10 @@ export function mcpAdapter({
           // link-info, so no outside fetch runs for an assistant (demo framing is notChecked).
           ...(mcpStoryReadiness
             ? { readiness: (args) => mcpStoryReadiness.check(args) }
+            : {}),
+          // DG-294 story (verb used-by): the Used by service of getStoryConsumers.
+          ...(storyConsumers
+            ? { consumers: (args) => storyConsumers.consumers(args) }
             : {}),
           // DG-227: DG-228's template version operations (verbs template-panel,
           // template-migration, publication-contract, proposal-contract, template-review

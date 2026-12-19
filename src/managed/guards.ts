@@ -7291,3 +7291,74 @@ export function parsePublishedWorkList(value: unknown): PublishedWorkList {
     items: array(v.items, "PublishedWorkList.items", 10, parsePublishedWorkRow),
   };
 }
+
+/**
+ * DG-294 "Used by": `GET /api/v1/stories/{documentId}/consumers` (`getStoryConsumers`). The
+ * consuming stories the person may read, each with its instances per section and the exits they
+ * map; `unreadable` counts the others, never named; `capped`, more exist than one read examines.
+ */
+export interface StoryConsumerSection {
+  sectionId: string;
+  instanceCount: number;
+  exits: string[];
+}
+export interface StoryConsumer {
+  documentId: string;
+  title: string;
+  instanceCount: number;
+  exits: string[];
+  sections: StoryConsumerSection[];
+}
+export interface StoryConsumers {
+  items: StoryConsumer[];
+  unreadable: number;
+  capped: boolean;
+}
+
+const CONSUMER_NAME = /^[a-z][a-z0-9-]{0,63}$/;
+const consumerNames = (value: unknown, where: string): string[] =>
+  array(value, where, 512, (x, w) =>
+    string(x, w, { max: 64, pattern: CONSUMER_NAME }),
+  );
+
+export function parseStoryConsumers(
+  value: unknown,
+  where = "StoryConsumers",
+): StoryConsumers {
+  const v = shape(value, where, ["items", "unreadable", "capped"]);
+  return {
+    items: array(v.items, `${where}.items`, 500, (x, w) => {
+      const y = shape(x, w, [
+        "documentId",
+        "title",
+        "instanceCount",
+        "exits",
+        "sections",
+      ]);
+      return {
+        documentId: uuid(y.documentId, `${w}.documentId`, 36),
+        title: string(y.title, `${w}.title`, { max: 512 }),
+        instanceCount: integer(y.instanceCount, `${w}.instanceCount`, 0, 60),
+        exits: consumerNames(y.exits, `${w}.exits`),
+        sections: array(y.sections, `${w}.sections`, 60, (s, ws) => {
+          const z = shape(s, ws, ["sectionId", "instanceCount", "exits"]);
+          return {
+            sectionId: string(z.sectionId, `${ws}.sectionId`, {
+              max: 64,
+              pattern: CONSUMER_NAME,
+            }),
+            instanceCount: integer(
+              z.instanceCount,
+              `${ws}.instanceCount`,
+              1,
+              60,
+            ),
+            exits: consumerNames(z.exits, `${ws}.exits`),
+          };
+        }),
+      };
+    }),
+    unreadable: integer(v.unreadable, `${where}.unreadable`, 0, 500),
+    capped: boolean(v.capped, `${where}.capped`),
+  };
+}

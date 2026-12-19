@@ -33,14 +33,27 @@ function readOpenItem(id) {
   return status && !["done", "archived"].includes(status) ? text : undefined;
 }
 
+/**
+ * The planned entry the scratch checks below vary: the contract's first one, or, once every
+ * planned operation has reached MCP and the list is empty, DG-294's former entry (its operation
+ * is still a contract operation, and DG-456, the long-lived pilot acceptance item, does not name it), so the checks never go vacuous.
+ */
+const SAMPLE_PLANNED = Object.freeze({
+  family: "story-sections",
+  workItem: "DG-294",
+  operations: ["getStoryConsumers"],
+});
+
+// An empty planned list is valid: every implemented operation has a tool or an exclusion.
 test("a planned entry points at an open roadmap item that names its operations (DG-343)", () => {
   const { planned } = contract["x-managed-mcp"].exclusions;
-  assert.ok(planned.length > 0);
+  assert.ok(Array.isArray(planned));
   assert.deepEqual(plannedProblems(contract, readOpenItem), []);
 });
 
 test("a planned entry pointed at an unrelated or closed item fails (the review's second scratch change)", () => {
-  const entry = contract["x-managed-mcp"].exclusions.planned[0];
+  const entry =
+    contract["x-managed-mcp"].exclusions.planned[0] ?? SAMPLE_PLANNED;
   const scratch = (workItem) => ({
     ...contract,
     "x-managed-mcp": {
@@ -52,9 +65,9 @@ test("a planned entry pointed at an unrelated or closed item fails (the review's
     },
   });
   // An open item that exists but does not name the operations.
-  const unrelated = plannedProblems(scratch("DG-343"), readOpenItem);
+  const unrelated = plannedProblems(scratch("DG-456"), readOpenItem);
   assert.equal(unrelated.length, entry.operations.length);
-  assert.match(unrelated[0], /DG-343 does not name /);
+  assert.match(unrelated[0], /DG-456 does not name /);
   // An item that does not exist or is retired.
   assert.match(
     plannedProblems(scratch("DG-335"), readOpenItem)[0],

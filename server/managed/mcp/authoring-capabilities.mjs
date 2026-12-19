@@ -97,7 +97,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.20.0: DG-343 2c (guide verb write kind story serves its operations as part "operations").
 // 5.21.0: DG-594 (tables: the table verbs history, a row's changes, and restore, a cell, a row or the table at a moment, with dryRun answering what changes).
 // 5.22.0: DG-343 2a (diagram_render takes picture, width and theme: a saved diagram drawn by the render service, answered as a short-lived link for the person's signed-in browser).
-export const MCP_CONTRACT_VERSION = "5.22.0";
+// 5.23.0: DG-294 S3 (story verb used-by: getStoryConsumers, the stories that use a story's shared sections; the planned list is empty).
+export const MCP_CONTRACT_VERSION = "5.23.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

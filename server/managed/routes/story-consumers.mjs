@@ -42,8 +42,8 @@ function withStoryConsumers(handler) {
   };
 }
 
-/** The source may be read but not authored: 403. */
-function consumersError(error) {
+/** The source may be read but not authored: 403 (also the MCP story verb used-by). */
+export function consumersError(error) {
   if (error?.name === "StoreError" && error.code === "forbidden")
     return new TransportError(
       403,

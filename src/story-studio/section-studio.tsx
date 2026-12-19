@@ -82,6 +82,7 @@ import {
   type BoundaryLink,
   type ReusableSectionEntry,
   type SectionLibrary,
+  type SectionUsage,
 } from "./section-model";
 import type { ChooserAsset, StudioChooserProps } from "./studio-chooser";
 import { TypeGlyph } from "./studio-map";
@@ -203,6 +204,17 @@ export const SECTION_STUDIO_LABELS = {
   notMade: (reason: string) => `Not made: ${reason}`,
   ownedExits: (names: string) => `Exits: ${names}.`,
   ownedInputs: (names: string) => `Inputs: ${names}.`,
+  usedBy: "Used by",
+  usedByUntitled: "Untitled story",
+  usedByOpen: (title: string) => `Open ${title}`,
+  usedTimes: (n: number) => (n === 1 ? "Once" : `${n} times`),
+  usedExits: (names: string) => `leaves at ${names}`,
+  usedUnreadable: (n: number) =>
+    n === 1
+      ? "1 story you cannot open uses this story’s sections."
+      : `${n} stories you cannot open use this story’s sections.`,
+  usedCapped: "More stories use it than one look reads.",
+  usedFailed: "Which stories use it could not be read.",
 } as const;
 
 export interface SectionStudioOptions {
@@ -345,6 +357,7 @@ function SceneTab({
     <div className="flex flex-col gap-3">
       {scene.render(context)}
       {section ? <OwnedInterface section={section} /> : null}
+      {section?.id ? <UsedBy library={library} sectionId={section.id} /> : null}
       {!section &&
       context.editable &&
       context.model.story?.scenes.length &&
@@ -384,6 +397,94 @@ function OwnedInterface({ section }: { section: StorySection }) {
         </p>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * DG-294 "Used by": the stories that use this owned section, as the person may read them, each
+ * with how often and the exits it leaves at; the others counted, never named. Only the story's
+ * editors see it (the library answers null for anyone else), and nothing shows while no story
+ * uses it.
+ */
+function UsedBy({
+  library,
+  sectionId,
+}: {
+  library: SectionLibrary;
+  sectionId: string;
+}) {
+  const [usage, setUsage] = useState<SectionUsage | null | "failed">(null);
+  useEffect(() => {
+    setUsage(null);
+    if (!library.usedBy) return;
+    const controller = new AbortController();
+    library.usedBy(sectionId, controller.signal).then(
+      (answer) => {
+        if (!controller.signal.aborted) setUsage(answer);
+      },
+      () => {
+        if (!controller.signal.aborted) setUsage("failed");
+      },
+    );
+    return () => controller.abort();
+  }, [library, sectionId]);
+  if (usage === null) return null;
+  if (usage === "failed")
+    return (
+      <p
+        className="text-meta text-muted-foreground"
+        data-slot="section-used-by"
+      >
+        {SECTION_STUDIO_LABELS.usedFailed}
+      </p>
+    );
+  if (!usage.consumers.length && !usage.unreadable) return null;
+  return (
+    <section
+      className="flex flex-col gap-1 text-meta"
+      data-slot="section-used-by"
+      aria-label={SECTION_STUDIO_LABELS.usedBy}
+    >
+      <h3 className="font-medium">{SECTION_STUDIO_LABELS.usedBy}</h3>
+      {usage.consumers.length ? (
+        <ul className="flex flex-col gap-1">
+          {usage.consumers.map((consumer) => {
+            const title =
+              consumer.title || SECTION_STUDIO_LABELS.usedByUntitled;
+            return (
+              <li key={consumer.documentId} className="min-w-0">
+                <a
+                  href={consumer.href}
+                  className="truncate underline-offset-2 hover:underline"
+                  aria-label={SECTION_STUDIO_LABELS.usedByOpen(title)}
+                >
+                  {title}
+                </a>
+                <span className="text-muted-foreground">
+                  {" · "}
+                  {SECTION_STUDIO_LABELS.usedTimes(consumer.instanceCount)}
+                  {consumer.exits.length
+                    ? `, ${SECTION_STUDIO_LABELS.usedExits(
+                        consumer.exits.map(exitTitle).join(", "),
+                      )}`
+                    : ""}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      {usage.unreadable ? (
+        <p className="text-muted-foreground">
+          {SECTION_STUDIO_LABELS.usedUnreadable(usage.unreadable)}
+        </p>
+      ) : null}
+      {usage.capped ? (
+        <p className="text-muted-foreground">
+          {SECTION_STUDIO_LABELS.usedCapped}
+        </p>
+      ) : null}
+    </section>
   );
 }
 

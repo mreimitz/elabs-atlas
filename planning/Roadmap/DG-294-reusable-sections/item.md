@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance"
 description: "Insert a section of another story as a live reference that follows its source publication automatically: discovery through the reference picker and search, one entry and declared exits with an input schema, nested linked sections within the depth budget, the same section twice with correct per-instance return, per-instance inputs, informational notifications when the source changed, a publication-impact view for the source owner, and alias preservation or a new identity for breaking changes."
 tags: ["roadmap", "DG-294"]
-timestamp: "2026-11-24T09:00:00Z"
+timestamp: "2026-12-19T18:00:00Z"
 status: "active"
 depends_on: ["DG-288", "DG-289", "DG-293"]
 effort: "L (7–8 days)"
@@ -148,4 +148,4 @@ After this item: in the source story, an editor selects a connected set of scene
 
 ## Operations this item brings to MCP
 
-The planned coverage entry `story-sections` (the "Used by" list of a story section) names this contract operation: `getStoryConsumers`. `scripts/tests/managed-mcp-coverage-inventory.test.mjs` checks the name against the contract.
+This item brings one contract operation to MCP: `getStoryConsumers` (the "Used by" list of a story section). Slice S3 (2026-12-19) made it the `story` verb `used-by` (tool contract 5.23.0) and removed the planned coverage entry `story-sections`; `scripts/tests/managed-contract.test.mjs` now checks it as a covered operation of the `story` facade.

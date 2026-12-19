@@ -2,6 +2,11 @@
 
 ## 2026-12-19
 
+* **S3, Used by and MCP (criterion 10, the MCP disposition)**.
+  * Story studio: an owned section selected in the Scene tab now shows "Used by", the stories that use it as the person may read them, each with how often and the exits it leaves at (a link opens the story). Stories the person cannot open are counted, never named; a note says when more stories use it than one read examines. A reader (403) or an unknown story (404) sees nothing, a section no story uses shows nothing, and a failed read says so. One read serves every section the author selects for 30 s.
+  * Client: `getStoryConsumers` with a strict guard (`parseStoryConsumers`), checked against the contract's `StoryConsumers`. The hosted section library gains `usedBy(sectionId)`; the harness library has none, so it shows nothing.
+  * MCP: `story` verb `used-by` (read, weight 2) calls the same service as `GET /api/v1/stories/{documentId}/consumers`, with the route's refusal sentence for a non-editor. Tool contract 5.23.0 (placeholder; the lead numbers at landing), API contract unchanged. The planned list (`x-managed-mcp.exclusions.planned`) is now empty; the coverage-inventory and planned-items tests accept an empty list and keep a sample entry for their scratch checks. Skill `atlas-stories` says to read `used-by` before changing a linked section.
+  * Not changed: the route and the service (S2's DB suite `managed-story-consumers` stays the proof of who sees what), so no DB run. No new store transaction. The walk step comes with S5.
 * **S2, server proofs (criteria 7, 9, 12, 14)**. No product change apart from one fix carried over from 2026-11-07.
   * Criterion 7: `managed-story-consumers` now also checks that a session started before a compatible republish keeps its revisions. After the republish, Bob still reads the publication his earlier manifest named (`publicationSnapshot`), with the text it had then.
   * Criterion 9: the Trash is Atlas's only withdrawal; there is no separate publication-withdraw operation. The existing database test already covers the withdrawn placeholder and `part-withdrawn`. It now also checks that the source's first publication, which an earlier session named, reads `not-found` once the source is in the Trash, so nothing of it stays reachable.

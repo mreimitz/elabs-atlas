@@ -21,7 +21,12 @@
 import { parsePresentation } from "../../server/managed/story-source.mjs";
 import { normalizeText, queryWords } from "../spec/search-fields";
 import type { ManagedClient } from "./client";
-import type { DocumentKind, SearchHit, SubjectDisplay } from "./guards";
+import type {
+  DocumentKind,
+  SearchHit,
+  StoryConsumers,
+  SubjectDisplay,
+} from "./guards";
 import type { StoryManifest } from "../story-player/manifest";
 import type { ChooserAsset } from "../story-studio/studio-chooser";
 import type {
@@ -29,6 +34,7 @@ import type {
   SectionFindings,
   SectionLibrary,
   SectionSourceState,
+  SectionUsage,
 } from "../story-studio/section-model";
 import { readStudio } from "../story-studio/studio-model";
 import { searchHosted, searchText } from "./full-text-search";
@@ -41,6 +47,7 @@ export type StudioReads = Pick<
   | "getPublishedDocument"
   | "getDocument"
   | "getRevision"
+  | "getStoryConsumers"
 >;
 
 /** The most library pages and published stories one picker list reads. */
@@ -175,6 +182,24 @@ export function createHostedSectionLibrary({
   const settled = new Map<string, SourceRead>();
   let statuses = new Map<string, string>();
   let listing: { at: number; stories: Promise<ListedStories> } | null = null;
+  /** DG-294 "Used by": one read of the open story's consumers, kept like the picker's list. */
+  let consumers: {
+    at: number;
+    answer: Promise<StoryConsumers | null>;
+  } | null = null;
+  const readConsumers = (): Promise<StoryConsumers | null> => {
+    if (consumers && Date.now() - consumers.at < LISTING_MS)
+      return consumers.answer;
+    // Only the story's editors see its impact: a 403 (a reader) or a 404 shows nothing.
+    const answer = reads.getStoryConsumers(storyId).catch((error: unknown) => {
+      const status = (error as { status?: unknown } | null)?.status;
+      if (status === 403 || status === 404) return null;
+      consumers = null;
+      throw error;
+    });
+    consumers = { at: Date.now(), answer };
+    return answer;
+  };
 
   const readText = async (
     documentId: string,
@@ -391,6 +416,28 @@ export function createHostedSectionLibrary({
         [...next].every(([link, status]) => statuses.get(link) === status);
       statuses = next;
       if (!same) onChange();
+    },
+    async usedBy(sectionId, signal): Promise<SectionUsage | null> {
+      const answer = await readConsumers();
+      signal.throwIfAborted();
+      if (!answer) return null;
+      const used: SectionUsage["consumers"][number][] = [];
+      for (const item of answer.items) {
+        const section = item.sections.find((s) => s.sectionId === sectionId);
+        if (section)
+          used.push({
+            documentId: item.documentId,
+            title: item.title,
+            href: documentHref(item.documentId),
+            instanceCount: section.instanceCount,
+            exits: section.exits,
+          });
+      }
+      return {
+        consumers: used,
+        unreadable: answer.unreadable,
+        capped: answer.capped,
+      };
     },
     pending(link) {
       if (statuses.has(link) && stateOfStatus(statuses.get(link)!))

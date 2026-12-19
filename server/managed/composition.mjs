@@ -2599,6 +2599,8 @@ function composeWith({
           // fetch on an assistant's behalf (owner decision 2026-11-23), so
           // demo framing is reported notChecked there.
           mcpStoryReadiness: dependencies.mcpStoryReadiness,
+          // DG-294: story verb used-by over the Used by route's service.
+          storyConsumers: dependencies.storyConsumers,
           templateImports: dependencies.templateImports,
           // DG-335: the design facade over the Design routes' services
           // (built once with the theme artwork adapter above); the Design

@@ -175,14 +175,27 @@ test("a mounted route outside the contract and the record fails the inventory (t
   );
 });
 
+/**
+ * The planned entry the scratch checks below vary: the contract's first one, or, once every
+ * planned operation has reached MCP and the list is empty, DG-294's former entry (its operation
+ * is still a contract operation), so the checks never go vacuous.
+ */
+const SAMPLE_PLANNED = Object.freeze({
+  family: "story-sections",
+  workItem: "DG-294",
+  operations: ["getStoryConsumers"],
+});
+
+// An empty planned list is valid: every implemented operation has a tool or an exclusion.
 test("a planned entry carries a roadmap item id and names contract operations (DG-343)", () => {
   const { planned } = contract["x-managed-mcp"].exclusions;
-  assert.ok(planned.length > 0);
+  assert.ok(Array.isArray(planned));
   assert.deepEqual(plannedProblems(contract), []);
 });
 
 test("a planned entry with a malformed item id, no operation or an unknown operation fails (the review's second scratch change)", () => {
-  const entry = contract["x-managed-mcp"].exclusions.planned[0];
+  const entry =
+    contract["x-managed-mcp"].exclusions.planned[0] ?? SAMPLE_PLANNED;
   const scratch = (changes) => ({
     ...contract,
     "x-managed-mcp": {

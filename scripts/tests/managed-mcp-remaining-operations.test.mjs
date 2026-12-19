@@ -1215,3 +1215,121 @@ test("composition offers verb promote over an image asset service without add, a
   assert.equal(promotes.length, 1);
   assert.equal(promotes[0].documentId, DOC);
 });
+
+/* ------------------------------------------------- DG-294 S3: story verb used-by */
+
+/** The Used by answer of a source story: one readable consumer, one counted. */
+const CONSUMERS = Object.freeze({
+  items: [
+    {
+      documentId: PUBLIC_DOC,
+      title: "Quarterly review",
+      instanceCount: 2,
+      exits: ["done"],
+      sections: [{ sectionId: "se-layer", instanceCount: 2, exits: ["done"] }],
+    },
+  ],
+  unreadable: 1,
+  capped: false,
+});
+
+test("story used-by asks the consumers service as the key's person for the source story", async () => {
+  const { adapter: stories, calls } = recorder({ consumers: CONSUMERS });
+  const tool = storyFacade({ stories });
+  const answer = await run(tool, { verb: "used-by", documentId: DOC });
+  assert.deepEqual(calls, [["consumers", { actor: ACTOR, documentId: DOC }]]);
+  assert.deepEqual(answer.items, CONSUMERS.items);
+  assert.equal(answer.unreadable, 1);
+  assert.equal(answer.capped, false);
+  // Unwired, it is the route's 503, never a TypeError.
+  await assert.rejects(
+    run(storyFacade({ stories: {} }), { verb: "used-by", documentId: DOC }),
+    unavailable,
+  );
+});
+
+test("registry: story used-by reaches storyConsumers, maps forbidden as the route, and is unavailable unwired", async () => {
+  const consumersCalls = [];
+  const storyConsumers = {
+    consumers: async (input) => {
+      consumersCalls.push(input);
+      if (input.documentId === PUBLIC_DOC)
+        throw new StoreError("forbidden", "store says no");
+      return CONSUMERS;
+    },
+  };
+  const { protocol } = adapterWith({
+    stories: anyRecorder().adapter,
+    storyConsumers,
+  });
+  const answer = await callTool(protocol, "story", {
+    verb: "used-by",
+    documentId: DOC,
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.body));
+  assert.equal(answer.value.verb, "used-by");
+  assert.deepEqual(answer.value.items, CONSUMERS.items);
+  assert.equal(answer.value.unreadable, 1);
+  assert.equal(consumersCalls[0].actor.id, PERSON);
+  assert.equal(consumersCalls[0].documentId, DOC);
+  // A reader of the publication only: the route's 403 sentence, not the store's.
+  const refused = await callTool(protocol, "story", {
+    verb: "used-by",
+    documentId: PUBLIC_DOC,
+  });
+  assert.deepEqual([refused.ok, refused.code], [false, "forbidden"]);
+  assert.match(
+    JSON.stringify(refused.body),
+    /Only a person who may edit this story sees which stories use its sections\./,
+  );
+  // Without the service: service-unavailable.
+  const bare = adapterWith({ stories: anyRecorder().adapter });
+  const unwired = await callTool(bare.protocol, "story", {
+    verb: "used-by",
+    documentId: DOC,
+  });
+  assert.deepEqual([unwired.ok, unwired.code], [false, "service-unavailable"]);
+  // A storyConsumers without consumers is a configuration error.
+  assert.throws(
+    () => adapterWith({ stories: anyRecorder().adapter, storyConsumers: {} }),
+    /Invalid managed MCP adapter configuration/,
+  );
+});
+
+test("composition wires story used-by to the Used by route's service", async () => {
+  const seen = [];
+  const store = {
+    ready: async () => true,
+    read: async () => {
+      throw new StoreError("not-found");
+    },
+    transaction: async () => {
+      throw new StoreError("not-found");
+    },
+    close: async () => {},
+  };
+  const composed = composeManagedServices({
+    services: {
+      identity: configInput,
+      cursorKeys: `k1:${"A".repeat(43)}`,
+      mcpEnabled: true,
+    },
+    seams: {
+      store,
+      createStoryConsumers: () => ({
+        consumers: async (input) => {
+          seen.push(input);
+          return CONSUMERS;
+        },
+      }),
+    },
+  });
+  const answer = await callTool(composed.dependencies.mcp.protocol, "story", {
+    verb: "used-by",
+    documentId: DOC,
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.body));
+  assert.deepEqual(answer.value.items, CONSUMERS.items);
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].documentId, DOC);
+});

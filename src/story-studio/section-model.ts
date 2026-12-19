@@ -93,6 +93,29 @@ export interface SectionFindings {
   cut: "list" | "search" | null;
 }
 
+/** DG-294 "Used by": one story that uses a section of the open story, as the person may read it. */
+export interface SectionConsumer {
+  documentId: string;
+  title: string;
+  /** The consuming story's address (opens in the app). */
+  href: string;
+  /** How often it uses this section. */
+  instanceCount: number;
+  /** The exits its instances lead on from, sorted. */
+  exits: readonly string[];
+}
+
+/**
+ * What "Used by" shows for one section. `unreadable` counts the stories using any of the open
+ * story's sections that the person may not read (never named); `capped`, more exist than one
+ * read examines.
+ */
+export interface SectionUsage {
+  consumers: readonly SectionConsumer[];
+  unreadable: number;
+  capped: boolean;
+}
+
 /**
  * What the hosted page supplies (held with the hosted save); the harness supplies fixtures.
  * Every read is the server's: the studio never decides who may read a section.
@@ -106,6 +129,11 @@ export interface SectionLibrary {
   sourceHref(link: string): string;
   /** The source story's text, for the confirmed "Make a copy". */
   readSource(link: string): Promise<{ text: string; title?: string }>;
+  /**
+   * DG-294 "Used by": the stories that use the open story's section `sectionId`. Null when the
+   * person may not see them (only those who may edit the story do); absent, nothing is shown.
+   */
+  usedBy?(sectionId: string, signal: AbortSignal): Promise<SectionUsage | null>;
 }
 
 /** The interface a section operation checks an instance against. */

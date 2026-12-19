@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard walkthrough and Story scene"
 description: "Authors define one ordered walkthrough per board (steps from an object, frame, layout or drawn area, with title and narration), and a Whiteboard Story scene inherits it: the player traverses every step before the next scene, supports direct step navigation, Explore and return, a zero-step overview, and permission-aware thumbnails and Story PDF."
 tags: ["roadmap", "DG-539"]
-timestamp: "2026-12-19T08:59:10Z"
+timestamp: "2026-12-19T12:07:25Z"
 status: "done"
 depends_on: ["DG-537", "DG-538"]
 mcp: "in-item"
@@ -32,7 +32,7 @@ The walkthrough is how a board is presented and reused. Sharing one step model b
 
 - Walkthrough authoring and playback in the board reader; Whiteboard as a Story scene type in the Story authoring that exists when the item starts; inherited steps in the Story page and Explore; thumbnails and Story PDF; MCP step operations.
 - **What ships without Present mode.** [DG-291](/Roadmap/completed/DG-291-present-mode/item.md) (Present mode) is active with all four milestones open, and it was a dependency of this item. It is removed: the contract this item needs, `SceneAdapter`, shipped with DG-289 and is on main. This item implements the whole contract, including `capture`, `restore`, `staticFallback` and `accessibleDescription`, so presenter and audience views get a working board scene through the contract. It proves the Story page, Explore, thumbnails and PDF. The presenter-and-audience proof for a board scene (two windows in step, static fallback for the audience) is a line of [DG-544](/Roadmap/DG-544-whiteboard-launch-acceptance/item.md) that needs DG-291 retired.
-- Story PDF and thumbnails need no new render kind: the render service loads the Story page, and the board scene draws through its adapter's static fallback. A board's own PNG and PDF export is [DG-542](/Roadmap/DG-542-whiteboard-copy-export/item.md).
+- Story PDF and thumbnails need no new render kind: the render service loads the Story page, and the board scene draws through its adapter's static fallback. A board's own PNG and PDF export is [DG-542](/Roadmap/completed/DG-542-whiteboard-copy-export/item.md).
 
 ## Dependencies
 

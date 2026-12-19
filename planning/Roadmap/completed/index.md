@@ -452,6 +452,7 @@
 * [Whiteboard walkthrough and Story scene](DG-539-whiteboard-walkthrough-story/) - Browse whiteboard walkthrough and story scene.
 * [Whiteboard scoped references in Documents](DG-540-whiteboard-document-embeds/) - Browse whiteboard scoped references in documents.
 * [Whiteboard review and recovery](DG-541-whiteboard-review-recovery/) - Browse whiteboard review and recovery.
+* [Whiteboard copy and scoped export](DG-542-whiteboard-copy-export/) - Browse whiteboard copy and scoped export.
 * [Whiteboard precision, line styles and arrange commands](DG-545-whiteboard-precision-line-styles/) - Browse whiteboard precision, line styles and arrange commands.
 * [Design MCP works on every draft](DG-546-design-mcp-every-draft/) - Browse design mcp works on every draft.
 * [Theme package: one version for a theme and its templates](DG-547-theme-package/) - Browse theme package: one version for a theme and its templates.

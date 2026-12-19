@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Whiteboards"
 description: "Hosted whiteboards: the whiteboard source format, the whiteboard asset kind with its scopes, search, create and board view, its MCP tools, and the later drawing, collaboration and placement work of the Whiteboards track."
 tags: ["documentation", "DC-10"]
-timestamp: "2026-12-19T06:45:10Z"
+timestamp: "2026-12-19T12:07:25Z"
 status: "current"
 ---
 
@@ -181,6 +181,24 @@ Completed 2026-12-18. Roadmap item: [DG-541](/Roadmap/completed/DG-541-whiteboar
 - `src/whiteboard/`
 - `src/comments/`
 - `server/managed/`
+
+### DG-542 — Whiteboard copy and scoped export
+
+Completed 2026-12-19. Roadmap item: [DG-542](/Roadmap/completed/DG-542-whiteboard-copy-export/item.md).
+
+**Shipped:** Whiteboards can be copied whole (independent objects, Atlas references kept) and a frame or selection can be copied across boards with new IDs, internal connectors and a list of what was left out, in the browser and over MCP (whiteboard copy, and copy with ids, MCP 5.8.0). A frame or selection exports as a PNG and chosen frames and steps as an ordered PDF from a dialog with a live preview and Light or Dark theme; AI clients get the same exports as short-lived authorized links. Commits b559c78d1, aa6a70cc0, 5045d17b9, 476642f83 and the craft review fixes 05eb8e11b; craft review PASS in Light and Dark; walk step whiteboardCopyExportWalk with the render service green (42 checks).
+
+**Planned vs delivered:** Line ends in an export: an end leaving the exported box keeps only the arrowhead it was drawn with (24 units inside with a head, 8 without) instead of always gaining an outward arrowhead, so the drawn direction is never misstated; accepted by the lead (2026-12-19).; Starters need no copy path: they are created from built-in starter text with no source board, pictures or IDs (Whiteboards product owner, 2026-12-19).; C6 (a paste whose save answer is lost, then retried) is closed by the shared keyed save path and its existing tests, not by a test of its own; C10 and C15 in the browser are shown with answers the walk fulfils, the server's own refusals proven by the managed-whiteboard DB suite and the managed-whiteboard-export unit test.
+
+**Known gaps:** Known export polish, not fixed: a PDF page's title repeats the frame's own label; the thumbnail caption is small and faint; a segmented choice's selected option reads weaker in Dark; the picture placeholder's wording differs between preview and PDF; the 'not available on this server' sentence is quiet.; Reviewer's non-blocking notes: the PDF page list gives no hint that it scrolls (a bottom fade); a connector entering a frame close to its edge leaves a short stub; a connector crossing a placeholder runs over its text area.
+
+**Where the code lives:**
+
+- `src/whiteboard/export/`
+- `src/whiteboard/`
+- `server/managed/whiteboard-exports.mjs`
+- `server/managed/whiteboard-scope.mjs`
+- `server/managed/mcp/whiteboard-tools.mjs`
 
 ### DG-545 — Whiteboard precision, line styles and arrange commands
 

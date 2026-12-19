@@ -84,6 +84,10 @@
  *     --open-mode route,cold   `route`: app loaded, hash route to the document to select-ready;
  *                              `cold`: navigation start to select-ready (default both; the
  *                              editor has `cold` alone)
+ *     --load-limit 12        discard the run (exit 4) when the one-minute load average goes over
+ *                            this from the first measurement to the last (sampled every 5 s; the
+ *                            build and server start before that do not count); the start, end and
+ *                            peak are in the JSON under meta.device.measuredLoad either way
  *     --label name           output name: <out>/harness-<name>.json (default: clean or the plant)
  *     --out dir              default .local/evidence/DG-532
  *     --trace                record one Chrome trace per fixture, theme and zoom of the gestures
@@ -98,8 +102,8 @@
  *
  * Output: `harness-<label>.json` (meta: device, browser, viewport, refresh rate, commit, round trip;
  * every sample; the checks) and a summary on stdout. Exit 0 when every check passes, 1 when any
- * fails, 3 when none fails but one lacks samples. A run stopped for its previews exits 1; its JSON
- * has the reason under `stopped`.
+ * fails, 3 when none fails but one lacks samples, 4 when `--load-limit` discards it (whatever its
+ * checks). A run stopped for its previews exits 1; its JSON has the reason under `stopped`.
  */
 import { cpus, loadavg, platform, release, totalmem, arch } from "node:os";
 import { mkdir, writeFile } from "node:fs/promises";
@@ -130,6 +134,7 @@ import {
   storeBoard,
   trashDocument,
 } from "./helpers/whiteboard-timing-content.mjs";
+import { loadWatch } from "./helpers/whiteboard-timing-load.mjs";
 import {
   actualSize,
   buildFrontend,
@@ -190,6 +195,7 @@ const { values } = parseArgs({
     "target-open": { type: "string", default: "2000" },
     "target-frame": { type: "string" },
     "target-feedback": { type: "string", default: "50" },
+    "load-limit": { type: "string" },
   },
 });
 const list = (text) => text.split(",").filter(Boolean);
@@ -223,7 +229,13 @@ const config = {
   openModes: list(values["open-mode"]),
   cpuSlowdown: Number(process.env.ATLAS_E2E_CPU_SLOWDOWN) || 1,
   trace: values.trace,
+  loadLimit:
+    values["load-limit"] === undefined ? null : Number(values["load-limit"]),
 };
+if (config.loadLimit !== null && !(config.loadLimit > 0))
+  throw new Error(`--load-limit ${values["load-limit"]}: a positive number`);
+/** The load over the measured part (`--load-limit`); started at the first measurement. */
+const measuredLoad = loadWatch({ limit: config.loadLimit });
 if (editor) {
   if (config.holdPreviews)
     throw new Error("--hold-previews is for --surface study");
@@ -512,6 +524,9 @@ async function main() {
       });
     };
 
+    // ---- Measured part: the load counts from here to the output -------------------------------
+    measuredLoad.start();
+
     // ---- Board open ----------------------------------------------------------------------------
     // `route`: the app is loaded (home); the hash route to the document is set and the study opens,
     // so the document request, the study chunk and the board draw are all inside the window: from
@@ -757,6 +772,7 @@ async function main() {
       }
 
     // ---- Output ----------------------------------------------------------------------------------
+    const measured = measuredLoad.stop();
     const browserVersion = browser.version();
     const failed = checks.filter((c) => c.status === "fail");
     const lacking = checks.filter((c) => c.status === "not-enough-samples");
@@ -772,6 +788,7 @@ async function main() {
         loadAverage1mAtStart: loadAtStart,
         loadAverage1mAtEnd: round(loadavg()[0]),
         loaded: loadAtStart > LOADED_ABOVE || loadavg()[0] > LOADED_ABOVE,
+        measuredLoad: measured,
       },
       browser: `Chromium ${browserVersion} (Playwright, headless)`,
       viewport: { width: 1440, height: 900 },
@@ -803,13 +820,28 @@ async function main() {
       console.log(
         `LOADED RUN: 1-minute load average ${meta.device.loadAverage1mAtStart} at the start, ${meta.device.loadAverage1mAtEnd} at the end (over ${LOADED_ABOVE}); this is not a baseline`,
       );
+    if (measured)
+      console.log(
+        `measured load (1-minute average over the measured part): ${measured.atStart} at the start, ${measured.atEnd} at the end, peak ${measured.peak}${measured.limit === null ? "" : ` (limit ${measured.limit})`}`,
+      );
     console.log(`wrote ${file}`);
     process.exitCode = failed.length ? 1 : lacking.length ? 3 : 0;
+    if (measured?.discarded) {
+      console.log(
+        `DISCARDED: the measured part reached load ${measured.peak}, over the limit ${measured.limit}; these numbers are not a baseline`,
+      );
+      process.exitCode = 4;
+    }
   } catch (error) {
     if (!(error instanceof PreviewsMissing)) throw error;
     const file = join(values.out, `harness-${label}.json`);
     const stopped = error.message;
-    meta = { ...meta, ...runFacts(), config };
+    meta = {
+      ...meta,
+      ...runFacts(),
+      config,
+      measuredLoad: measuredLoad.stop(),
+    };
     await writeFile(
       file,
       `${JSON.stringify({ stopped, meta, checks, results }, null, 1)}\n`,

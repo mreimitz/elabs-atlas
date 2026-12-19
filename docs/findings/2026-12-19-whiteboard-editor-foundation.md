@@ -31,7 +31,10 @@ The tablet rows and the stress board move to DG-544 (owner decision 2026-12-05).
 
 ## Desktop baseline
 
-<!-- QUIET BASELINE: filled from the quiet run (load below 12 throughout). -->
+**Baseline: pending the night run of 2026-12-19.** The baseline is the night run on the
+representative and stress boards, light and dark. Its measured part must stay below load 12;
+the build and the server start before that part do not count (`--load-limit 12`). It is entered
+here when it reports.
 
 Device and method for every run below:
 - Apple M4 Max, macOS (the owner's development Mac).
@@ -40,8 +43,8 @@ Device and method for every run below:
 - Emulated round trip 50 ms (measured 59.8 ms), CPU unthrottled.
 - 40 cold opens, 5 gesture runs of at least 200 frames, and 50 feedback samples per action.
 
-A run on the same day was discarded as the baseline. Its load started at 11.93 and peaked at
-30.6, between 17:11 and 17:14. It is kept as supporting evidence:
+Supporting evidence, machine in use, load peaked at 30.6. This day run is not the baseline: its
+load started at 11.93 and peaked at 30.6 between 17:11 and 17:14, while eight sessions worked.
 
 - Representative board, light and dark (17:07 to 17:20): 30 of 30 checks pass.
   - Cold open p95: 1,130.7 ms for the editor and 1,013.2 ms for the view.

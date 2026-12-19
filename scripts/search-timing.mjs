@@ -30,7 +30,13 @@
  * ATLAS_TIMING_DB=<that name> (time a kept database again, without loading),
  * ATLAS_TIMING_HEAVY=1 (DG-503: pinned parts and one part published
  * HEAVY_PUBLICATIONS times, so the scope's publication bound takes its slow
- * path; it changes the database for good, so time a copy of a kept one).
+ * path; it changes the database for good, so time a copy of a kept one),
+ * ATLAS_TIMING_LOAD_LIMIT (default 3; DG-601: the 1-minute load average is
+ * sampled over the timed cases, and a peak above the limit prints NOT QUIET
+ * and exits 4, so its numbers do not judge a target).
+ *
+ * Exit: 0 every case within twice its target, 1 a case over twice its
+ * target, 4 not quiet (the load went over the limit while the cases ran).
  */
 import { createHash, randomUUID } from "node:crypto";
 import pg from "pg";
@@ -46,6 +52,7 @@ import {
   STATEMENT_MS,
 } from "../server/managed/search-query.mjs";
 import { migrateManaged } from "./migrate-managed.mjs";
+import { loadLine, loadWatch } from "./load-watch.mjs";
 
 const COUNT = Number(process.env.ATLAS_TIMING_DOCS ?? 20000);
 const ROUNDS = Number(process.env.ATLAS_TIMING_ROUNDS ?? 15);
@@ -68,6 +75,7 @@ const HEAVY_PARTS = 20;
 const PIN_EVERY = 10;
 const HEAVY_PUBLICATIONS = 600;
 const HEAVY = process.env.ATLAS_TIMING_HEAVY === "1";
+const LOAD_LIMIT = Number(process.env.ATLAS_TIMING_LOAD_LIMIT ?? 3);
 
 const given = process.argv[2] ?? "";
 let base;
@@ -90,6 +98,9 @@ if (!Number.isInteger(COUNT) || COUNT < 100 || COUNT > 200000)
   throw Error("ATLAS_TIMING_DOCS must be 100 to 200000");
 if (!Number.isInteger(ROUNDS) || ROUNDS < 5 || ROUNDS > 1000)
   throw Error("ATLAS_TIMING_ROUNDS must be 5 to 1000");
+if (!Number.isFinite(LOAD_LIMIT) || LOAD_LIMIT <= 0)
+  throw Error("ATLAS_TIMING_LOAD_LIMIT must be a positive number");
+const timedLoad = loadWatch({ limit: LOAD_LIMIT });
 
 // The spike's vocabulary and skewed word draw, deterministic.
 const syllables =
@@ -205,6 +216,7 @@ try {
   ];
   let over = false;
   const policyAlone = [];
+  timedLoad.start();
   for (const [label, query, target, options] of queries) {
     const {
       p50,
@@ -224,12 +236,15 @@ try {
       `${label.padEnd(26)} "${query}"  median ${p50.toFixed(1).padStart(6)} ms  p95 ${p95.toFixed(1).padStart(6)} ms  target ${target} ms ${verdict}  (ladder and evidence: median ${ladder50.toFixed(1)}, p95 ${ladder95.toFixed(1)}; the rest: median ${rest50.toFixed(1)})  digest ${found}  stage ${answer.stage}${answer.corrected ? ` (${answer.corrected})` : ""}, ${answer.rows.length} rows, ${evidence} parts, ${answer.statements} statements${answer.capped ? ", capped" : ""}${answer.partial ? ", partial" : ""}`,
     );
   }
+  const measured = timedLoad.stop();
   policyAlone.sort((a, b) => a - b);
   console.log(
     `the service's search without its ladder and evidence (25 candidates): median ${quantile(policyAlone, 0.5).toFixed(1)} ms  p95 ${quantile(policyAlone, 0.95).toFixed(1)} ms over ${policyAlone.length} runs`,
   );
-  process.exitCode = over ? 1 : 0;
+  console.log(loadLine(measured));
+  process.exitCode = !measured.quiet ? 4 : over ? 1 : 0;
 } finally {
+  timedLoad.stop();
   await store?.close?.();
   await db?.end();
   if (!keep) await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);

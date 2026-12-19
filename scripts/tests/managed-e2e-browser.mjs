@@ -99494,6 +99494,419 @@ async function storyStudioConflictWalk(origin, { admin }) {
 }
 
 /**
+ * DG-295 (story readiness and recovery), the hosted proof of what the harness tests cannot reach.
+ * A story links a scene of a Public story and a scene that story later removes (DG-613 links).
+ * The studio's Readiness tab, when the report cannot run, says so with Try again; then it lists
+ * Source changed (informational, Open source and Preview my story, no "shared section") and
+ * Unavailable for the removed scene, never Unreachable, light and dark. After the stop is
+ * removed and the story saved, Check readiness again shows neither. A save refused because
+ * editing rights were lost (403) leaves the studio read-only with "You can no longer edit this
+ * story.", writes nothing, and Download a copy holds the unsaved change. A story whose manifest
+ * cannot be read neither opens in Explore nor starts Present half-way: the page says "This story
+ * could not be opened" with Try again, and Try again opens it.
+ */
+async function storyReadinessWalk(origin, { admin }) {
+  const stamp = Date.now();
+  const folderId = await personalRootId(admin);
+  const publicRoot = await api(admin, "GET", "/api/v1/public?limit=50");
+  const publicAssets = (publicRoot.body?.children?.items ?? []).find(
+    (folder) => folder.slot === "public-assets",
+  );
+  const sourceTitle = `Readiness library ${stamp}`;
+  const source = await api(admin, "POST", "/api/v1/stories", {
+    folderId: publicAssets?.id,
+    title: sourceTitle,
+    yaml: [
+      "---",
+      "kind: customer-pitch",
+      "template: corporate",
+      `title: "${sourceTitle}"`,
+      'customer: "Acme"',
+      "story:",
+      "  routes:",
+      '    - title: "All parts"',
+      "      id: rt-parts",
+      "      default: true",
+      "      stops: [s-keep, s-drop]",
+      "---",
+      "",
+      "--- {#s-keep}",
+      "# The part that stays",
+      "",
+      "Every plant reports its output.",
+      "",
+      "--- {#s-drop}",
+      "# The part that goes",
+      "",
+      "The library removes this scene.",
+      "",
+    ].join("\n"),
+  });
+  const sourceId = source.body?.id;
+  const firstPublication = await publicationBySave(admin, sourceId);
+  const tag = `readiness ${stamp}`;
+  const hostText = (await mixedStoryYaml(admin, folderId, tag))
+    .replace(
+      "story:\n  scenes:\n",
+      [
+        "story:",
+        "  sections:",
+        `    - link: ws/${sourceId}#s-keep`,
+        "      id: in-keep",
+        '      title: "The part that stays"',
+        `    - link: ws/${sourceId}#s-drop`,
+        "      id: in-drop",
+        '      title: "The part that goes"',
+        "  scenes:",
+        "",
+      ].join("\n"),
+    )
+    .replace(
+      "stops: [s-open, s-end]",
+      "stops: [s-open, in-keep, in-drop, s-end]",
+    );
+  const host = await api(admin, "POST", "/api/v1/stories", {
+    folderId,
+    title: `Readiness host ${stamp}`,
+    yaml: hostText,
+  });
+  check(
+    "Setup: a Public story is published, and a story links two of its scenes",
+    source.status === 201 &&
+      firstPublication.publicationId &&
+      host.status === 201,
+    `source ${source.status} ${JSON.stringify(source.body).slice(0, 300)}, publication ${firstPublication.publicationId}, host ${host.status} ${JSON.stringify(host.body).slice(0, 400)}`,
+  );
+  if (source.status !== 201 || host.status !== 201) return;
+  const hostId = host.body.id;
+  const documentPath = `/api/v1/documents/${hostId}`;
+  const walkRead = { "X-Atlas-Walk-Read": "1" };
+  // A save from the API, as another editor's or another device's save lands.
+  const saveText = async (id, edit) => {
+    const doc = await api(
+      admin,
+      "GET",
+      `/api/v1/documents/${id}`,
+      undefined,
+      walkRead,
+    );
+    const revision = await api(
+      admin,
+      "GET",
+      `/api/v1/documents/${id}/revisions/${doc.body?.headRevisionId}`,
+      undefined,
+      walkRead,
+    );
+    const saved = await api(
+      admin,
+      "POST",
+      `/api/v1/documents/${id}/revisions`,
+      {
+        expectedRevisionId: doc.body?.headRevisionId,
+        yaml: edit(revision.body?.yaml ?? ""),
+        schemaVersion: "1",
+        summary: "",
+      },
+      { "If-Match": doc.etag, "Idempotency-Key": randomUUID() },
+    );
+    return saved.status;
+  };
+  // The library changes the scene that stays and removes the other, and is published again.
+  const republished = await saveText(sourceId, (text) =>
+    text
+      .replace("stops: [s-keep, s-drop]", "stops: [s-keep]")
+      .replace("Every plant reports its output.", "Every plant reports daily.")
+      .replace(/\n--- \{#s-drop\}[\s\S]*$/, "\n"),
+  );
+  const secondPublication = await publicationBySave(admin, sourceId);
+  check(
+    "Setup: the library is republished without the scene the story links",
+    republished === 201 &&
+      secondPublication.publicationId &&
+      secondPublication.publicationId !== firstPublication.publicationId,
+    `${republished} ${secondPublication.publicationId}`,
+  );
+
+  const panel = admin.locator('[data-slot="studio-panel"]');
+  const openTab = async (id) => {
+    if (!(await panel.isVisible()))
+      await admin.locator('[data-slot="studio-panel-toggle"]').click();
+    await panel.locator(`[data-tab="${id}"]`).click({ timeout: 15000 });
+  };
+  const readinessPath = `/api/v1/stories/${hostId}/readiness`;
+  const isReadiness = (url) => url.pathname === readinessPath;
+  const checkNow = () =>
+    responseTo(
+      admin,
+      answers("GET", (pathname) => pathname === readinessPath),
+      () => panel.locator('[data-slot="readiness-check"]').first().click(),
+    );
+  const exec = panel.locator('[data-readiness-route="rt-exec"]');
+  // A row names its place by the route's stop number: rt-exec is s-open, in-keep, in-drop, s-end.
+  const row = (stop) =>
+    exec.locator(`[data-readiness-row][data-stop="${stop}"]`);
+  const KEEP = 2;
+  const DROP = 3;
+  const themeBefore = await keepTheme(admin);
+
+  for (const theme of [LIGHT, DARK]) {
+    const name = theme === DARK ? "dark" : "light";
+    await wearTheme(admin, origin, theme);
+    await openStoryMap(admin, origin, hostId);
+    await settledDone(admin);
+    await openTab("readiness");
+    if (name === "light") {
+      // The report cannot run: the list says so and keeps Try again; the story stays open.
+      const refuse = (route) =>
+        route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          headers: { [ROUTED_FAILURE_HEADER]: "1" },
+          body: JSON.stringify({ code: "store-unavailable" }),
+        });
+      await admin.route(isReadiness, refuse);
+      await checkNow();
+      const retry = panel.locator('[data-slot="readiness-retry"]').first();
+      await verify(
+        "Readiness: a report that cannot run says so with Try again, and the studio stays open",
+        async () => {
+          await expect(panel).toContainText("Readiness could not be checked", {
+            timeout: 15000,
+          });
+          await expect(retry).toBeVisible();
+          await expect(
+            admin.locator('[data-slot="managed-document-edit"]'),
+          ).toBeVisible();
+        },
+      );
+      await shot(admin, "readiness-failed-light");
+      await admin.unroute(isReadiness, refuse);
+      await responseTo(
+        admin,
+        answers("GET", (pathname) => pathname === readinessPath),
+        () => retry.click(),
+      );
+    } else {
+      await checkNow();
+    }
+    await verify(
+      `Readiness (${name}): the republished linked scene is Source changed, informational, and names no shared section`,
+      async () => {
+        await expect(row(KEEP)).toHaveAttribute(
+          "data-class",
+          "source-changed",
+          { timeout: 30000 },
+        );
+        await expect(row(KEEP)).toContainText("The part that stays");
+        await expect(row(KEEP)).toContainText("Open source");
+        await expect(row(KEEP)).toContainText("Preview my story");
+        await expect(row(KEEP)).not.toContainText(/shared section/i);
+      },
+    );
+    await verify(
+      `Readiness (${name}): the linked scene its source removed is Unavailable, never Unreachable`,
+      async () => {
+        await expect(row(DROP)).toHaveAttribute("data-class", "unavailable");
+        await expect(
+          exec.locator('[data-readiness-row][data-class="unreachable"]'),
+        ).toHaveCount(0);
+      },
+    );
+    await shot(admin, `readiness-linked-${name}`);
+  }
+
+  // The author removes the stop, and the story is saved: the next check shows neither row.
+  const fixed = await saveText(hostId, (text) =>
+    text
+      .replace(
+        "stops: [s-open, in-keep, in-drop, s-end]",
+        "stops: [s-open, in-keep, s-end]",
+      )
+      .replace(
+        /\n {4}- link: ws\/[\w-]+#s-drop\n {6}id: in-drop\n {6}title: "The part that goes"/,
+        "",
+      ),
+  );
+  check(
+    "Setup: the story is saved without the removed scene's stop",
+    fixed === 201,
+    fixed,
+  );
+  await expect
+    .poll(
+      async () =>
+        (await api(admin, "GET", documentPath, undefined, walkRead)).body
+          ?.headRevisionId,
+      { timeout: 15000 },
+    )
+    .toBeTruthy();
+  await openStoryMap(admin, origin, hostId);
+  await settledDone(admin);
+  await openTab("readiness");
+  const rechecked = await checkNow();
+  await verify(
+    "Readiness: after the fix, Check readiness again lists neither the removed stop nor Source changed",
+    async () => {
+      check(
+        "Readiness: the second check answers 200",
+        rechecked.status() === 200,
+        rechecked.status(),
+      );
+      await expect(exec.locator("[data-readiness-row]")).toHaveCount(0, {
+        timeout: 30000,
+      });
+      await expect(
+        panel.locator('[data-readiness-row][data-class="source-changed"]'),
+      ).toHaveCount(0);
+      await expect(
+        panel.locator('[data-readiness-row][data-class="unavailable"]'),
+      ).toHaveCount(0);
+    },
+  );
+  await shot(admin, "readiness-fixed-dark");
+  await wearTheme(admin, origin, LIGHT);
+
+  // Permission lost while editing: the save is refused 403. The studio turns read-only, writes
+  // nothing, and Download a copy holds what is on screen, the unsaved diagram included.
+  await openStoryMap(admin, origin, hostId);
+  await settledDone(admin);
+  const map = admin
+    .locator('[data-slot="studio-map"]')
+    .filter({ visible: true });
+  const node = (id) => map.locator(`.react-flow__node[data-id="${id}"]`);
+  await expect(node("s-open")).toBeVisible({ timeout: 60000 });
+  const diagramsIn = (text) =>
+    (text.match(/^ {4}- type: diagram$/gm) ?? []).length;
+  const headBefore = (await storyHead(admin, hostId)).yaml ?? "";
+  const isSave = (url) => url.pathname === `${documentPath}/revisions`;
+  const forbid = (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({
+          status: 403,
+          contentType: "application/json",
+          headers: { [ROUTED_FAILURE_HEADER]: "1" },
+          body: JSON.stringify({
+            code: "forbidden",
+            message: "You may not edit this story.",
+          }),
+        })
+      : route.fallback();
+  await admin.route(isSave, forbid);
+  const refused = await responseTo(
+    admin,
+    answers("POST", (pathname) => pathname === `${documentPath}/revisions`),
+    async () => {
+      await node("s-open")
+        .locator('[data-slot="studio-card-add-after"]')
+        .click();
+      const chooser = admin.locator('[data-slot="studio-chooser"]');
+      await expect(chooser).toBeVisible({ timeout: 15000 });
+      await chooser.locator('[data-kind="asset"]').click();
+      await chooser
+        .locator('input[data-slot="chooser-search"]')
+        .fill(`Mixed story diagram ${tag}`);
+      await chooser
+        .locator('[data-slot="chooser-assets"] [role="treeitem"]')
+        .filter({ hasText: `Mixed story diagram ${tag}` })
+        .first()
+        .click();
+      await chooser.locator('[data-slot="chooser-add"]').click();
+      await expect(chooser).toBeHidden({ timeout: 15000 });
+    },
+  );
+  await admin.unroute(isSave, forbid);
+  check(
+    "Setup: the studio's save is refused because editing rights were lost (403)",
+    refused.status() === 403,
+    refused.status(),
+  );
+  const saveStatus = admin
+    .locator('[data-slot="managed-save-status"]')
+    .filter({ visible: true })
+    .first();
+  const download = admin
+    .getByRole("button", { name: "Download a copy" })
+    .filter({ visible: true })
+    .first();
+  await verify(
+    "Permission lost: the studio turns read-only and says the story can no longer be edited",
+    async () => {
+      await expect(saveStatus).toHaveAttribute("data-status", "read-only", {
+        timeout: 30000,
+      });
+      await expect(
+        admin.getByText("You can no longer edit this story.").first(),
+      ).toBeVisible();
+      await expect(download).toBeVisible();
+    },
+  );
+  await shot(admin, "readiness-permission-lost-light");
+  const [file] = await Promise.all([
+    admin.waitForEvent("download", { timeout: 15000 }),
+    download.click(),
+  ]);
+  const kept = readFileSync(await file.path(), "utf8");
+  const headAfter = (await storyHead(admin, hostId)).yaml ?? "";
+  check(
+    "Permission lost: nothing is written, and Download a copy holds the unsaved diagram",
+    headAfter === headBefore && diagramsIn(kept) === diagramsIn(headBefore) + 1,
+    `head kept ${headAfter === headBefore}, diagrams ${diagramsIn(kept)} vs ${diagramsIn(headBefore)}`,
+  );
+
+  // A failed start: while the manifest cannot be read, neither Explore nor Present opens half-way.
+  const manifestPath = `/api/v1/stories/${hostId}/manifest`;
+  const isManifest = (url) => url.pathname === manifestPath;
+  const failManifest = (route) =>
+    route.request().method() === "GET"
+      ? route.fulfill({
+          status: 503,
+          contentType: "application/json",
+          headers: { [ROUTED_FAILURE_HEADER]: "1" },
+          body: JSON.stringify({ code: "store-unavailable" }),
+        })
+      : route.fallback();
+  const presenter = admin.locator('[data-slot="presenter-view"]');
+  for (const [mode, hash, opened] of [
+    [
+      "Explore",
+      `#story/${hostId}`,
+      admin
+        .locator('[data-slot="story-page"]')
+        .filter({ visible: true })
+        .filter({ hasText: "A minimal mixed story" }),
+    ],
+    ["Present", `#story/${hostId}/s-open&present`, presenter],
+  ]) {
+    await admin.route(isManifest, failManifest);
+    // A hash change alone keeps the open studio tab: reload so the story starts from nothing.
+    await admin.goto(`${origin}/${hash}`, { waitUntil: "domcontentloaded" });
+    await admin.reload({ waitUntil: "domcontentloaded" });
+    const retry = admin
+      .getByRole("button", { name: "Try again", exact: true })
+      .filter({ visible: true })
+      .first();
+    await verify(
+      `Failed start (${mode}): the page says the story could not be opened, with Try again, and nothing starts`,
+      async () => {
+        await expect(
+          admin.getByText("This story could not be opened").first(),
+        ).toBeVisible({ timeout: 30000 });
+        await expect(retry).toBeVisible();
+        await expect(presenter).toHaveCount(0);
+      },
+    );
+    await shot(admin, `readiness-start-failed-${mode.toLowerCase()}-light`);
+    await admin.unroute(isManifest, failManifest);
+    await retry.click();
+    await verify(`Failed start (${mode}): Try again opens the story`, () =>
+      expect(opened.first()).toBeVisible({ timeout: 60000 }),
+    );
+  }
+  await admin.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
+  await restoreTheme(admin, themeBefore);
+}
+
+/**
  * Puts the page in a theme for the wire walk's pictures. The preference applies on the next load,
  * and a hash change is no load: without this the "dark" pictures came out light.
  */
@@ -108748,6 +109161,10 @@ function walkSteps(origin) {
     // DG-293 (lead ruling 2026-12-19): a conflicting save in the studio, Compare and Keep mine,
     // then Use theirs.
     admin(storyStudioConflictWalk, starter),
+    // DG-295: readiness in the hosted studio (a report that cannot run, linked scenes Source
+    // changed and Unavailable, a re-check after the fix), permission lost while editing, and a
+    // failed start in Explore and Present.
+    admin(storyReadinessWalk, starter),
     // DG-360: Edit opens the story page, which edits the title, description, routes and scenes.
     admin(storyPageEditWalk, starter),
     // DG-413: the story page's Flow tab in Edit (chooser, a route's stations, the shelf, Whole story).

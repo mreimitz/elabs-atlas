@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Story readiness and recovery: readiness check before presenting, failures during authoring and presenting"
 description: "Tell an author before a session what will not work: unavailable or restricted scenes, unreachable demos, missing video, routes with unreachable stops, linked sections whose source changed or broke; and give every failure during authoring and presenting (rejected save, conflicting save, blocked demo, revoked scene) a visible state and a way back that keeps the story going."
 tags: ["roadmap", "DG-295"]
-timestamp: "2026-12-19T21:50:00Z"
+timestamp: "2026-12-19T22:10:00Z"
 status: "active"
 depends_on: ["DG-291", "DG-292", "DG-293", "DG-294"]
 effort: "S (2–3 days)"
@@ -24,9 +24,9 @@ Journey 7 and the premium concept gate "Honest readiness": a presenter must trus
 ## Milestones
 
 - [ ] Readiness report per route from the resolver plus link-info checks, with each problem naming the scene and the fix (browser test on a story with every problem class).
-- [ ] Authoring recovery states (rejected save, kept edits conflict, invalid drop, unavailable asset) verified against the studio review gates.
-- [ ] Presenting recovery states (revoked scene, failed demo, missing video) verified against the Present and Explore items.
-- [ ] A hosted walk step covers readiness and one recovery per class.
+- [x] Authoring recovery states (rejected save, kept edits conflict, invalid drop, unavailable asset) verified against the studio review gates.
+- [x] Presenting recovery states (revoked scene, failed demo, missing video) verified against the Present and Explore items.
+- [x] A hosted walk step covers readiness and one recovery per class.
 
 ## Linked research
 

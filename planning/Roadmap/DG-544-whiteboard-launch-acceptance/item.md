@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Whiteboard launch acceptance"
 description: "Prove the first Whiteboard release on the integrated hosted build: user and MCP journeys, the 100-object and 500-object fixtures against the thresholds the study fixed, failed-save and retry recovery, keyboard, stylus, phone reading, both themes, scoped thumbnails, live versus approved behavior, and the paired first-use task study."
 tags: ["roadmap", "DG-544"]
-timestamp: "2026-12-19T12:07:25Z"
+timestamp: "2026-12-19T14:23:08Z"
 status: "planned"
 depends_on: ["DG-535", "DG-536", "DG-540", "DG-541", "DG-542", "DG-545", "DG-382", "DG-291"]
 mcp: "n/a: acceptance proof on the integrated build, no hosted capability"
@@ -32,7 +32,7 @@ Each slice proves itself in isolation; only the integrated build shows whether a
 
 ## Scope
 
-- Integrated proof on the final hosted build of every first-release slice: fixtures, recovery, journeys in browser and MCP, accessibility and devices, themes, scoped thumbnails, live versus approved behavior, paired first-use study. Merge ([DG-543](/Roadmap/DG-543-whiteboard-merge/item.md)) is outside the first release.
+- Integrated proof on the final hosted build of every first-release slice: fixtures, recovery, journeys in browser and MCP, accessibility and devices, themes, scoped thumbnails, live versus approved behavior, paired first-use study. Merge ([DG-543](/Roadmap/completed/DG-543-whiteboard-merge/item.md)) is outside the first release.
 - This item writes no feature. A failure found here is fixed in a change that names the item it belongs to, with fail-without-fix proof, and the affected line is run again.
 - **Two outside dependencies; the release waits for both** (owner decision 2026-12-05):
   - [DG-382](/Roadmap/completed/DG-382-render-service-in-deployment/item.md) (render service in the deployment; active, its hosted-proof milestone open). Everything render-backed is proven locally in the earlier items; the hosted milestone above needs it.

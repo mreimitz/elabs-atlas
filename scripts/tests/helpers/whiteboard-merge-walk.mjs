@@ -247,6 +247,7 @@ export async function runWhiteboardMergeWalk(
       );
     },
   );
+  await shot(author, "whiteboard-merge-banner-source");
   // J4: the target already holds the moved items.
   const moved = await objectsOf(targetId);
   check(
@@ -267,6 +268,7 @@ export async function runWhiteboardMergeWalk(
       );
     },
   );
+  await shot(author, "whiteboard-merge-banner-target");
 
   // J8: Chris's document no longer shows the board; Resume retires the original.
   const removed = await trash(reader, hiddenFirst.body?.id);
@@ -391,12 +393,14 @@ export async function runWhiteboardMergeWalk(
     await expect(progress).toHaveCount(0, { timeout: 10000 });
     const stop = banner.locator('[data-slot="whiteboard-merge-stop"]');
     await expect(stop).toBeVisible({ timeout: 30000 });
+    await shot(author, "whiteboard-merge-banner-source-dark");
     await stop.focus();
     await author.keyboard.press("Enter");
     const confirm = author
       .getByRole("alertdialog")
       .getByRole("button", { name: "Stop merging", exact: true });
     await expect(confirm).toBeVisible({ timeout: 10000 });
+    await shot(author, "whiteboard-merge-stop-dark");
     await confirm.focus();
     await author.keyboard.press("Enter");
     await verify(

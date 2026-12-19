@@ -20,7 +20,7 @@ import {
   TriangleAlert,
   type LucideIcon,
 } from "lucide-react";
-import { Dialog, Text, toast } from "@elabs-ai/components-ui";
+import { Dialog, Text, cn, textVariants, toast } from "@elabs-ai/components-ui";
 import { DIALOG_SHELL_LABELS, DialogShell } from "../../shell/dialog-shell";
 import { navigate } from "../../routes/use-hash";
 import { forgetExternalDocument } from "../../state/external-documents";
@@ -333,13 +333,6 @@ function PreviewShell({
               onClick: onMerge,
             }
       }
-      footerStart={
-        preview && preview.blockers.length > 0 ? (
-          <Text variant="meta" tone="muted">
-            {MERGE_LABELS.waitNote}
-          </Text>
-        ) : null
-      }
     >
       {preview ? (
         <>
@@ -358,7 +351,10 @@ function PreviewShell({
             />
           ) : null}
           {preview.blockers.length > 0 ? (
-            <BlockerList blockers={preview.blockers} />
+            <BlockerList
+              blockers={preview.blockers}
+              note={MERGE_LABELS.waitNote}
+            />
           ) : null}
         </>
       ) : null}
@@ -369,11 +365,14 @@ function PreviewShell({
 function ListSection({
   slot,
   title,
+  showTitle = true,
   note,
   children,
 }: {
   slot: string;
   title: string;
+  /** Off where the same words already show the state (the progress rows' "Needs attention"). */
+  showTitle?: boolean;
   note?: string;
   children: ReactNode;
 }) {
@@ -381,12 +380,21 @@ function ListSection({
   return (
     <section
       data-slot={slot}
-      aria-labelledby={id}
+      aria-labelledby={showTitle ? id : undefined}
+      aria-label={showTitle ? undefined : title}
       className="flex flex-col gap-1"
     >
-      <h3 id={id} className="font-medium">
-        {title}
-      </h3>
+      {showTitle ? (
+        <h3
+          id={id}
+          className={cn(
+            textVariants({ variant: "meta", tone: "muted" }),
+            "font-medium",
+          )}
+        >
+          {title}
+        </h3>
+      ) : null}
       {children}
       {note ? (
         <Text variant="meta" tone="muted">
@@ -434,11 +442,22 @@ function DocumentList({
   );
 }
 
-function BlockerList({ blockers }: { blockers: readonly MergeBlocker[] }) {
+function BlockerList({
+  blockers,
+  showTitle = true,
+  note,
+}: {
+  blockers: readonly MergeBlocker[];
+  showTitle?: boolean;
+  note?: string;
+}) {
+  const Icon = ROW_ICONS.attention;
   return (
     <ListSection
       slot="whiteboard-merge-blockers"
       title={MERGE_LABELS.attention}
+      showTitle={showTitle}
+      note={note}
     >
       <ul className="flex flex-col gap-1">
         {blockers.map((blocker, index) => {
@@ -447,9 +466,15 @@ function BlockerList({ blockers }: { blockers: readonly MergeBlocker[] }) {
             <li
               key={`${blocker.type}:${blocker.documentId ?? index}`}
               data-blocker={blocker.type}
-              className="flex items-baseline justify-between gap-3"
+              className="flex items-center gap-2"
             >
-              {title ? <span className="min-w-0 truncate">{title}</span> : null}
+              <Icon
+                aria-hidden="true"
+                className={`size-4 shrink-0 ${ROW_ICON_CLASS.attention}`}
+              />
+              {title ? (
+                <span className="min-w-0 flex-1 truncate">{title}</span>
+              ) : null}
               <Text
                 as="span"
                 variant={title ? "meta" : "body"}
@@ -492,12 +517,11 @@ function ProgressShell({
         </div>
       ) : null}
       {blockers.length > 0 ? (
-        <>
-          <BlockerList blockers={blockers} />
-          <Text variant="meta" tone="muted">
-            {MERGE_LABELS.waitNote}
-          </Text>
-        </>
+        <BlockerList
+          blockers={blockers}
+          showTitle={false}
+          note={MERGE_LABELS.waitNote}
+        />
       ) : null}
     </>
   );
@@ -560,7 +584,7 @@ function StageList({ rows }: { rows: readonly StageRow[] }) {
               tabIndex={-1}
               data-stage={row.stage}
               data-state={row.state}
-              className="flex items-center gap-2 rounded-sm px-1 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex items-center gap-2 rounded-md px-1 py-1 outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Icon
                 aria-hidden="true"

@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard merge and consolidation"
 description: "An authorized author merges one board into another in Atlas: a preview of transferred content and affected references, transfer with remapped IDs, updates of every active reference, and retirement of the source only when a transaction-time check finds no blocker; the process is resumable after partial completion."
 tags: ["roadmap", "DG-543"]
-timestamp: "2026-12-19T13:10:00Z"
-status: "active"
+timestamp: "2026-12-19T14:23:08Z"
+status: "done"
 depends_on: ["DG-541", "DG-542"]
 mcp: "excluded: board consolidation runs only in Atlas, from preview through source retirement (owner 2026-12-04)"
 ---
@@ -21,12 +21,12 @@ Teams duplicate boards; consolidating them must not break documents, Stories, co
 
 ## Milestones
 
-- [ ] Preview lists transferred content, affected Document and Story consumers and blockers without protected metadata
-- [ ] Transfer reuses the copy remapping: overlapping coordinates, duplicate local IDs, layouts, images, groups and internal connectors; the target keeps its own identities
-- [ ] Reference updates for whole-board, frame, crop and Story excerpt consumers; old links resolve safely; historical pins stay exact
-- [ ] Partial completion, hidden dependencies, permission changes and late references keep retirement pending; retry yields one set of imported objects and one retirement record
-- [ ] Managed contract records the merge exclusion; a contract test proves no MCP tool can start or advance a merge, and MCP reads resolve mapped links after one
-- [ ] Craft review: a named reviewer checks the preview, the progress and the pending-retirement states in Light and Dark before READY (no mock exists)
+- [x] Preview lists transferred content, affected Document and Story consumers and blockers without protected metadata
+- [x] Transfer reuses the copy remapping: overlapping coordinates, duplicate local IDs, layouts, images, groups and internal connectors; the target keeps its own identities
+- [x] Reference updates for whole-board, frame and crop consumers, and for Stories through the scenes and documents they place (a Story names a board no other way yet); old links resolve safely; historical pins stay exact
+- [x] Partial completion, hidden dependencies, permission changes and late references keep retirement pending; retry yields one set of imported objects and one retirement record
+- [x] Managed contract records the merge exclusion; a contract test proves no MCP tool can start or advance a merge, and MCP reads resolve mapped links after one
+- [x] Craft review: a named reviewer checks the preview, the progress and the pending-retirement states in Light and Dark before READY (no mock exists)
 
 ## Scope
 

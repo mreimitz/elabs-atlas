@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Whiteboards"
 description: "Hosted whiteboards: the whiteboard source format, the whiteboard asset kind with its scopes, search, create and board view, its MCP tools, and the later drawing, collaboration and placement work of the Whiteboards track."
 tags: ["documentation", "DC-10"]
-timestamp: "2026-12-19T12:07:25Z"
+timestamp: "2026-12-19T14:23:08Z"
 status: "current"
 ---
 
@@ -199,6 +199,22 @@ Completed 2026-12-19. Roadmap item: [DG-542](/Roadmap/completed/DG-542-whiteboar
 - `server/managed/whiteboard-exports.mjs`
 - `server/managed/whiteboard-scope.mjs`
 - `server/managed/mcp/whiteboard-tools.mjs`
+
+### DG-543 — Whiteboard merge and consolidation
+
+Completed 2026-12-19. Roadmap item: [DG-543](/Roadmap/completed/DG-543-whiteboard-merge/item.md).
+
+**Shipped:** A whiteboard can be merged into another from its More menu: a preview names the content, the places that update and the blockers; four resumable stages move the content into one frame on the target, rewrite references, check, and move the original to the Trash; old links and MCP reads forward to the target (main bc6454f9b8 server and contract, 9ef541db51 UI, walk step whiteboardMergeWalk 31/31, DB suite managed-whiteboard-merge)
+
+**Planned vs delivered:** Stories are updated through the scenes and documents they place; a Story names a board no other way yet (lead approval, 2026-12-19); Stop merging is confirmed with the accent button, not a destructive one: stopping keeps the original and loses nothing (craft review); A target the person may only read is answered with a sentence in the dialog; the shared picker cannot filter by edit right
+
+**Known gaps:** Story scene scope (a Story excerpt naming one frame or step range of a board directly) is a proposed follow-up; its number is allocated once its prerequisites are on main; The running and failed stage states, the plain Merge button and the Stays as it is list are not reached by the walk and were not reviewed in pictures; Merge is excluded from MCP (owner 2026-12-04): no tool can start, advance or stop a merge
+
+**Where the code lives:**
+
+- `src/managed/whiteboard-merge/`
+- `server/managed/whiteboard-merge-services.mjs`
+- `server/managed/whiteboard-merge-plan.mjs`
 
 ### DG-545 — Whiteboard precision, line styles and arrange commands
 

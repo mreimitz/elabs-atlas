@@ -128,7 +128,7 @@ export function WhiteboardMergeBanner({
       data-slot="whiteboard-merge-banner"
       data-side={side}
       data-status={merge.status}
-      className="mx-4 mt-2 flex flex-wrap items-center gap-3 rounded-md border border-warning bg-warning/10 px-3 py-2"
+      className="mx-4 mt-2 flex flex-wrap items-center gap-3 rounded-md bg-warning/10 px-3 py-2"
     >
       <Merge aria-hidden="true" className="size-4 shrink-0 text-warning-text" />
       <Text variant="body" role="status" className="min-w-0 flex-1">
@@ -172,7 +172,6 @@ export function WhiteboardMergeBanner({
       <ConfirmDialog
         open={stopping}
         onOpenChange={setStopping}
-        tone="destructive"
         title={MERGE_LABELS.stopTitle}
         description={MERGE_LABELS.stopDescription}
         confirmLabel={MERGE_LABELS.stopConfirm}

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-18T19:15:14Z"
+timestamp: "2026-12-19T03:10:43Z"
 status: "current"
 ---
 
@@ -3322,6 +3322,24 @@ Completed 2026-12-18. Roadmap item: [DG-549](/Roadmap/completed/DG-549-theme-fon
 - `src/spec/theme-resolution.mjs`
 - `src/story-player/`
 - `src/managed/document-export/`
+
+### DG-550 — The diagram look in the theme
+
+Completed 2026-12-19. Roadmap item: [DG-550](/Roadmap/completed/DG-550-theme-diagram-look/item.md).
+
+**Shipped:** A theme's diagram group holds the technical and visual look (cards, lines, spacing, labels) as overrides of the shipped style profiles, validated with a field path and plain sentence; canvas, story stage, documents, PDF and the published viewer draw it. Under the application's colours a visual diagram draws every non-colour field its theme's look sets (lane radius and accent, title weight and alignment, item icon and bullet, pills, flow width, dash and marker). A hosted diagram naming a theme waits for it (at most 3 s) and never draws the default look first. An edition's own profile values reach every theme as its base package's look. MCP design write takes the group (contract 5.1.0); API contract 1.100.0. Evidence: b566edb17, 36e751651, 352a91672; walk visualRoundTripWalk (D1) and themedDiagramWalk (D2) green; DB suite managed-mcp-design-area 18/18 (D4); unit theme-diagram-look 11/11 (D1, D3, D5) and standalone-diagram-theme 6/6, 17/17 on main after landing.
+
+**Planned vs delivered:** The pack's profile files stay for fields a look cannot hold (title, owners, vocabulary, typography family); removing them needs the partner pack changed outside this repository. Look fields reach drawing through the base theme as M2 asks.; No MCP schema read gained a field: MCP has no theme-schema read, so the design write description and its diagnostics tell a client the fields.; publishedStyle.resolved in the published file is still checked against the shipped profiles; the viewer draws under the snapshot's content theme, which carries the look (lead checked 2026-12-19).; Lead decision 2026-12-19, in-item: under followTheme colours keep following the application while non-colour fields draw from the theme's look; only fields the theme writes draw, so the base theme stays pixel-identical (D1). D2 extended with lane radius and flow width checks and a first-draw check, each failing without its fix.
+
+**Known gaps:** The technical lens draws no non-colour look field under the application's theme: its zone radius carries the zone kind and its dash the flow style, so one look value would erase that meaning (lead accepted 2026-12-19).
+
+**Where the code lives:**
+
+- `src/spec/`
+- `src/style/`
+- `src/visual/`
+- `src/managed/`
+- `server/managed/`
 
 ### DG-551 — Theme image library, bulk upload and bundle import and export
 

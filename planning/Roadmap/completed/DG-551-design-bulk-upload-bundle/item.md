@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Theme image library, bulk upload and bundle import and export"
 description: "A theme holds every image of a rebrand (logos, icons, elements, backgrounds, photos) in SVG, PNG, JPEG or WebP, usable by every template kind; a design owner's AI session sends every artwork, font and template picture of a package in one upload pass outside the model's context, and one manifest creates or updates the package draft in one transaction; export gives the same bundle back."
 tags: ["roadmap", "DG-551"]
-timestamp: "2026-12-17T20:00:14Z"
+timestamp: "2026-12-19T03:10:44Z"
 status: "done"
 depends_on: ["DG-547"]
 mcp: "in-item"
@@ -28,7 +28,7 @@ The 2027 update uploaded 49 artwork pieces one by one through the browser file p
 
 ## Scope
 
-- Theme image library: replace `artwork` `maxProperties: 64` with a limit sized for a full rebrand, recorded in the contract; accept SVG, PNG, JPEG and WebP; a larger size limit for backgrounds and photos than for logos and icons; a kind per piece (logo, icon, element, background, photo). The SVG safety checks stay. Story designs, document designs and the diagram look ([DG-550](/Roadmap/DG-550-theme-diagram-look/item.md)) name a piece the same way; `asset:<id>` stays valid for existing story designs.
+- Theme image library: replace `artwork` `maxProperties: 64` with a limit sized for a full rebrand, recorded in the contract; accept SVG, PNG, JPEG and WebP; a larger size limit for backgrounds and photos than for logos and icons; a kind per piece (logo, icon, element, background, photo). The SVG safety checks stay. Story designs, document designs and the diagram look ([DG-550](/Roadmap/completed/DG-550-theme-diagram-look/item.md)) name a piece the same way; `asset:<id>` stays valid for existing story designs.
 - Not here: catalog product icons, which stay in the catalog with its own upload (owner decision 2026-12-05).
 - Upload outside the model: the session sends the content hashes it needs; the server answers which it lacks and returns short-lived, single-use upload links; files go by plain HTTP. Covers artwork, fonts and template pictures. The picture and font checks of the single upload apply.
 - Bundle import: one manifest lists the package members, their texts and file hashes, and creates or updates the package draft in one transaction. The edition-fork bundle of the 2027 update is the model.

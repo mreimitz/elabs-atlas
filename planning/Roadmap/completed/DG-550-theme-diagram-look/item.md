@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "The diagram look in the theme"
 description: "The theme carries the technical and visual diagram look (cards, lines, spacing, labels), today's style profiles, so a theme changes how its diagrams and illustrations look and not only their colours; diagram files are unchanged."
 tags: ["roadmap", "DG-550"]
-timestamp: "2026-12-18T17:06:13Z"
-status: "active"
+timestamp: "2026-12-19T03:10:43Z"
+status: "done"
 depends_on: ["DG-547", "DG-324"]
 mcp: "in-item"
 ---
@@ -21,9 +21,9 @@ Owner 2026-12-05: everything except the app look is part of the theme. Today onl
 
 ## Milestones
 
-- [ ] Theme diagram group carries the technical and visual style; base theme carries the shipped profiles
-- [ ] An edition's own profiles become its base package values instead of build files
-- [ ] Canvas, stories, documents, PDF and published viewer draw the theme's look; write over MCP
+- [x] Theme diagram group carries the technical and visual style; base theme carries the shipped profiles
+- [x] An edition's own profiles become its base package values instead of build files
+- [x] Canvas, stories, documents, PDF and published viewer draw the theme's look; write over MCP
 
 ## Scope
 

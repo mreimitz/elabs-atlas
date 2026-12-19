@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-18T19:15:14Z"
+timestamp: "2026-12-19T03:10:44Z"
 status: "active"
 ---
 
@@ -80,7 +80,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-542-whiteboard-copy-export](DG-542-whiteboard-copy-export/item.md) — Whiteboard copy and scoped export · `active`
 * [DG-543-whiteboard-merge](DG-543-whiteboard-merge/item.md) — Whiteboard merge and consolidation · `planned`
 * [DG-544-whiteboard-launch-acceptance](DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `planned`
-* [DG-550-theme-diagram-look](DG-550-theme-diagram-look/item.md) — The diagram look in the theme · `planned`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `active`
 * [DG-561-chart-checks](DG-561-chart-checks/item.md) — Chart checks · `active`
 * [DG-563-chart-devices](DG-563-chart-devices/item.md) — Chart devices: panels, reference marks, emphasis and computed text · `active`
@@ -562,6 +561,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-547-theme-package](completed/DG-547-theme-package/item.md) — Theme package: one version for a theme and its templates · `done`
 * [DG-548-design-start-empty-or-copy](completed/DG-548-design-start-empty-or-copy/item.md) — Start a design empty or as a copy of the published one · `done`
 * [DG-549-theme-fonts](completed/DG-549-theme-fonts/item.md) — Fonts as files in the theme · `done`
+* [DG-550-theme-diagram-look](completed/DG-550-theme-diagram-look/item.md) — The diagram look in the theme · `done`
 * [DG-551-design-bulk-upload-bundle](completed/DG-551-design-bulk-upload-bundle/item.md) — Theme image library, bulk upload and bundle import and export · `done`
 * [DG-552-design-draft-preview](completed/DG-552-design-draft-preview/item.md) — Preview real content against a draft design · `done`
 * [DG-553-a-release-publishes-images](completed/DG-553-a-release-publishes-images/item.md) — A release publishes images only; the deploy kit is a labelled reference · `done`

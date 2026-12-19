@@ -93,6 +93,7 @@ no first paint in the default look; D2 proves a non-colour field. D1 stays green
 - **Observation, not a failure:** the standalone diagram naming the theme draws one pill at its
   first paint and drops it once the theme resolves (the check waits for that, up to 30 s). A
   diagram naming a theme briefly shows the default look before its own.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05, DC-07, DC-08. 3 milestone(s) ticked. (task board waived)
 
 ## 2026-12-18
 

@@ -103338,7 +103338,10 @@ async function whiteboardMergeWalk(origin, people) {
  * DG-560: a chart's Export menu. A reader takes the chart as PNG, SVG, PDF, CSV and as one
  * offline page, each but the CSV recorded for the revision on screen; Edit offers no Export. The
  * offline page opens from disk without a network in both themes, on a desktop and a phone, with
- * its steps, data and source (scripts/tests/helpers/chart-export-walk.mjs).
+ * its steps, data and source (scripts/tests/helpers/chart-export-walk.mjs). DG-343: a diagram
+ * beside it: the reader's browser draws its picture page to ready, and the reader's assistant
+ * gets its picture as a link that opens only in the reader's signed-in browser (the key 401,
+ * the owner 404); without a render service, the documented render-unavailable.
  */
 async function chartExportWalk(origin, people) {
   await runChartExportWalk(origin, {

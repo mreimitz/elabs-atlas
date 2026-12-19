@@ -9,6 +9,14 @@ import { authoringCapabilitiesTool } from "./authoring-capabilities.mjs";
 import { groupOf, toolsEnableTool } from "./groups.mjs";
 import { guideTool } from "./guide.mjs";
 import { withReference } from "./tool-reference.mjs";
+import {
+  DIAGRAM_PICTURE_ERRORS,
+  DIAGRAM_PICTURE_PROPERTIES,
+  checkPictureArguments,
+  diagramPictureError,
+  diagramPictureExtra,
+  drawDiagramPicture,
+} from "./diagram-picture.mjs";
 import { createHash, randomUUID } from "node:crypto";
 import {
   conflict,
@@ -812,6 +820,8 @@ export function createManagedTools({
   // DG-543: where a retired (merged) whiteboard went, for the whiteboard read.
   whiteboardMerges,
   charts,
+  // DG-343: diagram_render's picture (diagram-render-images.mjs).
+  diagrams,
   // DG-584: the table row services (table-row-services.mjs).
   tableRows,
   // DG-594: the table history services (table-history.mjs).
@@ -3616,12 +3626,21 @@ export function createManagedTools({
      * refusals over the layout service; the result's `field` (`report` or
      * `sketch`) comes back beside spec_validate's bounded validation summary.
      */
-    const layoutTool = ({ field, refusals, ...definition }) =>
+    const layoutTool = ({ field, refusals, picture = false, ...definition }) =>
       tool({
         ...definition,
-        // Writes nothing; mapped like spec_validate (validateYaml).
-        mapError: writeError,
+        // Writes nothing; mapped like spec_validate (validateYaml). DG-343: a picture's
+        // render refusal as the render routes answer it.
+        mapError: picture ? diagramPictureError : writeError,
         maxBodyBytes: MCP_BODY_BYTES,
+        ...(picture
+          ? {
+              // A picture is a render job, as chart's verb render (DG-465, DG-560).
+              costFor: (args) =>
+                args?.picture === true ? 6 : TOOL_COSTS[definition.name],
+              longCallFor: (args) => args?.picture === true,
+            }
+          : {}),
         properties: {
           documentId: uuid(
             "A saved diagram's document ID; instead of yaml and schemaVersion.",
@@ -3642,9 +3661,30 @@ export function createManagedTools({
             description:
               "Architecture only: the technical lens's detail level (default faithful, the file as written). balanced and simplified fold the deepest zones until at most 12 or 7 leaves show, or exactly the zones the root overview.fold hint names (zones[].trace detail.fold.auto or detail.fold.hint); simplified also hides subtitles and descriptions and shows each flow as one caps token. Never changes the YAML.",
           },
+          ...(picture ? DIAGRAM_PICTURE_PROPERTIES : {}),
         },
-        errorExtra: (state) => state.refusal ?? {},
+        errorExtra: (state) => ({
+          ...(state.refusal ?? {}),
+          ...(picture ? diagramPictureExtra(state) : {}),
+        }),
         run: async ({ actor, args, state }) => {
+          if (picture) {
+            checkPictureArguments(args);
+            if (args.picture === true) {
+              await guard.document(
+                actor,
+                args.documentId,
+                "document_read_flattened",
+              );
+              return drawDiagramPicture({
+                reads,
+                diagrams,
+                actor,
+                args,
+                state,
+              });
+            }
+          }
           const stored = Object.hasOwn(args, "documentId");
           const issues = stored
             ? ["yaml", "schemaVersion", "dependencySelections"]
@@ -3734,15 +3774,18 @@ export function createManagedTools({
           "request-too-large",
           "not-found",
           "forbidden",
+          ...DIAGRAM_PICTURE_ERRORS,
         ],
-        result: "`{valid, diagnosticCount, diagnostics, meanings, sketch}`",
+        result:
+          "`{valid, diagnosticCount, diagnostics, meanings, sketch}`; with `picture: true`, `{document, revisionId, imageUrl, width, height}`",
         operation:
-          "the layout service's `sketch`; with `documentId` the head or `revisionId` through `getDocument` and `getRevision`",
+          "the layout service's `sketch`; with `documentId` the head or `revisionId` through `getDocument` and `getRevision`; with `picture: true` one PNG job of the private render service on exactly that revision, read back through `getDiagramRenderImage` in the person's signed-in browser",
         example: { yaml: 'diagram: "1"\n', schemaVersion: "1" },
         title: "Layout sketch",
-        description: `A layout sketch of an architecture or marketecture diagram as an SVG, without a browser: {valid, diagnosticCount, diagnostics, meanings, sketch}. It is not the app's picture: it draws the layout Atlas computes (the one layout_report describes) as plain zone frames, boxes, titles, arrows and flow labels, with estimated text sizes and no icons, colours, theme or style profile. Use it when no browser is available, to check what is where: nesting, placement, flow routes, arrowheads and label positions. Whenever a browser is available, open the diagram's canvasUrl instead; the sketch is no proof of the app's styling. Pass either documentId (optional revisionId; default the head) for a saved diagram you may edit, or yaml with schemaVersion (and dependencySelections) exactly as spec_validate takes them; direction LR or TB tries the architecture layout in that direction; detail balanced or simplified draws that detail level. sketch is {kind, direction, sizing: "estimate", format: "svg", width, height, drawn: {zones, boxes, flows, labels}, unrouted (flow ids drawn as dotted straight lines because the layout could not route them), svg}: every drawn element carries data-id, the id it draws; save svg as a .svg file to look at it. Invalid YAML returns spec_validate's diagnostics and sketch null. Diagrams of other kinds, and diagrams above ${LAYOUT_REPORT_LIMITS.architecture} nodes, zones and flows (architecture; ${LAYOUT_REPORT_LIMITS.marketecture} for marketecture), are refused with invalid-request and a reason; so are a document of kind "doc" (Markdown: read it with document_read_flattened) and an Image asset (kind "image").`,
+        description: `A layout sketch of an architecture or marketecture diagram as an SVG, without a browser: {valid, diagnosticCount, diagnostics, meanings, sketch}. It is not the app's picture: it draws the layout Atlas computes (the one layout_report describes) as plain zone frames, boxes, titles, arrows and flow labels, with estimated text sizes and no icons, colours, theme or style profile. Use it when no browser is available, to check what is where: nesting, placement, flow routes, arrowheads and label positions. Whenever a browser is available, open the diagram's canvasUrl instead; the sketch is no proof of the app's styling. Pass either documentId (optional revisionId; default the head) for a saved diagram you may edit, or yaml with schemaVersion (and dependencySelections) exactly as spec_validate takes them; direction LR or TB tries the architecture layout in that direction; detail balanced or simplified draws that detail level. sketch is {kind, direction, sizing: "estimate", format: "svg", width, height, drawn: {zones, boxes, flows, labels}, unrouted (flow ids drawn as dotted straight lines because the layout could not route them), svg}: every drawn element carries data-id, the id it draws; save svg as a .svg file to look at it. Invalid YAML returns spec_validate's diagnostics and sketch null. Diagrams of other kinds, and diagrams above ${LAYOUT_REPORT_LIMITS.architecture} nodes, zones and flows (architecture; ${LAYOUT_REPORT_LIMITS.marketecture} for marketecture), are refused with invalid-request and a reason; so are a document of kind "doc" (Markdown: read it with document_read_flattened) and an Image asset (kind "image"). With picture: true it draws a saved diagram (documentId, optional revisionId) as Atlas draws it, with icons, colours and theme, and answers {document, revisionId, imageUrl, width, height}: imageUrl is a private link to the PNG for about 5 minutes that opens only in the asking person's browser where they are signed in to Atlas. Your API key cannot fetch it: give the link to the person to open. Anyone else, and anyone after it expires, gets 404 not-found; imageUrl is null when the picture could not be kept. A call answered timed-out keeps rendering: call again shortly. A render-unavailable refusal says whether a retry helps (retryable) and why (reason, hint).`,
         field: "sketch",
         refusals: SKETCH_REFUSALS,
+        picture: true,
       }),
     );
   }

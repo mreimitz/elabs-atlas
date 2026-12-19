@@ -58,6 +58,12 @@ const DesignPictureRoute = lazy(() =>
   })),
 );
 
+/** DG-343: the render service's page of one diagram; nobody's reading loads it. */
+const DiagramPictureRoute = lazy(() =>
+  import("./managed/figures/diagram-picture-route").then((module) => ({
+    default: module.DiagramPictureRoute,
+  })),
+);
 /** DG-560: the render service's page of one chart; nobody's reading loads it. */
 const ChartPictureRoute = lazy(() =>
   import("./managed/charts/chart-picture-route").then((module) => ({
@@ -183,6 +189,8 @@ export function routeLabel(route: Route): string {
       return APP_LABELS.story;
     case "chart-picture":
       return APP_LABELS.chart;
+    case "diagram-picture":
+      return APP_LABELS.diagram;
     case "design-picture":
       return APP_LABELS.design;
     case "board-export":
@@ -487,6 +495,13 @@ function RouteView({ route }: { route: Route }) {
             key={`${route.id}${route.revision ?? route.publication}${route.width}${route.theme}`}
             address={route}
           />
+        </Suspense>
+      );
+    case "diagram-picture":
+      // DG-343: one diagram alone, the page the render service draws it from.
+      return (
+        <Suspense fallback={null}>
+          <DiagramPictureRoute key={toHash(route)} address={route} />
         </Suspense>
       );
     case "board-export":

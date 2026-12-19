@@ -682,6 +682,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/design-drafts/{documentId}/preview/page",
     "GET /api/v1/design-drafts/{documentId}/preview/pdf",
     "GET /api/v1/design-transfers/{token}/{file}",
+    "GET /api/v1/diagrams/{documentId}/render-image",
     "GET /api/v1/documents",
     "GET /api/v1/documents/{documentId}",
     "GET /api/v1/documents/{documentId}/access",
@@ -3427,14 +3428,14 @@ test("hosted MCP: one endpoint outside the cookie API, with the server's version
   );
   const byId = Object.fromEntries(operations.map((op) => [op.operationId, op]));
   // Actions a tool checks beyond its operations' own: the documentId path of
-  // layout_report and diagram_render reads the stored revision under
-  // document.read.
+  // layout_report reads the stored revision under document.read. DG-343:
+  // diagram_render names getDocument and getRevision (its picture path), which
+  // carry document.read and history.read themselves.
   const extraActions = {
     illustration_build: ["session.read"],
     illustration_validate: ["session.read"],
     illustration_preview: ["session.read"],
     layout_report: ["document.read"],
-    diagram_render: ["document.read"],
     // DG-313: no HTTP twin; the image asset services authorize the create.
     image_create: ["document.create"],
     // DG-388 milestone 5: no HTTP twin; the job read is the session's own (its subject).
@@ -5785,6 +5786,7 @@ test("DG-382 render features: the contract says a deployment without a render se
     "getStoryThumbnail",
     "getStoryRenderImage",
     "getChartRenderImage",
+    "getDiagramRenderImage",
     "createWhiteboardExport",
     "getWhiteboardExport",
     "getDesignDraftPicture",

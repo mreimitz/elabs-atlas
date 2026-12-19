@@ -925,6 +925,12 @@ test("DG-382 route: without a render service every render route says so, not ret
       `/api/v1/charts/${STORY}/render-image?token=t`,
       { headers: cookie("alice") },
     ],
+    // diagram_render's picture links (DG-343).
+    [
+      "diagram render image",
+      `/api/v1/diagrams/${STORY}/render-image?token=t`,
+      { headers: cookie("alice") },
+    ],
   ];
   for (const [renderStatus, message] of [
     [undefined, "This deployment has no render service"],

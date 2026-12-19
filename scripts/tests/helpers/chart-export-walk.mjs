@@ -19,6 +19,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect } from "@playwright/test";
 import { pdfPageCount } from "../../../services/render/service.mjs";
+import { diagramPicturePageUrl } from "../../../server/managed/story-exports.mjs";
 import { CHART_STARTERS } from "../../../src/spec/chart-starters.mjs";
 import { labelsThatMeet } from "./chart-place-walk.mjs";
 import { pdfPageExtents } from "./pdf-page-extent.mjs";
@@ -97,6 +98,23 @@ export async function runChartExportWalk(
   const chartId = created.body?.id;
   const revisionId = created.body?.headRevisionId;
   const slug = `exported-chart-${stamp}`;
+  // DG-343: a diagram beside the chart, for its picture page and its assistant's picture.
+  const diagramTitle = `Pictured diagram ${stamp}`;
+  const diagram = await api(author, "POST", "/api/v1/documents", {
+    folderId: folder.body?.id,
+    title: diagramTitle,
+    kind: "diagram",
+    yaml: `diagram: "1"\ntitle: ${diagramTitle}\nnodes:\n  - { id: shop, title: Shop }\n  - { id: desk, title: Desk }\nedges:\n  - { from: shop, to: desk }\n`,
+    schemaVersion: "1",
+    dependencySelections: [],
+  });
+  check(
+    `Setup: ${who} saves a diagram in the same folder`,
+    diagram.status === 201 && typeof diagram.body?.id === "string",
+    `${diagram.status} ${diagram.body?.code ?? ""}`,
+  );
+  const diagramId = diagram.body?.id;
+  const diagramRevision = diagram.body?.headRevisionId;
 
   const open = async (page, name) => {
     await page.goto(`${origin}/#m/doc/${chartId}`, {
@@ -361,6 +379,29 @@ export async function runChartExportWalk(
     problems.slice(0, 3).join(" | "),
   );
 
+  // DG-343: the page the render service draws a diagram's picture from, in the reader's own
+  // browser: the revision as the app draws it, then the page reports ready.
+  await reader.goto(
+    `${origin}${diagramPicturePageUrl(diagramId, { revisionId: diagramRevision, width: "full", theme: "light" })}`,
+    { waitUntil: "domcontentloaded" },
+  );
+  await verify(
+    `${readerWho}: the diagram's picture page draws the revision and reports ready`,
+    async () => {
+      await expect(
+        reader.locator(
+          '[data-slot="diagram-picture"][data-state="figure"] [data-scene="diagram"] img',
+        ),
+      ).toBeVisible({ timeout: 60000 });
+      await expect(reader.locator("html")).toHaveAttribute(
+        "data-render-state",
+        "ready",
+        { timeout: 60000 },
+      );
+    },
+  );
+  await shot(reader, "diagram-picture-page");
+
   const drawn = await assistantPicture();
 
   // An empty page reads the PNG: no page's policy has a say in it.
@@ -410,6 +451,7 @@ export async function runChartExportWalk(
             csvText.slice(1).trimEnd(),
         JSON.stringify(data.value).slice(0, 200),
       );
+      await assistantDiagramPicture(mcp, key.body?.secret);
       const answer = await mcp.call("chart", {
         verb: "render",
         documentId: chartId,
@@ -477,6 +519,75 @@ export async function runChartExportWalk(
           String(ended.status),
         );
       }
+    }
+  }
+
+  /**
+   * DG-343: the diagram's picture through MCP with the reader's key. The link opens in the
+   * reader's signed-in browser only: the API key is refused (401) while the switch for keys is
+   * off, and the diagram's owner gets 404.
+   */
+  async function assistantDiagramPicture(mcp, secret) {
+    const answer = await mcp.call("diagram_render", {
+      picture: true,
+      documentId: diagramId,
+      width: "phone",
+      theme: "dark",
+    });
+    if (!renderService) {
+      check(
+        `${readerWho}'s assistant: without a render service a diagram's picture answers render-unavailable (documented)`,
+        answer.isError &&
+          JSON.stringify(answer.value).includes("render-unavailable"),
+        JSON.stringify(answer.value).slice(0, 200),
+      );
+      skip(
+        "A diagram's picture for an assistant: the walk's server has no render service (ATLAS_RENDER_SERVICE_URL and ATLAS_RENDER_SERVICE_TOKEN unset), so only the documented render-unavailable and the picture page were proven",
+      );
+      return;
+    }
+    const { imageUrl, width, height } = answer.value ?? {};
+    check(
+      `${readerWho}'s assistant: gets a link to the diagram's picture of its head revision`,
+      !answer.isError &&
+        answer.value.revisionId === diagramRevision &&
+        typeof imageUrl === "string",
+      JSON.stringify(answer.value).slice(0, 200),
+    );
+    if (typeof imageUrl !== "string") return;
+    const mine = await openPicture(reader, imageUrl);
+    const other = await openPicture(author, imageUrl);
+    const keyed = await fetch(imageUrl, {
+      headers: { authorization: `Bearer ${secret}` },
+    });
+    await keyed.arrayBuffer();
+    check(
+      `${readerWho}: the diagram's link opens the picture in their browser`,
+      mine.status === 200 && mine.type === "image/png",
+      `${mine.status} ${mine.type}`,
+    );
+    check(
+      `${readerWho}'s assistant: the API key cannot open the diagram's link (401)`,
+      keyed.status === 401,
+      String(keyed.status),
+    );
+    check(
+      `${who}: the diagram's link answers 404, although they own the diagram`,
+      other.status === 404,
+      `${other.status} ${other.type}`,
+    );
+    const bytes = Buffer.from(mine.data ?? "", "base64");
+    writeFileSync(join(evidence, "diagram-picture-assistant.png"), bytes);
+    const blank = await browser.newContext();
+    try {
+      const facts = await pictureFacts(await blank.newPage(), bytes);
+      check(
+        `${readerWho}'s assistant: the diagram's picture is of the size the answer names, on the dark background`,
+        facts.width === width && facts.height === height && facts.light < 0.35,
+        `${JSON.stringify(facts)}, answered ${width} x ${height}`,
+      );
+    } finally {
+      await blank.close();
     }
   }
 }

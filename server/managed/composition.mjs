@@ -204,6 +204,7 @@ import {
 } from "./convert-service-client.mjs";
 import { createStoryExports } from "./story-exports.mjs";
 import { createChartRenderImages } from "./chart-render-images.mjs";
+import { createDiagramRenderImages } from "./diagram-render-images.mjs";
 import { createWhiteboardExports } from "./whiteboard-exports.mjs";
 import { createStoryRenderImages } from "./story-render-images.mjs";
 import { renderSetupError } from "./render-jobs.mjs";
@@ -2693,6 +2694,16 @@ function composeWith({
               return dependencies.chartRenderImages.render(args);
             },
           }),
+          // DG-343 diagram_render (picture): read at call time like the chart's.
+          diagrams: Object.freeze({
+            render: async (args) => {
+              if (
+                typeof dependencies.diagramRenderImages?.render !== "function"
+              )
+                throw renderSetupError(reasonForRenderStatus(renderStatus));
+              return dependencies.diagramRenderImages.render(args);
+            },
+          }),
           // DG-542 whiteboard (verbs render, export): read at call time like the chart's,
           // because the render service is composed below.
           whiteboardExports: Object.freeze({
@@ -2807,6 +2818,20 @@ function composeWith({
           logger: (event) => logSafely(logger ?? (() => {}), event),
           clock,
         });
+      // DG-343 diagram_render (picture): a diagram's picture link, sealed and bound the
+      // same way under its own HKDF info; it opens in the signed-in browser only
+      // (diagram-picture-keys.mjs).
+      if (dependencies.storyExports?.configured && dependencies.reads)
+        dependencies.diagramRenderImages = createDiagramRenderImages({
+          keys: cursors.keys,
+          tenantId: identityConfig.tenantId,
+          origin: identityConfig.origin,
+          exports: dependencies.storyExports,
+          reads: dependencies.reads,
+          proposals: dependencies.proposals,
+          logger: (event) => logSafely(logger ?? (() => {}), event),
+          clock,
+        });
       // DG-542: whiteboard export, drawn by the service for the browser's download and the
       // whiteboard tool's links (sealed and bound like a chart's, under its own HKDF info).
       if (
@@ -2834,6 +2859,7 @@ function composeWith({
       if (
         (dependencies.storyRenderImages ||
           dependencies.chartRenderImages ||
+          dependencies.diagramRenderImages ||
           dependencies.whiteboardExports) &&
         dependencies.mcp
       )

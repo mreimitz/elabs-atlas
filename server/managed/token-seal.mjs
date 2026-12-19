@@ -22,6 +22,8 @@ import { normalizeKeyring } from "./cursors.mjs";
  *   `createStoryRenderImageSeal`, never stored, valid a few minutes;
  * - a chart render image link (DG-560 chart (verb render), chart-render-images.mjs):
  *   `createChartRenderImageSeal`, the same way;
+ * - a diagram render image link (DG-343 diagram_render with `picture`,
+ *   diagram-render-images.mjs): `createDiagramRenderImageSeal`, the same way;
  * - a whiteboard export link (DG-542 whiteboard (verbs render, export),
  *   whiteboard-exports.mjs): `createWhiteboardExportSeal`, the same way.
  *
@@ -51,6 +53,8 @@ export const RENDER_GRANT_SEAL_INFO = "atlas-render-grant-v1";
 export const STORY_RENDER_IMAGE_SEAL_INFO = "atlas-story-render-image-v1";
 /** A chart render image link's own HKDF info string (DG-560 chart (verb render)). */
 export const CHART_RENDER_IMAGE_SEAL_INFO = "atlas-chart-render-image-v1";
+/** A diagram render image link's own HKDF info string (DG-343 diagram_render with `picture`). */
+export const DIAGRAM_RENDER_IMAGE_SEAL_INFO = "atlas-diagram-render-image-v1";
 /** A whiteboard export link's own HKDF info string (DG-542 whiteboard (verbs render, export)). */
 export const WHITEBOARD_EXPORT_SEAL_INFO = "atlas-whiteboard-export-v1";
 /** A secret deployment setting's own HKDF info string (DG-401). */
@@ -313,6 +317,20 @@ export function createChartRenderImageSeal(keys) {
     keys,
     CHART_RENDER_IMAGE_SEAL_INFO,
     "chart-render-image",
+  );
+}
+
+/**
+ * `createDiagramRenderImageSeal(keys)`: the claims of a diagram render image link (DG-343
+ * diagram_render with `picture`, diagram-render-images.mjs), as `createChartRenderImageSeal`
+ * with its own info string and the AAD binding `diagram-render-image/<tenant>/<objectId>`, so no
+ * other kind of link ever opens as one.
+ */
+export function createDiagramRenderImageSeal(keys) {
+  return renderImageSeal(
+    keys,
+    DIAGRAM_RENDER_IMAGE_SEAL_INFO,
+    "diagram-render-image",
   );
 }
 

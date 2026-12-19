@@ -191,6 +191,7 @@ const VALID_INPUT = Object.freeze({
   "GET stories-thumbnail": { query: "scene=intro" },
   "GET stories-render-image": { query: "token=conformance" },
   "GET charts-render-image": { query: "token=conformance" },
+  "GET diagrams-render-image": { query: "token=conformance" },
   "GET whiteboard-export-link": { query: "token=conformance" },
   // DG-543: the preview names the board to merge into.
   "GET whiteboard-merge-preview": { query: `targetDocumentId=${SOME_ID}` },

@@ -490,7 +490,7 @@ const VALIDATE = {
 const RENDER = {
   diagram: [
     "Diagram results return canvasUrl (the drawing) and viewUrl (the editor); session_get returns appBaseUrl. With a browser, open canvasUrl right after creating and inspect each save. Never guess an address or put an API key in a URL; browser sign-in is separate (the API key never signs the browser in).",
-    "Without a browser: diagram_render (diagrams group) returns a layout sketch of a revision or a YAML text, not the app's picture; report the visual check as pending. illustration_preview (diagrams group) previews an illustration.",
+    "Without a browser: diagram_render (diagrams group) returns a layout sketch of a revision or a YAML text, not the app's picture; report the visual check as pending. diagram_render with picture true draws a saved diagram as the app does and answers imageUrl, a private link of about 5 minutes for the person's signed-in browser: give it to the person to open; your API key cannot fetch it. illustration_preview (diagrams group) previews an illustration.",
   ],
   [DOCUMENT_GUIDE_KIND]: [
     "document_read returns viewUrl, the document in the Atlas web app, where the deployment has a web address. No tool draws a document: open viewUrl, or report the visual check as pending.",
@@ -654,8 +654,7 @@ const DOCUMENT_DESIGNS_POINTER =
 const DESIGN_ARGUMENT = Object.freeze({
   type: "string",
   enum: GUIDE_DOCUMENT_DESIGNS,
-  description:
-    'Kind "doc" only: that design\'s section alone, "web" (Web view, front matter, customer story) or "whitepaper" (blocks, page rules).',
+  description: 'Kind "doc" only: that design\'s section alone.',
 });
 
 /**
@@ -690,8 +689,7 @@ const STORY_OPERATIONS_POINTER =
 const PART_ARGUMENT = Object.freeze({
   type: "string",
   enum: GUIDE_STORY_PARTS,
-  description:
-    'Kind "story" only: that part alone, "operations" (every write operation with its arguments, and an example).',
+  description: 'Kind "story" only: that part alone.',
 });
 
 /** The write topic: the kind's keys, rules and example (the former dialect guide tool's text). */
@@ -783,7 +781,7 @@ const TOPIC_SPECS = {
   },
   write: {
     summary:
-      "The kind's keys, rules and a valid example (architecture and marketecture: also Layout), and where the authoring rules are.",
+      "The kind's keys, rules and a valid example (architecture and marketecture: also Layout).",
     example: { kind: "sequence" },
     output: {
       type: "object",
@@ -1038,7 +1036,7 @@ function skillVerbs({ skills, sessions }) {
   return {
     skills: {
       summary:
-        "The Atlas skill package: each skill with its description and files (path, bytes), stamped with the tool contract and server build, as the settings MCP tab downloads it. Read each file with skill-file and install it in the skill's folder, keeping the paths.",
+        "The Atlas skill package: each skill with its description and files (path, bytes), as the settings MCP tab downloads it. Read each file with skill-file and install it in the skill's folder, keeping the paths.",
       hint: "read",
       properties: {},
       example: {},

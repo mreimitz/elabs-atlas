@@ -22,6 +22,7 @@ import { exportRecordError } from "./export-records.mjs";
 import { bearerSecret, credentialKey } from "../mcp/transport.mjs";
 import { SLOT_RETRY_SECONDS } from "../mcp/rate-limit.mjs";
 import { DESIGN_PICTURE_KEYS } from "../design-picture-keys.mjs";
+import { DIAGRAM_PICTURE_KEYS } from "../diagram-picture-keys.mjs";
 
 /**
  * DG-226 milestones 3 and 5 (server/managed/story-exports.mjs):
@@ -69,6 +70,14 @@ import { DESIGN_PICTURE_KEYS } from "../design-picture-keys.mjs";
  *   key (owner decision 2026-12-07), with the same refusals. Any refusal of the token, the
  *   read or the kept picture is the same 404 `not-found`.
  *
+ * - `GET /api/v1/diagrams/{documentId}/render-image?token=<link token>`
+ *   (getDiagramRenderImage, DG-343 diagram_render with `picture`) → 200 `image/png`, the kept
+ *   picture a diagram_render call drew, for the person it was drawn for
+ *   (diagram-render-images.mjs `serve`). The session cookie only while DIAGRAM_PICTURE_KEYS is
+ *   off (as shipped): any Authorization header is 401 with the /mcp challenge. On, the same one
+ *   credential as getChartRenderImage. Any refusal of the token, the read or the kept picture is
+ *   the same 404 `not-found`.
+ *
  * - `GET /api/v1/design-drafts/{documentId}/preview/page?design=<id>&sample=<id>&scheme=light|dark[&page=<n>][&width=<px>]`
  *   (getDesignDraftPicture, DG-552) → 200 `image/png`, one page of a sample of the draft's
  *   preview drawn in one of its designs (story-exports.mjs `designPicture`), and
@@ -83,9 +92,9 @@ import { DESIGN_PICTURE_KEYS } from "../design-picture-keys.mjs";
  *   `GET /api/v1/documents/{documentId}/whiteboard-export?token=` (getWhiteboardExport) → the
  *   file a `whiteboard` render or export call kept, by its link (whiteboard-exports.mjs).
  *
- * All eight answer `Cache-Control: no-store`. Without the render service
+ * All nine answer `Cache-Control: no-store`. Without the render service
  * (`dependencies.storyExports` absent or unconfigured, so no
- * `dependencies.storyRenderImages`, `chartRenderImages` or `whiteboardExports` either) all eight are 503
+ * `dependencies.storyRenderImages`, `chartRenderImages`, `diagramRenderImages` or `whiteboardExports` either) all nine are 503
  * `render-unavailable` with the setup reason's message (DG-382: "This
  * deployment has no render service") and no `Retry-After`, because retrying
  * never cures it; web readiness never waits for it. A retryable render
@@ -443,13 +452,17 @@ async function renderImageActor({ req, res, dependencies, requestId, held }) {
 
 /**
  * One picture link's answer. `images` picks the link service from the
- * dependencies and `serve` asks it for the kept picture as the caller.
+ * dependencies and `serve` asks it for the kept picture as the caller. `keys`
+ * false (DG-343, the diagram's picture while DIAGRAM_PICTURE_KEYS is off) takes
+ * the session cookie only and refuses any Authorization header with the /mcp
+ * challenge.
  */
 const renderImageHandler = ({
   filename,
   images,
   serve,
   mapError = storyExportError,
+  keys = true,
 }) =>
   async function renderImage({
     req,
@@ -460,13 +473,9 @@ const renderImageHandler = ({
   }) {
     const held = [];
     try {
-      const actor = await renderImageActor({
-        req,
-        res,
-        dependencies,
-        requestId,
-        held,
-      });
+      const actor = keys
+        ? await renderImageActor({ req, res, dependencies, requestId, held })
+        : await pictureSessionActor({ req, res, dependencies });
       try {
         if (!UUID.test(params.documentId ?? "")) throw invalid();
         const query = parseQuery(req.url, { token: linkToken }, ["token"]);
@@ -521,6 +530,22 @@ const getChartRenderImage = renderImageHandler({
   images: (dependencies) => dependencies.chartRenderImages,
   serve: (service, input) => service.serve(input),
 });
+
+/**
+ * GET /api/v1/diagrams/{documentId}/render-image (getDiagramRenderImage, DG-343) → image/png.
+ * `keys` is DIAGRAM_PICTURE_KEYS (off as shipped: the signed-in browser only); tests build the
+ * handler both ways.
+ */
+export const diagramRenderImageHandler = ({
+  keys = DIAGRAM_PICTURE_KEYS,
+} = {}) =>
+  renderImageHandler({
+    filename: "diagram.png",
+    images: (dependencies) => dependencies.diagramRenderImages,
+    serve: (service, input) => service.serve(input),
+    keys,
+  });
+const getDiagramRenderImage = diagramRenderImageHandler();
 
 /** DG-542: the public text of a whiteboard export's own refusals. */
 const WHITEBOARD_EXPORT_MESSAGES = Object.freeze({
@@ -839,6 +864,12 @@ export const storyExportRoutes = defineRoutes([
     method: "GET",
     path: "/api/v1/charts/{documentId}/render-image",
     handler: getChartRenderImage,
+  },
+  {
+    name: "diagrams-render-image",
+    method: "GET",
+    path: "/api/v1/diagrams/{documentId}/render-image",
+    handler: getDiagramRenderImage,
   },
   {
     name: "whiteboard-export-create",

@@ -624,6 +624,8 @@ export function mcpAdapter({
   // DG-543: where a retired (merged) whiteboard went, for the whiteboard read.
   whiteboardMerges,
   charts,
+  // DG-343: diagram_render's picture.
+  diagrams,
   tableRows,
   tableHistory,
 } = {}) {
@@ -709,6 +711,7 @@ export function mcpAdapter({
     (whiteboardMerges !== undefined &&
       !hasMethods(whiteboardMerges, ["forward"])) ||
     (charts !== undefined && !hasMethods(charts, ["render"])) ||
+    (diagrams !== undefined && !hasMethods(diagrams, ["render"])) ||
     (tableRows !== undefined &&
       !hasMethods(tableRows, ["list", "query", "add", "change", "remove"])) ||
     (tableHistory !== undefined &&
@@ -827,6 +830,8 @@ export function mcpAdapter({
       whiteboardMerges,
       // DG-560: the chart tool's pictures (verb render).
       charts,
+      // DG-343: diagram_render's picture.
+      diagrams,
       // DG-584: the table tool's rows.
       tableRows,
       // DG-594: the table tool's history and restore.

@@ -7023,7 +7023,16 @@ test("diagram_render: layout_report's arguments and access, answering a layout s
     tools.indexOf(report) + 1,
     "offered right after layout_report",
   );
-  assert.deepEqual(listed.inputSchema, report.inputSchema);
+  // layout_report's arguments, plus (DG-343) the picture's own three.
+  const { picture, width, theme, ...sketchArguments } =
+    listed.inputSchema.properties;
+  assert.deepEqual(
+    { ...listed.inputSchema, properties: sketchArguments },
+    report.inputSchema,
+  );
+  assert.equal(picture.type, "boolean");
+  assert.deepEqual(width.enum, ["full", "column", "phone"]);
+  assert.deepEqual(theme.enum, ["light", "dark"]);
   assert.equal(listed.annotations.readOnlyHint, true);
   // The description says plainly what the sketch is and is not.
   for (const words of [

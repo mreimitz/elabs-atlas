@@ -34,6 +34,9 @@ import {
  * - `chart({ actor, documentId, revisionId | publicationId, width, theme })` →
  *   `{ png, width, height }` (DG-560): one chart from its own page (`chartPicturePageUrl`), under
  *   a grant that reads exactly that version; chart-render-images.mjs keeps and links it.
+ * - `diagram({ actor, documentId, revisionId, width, theme })` → `{ png, width, height }`
+ *   (DG-343): one diagram as the app draws it, from its own page (`diagramPicturePageUrl`), the
+ *   same way; diagram-render-images.mjs keeps and links it.
  * - `designPicture({ actor, draftId, designId, sampleId, theme, kind, width?, signal? })` →
  *   PNG pages or a PDF (DG-552): one sample of a design draft drawn in that draft
  *   (`designPicturePageUrl`), for someone who may write the draft; see the method.
@@ -233,6 +236,37 @@ export function chartPicturePageUrl(
       : `revision=${revisionId}`;
   return `/#chart/${documentId}&${version}&width=${width}&theme=${theme}`;
 }
+
+/** A diagram's one page, as `checkedPages` compares it. */
+const DIAGRAM_PLAN = Object.freeze([
+  Object.freeze({ key: "diagram", page: "slide" }),
+]);
+
+/**
+ * DG-343: the page the render service draws one diagram from, as the app draws it
+ * (src/managed/figures/diagram-picture-route.tsx). Only a revision; the same widths and themes as
+ * a chart's picture.
+ */
+export function diagramPicturePageUrl(
+  documentId,
+  { revisionId, width, theme },
+) {
+  return `/#diagram-picture/${documentId}&revision=${revisionId}&width=${width}&theme=${theme}`;
+}
+
+/** The two kinds `onePicture` draws. */
+const CHART_PICTURE = Object.freeze({
+  event: "chart-render",
+  plan: CHART_PLAN,
+  pageUrl: chartPicturePageUrl,
+  publications: true,
+});
+const DIAGRAM_PICTURE = Object.freeze({
+  event: "diagram-render",
+  plan: DIAGRAM_PLAN,
+  pageUrl: diagramPicturePageUrl,
+  publications: false,
+});
 
 /** DG-542: a whiteboard export's PNG, as `checkedPages` compares it (board-export-route.tsx). */
 const BOARD_PLAN = Object.freeze([
@@ -920,6 +954,51 @@ export function createStoryExports({
     return pages;
   }
 
+  /**
+   * One saved document's picture (`chart`, `diagram`): the version checked, one PNG job under a
+   * grant whose root is the document with no scenes (so it reads exactly that version), the
+   * service's one page checked against the kind's plan, and one log entry of the outcome.
+   */
+  async function onePicture(
+    { event, plan, pageUrl, publications },
+    { actor, documentId, revisionId, publicationId, width, theme },
+  ) {
+    requireRender();
+    const started = clock();
+    let outcome = "failed";
+    try {
+      const version = { revisionId, publicationId };
+      if (
+        !CANONICAL_UUID.test(documentId ?? "") ||
+        (revisionId === undefined) === (publicationId === undefined) ||
+        (!publications && publicationId !== undefined) ||
+        !CANONICAL_UUID.test(revisionId ?? publicationId ?? "") ||
+        !Object.hasOwn(CHART_PICTURE_WIDTHS, width ?? "") ||
+        !CHART_PICTURE_THEMES.includes(theme)
+      )
+        throw new RenderJobError("invalid-request", 400);
+      const result = await runJob({
+        actor,
+        manifest: { story: documentId, ...version, scenes: [], sections: [] },
+        kind: "png",
+        width: CHART_PICTURE_WIDTHS[width],
+        pageUrl: pageUrl(documentId, { ...version, width, theme }),
+      });
+      const [page] = checkedPages(result, plan);
+      outcome = "ok";
+      return Object.freeze({
+        png: page.png,
+        width: page.width,
+        height: page.height,
+      });
+    } catch (error) {
+      if (error instanceof RenderJobError) outcome = error.code;
+      throw error;
+    } finally {
+      log({ event, outcome, ms: Math.max(0, clock() - started) });
+    }
+  }
+
   return Object.freeze({
     configured,
 
@@ -928,56 +1007,14 @@ export function createStoryExports({
      * story's. The grant reads exactly the revision or the publication named here, which the
      * caller has just read as the person. `{ png, width, height }`; nothing is kept here.
      */
-    async chart({
-      actor,
-      documentId,
-      revisionId,
-      publicationId,
-      width,
-      theme,
-    }) {
-      requireRender();
-      const started = clock();
-      let outcome = "failed";
-      try {
-        const version = { revisionId, publicationId };
-        if (
-          !CANONICAL_UUID.test(documentId ?? "") ||
-          (revisionId === undefined) === (publicationId === undefined) ||
-          !CANONICAL_UUID.test(revisionId ?? publicationId ?? "") ||
-          !Object.hasOwn(CHART_PICTURE_WIDTHS, width ?? "") ||
-          !CHART_PICTURE_THEMES.includes(theme)
-        )
-          throw new RenderJobError("invalid-request", 400);
-        const result = await runJob({
-          actor,
-          manifest: { story: documentId, ...version, scenes: [], sections: [] },
-          kind: "png",
-          width: CHART_PICTURE_WIDTHS[width],
-          pageUrl: chartPicturePageUrl(documentId, {
-            ...version,
-            width,
-            theme,
-          }),
-        });
-        const [page] = checkedPages(result, CHART_PLAN);
-        outcome = "ok";
-        return Object.freeze({
-          png: page.png,
-          width: page.width,
-          height: page.height,
-        });
-      } catch (error) {
-        if (error instanceof RenderJobError) outcome = error.code;
-        throw error;
-      } finally {
-        log({
-          event: "chart-render",
-          outcome,
-          ms: Math.max(0, clock() - started),
-        });
-      }
-    },
+    chart: (args) => onePicture(CHART_PICTURE, args),
+
+    /**
+     * DG-343: one diagram as the app draws it, a PNG (diagram-render-images.mjs), as `chart`
+     * draws a chart, from the diagram's own page (`diagramPicturePageUrl`). Only a revision: the
+     * caller has just read it as the person, and the grant reads exactly it and its snapshot.
+     */
+    diagram: (args) => onePicture(DIAGRAM_PICTURE, args),
 
     /**
      * DG-542: one whiteboard export drawn from `pageUrl` (whiteboard-exports.mjs

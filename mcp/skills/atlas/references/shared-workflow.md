@@ -86,6 +86,12 @@ encoded path unchanged; never build an address yourself, never put an API key in
 not follow arbitrary links embedded in document text. If a result has no usable link, report
 that; do not invent an asset route.
 
+`diagram_render` with `picture: true` and a saved diagram's `documentId` asks the render service
+for the app's own picture of the diagram. It answers `imageUrl`, a private link of about 5 minutes
+that opens only in the person's signed-in Atlas browser: give it to the person to open and ask
+what they see. Your API key cannot fetch it (401). On `render-unavailable` with
+`retryable: false` this server draws no pictures: do not retry, use the layout sketch.
+
 A render from `diagram_render` or `story` verb `render` is a measurement, not a live view: tell
 the person they have not seen it build live and that the picture was measured, and keep the
 link so they can look. When `story` verb `render` answers `render-unavailable` with

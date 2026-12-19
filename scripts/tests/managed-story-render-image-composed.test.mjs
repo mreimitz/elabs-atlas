@@ -435,6 +435,10 @@ test("composition wires story verb render links and the render-image key admissi
   const { chartRenderImages } = w.composed.dependencies;
   assert.equal(typeof chartRenderImages?.render, "function");
   assert.equal(typeof chartRenderImages?.serve, "function");
+  // DG-343: and the diagram's, which diagram_render with picture true asks of it.
+  const { diagramRenderImages } = w.composed.dependencies;
+  assert.equal(typeof diagramRenderImages?.render, "function");
+  assert.equal(typeof diagramRenderImages?.serve, "function");
   assert.ok(renderImageKeys, "no render-image key admission");
   assert.ok(Object.isFrozen(renderImageKeys));
   // The same authentication, actor check, Origin rule and limiter as /mcp.

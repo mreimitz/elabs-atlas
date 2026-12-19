@@ -376,10 +376,40 @@ export type Route =
     }
   /** DG-560: one chart alone on the page, for the render service. */
   | ({ kind: "chart-picture" } & ChartPictureAddress)
+  /** DG-343: one diagram alone on the page, for the render service. */
+  | ({ kind: "diagram-picture" } & DiagramPictureAddress)
   /** DG-552: one sample drawn in a design draft, for the render service. */
   | ({ kind: "design-picture" } & DesignPictureAddress)
   /** DG-542: one export of a whiteboard, for the render service. */
   | ({ kind: "board-export" } & BoardExportAddress);
+
+/**
+ * DG-343: the page the render service draws one diagram from, a picture for the person whose
+ * assistant asked (server/managed/story-exports.mjs `diagramPicturePageUrl` writes the address).
+ * Always one revision: the picture never draws a publication.
+ */
+export const DIAGRAM_PICTURE_PREFIX = "diagram-picture/";
+export interface DiagramPictureAddress {
+  id: string;
+  revision: string;
+  width: "full" | "column" | "phone";
+  theme: "light" | "dark";
+}
+const DIAGRAM_PICTURE_ADDRESS =
+  /^diagram-picture\/([^&]+)&revision=([^&]+)&width=(full|column|phone)&theme=(light|dark)$/;
+
+function diagramPictureOf(hash: string): DiagramPictureAddress | null {
+  const match = DIAGRAM_PICTURE_ADDRESS.exec(hash);
+  if (!match) return null;
+  const [, id, revision, width, theme] = match;
+  if (!isCanonicalUuid(id) || !isCanonicalUuid(revision)) return null;
+  return {
+    id,
+    revision,
+    width: width as DiagramPictureAddress["width"],
+    theme: theme as DiagramPictureAddress["theme"],
+  };
+}
 
 /**
  * DG-560: the page the render service draws one chart from, a picture for the assistant of the
@@ -709,6 +739,10 @@ export function parseRoute(hash: string): Route {
     const picture = chartPictureOf(hash.replace(/^#/, ""));
     if (picture) return { kind: "chart-picture", ...picture };
   }
+  if (managedRoutes && head.startsWith(DIAGRAM_PICTURE_PREFIX)) {
+    const picture = diagramPictureOf(hash.replace(/^#/, ""));
+    if (picture) return { kind: "diagram-picture", ...picture };
+  }
   if (managedRoutes && head.startsWith(BOARD_EXPORT_PREFIX)) {
     const board = boardExportOf(hash.replace(/^#/, ""));
     if (board) return { kind: "board-export", ...board };
@@ -893,6 +927,8 @@ export function toHash(route: Route): string {
       return `#${DEV_PREFIX}${route.name}`;
     case "chart-picture":
       return `#${CHART_PICTURE_PREFIX}${route.id}&${route.revision ? `revision=${route.revision}` : `publication=${route.publication}`}&width=${route.width}&theme=${route.theme}`;
+    case "diagram-picture":
+      return `#${DIAGRAM_PICTURE_PREFIX}${route.id}&revision=${route.revision}&width=${route.width}&theme=${route.theme}`;
     case "board-export":
       return `#${BOARD_EXPORT_PREFIX}${route.id}&${route.revision ? `revision=${route.revision}` : `publication=${route.publication}`}&theme=${route.theme}&${route.format === "pdf" ? `pdf=${route.pages.join(",")}` : `png=${[route.box.x, route.box.y, route.box.w, route.box.h].map((n) => String(n + 0)).join(",")}&size=${route.width}x${route.height}`}`;
     case "design-picture":

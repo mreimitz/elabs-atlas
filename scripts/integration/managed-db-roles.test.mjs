@@ -585,7 +585,7 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
   const bobObject = randomUUID();
   // Graph for the second employee; the harness serves the first one, the
   // OIDC endpoints and the token exchange. Nothing leaves the process.
-  const graph = (target, options = {}) => {
+  const graph = (target) => {
     const parts = target.pathname.split("/");
     if (parts[3] !== bobObject) return null;
     const tail = parts.slice(4).join("/");

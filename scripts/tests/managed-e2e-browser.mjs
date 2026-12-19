@@ -488,6 +488,7 @@ import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
 import { runWhiteboardStoryWalk } from "./helpers/whiteboard-story-walk.mjs";
 import { runWhiteboardEmbedWalk } from "./helpers/whiteboard-embed-walk.mjs";
 import { runWhiteboardCopyExportWalk } from "./helpers/whiteboard-copy-export-walk.mjs";
+import { runWhiteboardMergeWalk } from "./helpers/whiteboard-merge-walk.mjs";
 import { runWhiteboardEmbedClosingWalk } from "./helpers/whiteboard-embed-closing-walk.mjs";
 import { runWhiteboardWalkthroughWalk } from "./helpers/whiteboard-walkthrough-walk.mjs";
 import { runChartExportWalk } from "./helpers/chart-export-walk.mjs";
@@ -102022,6 +102023,30 @@ async function whiteboardCopyExportWalk(origin, people) {
 }
 
 /**
+ * DG-543: "Merge into another whiteboard…": the preview, a merge that waits on a place the author
+ * cannot open, the banners on both boards, Resume, an old link that follows the merge, and a
+ * second merge by keyboard in Dark that is stopped (scripts/tests/helpers/whiteboard-merge-walk.mjs).
+ */
+async function whiteboardMergeWalk(origin, people) {
+  await runWhiteboardMergeWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    folderPrincipal,
+    ownPrincipal,
+    personalRootId,
+    headOf,
+    wearTheme,
+    keepTheme,
+    restoreTheme,
+    dark: DARK,
+    chooseByKeyboard,
+  });
+}
+
+/**
  * DG-560: a chart's Export menu. A reader takes the chart as PNG, SVG, PDF, CSV and as one
  * offline page, each but the CSV recorded for the revision on screen; Edit offers no Export. The
  * offline page opens from disk without a network in both themes, on a desktop and a phone, with
@@ -106819,6 +106844,7 @@ function walkSteps(origin) {
     // DG-540: its closing rows (D3, D4, D8's reload, D11).
     adminAndReader(whiteboardEmbedClosingWalk),
     adminAndReader(whiteboardCopyExportWalk),
+    adminAndReader(whiteboardMergeWalk),
     step(chartExportWalk, async (w) =>
       chartExportWalk(origin, {
         browser,

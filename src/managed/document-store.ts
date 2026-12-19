@@ -13,6 +13,8 @@ export type ManagedDocumentDialog =
   /* DG-190: History, Published versions and Used in are tabs of the Details panel. */
   | "move"
   | "delete"
+  /** DG-543: Merge into another whiteboard… (`whiteboard-merge/merge-dialog.tsx`). */
+  | "merge"
   /** A Markdown document's Properties window (`document-properties-dialog.tsx`). */
   | "properties";
 

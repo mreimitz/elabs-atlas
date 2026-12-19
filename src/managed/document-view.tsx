@@ -83,6 +83,7 @@ import {
 } from "../state/diagram-store";
 import { putComponentFiles } from "../state/component-files";
 import {
+  dropExternalTab,
   forgetExternalDocument,
   updateExternalDocument,
 } from "../state/external-documents";
@@ -171,6 +172,9 @@ import {
 } from "./open-failure";
 import { SourceUpdateNotice } from "./source-update";
 import { WhiteboardRecovery } from "../whiteboard/whiteboard-recovery";
+import { WhiteboardMergeBanner } from "./whiteboard-merge/merge-banner";
+import { MergeDialog } from "./whiteboard-merge/merge-dialog";
+import { routeScope } from "./whiteboard-merge/merge-model";
 import { pageVisit } from "./reader-marks";
 import { useEmbedViews } from "./embed-views";
 import { useReaderVisit, WhatChangedNotice } from "./reader-marks-view";
@@ -378,6 +382,11 @@ export function ManagedDocumentPage({
   // DG-541: the spot on this whiteboard the address names; sharing it says who can open it.
   const scope =
     route.kind === "doc" && route.path === path ? route.scope : undefined;
+  // DG-543: the spot an old link to a merged board named, read when the open forwards.
+  const scopeRef = useRef(scope);
+  scopeRef.current = scope;
+  // DG-543: the merge banner reads the board's pending merge again once the merge dialog closes.
+  const [mergeReads, setMergeReads] = useState(0);
   const accessTarget = (shared: ManagedDocument): AccessTarget => ({
     kind: "document",
     document: shared,
@@ -645,6 +654,26 @@ export function ManagedDocumentPage({
           ...(storySource ? { source: storySource } : {}),
         }));
       if (controller.signal.aborted) return;
+      // DG-543: a whiteboard merged into another answers that board: the address moves there,
+      // to the spot the old link named when the board it went into still has it.
+      if (loaded.document.id !== id) {
+        const into = await managedClient()
+          .whiteboardMergedInto(id, scopeRef.current, controller.signal)
+          .catch(() => null);
+        if (controller.signal.aborted) return;
+        const spot = routeScope(into?.scope);
+        navigate(
+          {
+            kind: "doc",
+            path: managedPath(into?.documentId ?? loaded.document.id),
+            ...(spot ? { scope: spot } : {}),
+          },
+          { replace: true },
+        );
+        // The tab the old address opened goes: the board it names is the one now shown.
+        dropExternalTab(path);
+        return;
+      }
       const { document, head, components } = loaded;
       const text = isMarkdown(document);
       const applyReferences = () => {
@@ -1452,6 +1481,20 @@ export function ManagedDocumentPage({
           editing={mode === "edit"}
         />
       ) : null}
+      {shownHere &&
+      document?.kind === "whiteboard" &&
+      permissions?.edit &&
+      !published &&
+      !presentation &&
+      !canvasOnly ? (
+        // DG-543: a merge under way, on the board that leaves and on the one it moves into.
+        <WhiteboardMergeBanner
+          key={`${document.id}:${mergeReads}`}
+          documentId={document.id}
+          title={document.title}
+          folderId={document.folderId}
+        />
+      ) : null}
       <div className="relative flex min-h-0 min-w-0 flex-1">
         {document?.kind === "story" && storyRoute && shownHere ? (
           <StoryRoute
@@ -1715,6 +1758,21 @@ export function ManagedDocumentPage({
             <DiagramPropertiesDialog
               readOnly={!permissions.edit}
               editing={mode === "edit"}
+            />
+          ) : null}
+          {dialog === "merge" && document.kind === "whiteboard" ? (
+            // DG-543: Merge into another whiteboard…
+            <MergeDialog
+              source={{
+                id: document.id,
+                title: document.title,
+                folderId: document.folderId,
+                ...(head ? { text: head.yaml } : {}),
+              }}
+              onClose={() => {
+                managedDocumentActions.closeDialog();
+                setMergeReads((reads) => reads + 1);
+              }}
             />
           ) : null}
           {/* Suggest changes and Publish to Public: the action host (DG-153). */}

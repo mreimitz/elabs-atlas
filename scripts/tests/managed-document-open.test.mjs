@@ -329,3 +329,35 @@ test("prefetched answers are bounded and only handed to the same client", async 
   );
   for (const stop of drops) stop();
 });
+
+test("a board retired by a merge answers its target: the revision and snapshot are read under the target's id (DG-543)", async () => {
+  const client = fakeClient();
+  const { head, document } = opened("whiteboard");
+  const retired = crypto.randomUUID();
+  // A whiteboard is drawn, not a Markdown page: it reads its snapshot too.
+  const open = openManagedDocument(
+    client,
+    retired,
+    new AbortController().signal,
+    {
+      markdown: () => false,
+    },
+  );
+  await drain();
+  client.answer("document", { value: document, etag: '"one"' });
+  await drain();
+  assert.deepEqual(client.waiting.get("revision").args.slice(0, 2), [
+    document.id,
+    head.id,
+  ]);
+  assert.deepEqual(client.waiting.get("snapshot").args.slice(0, 2), [
+    document.id,
+    head.id,
+  ]);
+  client.answer("snapshot", { components: [], catalog: [] });
+  client.answer("revision", head);
+  const loaded = await open;
+  // The page compares this id with the one it asked for, and moves its address.
+  assert.equal(loaded.document.id, document.id);
+  assert.notEqual(loaded.document.id, retired);
+});

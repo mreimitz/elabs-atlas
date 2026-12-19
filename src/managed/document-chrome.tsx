@@ -20,6 +20,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuSeparator,
   toast,
+  useIsMobile,
 } from "@elabs-ai/components-ui";
 import { barControls } from "../shell/bar-controls";
 import {
@@ -217,6 +218,8 @@ export function managedFileMenuEntries(
   copyMarkdown: (() => void) | null = null,
   /** DG-547: the theme package a design's draft is submitted with (`useKnownPackagedDraft`). */
   packaged: PackagedDraft | null = null,
+  /** DG-543: the screen is wide enough to merge a whiteboard (not offered under 600 px). */
+  wide = true,
 ): ManagedFileEntry[] {
   const { permissions, head, settled } = shown;
   // The callbacks run on a loaded document; the render tests only read the entries' words.
@@ -365,6 +368,9 @@ export function managedFileMenuEntries(
     };
   if (permissions.move)
     offers.move = { run: () => managedDocumentActions.openDialog("move") };
+  // DG-543: merging moves the board's content and then retires it, so it needs both rights.
+  if (kind === "whiteboard" && permissions.edit && permissions.delete && wide)
+    offers.merge = { run: () => managedDocumentActions.openDialog("merge") };
   if (permissions.delete)
     offers.delete = { run: () => managedDocumentActions.openDialog("delete") };
   return itemActionEntries("title", { kind: kind ?? "diagram" }, offers);
@@ -398,6 +404,8 @@ export function ManagedFileItems({ path }: { path: string }) {
   // These items exist only while their menu is open: Properties gets ready as the menu opens.
   const shownKind = shown?.document.kind;
   useEffect(() => prepareProperties(shownKind), [shownKind]);
+  // DG-543: merging is not offered under 600 px (item.md, "Phone").
+  const phone = useIsMobile(600);
   if (!shown) return null;
   const entries = managedFileMenuEntries(
     shown,
@@ -427,6 +435,7 @@ export function ManagedFileItems({ path }: { path: string }) {
           })
       : null,
     packaged ?? null,
+    !phone,
   );
   const reason = shown.permissions.readOnlyReason;
   return (

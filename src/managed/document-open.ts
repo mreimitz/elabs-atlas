@@ -91,22 +91,27 @@ export async function openManagedDocument(
     };
   }
   const { document, etag } = read;
+  // DG-543: a whiteboard retired by a merge answers the board it moved into; its revisions are
+  // read under that board's id (the page then moves its address there).
+  const documentId = document.id;
   const headId = document.headRevisionId;
   const text = markdown(document);
   // Only the Markdown workspace asks the head's references (an Image asset never does).
   if (text && asksReferences(document.kind) && !signal.aborted) {
-    const drop = prefetchReferences(client, id, headId);
+    const drop = prefetchReferences(client, documentId, headId);
     signal.addEventListener("abort", drop, { once: true });
   }
-  const revisionRead = client.getRevision(id, headId, signal);
+  const revisionRead = client.getRevision(documentId, headId, signal);
   // A snapshot that cannot be read leaves links unresolved (the compiler says so). A Markdown
   // document has no links to resolve (DG-136).
   const snapshotRead = text
     ? Promise.resolve(null)
-    : client.getRevisionSnapshot(id, headId, signal).catch((error: unknown) => {
-        if (isAbort(error)) throw error;
-        return null;
-      });
+    : client
+        .getRevisionSnapshot(documentId, headId, signal)
+        .catch((error: unknown) => {
+          if (isAbort(error)) throw error;
+          return null;
+        });
   const [head, snapshot] = await Promise.all([revisionRead, snapshotRead]);
   return {
     document,

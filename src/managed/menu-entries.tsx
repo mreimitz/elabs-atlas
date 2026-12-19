@@ -26,6 +26,7 @@ import {
   FolderOpen,
   FolderPlus,
   FolderUp,
+  Merge,
   Globe,
   History,
   Library,
@@ -94,6 +95,7 @@ import { PRODUCT_CREATE_LABELS } from "./product/product-create";
 import { PUBLISH_COPY, TRASH_COPY } from "../shell/copy";
 import { NEW_DESIGN_WORDS } from "./publish-to-public";
 import { USED_IN_LABELS } from "./used-in";
+import { WHITEBOARD_MERGE_MENU_LABEL } from "./whiteboard-merge/merge-labels";
 import { WATCH_LABELS, watchOffers } from "./document-watch";
 import { HOME_FEATURED_LABELS, homeFeaturedOffers } from "./home-featured-menu";
 
@@ -188,6 +190,7 @@ export type ItemActionId =
   | "mute"
   | "move"
   | "move-to-library"
+  | "merge"
   | "history"
   | "used-in"
   | "delete";
@@ -388,6 +391,15 @@ export const ITEM_ACTIONS: readonly ItemActionDefinition[] = [
     dialog: false,
     kinds: ["chart"],
   },
+  // DG-543: the board moves into another whiteboard, its uses follow, and it goes to Trash.
+  {
+    id: "merge",
+    group: "place",
+    label: WHITEBOARD_MERGE_MENU_LABEL,
+    Icon: Merge,
+    dialog: true,
+    kinds: ["whiteboard"],
+  },
   {
     id: "history",
     group: "place",
@@ -431,6 +443,7 @@ const PAGE_ONLY: readonly ItemActionId[] = [
   "replace-markdown",
   "publications",
   "move-to-library",
+  "merge",
 ];
 
 /**

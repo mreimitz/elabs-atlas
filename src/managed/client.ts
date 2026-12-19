@@ -220,6 +220,15 @@ import {
   type ProjectResolved,
 } from "./project/project-guards";
 import {
+  parseMergePreview,
+  parseMergedInto,
+  parseWhiteboardMerge,
+  parseWhiteboardMergeList,
+  type MergePreview,
+  type MergedInto,
+  type WhiteboardMerge,
+} from "./whiteboard-merge/merge-guards";
+import {
   parseCreatedProduct,
   parseProductResolved,
   parseProductTree,
@@ -948,6 +957,39 @@ export interface ManagedClient {
     id: string,
     signal?: AbortSignal,
   ): Promise<Tagged<ManagedDocument>>;
+  // --- DG-543: merging one whiteboard into another ---
+  /** `GET .../documents/{id}/whiteboard-merge-preview?targetDocumentId=`: what the merge would do. */
+  previewWhiteboardMerge(
+    sourceDocumentId: string,
+    targetDocumentId: string,
+    signal?: AbortSignal,
+  ): Promise<MergePreview>;
+  /** `POST /whiteboard-merges`: starts (or continues) the merge and runs its stages. */
+  startWhiteboardMerge(
+    sourceDocumentId: string,
+    targetDocumentId: string,
+  ): Promise<WhiteboardMerge>;
+  /** `GET /whiteboard-merges/{mergeId}`: the merge's record. */
+  getWhiteboardMerge(
+    mergeId: string,
+    signal?: AbortSignal,
+  ): Promise<WhiteboardMerge>;
+  /** `POST /whiteboard-merges/{mergeId}/resume`: runs the stages still waiting. */
+  resumeWhiteboardMerge(mergeId: string): Promise<WhiteboardMerge>;
+  /** `POST /whiteboard-merges/{mergeId}/abandon`: stops it; what moved stays. */
+  abandonWhiteboardMerge(mergeId: string): Promise<WhiteboardMerge>;
+  /** `GET .../documents/{id}/whiteboard-merges`: the board's unfinished merges. */
+  listWhiteboardMerges(
+    documentId: string,
+    signal?: AbortSignal,
+  ): Promise<WhiteboardMerge[]>;
+  /** `GET .../documents/{id}/whiteboard-merged-into[?scope=]`: where a retired board went. */
+  whiteboardMergedInto(
+    documentId: string,
+    scope?: unknown,
+    signal?: AbortSignal,
+  ): Promise<MergedInto>;
+  // --- end DG-543 ---
   /**
    * DG-338: opens the change stream (`GET /api/v1/events`, `subscribeEvents`) and hands back the
    * open response, whose body the caller reads as Server-Sent Events (`change-stream.ts`).
@@ -2643,6 +2685,62 @@ export function createManagedClient(
       ),
     getDocument: async (documentId, signal) =>
       getTagged(`${V1}/documents/${id(documentId)}`, parseDocument, signal),
+    // --- DG-543 ---
+    previewWhiteboardMerge: async (
+      sourceDocumentId,
+      targetDocumentId,
+      signal,
+    ) =>
+      get(
+        `${V1}/documents/${id(sourceDocumentId)}/whiteboard-merge-preview${query({ targetDocumentId: id(targetDocumentId) })}`,
+        parseMergePreview,
+        signal,
+      ),
+    startWhiteboardMerge: async (sourceDocumentId, targetDocumentId) =>
+      json(
+        await command("POST", `${V1}/whiteboard-merges`, {
+          body: {
+            sourceDocumentId: id(sourceDocumentId),
+            targetDocumentId: id(targetDocumentId),
+          },
+        }),
+        (value) => parseWhiteboardMerge(value),
+      ),
+    getWhiteboardMerge: async (mergeId, signal) =>
+      get(
+        `${V1}/whiteboard-merges/${id(mergeId)}`,
+        (value) => parseWhiteboardMerge(value),
+        signal,
+      ),
+    resumeWhiteboardMerge: async (mergeId) =>
+      json(
+        await command("POST", `${V1}/whiteboard-merges/${id(mergeId)}/resume`, {
+          body: {},
+        }),
+        (value) => parseWhiteboardMerge(value),
+      ),
+    abandonWhiteboardMerge: async (mergeId) =>
+      json(
+        await command(
+          "POST",
+          `${V1}/whiteboard-merges/${id(mergeId)}/abandon`,
+          { body: {} },
+        ),
+        (value) => parseWhiteboardMerge(value),
+      ),
+    listWhiteboardMerges: async (documentId, signal) =>
+      get(
+        `${V1}/documents/${id(documentId)}/whiteboard-merges`,
+        parseWhiteboardMergeList,
+        signal,
+      ),
+    whiteboardMergedInto: async (documentId, scope, signal) =>
+      get(
+        `${V1}/documents/${id(documentId)}/whiteboard-merged-into${query({ scope: scope === undefined ? undefined : JSON.stringify(scope) })}`,
+        parseMergedInto,
+        signal,
+      ),
+    // --- end DG-543 ---
     openEvents: async (lastEventId, signal) =>
       send(`${V1}/events`, {
         signal,

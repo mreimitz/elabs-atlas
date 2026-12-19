@@ -73,6 +73,8 @@ const ITEM_ORDER = [
   "move",
   // DG-574: a chart that belongs to a document.
   "move-to-library",
+  // DG-543: a whiteboard merges into another (page menus only).
+  "merge",
   "history",
   "used-in",
   // Destructive

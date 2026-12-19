@@ -1,5 +1,14 @@
 # Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance Update Log
 
+## 2026-12-19
+
+* **S1, proof restore (criterion 1)**. The sections browser proof could not start: the pilot fixtures it reads (`pilot-sections.md`, `pilot-island.md`, `edits/section-created.md`) were missing from the repository. They are now neutral fixtures in the pack's checks (`pack/neutral/checks/fixtures/stories/`), built from the neutral pilot deck:
+  * `sections/pilot-sections.md`: the pilot with a story (a diagram scene, four explore connections, one route). Story and section stages report nothing.
+  * `sections/pilot-island.md`: the same story with a section whose detail is linked to none of the rest; the compiler reports exactly one L-501 naming `sc-perf` (the criterion's story diagnostic fixture).
+  * `edits/section-created.md`: the bytes `createReusableSection` writes for the browser test's selection (three stops, one detail, exits `done` and `deep`, two inputs).
+  * `scripts/tests/story-sections-compile.test.mjs` now checks every section fixture against its `expected.json` byte for byte (its header claimed this; no test did) and the island diagnostic exactly. `pack-test-kit-fixtures` expects the pack's section files beside the base ones.
+  * `node scripts/tests/story-studio-sections-browser.mjs` ran green, 28 checks, with no product change. It is a harness test run directly, like the other studio harness tests; S1 adds no walk step.
+
 ## 2026-11-07
 
 * **Recovery choices merged into wp/story** (8960ca20c, branch wp/DG-294-recover-ui at a14ad7865).

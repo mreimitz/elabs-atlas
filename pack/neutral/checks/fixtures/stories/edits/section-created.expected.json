@@ -1,0 +1,262 @@
+{
+  "story": {
+    "envelope": true,
+    "line": 9,
+    "scenes": [
+      {
+        "id": "s-cover",
+        "type": "slide",
+        "title": "Why do I need an analytics engine for AI?",
+        "line": 72,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-value",
+        "type": "slide",
+        "title": "AI is everywhere. ==Value== is not.",
+        "line": 81,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-missing",
+        "type": "slide",
+        "title": "What's missing is the ==trusted intelligence layer==",
+        "line": 108,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-layer",
+        "type": "slide",
+        "title": "An engine is the ==trusted intelligence layer== for AI",
+        "line": 135,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-yours",
+        "type": "slide",
+        "title": "Your ==trusted intelligence layer==",
+        "line": 147,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-different",
+        "type": "slide",
+        "title": "What makes the engine ==different==",
+        "line": 177,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-end",
+        "type": "slide",
+        "title": null,
+        "line": 189,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-reason-1",
+        "type": "slide",
+        "title": "Better reasoning & ==insight==",
+        "line": 198,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-cost",
+        "type": "slide",
+        "title": "Significantly ==lower cost==",
+        "line": 216,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "sc-perf",
+        "type": "diagram",
+        "title": "Unmatched performance",
+        "line": 11,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {
+          "ref": "ws/diagrams/engine-performance.yaml"
+        },
+        "beats": []
+      }
+    ],
+    "sections": [
+      {
+        "id": "se-layer",
+        "kind": "owned",
+        "title": "Why a semantic layer",
+        "line": 16,
+        "link": null,
+        "scenes": [
+          "s-missing",
+          "s-layer",
+          "s-yours"
+        ],
+        "details": [
+          "s-reason-1"
+        ],
+        "exits": [
+          {
+            "name": "done",
+            "to": null
+          },
+          {
+            "name": "deep",
+            "to": null
+          }
+        ],
+        "inputs": {},
+        "purpose": "Show why AI needs a governed layer",
+        "audience": "Data leaders",
+        "estimate": 6,
+        "inputSchema": [
+          {
+            "name": "customer",
+            "type": "text",
+            "label": "Customer name",
+            "required": true,
+            "line": 29
+          },
+          {
+            "name": "estate",
+            "type": "asset",
+            "label": "Their estate",
+            "required": false,
+            "line": 33
+          }
+        ]
+      }
+    ],
+    "connections": [
+      {
+        "id": "cn-reason",
+        "from": "s-yours",
+        "to": "s-reason-1",
+        "exit": null,
+        "meaning": "explore",
+        "label": "How it reasons",
+        "estimate": null,
+        "line": 39
+      },
+      {
+        "id": "cn-cost",
+        "from": "s-reason-1",
+        "to": null,
+        "exit": "deep",
+        "meaning": "explore",
+        "label": "What it costs",
+        "estimate": null,
+        "line": 44
+      },
+      {
+        "id": "cn-different",
+        "from": "s-layer",
+        "to": "s-different",
+        "exit": null,
+        "meaning": "explore",
+        "label": "Skip to what is different",
+        "estimate": null,
+        "line": 49
+      },
+      {
+        "id": "cn-perf",
+        "from": "s-different",
+        "to": "sc-perf",
+        "exit": null,
+        "meaning": "explore",
+        "label": "See the performance",
+        "estimate": null,
+        "line": 54
+      },
+      {
+        "id": "cn-cost-end",
+        "from": "s-end",
+        "to": "s-cost",
+        "exit": null,
+        "meaning": "explore",
+        "label": "What it costs",
+        "estimate": null,
+        "line": 59
+      }
+    ],
+    "routes": [
+      {
+        "id": "rt-main",
+        "title": "Main",
+        "audience": null,
+        "default": true,
+        "implicit": false,
+        "stops": [
+          "s-cover",
+          "s-value",
+          "s-missing",
+          "s-layer",
+          "s-yours",
+          "s-different",
+          "s-end"
+        ],
+        "optional": [],
+        "line": 65
+      }
+    ],
+    "defaultRoute": "rt-main",
+    "layout": {}
+  },
+  "diagnostics": []
+}

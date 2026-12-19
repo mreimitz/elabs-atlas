@@ -97,14 +97,34 @@ test("fixturePath, readFixture and fixtureEntries layer the carried base fixture
   assert.ok(player.includes("til-layers.yaml"));
   assert.ok(player.includes("box-slide.md"));
   assert.ok(!player.some((name) => name.endsWith(".ts")));
+  // The sections folder: the base files plus the pack's pilot fixtures (DG-294).
+  const sections = kit.fixtureEntries(
+    "tests/fixtures/stories/sections/",
+    neutral,
+  );
+  const packSections = readdirSync(
+    at("pack/neutral/checks/fixtures/stories/sections"),
+  );
+  assert.ok(packSections.includes("pilot-sections.md"));
+  assert.ok(packSections.includes("pilot-island.md"));
   assert.deepEqual(
-    kit
-      .fixtureEntries("tests/fixtures/stories/sections/", neutral)
+    sections.map((e) => e.file),
+    [
+      ...readdirSync(at("tests/fixtures/stories/sections"), {
+        withFileTypes: true,
+      })
+        .filter((e) => e.isFile())
+        .map((e) => ({
+          name: e.name,
+          file: at("tests/fixtures/stories/sections", e.name),
+        })),
+      ...packSections.map((name) => ({
+        name,
+        file: at("pack/neutral/checks/fixtures/stories/sections", name),
+      })),
+    ]
+      .sort((a, b) => (a.name < b.name ? -1 : 1))
       .map((e) => e.file),
-    readdirSync(at("tests/fixtures/stories/sections"), { withFileTypes: true })
-      .filter((e) => e.isFile())
-      .map((e) => at("tests/fixtures/stories/sections", e.name))
-      .sort(),
   );
   // The other fixtures folders.
   assert.equal(

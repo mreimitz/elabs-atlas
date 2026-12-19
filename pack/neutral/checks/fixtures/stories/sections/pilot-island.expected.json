@@ -1,0 +1,15 @@
+{
+  "instances": [],
+  "scenes": [],
+  "diagnostics": [
+    {
+      "code": "L-501",
+      "severity": "error",
+      "stage": "story",
+      "message": "Section se-island is not one connected set: sc-perf is linked to none of the rest.",
+      "line": 16,
+      "sectionId": "se-island",
+      "repair": "Connect the scenes named to the rest of the section, or leave them out of it."
+    }
+  ]
+}

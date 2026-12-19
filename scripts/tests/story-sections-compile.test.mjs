@@ -46,6 +46,40 @@ test("the section fixtures are valid stories: the story stage reports nothing on
     assert.deepEqual(storyOf(read(name)).diagnostics, [], name);
 });
 
+test("every section fixture compiles to its expected.json byte for byte", () => {
+  for (const name of names) {
+    const expected = sectionFiles.get(`${name}.expected.json`);
+    assert.ok(expected, `${name} has an expected.json`);
+    assert.equal(
+      JSON.stringify(compiled(name), null, 2) + "\n",
+      readFileSync(expected, "utf8"),
+      name,
+    );
+  }
+});
+
+test("the pilot island: a detail linked to none of the section is refused with L-501 naming it", () => {
+  assert.deepEqual(compiled("pilot-sections").diagnostics, []);
+  const { diagnostics } = compiled("pilot-island");
+  assert.deepEqual(
+    diagnostics.map(({ code, sectionId, line, message }) => ({
+      code,
+      sectionId,
+      line,
+      message,
+    })),
+    [
+      {
+        code: "L-501",
+        sectionId: "se-island",
+        line: 16,
+        message:
+          "Section se-island is not one connected set: sc-perf is linked to none of the rest.",
+      },
+    ],
+  );
+});
+
 test("the section interface compiles: purpose, typed inputs, estimate, audience", () => {
   const { story } = storyOf(read("brief"));
   const section = story.sections.find((s) => s.id === "se-brief");

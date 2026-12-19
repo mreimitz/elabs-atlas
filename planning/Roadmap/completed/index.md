@@ -474,6 +474,7 @@
 * [Combined charts: key figures and charts in one frame](DG-562-chart-figure-cards/) - Browse combined charts: key figures and charts in one frame.
 * [Chart devices: panels, reference marks, emphasis and computed text](DG-563-chart-devices/) - Browse chart devices: panels, reference marks, emphasis and computed text.
 * [Table charts: rows with small charts in cells](DG-564-chart-table-form/) - Browse table charts: rows with small charts in cells.
+* [Driver trees and hierarchy charts](DG-565-chart-driver-tree/) - Browse driver trees and hierarchy charts.
 * [Map charts](DG-566-chart-map-form/) - Browse map charts.
 * [Document Web reader: smaller text, figures on the text width, diagrams without cards](DG-568-document-web-reader-smaller/) - Browse document web reader: smaller text, figures on the text width, diagrams without cards.
 * [Design pictures resolve through their own theme](DG-569-design-pictures-resolve-through/) - Browse design pictures resolve through their own theme.

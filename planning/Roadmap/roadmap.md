@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T12:17:01Z"
+timestamp: "2026-12-19T12:55:20Z"
 status: "active"
 ---
 
@@ -75,7 +75,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-543-whiteboard-merge](DG-543-whiteboard-merge/item.md) — Whiteboard merge and consolidation · `planned`
 * [DG-544-whiteboard-launch-acceptance](DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `planned`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `active`
-* [DG-565-chart-driver-tree](DG-565-chart-driver-tree/item.md) — Driver trees and hierarchy charts · `active`
 * [DG-567-whiteboard-stale-proposal-combine](DG-567-whiteboard-stale-proposal-combine/item.md) — Combine a stale whiteboard proposal · `planned`
 * [DG-572-backup-restore-covers-every](DG-572-backup-restore-covers-every/item.md) — Backup restore covers every content kind · `active`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `active`
@@ -571,6 +570,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-562-chart-figure-cards](completed/DG-562-chart-figure-cards/item.md) — Combined charts: key figures and charts in one frame · `done`
 * [DG-563-chart-devices](completed/DG-563-chart-devices/item.md) — Chart devices: panels, reference marks, emphasis and computed text · `done`
 * [DG-564-chart-table-form](completed/DG-564-chart-table-form/item.md) — Table charts: rows with small charts in cells · `done`
+* [DG-565-chart-driver-tree](completed/DG-565-chart-driver-tree/item.md) — Driver trees and hierarchy charts · `done`
 * [DG-566-chart-map-form](completed/DG-566-chart-map-form/item.md) — Map charts · `done`
 * [DG-568-document-web-reader-smaller](completed/DG-568-document-web-reader-smaller/item.md) — Document Web reader: smaller text, figures on the text width, diagrams without cards · `done`
 * [DG-569-design-pictures-resolve-through](completed/DG-569-design-pictures-resolve-through/item.md) — Design pictures resolve through their own theme · `done`

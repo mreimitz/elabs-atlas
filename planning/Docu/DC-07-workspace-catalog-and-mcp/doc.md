@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-19T10:06:45Z"
+timestamp: "2026-12-19T12:55:19Z"
 status: "current"
 ---
 
@@ -976,6 +976,22 @@ Completed 2026-12-18. Roadmap item: [DG-564](/Roadmap/completed/DG-564-chart-tab
 - `src/spec/chart-table.mjs`
 - `src/chart/`
 - `server/managed/chart-operations.mjs`
+
+### DG-565 — Driver trees and hierarchy charts
+
+Completed 2026-12-19. Roadmap item: [DG-565](/Roadmap/completed/DG-565-chart-driver-tree/item.md).
+
+**Shipped:** Driver trees are a chart form: one row per item with its parent, operator and values per period; parents are worked out from their children and a tree that does not add up is a blocking check; each item is a card with its value, a small line and its change, the operator on each connector, down or to the right; the largest driver is set apart and can be named in headline and notes; walkthrough steps open chosen branches and readers open and close them, and on a phone the tree is an indented list. The same group also draws a plain tree (no operator), a flow (sankey) and a network (force layout), each with a starter, with a list of links on a phone and the warning check links-drawn for rows left out. MCP covers every form (5.6.0 to 5.12.0, API 1.104.0 to 1.109.0). Commits ba659c403 (A), 9ed896c7b (B), 593eaab8a (C), d5932b4b4 (D); walk step chartTreeWalk 32/32 on part D; lead unit runs on each landing.
+
+**Planned vs delivered:** The connectors end a little short of the child cards; that is the chart library's drawing and is left as it is.; Readers may open and close branches at any time, not only after the authored order; at a step their choice lasts until the step changes (product call, RS-42 Driver tree round).; The funnel was already drawn before this item; part D added flow, plain tree and network.
+
+**Known gaps:** Emphasis is not drawn on a flow or a network: the library's sankey and network take no per-node colour that keeps one accent.; A flow or a network shows at most 60 names; rows past that are left out and named by the check links-drawn.
+
+**Where the code lives:**
+
+- `src/spec/chart-tree.mjs`
+- `src/spec/chart-links.mjs`
+- `src/chart/`
 
 ### DG-566 — Map charts
 

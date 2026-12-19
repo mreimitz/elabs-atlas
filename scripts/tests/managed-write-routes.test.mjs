@@ -2120,21 +2120,25 @@ test("DG-611 folder design system: GET reads, PUT and DELETE need CSRF and refus
 
   // Anonymous, a foreign Origin, a wrong CSRF token, an If-Match, a retry key and a
   // malformed folder ID are refused before any service.
-  for (const send of [put, del]) {
+  for (const refuse of [put, del]) {
     assertError(
-      await send({ Cookie: undefined }),
+      await refuse({ Cookie: undefined }),
       401,
       "authentication-required",
     );
     assertError(
-      await send({ Origin: "https://evil.example" }),
+      await refuse({ Origin: "https://evil.example" }),
       403,
       "csrf-invalid",
     );
-    assertError(await send({ "X-CSRF-Token": "x".repeat(43) }), 403, "csrf-invalid");
-    assertError(await send({ "If-Match": ETAG }), 400, "invalid-request");
     assertError(
-      await send({ "Idempotency-Key": randomUUID() }),
+      await refuse({ "X-CSRF-Token": "x".repeat(43) }),
+      403,
+      "csrf-invalid",
+    );
+    assertError(await refuse({ "If-Match": ETAG }), 400, "invalid-request");
+    assertError(
+      await refuse({ "Idempotency-Key": randomUUID() }),
       400,
       "invalid-request",
     );

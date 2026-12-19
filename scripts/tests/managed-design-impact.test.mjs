@@ -1155,10 +1155,7 @@ test("DG-611 review (DG-603 carry-over 3): a one-system read draws no member des
   assert.equal(all.manifests.has(paper.documentId), true);
   // A reader who may not read it: neither listed nor drawn into the parts' manifests.
   const [some] = await read(async (id) => id !== paper.publicationId);
-  assert.deepEqual(
-    some.system.members.map((m) => m.kind),
-    ["theme"],
-  );
+  assert.deepEqual(some.system.members.map((m) => m.kind), ["theme"]);
   assert.equal(some.manifests.has(paper.documentId), false);
   assert.deepEqual([...some.manifests.keys()], []);
 });

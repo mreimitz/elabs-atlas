@@ -169,7 +169,9 @@ export function createFolderDesignSystemServices(config) {
     }
     return {
       folderId,
-      own: own ? { ...setting(own), packageId: await shown(own.packageId) } : null,
+      own: own
+        ? { ...setting(own), packageId: await shown(own.packageId) }
+        : null,
       nearest: from,
     };
   }

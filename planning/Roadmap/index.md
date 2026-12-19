@@ -42,7 +42,6 @@
 * [Test time: parallel DB suites, a fair gate queue and walk timing](DG-597-test-time-parallel-db-fair-queue/) - Browse test time: parallel db suites, a fair gate queue and walk timing.
 * [Search: a one-word search in one transaction at 20 ms](DG-601-search-one-word-20ms/) - Browse search: a one-word search in one transaction at 20 ms.
 * [Table edits at 1,000 a second](DG-602-table-edit-rate-1000/) - Browse table edits at 1,000 a second.
-* [Design system: routes, read model and overview page](DG-603-design-system-overview/) - Browse design system: routes, read model and overview page.
 * [Design system: Colours and Type pages](DG-604-design-system-colours-type/) - Browse design system: colours and type pages.
 * [Design system: Artwork and Logos pages](DG-605-design-system-artwork-logos/) - Browse design system: artwork and logos pages.
 * [Design system: Slides, Documents and Diagrams pages](DG-606-design-system-slides-documents-diagrams/) - Browse design system: slides, documents and diagrams pages.
@@ -54,6 +53,8 @@
 * [Erasure of table answers and rows](DG-615-table-erasure/) - Browse erasure of table answers and rows.
 * [Phone hit areas of at least 44 px in the shared top bar, story reader and document chrome](DG-616-phone-hit-areas-of/) - Browse phone hit areas of at least 44 px in the shared top bar, story reader and document chrome.
 * [SCIM in use from the first successful SCIM write, not the first token](DG-617-scim-in-use-from/) - Browse scim in use from the first successful scim write, not the first token.
+* [Base theme roles pass Health](DG-618-base-theme-roles-pass-health/) - Browse base theme roles pass health.
+* [Refresh the mocked design browser scripts](DG-619-refresh-mocked-design-browser-scripts/) - Browse refresh the mocked design browser scripts.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

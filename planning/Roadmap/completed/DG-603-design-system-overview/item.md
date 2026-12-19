@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Design system: routes, read model and overview page"
 description: "Show each DG-547 design package as one design system: Design home with one card per system, an overview page with local navigation, one read endpoint for the package, and redirects from today's theme, story-design and document-design addresses."
 tags: ["roadmap", "DG-603"]
-timestamp: "2026-12-19T20:07:30Z"
-status: "active"
+timestamp: "2026-12-19T20:27:10Z"
+status: "done"
 mcp: "in-item"
 ---
 

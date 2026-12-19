@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T20:21:18Z"
+timestamp: "2026-12-19T20:27:11Z"
 status: "active"
 ---
 
@@ -77,7 +77,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-597-test-time-parallel-db-fair-queue](DG-597-test-time-parallel-db-fair-queue/item.md) — Test time: parallel DB suites, a fair gate queue and walk timing · `active`
 * [DG-601-search-one-word-20ms](DG-601-search-one-word-20ms/item.md) — Search: a one-word search in one transaction at 20 ms · `active`
 * [DG-602-table-edit-rate-1000](DG-602-table-edit-rate-1000/item.md) — Table edits at 1,000 a second · `active`
-* [DG-603-design-system-overview](DG-603-design-system-overview/item.md) — Design system: routes, read model and overview page · `planned`
 * [DG-604-design-system-colours-type](DG-604-design-system-colours-type/item.md) — Design system: Colours and Type pages · `planned`
 * [DG-605-design-system-artwork-logos](DG-605-design-system-artwork-logos/item.md) — Design system: Artwork and Logos pages · `planned`
 * [DG-606-design-system-slides-documents-diagrams](DG-606-design-system-slides-documents-diagrams/item.md) — Design system: Slides, Documents and Diagrams pages · `planned`
@@ -89,6 +88,8 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-615-table-erasure](DG-615-table-erasure/item.md) — Erasure of table answers and rows · `active`
 * [DG-616-phone-hit-areas-of](DG-616-phone-hit-areas-of/item.md) — Phone hit areas of at least 44 px in the shared top bar, story reader and document chrome · `planned`
 * [DG-617-scim-in-use-from](DG-617-scim-in-use-from/item.md) — SCIM in use from the first successful SCIM write, not the first token · `planned`
+* [DG-618-base-theme-roles-pass-health](DG-618-base-theme-roles-pass-health/item.md) — Base theme roles pass Health · `planned`
+* [DG-619-refresh-mocked-design-browser-scripts](DG-619-refresh-mocked-design-browser-scripts/item.md) — Refresh the mocked design browser scripts · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 
@@ -605,6 +606,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-599-visual-lens-follows-theme](completed/DG-599-visual-lens-follows-theme/item.md) — The visual lens follows a content theme's diagram roles · `done`
 * [DG-60-dialect-compatibility](completed/DG-60-dialect-compatibility/item.md) — YAML and API compatibility, migrations, and frozen corpus · `done`
 * [DG-600-theme-typeface-reaches-story](completed/DG-600-theme-typeface-reaches-story/item.md) — Theme typeface reaches story slides · `done`
+* [DG-603-design-system-overview](completed/DG-603-design-system-overview/item.md) — Design system: routes, read model and overview page · `done`
 * [DG-61-product-ci](completed/DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `done`
 * [DG-612-add-stop-reuses-this](completed/DG-612-add-stop-reuses-this/item.md) — Add stop reuses this story's scenes and shared sections · `done`
 * [DG-613-live-scenes-and-routes](completed/DG-613-live-scenes-and-routes/item.md) — Live scenes and routes from other stories · `done`

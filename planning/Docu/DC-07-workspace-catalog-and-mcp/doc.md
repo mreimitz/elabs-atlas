@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-19T16:10:38Z"
+timestamp: "2026-12-19T20:27:10Z"
 status: "current"
 ---
 
@@ -1139,6 +1139,21 @@ Completed 2026-12-07. Roadmap item: [DG-575](/Roadmap/completed/DG-575-story-pdf
 - `server/managed/render-grant.mjs`
 - `src/story-player/print/`
 - `src/managed/hosted-slide-embeds.ts`
+
+### DG-603 — Design system: routes, read model and overview page
+
+Completed 2026-12-19. Roadmap item: [DG-603](/Roadmap/completed/DG-603-design-system-overview/item.md).
+
+**Shipped:** Design shows each design system as one system: Design home has one card per system (brand board, owner avatars, usage, last publisher) with reviews and owners panels; each system has an overview page with local navigation, Colours and Health blocks under #m/design/<system>[/<page>], old theme, story-design and document-design addresses redirect; one read endpoint GET /api/v1/design-systems[/{id}] returns home, members, colours for both modes, contrast pairs, health items and usage; the MCP design read verb gains part=overview (MCP 5.26.0, API 1.122.0). Landed as main 91ea13e5be; lead units 312/0, tsc, ESLint, Prettier, audit-ui, words, okf clean; DB hosted-design-systems 7/7; walk designReviewWalk and designAreaWalk green; hosted screenshots against RS-50 after-home and after-overview prototypes.
+
+**Planned vs delivered:** Overview Type block, brand hero in the system's colours and navigation icons moved to DG-604; Logos block to DG-605; Slides, Documents and Diagrams blocks to DG-606 (lead decision 2026-12-19, overview blocks follow their page items).; Five fix rounds; round 5 after the hosted prototype check limited overview swatches to #rrggbb values in both modes and gave built-in systems' list pages their page bar, each with fail-without-fix proof.
+
+**Known gaps:** Base theme ships ink-strong, surface-dark and accent-2 values that fail 28 of 52 Health pairs: DG-618.; Mocked design-area and theme-editor browser scripts fail at base (25 and 10 checks) and lack a home cards line-up check: DG-619.; Hosted screenshots covered the built-in Base system only; no filled-in organization system was shot.
+
+**Where the code lives:**
+
+- `src/design/`
+- `server/managed/design-systems.mjs`
 
 ### DG-69 — catalog_update creates entries that have no icon (and new vendors) — the MCP can extend the catalog, not only fill it
 

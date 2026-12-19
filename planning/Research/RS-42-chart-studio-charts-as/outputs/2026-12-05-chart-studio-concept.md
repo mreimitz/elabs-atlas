@@ -553,6 +553,27 @@ Driver tree round (product calls, 2026-12-19, DG-565).
   driver tree is one sentence naming them.
 - Product call (chart track, part B): the description for screen readers names the largest driver
   after the count of items whatever the emphasis, because it is the tree's main finding.
+- Product call (chart track, part C): a walkthrough step on a driver tree names the items it
+  opens (`open`, a list of item names). Naming an item also opens every item above it; an empty
+  list shows the top item alone; a step without the key shows the whole tree. An unknown name is
+  refused at that place in the step, and the key is refused on every other form.
+- Product call (chart track, part C): an item a step sets apart by pick is brought into sight by
+  opening the items above it. The chart's own emphasis (the largest driver) opens nothing, so a
+  step that closes branches stays closed.
+- Product call (chart track, part C): the reader sees the whole tree before and after the
+  walkthrough, and may open and close branches at any time; at a step their choice lasts until
+  the step changes. Closing an item forgets what was open below it.
+- Product call (chart track, part C): the cards keep the width at which the whole tree fits, so
+  nothing moves sideways as branches open.
+- Product call (chart track, part C): on a phone the tree is an indented list: per row a bare
+  open/close icon button ("Open X", "Close X"), the operator, the name, the latest value and the
+  change. The set-apart item's value takes the emphasis colour; a worked-out value is in italics.
+  The library's tree already carries an open/close control, so the list adds none of its own
+  kind.
+- Product call (chart track, part C): in the editor, opening and closing branches with a step
+  selected writes that step's `open`; with every branch open again the key is left out. Without
+  a selected step nothing is stored. Leaving the driver-tree form clears `open` on every step;
+  removing an item drops its name.
 
 The owner also asked that the design think like someone who makes all sorts of charts and tells
 stories with them, and use the full breadth of the library and the public gallery.

@@ -93,6 +93,8 @@ export interface StepShown {
   series: string[] | null;
   /** DG-558: the x values the step shows, both ends included; null for all. */
   period: StepPeriod | null;
+  /** DG-565: the driver tree's items whose children the step shows; null for the whole tree. */
+  open: string[] | null;
 }
 export interface PastedTable {
   columns: ChartColumn[] | null;
@@ -312,6 +314,15 @@ export declare function showEmphasis(
   chart: Chart,
   stepId: string | null,
   emphasis: Partial<ChartEmphasis>,
+): ChartEditResult;
+/**
+ * DG-565 part C: the driver tree's items whose children the step shows; null for the whole
+ * tree. Without a step nothing changes: the chart itself shows the whole tree.
+ */
+export declare function showOpen(
+  chart: Chart,
+  stepId: string | null,
+  names: readonly string[] | null,
 ): ChartEditResult;
 /** DG-556: the period of the step that is shown, or with no step the chart's window. */
 export declare function showPeriod(

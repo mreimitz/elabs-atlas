@@ -188,6 +188,8 @@ const STEP_STATE = Object.freeze([
   "focus",
   "series",
   "period",
+  // DG-565 part C: the driver tree's items whose children the step shows.
+  "open",
 ]);
 const STEP_FIELDS = Object.freeze(["title", "narration", ...STEP_STATE]);
 const CARD_STEP_FIELDS = Object.freeze(["title", "narration", "focus"]);
@@ -384,7 +386,7 @@ function stepFields(chart, name, value, extra = []) {
       typeof set[key] !== "string"
     )
       refuse("bad-argument", `${key} must be a text.`);
-  const { marks, emphasis, panels, series, period } = set;
+  const { marks, emphasis, panels, series, period, open } = set;
   if (
     (marks ?? null) !== null &&
     !(Array.isArray(marks) && marks.every((id) => typeof id === "string"))
@@ -401,6 +403,11 @@ function stepFields(chart, name, value, extra = []) {
     refuse("bad-argument", "series must be a list of series names.");
   if ((period ?? null) !== null && !isPlainObject(period))
     refuse("bad-argument", "period must be a mapping with from, to or both.");
+  if (
+    (open ?? null) !== null &&
+    !(Array.isArray(open) && open.every((name) => typeof name === "string"))
+  )
+    refuse("bad-argument", "open must be a list of item names.");
   const state = Object.fromEntries(
     STEP_STATE.filter((key) => set[key] !== undefined).map((key) => [
       key,

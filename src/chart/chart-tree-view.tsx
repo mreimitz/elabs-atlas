@@ -15,12 +15,21 @@
  *   drawn once its box is measured, so it never draws wide first and then moves.
  * - Cards and connector marks are presentational in the library; each card's facts are restated
  *   as its accessible name, and the whole tree as the chart's description.
+ * - Part C: the branches open as the drawing says (`open`: all of them, or what a walkthrough
+ *   step opens); the reader opens and closes further, until the step changes. Closing an item
+ *   forgets what was open below it. `onOpen`, given only while a step is edited, hears the
+ *   items left open by name, null when every branch is.
+ * - Part C: on a phone the tree is an indented list, one row per item in sight: a bare
+ *   disclosure button on each item with children, the operator, the name, the value and the
+ *   change, the same text as the cards.
  */
 import { useEffect, useRef, useState } from "react";
 import {
   TreeChart,
   type TreeChartNodeRenderProps,
 } from "@elabs-ai/components-charts";
+import { Button } from "@elabs-ai/components-ui";
+import { ChevronRight } from "lucide-react";
 import type {
   TreeDrawing,
   TreeDrawnItem,
@@ -161,10 +170,170 @@ function Card({
   );
 }
 
-export function TreeView({ drawing }: { drawing: TreeDrawing }) {
-  const [ref, width] = useWidth(drawing.root !== null);
+/**
+ * The items whose children show: what the drawing opens, until the step or what it opens
+ * changes; then the reader's own opening and closing. Only items in sight stay open.
+ */
+function useOpen(
+  drawing: TreeDrawing,
+  onOpen?: (names: string[] | null) => void,
+) {
+  const start = `${drawing.step ?? ""}\u0000${drawing.open.join(",")}`;
+  const [state, setState] = useState({ start, open: drawing.open });
+  if (state.start !== start) setState({ start, open: drawing.open });
+  const open = state.start === start ? state.open : drawing.open;
+  const byId = new Map(drawing.items.map((item) => [item.id, item]));
+  const change = (ids: string[]) => {
+    const set = new Set(ids);
+    const inSight = (id: string) => {
+      for (
+        let at = byId.get(id)?.parent ?? null;
+        at;
+        at = byId.get(at)?.parent ?? null
+      )
+        if (!set.has(at)) return false;
+      return true;
+    };
+    const next = ids.filter(
+      (id) => (byId.get(id)?.children.length ?? 0) > 0 && inSight(id),
+    );
+    setState({ start, open: next });
+    if (!onOpen) return;
+    const parents = drawing.items.filter((item) => item.children.length > 0);
+    onOpen(
+      next.length === parents.length
+        ? null
+        : next.map((id) => byId.get(id)?.name ?? id),
+    );
+  };
+  return [open, change] as const;
+}
+
+/** Part C: the tree on a phone, an indented list of the items in sight. */
+function TreeList({
+  drawing,
+  open,
+  onToggle,
+}: {
+  drawing: TreeDrawing;
+  open: string[];
+  onToggle: (id: string) => void;
+}) {
+  const byId = new Map(drawing.items.map((item) => [item.id, item]));
+  const shown = new Set(open);
+  const rows: TreeDrawnItem[] = [];
+  const walk = (id: string) => {
+    const item = byId.get(id);
+    if (!item) return;
+    rows.push(item);
+    if (shown.has(id)) for (const child of item.children) walk(child);
+  };
+  if (drawing.root) walk(drawing.root.id);
+  return (
+    <ul
+      data-part="chart-tree-list"
+      aria-label={drawing.description}
+      className="flex flex-col"
+    >
+      {rows.map((item) => {
+        const parent = item.children.length > 0;
+        const isOpen = shown.has(item.id);
+        return (
+          <li
+            key={item.id}
+            data-part="chart-tree-row"
+            data-item={item.name}
+            data-emphasised={item.emphasised ? "true" : undefined}
+            aria-label={item.line}
+            className="flex items-center gap-1 border-b py-1.5 last:border-b-0"
+            style={{ paddingInlineStart: item.depth * 16 }}
+          >
+            {parent ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                data-part="chart-tree-toggle"
+                aria-expanded={isOpen}
+                aria-label={`${isOpen ? "Close" : "Open"} ${item.name}`}
+                onClick={() => onToggle(item.id)}
+              >
+                <ChevronRight
+                  aria-hidden="true"
+                  className={`size-4 transition-transform motion-reduce:transition-none ${isOpen ? "rotate-90" : ""}`}
+                />
+              </Button>
+            ) : (
+              <span aria-hidden="true" className="size-8 shrink-0" />
+            )}
+            <span
+              aria-hidden="true"
+              className="w-4 shrink-0 text-center text-xs font-semibold text-muted-foreground"
+            >
+              {item.operator ?? ""}
+            </span>
+            <span
+              aria-hidden="true"
+              className="min-w-0 flex-1 truncate text-sm"
+            >
+              {item.name}
+            </span>
+            <span
+              aria-hidden="true"
+              className="flex shrink-0 flex-col items-end"
+            >
+              <span
+                data-part="chart-tree-value"
+                className={`text-sm font-semibold whitespace-nowrap tabular-nums ${item.computed ? "italic" : ""}`}
+                style={
+                  item.emphasised ? { color: SHEET_INK.emphasis } : undefined
+                }
+              >
+                {item.valueText}
+              </span>
+              {item.changeText && item.trend ? (
+                <span
+                  data-part="chart-tree-change"
+                  className={`text-xs whitespace-nowrap tabular-nums ${TREND_CLASS[item.trend]}`}
+                >
+                  {`${ARROWS[item.trend]} ${item.changeText}`}
+                </span>
+              ) : null}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+export function TreeView({
+  drawing,
+  onOpen,
+}: {
+  drawing: TreeDrawing;
+  /** Part C: given while a step is edited; hears the items left open, null for all. */
+  onOpen?: (names: string[] | null) => void;
+}) {
+  const list = drawing.size === "phone";
+  const [ref, width] = useWidth(drawing.root !== null && !list);
+  const [open, setOpen] = useOpen(drawing, onOpen);
   const root = drawing.root;
   if (!root) return null;
+  if (list)
+    return (
+      <TreeList
+        drawing={drawing}
+        open={open}
+        onToggle={(id) =>
+          setOpen(
+            open.includes(id)
+              ? open.filter((item) => item !== id)
+              : [...open, id],
+          )
+        }
+      />
+    );
   const byId = new Map(drawing.items.map((item) => [item.id, item]));
   const cardWidth = width === null ? null : treeCardWidth(drawing, width);
   return (
@@ -183,6 +352,8 @@ export function TreeView({ drawing }: { drawing: TreeDrawing }) {
           nodeHeight={TREE_CARD.height}
           plotAlign="center"
           accessibleDescription={drawing.description}
+          expandedIds={open}
+          onExpandedChange={setOpen}
           renderNode={(node: TreeChartNodeRenderProps<TreeDrawnItem>) => {
             const item = node.node.data ?? byId.get(node.id);
             return item ? (

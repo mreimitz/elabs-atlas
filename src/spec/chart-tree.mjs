@@ -34,6 +34,9 @@
  * - `treeMismatches(tree)` the parents whose own values their children do not make.
  * - `largestDriver(tree)` the leaf whose own change moves the top item most (part B).
  * - `checkTree(report, tree, segments, context, tools)` the diagnostics of `tree`.
+ * - `checkTreeOpen(report, open, segments, context, tools)` the diagnostics of a step's
+ *   `state.open` (part C): a list of item names, on the driver tree only.
+ * - `openItems(tree, names, shown)` the items whose children a step shows (part C).
  * - `normalTree(tree)` the tree with its defaults; `plainTree(tree)` as written back;
  *   `keptTree(tree, columns)` without an optional column the data no longer holds.
  */
@@ -457,6 +460,92 @@ export function checkTree(report, value, segments, context, tools) {
   });
   for (const problem of problems)
     report.add("bad-tree", ["data", "rows", problem.row], problem.message);
+}
+
+/**
+ * DG-565 part C: a step's `state.open`, the items whose children the step shows. Only a driver
+ * tree has items to open; every entry names one of them (`context` as for `checkTree`).
+ */
+export function checkTreeOpen(report, value, segments, context, tools) {
+  if (isMissing(value)) return;
+  if (context.form !== TREE_FORM) {
+    report.add(
+      "unknown-prop",
+      segments,
+      `\`open\` opens the branches of a tree, and only the form \`${TREE_FORM}\` has one.`,
+    );
+    return;
+  }
+  if (!tools.checkList(report, value, segments, "`open`")) return;
+  const table = context.table;
+  const x =
+    table && typeof context.encoding?.x === "string"
+      ? table.columns.get(context.encoding.x)
+      : null;
+  const names = x
+    ? new Set(
+        table.rows.map((cells) =>
+          typeof cells[x.index] === "string" ? cells[x.index].trim() : "",
+        ),
+      )
+    : null;
+  for (const [index, name] of value.slice(0, TREE_LIMITS.items).entries()) {
+    const at = [...segments, index];
+    if (typeof name !== "string")
+      report.add(
+        "wrong-type",
+        at,
+        `An item's name is expected here; found ${tools.describe(name)}.`,
+      );
+    else if (names && !names.has(name.trim()))
+      report.add(
+        "unknown-reference",
+        at,
+        `The tree has no item ${quote(name)}.`,
+      );
+  }
+  if (value.length > TREE_LIMITS.items)
+    report.add(
+      "capacity-exceeded",
+      segments,
+      `A step opens at most ${TREE_LIMITS.items} items, as many as a tree holds.`,
+    );
+}
+
+/**
+ * DG-565 part C: the indexes of the items whose children a step shows. `names` null: every item
+ * with children (the whole tree). Otherwise each named item and every item above it, and every
+ * item above an item in `shown` (one the step sets apart, so it is in sight).
+ */
+export function openItems(tree, names, shown = []) {
+  const parents = tree.items
+    .map((item, index) => (item.children.length > 0 ? index : -1))
+    .filter((index) => index >= 0);
+  if (names === null) return parents;
+  const byName = new Map(tree.items.map((item, index) => [item.name, index]));
+  const open = new Set();
+  const above = (index) => {
+    for (
+      let at = tree.items[index]?.parent;
+      at !== null && at !== undefined;
+      at = tree.items[byName.get(at)]?.parent
+    ) {
+      const parent = byName.get(at);
+      if (parent === undefined || open.has(parent)) break;
+      open.add(parent);
+    }
+  };
+  for (const name of names) {
+    const index = byName.get(String(name).trim());
+    if (index === undefined) continue;
+    open.add(index);
+    above(index);
+  }
+  for (const name of shown) {
+    const index = byName.get(String(name));
+    if (index !== undefined) above(index);
+  }
+  return parents.filter((index) => open.has(index));
 }
 
 /** The tree with its defaults (null for a chart whose source has no `tree`). */

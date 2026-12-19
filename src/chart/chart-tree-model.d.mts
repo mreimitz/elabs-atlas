@@ -20,6 +20,10 @@ export interface TreeDrawnItem {
   points: TreePoint[];
   /** The operator on the connector into this item; null on the top item and a plain first one. */
   operator: string | null;
+  /** Part C: how far below the top item; the top item is 0. */
+  depth: number;
+  /** Part C: the item this one adds to; null on the top item. */
+  parent: string | null;
   children: string[];
   /** The item read aloud: its name, what makes it, its value and its change. */
   line: string;
@@ -36,9 +40,13 @@ export interface TreeDrawnNode {
 export interface TreeDrawing {
   direction: "tb" | "lr";
   size: string;
+  /** Part C: the step the open branches belong to; null for the chart as authored. */
+  step: string | null;
   /** Null when the chart holds no tree to draw. */
   root: TreeDrawnNode | null;
   items: TreeDrawnItem[];
+  /** Part C: the items whose children show, when the drawing first stands. */
+  open: string[];
   /** DG-565: some card is set apart; the others' small lines are drawn grey. */
   emphasis: boolean;
   /** The names of the first and the latest period; `from` null with one period. */

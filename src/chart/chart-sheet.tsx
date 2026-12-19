@@ -107,6 +107,8 @@ export interface ChartSheetProps {
   onAddMark?: PlotEditing["onAddMark"];
   /** DG-556: a double click on a mark, to edit its text. */
   onEditMark?: PlotEditing["onEditMark"];
+  /** DG-565 part C: given while a step is edited, hears a driver tree's items left open. */
+  onTreeOpen?: (names: string[] | null) => void;
   /** The placement hides the headline and the subheader for this place only (DG-562). */
   hideHeading?: boolean;
   /**
@@ -170,6 +172,7 @@ function DrawnChartSheet({
   onMarkPatch,
   onAddMark,
   onEditMark,
+  onTreeOpen,
   hideHeading = false,
   arrange,
   paper = false,
@@ -405,6 +408,7 @@ function DrawnChartSheet({
                   onMarkPatch={onMarkPatch}
                   onAddMark={onAddMark}
                   onEditMark={onEditMark}
+                  onTreeOpen={onTreeOpen}
                   partId={part.id}
                   linkedX={
                     pointed && pointed.part !== part.id ? pointed.x : null

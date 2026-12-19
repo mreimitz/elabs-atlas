@@ -629,3 +629,141 @@ test("MCP's setEmphasis takes largest-driver on a driver tree and refuses it els
   assert.equal(set.ok, true, set.message);
   assert.match(set.text, /rule: largest-driver/);
 });
+
+// ---------------------------------------------------------------- part C: steps open branches
+
+const STEPPED = RULED.replace(
+  "parts: [{ id: main, kind: chart }]\n",
+  `parts: [{ id: main, kind: chart }]
+steps:
+  - { id: top, state: { open: [] } }
+  - { id: revenue, state: { open: [Revenue] } }
+  - { id: price, state: { open: [], emphasis: { mode: pick, picks: [{ x: Price }] } } }
+  - { id: whole }
+`,
+);
+
+test("a step opens branches: the items named and every item above; absent, the whole tree", () => {
+  const chart = load(STEPPED);
+  const open = (step) => treeDrawing(chart, { step }).open;
+  // item-0 is Profit, item-1 Revenue: the two items with children.
+  assert.deepEqual(open(undefined), ["item-0", "item-1"]);
+  assert.deepEqual(open("whole"), ["item-0", "item-1"]);
+  assert.deepEqual(open("top"), []);
+  assert.deepEqual(open("revenue"), ["item-0", "item-1"]);
+  // What a step's own pick sets apart is brought in sight: Price hangs under Revenue.
+  assert.deepEqual(open("price"), ["item-0", "item-1"]);
+  // The chart's own emphasis (the largest driver, Units) opens nothing at a step that opens nothing.
+  assert.deepEqual(open("top"), []);
+  assert.equal(treeDrawing(chart, { step: "top" }).step, "top");
+  assert.equal(treeDrawing(chart).step, null);
+  // Opening a leaf opens the items above it.
+  const leaf = load(STEPPED.replace("open: [Revenue]", "open: [Units]"));
+  assert.deepEqual(treeDrawing(leaf, { step: "revenue" }).open, [
+    "item-0",
+    "item-1",
+  ]);
+  // Opening Profit alone shows Revenue closed.
+  const profit = load(STEPPED.replace("open: [Revenue]", "open: [Profit]"));
+  assert.deepEqual(treeDrawing(profit, { step: "revenue" }).open, ["item-0"]);
+  // Depth and parent, for the list a phone draws.
+  const items = treeDrawing(chart).items;
+  assert.deepEqual(
+    items.map((item) => [item.name, item.depth, item.parent]),
+    [
+      ["Profit", 0, null],
+      ["Revenue", 1, "item-0"],
+      ["Costs", 1, "item-0"],
+      ["Units", 2, "item-1"],
+      ["Price", 2, "item-1"],
+    ],
+  );
+  // The sheet hands its step to the tree.
+  assert.deepEqual(chartSheetModel(chart, { step: "top" }).plot.tree.open, []);
+});
+
+test("a step's open names items of a driver tree; it round-trips and is refused elsewhere", () => {
+  const diagnostics = (text) =>
+    loadChart(text).diagnostics.map((item) => [item.code, item.path]);
+  assert.deepEqual(
+    diagnostics(STEPPED.replace("open: [Revenue]", "open: [Revenue, Margin]")),
+    [["unknown-reference", "steps[1].state.open[1]"]],
+  );
+  assert.deepEqual(
+    diagnostics(STEPPED.replace("open: [Revenue]", "open: [3]")),
+    [["wrong-type", "steps[1].state.open[0]"]],
+  );
+  assert.deepEqual(
+    diagnostics(STEPPED.replace("open: [Revenue]", "open: Revenue")),
+    [["wrong-type", "steps[1].state.open"]],
+  );
+  const bars = `chart: 1
+title: Sales
+form: bars
+data:
+  columns:
+    - { key: region, label: Region, type: text }
+    - { key: sales, label: Sales, type: number }
+  rows:
+    - [North, 3]
+encoding: { x: region, y: sales }
+parts: [{ id: main, kind: chart }]
+steps:
+  - { id: one, state: { open: [North] } }
+`;
+  assert.deepEqual(diagnostics(bars), [
+    ["unknown-prop", "steps[0].state.open"],
+  ]);
+  const text = serializeChart(load(STEPPED));
+  assert.match(text, /open: \[\]/);
+  assert.match(text, /open:\s*\[?\s*-?\s*Revenue/);
+  assert.deepEqual(load(text).steps[1].state.open, ["Revenue"]);
+  assert.equal(load(text).steps[3].state.open, null);
+});
+
+test("editing: a step's open branches are set, kept through other step edits, and let go", async () => {
+  const edit = await import("../../src/chart/chart-edit.mjs");
+  const chart = load(STEPPED);
+  const set = edit.showOpen(chart, "whole", ["Revenue"]);
+  assert.deepEqual(set.diagnostics, []);
+  assert.deepEqual(set.chart.steps[3].state.open, ["Revenue"]);
+  // Every branch open again: the step leaves it to the tree.
+  assert.equal(
+    edit.showOpen(set.chart, "whole", null).chart.steps[3].state.open,
+    null,
+  );
+  // Without a step, nothing is stored.
+  assert.deepEqual(edit.showOpen(chart, null, []).chart.steps, chart.steps);
+  // Another edit of the step keeps what it opens.
+  const titled = edit.setStepState(set.chart, "whole", { focus: null });
+  assert.deepEqual(titled.chart.steps[3].state.open, ["Revenue"]);
+  // A removed item is let go from the steps that open it.
+  const both = edit.showOpen(chart, "whole", ["Costs", "Revenue"]).chart;
+  const removed = edit.removeRow(both, 2);
+  assert.deepEqual(removed.diagnostics, []);
+  assert.deepEqual(removed.chart.steps[3].state.open, ["Revenue"]);
+  // Another form has no branches to open.
+  const bars = edit.setForm(chart, "bars");
+  assert.deepEqual(bars.diagnostics, []);
+  assert.equal(
+    bars.chart.steps.every((step) => step.state.open === null),
+    true,
+  );
+});
+
+test("MCP's addStep and setStep take open; a value that is not a list of names refuses", () => {
+  const set = applyChartOperations(STEPPED, [
+    { op: "setStep", id: "whole", set: { open: ["Revenue"] } },
+    { op: "addStep", step: { id: "costs", open: ["Profit"] } },
+  ]);
+  assert.equal(set.ok, true, set.message);
+  const chart = load(set.text);
+  assert.deepEqual(chart.steps[3].state.open, ["Revenue"]);
+  assert.deepEqual(chart.steps.at(-1).state.open, ["Profit"]);
+  for (const open of ["Revenue", [1], ["Margin"]]) {
+    const refused = applyChartOperations(STEPPED, [
+      { op: "setStep", id: "whole", set: { open } },
+    ]);
+    assert.equal(refused.ok, false, JSON.stringify(open));
+  }
+});

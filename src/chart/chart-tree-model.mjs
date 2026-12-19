@@ -14,12 +14,18 @@
  *   (chart-tree.mjs, `largestDriver`), a pick the items it names by `x`. With any card set apart,
  *   `emphasis` is true and the others' small lines are drawn grey. The text alternative names
  *   the largest driver whenever the tree has one.
+ * - Part C: `open` lists the items whose children show. Without a step, or at a step without
+ *   `state.open`, every branch is open; at a step, the items it opens and every item above
+ *   them, and every item above one the step's own emphasis sets apart, so it is in sight
+ *   (chart-tree.mjs, `openItems`). The reader opens and closes further from there; `step` says
+ *   which step the open branches belong to. Each item carries its `depth` and its `parent`, for
+ *   the indented list a phone draws.
  *
  * Exports
- * - `treeDrawing(chart, { size? })`: the drawing and every text written. How wide its cards are
+ * - `treeDrawing(chart, { size?, step? })`: the drawing and every text written. How wide its cards are
  *   drawn is the browser's alone (chart-tree-fit.mjs), so the server never loads its layout.
  */
-import { largestDriver, treeOfChart } from "../spec/chart-tree.mjs";
+import { largestDriver, openItems, treeOfChart } from "../spec/chart-tree.mjs";
 import { chartWords, sayChart } from "../spec/chart-language.mjs";
 import {
   computeChartValues,
@@ -53,11 +59,16 @@ export function treeDrawing(chart, options = {}) {
   const words = chartWords(chart.language);
   const direction = chart.tree?.direction === "right" ? "lr" : "tb";
   const tree = treeOfChart(chart);
+  const stepState =
+    chart.steps.find((item) => item.id === options.step)?.state ?? null;
+  const step = stepState ? options.step : null;
   const empty = {
     direction,
     size,
+    step,
     root: null,
     items: [],
+    open: [],
     emphasis: false,
     periods: { from: null, to: null },
     lines: [],
@@ -76,10 +87,21 @@ export function treeDrawing(chart, options = {}) {
 
   // The items the emphasis sets apart, by name (every mark of a tree is one item, at every period).
   const marked = new Set(
-    computeChartValues(chart, { step: options.step }).emphasis.marks.map(
+    computeChartValues(chart, { step: step ?? undefined }).emphasis.marks.map(
       (mark) => String(mark.x),
     ),
   );
+  const byName = new Map(tree.items.map((item, index) => [item.name, index]));
+  const depthOf = (index) => {
+    let depth = 0;
+    for (
+      let at = tree.items[index].parent;
+      at !== null && depth < tree.items.length;
+      at = tree.items[byName.get(at)]?.parent ?? null
+    )
+      depth += 1;
+    return depth;
+  };
   const writers = [];
   const items = tree.items.map((item, index) => {
     const values = tree.shown[index] ?? item.values;
@@ -120,6 +142,11 @@ export function treeDrawing(chart, options = {}) {
               : "flat",
       points: linePoints(values),
       operator: null,
+      depth: depthOf(index),
+      parent:
+        item.parent === null || !byName.has(item.parent)
+          ? null
+          : `item-${tree.items[byName.get(item.parent)].row}`,
       children: item.children.map((child) => `item-${tree.items[child].row}`),
       line: item.name,
     };
@@ -182,11 +209,20 @@ export function treeDrawing(chart, options = {}) {
       : null;
 
   const root = node(tree.top);
+  // Part C: the branches open at this step; a step's own emphasis brings what it sets apart in
+  // sight, the chart's emphasis does not (the tree as authored is open throughout).
+  const open = openItems(
+    tree,
+    stepState?.open ?? null,
+    stepState?.emphasis ? [...marked] : [],
+  ).map((index) => items[index].id);
   return {
     direction,
     size,
+    step,
     root,
     items,
+    open,
     emphasis: items.some((item) => item.emphasised),
     periods,
     lines,

@@ -173,7 +173,8 @@ const readsTree = (emphasis) =>
  * text column, a picked series, notes and periods that the data no longer holds, the one series
  * a part is about (DG-562: a chart part draws all series again, a figure the first), and the
  * series and the period a step shows (DG-558: with none of its series left, or an end of the
- * period gone, the step shows all of them again), and the window (DG-556, the same way).
+ * period gone, the step shows all of them again), and the window (DG-556, the same way). A step
+ * opens only items the driver tree still has, and nothing on another form (DG-565 part C).
  */
 function repair(next) {
   next.data = recomputed(next.data);
@@ -286,6 +287,9 @@ function repair(next) {
     if (step.state.emphasis !== null && !emphasisOk(step.state.emphasis))
       step.state.emphasis = { ...NO_EMPHASIS };
     if (!panelsOk(step.state.panels)) step.state.panels = null;
+    if (step.state.open && next.form !== TREE_FORM) step.state.open = null;
+    if (step.state.open && seriesRead)
+      step.state.open = step.state.open.filter((name) => xValues.has(name));
     if (!seriesRead) continue;
     if (step.state.series) {
       const left = step.state.series.filter((key) => known.has(key));
@@ -337,8 +341,11 @@ export function setForm(chart, form) {
         ? { ...NO_EMPHASIS }
         : emphasis;
   next.emphasis = ruled(next.emphasis);
-  for (const step of next.steps ?? [])
+  for (const step of next.steps ?? []) {
     if (step.state?.emphasis) step.state.emphasis = ruled(step.state.emphasis);
+    // Part C: only a tree has branches to open.
+    if (step.state && next.form !== TREE_FORM) step.state.open = null;
+  }
   if (next.form !== TREE_FORM) delete next.tree;
   else if (!next.tree) {
     // A tree has no series: each row is one item.
@@ -1095,6 +1102,7 @@ export function shownState(chart, stepId = null) {
     focus: state.focus,
     series: clone(state.series),
     period: clone(state.period),
+    open: clone(state.open),
   };
 }
 
@@ -1444,6 +1452,7 @@ function storedState(chart, state) {
     focus: state.focus ?? null,
     series: storedSeries(chart, state.series),
     period: storedPeriod(chart, state.period),
+    open: state.open ? [...state.open] : null,
   };
 }
 
@@ -1504,6 +1513,15 @@ export const showEmphasis = (chart, stepId, emphasis) =>
         ),
       })
     : setEmphasis(chart, emphasis);
+
+/**
+ * DG-565 part C: the driver tree's items whose children a step shows, by name; null shows the
+ * whole tree. Without a step nothing is stored: the chart itself always shows the whole tree.
+ */
+export const showOpen = (chart, stepId, names) =>
+  stepId
+    ? setStepState(chart, stepId, { open: names ? [...names] : null })
+    : finish(copied(chart));
 
 /** The period of what is shown: `{ from, to }`, values of the x column; both at the edge: all. */
 export const showPeriod = (chart, stepId, period) =>

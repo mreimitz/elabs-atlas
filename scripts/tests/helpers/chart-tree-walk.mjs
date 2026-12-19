@@ -10,6 +10,12 @@
  * card stands outside the tree's box, and no value breaks over two lines. The largest driver,
  * Orders, is set apart: its card alone is emphasised, in a border colour no other card has
  * (part B). After a reload the page draws the same tree.
+ *
+ * Part C: in the editor the author adds a walkthrough step and closes Revenue through the tree's
+ * own open/close control; Done saves the step with the items it opens, Revenue not among them.
+ * The page shows the whole tree; the walkthrough's step shows Revenue closed, and the reader
+ * opens it again. On a phone the tree is an indented list whose open/close buttons close and
+ * open a branch.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
@@ -207,4 +213,139 @@ export async function runChartTreeWalk(
   await shot(author, "chart-tree-sheet");
   await author.reload({ waitUntil: "domcontentloaded" });
   await drawn("after a reload");
+
+  // Part C: a step that closes Revenue, written by closing it in the editor.
+  const view = author.locator('[data-slot="chart-asset-view"]');
+  const treeOf = (root) => root.locator('[data-part="chart-tree"]');
+  const itemOf = (root, name) =>
+    treeOf(root).getByRole("treeitem", { name: new RegExp(`^${name}\\b`) });
+  const cardsOf = (root) =>
+    treeOf(root).locator('[data-part="chart-tree-card"]');
+  /** Opens or closes an item through the tree's own control, by keyboard. */
+  const flip = async (root, name) => {
+    const item = itemOf(root, name);
+    await item.focus();
+    await item.press(" ");
+  };
+  const firstRevision = (await api(author, "GET", `/api/v1/documents/${id}`))
+    .body?.headRevisionId;
+  const toggle = author.locator('[data-slot="managed-document-edit"]');
+  await toggle.click();
+  const editor = author.locator(
+    '[data-slot="chart-asset-view"][data-state="edit"] [data-part="chart-editor"]',
+  );
+  const steps = editor.locator('[data-part="chart-step-line"]');
+  await steps.locator("[data-step-add]").click();
+  await expect(cardsOf(editor)).toHaveCount(items.length, { timeout: 30000 });
+  await flip(editor, "Revenue");
+  let hidden = 0;
+  await verify(
+    `${who}: closing Revenue at a step hides its drivers and marks it closed`,
+    async () => {
+      await expect(itemOf(editor, "Revenue")).toHaveAttribute(
+        "aria-expanded",
+        "false",
+      );
+      await expect
+        .poll(async () => {
+          hidden = items.length - (await cardsOf(editor).count());
+          return hidden;
+        })
+        .toBeGreaterThan(0);
+    },
+  );
+  await shot(author, "chart-tree-step");
+  await toggle.click();
+  await verify(
+    `${who}: Done saves the step with the items it opens, Revenue not among them`,
+    () =>
+      expect
+        .poll(
+          async () => {
+            const now = await api(author, "GET", `/api/v1/documents/${id}`);
+            if (now.body?.headRevisionId === firstRevision) return null;
+            const revision = await api(
+              author,
+              "GET",
+              `/api/v1/documents/${id}/revisions/${now.body?.headRevisionId}`,
+            );
+            const open = loadChart(String(revision.body?.yaml ?? "")).chart
+              ?.steps[0]?.state.open;
+            return Array.isArray(open)
+              ? [open.includes("Revenue"), open.includes("Profit")]
+              : open;
+          },
+          { timeout: 30000 },
+        )
+        .toEqual([false, true]),
+  );
+  await verify(`${who}: the page shows the whole tree`, () =>
+    expect(cardsOf(view)).toHaveCount(items.length, { timeout: 30000 }),
+  );
+  await view.locator('[data-walkthrough="start"]').click();
+  await verify(
+    `${who}: the walkthrough's step shows Revenue closed`,
+    async () => {
+      await expect(
+        view.locator('[data-part="chart-walkthrough-bar"]'),
+      ).toContainText("Step 1");
+      await expect(cardsOf(view)).toHaveCount(items.length - hidden);
+      await expect(itemOf(view, "Revenue")).toHaveAttribute(
+        "aria-expanded",
+        "false",
+      );
+    },
+  );
+  await flip(view, "Revenue");
+  await verify(`${who}: the reader opens Revenue at the step`, async () => {
+    await expect(cardsOf(view)).toHaveCount(items.length);
+    await expect(itemOf(view, "Revenue")).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+  });
+  // The walkthrough's keys work in its bar only; the focus is in the tree, so End ends it.
+  await view.locator('[data-walkthrough="end"]').click();
+  await expect(view.locator('[data-part="chart-walkthrough-bar"]')).toHaveCount(
+    0,
+  );
+
+  // On a phone: an indented list with open/close buttons.
+  const viewport = author.viewportSize();
+  await author.setViewportSize({ width: 390, height: 844 });
+  const list = view.locator('[data-part="chart-tree-list"]');
+  const rows = list.locator('[data-part="chart-tree-row"]');
+  const close = list.getByRole("button", {
+    name: "Close Revenue",
+    exact: true,
+  });
+  await verify(
+    `${who}: on a phone the tree is an indented list with every item`,
+    async () => {
+      await expect(rows).toHaveCount(items.length, { timeout: 30000 });
+      await expect(treeOf(view).locator('[role="tree"]')).toHaveCount(0);
+      await expect(close).toHaveAttribute("aria-expanded", "true");
+      const indents = await rows.evaluateAll((nodes) =>
+        nodes.map((node) =>
+          parseFloat(getComputedStyle(node).paddingInlineStart),
+        ),
+      );
+      expect(
+        new Set(indents).size,
+        "the rows stand at more than one depth",
+      ).toBeGreaterThan(1);
+    },
+  );
+  await close.click();
+  await verify(
+    `${who}: closing Revenue in the list hides its drivers`,
+    async () => {
+      await expect(rows).toHaveCount(items.length - hidden);
+      await expect(
+        list.getByRole("button", { name: "Open Revenue", exact: true }),
+      ).toHaveAttribute("aria-expanded", "false");
+    },
+  );
+  await shot(author, "chart-tree-phone");
+  if (viewport) await author.setViewportSize(viewport);
 }

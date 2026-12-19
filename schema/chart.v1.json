@@ -815,6 +815,15 @@
                     "minProperties": 1,
                     "description": "The x values this step draws, both ends included; an absent end is open. Absent: the chart's `window`. Read by the same forms as `series`."
                   },
+                  "open": {
+                    "type": "array",
+                    "maxItems": 60,
+                    "items": {
+                      "type": "string",
+                      "maxLength": 200
+                    },
+                    "description": "Driver tree only: the items whose children this step shows, each with every item above it. Absent: the whole tree."
+                  },
                   "focus": {
                     "$ref": "#/$defs/id",
                     "description": "The ID of the part that stands out at this step; the other parts are dimmed."

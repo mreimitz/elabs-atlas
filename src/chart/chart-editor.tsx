@@ -708,6 +708,15 @@ export function ChartEditor(props: ChartEditorProps) {
                 }
               : undefined
           }
+          onTreeOpen={
+            editable && !broken && liveStep
+              ? (names) =>
+                  apply(
+                    (now) => edits.showOpen(now, liveStep, names),
+                    `step.${liveStep}.open`,
+                  )
+              : undefined
+          }
           arrange={
             editable && arranging ? (
               <ChartArrange

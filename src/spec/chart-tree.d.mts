@@ -86,6 +86,19 @@ export declare function checkTree(
   context: { table: unknown; form: unknown; encoding: unknown },
   tools: unknown,
 ): void;
+export declare function checkTreeOpen(
+  report: unknown,
+  open: unknown,
+  segments: (string | number)[],
+  context: { table: unknown; form: unknown; encoding: unknown },
+  tools: unknown,
+): void;
+/** DG-565 part C: the indexes of the items whose children show. */
+export declare function openItems(
+  tree: ChartTreeData,
+  names: readonly string[] | null,
+  shown?: readonly string[],
+): number[];
 export declare function normalTree(
   tree?: Record<string, unknown> | null,
 ): ChartTree | null;

@@ -41,6 +41,8 @@ export interface ChartStateView {
   series: string[] | null;
   /** DG-558: the x values shown, both ends included; null for all. */
   period: StepPeriod | null;
+  /** DG-565: the driver tree's items whose children show; null for the whole tree. */
+  open: string[] | null;
 }
 /** DG-558: whether a step can show some series or one period of the form. */
 export declare function stepShowsData(form: string): boolean;

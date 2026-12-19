@@ -350,6 +350,13 @@ form), and `{driver.name}`, `{driver.effect}` (signed, how far it moved the top 
 unit) and `{driver.top}` name it in the headline: "{driver.name} moved {driver.top} most". A pick
 `{x: <item>}` sets apart another card. With one period there is no driver.
 
+Walk a driver tree one branch at a time: a step's `state.open` lists the items whose children it
+shows, each opening the items above it too (`[]`: the top item alone; absent: the whole tree), and
+a step's own pick `{x: <item>}` brings that card in sight. A typical walk: the top item alone, then
+its first level, then the branch of the largest driver with its card picked. Readers then open and
+close branches freely; on a phone the tree reads as an indented list. A name that is not an item
+is `unknown-reference`; `open` on another form is `unknown-prop`.
+
 ```yaml
 chart: 1
 title: What profit is made of
@@ -504,8 +511,9 @@ the whole text:
   `auto`. `moveSizeRow {size, id, by}` moves that row up (`-1`) or down (`1`) at that size only;
   `resetSize {size}` gives the automatic arrangement back and shows every part.
 - `addStep {step, index?}`, `setStep {id, set}`: `title`, `narration`, `marks`, `emphasis`,
-  `panels`, `focus`, `series` and `period` directly, without `state`; `null` gives the chart's own
-  setting back (for `series` all of them, for `period` the chart's window).
+  `panels`, `focus`, `series`, `period` and (driver tree) `open` directly, without `state`; `null`
+  gives the chart's own setting back (for `series` all of them, for `period` the chart's window,
+  for `open` the whole tree).
   `moveStep {id, index}`, `removeStep {id}`.
 - `addMark {mark}`: `mark` as the format writes it, `kind` required and one the form draws, `id`
   optional; what you leave out starts as in the editor. `setMark {id, set}`: its fields; `textAt:

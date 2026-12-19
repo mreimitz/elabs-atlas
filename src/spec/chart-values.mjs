@@ -266,7 +266,8 @@ function readAt(chart, at) {
 /**
  * The marks, emphasis, panels, part in focus, series and period at a step; without a step, as
  * authored. `series` and `period` are null when all of the data shows; a step without a period
- * of its own shows the chart's `window` (DG-556).
+ * of its own shows the chart's `window` (DG-556). `open` names the driver tree's items whose
+ * children show; null for the whole tree (DG-565).
  */
 export function resolveChartState(chart, stepId) {
   const step = chart.steps.find((item) => item.id === stepId);
@@ -286,6 +287,7 @@ export function resolveChartState(chart, stepId) {
     focus: state?.focus ?? null,
     series: state?.series ?? null,
     period: state?.period ?? chart.window ?? null,
+    open: state?.open ?? null,
   };
 }
 

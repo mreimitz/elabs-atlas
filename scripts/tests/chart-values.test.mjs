@@ -264,6 +264,7 @@ test("a step is a state of the chart: marks, emphasis, panels, focus, series and
     focus: null,
     series: null,
     period: null,
+    open: null,
   });
   assert.deepEqual(
     resolveChartState(chart, "no-such-step"),

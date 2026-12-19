@@ -197,6 +197,8 @@ export interface ChartSheetPlotProps {
   onMarkPatch?: PlotEditing["onMarkPatch"];
   onAddMark?: PlotEditing["onAddMark"];
   onEditMark?: PlotEditing["onEditMark"];
+  /** DG-565 part C: given while a step is edited, hears the tree's items left open. */
+  onTreeOpen?: (names: string[] | null) => void;
   /** DG-562: the chart part this draws, named in `onHoverX`. */
   partId?: string;
   /** DG-562: the x value pointed at in another part of the sheet. */
@@ -2880,7 +2882,7 @@ export default function ChartSheetPlot(props: ChartSheetPlotProps) {
       </DrawingBoundary>
     ) : plot.tree ? (
       <DrawingBoundary key={form.id} fallback={notDrawn}>
-        <TreeView drawing={plot.tree} />
+        <TreeView drawing={plot.tree} onOpen={props.onTreeOpen} />
       </DrawingBoundary>
     ) : plot.table ? (
       <TableView

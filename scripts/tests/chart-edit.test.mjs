@@ -549,6 +549,7 @@ test("what shows now: the chart as authored, and each step", () => {
     focus: null,
     series: null,
     period: null,
+    open: null,
   });
   assert.deepEqual(edit.shownState(chart, "step-overview"), {
     marks: [],
@@ -564,6 +565,7 @@ test("what shows now: the chart as authored, and each step", () => {
     focus: null,
     series: null,
     period: null,
+    open: null,
   });
   assert.equal(edit.shownState(ok(edit.setPanels(chart, null))).panels, "off");
 });
@@ -582,6 +584,7 @@ test("add a step from what shows now: only what differs from the chart is stored
       focus: null,
       series: null,
       period: null,
+      open: null,
     },
   });
   const overview = ok(
@@ -601,6 +604,7 @@ test("add a step from what shows now: only what differs from the chart is stored
     focus: null,
     series: null,
     period: null,
+    open: null,
   });
   assert.deepEqual(
     edit.shownState(overview, "step"),

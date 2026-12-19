@@ -206,6 +206,8 @@ export interface ChartStep {
     series: string[] | null;
     /** DG-558: the x values shown; null for the chart's own `window`, or all without one. */
     period: StepPeriod | null;
+    /** DG-565: the driver tree's items whose children show; null for the whole tree. */
+    open: string[] | null;
   };
 }
 /**

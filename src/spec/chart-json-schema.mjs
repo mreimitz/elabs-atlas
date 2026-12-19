@@ -67,7 +67,7 @@ import {
   MAP_LIMITS,
   MAP_SCALES,
 } from "./chart-map.mjs";
-import { TREE_DIRECTIONS } from "./chart-tree.mjs";
+import { TREE_DIRECTIONS, TREE_LIMITS } from "./chart-tree.mjs";
 
 const ref = (name) => ({ $ref: `#/$defs/${name}` });
 const label = { type: "string", maxLength: CHART_LIMITS.label };
@@ -499,6 +499,13 @@ const drawnChart = {
         minProperties: 1,
         description:
           "The x values this step draws, both ends included; an absent end is open. Absent: the chart's `window`. Read by the same forms as `series`.",
+      },
+      open: {
+        type: "array",
+        maxItems: TREE_LIMITS.items,
+        items: label,
+        description:
+          "Driver tree only: the items whose children this step shows, each with every item above it. Absent: the whole tree.",
       },
     }),
     design: common.design,

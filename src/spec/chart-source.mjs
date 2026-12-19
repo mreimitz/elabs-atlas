@@ -74,7 +74,7 @@
  *   steps:                        # the walkthrough; each step is a state of this chart
  *     - { id, title?, narration?, state?: { marks?: [<mark id>, …], emphasis?: <emphasis>,
  *         panels?: <panels> | off, focus?: <part id>, series?: [<series>, …],
- *         period?: { from?: <x>, to?: <x> } } }
+ *         period?: { from?: <x>, to?: <x> }, open?: [<item name>, …] } }
  *   design: { … }                 # plain data handed to the drawing library; see below
  *
  * Cells: a number cell is a finite number or empty (null, a gap); a text cell is text; a date
@@ -87,7 +87,9 @@
  * `state.marks` lists the marks a step shows (absent: all of them); `state.focus` names the one
  * part that stands out while the others are dimmed (absent: none); `state.series` lists the
  * series drawn and `state.period` the x values, both ends included (absent: all of them; read by
- * forms drawn as lines, areas, bars or points). `design` is passed through
+ * forms drawn as lines, areas, bars or points). `state.open` names the items of a driver tree
+ * whose children the step shows, each with every item above it (absent: the whole tree; DG-565).
+ * `design` is passed through
  * as written and never interpreted here: mappings, lists, text, numbers and booleans only, at
  * most `CHART_LIMITS.designDepth` deep and `CHART_LIMITS.design` bytes as JSON, no markup, no
  * script text and no prototype keys. Anchors, aliases, explicit tags and several documents are
@@ -167,7 +169,13 @@ import {
 import { xRank } from "./chart-values.mjs";
 import { checkTable, normalTable, plainTable } from "./chart-table.mjs";
 import { checkMap, normalMap, plainMap } from "./chart-map.mjs";
-import { TREE_FORM, checkTree, normalTree, plainTree } from "./chart-tree.mjs";
+import {
+  TREE_FORM,
+  checkTree,
+  checkTreeOpen,
+  normalTree,
+  plainTree,
+} from "./chart-tree.mjs";
 import {
   cardChartSource,
   checkCardChart,
@@ -1404,8 +1412,17 @@ function checkSteps(
       "focus",
       "series",
       "period",
+      "open",
     ]);
     checkFocus(report, state.focus, [...stateAt, "focus"], parts);
+    // DG-565 part C: the branches of a driver tree the step opens.
+    checkTreeOpen(
+      report,
+      state.open,
+      [...stateAt, "open"],
+      { table, form, encoding },
+      TABLE_TOOLS,
+    );
     checkStepSeries(report, state.series, [...stateAt, "series"], drawn);
     checkPeriod(report, state.period, [...stateAt, "period"], drawn);
     if (
@@ -1849,6 +1866,9 @@ export function normalizeChart(value) {
         focus: state.focus ?? null,
         series: isMissing(state.series) ? null : [...state.series],
         period: isMissing(state.period) ? null : ends(state.period),
+        open: !Array.isArray(state.open)
+          ? null
+          : state.open.map((name) => String(name).trim()),
       },
     };
   });
@@ -2063,6 +2083,7 @@ export function chartSource(chart) {
       if (step.state.series !== null) state.series = step.state.series;
       if (step.state.period !== null)
         state.period = namedEnds(step.state.period);
+      if (step.state.open) state.open = step.state.open;
       return {
         id: step.id,
         ...(step.title ? { title: step.title } : {}),

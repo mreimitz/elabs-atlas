@@ -515,6 +515,18 @@ names the largest driver after the number of items, with how far it moved the to
 first period. `{driver.name}`, `{driver.effect}` and `{driver.top}` name it in a text (see
 [Computed values](#computed-values)).
 
+Every branch of the tree is open as authored. A reader opens and closes any item with children
+with the button the drawing puts on it; closing an item forgets what was open below it. A
+walkthrough step opens what its `state.open` names (see [steps](#steps)), and the reader goes on
+from there until the step changes. The cards keep one width as branches open and close: the width
+at which the whole tree fits, so nothing moves sideways.
+
+On a phone the tree is an indented list, one row per item in sight, each further in by its depth:
+a bare disclosure button on each item with children, the operator, the name, the value (in the
+emphasis colour when set apart, in italics when worked out) and the change since the first
+period. The rows open and close like the cards, and each row's name for a screen reader is the
+same line the card has.
+
 ### text
 
 The frame around the parts. Five are written, each `{ text?, show? }` with `show` defaulting to
@@ -725,6 +737,13 @@ Each step is `{ id, title?, narration?, state? }`. `state` overrides, for that s
 - `period`: `{ from?, to? }`, values of the x column, both included; at least one of them. An
   absent end is open. Dates and numbers compare by value, text by its order in the data. Absent: the
   chart's `window`. A step may show more than the window by naming its ends.
+- `open` (driver tree only, DG-565): the names of the items whose children the step shows. Each
+  opens every item above it too, so `[Units]` opens the path down to Units. An item the step's own
+  `emphasis` sets apart is brought in sight the same way; the chart's emphasis opens nothing. `[]`
+  shows the top item alone. Absent: the whole tree. A name that is not an item is
+  `unknown-reference` at `steps[n].state.open[i]`, and `open` on any other form is `unknown-prop`.
+  In the editor, opening and closing branches on the drawing while a step is selected writes the
+  step's `open`; with every branch open again it is left out.
 
 ```yaml
 steps:
@@ -734,7 +753,8 @@ steps:
 ```
 
 `series` and `period` narrow what line, area, bar and scatter drawings show; other forms draw all
-of it, and a card chart does not take them (`unknown-prop`). What stays the same, so a reader can
+of it, and a card chart does not take them (`unknown-prop`). A driver tree opens its branches
+with `open` instead. What stays the same, so a reader can
 compare the steps:
 
 - The value axis and the colour of each series are those of the whole chart. A bar or area drawing

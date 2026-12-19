@@ -486,6 +486,7 @@ import { runChartEditWalk } from "./helpers/chart-edit-walk.mjs";
 import { runChartOnChartWalk } from "./helpers/chart-on-chart-walk.mjs";
 import { runChartStoryWalk } from "./helpers/chart-story-walk.mjs";
 import { runWhiteboardStoryWalk } from "./helpers/whiteboard-story-walk.mjs";
+import { runWhiteboardPresentWalk } from "./helpers/whiteboard-present-walk.mjs";
 import { runWhiteboardEmbedWalk } from "./helpers/whiteboard-embed-walk.mjs";
 import { runWhiteboardCopyExportWalk } from "./helpers/whiteboard-copy-export-walk.mjs";
 import { runWhiteboardMergeWalk } from "./helpers/whiteboard-merge-walk.mjs";
@@ -92061,6 +92062,16 @@ async function presentWalk(origin, { admin }) {
     !new URL(admin.url()).hash.includes("autoplay"),
     admin.url(),
   );
+  // DG-544 G12: a whiteboard scene presented with the audience window, live and on its static
+  // fallback (scripts/tests/helpers/whiteboard-present-walk.mjs).
+  await runWhiteboardPresentWalk(origin, {
+    admin,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    personalRootId,
+  });
 }
 
 /** Right-button pointer: real input and two independently fitted slide viewports. */

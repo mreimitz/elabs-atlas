@@ -58,5 +58,6 @@
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [The audience window draws a board scene without the board's zoom controls](DG-620-the-audience-window-draws/) - Browse the audience window draws a board scene without the board's zoom controls.
 * [SCIM failed-authentication limiter](DG-621-scim-failed-authentication-limiter/) - Browse scim failed-authentication limiter.
+* [Demo scenes can open in a new tab](DG-622-demo-scenes-open-in-new-tab/) - Browse demo scenes can open in a new tab.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

@@ -38,11 +38,9 @@ export const KIND_COVERAGE = Object.freeze({
   product: { restore: "restored" },
   whiteboard: { restore: "restored" },
   chart: { restore: "restored" },
-  table: {
-    restore: "open",
-    reason:
-      "a table's definition comes back only together with its rows, which the nightly row dump restores (runbook 8c); the operator restore does not join the two yet (DG-594)",
-  },
+  // DG-594: the definition comes back with its rows from the nightly row
+  // dump (scripts/restore-managed.mjs --table-rows, runbook 8c).
+  table: { restore: "restored" },
 });
 
 /** The kinds the operator restore writes back. */

@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { RESTORE_TEST_DAYS_MAX } from "./restore-test-status.mjs";
 import { TABLE_LIMIT_SETTINGS, tableLimits } from "./table-rows.mjs";
+import { TABLE_CHANGES_DAYS } from "./table-changes-prune.mjs";
 
 const defaultDist = fileURLToPath(new URL("../../dist/", import.meta.url));
 
@@ -248,6 +249,14 @@ export const RESTORE_TEST_DAYS_ENVIRONMENT = "ATLAS_RESTORE_TEST_DAYS";
  */
 export const CHART_CONVERSION_ENVIRONMENT = "ATLAS_CHART_CONVERSION";
 export const CHART_CONVERSION_VALUES = Object.freeze(["on", "off"]);
+/**
+ * DG-594: how many days a table's changes are kept before the daily job
+ * "table-changes" deletes them (server/managed/table-changes-prune.mjs), a
+ * whole number from 90 (the contract's floor: a row's changes and a table's
+ * restore reach back 90 days) to 3650. Unset or empty: 90. Any other value
+ * stops the server: a typo must never shorten the history.
+ */
+export const TABLE_CHANGES_DAYS_ENVIRONMENT = "ATLAS_TABLE_CHANGES_DAYS";
 /**
  * DG-403 storage port (contract E3, server/managed/byte-store.mjs): where
  * uploaded image bytes live. Only `database` exists (owner decision
@@ -515,6 +524,7 @@ function servicesFrom(env) {
       }
     : null;
   const restoreTestDays = restoreTestDaysFrom(env);
+  const tableChangesDays = tableChangesDaysFrom(env);
   const storage = present(env[STORAGE_ENVIRONMENT])
     ? { adapter: env[STORAGE_ENVIRONMENT] }
     : null;
@@ -560,6 +570,8 @@ function servicesFrom(env) {
     ...(env[CHART_CONVERSION_ENVIRONMENT] === "on"
       ? { chartConversion: true }
       : {}),
+    // DG-594: present only when set; composition keeps 90 days otherwise.
+    ...(tableChangesDays ? { tableChangesDays } : {}),
     ...(tables ? { tableLimits: tables } : {}),
     ...(mail ? { mail } : {}),
     ...(storage ? { storage } : {}),
@@ -616,6 +628,19 @@ function restoreTestDaysFrom(env) {
   const value = env[RESTORE_TEST_DAYS_ENVIRONMENT];
   if (!present(value) || value === "0") return null;
   return /^[1-9][0-9]{0,3}$/.test(value) && +value <= RESTORE_TEST_DAYS_MAX
+    ? +value
+    : undefined;
+}
+
+// The days a table's changes are kept: null when unset (the default),
+// undefined when the setting is not one Atlas accepts (loadManagedConfig
+// refuses it).
+function tableChangesDaysFrom(env) {
+  const value = env[TABLE_CHANGES_DAYS_ENVIRONMENT];
+  if (!present(value)) return null;
+  return /^[1-9][0-9]{0,3}$/.test(value) &&
+    +value >= TABLE_CHANGES_DAYS.min &&
+    +value <= TABLE_CHANGES_DAYS.max
     ? +value
     : undefined;
 }
@@ -809,6 +834,13 @@ export function loadManagedConfig(
     throw new ManagedConfigError(
       `${RESTORE_TEST_DAYS_ENVIRONMENT} is set to ${JSON.stringify(value)}. Set it to a whole number of days from 1 to ${RESTORE_TEST_DAYS_MAX}, or to 0 for no reminder.`,
       { setting: RESTORE_TEST_DAYS_ENVIRONMENT, value },
+    );
+  }
+  if (tableChangesDaysFrom(env) === undefined) {
+    const value = String(env[TABLE_CHANGES_DAYS_ENVIRONMENT]).slice(0, 64);
+    throw new ManagedConfigError(
+      `${TABLE_CHANGES_DAYS_ENVIRONMENT} is set to ${JSON.stringify(value)}. Set it to a whole number of days from ${TABLE_CHANGES_DAYS.min} to ${TABLE_CHANGES_DAYS.max}, or unset it for ${TABLE_CHANGES_DAYS.default}.`,
+      { setting: TABLE_CHANGES_DAYS_ENVIRONMENT, value },
     );
   }
   // DG-397 (owner 2026-11-29): Google sign-in needs both of its keys; one

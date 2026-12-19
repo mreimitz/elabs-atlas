@@ -1699,6 +1699,70 @@ test(
 );
 
 test(
+  "start-restore.sh: --without-table-rows reaches the job, never with a restore test or a database test record (DG-594)",
+  { skip: !hasTools },
+  () => {
+    // The job has no storage for the nightly row dump: a selection holding
+    // tables restores them empty, and the restore refuses it without this.
+    const h = harness(restoreJob());
+    try {
+      const result = h.run(
+        "start-restore.sh",
+        [...restoreArgs, "--all", "--without-table-rows"],
+        {},
+        `${TOKEN}\n`,
+      );
+      assert.equal(result.status, 0, result.stderr);
+      assertTokenContained(h, result);
+      const [execution] = h.state().jobs["atlas-restore"].executions;
+      assert.deepEqual(execution.template.containers[0].args, [
+        "--commit",
+        COMMIT,
+        "--actor",
+        ACTOR,
+        "--all",
+        "--without-table-rows",
+      ]);
+    } finally {
+      h.close();
+    }
+    for (const [given, message] of [
+      [
+        [...restoreArgs, "--all", "--test", "--without-table-rows"],
+        /--test .* cannot be combined with --without-table-rows/,
+      ],
+      [
+        [
+          "--resource-group",
+          "rg-atlas",
+          "--actor",
+          ACTOR,
+          "--record-database-test",
+          "passed",
+          "--without-table-rows",
+        ],
+        /--record-database-test only records a test that is already done/,
+      ],
+    ]) {
+      const r = harness(restoreJob());
+      try {
+        const result = r.run("start-restore.sh", given, {}, `${TOKEN}\n`);
+        assert.equal(result.status, 1, given.join(" "));
+        assert.match(result.stderr, message);
+        assert.deepEqual(r.state().jobs["atlas-restore"].executions, []);
+        assert.ok(
+          !azCalls(r.state()).some((c) =>
+            c.startsWith("containerapp job start"),
+          ),
+        );
+      } finally {
+        r.close();
+      }
+    }
+  },
+);
+
+test(
   "start-restore.sh: refuses bad input, a missing restore job and the wrong job before starting anything",
   { skip: !hasTools },
   () => {

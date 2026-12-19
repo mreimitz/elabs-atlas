@@ -69,6 +69,33 @@ A row changed since your read answers `cell-changed` with its current cells and 
 nothing is saved: merge the change, then send again with the new `expectedVersion`. Never
 overwrite someone else's change without saying so.
 
+## History and restore
+
+- `history` lists one row's changes of the last 90 days, newest first: `rowId`, `before` (a
+  change number; follow `nextBefore`) and `limit` (default 50, at most 100). Each change says who,
+  when, `via` (`browser` or `mcp`) and the cells before and after; `hiddenColumns` names the columns
+  you may not see.
+- `restore` puts back a `scope`: `cell` (`rowId`, `key`), `row` (`rowId`) or `table` (the whole
+  table at a moment). Give exactly one of `seq` (the state right after that change) or `at` (a
+  moment; `table` only).
+- Always restore in two steps. First `dryRun: true`: nothing is saved, and the answer lists the
+  rows and cells that would change, and `basedOn` (its `changeSeq` is null). Show the person that
+  list. Then send that `basedOn` back with the restore; `cell-changed` means the table changed in
+  between, nothing was saved: run `dryRun` again.
+- A restore writes new changes in your name (`via: "mcp"`); earlier changes stay as they were.
+- A Reader sees the history but may not restore, not even with `dryRun` (`forbidden`). Under
+  `own: true` a person restores only the rows they added and never the whole table.
+- Older than 90 days, or a row that did not exist then: `conflict`. A future moment or a change
+  number past the last: `invalid-request`. A column removed since: `unknown-column`. Too much at
+  once: `limit-reached` with `limit` and `max`; waiting does not help, restore single rows or a
+  later moment.
+
+## Trash and links
+
+A table in the Trash keeps its rows. Link cells of other tables that point into it show the linked
+row's name as text. `deleted_restore` brings those links back wherever the other table still
+exists; after the permanent purge they stay text.
+
 ## Find and comment
 
 - `find` with `kind: "table"` finds tables by title; with a query of 2 or more characters it also
@@ -84,4 +111,4 @@ overwrite someone else's change without saying so.
 - Limits (an operator may set others): 1,000,000 rows a table, 200 columns, 32 KiB a row,
   10,000 characters a cell. Past one, `write` answers `limit-reached` with `limit` and `max`; waiting
   does not help: write fewer or smaller rows, or delete rows first.
-- Not yet: formula, link, lookup and rollup columns, publishing a table and a row's history.
+- Not yet: formula, link, lookup and rollup columns and publishing a table.

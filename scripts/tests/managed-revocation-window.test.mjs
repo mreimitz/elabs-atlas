@@ -950,6 +950,21 @@ test("every managed write transaction site is gated or a reviewed identity exemp
         exempted.push("request answer pruning");
         continue;
       }
+      // DG-594: the daily pruning of a table's changes. No person or
+      // session; it calls only the database function prune_table_row_changes
+      // (migration 160, SECURITY DEFINER), which refuses fewer than 90 kept
+      // days for every caller and deletes at most one batch of the oldest
+      // changes; the runtime holds no DELETE on table_row_changes. It reads no
+      // content and grants no access. Matched by its exact body.
+      if (
+        file === "table-changes-prune.mjs" &&
+        /^\s*async\s*\(tx\)\s*=>\s*\{\s*tx\.write\(\);\s*const \{ rows \} = await tx\.query\(\s*"SELECT public\.prune_table_row_changes\(\$1::int, \$2::int\)::int AS deleted",\s*\[keepDays, batch\],?\s*\);\s*return rows\[0\]\?\.deleted;\s*\},?\s*$/.test(
+          args,
+        )
+      ) {
+        exempted.push("table change pruning");
+        continue;
+      }
       // DG-339 (owner decision 2026-11-12): the release announcement at
       // start. No person or session; it records the running release version
       // once (release_announcements, migration 091) and, only then, writes
@@ -1304,6 +1319,8 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     "access-mark-prune.mjs": 1,
     // DG-521: the daily request answer pruning (reviewed exemption above).
     "request-answer-prune.mjs": 1,
+    // DG-594: the daily pruning of a table's changes (reviewed exemption above).
+    "table-changes-prune.mjs": 1,
     // DG-339: the release announcement at start (reviewed exemption above).
     "release-announcement.mjs": 1,
     // DG-403: the database job ledger's day record (reviewed exemption above).
@@ -1467,6 +1484,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // c.authenticate(tx, given, { deferred: true }) before the table read,
     // the idempotency lock and the store create.
     "table-row-services.mjs": 1,
+    // DG-594 table restore: one write site (`restore`, also its dry run),
+    // gating through enter(tx, actor) as its first call, which runs
+    // c.authenticate(tx, given, { deferred: true }) before the table read.
+    "table-history.mjs": 1,
     // DG-228 D3 setReviewStories (gates directly with c.authenticate(tx)).
     "template-review-services.mjs": 1,
     // DG-328 theme artwork upload (gates directly with c.authenticate(tx)).
@@ -1492,8 +1513,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   // and result record, which no session reaches. DG-521 one more: the
   // daily request answer pruning. DG-596 one more: the operator's chart
   // formula conversion. DG-150 one more: the part change drain. DG-150
-  // slice 2 one more: the daily change summary claim.
-  assert.equal(exempted.length, 60);
+  // slice 2 one more: the daily change summary claim. DG-594 one more: the
+  // daily pruning of a table's changes.
+  assert.equal(exempted.length, 61);
 });
 
 test("evidence time is taken before the first directory request", async () => {

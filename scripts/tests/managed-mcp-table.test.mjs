@@ -3,7 +3,8 @@
  * facade (server/managed/mcp/table-tools.mjs: describe, read, write), the
  * `rows` argument of document_copy (public-edit.mjs), find kind table with
  * its row parts (document-tools.mjs) and the row anchor of comment_create
- * (comment-tools.mjs). Every assertion reads the raw tools/call answer. No
+ * (comment-tools.mjs), and DG-594's verbs history and restore over a fake
+ * history service. Every assertion reads the raw tools/call answer. No
  * network, no DB; the PostgreSQL parity runs in
  * scripts/integration/managed-table-rows-api.test.mjs.
  */
@@ -18,6 +19,8 @@ import {
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
 import { answerPins } from "../../server/managed/mcp-retry-binding.mjs";
 import { cellValue } from "../../server/managed/mcp/table-tools.mjs";
+import { readFileSync } from "node:fs";
+import { TABLE_GUIDE } from "../../server/managed/mcp/table-guide.mjs";
 
 const TENANT = "11111111-1111-4111-8111-111111111111";
 const ID = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -57,9 +60,14 @@ const CHART = ID(602);
 const COPY = ID(700);
 const ROW = ID(800);
 
-function tableWorld({ rows: rowOverrides = {} } = {}) {
+function tableWorld({
+  rows: rowOverrides = {},
+  history: historyOverrides = {},
+} = {}) {
   const author = actorFor(ID(100));
   const stranger = actorFor(ID(101));
+  // DG-594: reads the table, may not change its rows.
+  const reader = actorFor(ID(102));
   const docs = new Map([
     [TABLE, { kind: "table", title: "Suppliers", yaml: TABLE_YAML }],
     [TWIN, { kind: "table", title: "Twins", yaml: TABLE_YAML }],
@@ -77,7 +85,9 @@ function tableWorld({ rows: rowOverrides = {} } = {}) {
   // Documents whose read access was taken away after a call (a replay test).
   const revoked = new Set();
   const readable = (actor, id) =>
-    actor?.id === author.id && docs.has(id) && !revoked.has(id);
+    (actor?.id === author.id || actor?.id === reader.id) &&
+    docs.has(id) &&
+    !revoked.has(id);
   const calls = [];
   const record = (name) => (input) => {
     calls.push([name, input]);
@@ -108,6 +118,35 @@ function tableWorld({ rows: rowOverrides = {} } = {}) {
     findRows: async (input) => {
       calls.push(["findRows", input]);
       return rowOverrides.findRows?.(input) ?? { rows: [], truncated: false };
+    },
+  };
+  // DG-594: the history services, deciding as the routes' services do: a
+  // reader reads a row's changes and is refused a restore (forbidden).
+  const tableHistory = {
+    changes: async (input) => {
+      calls.push(["changes", input]);
+      if (historyOverrides.changes) return historyOverrides.changes(input);
+      return {
+        documentId: input.documentId,
+        rowId: input.rowId,
+        hiddenColumns: [],
+        changes: [],
+        nextBefore: null,
+      };
+    },
+    restore: async (input) => {
+      calls.push(["restore", input]);
+      if (input.actor?.id !== author.id) throw new StoreError("forbidden");
+      if (historyOverrides.restore) return historyOverrides.restore(input);
+      return {
+        documentId: input.documentId,
+        scope: input.scope,
+        toSeq: 1,
+        basedOn: 3,
+        changeSeq: input.dryRun ? null : 4,
+        rows: [],
+        ...(input.dryRun ? { dryRun: true } : {}),
+      };
     },
   };
   const pagination = {
@@ -203,6 +242,7 @@ function tableWorld({ rows: rowOverrides = {} } = {}) {
     copies: copyAdapter,
     comments,
     tableRows,
+    tableHistory,
     appOrigin: ORIGIN,
     whiteboards: { resolve: async () => Promise.reject(notFound()) },
   });
@@ -232,7 +272,17 @@ function tableWorld({ rows: rowOverrides = {} } = {}) {
   const rowCalls = (name) =>
     calls.filter(([each]) => each === name).map(([, input]) => input);
   const revoke = (id) => revoked.add(id);
-  return { call, calls, rowCalls, copies, threads, author, stranger, revoke };
+  return {
+    call,
+    calls,
+    rowCalls,
+    copies,
+    threads,
+    author,
+    stranger,
+    reader,
+    revoke,
+  };
 }
 
 test("a document of another kind is not-found and reaches no row service", async () => {
@@ -753,4 +803,336 @@ test("read passes view, sort and cursor to the row store as dir and after", asyn
   });
   assert.equal(unknown.value.code, "unknown-column");
   assert.equal(w.rowCalls("list").length, 2);
+});
+
+// DG-594: history and restore. The services decide (table-history.mjs); the
+// tool passes the key's person through and answers their refusals with the
+// history routes' codes. PostgreSQL parity, with real keys and rights:
+// scripts/integration/managed-mcp-table-history.test.mjs.
+
+test("history passes the key's person and the row through and answers the page", async () => {
+  const change = {
+    seq: 2,
+    at: "2027-01-20T09:00:00.000Z",
+    actor: ID(100),
+    via: "mcp",
+    kind: "change",
+    before: { amount: 1 },
+    after: { amount: 2 },
+  };
+  const w = tableWorld({
+    history: {
+      changes: (input) => ({
+        documentId: input.documentId,
+        rowId: input.rowId,
+        hiddenColumns: [],
+        changes: [change],
+        nextBefore: 2,
+      }),
+    },
+  });
+  // The author by title, the reader by ID (the fake search finds only the author's).
+  for (const [who, table] of [
+    [w.author, "Suppliers"],
+    [w.reader, TABLE],
+  ]) {
+    const answer = await w.call(
+      "table",
+      { verb: "history", table, rowId: ROW, before: 9, limit: 1 },
+      who,
+    );
+    assert.equal(answer.ok, true, JSON.stringify(answer.value));
+    assert.equal(answer.value.verb, "history");
+    assert.equal(answer.value.table.id, TABLE);
+    assert.equal(answer.value.rowId, ROW);
+    assert.deepEqual(answer.value.changes, [change]);
+    assert.equal(answer.value.nextBefore, 2);
+    assert.deepEqual(answer.value.leftOut, [
+      "older changes: follow nextBefore",
+    ]);
+  }
+  const asked = w.rowCalls("changes");
+  assert.equal(asked.length, 2);
+  assert.equal(asked[0].actor, w.author, "the key's person, unchanged");
+  assert.equal(asked[1].actor, w.reader);
+  assert.deepEqual(
+    { ...asked[0], actor: undefined },
+    { actor: undefined, documentId: TABLE, rowId: ROW, before: 9, limit: 1 },
+  );
+});
+
+test("history and restore of a table the person may not read are not-found and reach no history service", async () => {
+  const w = tableWorld();
+  const history = await w.call(
+    "table",
+    { verb: "history", table: TABLE, rowId: ROW },
+    w.stranger,
+  );
+  assert.equal(history.ok, false);
+  assert.equal(history.value.code, "not-found");
+  const restore = await w.call(
+    "table",
+    { verb: "restore", table: TABLE, scope: "row", rowId: ROW, seq: 1 },
+    w.stranger,
+  );
+  assert.equal(restore.value.code, "not-found");
+  const chart = await w.call("table", {
+    verb: "restore",
+    table: CHART,
+    scope: "table",
+    seq: 1,
+  });
+  assert.equal(chart.value.code, "not-found");
+  assert.deepEqual(w.rowCalls("changes"), []);
+  assert.deepEqual(w.rowCalls("restore"), []);
+});
+
+test("restore with dryRun passes dryRun to the service and answers its list, nothing written", async () => {
+  const list = [
+    { rowId: ROW, action: "change", cells: { amount: { now: 2, then: 1 } } },
+  ];
+  const w = tableWorld({
+    history: {
+      restore: (input) => ({
+        documentId: input.documentId,
+        scope: input.scope,
+        toSeq: 1,
+        basedOn: 3,
+        changeSeq: input.dryRun ? null : 4,
+        rows: list,
+        ...(input.dryRun ? { dryRun: true } : {}),
+      }),
+    },
+  });
+  const answer = await w.call("table", {
+    verb: "restore",
+    table: TABLE,
+    scope: "cell",
+    rowId: ROW,
+    key: "amount",
+    seq: 1,
+    dryRun: true,
+  });
+  assert.equal(answer.ok, true, JSON.stringify(answer.value));
+  assert.equal(answer.value.dryRun, true);
+  assert.equal(answer.value.changeSeq, null);
+  assert.equal(answer.value.basedOn, 3);
+  assert.deepEqual(answer.value.rows, list);
+  const [asked] = w.rowCalls("restore");
+  assert.equal(asked.actor, w.author);
+  assert.deepEqual(
+    { ...asked, actor: undefined },
+    {
+      actor: undefined,
+      documentId: TABLE,
+      scope: "cell",
+      rowId: ROW,
+      key: "amount",
+      seq: 1,
+      dryRun: true,
+    },
+  );
+  // No row write besides the restore's own (dry) call.
+  assert.deepEqual(
+    w.calls
+      .map(([name]) => name)
+      .filter((name) => ["add", "change", "remove"].includes(name)),
+    [],
+  );
+  // Without dryRun the service is told so, with basedOn and a moment.
+  const real = await w.call("table", {
+    verb: "restore",
+    table: TABLE,
+    scope: "table",
+    at: "2027-01-20T09:00:00Z",
+    basedOn: 3,
+  });
+  assert.equal(real.ok, true, JSON.stringify(real.value));
+  assert.equal(real.value.dryRun, undefined);
+  assert.equal(real.value.changeSeq, 4);
+  const second = w.rowCalls("restore")[1];
+  assert.equal(second.dryRun, false);
+  assert.equal(second.at, "2027-01-20T09:00:00Z");
+  assert.equal(second.basedOn, 3);
+});
+
+test("a reader's restore is forbidden, dryRun too, as the restore route answers it", async () => {
+  const w = tableWorld();
+  for (const dryRun of [true, false]) {
+    const answer = await w.call(
+      "table",
+      { verb: "restore", table: TABLE, scope: "table", seq: 1, dryRun },
+      w.reader,
+    );
+    assert.equal(answer.ok, false);
+    assert.equal(answer.value.code, "forbidden", JSON.stringify(answer.value));
+  }
+  // The person reached the service: it decided, not the tool.
+  assert.deepEqual(
+    w.rowCalls("restore").map((input) => input.actor),
+    [w.reader, w.reader],
+  );
+});
+
+test("the guide and the served skill tell the assistant to send the dryRun's basedOn back, never its changeSeq", () => {
+  // A dryRun answers changeSeq null and the token in basedOn
+  // (table-history.mjs); advice to send changeSeq would send null.
+  const skill = readFileSync(
+    new URL("../../mcp/skills/atlas/references/tables.md", import.meta.url),
+    "utf8",
+  );
+  for (const [name, text] of [
+    ["guide", TABLE_GUIDE.rules.join("\n")],
+    ["skill", skill],
+  ]) {
+    const flat = text.replace(/\s+/g, " ");
+    assert.doesNotMatch(
+      flat,
+      /basedOn`? (set to )?(that|the|its) `?changeSeq/,
+      name,
+    );
+    assert.match(flat, /send that `?basedOn`? back/, name);
+  }
+});
+
+test("restore refusals answer the history routes' codes", async () => {
+  const cases = [
+    [new TableRowsError("not-own-row"), "forbidden"],
+    [new StoreError("forbidden"), "forbidden"],
+    [new TableRowsError("restore-too-old"), "conflict"],
+    [new TableRowsError("row-absent-then"), "conflict"],
+    [new TableRowsError("unknown-column", { key: "gone" }), "unknown-column"],
+    [new TableRowsError("cell-changed", { rows: [] }), "cell-changed"],
+    [
+      new TableRowsError("capacity-exceeded", {
+        limit: "rowsPerRestore",
+        max: 5000,
+      }),
+      "limit-reached",
+    ],
+  ];
+  for (const [error, code] of cases) {
+    const w = tableWorld({
+      history: {
+        restore: () => {
+          throw error;
+        },
+      },
+    });
+    const answer = await w.call("table", {
+      verb: "restore",
+      table: TABLE,
+      scope: "row",
+      rowId: ROW,
+      seq: 1,
+    });
+    assert.equal(answer.ok, false);
+    assert.equal(
+      answer.value.code,
+      code,
+      `${error.code}: ${answer.value.code}`,
+    );
+    if (code === "limit-reached") {
+      assert.equal(answer.value.limit, "rowsPerRestore");
+      assert.equal(answer.value.max, 5000);
+      assert.match(answer.value.hint, /restore single rows or cells/);
+    }
+    if (code === "cell-changed")
+      assert.match(answer.value.hint, /dryRun again/);
+    if (code === "unknown-column") assert.equal(answer.value.key, "gone");
+  }
+});
+
+test("restore arguments are checked before any call, each reason named", async () => {
+  const w = tableWorld();
+  for (const [args, reason] of [
+    [{ scope: "cell", rowId: ROW, seq: 1 }, /key: required for scope cell/],
+    [{ scope: "row", seq: 1 }, /rowId: required for scope row/],
+    [{ scope: "table", rowId: ROW, seq: 1 }, /rowId: only scope cell or row/],
+    [{ scope: "table" }, /seq or at: give exactly one/],
+    [
+      { scope: "table", seq: 1, at: "2027-01-20T09:00:00Z" },
+      /seq or at: give exactly one/,
+    ],
+    [
+      { scope: "row", rowId: ROW, at: "2027-01-20T09:00:00Z" },
+      /at: only scope table takes it/,
+    ],
+  ]) {
+    const answer = await w.call("table", {
+      verb: "restore",
+      table: TABLE,
+      ...args,
+    });
+    assert.equal(answer.value.code, "invalid-request", JSON.stringify(args));
+    assert.match(JSON.stringify(answer.value), reason);
+  }
+  // A history page is at most 100 changes.
+  const page = await w.call("table", {
+    verb: "history",
+    table: TABLE,
+    rowId: ROW,
+    limit: 101,
+  });
+  assert.equal(page.value.code, "invalid-request");
+  assert.deepEqual(w.rowCalls("restore"), []);
+  assert.deepEqual(w.rowCalls("changes"), []);
+});
+
+test("without the history services, history and restore are service-unavailable", async () => {
+  const w = tableWorld({
+    history: {
+      changes: () => {
+        throw new Error("never");
+      },
+    },
+  });
+  // A protocol built without tableHistory answers 503 for both verbs.
+  const tools = createManagedTools({
+    reads: {
+      tenantId: TENANT,
+      async getDocument({ documentId }) {
+        return {
+          value: {
+            id: documentId,
+            kind: "table",
+            title: "Suppliers",
+            folderId: ID(1),
+            headRevisionId: "r",
+          },
+        };
+      },
+      async getRevision() {
+        return { id: "r", yaml: TABLE_YAML };
+      },
+    },
+    tableRows: {
+      list() {},
+      query() {},
+      add() {},
+      change() {},
+      remove() {},
+    },
+  });
+  const protocol = createMcpProtocol({ tools });
+  for (const args of [
+    { verb: "history", table: TABLE, rowId: ROW },
+    { verb: "restore", table: TABLE, scope: "table", seq: 1, dryRun: true },
+  ]) {
+    const body = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "table", arguments: args },
+    };
+    const response = await protocol.request(classifyMessage(body), {
+      actor: w.author,
+      requestId: "req-no-history",
+      logger: () => {},
+      bodyBytes: Buffer.byteLength(JSON.stringify(body)),
+      era: "legacy",
+    });
+    const value = JSON.parse(response.result.content[0].text);
+    assert.equal(value.code, "service-unavailable", JSON.stringify(value));
+  }
 });

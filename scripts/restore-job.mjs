@@ -32,7 +32,7 @@ import {
  *   node scripts/restore-job.mjs --commit <40-hex backup commit> \
  *     --actor <subject uuid> (--document <uuid>... | --path <path>... | --all) \
  *     [--fallback-folder <uuid>] [--skip-review-history] \
- *     [--test | --apply --expect-plan <digest>]
+ *     [--without-table-rows] [--test | --apply --expect-plan <digest>]
  *   node scripts/restore-job.mjs --actor <subject uuid> \
  *     --record-database-test passed|failed
  *
@@ -59,7 +59,7 @@ import {
  */
 const COMMIT = /^[0-9a-f]{40}$/;
 const USAGE =
-  "Usage: node scripts/restore-job.mjs --commit <40-hex commit> --actor <uuid> (--document <uuid>... | --path <path>... | --all) [--fallback-folder <uuid>] [--skip-review-history] [--test | --apply --expect-plan <digest>]\n       node scripts/restore-job.mjs --actor <uuid> --record-database-test passed|failed";
+  "Usage: node scripts/restore-job.mjs --commit <40-hex commit> --actor <uuid> (--document <uuid>... | --path <path>... | --all) [--fallback-folder <uuid>] [--skip-review-history] [--without-table-rows] [--test | --apply --expect-plan <digest>]\n       node scripts/restore-job.mjs --actor <uuid> --record-database-test passed|failed";
 const SHELL_SAFE_PATH = /^\/[A-Za-z0-9/._-]+$/;
 const NETWORK_TIMEOUT_MS = 900000;
 const WORK_PREFIX = "atlas-restore-";

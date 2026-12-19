@@ -1,0 +1,447 @@
+import test from "node:test";
+import { randomUUID } from "node:crypto";
+import assert from "node:assert/strict";
+import { call, templateWorld } from "./template-versions-fixture.mjs";
+import { tenantId } from "../tests/helpers/identity-harness.mjs";
+import { addRows, createStore } from "../../server/managed/table-rows.mjs";
+import {
+  createTableTrashServices,
+  resolveLinks,
+} from "../../server/managed/table-trash.mjs";
+import { runTrashPurge } from "../../server/managed/trash-purge.mjs";
+import { aggregateEtag } from "../../server/managed/preconditions.mjs";
+import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
+import { createMcpProtocol } from "../../server/managed/mcp/protocol.mjs";
+
+/**
+ * DG-594: a deleted table waits in the Trash with its row store kept; while it is there a
+ * link into it from another table shows none of its rows; restoring it (restore-deleted,
+ * MCP deleted_restore, or its folder's restore) brings its links back where the other table
+ * is live and the reader may open it, and leaves a link whose other table was purged as
+ * text (no entry); the purge takes the row store for good, kept tables' entries into it
+ * included, and leaves their cells as they were. Only someone allowed to restore the table
+ * restores it: the raw HTTP and MCP answers of a contributor who may not are read.
+ *
+ * Link entries are written directly here: link columns write them in their own item
+ * (DG-586), as in the DG-584 suites.
+ *
+ * Run: node scripts/test-managed-db.mjs --suite managed-table-trash
+ */
+const tableText = (title) =>
+  `table: 1
+title: ${title}
+one: item
+columns:
+  - { key: name, label: Name, type: text }
+views:
+  - { id: all, name: All, kind: grid }
+`;
+
+test("DG-594: a table in the Trash keeps its rows, hides them from links, and comes back with the links rule", async (t) => {
+  const w = await templateWorld(t);
+  const { owner, author, stranger, brand, hidden } = w;
+  const bea = await w.employee("Bea");
+  await w.grant(brand, bea, "contributor");
+  const suppliersFolder = await w.restricted("Suppliers", author, []);
+
+  const send = (who, method, path, body, extra = {}) => {
+    const text = body === undefined ? undefined : JSON.stringify(body);
+    return call(w.port, path, {
+      method,
+      headers: w.headers(who, {
+        ...(text === undefined
+          ? {}
+          : {
+              "Content-Type": "application/json",
+              "Content-Length": Buffer.byteLength(text),
+            }),
+        ...extra,
+      }),
+      body: text,
+    });
+  };
+  const etagOf = async (kind, id) =>
+    aggregateEtag({
+      tenantId,
+      kind,
+      id,
+      version: (
+        await w.db.query(
+          `SELECT version::text AS version FROM ${kind === "folder" ? "folders" : "documents"} WHERE id=$1`,
+          [id],
+        )
+      ).rows[0].version,
+    });
+  const trash = async (who, kind, id) =>
+    send(who, "DELETE", `/api/v1/${kind}s/${id}`, undefined, {
+      "If-Match": await etagOf(kind, id),
+    });
+  const restore = async (who, kind, id) =>
+    send(
+      who,
+      "POST",
+      `/api/v1/${kind}s/${id}/restore-deleted`,
+      {},
+      { "If-Match": await etagOf(kind, id) },
+    );
+  const fixture = async (sql, values) => {
+    await w.db.query("BEGIN");
+    try {
+      await w.db.query("SET LOCAL session_replication_role = replica");
+      await w.db.query(sql, values);
+      await w.db.query("COMMIT");
+    } catch (error) {
+      await w.db.query("ROLLBACK");
+      throw error;
+    }
+  };
+
+  /** A table made over HTTP by `who` in `folder`, with rows named `names`. */
+  async function table(who, folder, title, names) {
+    const made = await send(who, "POST", "/api/v1/documents", {
+      folderId: folder.id,
+      title,
+      kind: "table",
+      yaml: tableText(title),
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    assert.equal(made.status, 201, made.body);
+    const { storeId } = await createStore(w.db, {
+      tenantId,
+      documentId: made.json.id,
+    });
+    const epoch = (
+      await w.db.query("SELECT epoch::text FROM policy_state WHERE singleton")
+    ).rows[0].epoch;
+    const added = await addRows(w.db, {
+      storeId,
+      guard: {
+        actorId: who.actor.id,
+        epoch,
+        credential: {
+          kind: "session",
+          id: who.actor.sessionId,
+          version: who.actor.sessionVersion,
+        },
+      },
+      columns: [{ key: "name", type: "text" }],
+      rows: names.map((name) => ({ cells: { name } })),
+      via: "browser",
+    });
+    return { id: made.json.id, storeId, rows: added.rows.map((r) => r.id) };
+  }
+  const link = (from, row, column, to, targetRow) =>
+    w.db.query(
+      "INSERT INTO table_links(store_id, row_id, column_key, target_store_id, target_row_id) VALUES ($1,$2,$3,$4,$5)",
+      [from.storeId, row, column, to.storeId, targetRow],
+    );
+  const services = createTableTrashServices({ store: w.store, tenantId });
+  const linksOf = (who, tbl, rowIds = tbl.rows) =>
+    services.linksOf({ actor: who.actor, documentId: tbl.id, rowIds });
+  /** `[column, row index, shown, other table or why]` sorted, for one table's links. */
+  const summary = (answer, from, targets) =>
+    answer.links
+      .map((l) => [
+        from.rows.indexOf(l.rowId),
+        l.columnKey,
+        l.shown,
+        l.shown
+          ? (Object.entries(targets).find(
+              ([, tb]) => tb.id === l.targetDocumentId,
+            )?.[0] ?? "?")
+          : (l.why ?? "text"),
+      ])
+      .sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1]));
+  const storeCounts = async (storeId) =>
+    (
+      await w.db.query(
+        "SELECT (SELECT count(*)::int FROM table_stores WHERE id=$1) AS stores, (SELECT count(*)::int FROM table_rows WHERE store_id=$1) AS rows, (SELECT count(*)::int FROM table_row_changes WHERE store_id=$1) AS changes, (SELECT count(*)::int FROM table_links WHERE store_id=$1) AS links, (SELECT count(*)::int FROM table_links WHERE target_store_id=$1) AS inbound",
+        [storeId],
+      )
+    ).rows[0];
+  const deletedAt = async (id) =>
+    (await w.db.query("SELECT deleted_at FROM documents WHERE id=$1", [id]))
+      .rows[0].deleted_at;
+
+  const deps = w.dependencies;
+  const protocol = createMcpProtocol({
+    tools: createManagedTools({
+      reads: deps.reads,
+      writes: deps.writes,
+      deletions: deps.deletions,
+      copies: deps.copies,
+      proposals: deps.proposals,
+      admin: deps.admin,
+    }),
+  });
+  const mcp = async (who, name, args) => {
+    const response = await protocol.request(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name, arguments: args },
+      },
+      {
+        actor: who.actor,
+        bodyBytes: 1024,
+        requestId: randomUUID(),
+        logger: { info() {}, error() {} },
+      },
+    );
+    assert.ok(response.result, JSON.stringify(response));
+    return {
+      isError: response.result.isError === true,
+      value: JSON.parse(response.result.content[0].text),
+    };
+  };
+
+  // Orders links to Suppliers (another folder), to Secret (a table the author may not
+  // open), to Notes and to Archive; one link names a Suppliers row that is gone. Rollout
+  // links into Orders.
+  const orders = await table(author, brand, "Orders", [
+    "Order alpha",
+    "Order beta",
+    "Order gamma",
+  ]);
+  const suppliers = await table(author, suppliersFolder, "Suppliers", [
+    "Alder",
+    "Birch",
+  ]);
+  const secret = await table(stranger, hidden, "Secret", ["Classified"]);
+  const notes = await table(author, brand, "Notes", ["Note one"]);
+  const archive = await table(author, brand, "Archive", ["Old one"]);
+  const rollout = await table(author, brand, "Rollout", ["Step one"]);
+  await link(orders, orders.rows[0], "supplier", suppliers, suppliers.rows[0]);
+  await link(orders, orders.rows[0], "note", notes, notes.rows[0]);
+  await link(orders, orders.rows[1], "supplier", secret, secret.rows[0]);
+  await link(orders, orders.rows[2], "old", archive, archive.rows[0]);
+  await link(orders, orders.rows[2], "supplier", suppliers, randomUUID());
+  await link(rollout, rollout.rows[0], "order", orders, orders.rows[0]);
+  const targets = { suppliers, secret, notes, archive, orders };
+
+  await t.test(
+    "live: links resolve where the other table is live and readable; a row of a table the reader may not open is never shown",
+    async () => {
+      const answer = await linksOf(author, orders);
+      assert.deepEqual(summary(answer, orders, targets), [
+        [0, "note", true, "notes"],
+        [0, "supplier", true, "suppliers"],
+        [1, "supplier", false, "text"],
+        [2, "old", true, "archive"],
+        [2, "supplier", false, "row-deleted"],
+      ]);
+      // The hidden link carries nothing of the other table: no document id, no reason.
+      const hiddenLink = answer.links.find((l) => l.rowId === orders.rows[1]);
+      assert.deepEqual(Object.keys(hiddenLink).sort(), [
+        "columnKey",
+        "rowId",
+        "shown",
+        "targetRowId",
+      ]);
+      assert.doesNotMatch(JSON.stringify(answer), new RegExp(secret.id));
+      // The owner of Secret sees nothing of Orders: not-found.
+      await assert.rejects(linksOf(stranger, orders), { code: "not-found" });
+      assert.deepEqual(
+        summary(await linksOf(author, rollout), rollout, targets),
+        [[0, "order", true, "orders"]],
+      );
+    },
+  );
+
+  const before = await storeCounts(orders.storeId);
+  const cells = async (storeId) =>
+    (
+      await w.db.query(
+        "SELECT id, cells, version FROM table_rows WHERE store_id=$1 ORDER BY id",
+        [storeId],
+      )
+    ).rows;
+  const ordersCells = await cells(orders.storeId);
+
+  await t.test(
+    "Trash: the deleted table waits there with its rows, changes and links kept, and a link into it shows nothing of it",
+    async () => {
+      const removed = await trash(author, "document", orders.id);
+      assert.equal(removed.status, 204, removed.body);
+      const listed = await send(author, "GET", "/api/v1/deleted-documents");
+      assert.equal(listed.status, 200, listed.body);
+      assert.ok(
+        listed.json.items.some(
+          (item) => item.id === orders.id && item.kind === "table",
+        ),
+        listed.body,
+      );
+      assert.deepEqual(await storeCounts(orders.storeId), before);
+      assert.deepEqual(await cells(orders.storeId), ordersCells);
+      // Its rows read as not-found, over HTTP and through the link read.
+      const rows = await send(
+        author,
+        "GET",
+        `/api/v1/tables/${orders.id}/rows`,
+      );
+      assert.equal(rows.status, 404, rows.body);
+      await assert.rejects(linksOf(author, orders), { code: "not-found" });
+      // Rollout's link into it is text: no document id, no reason, no row of Orders.
+      const into = await linksOf(author, rollout);
+      assert.deepEqual(into.links, [
+        {
+          rowId: rollout.rows[0],
+          columnKey: "order",
+          targetRowId: orders.rows[0],
+          shown: false,
+        },
+      ]);
+      assert.doesNotMatch(JSON.stringify(into), /Order alpha|Order beta/);
+      assert.doesNotMatch(JSON.stringify(into), new RegExp(orders.id));
+      // The row store's own rule, apart from the policy: even a caller whose
+      // check would let it open every table gets no row of a table in the Trash.
+      assert.deepEqual(
+        (
+          await resolveLinks(w.db, {
+            storeId: rollout.storeId,
+            rowIds: rollout.rows,
+            mayOpen: async () => true,
+          })
+        ).map((l) => l.shown),
+        [false],
+      );
+    },
+  );
+
+  await t.test(
+    "rights: a contributor who may not restore the table is refused over HTTP and MCP, and it stays in the Trash",
+    async () => {
+      const refused = await restore(bea, "document", orders.id);
+      assert.equal(refused.status, 404, refused.body);
+      assert.equal(refused.json.code, "not-found", refused.body);
+      const viaTool = await mcp(bea, "deleted_restore", {
+        documentId: orders.id,
+        etag: await etagOf("document", orders.id),
+      });
+      assert.equal(viaTool.isError, true, JSON.stringify(viaTool.value));
+      assert.equal(viaTool.value.code, "not-found", JSON.stringify(viaTool));
+      assert.ok(await deletedAt(orders.id));
+      assert.deepEqual(await storeCounts(orders.storeId), before);
+    },
+  );
+
+  await t.test(
+    "purge: a table purged while another is in the Trash goes for good with every link entry into it; cells stay",
+    async () => {
+      assert.equal((await trash(author, "document", notes.id)).status, 204);
+      assert.equal((await trash(author, "document", archive.id)).status, 204);
+      await fixture(
+        "UPDATE documents SET deleted_at='2024-01-01 00:00:00+00' WHERE id=$1",
+        [archive.id],
+      );
+      await fixture(
+        "UPDATE subjects SET atlas_administrator=true WHERE id=$1",
+        [owner.actor.id],
+      );
+      const purge = (options) =>
+        runTrashPurge({
+          client: w.db,
+          actorId: owner.actor.id,
+          purgeAfterDays: 30,
+          now: "2024-03-01 00:00:00+00",
+          ...options,
+        });
+      const plan = await purge();
+      assert.deepEqual(
+        plan.entries.map((e) => [e.id, e.result]),
+        [[archive.id, "purge"]],
+      );
+      const done = await purge({ apply: true, expectPlan: plan.planDigest });
+      const entry = done.entries.find((e) => e.id === archive.id);
+      assert.equal(entry.result, "purged", JSON.stringify(entry));
+      assert.equal(entry.rows["table_links:unlinked"], 1);
+      assert.deepEqual(await storeCounts(archive.storeId), {
+        stores: 0,
+        rows: 0,
+        changes: 0,
+        links: 0,
+        inbound: 0,
+      });
+      // Orders, still in the Trash, lost only that entry; its rows and change log are whole.
+      assert.deepEqual(await storeCounts(orders.storeId), {
+        ...before,
+        links: before.links - 1,
+      });
+      assert.deepEqual(await cells(orders.storeId), ordersCells);
+    },
+  );
+
+  await t.test(
+    "restore over MCP: its links come back where the other table is live; one in the Trash and one purged stay text; links into it work again",
+    async () => {
+      const back = await mcp(author, "deleted_restore", {
+        documentId: orders.id,
+        etag: await etagOf("document", orders.id),
+      });
+      assert.equal(back.isError, false, JSON.stringify(back.value));
+      assert.equal(back.value.document.id, orders.id);
+      assert.equal(back.value.document.kind, "table");
+      assert.equal(await deletedAt(orders.id), null);
+      const rows = await send(
+        author,
+        "GET",
+        `/api/v1/tables/${orders.id}/rows`,
+      );
+      assert.equal(rows.status, 200, rows.body);
+      assert.deepEqual(
+        rows.json.rows.map((r) => r.cells.name),
+        ["Order alpha", "Order beta", "Order gamma"],
+      );
+      assert.deepEqual(
+        summary(await linksOf(author, orders), orders, targets),
+        [
+          [0, "note", false, "text"],
+          [0, "supplier", true, "suppliers"],
+          [1, "supplier", false, "text"],
+          [2, "supplier", false, "row-deleted"],
+        ],
+      );
+      assert.deepEqual(
+        summary(await linksOf(author, rollout), rollout, targets),
+        [[0, "order", true, "orders"]],
+      );
+    },
+  );
+
+  await t.test(
+    "restore over HTTP: the other table restored brings its link back; a folder's Trash entry hides and restores the same way",
+    async () => {
+      const back = await restore(author, "document", notes.id);
+      assert.equal(back.status, 200, back.body);
+      const folder = await trash(author, "folder", suppliersFolder.id);
+      assert.equal(folder.status, 204, folder.body);
+      assert.deepEqual(
+        summary(await linksOf(author, orders), orders, targets),
+        [
+          [0, "note", true, "notes"],
+          [0, "supplier", false, "text"],
+          [1, "supplier", false, "text"],
+          [2, "supplier", false, "text"],
+        ],
+      );
+      const folderBack = await restore(author, "folder", suppliersFolder.id);
+      assert.equal(folderBack.status, 200, folderBack.body);
+      assert.deepEqual(
+        summary(await linksOf(author, orders), orders, targets),
+        [
+          [0, "note", true, "notes"],
+          [0, "supplier", true, "suppliers"],
+          [1, "supplier", false, "text"],
+          [2, "supplier", false, "row-deleted"],
+        ],
+      );
+      // Secret's rows never reach the author, live or restored.
+      assert.doesNotMatch(
+        JSON.stringify(await linksOf(author, orders)),
+        new RegExp(secret.id),
+      );
+    },
+  );
+});

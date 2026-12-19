@@ -49,13 +49,21 @@ import { randomUUID } from "node:crypto";
  * locked).
  */
 
-/** The limits of the contract, section 4.5, as operator settings. */
+/**
+ * The limits of the contract, section 4.5, as operator settings, and (DG-594)
+ * how much one restore (table-history.mjs) may read and write: the changes it
+ * reads, the bytes it reads (the JSON text of their cells, both sides, and of
+ * the current cells of the rows they touch) and the rows it writes.
+ */
 export const TABLE_LIMIT_DEFAULTS = Object.freeze({
   rowsPerTable: 1_000_000,
   bytesPerTable: 1_000_000_000,
   bytesPerRow: 32 * 1024,
   charactersPerCell: 10_000,
   rowsPerWorkspace: 10_000_000,
+  changesPerRestore: 50_000,
+  rowsPerRestore: 5_000,
+  bytesPerRestore: 100_000_000,
 });
 /** The environment variable that overrides each limit. */
 export const TABLE_LIMIT_SETTINGS = Object.freeze({
@@ -64,6 +72,9 @@ export const TABLE_LIMIT_SETTINGS = Object.freeze({
   bytesPerRow: "ATLAS_TABLE_BYTES_PER_ROW",
   charactersPerCell: "ATLAS_TABLE_CHARACTERS_PER_CELL",
   rowsPerWorkspace: "ATLAS_TABLE_ROWS_PER_WORKSPACE",
+  changesPerRestore: "ATLAS_TABLE_CHANGES_PER_RESTORE",
+  rowsPerRestore: "ATLAS_TABLE_ROWS_PER_RESTORE",
+  bytesPerRestore: "ATLAS_TABLE_BYTES_PER_RESTORE",
 });
 /**
  * Characters of a text that decide its sort order (readPage), and the
@@ -1257,7 +1268,9 @@ SELECT ${G.checks}, (SELECT max(seq) FROM c) AS seq, (SELECT count(*) FROM w)::i
  * "Copy with rows": every row of `fromStoreId` into the new, empty store
  * `toStoreId`, with new row ids, in one statement, one change a row (seq 1
  * to n). Link entries come along; a link to a row of the copied table points
- * to that row's copy. Runs inside the copy's own store transaction (which
+ * to that row's copy. Private form answers (`private_answer`) stay behind
+ * (DG-594): a copy has its own sharing, so it must not show answers sent only
+ * to the owner; a link to one from a copied row is left out with it. Runs inside the copy's own store transaction (which
  * holds the policy lock), so it carries no guard. Refused with
  * `capacity-exceeded` when the workspace would hold too many rows. Answers
  * `{ rows }`.
@@ -1272,7 +1285,7 @@ export async function copyRows(
   const actor = uuid(actorId, "actor");
   checkLimits(limits);
   const sql = `WITH t AS (SELECT st.id, st.tenant_id FROM table_stores st WHERE st.id=$2::uuid AND st.change_seq=0 AND st.row_count=0 FOR NO KEY UPDATE OF st),
-src AS (SELECT r.id AS old, gen_random_uuid() AS id, r.position, r.cells, row_number() OVER (ORDER BY r.position, r.id) AS ord FROM table_rows r WHERE r.store_id=$1::uuid AND EXISTS (SELECT 1 FROM t)),
+src AS (SELECT r.id AS old, gen_random_uuid() AS id, r.position, r.cells, row_number() OVER (ORDER BY r.position, r.id) AS ord FROM table_rows r WHERE r.store_id=$1::uuid AND NOT r.private_answer AND EXISTS (SELECT 1 FROM t)),
 chk AS (SELECT t.id, (SELECT count(*) FROM src) AS n, (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM src) AS bytes, (SELECT COALESCE(sum(row_count), 0) FROM table_stores w WHERE w.tenant_id=t.tenant_id) AS workspace_rows FROM t),
 go AS (SELECT * FROM chk WHERE workspace_rows + n <= $5),
 w AS (INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by) SELECT $2::uuid, src.id, src.position, src.cells, $3::uuid, $3::uuid FROM src, go RETURNING id),
@@ -1296,4 +1309,75 @@ SELECT (SELECT count(*) FROM t)::int AS empty_target, (SELECT row_to_json(chk) F
       max: limits.rowsPerWorkspace,
     });
   return { rows: row.rows };
+}
+
+/**
+ * DG-594: brings rows back that were deleted since the moment a table is
+ * restored to, with their own ids and positions, in one guarded statement
+ * (`addRows`'s): `rows` [{ id, position, cells, createdBy? }] (at most 500).
+ * `createdBy` is who first added the row (the add in its change log), so
+ * `rows.own` still names them; null is the restoring person. A row id that
+ * exists applies nothing (`cell-changed`). Each row's change is an add, as
+ * `addRows` writes it. Answers `{ seq, rows: [{ id, version, position }],
+ * marked }`.
+ */
+export async function restoreRows(
+  db,
+  { storeId, guard, columns, rows, via, limits = TABLE_LIMIT_DEFAULTS },
+) {
+  const store = uuid(storeId, "store");
+  const g = guardOf(guard);
+  checkLimits(limits);
+  const map = columnMap(columns);
+  let marked = 0;
+  const input = batch(rows).map((row) => {
+    const { set, marked: m } = prepareCells(map, row?.cells ?? {}, limits);
+    marked += m;
+    parseDecimal(row.position);
+    return {
+      id: uuid(row.id, "row"),
+      position: row.position,
+      cells: set,
+      created_by:
+        row.createdBy == null ? null : uuid(row.createdBy, "createdBy"),
+    };
+  });
+  if (new Set(input.map((r) => r.id)).size !== input.length)
+    throw invalid("duplicate row");
+  const { values, bind } = binder();
+  const G = guardSql(bind, store, g);
+  const n = input.length;
+  const sql = `WITH ${[
+    ...G.ctes,
+    `inp AS (SELECT x.id, x.position, x.cells, x.created_by, x.ord FROM ROWS FROM (jsonb_to_recordset(${bind(JSON.stringify(input))}::jsonb) AS (id uuid, position numeric, cells jsonb, created_by uuid)) WITH ORDINALITY AS x(id, position, cells, created_by, ord))`,
+    `taken AS (SELECT r.id FROM table_rows r WHERE r.store_id=${G.s} AND r.id IN (SELECT id FROM inp))`,
+    `chk AS (SELECT s.id, s.change_seq, s.row_count, s.bytes, GREATEST(s.tail, (SELECT max(position) FROM inp)) AS tail, (SELECT count(*) FROM taken)::int AS clashes, (SELECT COALESCE(max(octet_length(cells::text)), 0) FROM inp) AS widest, s.bytes + (SELECT COALESCE(sum(octet_length(cells::text)), 0) FROM inp) AS bytes_after, (SELECT COALESCE(sum(row_count), 0) FROM table_stores w WHERE w.tenant_id=s.tenant_id) AS workspace_rows FROM s)`,
+    `go AS (SELECT * FROM chk WHERE clashes=0 AND widest <= ${bind(limits.bytesPerRow)} AND row_count + ${bind(n)} <= ${bind(limits.rowsPerTable)} AND bytes_after <= ${bind(limits.bytesPerTable)} AND workspace_rows + ${bind(n)} <= ${bind(limits.rowsPerWorkspace)})`,
+    `w AS (INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by) SELECT ${G.s}, inp.id, inp.position, inp.cells, COALESCE(inp.created_by, ${G.actor}), ${G.actor} FROM inp, go RETURNING id, version, position)`,
+    `c AS (INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, before, after) SELECT ${G.s}, go.change_seq + inp.ord, inp.id, ${G.actor}, ${bind(viaOf(via))}, NULL, inp.cells || jsonb_build_object('${POSITION_KEY}', inp.position::text) FROM inp, go RETURNING seq)`,
+    `n AS (UPDATE table_stores SET change_seq=go.change_seq + ${bind(n)}, row_count=go.row_count + ${bind(n)}, bytes=go.bytes_after, tail=go.tail FROM go WHERE table_stores.id=go.id RETURNING table_stores.change_seq)`,
+  ].join(",\n")}
+SELECT ${G.checks}, (SELECT row_to_json(chk) FROM chk) AS chk, (SELECT count(*) FROM go)::int AS applied, (SELECT max(seq) FROM c) AS seq, (SELECT jsonb_agg(jsonb_build_object('id', id, 'version', version, 'position', position::text)) FROM w) AS written, (SELECT jsonb_agg(id) FROM taken) AS taken`;
+  const row = (await runStatement(db, prepared(sql), values)).rows[0];
+  refused(row);
+  if (row.taken?.length)
+    throw new TableRowsError("cell-changed", {
+      rows: row.taken.map((id) => ({
+        id,
+        found: true,
+        version: null,
+        cells: {},
+        authors: {},
+      })),
+    });
+  if (!row.applied) {
+    capacity(row, limits, n);
+    throw new TableRowsError("table-gone");
+  }
+  const order = new Map(input.map((r, i) => [r.id, i]));
+  return {
+    seq: Number(row.seq),
+    marked,
+    rows: row.written.sort((a, b) => order.get(a.id) - order.get(b.id)),
+  };
 }

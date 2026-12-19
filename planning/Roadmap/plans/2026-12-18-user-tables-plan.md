@@ -83,7 +83,7 @@ Owner rule, restated 2026-12-18: an agent can do over MCP everything a person ca
 | One million rows are slower than the targets in the shared store | DG-584, measurement first, large-table path |
 | A value from a closed table reaches someone | Raw-response tests in DG-584, DG-586, DG-588, DG-590, each failing when its check is removed |
 | The elabs grid cannot take the options in time | DG-585, through `/update-brand-ui`; the editor waits for it |
-| G-RETENTION is not decided | DG-594 moves erasure to a follow-up; the rest ships |
+| G-RETENTION is not decided | DG-594 moves erasure to a separate item, allocated when DG-594 lands; the rest ships |
 | People do not find the publish step | DG-595 five-person test, task thresholds |
 | The chosen formula library misses the conformance or speed criteria | DG-596 M1: measured spike first, fallback named |
 | Converting chart formulas changes a result (Excel treats an empty cell as 0) | DG-596 M4: wrapping where today's data has empties, proof on a production copy |

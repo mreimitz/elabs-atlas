@@ -251,7 +251,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // comment anchor, add none); 155 (DG-491, the home-setup migration) adds
   // home_setup_hidden; 156 (DG-543, the whiteboard merge) adds whiteboard_merges
   // (157, DG-229's story comment anchors, adds none); 158 (DG-150, the part
-  // change queue) adds part_change_notices.
+  // change queue) adds part_change_notices (160, DG-594's table change
+  // pruning, adds none).
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",

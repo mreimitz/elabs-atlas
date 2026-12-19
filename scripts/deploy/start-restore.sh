@@ -13,6 +13,7 @@
 #     --actor <your Atlas subject ID> --commit <40-character backup commit> \
 #     (--document <id>... | --path <backup path>... | --all) \
 #     [--fallback-folder <folder ID>] [--skip-review-history] \
+#     [--without-table-rows] \
 #     [--apply --expect-plan <sha256:...> --confirm <app> --confirm <app>] \
 #     [--app atlas] [--job atlas-restore]
 #
@@ -28,6 +29,11 @@
 # digest to pass with --apply --expect-plan. Applying also needs the app's
 # name twice (--confirm), the same as --app. There is no target parameter:
 # the job restores into the database of the server it belongs to.
+#
+# A selection holding tables needs --without-table-rows (DG-594): the job has
+# no storage for the nightly row dump, so it restores their definitions empty;
+# their rows come back afterwards from the row dump (docs/managed-runbooks.md,
+# 8c).
 #
 # The job exists only when the template ran with restoreJob=true, which needs
 # the Key Vault secret atlas-backup-git-read-key (a read-only deploy key of
@@ -55,7 +61,7 @@ usage() {
 Usage: start-restore.sh --resource-group <rg> --actor <Atlas subject ID>
   --commit <40-character backup commit>
   (--document <id>... | --path <backup path>... | --all) [--fallback-folder <folder ID>]
-  [--skip-review-history]
+  [--skip-review-history] [--without-table-rows]
   [--test | --apply --expect-plan <sha256:...> --confirm <app> --confirm <app>]
   [--app atlas] [--job atlas-restore]
 Or: start-restore.sh --resource-group <rg> --actor <Atlas subject ID>
@@ -70,6 +76,7 @@ commit=""
 fallback=""
 all=false
 skip_history=false
+without_table_rows=false
 apply=false
 run_test=false
 database_test=""
@@ -113,6 +120,10 @@ while (($# > 0)); do
       skip_history=true
       shift
       ;;
+    --without-table-rows)
+      without_table_rows=true
+      shift
+      ;;
     --test)
       run_test=true
       shift
@@ -150,7 +161,7 @@ selections=0
 ((${#paths[@]} > 0)) && selections=$((selections + 1))
 [[ "${all}" == true ]] && selections=$((selections + 1))
 if [[ -n "${database_test}" ]]; then
-  if [[ -n "${commit}" || -n "${fallback}" || "${skip_history}" == true || "${apply}" == true || "${run_test}" == true ]] || ((selections > 0)); then
+  if [[ -n "${commit}" || -n "${fallback}" || "${skip_history}" == true || "${without_table_rows}" == true || "${apply}" == true || "${run_test}" == true ]] || ((selections > 0)); then
     fail "--record-database-test only records a test that is already done: it takes no commit, no selection and no other option."
   fi
 else
@@ -159,6 +170,7 @@ fi
 if [[ "${run_test}" == true ]]; then
   [[ "${apply}" == false ]] || fail "--test writes no content: it cannot be combined with --apply."
   [[ "${skip_history}" == false ]] || fail "--test checks everything a document comes back with: it cannot be combined with --skip-review-history."
+  [[ "${without_table_rows}" == false ]] || fail "--test checks the documents of the backup: it cannot be combined with --without-table-rows."
 fi
 for document in ${documents[@]+"${documents[@]}"}; do
   [[ "${document}" =~ ${uuid} ]] || fail "--document must be a lowercase UUID."
@@ -246,6 +258,7 @@ for path in ${paths[@]+"${paths[@]}"}; do args+=(--path "${path}"); done
 [[ "${all}" == true ]] && args+=(--all)
 [[ -n "${fallback}" ]] && args+=(--fallback-folder "${fallback}")
 [[ "${skip_history}" == true ]] && args+=(--skip-review-history)
+[[ "${without_table_rows}" == true ]] && args+=(--without-table-rows)
 [[ "${run_test}" == true ]] && args+=(--test)
 [[ "${apply}" == true ]] && args+=(--apply --expect-plan "${expect_plan}")
 

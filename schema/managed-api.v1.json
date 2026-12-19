@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.117.0",
+    "version": "1.118.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -1046,6 +1046,120 @@
           "503": {
             "$ref": "#/components/responses/Error503"
           }
+        }
+      }
+    },
+    "/api/v1/tables/{tableId}/rows/{rowId}/changes": {
+      "get": {
+        "operationId": "listTableRowChanges",
+        "summary": "listTableRowChanges",
+        "security": [{ "managedSession": [] }, { "personalApiKey": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "document.read",
+        "x-work-item": "DG-594",
+        "description": "One row's changes of the last 90 days, newest first, paged by nextBefore (query before: the previous page's nextBefore; limit 1 to 100, default 50). Each change: seq, at, actor (the person's id), via (browser, mcp, form, import), kind (add, change, delete), before and after (only the cells of columns the reader may see; null on the absent side), position {before, after} when the row moved. A removed column's cells and private form answers are never shown. A private answer, an unknown row, a table the person may not read (also a folder reader who reads only its publication) is 404 not-found; existence never leaks. A table whose definition does not load is 409 conflict. An Idempotency-Key or If-Match header is 400. MCP: table verb history. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "parameters": [
+          {
+            "name": "tableId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid", "maxLength": 36 }
+          },
+          {
+            "name": "rowId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid", "maxLength": 36 }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1 }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The row's changes.",
+            "headers": {
+              "Cache-Control": {
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TableRowChanges" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": { "$ref": "#/components/responses/Error404" },
+          "409": { "$ref": "#/components/responses/Error409" },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
+        }
+      }
+    },
+    "/api/v1/tables/{tableId}/restore": {
+      "post": {
+        "operationId": "restoreTable",
+        "summary": "restoreTable",
+        "security": [{ "managedSession": [] }, { "personalApiKey": [] }],
+        "x-status": "implemented",
+        "x-authorization-action": "table.rows.write",
+        "x-work-item": "DG-594",
+        "description": "Restores a cell (scope cell: rowId, key, seq), a row (scope row: rowId, seq) or the whole table (scope table: seq or at, an ISO time with its offset) to its state right after change seq, or at moment at, within the 90 days changes are kept, as new changes in one transaction (owner decision 42); old changes are never rewritten. Exactly one of seq and at; at only for scope table. dryRun true answers the list of what would change (rows, each {rowId, action change, add or delete, cells {key: {now, then}}, position {now, then}?}) and writes nothing (changeSeq null). basedOn (the list's basedOn) refuses the restore with 409 cell-changed when the table changed since. A table restore changes exactly the rows changed since: changed rows back, rows added since deleted, rows deleted since added back with their id and creator. Removed columns and private form answers are never restored or listed. Decided table.rows.write on the head as the rows API decides it: a reader without row rights is 403 forbidden (its dryRun too); with rows.own, someone below owner level restores only rows they added and never the whole table (403). A person who may not read the table is 404 not-found. Older than 90 days or a row that did not exist then: 409 conflict (a future moment or a change number past the table's last is 400). A column the head lacks: 422 unknown-column. Too much at once: 429 capacity-exceeded with limit changesPerRestore, bytesPerRestore or rowsPerRestore and max (operator settings ATLAS_TABLE_CHANGES_PER_RESTORE, ATLAS_TABLE_BYTES_PER_RESTORE and ATLAS_TABLE_ROWS_PER_RESTORE, defaults 50000, 100000000 and 5000). Each restored change enters the change log with its person and via (browser or mcp). Commands need the exact Origin and X-CSRF-Token with a session; an Idempotency-Key or If-Match header is 400. MCP: table verb restore. Accepts a browser session or one personal API key (acting as its person; checked and rate limited as /mcp checks it; an API-key request with an Origin is 403 csrf-invalid; both credentials together are 400; without hosted MCP no key is accepted, 401 with WWW-Authenticate).",
+        "parameters": [
+          {
+            "name": "tableId",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "format": "uuid", "maxLength": 36 }
+          },
+          { "$ref": "#/components/parameters/Csrf" },
+          { "$ref": "#/components/parameters/Origin" }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "$ref": "#/components/schemas/TableRestore" }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Restored, or the dryRun's list.",
+            "headers": {
+              "Cache-Control": {
+                "schema": { "type": "string", "const": "no-store" }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/TableRestored" }
+              }
+            }
+          },
+          "400": { "$ref": "#/components/responses/Error400" },
+          "401": { "$ref": "#/components/responses/Error401" },
+          "403": { "$ref": "#/components/responses/Error403" },
+          "404": { "$ref": "#/components/responses/Error404" },
+          "409": { "$ref": "#/components/responses/Error409" },
+          "413": { "$ref": "#/components/responses/Error413" },
+          "422": { "$ref": "#/components/responses/Error422" },
+          "429": { "$ref": "#/components/responses/Error429" },
+          "500": { "$ref": "#/components/responses/Error500" },
+          "503": { "$ref": "#/components/responses/Error503" }
         }
       }
     },
@@ -29569,6 +29683,135 @@
         "required": ["rows"],
         "additionalProperties": false
       },
+      "TableRestore": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["scope"],
+        "description": "DG-594 restore: scope cell needs rowId, key and seq; row rowId and seq; table seq or at. Exactly one of seq and at.",
+        "properties": {
+          "scope": { "enum": ["cell", "row", "table"] },
+          "rowId": { "type": "string", "format": "uuid" },
+          "key": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+          },
+          "seq": { "type": "integer", "minimum": 0 },
+          "at": { "type": "string", "maxLength": 40 },
+          "basedOn": { "type": "integer", "minimum": 0 },
+          "dryRun": { "type": "boolean" }
+        }
+      },
+      "TableRestored": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "documentId",
+          "scope",
+          "toSeq",
+          "basedOn",
+          "changeSeq",
+          "rows"
+        ],
+        "properties": {
+          "documentId": { "type": "string", "format": "uuid" },
+          "scope": { "enum": ["cell", "row", "table"] },
+          "toSeq": { "type": "integer" },
+          "basedOn": { "type": "integer" },
+          "changeSeq": { "type": ["integer", "null"] },
+          "dryRun": { "const": true },
+          "rows": {
+            "type": "array",
+            "maxItems": 9007199254740991,
+            "description": "What the restore changes (dryRun) or changed: at most rowsPerRestore rows (the operator setting ATLAS_TABLE_ROWS_PER_RESTORE, default 5000). maxItems is only the setting's own ceiling, the largest whole number it accepts; the bound in force is the setting.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["rowId", "action", "cells"],
+              "properties": {
+                "rowId": { "type": "string", "format": "uuid" },
+                "action": { "enum": ["change", "add", "delete"] },
+                "cells": {
+                  "type": "object",
+                  "maxProperties": 200,
+                  "propertyNames": {
+                    "pattern": "^[A-Za-z][A-Za-z0-9_]{0,63}$"
+                  },
+                  "additionalProperties": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["now", "then"],
+                    "properties": { "now": {}, "then": {} }
+                  }
+                },
+                "position": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["now", "then"],
+                  "properties": {
+                    "now": { "type": "string" },
+                    "then": { "type": "string" }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "TableRowChanges": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "documentId",
+          "rowId",
+          "hiddenColumns",
+          "changes",
+          "nextBefore"
+        ],
+        "properties": {
+          "documentId": { "type": "string", "format": "uuid" },
+          "rowId": { "type": "string", "format": "uuid" },
+          "hiddenColumns": {
+            "type": "array",
+            "maxItems": 200,
+            "items": { "type": "string" }
+          },
+          "nextBefore": { "type": ["integer", "null"] },
+          "changes": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "seq",
+                "at",
+                "actor",
+                "via",
+                "kind",
+                "before",
+                "after"
+              ],
+              "properties": {
+                "seq": { "type": "integer" },
+                "at": { "type": "string", "format": "date-time" },
+                "actor": { "type": "string", "format": "uuid" },
+                "via": { "enum": ["browser", "mcp", "form", "import"] },
+                "kind": { "enum": ["add", "change", "delete"] },
+                "before": { "type": ["object", "null"] },
+                "after": { "type": ["object", "null"] },
+                "position": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "before": { "type": ["string", "null"] },
+                    "after": { "type": ["string", "null"] }
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
       "TableRowsWritten": {
         "type": "object",
         "properties": {
@@ -57740,7 +57983,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.20.0"
+      "version": "5.21.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -58616,7 +58859,9 @@
           "queryTableRows",
           "addTableRows",
           "changeTableRows",
-          "deleteTableRows"
+          "deleteTableRows",
+          "listTableRowChanges",
+          "restoreTable"
         ],
         "actions": [
           "mcp.connect",
@@ -58624,7 +58869,7 @@
           "history.read",
           "table.rows.write"
         ],
-        "authorization": "DG-584 facade, opt-in group tables. Each verb calls the same table row services as the rows API, as the key's person, with the same checks; nothing in the tool decides. table names the table by document ID, or by its exact title through searchDocuments narrowed to kind table (only tables the person may open; two of one title are invalid-request naming both). describe: getDocument and getRevision of the head under document.read (any other kind is not-found), then listTableRows (one row, for the hidden columns) and queryTableRows (count, marked values, per number column its marked count and per date column the rows after today, at most 8 columns, the rest named in leftOut; one queryTableRows with ranges gives each visible number and date column its smallest and largest value, as range on the column). read: listTableRows under document.read; column keys and view ids take the format's pattern; filter values are read as cells take them; a cursor ends (invalid-cursor) when the definition or any access changes between pages. write: one of addTableRows, changeTableRows or deleteTableRows under table.rows.write (the rows setting, own rows only with own: true), one op a call, at most 500 rows, all or nothing; set needs expectedVersion and delete checks it when given, a stale row is cell-changed with the current rows; a table's own limit is capacity-exceeded with limit and max; an unknown key is unknown-column; dryRun checks and saves nothing. Retry: the generic idempotencyKey (DG-343) binds the key to the whole argument set: the same arguments replay the first answer, others are conflict. A person who may not read the table gets not-found; one who may read but not change rows gets forbidden."
+        "authorization": "DG-584 facade, opt-in group tables. Each verb calls the same table row services as the rows API, as the key's person, with the same checks; nothing in the tool decides. table names the table by document ID, or by its exact title through searchDocuments narrowed to kind table (only tables the person may open; two of one title are invalid-request naming both). describe: getDocument and getRevision of the head under document.read (any other kind is not-found), then listTableRows (one row, for the hidden columns) and queryTableRows (count, marked values, per number column its marked count and per date column the rows after today, at most 8 columns, the rest named in leftOut; one queryTableRows with ranges gives each visible number and date column its smallest and largest value, as range on the column). read: listTableRows under document.read; column keys and view ids take the format's pattern; filter values are read as cells take them; a cursor ends (invalid-cursor) when the definition or any access changes between pages. write: one of addTableRows, changeTableRows or deleteTableRows under table.rows.write (the rows setting, own rows only with own: true), one op a call, at most 500 rows, all or nothing; set needs expectedVersion and delete checks it when given, a stale row is cell-changed with the current rows; a table's own limit is capacity-exceeded with limit and max; an unknown key is unknown-column; dryRun checks and saves nothing. Retry: the generic idempotencyKey (DG-343) binds the key to the whole argument set: the same arguments replay the first answer, others are conflict. A person who may not read the table gets not-found; one who may read but not change rows gets forbidden. DG-594: history (listTableRowChanges under document.read: one row's changes of 90 days, newest first, paged by before and limit up to 100) and restore (restoreTable under table.rows.write: scope cell, row or table to change seq or moment at, dryRun answering the list of what would change and writing nothing, basedOn refusing with cell-changed when the table changed since) call the same table history services as those routes, as the key's person: a reader is forbidden a restore (its dryRun too), rows.own allows only one's own rows and never the whole table; too old or a row absent then is conflict; too much at once is limit-reached with limit changesPerRestore, rowsPerRestore or bytesPerRestore and max. The restore's changes record via mcp."
       },
       {
         "name": "asset_stats",

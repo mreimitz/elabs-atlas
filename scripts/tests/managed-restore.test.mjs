@@ -10,6 +10,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import {
   BACKUP_FORMAT,
   BACKUP_FORMAT_VERSION,
@@ -34,6 +35,7 @@ import {
   loadRestoreEnvironment,
   parseRestoreArgs,
   readSelectedItems,
+  readTableRowsDump,
   readVerifiedBackup,
   RESTORE_SESSION_MAX_AGE_MS,
   formatRestoreTest,
@@ -890,14 +892,19 @@ test("backup paths stay relative and inside the backup", () => {
     assert.equal(validBackupPath(p), false, String(p));
 });
 
-function writeBackup(files, extra = {}) {
+function writeBackup(files, extra = {}, fields = {}) {
   const dir = mkdtempSync(join(tmpdir(), "atlas-restore-"));
   const items = [];
   for (const [path, text] of Object.entries(files)) {
     const bytes = Buffer.from(text);
     mkdirSync(join(dir, ...path.split("/").slice(0, -1)), { recursive: true });
     writeFileSync(join(dir, ...path.split("/")), bytes);
-    items.push({ path, contentHash: sha(bytes), byteLength: bytes.byteLength });
+    items.push({
+      path,
+      contentHash: sha(bytes),
+      byteLength: bytes.byteLength,
+      ...fields[path],
+    });
   }
   const manifest = {
     format: BACKUP_FORMAT,
@@ -1076,14 +1083,15 @@ async function stubbedRestore(
     at,
     args = null,
     backup = { "team/a.yaml": "a\n" },
+    fields = {},
     preview = () => ({ mode: "preview", items: [] }),
     recordTest = () => {},
     ...rest
   },
 ) {
-  const b = writeBackup(backup);
+  const b = writeBackup(backup, {}, fields);
   t.after(() => rmSync(b.dir, { recursive: true, force: true }));
-  const calls = { sessions: [], previews: 0, tests: [], closed: 0 };
+  const calls = { sessions: [], previews: 0, tests: [], closed: 0, opened: 0 };
   const run = runRestoreCli({
     ...rest,
     argv: args?.(b.dir) ?? ["--backup", b.dir, "--actor", A, "--all"],
@@ -1096,7 +1104,10 @@ async function stubbedRestore(
     now: () => at,
     deps: {
       createStore: () => ({
-        ready: async () => true,
+        ready: async () => {
+          calls.opened++;
+          return true;
+        },
         close: async () => {
           calls.closed++;
         },
@@ -1411,5 +1422,192 @@ test("the report ends with what was not restored, each with its reason", () => {
       "Will not be restored",
     ),
     false,
+  );
+});
+
+// DG-594: a table comes back with its rows from the nightly row dump.
+const TABLE = "00000000-0000-4000-8000-0000000000cc",
+  STORE = "00000000-0000-4000-8000-0000000000dd";
+/** A row dump file as the nightly job writes it: one store of `rows` rows (no row lines). */
+function writeDump(
+  dir,
+  {
+    tenantId = T,
+    name = "table-rows-2026-12-01.dump",
+    rows = "3",
+    damage = false,
+  } = {},
+) {
+  const lines = [
+    {
+      t: "header",
+      format: "atlas-table-rows",
+      version: 1,
+      tenantId,
+      takenAt: "2026-12-01T02:00:00.000Z",
+    },
+    {
+      t: "store",
+      id: STORE,
+      documentId: TABLE,
+      changeSeq: "5",
+      rowCount: rows,
+      bytes: "0",
+      tail: "0",
+      createdAt: "2026-11-01 00:00:00+00",
+    },
+  ].map((o) => `${JSON.stringify(o)}\n`);
+  const hash = createHash("sha256");
+  for (const l of lines) hash.update(l);
+  const end = {
+    t: "end",
+    counts: { stores: 1, rows: 0, links: 0, changes: 0 },
+    sha256: damage ? DIGEST : `sha256:${hash.digest("hex")}`,
+  };
+  const path = join(dir, name);
+  writeFileSync(path, gzipSync(lines.join("") + `${JSON.stringify(end)}\n`));
+  return path;
+}
+
+test("CLI arguments: the row dump, or restoring tables empty on purpose, never both and never in a test", () => {
+  const base = ["--backup", "b", "--actor", A, "--all"];
+  assert.equal(parseRestoreArgs([...base, "--table-rows", "d"]).tableRows, "d");
+  assert.equal(parseRestoreArgs(base).tableRows, null);
+  assert.equal(
+    parseRestoreArgs([...base, "--without-table-rows"]).withoutTableRows,
+    true,
+  );
+  for (const argv of [
+    [...base, "--table-rows", "d", "--without-table-rows"],
+    [...base, "--table-rows", "d", "--table-rows", "e"],
+    [...base, "--table-rows"],
+    [...base, "--test", "--table-rows", "d"],
+    [...base, "--test", "--without-table-rows"],
+    ["--actor", A, "--record-database-test", "passed", "--table-rows", "d"],
+  ])
+    assert.throws(
+      () => parseRestoreArgs(argv),
+      { code: "usage" },
+      argv.join(" "),
+    );
+});
+
+test("a selection with a table needs its row dump, checked whole before the database is opened", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "atlas-restore-dump-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const table = (args) => ({
+    createdAt: AT,
+    at: AT,
+    backup: { "team/t.yaml": "table: 1\n" },
+    fields: { "team/t.yaml": { kind: "table", documentId: TABLE } },
+    args: (b) => ["--backup", b, "--actor", A, "--all", ...args],
+    preview: () => ({
+      mode: "preview",
+      items: [{ kind: "table", sourceDocumentId: TABLE, action: "create" }],
+    }),
+  });
+  // No dump and no choice: refused, the database never opened.
+  const none = await stubbedRestore(t, table([]));
+  await assert.rejects(none.run, { code: "table-rows-required" });
+  assert.equal(none.calls.opened, 0);
+  // A dump that is a folder, a link, misnamed, damaged or of another installation.
+  const good = writeDump(dir);
+  symlinkSync(good, join(dir, "table-rows-2026-12-02.dump"));
+  for (const [path, code] of [
+    [dir, "table-rows-dump-invalid"],
+    [join(dir, "table-rows-2026-12-02.dump"), "table-rows-dump-invalid"],
+    [join(dir, "missing.dump"), "table-rows-dump-invalid"],
+    [writeDump(dir, { name: "rows.dump" }), "table-rows-dump-invalid"],
+    [
+      writeDump(dir, { name: "table-rows-2026-12-03.dump", damage: true }),
+      "table-rows-dump-invalid",
+    ],
+    [
+      writeDump(dir, { name: "table-rows-2026-12-04.dump", rows: "x" }),
+      "table-rows-dump-invalid",
+    ],
+    [
+      writeDump(dir, { name: "table-rows-2026-12-05.dump", tenantId: F }),
+      "table-rows-dump-tenant-mismatch",
+    ],
+  ]) {
+    const run = await stubbedRestore(t, table(["--table-rows", path]));
+    await assert.rejects(run.run, { code }, path);
+    assert.equal(run.calls.opened, 0, path);
+  }
+  // With the dump, the preview names each table's rows.
+  const planned = await stubbedRestore(t, table(["--table-rows", good]));
+  const report = await planned.run;
+  assert.equal(report.tableRows.dump, "table-rows-2026-12-01.dump");
+  assert.match(report.tableRows.sha256, /^sha256:[a-f0-9]{64}$/);
+  assert.deepEqual(report.tableRows.tables, [
+    { sourceDocumentId: TABLE, rows: 3, changes: 5, inDump: true },
+  ]);
+  const read = await readTableRowsDump(good, { cwd: dir, tenantId: T });
+  assert.deepEqual([...read.stores], [[TABLE, { rows: "3", changes: "5" }]]);
+  // Restoring the tables empty is a stated choice; the report then names no dump.
+  const empty = await stubbedRestore(t, table(["--without-table-rows"]));
+  assert.equal((await empty.run).tableRows, undefined);
+  // A selection without a table needs neither.
+  const plain = await stubbedRestore(t, { createdAt: AT, at: AT });
+  assert.equal((await plain.run).mode, "preview");
+  // ... and a row dump named for it is refused: it would restore nothing.
+  const unused = await stubbedRestore(t, {
+    createdAt: AT,
+    at: AT,
+    args: (b) => ["--backup", b, "--actor", A, "--all", "--table-rows", good],
+  });
+  await assert.rejects(unused.run, { code: "table-rows-unused" });
+  assert.equal(unused.calls.opened, 0);
+});
+
+test("the report names each table's rows by document ID, and a failed row step fails the run", () => {
+  const base = {
+    mode: "apply",
+    manifestHash: DIGEST,
+    planDigest: DIGEST,
+    scope: { notRestored: [] },
+    results: { created: 1 },
+    items: [
+      { action: "create", result: "created", path: "team/t.yaml", title: "T" },
+    ],
+  };
+  const tableRows = {
+    dump: "table-rows-2026-12-01.dump",
+    sha256: DIGEST,
+    result: "applied",
+    tables: [
+      { sourceDocumentId: TABLE, rows: 3, result: "restored" },
+      { sourceDocumentId: A, rows: 0, result: "new-document", documentId: B },
+      {
+        sourceDocumentId: F,
+        rows: 0,
+        result: "skipped",
+        reason: "store-in-use",
+      },
+    ],
+  };
+  const text = formatRestoreReport({ ...base, tableRows }, { titles: false });
+  assert.match(text, new RegExp(`document ${TABLE}: 3 rows restored`));
+  assert.match(
+    text,
+    new RegExp(
+      `document ${A}: restored as a new document; its rows stay with the table in the Trash \\(now ${B}\\)`,
+    ),
+  );
+  assert.match(
+    text,
+    new RegExp(`document ${F}: rows left as they are \\(store-in-use\\)`),
+  );
+  assert.equal(restoreFailed({ ...base, tableRows }), false);
+  const failed = {
+    ...tableRows,
+    result: "failed",
+    code: "table-rows-dump-invalid",
+  };
+  assert.equal(restoreFailed({ ...base, tableRows: failed }), true);
+  assert.match(
+    formatRestoreReport({ ...base, tableRows: failed }),
+    /failed \(table-rows-dump-invalid\); the documents above are written, no row is/,
   );
 });

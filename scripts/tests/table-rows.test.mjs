@@ -131,7 +131,8 @@ test("ATLAS_TABLE_*: the start takes each limit and refuses a malformed one with
   assert.equal(limitsOf({}), undefined);
   assert.equal(limitsOf({ ATLAS_TABLE_ROWS_PER_TABLE: "" }), undefined);
   const settings = Object.entries(tableRows.TABLE_LIMIT_SETTINGS);
-  assert.equal(settings.length, 5);
+  // Five row limits (DG-584) and three restore limits (DG-594).
+  assert.equal(settings.length, 8);
   for (const [name, variable] of settings) {
     assert.deepEqual(limitsOf({ [variable]: "7" }), {
       ...tableRows.TABLE_LIMIT_DEFAULTS,

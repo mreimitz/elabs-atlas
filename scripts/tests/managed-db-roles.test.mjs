@@ -218,6 +218,9 @@ const LOCK_SITES = {
     "table_rows",
     "table_stores",
   ],
+  // DG-594: a restore locks its table's store before it lists what changes,
+  // so the list and its writes see one state.
+  "table-history.mjs": ["table_stores"],
   // DG-143: a reader's marks for one document, locked before they are replaced.
   "reader-marks-services.mjs": ["reader_marks"],
   // DG-397 B3: an open email invitation, locked by the sign-in that
@@ -550,6 +553,9 @@ test("seals, receipts and migration records are read-only; nothing is truncatabl
     // but only through the SECURITY DEFINER prune_idempotency_results (its
     // EXECUTE is asserted below); the runtime itself holds no DELETE.
     "idempotency_results",
+    // DG-594 (schema 160): a table's changes are pruned after the kept days
+    // only through the SECURITY DEFINER prune_table_row_changes.
+    "table_row_changes",
     "audit",
     "event_outbox",
     "asset_bytes",
@@ -868,6 +874,7 @@ test("no privilege beyond what the server and its triggers use", () => {
     "atlas_restoring_history()",
     "canonical_catalog_json(jsonb)",
     "prune_idempotency_results(integer)",
+    "prune_table_row_changes(integer,integer)",
     "valid_catalog_descriptor(text,text)",
     "valid_catalog_metadata(jsonb)",
   ]);

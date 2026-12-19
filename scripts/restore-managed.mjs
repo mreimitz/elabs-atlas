@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { constants, createReadStream } from "node:fs";
 import { lstat, readFile, realpath } from "node:fs/promises";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createPostgresStore } from "../server/managed/postgres.mjs";
 import {
@@ -17,7 +17,13 @@ import {
 import { RESTORE_DETAIL_PARTS } from "../server/managed/restore-details.mjs";
 import { createEntraIdentity } from "../server/managed/identity.mjs";
 import { validateIdentityConfig } from "../server/managed/identity-config.mjs";
+import {
+  DUMP_FILE,
+  readDumpLines,
+} from "../server/managed/table-rows-dump.mjs";
 import { readBoundedFile, terminalJson } from "./import-managed.mjs";
+import { dumpFileLines } from "./backup-table-rows.mjs";
+import { applyTableRowsDump } from "./restore-table-rows.mjs";
 import {
   restoreTestFailure,
   restoreTestLine,
@@ -48,6 +54,15 @@ import {
  * A document comes back with its published versions and proposals;
  * --skip-review-history restores the texts and their parts alone.
  *
+ * DG-594: a table comes back with its rows. Its definition is a document of
+ * the backup; its rows, links and change log are in the nightly row dump
+ * outside git (scripts/backup-table-rows.mjs, docs/managed-runbooks.md 8c).
+ * A selection that holds a table needs --table-rows <dump>, or
+ * --without-table-rows to bring the definitions back empty on purpose. The
+ * dump is verified before the database is opened; after the documents are
+ * written, the rows of each table that kept its ID come back in one
+ * transaction, never overwriting (scripts/restore-table-rows.mjs).
+ *
  * DG-572: --test is a restore test: the same checks and the same plan as a
  * preview, no content written, and how it ended recorded (scripts/
  * restore-test.mjs). --record-database-test records a test restore of the
@@ -63,7 +78,7 @@ export class RestoreCliError extends Error {
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SHA256 = /^sha256:[a-f0-9]{64}$/;
 const USAGE =
-  "Usage: node scripts/restore-managed.mjs --backup <dir> --actor <uuid> (--document <uuid>... | --path <path>... | --all) [--fallback-folder <uuid>] [--skip-review-history] [--test | --apply --expect-plan <digest>] [--json]\n       node scripts/restore-managed.mjs --actor <uuid> --record-database-test passed|failed [--json]";
+  "Usage: node scripts/restore-managed.mjs --backup <dir> --actor <uuid> (--document <uuid>... | --path <path>... | --all) [--fallback-folder <uuid>] [--skip-review-history] [--table-rows <dump> | --without-table-rows] [--test | --apply --expect-plan <digest>] [--json]\n       node scripts/restore-managed.mjs --actor <uuid> --record-database-test passed|failed [--json]";
 // A backup manifest lists every file; 64 MiB covers the largest supported backup.
 const MANIFEST_MAX_BYTES = 64 * 1024 * 1024;
 /**
@@ -88,6 +103,8 @@ export function parseRestoreArgs(argv) {
     skipReviewHistory: false,
     test: false,
     recordDatabaseTest: null,
+    tableRows: null,
+    withoutTableRows: false,
   };
   const valued = {
     "--backup": "backup",
@@ -95,6 +112,7 @@ export function parseRestoreArgs(argv) {
     "--fallback-folder": "fallbackFolderId",
     "--expect-plan": "expectPlan",
     "--record-database-test": "recordDatabaseTest",
+    "--table-rows": "tableRows",
   };
   const repeated = { "--document": "documentIds", "--path": "paths" };
   for (let i = 0; i < argv.length; i++) {
@@ -104,6 +122,7 @@ export function parseRestoreArgs(argv) {
     else if (arg === "--all") out.all = true;
     else if (arg === "--skip-review-history") out.skipReviewHistory = true;
     else if (arg === "--test") out.test = true;
+    else if (arg === "--without-table-rows") out.withoutTableRows = true;
     else if (Object.hasOwn(valued, arg) || Object.hasOwn(repeated, arg)) {
       const value = argv[++i];
       if (value === undefined || value.startsWith("--"))
@@ -155,6 +174,16 @@ export function parseRestoreArgs(argv) {
     throw new RestoreCliError(
       "usage",
       "--test checks everything a document comes back with: it cannot be combined with --skip-review-history.",
+    );
+  if (out.test && (out.tableRows !== null || out.withoutTableRows))
+    throw new RestoreCliError(
+      "usage",
+      "--test checks the documents of the backup: it takes neither --table-rows nor --without-table-rows.",
+    );
+  if (out.tableRows !== null && out.withoutTableRows)
+    throw new RestoreCliError(
+      "usage",
+      "Choose --table-rows <dump> or --without-table-rows, not both.",
     );
   if (out.backup === null)
     throw new RestoreCliError("usage", `--backup is required. ${USAGE}`);
@@ -563,6 +592,7 @@ export function formatRestoreReport(report, { titles = true } = {}) {
     ...(report.catalogImages ? [catalogImageLine(report)] : []),
     "Nothing existing was overwritten or deleted; every write is a new version or a new document.",
   );
+  if (report.tableRows) lines.push(...tableRowsWords(report.tableRows));
   if (report.mode === "preview")
     lines.push(
       `Nothing was written. To apply exactly this plan, rerun with --apply --expect-plan ${report.planDigest}`,
@@ -669,6 +699,35 @@ function catalogImageLine({ mode, catalogImages: i }) {
   return `Catalog icons: ${parts.join("; ")}.`;
 }
 
+const TABLE_ROWS_WORDS = Object.freeze({
+  planned: (n) => `${n} rows to restore`,
+  restored: (n) => `${n} rows restored`,
+  skipped: () => "rows left as they are",
+  "no-rows": () => "no rows in the dump",
+  "new-document": () =>
+    "restored as a new document; its rows stay with the table in the Trash",
+  "not-written": () => "the table was not restored",
+  failed: () => "rows not restored",
+});
+
+/** DG-594: the row dump's part of a report, by document ID only. */
+function tableRowsWords(t) {
+  return [
+    `Table rows from ${printable(t.dump)} (${t.sha256})${t.result === "failed" ? `: failed (${t.code}); the documents above are written, no row is. Run the same restore again.` : ":"}`,
+    ...t.tables.map((table) => {
+      const result =
+        table.result ?? (table.inDump && table.rows ? "planned" : "no-rows");
+      const extra = [
+        table.reason,
+        table.documentId ? `now ${table.documentId}` : null,
+      ]
+        .filter(Boolean)
+        .join(", ");
+      return `  document ${printable(table.sourceDocumentId)}: ${TABLE_ROWS_WORDS[result](table.rows)}${extra ? ` (${extra})` : ""}`;
+    }),
+  ];
+}
+
 /**
  * The terminal report of a restore test: the preview it made, when it came so
  * far, and the line the alert reads.
@@ -729,6 +788,144 @@ async function readRestoreRequest(args, cwd) {
       ? { fallbackFolderId: args.fallbackFolderId }
       : {}),
     ...(args.skipReviewHistory ? { skipReviewHistory: true } : {}),
+  };
+}
+
+const COUNTER = /^\d{1,19}$/;
+const dumpUnusable = () =>
+  new RestoreCliError(
+    "table-rows-dump-invalid",
+    "The row dump is damaged or unreadable; nothing was written.",
+  );
+
+/**
+ * DG-594: the row dump of --table-rows, read and verified whole (digest,
+ * counts, order) before the database is opened. A regular file named as the
+ * nightly job names it, never a symlink, of the backup's own installation.
+ * Answers its name, hash, tenant and, per table document, its store's rows.
+ */
+export async function readTableRowsDump(path, { cwd, tenantId }) {
+  const file = resolve(cwd, path);
+  const name = basename(file);
+  let info;
+  try {
+    info = await lstat(file);
+  } catch {
+    throw dumpUnusable();
+  }
+  if (!info.isFile() || !DUMP_FILE.test(name))
+    throw new RestoreCliError(
+      "table-rows-dump-invalid",
+      "--table-rows must name a row dump file (table-rows-<YYYY-MM-DD>.dump), not a link or a folder.",
+    );
+  const stores = new Map();
+  let header;
+  try {
+    ({ header } = await readDumpLines(dumpFileLines(file), (o) => {
+      if (o.t !== "store") return;
+      if (
+        typeof o.documentId !== "string" ||
+        !COUNTER.test(o.rowCount ?? "") ||
+        !COUNTER.test(o.changeSeq ?? "")
+      )
+        throw dumpUnusable();
+      stores.set(o.documentId, { rows: o.rowCount, changes: o.changeSeq });
+    }));
+  } catch (error) {
+    if (error instanceof RestoreCliError) throw error;
+    throw dumpUnusable();
+  }
+  if (header.tenantId !== tenantId)
+    throw new RestoreCliError(
+      "table-rows-dump-tenant-mismatch",
+      "The row dump belongs to another installation than the backup.",
+    );
+  return { file, name, sha256: await hashFile(file), stores };
+}
+
+/** What the row dump holds for each selected table, as a preview shows it. */
+function tableRowsPlan(dump, items) {
+  return {
+    dump: dump.name,
+    sha256: dump.sha256,
+    tables: items
+      .filter((i) => i.kind === "table")
+      .map((i) => {
+        const store = dump.stores.get(i.sourceDocumentId);
+        return {
+          sourceDocumentId: i.sourceDocumentId,
+          rows: store ? Number(store.rows) : 0,
+          changes: store ? Number(store.changes) : 0,
+          inDump: Boolean(store),
+        };
+      }),
+  };
+}
+
+/**
+ * After the documents are written: the rows of every restored table that
+ * kept its ID, in one transaction that never overwrites. A table restored
+ * as a new document (its old one is in the Trash, with its rows) and one
+ * not written are named with their reason. A failure here leaves the
+ * documents restored and writes no row; the run then ends failed and can be
+ * run again.
+ */
+async function restoreTableRows(report, dump, { store, tenantId }) {
+  const plan = tableRowsPlan(dump, report.items);
+  const byId = new Map(report.items.map((i) => [i.sourceDocumentId, i]));
+  const ids = new Set();
+  for (const table of plan.tables) {
+    const item = byId.get(table.sourceDocumentId);
+    const written =
+      ["created", "appended"].includes(item.result) ||
+      item.action === "skip-identical";
+    const now = item.documentId ?? item.targetDocumentId ?? null;
+    if (!written || now === null) table.result = "not-written";
+    else if (now !== table.sourceDocumentId) {
+      table.documentId = now;
+      table.result = "new-document";
+    } else if (!table.inDump) table.result = "no-rows";
+    else ids.add(now);
+  }
+  let applied = null;
+  if (ids.size)
+    try {
+      applied = await store.transaction(async (tx) => {
+        tx.write();
+        return applyTableRowsDump(tx, {
+          lines: dumpFileLines(dump.file),
+          tenantId,
+          documentIds: ids,
+        });
+      });
+    } catch (error) {
+      for (const table of plan.tables)
+        if (ids.has(table.sourceDocumentId)) table.result = "failed";
+      return {
+        ...plan,
+        result: "failed",
+        code:
+          typeof error?.code === "string" ? error.code : "table-rows-failed",
+      };
+    }
+  const outcome = new Map(
+    (applied?.documents ?? []).map((d) => [d.documentId, d]),
+  );
+  for (const table of plan.tables) {
+    if (!ids.has(table.sourceDocumentId)) continue;
+    const d = outcome.get(table.sourceDocumentId);
+    if (d && !d.reason) {
+      table.result = "restored";
+      table.rows = d.rows;
+    } else {
+      table.result = "skipped";
+      table.reason = d?.reason ?? "document-missing";
+    }
+  }
+  return {
+    ...plan,
+    result: "applied",
+    restored: applied?.restored ?? { stores: 0, rows: 0, links: 0, changes: 0 },
   };
 }
 
@@ -805,10 +1002,14 @@ async function withOperator({ args, config, cwd, deps, now }, work) {
         ? { administratorEvidence: deps.administratorEvidence }
         : {}),
     });
-    return await work(restores, {
-      actor,
-      requestId: `restore-${randomUUID()}`,
-    });
+    return await work(
+      restores,
+      {
+        actor,
+        requestId: `restore-${randomUUID()}`,
+      },
+      { store, tenantId: identityConfig.tenantId },
+    );
   } finally {
     await store.close();
   }
@@ -885,22 +1086,50 @@ export async function runRestoreCli({
   }
   if (args.test) return runRestoreTest(operator, { commit, failure });
   const request = await readRestoreRequest(args, cwd);
-  return withOperator(operator, (restores, who) =>
-    args.apply
-      ? restores.apply({
-          ...request,
-          ...who,
-          expectedPlanDigest: args.expectPlan,
+  // DG-594: a table's definition comes back with its rows, or empty only
+  // when the operator says so.
+  const tables = request.backup.items.some((i) => i.entry?.kind === "table");
+  if (tables && args.tableRows === null && !args.withoutTableRows)
+    throw new RestoreCliError(
+      "table-rows-required",
+      "The selection holds tables. Name the nightly row dump with --table-rows <dump> so their rows come back too (docs/managed-runbooks.md, 8c), or pass --without-table-rows to restore the tables empty.",
+    );
+  if (!tables && args.tableRows !== null)
+    throw new RestoreCliError(
+      "table-rows-unused",
+      "The selection holds no table, so a row dump has nothing to restore. Leave out --table-rows.",
+    );
+  const dump =
+    tables && args.tableRows !== null
+      ? await readTableRowsDump(args.tableRows, {
+          cwd,
+          tenantId: request.backup.tenantId,
         })
-      : restores.preview({ ...request, ...who }),
-  );
+      : null;
+  return withOperator(operator, async (restores, who, database) => {
+    if (!args.apply) {
+      const report = await restores.preview({ ...request, ...who });
+      return dump
+        ? { ...report, tableRows: tableRowsPlan(dump, report.items) }
+        : report;
+    }
+    const report = await restores.apply({
+      ...request,
+      ...who,
+      expectedPlanDigest: args.expectPlan,
+    });
+    return dump
+      ? { ...report, tableRows: await restoreTableRows(report, dump, database) }
+      : report;
+  });
 }
 
 /** Whether the run ends in a failure: a failed test, or an item a restore could not write. */
 export const restoreFailed = (result) =>
   result.test
     ? result.test.outcome === "failed"
-    : result.items.some((item) => item.result === "failed");
+    : result.items.some((item) => item.result === "failed") ||
+      result.tableRows?.result === "failed";
 
 if (
   process.argv[1] &&

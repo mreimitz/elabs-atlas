@@ -91,6 +91,12 @@ export function parsePurgePeriod(value) {
  *   statement. Nothing may refer to such a child (it is no parent here):
  *   a key into it refuses the run, even one this map names.
  *   A partition's copy of the key (`conparentid` set) is not listed.
+ * - `unlink` (DG-594): the child row is a kept row's index entry pointing
+ *   into the set (a kept table's link into a purged table). It is removed by
+ *   key in the set's one removal statement and blocks nothing; the kept row's
+ *   own data stays (a link cell keeps the linked row's name as text, RS-45
+ *   contract, section 4.2). It is never collected, so it never makes the
+ *   kept row's owner part of the set.
  *
  * A key into such a table that this map does not name refuses the whole run
  * (`purge-schema-unclassified`), so a new table can never be purged, or left
@@ -110,12 +116,13 @@ export const PURGE_FOREIGN_KEYS = Object.freeze({
   "documents.documents_published_as_fkey": "reference",
   // DG-584: a table's row store goes with its document: its rows (a
   // partitioned table, removed by store), its change log and its own link
-  // entries. A link of a kept table into a purged one blocks the purge.
+  // entries. DG-594: a kept table's link into a purged one no longer blocks
+  // the purge; its index entry goes and its cell keeps the name as text.
   "table_stores.table_stores_document_id_fkey": "owner",
   "table_rows.table_rows_store_id_fkey": "partition-owner",
   "table_row_changes.table_row_changes_store_id_fkey": "owner",
   "table_links.table_links_store_id_fkey": "owner",
-  "table_links.table_links_target_store_id_fkey": "reference",
+  "table_links.table_links_target_store_id_fkey": "unlink",
   // DG-557: the conversion's record of a chart goes with the chart or with
   // the document it was written in, whichever is purged first.
   "chart_conversions.chart_conversions_chart_fk": "cascade",
@@ -550,6 +557,7 @@ export async function readPurgeSchema(client) {
     ),
     assets: edges.filter((edge) => edge.use === "asset"),
     partitioned: edges.filter((edge) => edge.use === "partition-owner"),
+    unlinked: edges.filter((edge) => edge.use === "unlink"),
   };
 }
 
@@ -648,6 +656,21 @@ async function removeSet(client, schema) {
       `d${names.length} AS (DELETE FROM ${table(edge.child)} WHERE (${childKey}) IN (SELECT ${parentKey} FROM ${table(edge.parent)} p WHERE p.ctid IN (SELECT tid FROM ${SET} WHERE tbl=$${parent})) RETURNING 1)`,
     );
     names.push(edge.child);
+  }
+  // DG-594: kept rows' index entries into the set (`unlink`); a row the set
+  // itself holds is removed by its ctid above, never twice.
+  for (const edge of schema.unlinked ?? []) {
+    if (!tables.includes(edge.parent)) continue;
+    const parent = tables.indexOf(edge.parent) + 1;
+    const childKey = edge.childColumns.map(quote).join(",");
+    const parentKey = edge.parentColumns.map((c) => `p.${quote(c)}`).join(",");
+    const own = tables.includes(edge.child)
+      ? ` AND ctid NOT IN (SELECT tid FROM ${SET} WHERE tbl=$${tables.indexOf(edge.child) + 1})`
+      : "";
+    ctes.push(
+      `d${names.length} AS (DELETE FROM ${table(edge.child)} WHERE (${childKey}) IN (SELECT ${parentKey} FROM ${table(edge.parent)} p WHERE p.ctid IN (SELECT tid FROM ${SET} WHERE tbl=$${parent}))${own} RETURNING 1)`,
+    );
+    names.push(`${edge.child}:unlinked`);
   }
   const counts = names
     .map((_, i) => `(SELECT count(*) FROM d${i})::int AS c${i}`)

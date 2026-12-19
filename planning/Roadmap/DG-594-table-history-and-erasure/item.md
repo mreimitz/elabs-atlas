@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Table history, restore and erasure"
 description: "Every row change is kept 90 days with person, time and old value; a cell, a row or a whole table can be brought back to a moment; answers and rows can be erased for good with a receipt, once retention is decided."
 tags: ["roadmap", "DG-594"]
-timestamp: "2026-12-18T18:14:48Z"
-status: "planned"
+timestamp: "2026-12-19T11:15:00Z"
+status: "active"
 depends_on: ["DG-584"]
 mcp: "in-item"
 ---
@@ -25,7 +25,7 @@ A shared list without history loses trust the first time someone overwrites a co
 - [ ] Restore one cell or one row to a change; restore a table to a moment within 90 days as one new change (owner decision 42), shown first as a list of what changes
 - [ ] Deleted tables and workbooks wait in the Trash; restore brings back links where the other tables still exist, otherwise names as text
 - [ ] Changes older than 90 days are pruned daily in batches; the limit is an operator setting
-- [ ] Erasure (blocked until G-RETENTION is decided; if it is not decided when the rest is done, this milestone moves to a follow-up item): erase an answer or row for good, with its changes, link entries and entries in shown states, writing a receipt without content; "My answers" lets a person export and erase their own; an administrator can erase one person's answers seeing counts only; erased data in backups is re-erased after a restore from the receipts
+- [x] Erasure moved to a separate erasure item (its number is allocated once this item lands on main): G-RETENTION was not decided when the rest was built (plan 2026-12-18, risk "G-RETENTION is not decided")
 - [ ] The operator restore (`scripts/restore-managed.mjs`) brings a table's definition back together with its rows from the nightly row dump (DG-584, `docs/managed-runbooks.md` step 8c); until then `table` is an open kind in `server/managed/content-coverage.mjs`
 - [ ] MCP `table` `history` (a row's changes) and `restore` with `dryRun`
 
@@ -39,7 +39,7 @@ What a person does in this item: A row's changes, restore a cell, a row or the t
 | A row's changes | `table history {row}` |
 | Restore a cell, a row, a moment | `table restore {cell | row | moment}` with `dryRun` answering the list of what changes |
 | Trash and restore | `diagram_trash`, `deleted_restore` with the links rule |
-| Erasure | `table erase` (with G-RETENTION; moves with the milestone) |
+| Erasure | `table erase`, moved to the separate erasure item with the milestone |
 
 Skill: Adds history and restore to `references/tables.md`.
 

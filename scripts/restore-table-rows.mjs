@@ -81,10 +81,20 @@ const INSERT_CHANGES = `INSERT INTO public.table_row_changes(store_id, seq, row_
  * (FOR UPDATE, the lock every row write of table-rows.mjs waits for) before
  * it is checked, the fill is conditional on the store still being unused,
  * and no insert ignores a clash, so any race aborts the whole transaction.
+ *
+ * DG-594: `documentIds` (a Set), when given, restores only the stores of
+ * those documents; every other store line is passed over, neither written nor
+ * named in `skipped`. `documents` answers, per store considered, its
+ * document, whether it came back and how many rows it brought.
  */
-export async function applyTableRowsDump(tx, { lines, tenantId }) {
+export async function applyTableRowsDump(
+  tx,
+  { lines, tenantId, documentIds = null },
+) {
   const done = { stores: 0, rows: 0, links: 0, changes: 0 };
   const skipped = [];
+  const documents = [];
+  const rowsOf = new Map();
   const take = new Set();
   const seen = new Set();
   const rows = [],
@@ -104,6 +114,7 @@ export async function applyTableRowsDump(tx, { lines, tenantId }) {
       // A store comes once in a dump; a second line for it is a damaged dump.
       if (seen.has(o.id)) throw dumpInvalid();
       seen.add(o.id);
+      if (documentIds && !documentIds.has(o.documentId)) return;
       const doc = await tx.query(
         "SELECT 1 FROM public.documents d JOIN public.subjects s ON s.id = d.owner_id WHERE d.id = $1::uuid AND s.tenant_id = $2::uuid AND d.kind = 'table' AND d.deleted_at IS NULL",
         [o.documentId, tenantId],
@@ -171,9 +182,12 @@ export async function applyTableRowsDump(tx, { lines, tenantId }) {
             o.createdAt,
           ],
         );
+      const entry = { documentId: o.documentId, storeId: o.id, rows: 0 };
+      documents.push(reason ? { ...entry, reason } : entry);
       if (reason) skipped.push({ storeId: o.id, reason });
       else {
         take.add(o.id);
+        rowsOf.set(o.id, entry);
         done.stores++;
       }
     } else if (o.t === "row" && take.has(o.storeId)) {
@@ -191,6 +205,7 @@ export async function applyTableRowsDump(tx, { lines, tenantId }) {
         private_answer: o.privateAnswer,
       });
       done.rows++;
+      rowsOf.get(o.storeId).rows++;
       if (rows.length >= RESTORE_BATCH) await flush(tx, INSERT_ROWS, rows);
     } else if (o.t === "link" && take.has(o.storeId)) {
       // A link into a store that did not come back would break its key: it
@@ -240,7 +255,7 @@ export async function applyTableRowsDump(tx, { lines, tenantId }) {
     );
     if (wrong.rowCount) throw dumpInvalid();
   }
-  return { restored: done, skipped };
+  return { restored: done, skipped, documents };
 }
 
 const COUNTER = /^\d{1,19}$/;

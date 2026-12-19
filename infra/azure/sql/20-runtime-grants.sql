@@ -674,6 +674,11 @@ GRANT EXECUTE ON FUNCTION public.valid_catalog_metadata(jsonb) TO atlas_runtime;
 -- idempotency_results, and the invoker trigger guard_idempotency_result_delete
 -- (no EXECUTE needed) refuses deleting a younger row for every role.
 GRANT EXECUTE ON FUNCTION public.prune_idempotency_results(integer) TO atlas_runtime;
+-- DG-594 (schema 160): the daily job "table-changes" (table-changes-prune.mjs)
+-- deletes a table's changes older than the kept days only through this
+-- SECURITY DEFINER function, which refuses fewer than 90 days. atlas_runtime
+-- holds no DELETE on table_row_changes.
+GRANT EXECUTE ON FUNCTION public.prune_table_row_changes(integer, integer) TO atlas_runtime;
 -- DG-572 (schema 143): ten integrity triggers ask this function in their WHEN
 -- condition whether the transaction restores history from a backup. It answers
 -- yes only after the transaction wrote its own operator.restore.history audit

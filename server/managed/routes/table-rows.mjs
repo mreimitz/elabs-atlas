@@ -673,3 +673,7 @@ export const tableRowRoutes = defineRoutes([
     ),
   },
 ]);
+
+// DG-594: the history and restore routes (routes/table-history.mjs) take
+// their credential exactly as these routes do.
+export { DetailedError, deferredSession, rowsActor };

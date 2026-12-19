@@ -1,0 +1,541 @@
+// DG-594: the pure parts of a row's history and restore: walking the change
+// log back to a moment, the plan a restore writes, what a history shows, and
+// the routes' input and failure mapping. The database proof is
+// scripts/integration/managed-table-history.test.mjs.
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  createTableHistoryServices,
+  restorePlan,
+  rowsThen,
+  shownChange,
+} from "../../server/managed/table-history.mjs";
+// The exports added by the history polish (DG-594) are read through the
+// namespace, so this file still loads where they are missing and their tests
+// fail on an assertion.
+import * as history from "../../server/managed/table-history.mjs";
+import { composeManagedServices } from "../../server/managed/composition.mjs";
+import { createContentServices } from "../../server/managed/content-services.mjs";
+import { loadManagedConfig } from "../../server/managed/config.mjs";
+import { configInput } from "./helpers/identity-harness.mjs";
+import {
+  changesQuery,
+  restoreBody,
+  tableHistoryAdapter,
+  tableHistoryError,
+  tableHistoryRoutes,
+} from "../../server/managed/routes/table-history.mjs";
+import {
+  TABLE_LIMIT_DEFAULTS,
+  TableRowsError,
+} from "../../server/managed/table-rows.mjs";
+import { StoreError } from "../../server/managed/store-errors.mjs";
+
+const A = "00000000-0000-4000-8000-00000000000a";
+const B = "00000000-0000-4000-8000-00000000000b";
+const C = "00000000-0000-4000-8000-00000000000c";
+const D = "00000000-0000-4000-8000-00000000000d";
+
+test("rowsThen walks the log back: changes, adds and deletes undone", () => {
+  const current = new Map([
+    [A, { cells: { name: "Bea", size: 3 }, position: "2" }],
+    [B, { cells: { name: "new" }, position: "3" }],
+  ]);
+  // Newest first: B added, C deleted, A's size set, then A renamed and moved.
+  const log = [
+    { row_id: B, before: null, after: { name: "new", "@position": "3" } },
+    {
+      row_id: C,
+      before: { name: "gone", "@position": "4" },
+      after: null,
+    },
+    { row_id: A, before: { size: null }, after: { size: 3 } },
+    {
+      row_id: A,
+      before: { name: "Ada", "@position": "1" },
+      after: { name: "Bea", "@position": "2" },
+    },
+  ];
+  const then = rowsThen(log, current);
+  assert.deepEqual(then.get(A), {
+    exists: true,
+    cells: { name: "Ada", "@position": "1" },
+  });
+  assert.deepEqual(then.get(B), { exists: false, cells: {} });
+  assert.deepEqual(then.get(C), {
+    exists: true,
+    cells: { name: "gone", "@position": "4" },
+  });
+});
+
+test("restorePlan changes exactly the rows that differ, never a private answer", () => {
+  const current = new Map([
+    [A, { cells: { name: "Bea" }, position: "2", version: 4 }],
+    [B, { cells: { name: "new" }, position: "3", version: 1 }],
+    [C, { cells: { name: "same" }, position: "5", version: 7 }],
+    [D, { cells: { secret: "x" }, position: "6", version: 1, private: true }],
+  ]);
+  const then = new Map([
+    [
+      A,
+      { exists: true, cells: { name: "Ada", old: "kept", "@position": "1" } },
+    ],
+    [B, { exists: false, cells: {} }],
+    // Changed and changed back: nothing to do.
+    [C, { exists: true, cells: { name: "same", "@position": "5" } }],
+    [D, { exists: false, cells: {} }],
+    [
+      "00000000-0000-4000-8000-0000000000ee",
+      { exists: true, cells: { name: "back", old: "x", "@position": "9" } },
+    ],
+  ]);
+  const plan = restorePlan({
+    ids: [A, B, C, D, "00000000-0000-4000-8000-0000000000ee"],
+    current,
+    then,
+    keys: ["name"],
+  });
+  assert.deepEqual(plan.change, [
+    { id: A, version: 4, cells: { name: "Ada" }, position: "1" },
+  ]);
+  assert.deepEqual(plan.remove, [{ id: B, version: 1 }]);
+  // A removed column's cell ("old") never comes back.
+  assert.deepEqual(plan.add, [
+    {
+      id: "00000000-0000-4000-8000-0000000000ee",
+      position: "9",
+      cells: { name: "back" },
+    },
+  ]);
+  assert.deepEqual(
+    plan.list.map((r) => [r.rowId, r.action]),
+    [
+      [A, "change"],
+      [B, "delete"],
+      ["00000000-0000-4000-8000-0000000000ee", "add"],
+    ],
+  );
+  assert.deepEqual(plan.list[0].cells, { name: { now: "Bea", then: "Ada" } });
+  assert.deepEqual(plan.list[0].position, { now: "2", then: "1" });
+});
+
+test("a private answer deleted since stays deleted: never listed or added back", () => {
+  const E = "00000000-0000-4000-8000-0000000000ee";
+  // Newest first: the private answer D deleted, A renamed; then the private
+  // answer E's add and its rename (it exists now, so it is skipped anyway).
+  const log = [
+    {
+      row_id: D,
+      before: { name: "SECRET", "@position": "6", "@private": true },
+      after: null,
+    },
+    { row_id: A, before: { name: "Ada" }, after: { name: "Bea" } },
+    { row_id: E, before: null, after: { name: "x", "@private": true } },
+  ];
+  const current = new Map([
+    [A, { cells: { name: "Bea" }, position: "2", version: 2 }],
+  ]);
+  const then = rowsThen(log, current);
+  assert.equal(then.get(D).exists, true);
+  // The mark on the deleted row's state then is enough: it never comes back
+  // and is never listed.
+  const alone = restorePlan({ ids: [D, A], current, then, keys: ["name"] });
+  assert.deepEqual(alone.add, [], "a private answer is never added back");
+  assert.deepEqual(
+    alone.list.map((r) => [r.rowId, r.action]),
+    [[A, "change"]],
+  );
+  // The rows a log marks private, on either side of any change.
+  assert.equal(typeof history.privateRows, "function", "privateRows exported");
+  assert.equal(history.PRIVATE_KEY, "@private");
+  assert.deepEqual([...history.privateRows(log)].sort(), [D, E]);
+  // A row marked only on another change (its state then carries no mark):
+  // still left alone through privateIds.
+  const unmarkedThen = new Map(then);
+  unmarkedThen.set(D, { exists: true, cells: { name: "SECRET" } });
+  const byIds = restorePlan({
+    ids: [D, A],
+    current,
+    then: unmarkedThen,
+    keys: ["name"],
+    privateIds: history.privateRows(log),
+  });
+  assert.deepEqual(byIds.add, []);
+  assert.deepEqual(
+    byIds.list.map((r) => [r.rowId, r.action]),
+    [[A, "change"]],
+  );
+  // A deleted row without the mark comes back, as before.
+  const plainLog = [
+    { row_id: C, before: { name: "c", "@position": "4" }, after: null },
+  ];
+  const back = restorePlan({
+    ids: [C],
+    current: new Map(),
+    then: rowsThen(plainLog, new Map()),
+    keys: ["name"],
+    privateIds: history.privateRows(plainLog),
+  });
+  assert.deepEqual(back.add, [{ id: C, position: "4", cells: { name: "c" } }]);
+});
+
+test("restorePlan for one cell leaves the position and other cells alone", () => {
+  const current = new Map([
+    [A, { cells: { name: "Bea", size: 3 }, position: "2", version: 2 }],
+  ]);
+  const then = new Map([
+    [A, { exists: true, cells: { name: "Ada", "@position": "1" } }],
+  ]);
+  const plan = restorePlan({
+    ids: [A],
+    current,
+    then,
+    keys: ["name"],
+    position: false,
+  });
+  assert.deepEqual(plan.change, [
+    { id: A, version: 2, cells: { name: "Ada" } },
+  ]);
+  assert.equal(plan.list[0].position, undefined);
+  // A cell empty then is emptied.
+  const emptied = restorePlan({
+    ids: [A],
+    current,
+    then,
+    keys: ["size"],
+    position: false,
+  });
+  assert.deepEqual(emptied.change, [
+    { id: A, version: 2, cells: { size: null } },
+  ]);
+});
+
+test("shownChange shows only the visible columns, the position apart", () => {
+  const row = {
+    seq: "7",
+    at: "2026-12-18T10:00:00.000Z",
+    actor: "u1",
+    via: "form",
+    before: { name: "Ada", hidden: "secret", "@position": "1" },
+    after: { name: "Bea", hidden: null, "@position": "2" },
+  };
+  assert.deepEqual(shownChange(row, ["name"]), {
+    seq: 7,
+    at: "2026-12-18T10:00:00.000Z",
+    actor: "u1",
+    via: "form",
+    kind: "change",
+    before: { name: "Ada" },
+    after: { name: "Bea" },
+    position: { before: "1", after: "2" },
+  });
+  const removed = shownChange(
+    { ...row, before: { hidden: "secret" }, after: { hidden: null } },
+    ["name"],
+  );
+  assert.deepEqual([removed.before, removed.after], [{}, {}]);
+  const added = shownChange(
+    { ...row, before: null, after: { name: "Ada", "@position": "1" } },
+    ["name"],
+  );
+  assert.equal(added.kind, "add");
+  assert.equal(added.before, null);
+  assert.equal(added.position, undefined);
+});
+
+test("restoreBody takes exactly one target and the scope's ids", () => {
+  assert.deepEqual(restoreBody({ scope: "table", at: "2026-12-18T10:00Z" }), {
+    scope: "table",
+    at: "2026-12-18T10:00Z",
+    dryRun: false,
+  });
+  assert.deepEqual(
+    restoreBody({ scope: "cell", rowId: A, key: "name", seq: 3, dryRun: true }),
+    { scope: "cell", rowId: A, key: "name", seq: 3, dryRun: true },
+  );
+  for (const body of [
+    null,
+    [],
+    { scope: "table" },
+    { scope: "table", seq: 1, at: "2026-12-18T10:00Z" },
+    { scope: "row", at: "2026-12-18T10:00Z", rowId: A },
+    { scope: "row", seq: 1 },
+    { scope: "cell", rowId: A, seq: 1 },
+    { scope: "table", rowId: A, seq: 1 },
+    { scope: "cell", rowId: "x", key: "name", seq: 1 },
+    { scope: "cell", rowId: A, key: "1bad", seq: 1 },
+    { scope: "table", seq: -1 },
+    { scope: "table", seq: 1.5 },
+    { scope: "table", seq: 1, basedOn: "2" },
+    { scope: "table", seq: 1, dryRun: "yes" },
+    { scope: "table", seq: 1, extra: true },
+    { scope: "everything", seq: 1 },
+  ])
+    assert.throws(
+      () => restoreBody(body),
+      { status: 400 },
+      JSON.stringify(body),
+    );
+});
+
+test("changesQuery pages at most 100 changes", () => {
+  assert.deepEqual(changesQuery("/x"), {});
+  assert.deepEqual(changesQuery("/x?before=12&limit=100"), {
+    before: 12,
+    limit: 100,
+  });
+  for (const target of [
+    "/x?limit=101",
+    "/x?limit=0",
+    "/x?before=-1",
+    "/x?before=1&before=2",
+    "/x?other=1",
+  ])
+    assert.throws(() => changesQuery(target), { status: 400 }, target);
+});
+
+test("tableHistoryError maps restore refusals to existing contract codes", () => {
+  assert.deepEqual(
+    pick(tableHistoryError(new TableRowsError("restore-too-old"))),
+    [409, "conflict"],
+  );
+  assert.deepEqual(
+    pick(tableHistoryError(new TableRowsError("row-absent-then"))),
+    [409, "conflict"],
+  );
+  const capacity = tableHistoryError(
+    new TableRowsError("capacity-exceeded", {
+      limit: "rowsPerRestore",
+      max: 5000,
+    }),
+  );
+  assert.deepEqual(pick(capacity), [429, "capacity-exceeded"]);
+  assert.deepEqual(capacity.details, { limit: "rowsPerRestore", max: 5000 });
+  assert.deepEqual(
+    pick(tableHistoryError(new TableRowsError("cell-changed", { rows: [] }))),
+    [409, "cell-changed"],
+  );
+  assert.deepEqual(pick(tableHistoryError(new StoreError("forbidden"))), [
+    403,
+    "forbidden",
+  ]);
+});
+
+test("the adapter needs both services and the routes are the contract's", () => {
+  assert.throws(() => tableHistoryAdapter({ tableHistory: { changes() {} } }));
+  const adapter = tableHistoryAdapter({
+    tableHistory: { changes: async (x) => x, restore: async (x) => x },
+  });
+  assert.deepEqual(Object.keys(adapter), ["changes", "restore"]);
+  assert.deepEqual(
+    tableHistoryRoutes.map((r) => [r.name, r.method, r.path]),
+    [
+      [
+        "table-row-changes",
+        "GET",
+        "/api/v1/tables/{tableId}/rows/{rowId}/changes",
+      ],
+      ["table-restore", "POST", "/api/v1/tables/{tableId}/restore"],
+    ],
+  );
+});
+
+// The restore limits are operator settings read as the other table limits:
+// environment, then configuration, then composition, then the history
+// services. None set keeps the defaults (50,000 changes, 5,000 rows,
+// 100,000,000 bytes).
+test("ATLAS_TABLE_*_PER_RESTORE reach the history services through config and composition", async () => {
+  assert.equal(TABLE_LIMIT_DEFAULTS.changesPerRestore, 50_000);
+  assert.equal(TABLE_LIMIT_DEFAULTS.rowsPerRestore, 5_000);
+  assert.equal(TABLE_LIMIT_DEFAULTS.bytesPerRestore, 100_000_000);
+  const composedWith = async (env) => {
+    const { tableLimits } = loadManagedConfig(env, {
+      requireDist: false,
+    }).services;
+    let given = null;
+    const composed = composeManagedServices({
+      services: {
+        identity: configInput,
+        cursorKeys: `k1:${"A".repeat(43)}`,
+        ...(tableLimits ? { tableLimits } : {}),
+      },
+      clock: () => Date.parse("2026-12-19T12:00:00Z"),
+      logger: () => {},
+      seams: {
+        store: {
+          ready: async () => true,
+          read: async () => ({ rows: [] }),
+          transaction: async () => ({ rows: [] }),
+          close: async () => {},
+        },
+        createTableHistoryServices: (config) => {
+          given = config;
+          return createTableHistoryServices(config);
+        },
+      },
+    });
+    await composed.close();
+    assert.ok(given, "composition built the history services");
+    return given.tableLimits;
+  };
+  const set = await composedWith({
+    ATLAS_TABLE_CHANGES_PER_RESTORE: "7",
+    ATLAS_TABLE_ROWS_PER_RESTORE: "8",
+    ATLAS_TABLE_BYTES_PER_RESTORE: "9",
+  });
+  assert.equal(set.changesPerRestore, 7);
+  assert.equal(set.rowsPerRestore, 8);
+  assert.equal(set.bytesPerRestore, 9);
+  assert.equal(set.rowsPerTable, TABLE_LIMIT_DEFAULTS.rowsPerTable);
+  assert.deepEqual(history.RESTORE_LIMIT_NAMES, [
+    "changesPerRestore",
+    "rowsPerRestore",
+    "bytesPerRestore",
+  ]);
+  // None set: composition passes none, the services keep the defaults.
+  assert.equal(await composedWith({}), undefined);
+  // A malformed one stops the start; a set without a restore limit is refused.
+  assert.throws(
+    () =>
+      loadManagedConfig(
+        { ATLAS_TABLE_BYTES_PER_RESTORE: "1e6" },
+        { requireDist: false },
+      ),
+    /ATLAS_TABLE_BYTES_PER_RESTORE/,
+  );
+  const { bytesPerRestore: _dropped, ...partial } = TABLE_LIMIT_DEFAULTS;
+  assert.throws(
+    () =>
+      createTableHistoryServices({
+        context: { settings: { tenantId: A } },
+        tableLimits: partial,
+      }),
+    /bytesPerRestore/,
+  );
+});
+
+// The change at a moment is looked for only among the last
+// `changesPerRestore` + 1 changes: a range of change numbers on the log's
+// primary key, never the store's whole log.
+test("a restore to a moment reads only change numbers changeSeq - changesPerRestore to changeSeq", async () => {
+  assert.equal(
+    typeof history.restoreTarget,
+    "function",
+    "restoreTarget exported",
+  );
+  const asked = [];
+  const tx = {
+    query: async (text, values) => {
+      asked.push({ text, values });
+      return { rows: [{ too_old: false, future: false, next: "9950" }] };
+    },
+  };
+  const at = "2026-12-18T12:00:00Z";
+  const seq = await history.restoreTarget(tx, {
+    store: A,
+    changeSeq: 10_000,
+    to: { at },
+    changesPerRestore: 100,
+  });
+  assert.equal(seq, 9949, "the state right before the first change after it");
+  assert.equal(asked.length, 1);
+  const { text, values } = asked[0];
+  const bound = text.match(
+    /\bseq >= \$(\d+)::bigint AND seq <= \$(\d+)::bigint\b/,
+  );
+  assert.ok(bound, `the moment query bounds the change number: ${text}`);
+  assert.match(text, /WHERE store_id=\$1::uuid AND seq >= /);
+  assert.match(text, /ORDER BY seq LIMIT 1/);
+  assert.equal(values[0], A);
+  assert.equal(values[Number(bound[1]) - 1], 9_900);
+  assert.equal(values[Number(bound[2]) - 1], 10_000);
+  // A short log: the range starts at the first change.
+  asked.length = 0;
+  await history.restoreTarget(tx, {
+    store: A,
+    changeSeq: 40,
+    to: { at },
+    changesPerRestore: 100,
+  });
+  assert.equal(asked[0].values[Number(bound[1]) - 1], 1);
+  assert.equal(asked[0].values[Number(bound[2]) - 1], 40);
+  // No change after the moment among them: the state now.
+  const none = {
+    query: async () => ({
+      rows: [{ too_old: false, future: false, next: null }],
+    }),
+  };
+  assert.equal(
+    await history.restoreTarget(none, {
+      store: A,
+      changeSeq: 40,
+      to: { at },
+      changesPerRestore: 100,
+    }),
+    40,
+  );
+});
+
+// A table copy's rows count against the operator's workspace row limit
+// (`ATLAS_TABLE_ROWS_PER_WORKSPACE`), not the default one.
+test("a table copy through composition uses the operator's table limits", async () => {
+  const S = "00000000-0000-4000-8000-0000000000f1";
+  const copied = async (env) => {
+    const { tableLimits } = loadManagedConfig(env, {
+      requireDist: false,
+    }).services;
+    let copyTableRows = null;
+    const composed = composeManagedServices({
+      services: {
+        identity: configInput,
+        cursorKeys: `k1:${"A".repeat(43)}`,
+        ...(tableLimits ? { tableLimits } : {}),
+      },
+      clock: () => Date.parse("2026-12-19T12:00:00Z"),
+      logger: () => {},
+      seams: {
+        store: {
+          ready: async () => true,
+          read: async () => ({ rows: [] }),
+          transaction: async () => ({ rows: [] }),
+          close: async () => {},
+        },
+        createContentServices: (config) => {
+          copyTableRows = config.copyTableRows;
+          return createContentServices(config);
+        },
+      },
+    });
+    await composed.close();
+    assert.equal(typeof copyTableRows, "function", "composition wires copies");
+    let copy = null;
+    const tx = {
+      query: async (text, values) => {
+        if (/row_count > 0/.test(text)) return { rows: [{ id: S }] };
+        if (/^INSERT INTO table_stores/.test(text))
+          return { rows: [{ id: values[0] }] };
+        if (/^WITH t AS/.test(text)) {
+          copy = values;
+          return { rows: [{ empty_target: 1, applied: 1, rows: 0 }] };
+        }
+        throw new Error(`unexpected query: ${text.slice(0, 60)}`);
+      },
+    };
+    await copyTableRows({
+      tx,
+      actor: { id: B, credential: "session" },
+      fromDocumentId: C,
+      toDocumentId: D,
+      rows: "with",
+    });
+    assert.ok(copy, "the rows were copied");
+    // copyRows' fifth parameter: the workspace row limit.
+    return copy[4];
+  };
+  assert.equal(await copied({ ATLAS_TABLE_ROWS_PER_WORKSPACE: "7" }), 7);
+  assert.equal(await copied({}), TABLE_LIMIT_DEFAULTS.rowsPerWorkspace);
+});
+
+function pick(error) {
+  return [error.status, error.code];
+}

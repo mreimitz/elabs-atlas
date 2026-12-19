@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Forms and polls"
 description: "A form is a door to a table: it is published on its own with its own people, Atlas writes each answer into the table on the form's behalf, and the person who answers never gets a right on the table. A poll is a form with one question that shows totals."
 tags: ["roadmap", "DG-590"]
-timestamp: "2026-12-18T11:00:00Z"
+timestamp: "2026-12-19T13:15:00Z"
 status: "planned"
 depends_on: ["DG-588"]
 mcp: "in-item"
@@ -27,6 +27,7 @@ Owner request of 2026-12-17. The [forms paper](/Research/RS-45-user-tables/outpu
 - [ ] Publish form: everyone signed in (review) or chosen people (at once, in their Shared with me); after sending: own answer or own answer and totals; one answer per person; a question offering names from a private table is asked about, nothing preselected (fixed names or typed names)
 - [ ] `POST /forms/{id}/answers` with `form.answer`: writes the row in one transaction, marks `via_form`, `private_answer` when the table is not public; `once` by a unique key; `PUT` for one's own answer while open
 - [ ] Respondent page: questions, own answers with Change it, totals of choice questions computed by the server, the line "Bea Novak reads your answer with your name, and people she lets in."
+- [ ] A private answer's changes carry the mark DG-594 restores rely on: the change that adds, changes or deletes a private answer has `"@private": true` on each side (`after` and `before`), as `@position` is recorded; a DB test deletes a private answer and shows a table restore neither lists nor adds it back (DG-594 log, product call 1)
 - [ ] Close and open again; take back; Publish changes when the questions changed
 - [ ] Hidden names (decision 24): chosen before publishing; the owner sees answers without names; totals only from 5 answers or after closing; "names are not shown", never "anonymous"
 - [ ] A form gives no right on the table: no read path (search, lookups, history, export, MCP) opens for a respondent; raw-response tests for each

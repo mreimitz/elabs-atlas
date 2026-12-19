@@ -243,8 +243,16 @@ export const DB_SUITES = [
   "scripts/integration/managed-table-rows-dump.test.mjs",
   // DG-584: its own database; the rows API over HTTP and its rights.
   "scripts/integration/managed-table-rows-api.test.mjs",
+  // DG-594: its own database; a row's changes and restore over HTTP.
+  "scripts/integration/managed-table-history.test.mjs",
+  // DG-594: its own database; the table tool's history and restore over /mcp.
+  "scripts/integration/managed-mcp-table-history.test.mjs",
   // DG-584: its own database; the table kind through the document routes.
   "scripts/integration/managed-table.test.mjs",
+  // DG-594: its own database; a table in the Trash, its links and restore.
+  "scripts/integration/managed-table-trash.test.mjs",
+  // DG-594: its own database; the daily prune of a table's changes.
+  "scripts/integration/managed-table-changes-prune.test.mjs",
 ];
 
 /**

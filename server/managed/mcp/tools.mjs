@@ -814,6 +814,8 @@ export function createManagedTools({
   charts,
   // DG-584: the table row services (table-row-services.mjs).
   tableRows,
+  // DG-594: the table history services (table-history.mjs).
+  tableHistory,
   // DG-542: the whiteboard's verbs render and export.
   whiteboardExports,
   fileImports,
@@ -4560,8 +4562,11 @@ export function createManagedTools({
   tools.push(
     ...chartTools({ reads, writes, proposals, charts, personalRootId }),
   );
-  // DG-584: the table facade (describe, read, write) over the row services.
-  tools.push(...tableTools({ reads, proposals, tableRows, addresses }));
+  // DG-584: the table facade (describe, read, write) over the row services;
+  // DG-594: history and restore over the history services.
+  tools.push(
+    ...tableTools({ reads, proposals, tableRows, tableHistory, addresses }),
+  );
   // DG-205: asset view counts; DG-379: changed since the last visit.
   if (views)
     tools.push(

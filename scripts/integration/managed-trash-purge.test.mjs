@@ -869,7 +869,7 @@ test("Trash purge on PostgreSQL: off without a period, cutoff boundary, kept ref
   );
 
   await t.test(
-    "DG-584: a purged table takes its row store along (rows of the partitioned table by store, the change log, its links); a kept table's link into it keeps it",
+    "DG-584: a purged table takes its row store along (rows of the partitioned table by store, the change log, its links); DG-594: a kept table's link into it goes, its cells stay",
     async () => {
       const COLUMNS = [{ key: "Name", type: "text" }];
       const guard = async () => ({
@@ -948,19 +948,13 @@ test("Trash purge on PostgreSQL: off without a period, cutoff boundary, kept ref
         const preview = await purge({ now: at });
         return purge({ now: at, apply: true, expectPlan: preview.planDigest });
       };
-      // The kept table's link into it blocks the purge; nothing is removed.
-      const blocked = await run();
-      assert.equal(byId(blocked, gone.id).result, "skipped");
-      assert.equal(
-        byId(blocked, gone.id).reason,
-        "referenced:table_links.table_links_target_store_id_fkey",
-      );
-      assert.equal((await of(gone.storeId)).rows, 4);
-      await db.query("DELETE FROM table_links WHERE store_id=$1", [
-        keptTable.storeId,
-      ]);
+      // DG-594: the kept table's link into it no longer blocks the purge:
+      // its index entry goes with the purged store (counted apart), and the
+      // kept table's cells stay as they were (the name stays as text).
       const applied = await run();
       assert.equal(byId(applied, gone.id).result, "purged");
+      assert.equal(byId(applied, gone.id).rows["table_links:unlinked"], 1);
+      assert.equal(byId(applied, gone.id).rows.table_links, 1);
       assert.equal(await exists("documents", gone.id), false);
       assert.deepEqual(await of(gone.storeId), {
         stores: 0,

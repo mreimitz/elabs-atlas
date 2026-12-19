@@ -254,6 +254,8 @@ const VALID_INPUT = Object.freeze({
     body: { rows: [{ rowId: SOME_ID, version: 1, cells: {} }] },
   },
   "DELETE table-rows-delete": { body: { rows: [{ rowId: SOME_ID }] } },
+  // DG-594: a restore names its scope and the change to go back to.
+  "POST table-restore": { body: { scope: "table", seq: 1, dryRun: true } },
   "POST admin-announcements-send": { headers: ONE_TIME },
   "POST admin-announcements-home": { headers: ONE_TIME },
 });

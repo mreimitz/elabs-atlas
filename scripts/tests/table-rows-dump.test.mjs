@@ -541,6 +541,10 @@ test("a restore sets ISO dates, writes a new store with its tail, and never inse
   assert.deepEqual(report, {
     restored: { stores: 2, rows: 2, links: 0, changes: 2 },
     skipped: [],
+    documents: [
+      { documentId: id(1001), storeId: id(1), rows: 2 },
+      { documentId: id(1002), storeId: id(2), rows: 0 },
+    ],
   });
   assert.equal(
     tx.calls[0].sql,
@@ -569,6 +573,42 @@ test("a restore sets ISO dates, writes a new store with its tail, and never inse
   );
   assert.equal(lookups.length, 2);
   assert.ok(lookups.every((c) => /FOR UPDATE$/.test(c.sql)));
+});
+
+test("a restore limited to some documents passes every other store over, unwritten and unnamed", async () => {
+  const { lines } = await aDump();
+  const tx = restoreTx({ documents: [ours(1), ours(2)] });
+  const report = await applyTableRowsDump(tx, {
+    lines: linesOf(lines),
+    tenantId: tenant,
+    documentIds: new Set([id(1002)]),
+  });
+  assert.deepEqual(report, {
+    restored: { stores: 1, rows: 0, links: 0, changes: 0 },
+    skipped: [],
+    documents: [{ documentId: id(1002), storeId: id(2), rows: 0 }],
+  });
+  // Store 1 was never looked at, so nothing of it is locked or written.
+  assert.ok(
+    tx.calls.every(
+      (c) => !c.values.includes(id(1)) && !c.values.includes(id(1001)),
+    ),
+  );
+  // A skipped store says which document it was and why.
+  const none = await applyTableRowsDump(restoreTx(), {
+    lines: linesOf(lines),
+    tenantId: tenant,
+    documentIds: new Set([id(1001)]),
+  });
+  assert.deepEqual(none.documents, [
+    {
+      documentId: id(1001),
+      storeId: id(1),
+      rows: 0,
+      reason: "document-missing",
+    },
+  ]);
+  assert.deepEqual(none.restored, nothingRestored);
 });
 
 test("a store of another document or tenant, a document's other store and another tenant's document are never written", async () => {

@@ -278,6 +278,11 @@ const TABLE_ROW_OPERATIONS = Object.freeze([
   "changeTableRows",
   "deleteTableRows",
 ]);
+// DG-594: a row's changes and the restore take the rows API's credentials.
+const TABLE_HISTORY_OPERATIONS = Object.freeze([
+  "listTableRowChanges",
+  "restoreTable",
+]);
 const PERSONAL_API_KEY_OPERATIONS = Object.freeze([
   "getStoryRenderImage",
   "getChartRenderImage",
@@ -286,6 +291,7 @@ const PERSONAL_API_KEY_OPERATIONS = Object.freeze([
   "getDesignDraftPdf",
   // DG-584: the rows API of a table (contract section 6.2).
   ...TABLE_ROW_OPERATIONS,
+  ...TABLE_HISTORY_OPERATIONS,
 ]);
 
 /**
@@ -630,6 +636,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
       !HISTORY_ROUTES[route] &&
       !LOCK_ROUTES[route] &&
       !TABLE_ROW_ROUTES[route] &&
+      !TABLE_HISTORY_ROUTES[route] &&
       !PROJECT_ROUTES[route] &&
       !PRODUCT_ROUTES[route] &&
       !SHARED_ARRANGEMENT_ROUTES[route] &&
@@ -2521,8 +2528,10 @@ const TABLE_ROW_ROUTES = {
 
 test("DG-584 rows API: mounted, session or one API key, decided actions, the rows refusals", () => {
   const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
-  const rowOps = operations.filter((op) =>
-    op.path.startsWith("/api/v1/tables/"),
+  const rowOps = operations.filter(
+    (op) =>
+      op.path.startsWith("/api/v1/tables/") &&
+      !TABLE_HISTORY_OPERATIONS.includes(op.operationId),
   );
   assert.deepEqual(
     rowOps.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
@@ -2575,6 +2584,64 @@ test("DG-584 rows API: mounted, session or one API key, decided actions, the row
   assert.ok(mcp.facades.offered.includes("table"));
   for (const op of rowOps)
     assert.ok(tableTool.operations.includes(op.operationId), op.operationId);
+});
+
+// DG-594: a row's changes and the restore of a cell, a row or the table.
+const TABLE_HISTORY_ROUTES = {
+  "GET /api/v1/tables/{tableId}/rows/{rowId}/changes": "table-row-changes",
+  "POST /api/v1/tables/{tableId}/restore": "table-restore",
+};
+
+test("DG-594 history and restore: mounted, session or one API key, decided actions, the refusals, on the table tool", () => {
+  const sample = "0b8f6c1e-3a52-4d7e-9c41-5f2a7d9e1b30";
+  const ops = operations.filter((op) =>
+    TABLE_HISTORY_OPERATIONS.includes(op.operationId),
+  );
+  assert.deepEqual(
+    ops.map((op) => `${op.method.toUpperCase()} ${op.path}`).sort(),
+    Object.keys(TABLE_HISTORY_ROUTES).sort(),
+  );
+  for (const op of ops) {
+    const key = `${op.method.toUpperCase()} ${op.path}`;
+    const route = managedRoute(
+      op.path.replace(/\{[^}]+\}/g, sample),
+      op.method.toUpperCase(),
+    );
+    assert.equal(route?.name, TABLE_HISTORY_ROUTES[key], key);
+    assert.equal(op["x-status"], "implemented", key);
+    assert.equal(op["x-work-item"], "DG-594", key);
+    assert.deepEqual(
+      op.security,
+      [{ managedSession: [] }, { personalApiKey: [] }],
+      key,
+    );
+    assert.equal(
+      op["x-authorization-action"],
+      op.method === "get" ? "document.read" : "table.rows.write",
+      key,
+    );
+    for (const code of [400, 401, 403, 404, 409, 429, 500, 503])
+      assert.ok(op.responses[code], `${key}: ${code}`);
+    const refs = (op.parameters ?? []).map((p) => p.$ref).filter(Boolean);
+    if (op.method !== "get")
+      for (const name of ["Csrf", "Origin"])
+        assert.ok(refs.includes(`#/components/parameters/${name}`), key);
+  }
+  const restore = contract.paths["/api/v1/tables/{tableId}/restore"].post;
+  assert.match(
+    restore.description,
+    /changesPerRestore, bytesPerRestore or rowsPerRestore and max \(operator settings ATLAS_TABLE_CHANGES_PER_RESTORE, ATLAS_TABLE_BYTES_PER_RESTORE and ATLAS_TABLE_ROWS_PER_RESTORE/,
+  );
+  assert.deepEqual(schemas.TableRestore.properties.scope.enum, [
+    "cell",
+    "row",
+    "table",
+  ]);
+  const tableTool = contract["x-managed-mcp"].tools.find(
+    (tool) => tool.name === "table",
+  );
+  for (const operationId of TABLE_HISTORY_OPERATIONS)
+    assert.ok(tableTool.operations.includes(operationId), operationId);
 });
 
 const LOCK_ROUTES = {
@@ -3219,7 +3286,10 @@ test("personal API keys: the contract is exactly the mounted routes, models and 
     const op = operations.find((item) => item.operationId === operationId);
     // DG-584: the rows API's commands also take a key (acting as its
     // person); every other key operation is a read.
-    if (!TABLE_ROW_OPERATIONS.includes(operationId))
+    if (
+      !TABLE_ROW_OPERATIONS.includes(operationId) &&
+      operationId !== "restoreTable"
+    )
       assert.equal(op.method, "get", operationId);
     assert.ok(op.responses[401], operationId);
     assert.ok(op.responses[429], operationId);

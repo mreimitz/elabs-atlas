@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { stringify } from "yaml";
 import { BACKUP_MANIFEST_NAME } from "../../server/managed/backup-export-services.mjs";
@@ -12,6 +12,7 @@ import { createManagedReadServices } from "../../server/managed/read-services.mj
 import { CHART_STARTERS } from "../../src/spec/chart-starters.mjs";
 import { CORPORATE_THEME } from "../../src/themes/corporate/corporate-theme.mjs";
 import { PLAIN_DOCUMENT_DESIGN } from "../../src/themes/corporate/document-designs.mjs";
+import { runTableRowsDump } from "../backup-table-rows.mjs";
 import { withRestoreWorld } from "./helpers/restore-world.mjs";
 
 const sha = (b) => `sha256:${createHash("sha256").update(b).digest("hex")}`;
@@ -36,6 +37,9 @@ test("a restore brings back every kind of content, readable by the same people",
       lose,
       exportBackup,
       cli,
+      temp,
+      tenantId,
+      runtimeUrl,
     } = world;
     const operator = await person("Operator", [members, administrators]),
       carol = await person("Carol"),
@@ -173,6 +177,11 @@ test("a restore brings back every kind of content, readable by the same people",
       },
       whiteboard: { text: () => board },
       chart: { text: () => chart },
+      // DG-594: its rows come from the nightly row dump, below.
+      table: {
+        text: (t) =>
+          `table: 1\ntitle: ${t}\none: order\ncolumns:\n  - { key: no, label: Order, type: text }\n  - { key: days, label: Days, type: number }\nrows: { change: contributors }\nviews:\n  - { id: all, name: All orders, kind: grid }\n`,
+      },
       project: { text: (t) => project(t), personalOnly: true },
       product: { text: (t) => profile(t), personalOnly: true },
     };
@@ -356,6 +365,77 @@ test("a restore brings back every kind of content, readable by the same people",
       );
     const before = await state();
     const backup = await exportBackup("backup");
+
+    // DG-594: the team table has rows, a link and a change log in the row
+    // store, which the nightly row dump carries outside the git backup.
+    const teamTable = docs["table: team"].id,
+      storeId = randomUUID(),
+      rowIds = [randomUUID(), randomUUID(), randomUUID()];
+    await client.query(
+      "INSERT INTO table_stores(id, tenant_id, document_id) VALUES ($1,$2,$3)",
+      [storeId, tenantId, teamTable],
+    );
+    for (const [i, rowId] of rowIds.entries()) {
+      await client.query(
+        "INSERT INTO table_rows(store_id, id, position, cells, created_by, updated_by) VALUES ($1,$2,$3,$4,$5,$5)",
+        [storeId, rowId, i + 1, { no: `A-${i + 1}`, days: i }, bob.id],
+      );
+      await client.query(
+        "INSERT INTO table_row_changes(store_id, seq, row_id, actor, via, after) VALUES ($1,$2,$3,$4,'browser',$5)",
+        [storeId, i + 1, rowId, bob.id, { no: `A-${i + 1}`, days: i }],
+      );
+    }
+    await client.query(
+      "INSERT INTO table_links(store_id, row_id, column_key, target_store_id, target_row_id) VALUES ($1,$2,'next',$1,$3)",
+      [storeId, rowIds[0], rowIds[1]],
+    );
+    await client.query(
+      "UPDATE table_stores s SET row_count=3, change_seq=3, tail=3, bytes=(SELECT sum(octet_length(r.cells::text)) FROM table_rows r WHERE r.store_id=s.id) WHERE id=$1",
+      [storeId],
+    );
+    const rowStore = async () => ({
+      store: (
+        await client.query(
+          "SELECT id, row_count::int, change_seq::int, bytes::int, tail::int FROM table_stores WHERE document_id=$1",
+          [teamTable],
+        )
+      ).rows,
+      rows: (
+        await client.query(
+          "SELECT r.id, r.position::int, r.cells, r.created_by FROM table_rows r JOIN table_stores s ON s.id=r.store_id WHERE s.document_id=$1 ORDER BY r.position",
+          [teamTable],
+        )
+      ).rows,
+      changes: (
+        await client.query(
+          "SELECT c.seq::int, c.row_id, c.after FROM table_row_changes c JOIN table_stores s ON s.id=c.store_id WHERE s.document_id=$1 ORDER BY c.seq",
+          [teamTable],
+        )
+      ).rows,
+      links: (
+        await client.query(
+          "SELECT l.row_id, l.target_row_id FROM table_links l JOIN table_stores s ON s.id=l.store_id WHERE s.document_id=$1",
+          [teamTable],
+        )
+      ).rows,
+    });
+    const rowsBefore = await rowStore();
+    assert.equal(rowsBefore.rows.length, 3);
+    const rowsDir = join(temp, "rows");
+    await mkdir(rowsDir, { mode: 0o700 });
+    const dumped = await runTableRowsDump({
+      argv: ["--out-dir", rowsDir],
+      env: {
+        ATLAS_BACKUP_DATABASE_URL: runtimeUrl,
+        ATLAS_BACKUP_DATABASE_TLS: "disable",
+        ATLAS_BACKUP_TENANT_ID: tenantId,
+      },
+    });
+    assert.deepEqual(
+      [dumped.stores, dumped.rows, dumped.links, dumped.changes],
+      [1, 3, 1, 3],
+    );
+    const dump = join(rowsDir, dumped.file);
     const manifest = JSON.parse(
       await readFile(join(backup, BACKUP_MANIFEST_NAME), "utf8"),
     );
@@ -363,8 +443,14 @@ test("a restore brings back every kind of content, readable by the same people",
     assert.equal(manifest.items.length, Object.keys(docs).length + 1);
     await lose(Object.values(docs));
     assert.deepEqual(await state(), {});
+    assert.deepEqual((await rowStore()).store, []);
 
-    const preview = await cli(operator, ["--all"], backup);
+    // A selection with tables names the row dump, or says it wants them empty.
+    await assert.rejects(cli(operator, ["--all"], backup), {
+      code: "table-rows-required",
+    });
+    const rowsFrom = ["--table-rows", dump];
+    const preview = await cli(operator, ["--all", ...rowsFrom], backup);
     const nameOf = (id) =>
       id === template.id
         ? "the kept template"
@@ -388,11 +474,44 @@ test("a restore brings back every kind of content, readable by the same people",
       [{ name: "the kept template", action: "skip-identical" }],
       "everything is planned to come back as it was",
     );
+    const tableKeys = Object.keys(docs).filter((k) => k.startsWith("table: "));
+    const tableRows = (report) =>
+      Object.fromEntries(
+        report.tableRows.tables.map((t) => [
+          nameOf(t.sourceDocumentId),
+          [t.result ?? null, t.rows],
+        ]),
+      );
+    assert.deepEqual(
+      tableRows(preview),
+      Object.fromEntries(
+        tableKeys.map((k) => [k, [null, k === "table: team" ? 3 : 0]]),
+      ),
+      "the preview names each table's rows in the dump",
+    );
+    assert.deepEqual((await rowStore()).store, [], "a preview writes no row");
     const applied = await cli(
       operator,
-      ["--all", "--apply", "--expect-plan", preview.planDigest],
+      ["--all", ...rowsFrom, "--apply", "--expect-plan", preview.planDigest],
       backup,
     );
+    // The team table came back with its rows, its link and its change log.
+    assert.equal(applied.tableRows.result, "applied");
+    assert.deepEqual(
+      tableRows(applied),
+      Object.fromEntries(
+        tableKeys.map((k) =>
+          k === "table: team" ? [k, ["restored", 3]] : [k, ["no-rows", 0]],
+        ),
+      ),
+    );
+    assert.deepEqual(applied.tableRows.restored, {
+      stores: 1,
+      rows: 3,
+      links: 1,
+      changes: 3,
+    });
+    assert.deepEqual(await rowStore(), rowsBefore, "the rows as they were");
     assert.deepEqual(
       rows(applied)
         .filter((r) => r.result !== "created")
@@ -422,7 +541,7 @@ test("a restore brings back every kind of content, readable by the same people",
     for (const key of ["alpha", "beta", "system", "page", "host"])
       assert.ok(after[docs[key].id].pins > 0, `${key} keeps its references`);
     // Nothing is left to do: a second run writes nothing.
-    const again = await cli(operator, ["--all"], backup);
+    const again = await cli(operator, ["--all", ...rowsFrom], backup);
     assert.deepEqual(
       rows(again).filter((r) => r.action !== "skip-identical"),
       [],

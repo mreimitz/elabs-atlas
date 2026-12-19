@@ -105,6 +105,10 @@ import { createDatabaseJobLedger } from "./daily-jobs.mjs";
 import { createScheduler } from "./scheduler.mjs";
 import { pruneAccessMarks } from "./access-mark-prune.mjs";
 import { pruneRequestAnswers } from "./request-answer-prune.mjs";
+import {
+  pruneTableChanges,
+  TABLE_CHANGES_DAYS,
+} from "./table-changes-prune.mjs";
 import { recordDatabaseTelemetry } from "./db-telemetry.mjs";
 import { recordRestoreTestStatus } from "./restore-test-status.mjs";
 import { createChartConversionServices } from "./chart-conversion-services.mjs";
@@ -113,6 +117,8 @@ import { announceRelease as announceReleaseOnce } from "./release-announcement.m
 import { locksAdapter } from "./routes/locks.mjs";
 import { tableRowsAdapter } from "./routes/table-rows.mjs";
 import { createTableRowServices } from "./table-row-services.mjs";
+import { tableHistoryAdapter } from "./routes/table-history.mjs";
+import { createTableHistoryServices } from "./table-history.mjs";
 // Also registers the DG-204 `editing.lock` revision hook.
 import { createLockServices } from "./lock-services.mjs";
 import { exportRecordsAdapter } from "./routes/export-records.mjs";
@@ -875,6 +881,7 @@ export async function copyTableRows({
   toDocumentId,
   rows,
   tenantId,
+  limits,
 }) {
   if (rows !== "with") return;
   const { rows: found } = await tx.query(
@@ -892,6 +899,8 @@ export async function copyTableRows({
       toStoreId: storeId,
       actorId: actor.id,
       via: actor.credential === "api-key" ? "mcp" : "browser",
+      // The operator's limits (`services.tableLimits`), else the defaults.
+      ...(limits ? { limits } : {}),
     });
   } catch (error) {
     // The contract's 429 for a workspace past its row limit; anything else stays a failure.
@@ -1479,7 +1488,12 @@ function composeWith({
             ? dependencies.catalog.readEntries({ actor, scope: "mine" })
             : null,
         // DG-584: a table copy's rows, in the copy's own transaction.
-        copyTableRows: (args) => copyTableRows({ ...args, tenantId }),
+        copyTableRows: (args) =>
+          copyTableRows({
+            ...args,
+            tenantId,
+            ...(services?.tableLimits ? { limits: services.tableLimits } : {}),
+          }),
       });
       const historyServices = (
         seams.createHistoryServices ?? createHistoryServices
@@ -1976,6 +1990,17 @@ function composeWith({
       dailyJobs.register("request-answers", () =>
         pruneRequestAnswers({ store }),
       );
+      // DG-594: a table's changes older than the kept days (the operator
+      // setting ATLAS_TABLE_CHANGES_DAYS, 90 by default and at least) are
+      // deleted here in bounded batches, never on a request; the floor is
+      // fixed in the database (migration 160, table-changes-prune.mjs).
+      dailyJobs.register("table-changes", () =>
+        pruneTableChanges({
+          store,
+          keepDays: services?.tableChangesDays ?? TABLE_CHANGES_DAYS.default,
+          log: (event) => logSafely(logger ?? (() => {}), event),
+        }),
+      );
       // DG-81: one db-telemetry line a day with the database's and the
       // growing tables' sizes and row estimates, no row content
       // (db-telemetry.mjs).
@@ -2166,6 +2191,19 @@ function composeWith({
         tableRows: (seams.createTableRowServices ?? createTableRowServices)({
           ...serviceConfig,
           cursorCodec: cursors.codec,
+          ...(services?.tableLimits
+            ? { tableLimits: services.tableLimits }
+            : {}),
+        }),
+      });
+      // DG-594: a row's changes (90 days) and restore, over the same row
+      // store and limits (the restore limits among them:
+      // ATLAS_TABLE_*_PER_RESTORE), written as new changes.
+      dependencies.tableHistory = tableHistoryAdapter({
+        tableHistory: (
+          seams.createTableHistoryServices ?? createTableHistoryServices
+        )({
+          ...serviceConfig,
           ...(services?.tableLimits
             ? { tableLimits: services.tableLimits }
             : {}),
@@ -2668,6 +2706,9 @@ function composeWith({
           tags: dependencies.tags,
           // DG-584: the table tool's rows (the rows API's own services).
           tableRows: dependencies.tableRows,
+          // DG-594: the table tool's history and restore (the history
+          // routes' own services).
+          tableHistory: dependencies.tableHistory,
           // DG-334: the tool groups remembered on the request's API key
           // (tools/list reads them, tools_enable writes them).
           toolGroups: createApiKeyToolGroups(serviceConfig),

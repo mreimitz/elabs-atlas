@@ -1,0 +1,791 @@
+import { StoreError } from "./store-errors.mjs";
+import { createServiceContext } from "./service-context.mjs";
+import { requireUuid } from "./facts.mjs";
+import { draftAccess, effectiveDocumentAccess } from "./policy.mjs";
+import { loadTable } from "../../src/spec/table-source.mjs";
+import { lru } from "./lru.mjs";
+import {
+  PLAIN_COLUMN_TYPES,
+  POSITION_KEY,
+  ROWS_PER_CALL,
+  TABLE_LIMIT_DEFAULTS,
+  TableRowsError,
+  deleteRows,
+  restoreRows,
+  setRows,
+} from "./table-rows.mjs";
+
+/**
+ * DG-594: a row's changes and restore, over the row store's change log
+ * (`table_row_changes`, migration 149; RS-45 contract, section 6.2:
+ * `GET /tables/{id}/rows/{rowId}/changes` and `POST /tables/{id}/restore`).
+ *
+ * History. A row's changes of the last 90 days (`HISTORY_DAYS`), newest
+ * first, in pages: who, when, through what (`via`: browser, mcp, form,
+ * import), and the old and new value of each cell the change touched.
+ * Rights: `document.read` on the table's head, as the rows API reads rows
+ * (table-row-services.mjs `readable`): someone who may not read the rows gets
+ * `not-found`. A history never shows a value the reader may not read: only
+ * the cells of the head definition's plain columns (`visibleKeys`), so a
+ * removed column's cells, which removing it keeps in the log
+ * (`removeColumnCells`), never show; and a private form answer has no
+ * history at all (`not-found`, as the rows API answers it: a row that does
+ * not exist), its removed cells included.
+ *
+ * Restore. Back to the table's state right after change number `seq` (the
+ * store's change sequence), or at a moment `at` (the state after the last
+ * change at or before it), within the 90 days: a cell, a row, or the whole
+ * table. Written as new changes through the row store's guarded statements,
+ * never by rewriting a change (the log is append-only), all in one
+ * transaction (decision 42: one restore is one new change). `dryRun`
+ * answers the list of what would change and writes nothing. `basedOn`, the
+ * change number a dry run answered, makes the real restore refuse with
+ * `cell-changed` when anything changed since that list was made.
+ *
+ * What a table restore does, per row changed since (and only those):
+ * - a row that exists now and then: its cells of the head definition's plain
+ *   columns and its position become what they were then (a cell empty then is
+ *   emptied); cells of columns that no longer exist are never brought back;
+ *   a row changed and changed back is not touched;
+ * - a row added since: deleted;
+ * - a row deleted since: added back with its id, position and plain cells of
+ *   then, with who first added it (when its add is still in the log) as its
+ *   creator;
+ * - a private form answer: never touched and never listed, and one deleted
+ *   since stays deleted. A row is a private answer when it is one now
+ *   (`private_answer`) or when any of its changes read carries
+ *   `"@private": true` (`PRIVATE_KEY`) on either side: whatever writes a
+ *   private answer's change (a form's answer, its deletion) marks it so, as
+ *   it records `@position`, because a deleted row's privacy lives nowhere
+ *   else.
+ *
+ * Rights: restore decides `table.rows.write` (as the rows API's writes do);
+ * a reader who may not change rows gets `forbidden`. With `rows.own`, someone
+ * below owner level restores only cells and rows they added (`not-own-row`,
+ * 403) and never a whole table (403): a table restore touches anyone's rows.
+ *
+ * Limits, each an operator setting (`config.tableLimits`, table-rows.mjs
+ * `TABLE_LIMIT_SETTINGS`): a restore reads at most `changesPerRestore`
+ * changes and at most `bytesPerRestore` bytes of cells (the JSON text of
+ * both sides of those changes and of the current cells of the rows they
+ * touch, counted in the database before any is read), and writes
+ * at most `rowsPerRestore` rows, else `capacity-exceeded` naming the limit.
+ * Finding the change at a moment reads at most `changesPerRestore` + 1
+ * changes, by change number on the log's primary key.
+ */
+
+export const HISTORY_DAYS = 90;
+export const HISTORY_PAGE_MAX = 100;
+export const HISTORY_PAGE_DEFAULT = 50;
+/** The limits of one restore, among the table limits (table-rows.mjs). */
+export const RESTORE_LIMIT_NAMES = Object.freeze([
+  "changesPerRestore",
+  "rowsPerRestore",
+  "bytesPerRestore",
+]);
+/** The key under which a private answer's change says it is one. */
+export const PRIVATE_KEY = "@private";
+
+const UTF8 = new TextDecoder("utf-8", { fatal: true });
+const notFound = () => new StoreError("not-found");
+const DEFINITION_CACHE_ENTRIES = 1024;
+const definitions = lru(DEFINITION_CACHE_ENTRIES);
+
+/** A dry run's answer, thrown to roll its transaction back. */
+class DryRunDone extends Error {
+  constructor(result) {
+    super("dry-run");
+    this.name = "DryRunDone";
+    this.result = result;
+  }
+}
+
+/** The first row-store error or dry-run answer in `error`'s cause chain, else `error`. */
+export function historyCause(error) {
+  let link = error;
+  for (let depth = 0; depth < 6 && link && typeof link === "object"; depth++) {
+    if (link instanceof TableRowsError || link instanceof DryRunDone)
+      return link;
+    link = link.cause;
+  }
+  return error;
+}
+
+// --- pure parts -----------------------------------------------------------------
+
+/** A JSON value as canonical text (object keys sorted), for comparing cells. */
+function canonical(value) {
+  if (value === undefined) return "null";
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonical).join(",")}]`;
+  return `{${Object.keys(value)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${canonical(value[k])}`)
+    .join(",")}}`;
+}
+const same = (a, b) => canonical(a ?? null) === canonical(b ?? null);
+
+/** `cells` with only `keys`, empty values left out. */
+function only(cells, keys) {
+  const out = {};
+  for (const k of keys)
+    if (cells && cells[k] !== undefined && cells[k] !== null) out[k] = cells[k];
+  return out;
+}
+
+/** The rows of `changes` marked a private answer on either side. */
+export function privateRows(changes) {
+  const ids = new Set();
+  for (const change of changes)
+    if (
+      change.before?.[PRIVATE_KEY] === true ||
+      change.after?.[PRIVATE_KEY] === true
+    )
+      ids.add(change.row_id);
+  return ids;
+}
+
+/**
+ * Each row's state right after change `seq`, walked back from now:
+ * `changes` are the store's changes after `seq` for these rows, newest
+ * first (`{ row_id, before, after }`); `current` maps a row id to its row
+ * now (`{ cells, position }`), absent when the row does not exist now.
+ * Answers a Map of row id to `{ exists, cells }`, where `cells` carries the
+ * position under `@position`. A change undone in turn: an add (no `before`)
+ * means the row did not exist; a delete (no `after`) means it existed with
+ * `before`, whole; any other change puts back each cell of its `before`
+ * (null: empty).
+ */
+export function rowsThen(changes, current) {
+  const state = new Map();
+  for (const [id, row] of current)
+    state.set(id, {
+      exists: true,
+      cells: { ...row.cells, [POSITION_KEY]: row.position },
+    });
+  for (const change of changes) {
+    const id = change.row_id;
+    if (!state.has(id)) state.set(id, { exists: false, cells: {} });
+    const s = state.get(id);
+    if (change.after == null && change.before != null)
+      state.set(id, { exists: true, cells: { ...change.before } });
+    else if (change.before == null) state.set(id, { exists: false, cells: {} });
+    else if (s.exists)
+      for (const [k, v] of Object.entries(change.before)) {
+        if (v === null) delete s.cells[k];
+        else s.cells[k] = v;
+      }
+  }
+  return state;
+}
+
+/**
+ * What restoring the rows of `ids` to `then` changes, in the row store's
+ * words, and the list a person is shown. `current` as in `rowsThen` (plus
+ * `version` and `private`), `keys` the plain columns' keys of the head
+ * definition, `position` whether positions are restored too. A private
+ * answer (one now, one in `privateIds`, or one whose state then says so) is
+ * never touched, listed or added back. Answers `{ list, change, remove, add
+ * }`.
+ */
+export function restorePlan({
+  ids,
+  current,
+  then,
+  keys,
+  position = true,
+  privateIds = new Set(),
+}) {
+  const list = [];
+  const change = [];
+  const remove = [];
+  const add = [];
+  for (const id of ids) {
+    const now = current.get(id) ?? null;
+    const was = then.get(id) ?? { exists: false, cells: {} };
+    if (now?.private || privateIds.has(id) || was.cells?.[PRIVATE_KEY] === true)
+      continue;
+    if (now && was.exists) {
+      const cells = {};
+      const shown = {};
+      for (const k of keys)
+        if (!same(now.cells[k], was.cells[k])) {
+          cells[k] = was.cells[k] ?? null;
+          shown[k] = { now: now.cells[k] ?? null, then: was.cells[k] ?? null };
+        }
+      const thenPosition = was.cells[POSITION_KEY];
+      const moved =
+        position &&
+        typeof thenPosition === "string" &&
+        thenPosition !== now.position;
+      if (!Object.keys(cells).length && !moved) continue;
+      change.push({
+        id,
+        version: now.version,
+        cells,
+        ...(moved ? { position: thenPosition } : {}),
+      });
+      list.push({
+        rowId: id,
+        action: "change",
+        cells: shown,
+        ...(moved
+          ? { position: { now: now.position, then: thenPosition } }
+          : {}),
+      });
+    } else if (now && !was.exists) {
+      remove.push({ id, version: now.version });
+      list.push({
+        rowId: id,
+        action: "delete",
+        cells: Object.fromEntries(
+          Object.entries(only(now.cells, keys)).map(([k, v]) => [
+            k,
+            { now: v, then: null },
+          ]),
+        ),
+      });
+    } else if (!now && was.exists) {
+      const cells = only(was.cells, keys);
+      add.push({ id, position: was.cells[POSITION_KEY], cells });
+      list.push({
+        rowId: id,
+        action: "add",
+        cells: Object.fromEntries(
+          Object.entries(cells).map(([k, v]) => [k, { now: null, then: v }]),
+        ),
+      });
+    }
+  }
+  return { list, change, remove, add };
+}
+
+/** A change as history answers it: only `keys`, the position apart. */
+export function shownChange(row, keys) {
+  const kind =
+    row.before == null ? "add" : row.after == null ? "delete" : "change";
+  const side = (cells) => (cells == null ? null : pick(cells, keys));
+  const out = {
+    seq: Number(row.seq),
+    at: new Date(row.at).toISOString(),
+    actor: row.actor,
+    via: row.via,
+    kind,
+    before: side(row.before),
+    after: side(row.after),
+  };
+  if (
+    kind === "change" &&
+    (row.before?.[POSITION_KEY] != null || row.after?.[POSITION_KEY] != null)
+  )
+    out.position = {
+      before: row.before[POSITION_KEY] ?? null,
+      after: row.after[POSITION_KEY] ?? null,
+    };
+  return out;
+}
+/** `cells` with only `keys` (null kept: an empty cell on that side). */
+function pick(cells, keys) {
+  const out = {};
+  for (const k of keys) if (Object.hasOwn(cells, k)) out[k] = cells[k];
+  return out;
+}
+
+const chunks = (items, size = ROWS_PER_CALL) => {
+  const out = [];
+  for (let i = 0; i < items.length; i += size)
+    out.push(items.slice(i, i + size));
+  return out;
+};
+
+const MOMENT =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?(?:Z|[+-]\d{2}:\d{2})$/;
+
+/**
+ * The change number a restore goes back to: `seq`, or the last change at or
+ * before `at`. Refused (`restore-too-old`) when the state then is older than
+ * the 90 days the log keeps; `invalid-input` past the last change or in the
+ * future. `changeSeq` is the store's last change, read under the store's
+ * lock.
+ *
+ * For `at`, the first change after it is looked for only among the last
+ * `changesPerRestore` + 1 changes (change numbers from `changeSeq -
+ * changesPerRestore` to `changeSeq`, a range of the primary key `(store_id,
+ * seq)`) and the 90 days. Every write locks the store's row first and, under
+ * that lock, gives its change both its number (`change_seq` + 1) and its time
+ * (`at`, `clock_timestamp()` at the insert, migration 149), so change numbers
+ * and times are assigned in the same order (unless the server's clock is set
+ * back): when the first change of that range is already after `at`, the
+ * restore would read more than `changesPerRestore` changes, which the caller
+ * refuses. Never a scan of the store's whole log.
+ */
+export async function restoreTarget(
+  tx,
+  { store, changeSeq, to, changesPerRestore },
+) {
+  if (to.at !== undefined) {
+    const from = Math.max(changeSeq - changesPerRestore, 1);
+    const { rows } = await tx.query(
+      `SELECT $2::timestamptz < now() - make_interval(days => $3) AS too_old,
+              $2::timestamptz > now() AS future,
+              (SELECT seq FROM table_row_changes
+                WHERE store_id=$1::uuid AND seq >= $4::bigint AND seq <= $5::bigint
+                  AND at > $2::timestamptz AND at >= now() - make_interval(days => $3)
+                ORDER BY seq LIMIT 1) AS next`,
+      [store, to.at, HISTORY_DAYS, from, changeSeq],
+    );
+    const r = rows[0];
+    if (r.future) throw new TableRowsError("invalid-input", { reason: "at" });
+    if (r.too_old) throw new TableRowsError("restore-too-old");
+    return r.next == null ? changeSeq : Number(r.next) - 1;
+  }
+  const seq = to.seq;
+  if (seq > changeSeq)
+    throw new TableRowsError("invalid-input", { reason: "seq" });
+  if (seq === changeSeq) return seq;
+  const { rows } = await tx.query(
+    "SELECT at >= now() - make_interval(days => $3) AS kept FROM table_row_changes WHERE store_id=$1::uuid AND seq=$2",
+    [store, seq + 1, HISTORY_DAYS],
+  );
+  if (!rows.length || !rows[0].kept)
+    throw new TableRowsError("restore-too-old");
+  return seq;
+}
+
+// --- services ---------------------------------------------------------------------
+
+export function createTableHistoryServices(config) {
+  const c = config.context ?? createServiceContext(config);
+  const tenantId = c.settings.tenantId;
+  const limits = config.tableLimits ?? TABLE_LIMIT_DEFAULTS;
+  // A limit missing from the operator's set would never stop a restore.
+  for (const name of RESTORE_LIMIT_NAMES)
+    if (!Number.isSafeInteger(limits[name]) || limits[name] < 1)
+      throw new TypeError(`tableLimits.${name} is a positive whole number.`);
+  // Test seam: runs inside a restore's transaction after its decision and
+  // before its first guarded statement.
+  const beforeWrite = config.beforeWrite ?? null;
+
+  /**
+   * The table, read as `actor` on its head (the rows API's rule):
+   * `{ f, d, table, columns }`; `not-found` for anyone who may not read its
+   * rows.
+   */
+  async function readable(tx, actor, state, documentId) {
+    const resource = { kind: "document", id: documentId };
+    const f = await c.load(tx, actor, state, "document.read", resource);
+    const d = f.documents?.[documentId];
+    if (!d || d.kind !== "table") throw notFound();
+    c.decide(f, actor, state.now, "document.read", {
+      ...resource,
+      revisionId: d.headRevisionId,
+    });
+    const access = effectiveDocumentAccess({
+      facts: f,
+      actor,
+      now: state.now,
+      documentId,
+    });
+    if (draftAccess(access, d, actor.id) === null) throw notFound();
+    const definition = await definitionOf(tx, d);
+    if (!definition) throw new TableRowsError("table-unreadable");
+    return { f, d, ...definition };
+  }
+
+  async function definitionOf(tx, d) {
+    const known = definitions.get(d.headRevisionId);
+    if (known !== undefined) return known;
+    const { rows } = await tx.query(
+      "SELECT source_bytes FROM revisions WHERE id=$1::uuid AND document_id=$2::uuid",
+      [d.headRevisionId, d.id],
+    );
+    if (!rows.length) throw notFound();
+    let loaded;
+    try {
+      loaded = loadTable(UTF8.decode(rows[0].source_bytes));
+    } catch {
+      loaded = null;
+    }
+    let definition = null;
+    if (loaded?.kind === "table" && loaded.source) {
+      const table = loaded.source;
+      definition = Object.freeze({
+        table,
+        columns: Object.freeze(
+          table.columns.filter((column) =>
+            PLAIN_COLUMN_TYPES.includes(column.type),
+          ),
+        ),
+      });
+    }
+    definitions.set(d.headRevisionId, definition);
+    return definition;
+  }
+
+  /**
+   * The column keys whose values this person may read: the plain columns of
+   * the head definition. (Columns hidden by rights come with DG-586; they
+   * leave this list.)
+   */
+  const visibleKeys = (columns) => columns.map((column) => column.key);
+
+  /** `table.rows.write` on the facts `readable` loaded: `{ ownOnly }`. */
+  function decideWrite(f, actor, state, d, table) {
+    const resource = {
+      kind: "document",
+      id: d.id,
+      revisionId: d.headRevisionId,
+    };
+    const rows = table.rows ?? {};
+    const decide = (ownRows) =>
+      c.decide(f, actor, state.now, "table.rows.write", resource, {
+        rows,
+        ownRows,
+      });
+    try {
+      decide(false);
+      return { ownOnly: false };
+    } catch (error) {
+      if (!(error instanceof StoreError) || error.code !== "not-found")
+        throw error;
+    }
+    if (rows.own === true)
+      try {
+        decide(true);
+        return { ownOnly: true };
+      } catch (error) {
+        if (!(error instanceof StoreError) || error.code !== "not-found")
+          throw error;
+      }
+    throw new StoreError("forbidden");
+  }
+
+  async function storeOf(tx, documentId) {
+    const { rows } = await tx.query(
+      "SELECT id FROM table_stores WHERE document_id=$1::uuid AND tenant_id=$2::uuid",
+      [documentId, tenantId],
+    );
+    return rows.length ? rows[0].id : null;
+  }
+
+  async function enter(tx, given) {
+    const state = await c.authenticate(tx, given, { deferred: true });
+    return { actor: state.actor, state };
+  }
+
+  function guardOf(tx, actor) {
+    return {
+      actorId: actor.id,
+      epoch: tx.policyEpoch,
+      credential: {
+        kind: actor.credential === "api-key" ? "api-key" : "session",
+        id: actor.sessionId,
+        version: actor.sessionVersion,
+      },
+    };
+  }
+  const viaOf = (actor) => (actor.credential === "api-key" ? "mcp" : "browser");
+
+  /** The row now: `{ cells, position, version, private }`, or null. */
+  async function rowsNow(tx, store, ids) {
+    const { rows } = await tx.query(
+      "SELECT id, cells, position::text AS position, version, private_answer FROM table_rows WHERE store_id=$1::uuid AND id = ANY($2::uuid[])",
+      [store, ids],
+    );
+    return new Map(
+      rows.map((r) => [
+        r.id,
+        {
+          cells: r.cells,
+          position: r.position,
+          version: r.version,
+          private: r.private_answer === true,
+        },
+      ]),
+    );
+  }
+
+  return Object.freeze({
+    /**
+     * One row's changes: `{ actor, documentId, rowId, before?, limit? }`,
+     * `before` the `nextBefore` of the previous page. Answers `{
+     * documentId, rowId, hiddenColumns, changes: [{ seq, at, actor, via,
+     * kind, before, after, position? }], nextBefore }`.
+     */
+    async changes(input) {
+      const documentId = requireUuid(input.documentId);
+      const rowId = requireUuid(input.rowId).toLowerCase();
+      const limit = input.limit ?? HISTORY_PAGE_DEFAULT;
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > HISTORY_PAGE_MAX)
+        throw new TableRowsError("invalid-input", { reason: "limit" });
+      const before = input.before ?? null;
+      if (before !== null && (!Number.isSafeInteger(before) || before < 1))
+        throw new TableRowsError("invalid-input", { reason: "before" });
+      try {
+        return await c.store.read(async (tx) => {
+          const { actor, state } = await enter(tx, input.actor);
+          const { columns } = await readable(tx, actor, state, documentId);
+          const store = await storeOf(tx, documentId);
+          if (!store) throw notFound();
+          const now = await rowsNow(tx, store, [rowId]);
+          // A row that does not exist now, or a private form answer, has no
+          // history to show (the rows API answers neither).
+          const row = now.get(rowId);
+          if (!row || row.private) throw notFound();
+          const keys = visibleKeys(columns);
+          const { rows } = await tx.query(
+            `SELECT seq, actor, via, before, after, at FROM table_row_changes
+              WHERE store_id=$1::uuid AND row_id=$2::uuid
+                AND at >= now() - make_interval(days => $3)
+                AND ($4::bigint IS NULL OR seq < $4::bigint)
+                AND (before IS NULL OR after IS NULL OR before ?| $5::text[] OR after ?| $5::text[] OR before ? '${POSITION_KEY}' OR after ? '${POSITION_KEY}')
+              ORDER BY seq DESC LIMIT $6`,
+            [store, rowId, HISTORY_DAYS, before, keys, limit + 1],
+          );
+          const page = rows.slice(0, limit);
+          return {
+            documentId,
+            rowId,
+            hiddenColumns: [],
+            changes: page.map((r) => shownChange(r, keys)),
+            nextBefore:
+              rows.length > limit ? Number(page[page.length - 1].seq) : null,
+          };
+        });
+      } catch (error) {
+        throw historyCause(error);
+      }
+    },
+
+    /**
+     * Restore: `{ actor, documentId, scope: "cell"|"row"|"table", rowId?,
+     * key?, seq?|at?, basedOn?, dryRun? }`. Answers `{ documentId, scope,
+     * toSeq, basedOn, changeSeq, rows: [{ rowId, action, cells: { key: {
+     * now, then } }, position? }], dryRun? }`: `basedOn` the change number the
+     * list was made on, `changeSeq` the last change written (null when
+     * nothing changes).
+     */
+    async restore(input) {
+      const documentId = requireUuid(input.documentId);
+      const scope = input.scope;
+      if (!["cell", "row", "table"].includes(scope))
+        throw new TableRowsError("invalid-input", { reason: "scope" });
+      const to = {};
+      if (input.at !== undefined && input.at !== null) {
+        if (
+          scope !== "table" ||
+          typeof input.at !== "string" ||
+          !MOMENT.test(input.at) ||
+          !Number.isFinite(Date.parse(input.at))
+        )
+          throw new TableRowsError("invalid-input", { reason: "at" });
+        to.at = input.at;
+      }
+      if (input.seq !== undefined && input.seq !== null) {
+        if (!Number.isSafeInteger(input.seq) || input.seq < 0)
+          throw new TableRowsError("invalid-input", { reason: "seq" });
+        to.seq = input.seq;
+      }
+      if ((to.at === undefined) === (to.seq === undefined))
+        throw new TableRowsError("invalid-input", { reason: "seq" });
+      const rowId =
+        scope === "table" ? null : requireUuid(input.rowId).toLowerCase();
+      const key = scope === "cell" ? input.key : null;
+      if (scope === "cell" && typeof key !== "string")
+        throw new TableRowsError("invalid-input", { reason: "key" });
+      const basedOn = input.basedOn ?? null;
+      if (basedOn !== null && (!Number.isSafeInteger(basedOn) || basedOn < 0))
+        throw new TableRowsError("invalid-input", { reason: "basedOn" });
+      const dryRun = input.dryRun === true;
+      try {
+        return await c.store.transaction(async (tx) => {
+          const { actor, state } = await enter(tx, input.actor);
+          const { f, d, table, columns } = await readable(
+            tx,
+            actor,
+            state,
+            documentId,
+          );
+          const { ownOnly } = decideWrite(f, actor, state, d, table);
+          // A table restore touches anyone's rows: not for someone limited
+          // to their own.
+          if (scope === "table" && ownOnly) throw new StoreError("forbidden");
+          const keys = visibleKeys(columns);
+          if (scope === "cell" && !keys.includes(key))
+            throw new TableRowsError("unknown-column", { key });
+          const store = await storeOf(tx, documentId);
+          // The store is locked first (after the transaction's policy lock,
+          // the guarded statements' own order): the list and the writes see
+          // one state, and no other write lands between them.
+          const locked = store
+            ? (
+                await tx.query(
+                  "SELECT change_seq FROM table_stores WHERE id=$1::uuid FOR NO KEY UPDATE",
+                  [store],
+                )
+              ).rows[0]
+            : null;
+          const changeSeq = locked ? Number(locked.change_seq) : 0;
+          if (basedOn !== null && basedOn !== changeSeq)
+            throw new TableRowsError("cell-changed", { rows: [] });
+          if (!store) {
+            if ((to.seq ?? 0) !== 0 && to.at === undefined)
+              throw new TableRowsError("invalid-input", { reason: "seq" });
+            if (rowId) throw notFound();
+            return {
+              documentId,
+              scope,
+              toSeq: 0,
+              basedOn: 0,
+              changeSeq: null,
+              rows: [],
+              ...(dryRun ? { dryRun: true } : {}),
+            };
+          }
+          const seq = await restoreTarget(tx, {
+            store,
+            changeSeq,
+            to,
+            changesPerRestore: limits.changesPerRestore,
+          });
+          if (changeSeq - seq > limits.changesPerRestore)
+            throw new TableRowsError("capacity-exceeded", {
+              limit: "changesPerRestore",
+              max: limits.changesPerRestore,
+            });
+          let current;
+          if (rowId) {
+            current = await rowsNow(tx, store, [rowId]);
+            const row = current.get(rowId);
+            if (!row || row.private) throw notFound();
+          }
+          // The bytes a restore reads, summed in the database before any is
+          // read here: the changes since (both sides) and the current cells
+          // of the rows they touch. Apart from the one row a row or cell
+          // restore checks above (at most `bytesPerRow`), a restore never
+          // reads more than `bytesPerRestore`. The CTE keeps only sizes, so
+          // the database holds no cell values while it sums.
+          const { rows: size } = await tx.query(
+            `WITH since AS (SELECT row_id,
+                    COALESCE(octet_length(before::text), 0) + COALESCE(octet_length(after::text), 0) AS bytes
+                  FROM table_row_changes
+                WHERE store_id=$1::uuid AND seq > $2::bigint AND ($3::uuid IS NULL OR row_id=$3::uuid))
+             SELECT (SELECT COALESCE(sum(bytes), 0) FROM since)
+                  + (SELECT COALESCE(sum(octet_length(r.cells::text)), 0) FROM table_rows r
+                      WHERE r.store_id=$1::uuid AND r.id IN (SELECT row_id FROM since))
+                  AS bytes`,
+            [store, seq, rowId],
+          );
+          if (Number(size[0].bytes) > limits.bytesPerRestore)
+            throw new TableRowsError("capacity-exceeded", {
+              limit: "bytesPerRestore",
+              max: limits.bytesPerRestore,
+            });
+          const { rows: log } = await tx.query(
+            `SELECT row_id, before, after FROM table_row_changes
+              WHERE store_id=$1::uuid AND seq > $2::bigint AND ($3::uuid IS NULL OR row_id=$3::uuid)
+              ORDER BY seq DESC`,
+            [store, seq, rowId],
+          );
+          const ids = [...new Set(log.map((r) => r.row_id))];
+          if (!rowId) current = await rowsNow(tx, store, ids);
+          const then = rowsThen(log, current);
+          if (rowId && !(then.get(rowId)?.exists ?? true))
+            throw new TableRowsError("row-absent-then");
+          const plan = restorePlan({
+            ids: rowId ? [rowId] : ids,
+            current,
+            then,
+            keys: scope === "cell" ? [key] : keys,
+            position: scope !== "cell",
+            privateIds: privateRows(log),
+          });
+          if (plan.list.length > limits.rowsPerRestore)
+            throw new TableRowsError("capacity-exceeded", {
+              limit: "rowsPerRestore",
+              max: limits.rowsPerRestore,
+            });
+          // Who first added each row that comes back: its add, if the log
+          // still has it.
+          const creators = new Map();
+          if (plan.add.length) {
+            const { rows } = await tx.query(
+              `SELECT DISTINCT ON (row_id) row_id, actor FROM table_row_changes
+                WHERE store_id=$1::uuid AND row_id = ANY($2::uuid[]) AND seq <= $3::bigint AND before IS NULL
+                ORDER BY row_id, seq DESC`,
+              [store, plan.add.map((r) => r.id), seq],
+            );
+            for (const r of rows) creators.set(r.row_id, r.actor);
+          }
+          if (beforeWrite) await beforeWrite(tx, { actor, documentId });
+          const guard = guardOf(tx, actor);
+          const via = viaOf(actor);
+          let last = null;
+          const wrote = (n) => {
+            if (n != null && Number.isFinite(n)) last = Math.max(last ?? 0, n);
+          };
+          for (const part of chunks(plan.remove))
+            wrote(
+              (
+                await deleteRows(tx, {
+                  storeId: store,
+                  guard,
+                  rows: part,
+                  via,
+                  ownOnly,
+                })
+              ).seq,
+            );
+          for (const part of chunks(plan.change))
+            wrote(
+              (
+                await setRows(tx, {
+                  storeId: store,
+                  guard,
+                  columns,
+                  rows: part,
+                  via,
+                  limits,
+                  ownOnly,
+                })
+              ).seq,
+            );
+          for (const part of chunks(plan.add))
+            wrote(
+              (
+                await restoreRows(tx, {
+                  storeId: store,
+                  guard,
+                  columns,
+                  rows: part.map((r) => ({
+                    ...r,
+                    createdBy: creators.get(r.id) ?? null,
+                  })),
+                  via,
+                  limits,
+                })
+              ).seq,
+            );
+          const result = {
+            documentId,
+            scope,
+            toSeq: seq,
+            basedOn: changeSeq,
+            changeSeq: last,
+            rows: plan.list,
+          };
+          if (dryRun) {
+            await tx.checkDeferredConstraints?.();
+            // Nothing written: no change number to answer.
+            throw new DryRunDone({ ...result, changeSeq: null, dryRun: true });
+          }
+          return result;
+        });
+      } catch (error) {
+        const cause = historyCause(error);
+        if (cause instanceof DryRunDone) return cause.result;
+        throw cause;
+      }
+    },
+  });
+}

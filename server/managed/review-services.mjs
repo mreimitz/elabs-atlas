@@ -5367,7 +5367,11 @@ export function createReviewServices(config) {
         submittedDocumentId: m.draftId,
         submittedRevisionId: m.draftRevisionId,
         expectedPublicationId: m.publicationId,
-        authorId: p.authorId,
+        // DG-611: in place, whoever wrote the member's revision is its author (a publication's
+        // author is its revision's, migration 001), not necessarily the package's publisher.
+        authorId: inFolder
+          ? await revisionAuthor(tx, m.draftRevisionId)
+          : p.authorId,
         tenantId,
         submittedTitle: target.title,
         submittedKind: target.kind,
@@ -5381,12 +5385,15 @@ export function createReviewServices(config) {
         kind: "proposal",
         id: member.id,
       });
+      // DG-611 (lead decision 2026-12-20): in place, the package was approved under the folder
+      // rule; each member needs only that the actor may edit the folder it lies in.
       requireDecision(
         authorizePublicationApprover({
           actor,
           proposalId: member.id,
           facts,
           now: state.now,
+          packageInPlace: inFolder,
         }),
       );
       await publishDocumentProposal(tx, actor, state, {
@@ -5415,10 +5422,13 @@ export function createReviewServices(config) {
     { p, m, comment, requestId, changes, profile, packaged, inFolder },
   ) {
     const draft = await documentRow(tx, m.draftId);
+    // DG-611 (lead decision 2026-12-20): a design system in a folder has no private draft (rule
+    // folder-design-system-in-place), so its new design need not be the publisher's own; any
+    // editor of the folders publishes it. Everywhere else the author must own the draft.
     if (
       !draft ||
       draft.deletedAt ||
-      draft.ownerId !== p.authorId ||
+      (!inFolder && draft.ownerId !== p.authorId) ||
       (draft.publishedAs ?? null) !== null
     )
       throw new StoreError("conflict");
@@ -5431,7 +5441,7 @@ export function createReviewServices(config) {
         submittedDocumentId: draft.id,
         submittedRevisionId: m.draftRevisionId,
         expectedPublicationId: null,
-        authorId: p.authorId,
+        authorId: await revisionAuthor(tx, m.draftRevisionId),
         tenantId: c.settings.tenantId,
         submittedTitle: draft.title,
         submittedKind: draft.kind,
@@ -5451,6 +5461,7 @@ export function createReviewServices(config) {
           proposalId: member.id,
           facts,
           now: state.now,
+          packageInPlace: true,
         }),
       );
       await publishDocumentProposal(tx, actor, state, {
@@ -5513,6 +5524,15 @@ export function createReviewServices(config) {
       { comment },
       { requestId, changes, profile, packaged },
     );
+  }
+  /**
+   * DG-611: who wrote revision `revisionId`, the author of the member proposal a design system
+   * in a folder publishes it through (a publication's author is its revision's, migration 001).
+   */
+  async function revisionAuthor(tx, revisionId) {
+    const r = await tx.revisions.get(revisionId);
+    if (!r) throw new StoreError("conflict");
+    return r.actorId;
   }
   /** One inbox entry per document that follows any of `members`, a migration first. */
   async function tellPackageFollowers(tx, actor, state, members) {

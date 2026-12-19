@@ -5,12 +5,14 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { test } from "node:test";
+import YAML from "yaml";
 import { tenantId } from "../tests/helpers/identity-harness.mjs";
 import {
   clearDesignResolutionCache,
   resolvePublications,
 } from "../../server/managed/design-resolution.mjs";
 import { packageWorld } from "./design-packages-fixture.mjs";
+import { call } from "./template-versions-fixture.mjs";
 
 test("DG-611 folder design systems on PostgreSQL", async (t) => {
   const d = await packageWorld(t);
@@ -46,6 +48,17 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
           [action],
         )
       ).rows.map((r) => ({ resourceId: r.resource_id, details: r.details })),
+    );
+  // The audit rows of `action` on any of `resourceIds`, whatever their details.
+  const auditsOn = (action, resourceIds) =>
+    w.store.read(
+      async (tx) =>
+        (
+          await tx.query(
+            "SELECT resource_id FROM audit_events WHERE action=$1 AND resource_id = ANY($2::uuid[])",
+            [action, resourceIds],
+          )
+        ).rows,
     );
   // Child, an inherited folder inside Brand (the Owner's restricted folder).
   const child = await w.store.transaction(
@@ -289,15 +302,21 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
           )
         ).rows,
     );
-  const publishIn = (who, documentId, headRevisionId, key = randomUUID()) =>
+  const publishIn = (
+    who,
+    documentId,
+    headRevisionId,
+    key = randomUUID(),
+    base = null,
+  ) =>
     w.review.publishFolderSystem({
       actor: who.actor,
       input: {
         targetDocumentId: documentId,
         submittedDocumentId: documentId,
         submittedRevisionId: headRevisionId,
-        expectedPublicationId: null,
-        summary: "First version",
+        expectedPublicationId: base,
+        summary: base === null ? "First version" : "Next version",
       },
       idempotencyKey: key,
       requestId: randomUUID(),
@@ -362,6 +381,28 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
         (row) => row.details?.packageDocumentId === system.documentId,
       );
       assert.ok(rows.length >= parts.length - 1, JSON.stringify(rows));
+      // Review fix round 1: exactly the approval's audit rows of the parts' proposals,
+      // publications and documents carry the package's details, every one of them and no other.
+      const memberIds = [
+        ...proposals
+          .filter((p) => p.submitted_document_id !== system.documentId)
+          .map((p) => p.id),
+        ...parts.filter((id) => id !== system.documentId),
+        ...(
+          await Promise.all(
+            parts
+              .filter((id) => id !== system.documentId)
+              .map(async (id) => (await w.record(id)).publicationId),
+          )
+        ),
+      ];
+      const onMembers = await auditsOn("publication.approve", memberIds);
+      assert.equal(rows.length, onMembers.length, JSON.stringify(rows));
+      assert.deepEqual(
+        rows.map((row) => row.resourceId).sort(),
+        onMembers.map((row) => row.resource_id).sort(),
+      );
+      assert.equal(rows.length % (parts.length - 1), 0, JSON.stringify(rows));
       for (const row of rows) {
         assert.equal(row.details.reason, "design-package");
         assert.equal(row.details.packageProposalId, packageProposal.id);
@@ -445,6 +486,149 @@ test("DG-611 folder design systems on PostgreSQL", async (t) => {
       assert.equal(hidden.status, 404, hidden.body);
       assert.equal(hidden.json.rule, undefined);
       assert.equal(await documents(), count);
+    },
+  );
+
+  // Review fix round 1 (owner decision 2026-12-19; lead decision 2026-12-20): every editor of the
+  // folder publishes a folder design system, not only its owner of record or the folder's owner.
+  // Carl contributes to Brand; the Owner owns Brand and the Author started the systems.
+  const carl = await w.employee("Carl");
+  await w.grant(w.brand, carl, "contributor");
+  const publishOver = (who, systemId, body, key = randomUUID()) =>
+    call(w.port, `/api/v1/design-systems/${systemId}/publish`, {
+      method: "POST",
+      headers: w.headers(who, {
+        "Content-Type": "application/json",
+        "Idempotency-Key": key,
+      }),
+      body: JSON.stringify(body),
+    });
+  // A save of `documentId` as `who` that changes its label only.
+  const relabel = async (who, documentId, label) => {
+    const { headRevisionId } = await w.record(documentId);
+    const text = YAML.parseDocument(await d.revisionText(headRevisionId));
+    text.set("label", label);
+    await d.saveDraft(who, documentId, text.toString());
+  };
+  const kindOf = (id) =>
+    w.store.read(
+      async (tx) =>
+        (await tx.query("SELECT kind FROM documents WHERE id=$1", [id]))
+          .rows[0].kind,
+    );
+  const publicationOf = (id) =>
+    w.store.read(
+      async (tx) =>
+        (
+          await tx.query(
+            "SELECT author_id, approver_id FROM publications WHERE id=$1",
+            [id],
+          )
+        ).rows[0],
+    );
+
+  await t.test(
+    "an editor who owns neither the folder nor the system publishes its next version, a changed design included: 201",
+    async () => {
+      const theme = (
+        await Promise.all(parts.map(async (id) => [id, await kindOf(id)]))
+      ).find(([, kind]) => kind === "theme")[0];
+      const [packageBefore, themeBefore] = [
+        await w.record(system.documentId),
+        await w.record(theme),
+      ];
+      await relabel(carl, theme, "Kopra theme, second");
+      await relabel(carl, system.documentId, "Kopra, second");
+      const { headRevisionId } = await w.record(system.documentId);
+      const response = await publishOver(carl, system.documentId, {
+        submittedRevisionId: headRevisionId,
+        expectedPublicationId: packageBefore.publicationId,
+        summary: "Second version",
+      });
+      assert.equal(response.status, 201, response.body);
+      assert.equal(response.json.documentId, system.documentId);
+      const [packageAfter, themeAfter] = [
+        await w.record(system.documentId),
+        await w.record(theme),
+      ];
+      assert.notEqual(packageAfter.publicationId, packageBefore.publicationId);
+      assert.notEqual(themeAfter.publicationId, themeBefore.publicationId);
+      assert.equal(themeAfter.folderId, w.brand.id);
+      assert.equal(
+        (await publicationOf(themeAfter.publicationId)).approver_id,
+        carl.actor.id,
+      );
+      assert.deepEqual(await designSectionIds(), sectionsBefore);
+    },
+  );
+
+  await t.test(
+    "an editor publishes the first version of a system a colleague started, its new designs included: 201",
+    async () => {
+      const earlier = await idsIn(w.brand.id);
+      const lumen = await d.draftOf(w.author, {
+        newPackage: { name: "lumen", label: "Lumen" },
+        folderId: w.brand.id,
+      });
+      const fresh = (await idsIn(w.brand.id)).filter(
+        (id) => !earlier.includes(id),
+      );
+      assert.equal(fresh.length, 4, "the package and its three parts");
+      // A person proposes a revision they wrote: Carl saves the package's head first.
+      await relabel(carl, lumen.documentId, "Lumen, by an editor");
+      const { headRevisionId } = await w.record(lumen.documentId);
+      const response = await publishOver(carl, lumen.documentId, {
+        submittedRevisionId: headRevisionId,
+        expectedPublicationId: null,
+        summary: "First version",
+      });
+      assert.equal(response.status, 201, response.body);
+      for (const id of fresh) {
+        const record = await w.record(id);
+        assert.equal(record.folderId, w.brand.id, id);
+        assert.notEqual(record.publicationId, null, id);
+        const pub = await publicationOf(record.publicationId);
+        assert.equal(pub.approver_id, carl.actor.id, id);
+        // A design keeps the author who wrote it; the package's head is Carl's.
+        assert.equal(
+          pub.author_id,
+          id === lumen.documentId ? carl.actor.id : w.author.actor.id,
+          id,
+        );
+      }
+      assert.deepEqual(await designSectionIds(), sectionsBefore);
+    },
+  );
+
+  await t.test(
+    "someone who reads the folder and may edit only the system itself is refused: forbidden; nothing is written",
+    async () => {
+      // Rita reads Brand and contributes to the package through its own grant (DG-301), so she
+      // can write its head; publishing needs edit rights on the folder.
+      const rita = await w.employee("Rita");
+      await w.grant(w.brand, rita, "reader");
+      await w.db.query(
+        "INSERT INTO asset_grants(id,document_id,tenant_id,principal_type,object_id,role) VALUES($1,$2,$3,'user',$4,'contributor')",
+        [randomUUID(), system.documentId, tenantId, rita.actor.objectId],
+      );
+      await relabel(rita, system.documentId, "Kopra, by a reader");
+      const record = await w.record(system.documentId);
+      const proposalsBefore = await proposalsOf(parts);
+      await refused(
+        publishIn(
+          rita,
+          system.documentId,
+          record.headRevisionId,
+          randomUUID(),
+          record.publicationId,
+        ),
+        "forbidden",
+      );
+      assert.equal(
+        (await w.record(system.documentId)).publicationId,
+        record.publicationId,
+      );
+      assert.deepEqual(await proposalsOf(parts), proposalsBefore);
     },
   );
 

@@ -21,6 +21,8 @@ import { REFUSAL_RULES } from "../../server/managed/store-errors.mjs";
 import { invalid, withRule } from "../../server/managed/routes/domain.mjs";
 import { publicError } from "../../server/managed/routes/transport.mjs";
 import { RULE_HINTS } from "../../server/managed/mcp/errors.mjs";
+import { authorizePublicationApprover } from "../../server/managed/policy.mjs";
+import { fixture, NOW } from "./managed-policy-fixtures.mjs";
 
 function untouched() {
   const calls = [];
@@ -158,4 +160,72 @@ test("DG-611: a private draft of a folder design system is refused with its own 
     /folder-design-system-in-place/,
   );
   assert.match(RULE_HINTS[FOLDER_SYSTEM_IN_PLACE_RULE], /publish/);
+});
+
+/**
+ * Review fix round 1 (lead decision 2026-12-20): a member that a design system in a folder
+ * publishes in place is approved by whoever may edit the folder it lies in. The fixture's `self`
+ * is a proposal of `shared` to itself; `shared` lies in `team` (dana owns the folder, bob is a
+ * contributor, alice and carol read it) and carol owns it of record.
+ */
+function inPlaceMember(folderId = "team", kind = "theme") {
+  const f = fixture();
+  f.facts.documents.shared.kind = kind;
+  f.facts.documents.shared.folderId = folderId;
+  return f;
+}
+const approves = (f, who, extra = {}, proposalId = "self") =>
+  authorizePublicationApprover({
+    actor: f.actors[who],
+    proposalId,
+    facts: f.facts,
+    now: NOW,
+    ...extra,
+  });
+
+test("DG-611: an editor of the folder, owning neither it nor the design, approves a member published in place", () => {
+  const f = inPlaceMember();
+  // bob contributes to the team folder; dana owns it; carol owns the design of record.
+  const bob = approves(f, "bob", { packageInPlace: true });
+  assert.equal(bob.allowed, true, bob.code);
+  const dana = approves(f, "dana", { packageInPlace: true });
+  assert.equal(dana.allowed, true, dana.code);
+  // The ordinary rule is unchanged: alone, bob is no reviewer of the design.
+  const ordinary = approves(f, "bob");
+  assert.equal(ordinary.allowed, false);
+  assert.equal(ordinary.code, "forbidden");
+  // Only `true` names the in-place member rule.
+  const truthy = approves(f, "bob", { packageInPlace: "yes" });
+  assert.equal(truthy.allowed, false);
+  assert.equal(truthy.code, "forbidden");
+});
+
+test("DG-611: a reader of the folder, the design's owner of record included, is refused a member published in place", () => {
+  const f = inPlaceMember();
+  for (const who of ["alice", "carol"]) {
+    const decision = approves(f, who, { packageInPlace: true });
+    assert.equal(decision.allowed, false, who);
+    assert.equal(decision.code, "forbidden", who);
+  }
+});
+
+test("DG-611: the in-place member rule holds only for a design proposed to itself outside the curated areas", () => {
+  // bob contributes to public-team too, but Public is no place for a folder design system.
+  const publicMember = approves(inPlaceMember("public-team"), "bob", {
+    packageInPlace: true,
+  });
+  assert.equal(publicMember.allowed, false);
+  assert.equal(publicMember.code, "forbidden");
+  // A package is approved under the reviewer rule, never as a member.
+  const pkg = approves(inPlaceMember("team", "design-package"), "bob", {
+    packageInPlace: true,
+  });
+  assert.equal(pkg.allowed, false);
+  assert.equal(pkg.code, "forbidden");
+  // A proposal from another document (alice's copy) is no member published in place.
+  const withCopy = inPlaceMember();
+  withCopy.facts.documents.copy.kind = "theme";
+  const copy = approves(withCopy, "bob", { packageInPlace: true }, "q");
+  assert.equal(copy.allowed, false);
+  assert.equal(copy.code, "forbidden");
 });

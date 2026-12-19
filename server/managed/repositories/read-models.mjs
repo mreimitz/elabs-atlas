@@ -25,6 +25,11 @@ import {
   PERSONAL_ROOT_MARK,
 } from "../asset-kinds.mjs";
 import { OWNED_IDS_SQL, inLibrarySql } from "../owned-charts.mjs";
+import {
+  CATALOG_ROOT_SLOT,
+  DESIGN_ROOT_SLOT,
+  PUBLIC_ROOT_SLOT,
+} from "../area-slots.mjs";
 import { OPEN_PROPOSAL_SQL, notArchivedDraftSql } from "../archived-drafts.mjs";
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i;
 // The additive counters of a read budget and of its consumption (`depth`,
@@ -1959,11 +1964,18 @@ export function readModelRepositories(
     // snapshot), which decide who reviews it (policy.mjs `reviewer`). No other kind has any.
     // DG-548: a design it publishes for the first time counts as in the Design section it will be
     // published into; without that section it stays in its author's folder, which no one reviews.
+    // DG-611: except a design system in a folder, proposed to itself (`in_place`: the package's
+    // root is no curated root, as review-services.mjs `folderSystemPlace` decides): its new
+    // designs are published where they lie, so they count in their own folders.
     if (m.submittedKind === "design-package") {
       const rows = (
         await tx.query(
-          "SELECT DISTINCT COALESCE(s.id,d.folder_id) AS folder_id FROM design_package_proposal_members m JOIN documents d ON d.id=m.member_document_id LEFT JOIN folders s ON m.expected_publication_id IS NULL AND s.deleted_at IS NULL AND s.slot=CASE d.kind WHEN 'theme' THEN 'design-themes' WHEN 'story-template' THEN 'design-stories' WHEN 'document-design' THEN 'design-documents' END WHERE m.proposal_id=$1 ORDER BY 1 LIMIT $2",
-          [id, MAX_PACKAGE_FOLDERS + 1],
+          "WITH RECURSIVE up AS (SELECT f.id,f.parent_id,f.slot,0 AS depth FROM proposals p JOIN documents t ON t.id=p.target_document_id AND t.id=p.submitted_document_id JOIN folders f ON f.id=t.folder_id WHERE p.id=$1 UNION ALL SELECT f.id,f.parent_id,f.slot,up.depth+1 FROM folders f JOIN up ON f.id=up.parent_id WHERE up.depth<256), in_place AS (SELECT EXISTS(SELECT 1 FROM up WHERE up.parent_id IS NULL AND (up.slot IS NULL OR up.slot<>ALL($3::text[]))) AS yes) SELECT DISTINCT COALESCE(s.id,d.folder_id) AS folder_id FROM design_package_proposal_members m JOIN documents d ON d.id=m.member_document_id CROSS JOIN in_place LEFT JOIN folders s ON m.expected_publication_id IS NULL AND NOT in_place.yes AND s.deleted_at IS NULL AND s.slot=CASE d.kind WHEN 'theme' THEN 'design-themes' WHEN 'story-template' THEN 'design-stories' WHEN 'document-design' THEN 'design-documents' END WHERE m.proposal_id=$1 ORDER BY 1 LIMIT $2",
+          [
+            id,
+            MAX_PACKAGE_FOLDERS + 1,
+            [PUBLIC_ROOT_SLOT, CATALOG_ROOT_SLOT, DESIGN_ROOT_SLOT],
+          ],
         )
       ).rows;
       if (rows.length > MAX_PACKAGE_FOLDERS)

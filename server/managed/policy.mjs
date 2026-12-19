@@ -1217,6 +1217,33 @@ function folderDesignSystemFolder(ctx, folderId) {
   return !publicArea(ctx, boundaryId);
 }
 /**
+ * DG-611: whether the actor may edit folder `folderId` (a contributor or a folder owner there):
+ * the test the folder design system rule of `reviewer` makes of each folder, and the one
+ * `folderSystemMember` makes of each member such a system publishes in place.
+ */
+function editsFolder(ctx, folderId) {
+  return (
+    roles.indexOf(folderRole(ctx, folderId).role) >=
+    roles.indexOf("contributor")
+  );
+}
+/**
+ * DG-611 (owner decision 2026-12-19; lead decision 2026-12-20, review fix round 1): a member a
+ * design system in a folder publishes in place, over the review core's internal proposal of the
+ * member to itself. The package itself was approved under `reviewer`'s folder rule in the same
+ * transaction; each member is approved when it is a design (never a package) proposed to itself
+ * in a Personal or team folder that the actor may edit. Its owner of record and the folder's
+ * owner rule (`reviewer`'s last lines) play no part: the folder's editors publish the system.
+ */
+function folderSystemMember(ctx, target, doc) {
+  return (
+    target.kind !== "design-package" &&
+    target.id === doc.id &&
+    folderDesignSystemFolder(ctx, target.folderId) &&
+    editsFolder(ctx, target.folderId)
+  );
+}
+/**
  * The folder's owners and the document's assigned owner review a proposal. In the Design area
  * the named design owners alone do (owner decision H7, DG-326): the owner of record of a seeded
  * or formerly owned design holds no review right through that.
@@ -1243,8 +1270,7 @@ function reviewer(ctx, target, p) {
     if (all.every((id) => folderDesignSystemFolder(ctx, id)))
       return all.every(
         (id) =>
-          roles.indexOf(folderRole(ctx, id).role) >=
-            roles.indexOf("contributor") ||
+          editsFolder(ctx, id) ||
           (id === target.folderId && target.ownerId === ctx.actor.id),
       );
     return (folderIds.length ? folderIds : [target.folderId]).every(
@@ -2416,18 +2442,28 @@ export function provePublicationAudience({
 /** Current approval authority only, for an already-stored idempotent success.
  * The service checks this before returning that success; it must use the normal
  * publication.approve action before creating any new publication.
+ *
+ * DG-611: `packageInPlace: true` is the review core's alone, for a member of a design system in
+ * a folder that the package publishes in place (`folderSystemMember` instead of `reviewer`); the
+ * package itself is approved without it. Any other value keeps the ordinary rule.
  */
 export function authorizePublicationApprover({
   actor,
   proposalId,
   facts,
   now,
+  packageInPlace = false,
 } = {}) {
   return guarded(facts, () => {
     const ctx = context(facts, actor, now);
     const { p, target, doc, rev } = proposal(ctx, proposalId);
     requireFact(!target.missing, "not-found");
-    requireFact(reviewer(ctx, target, p) && rev.valid === true, "forbidden");
+    requireFact(
+      (packageInPlace === true
+        ? folderSystemMember(ctx, target, doc)
+        : reviewer(ctx, target, p)) && rev.valid === true,
+      "forbidden",
+    );
     traverse(ctx, doc.id, rev.id, {
       kind: "proposal",
       id: p.id,

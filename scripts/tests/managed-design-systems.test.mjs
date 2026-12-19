@@ -1304,3 +1304,44 @@ test("DG-606: the detail with its Slides, Documents and Diagrams parts matches t
     assert.match(pair.dark, /^#[0-9a-f]{6}$/);
   }
 });
+
+test("DG-603 carry-over 6: readability is decided before the system cap", async () => {
+  const { firstReadable } = await import(
+    "../../server/managed/design-systems.mjs"
+  );
+  // Three unreadable packages sort before the two readable ones; a cap of 2 still lists both.
+  const entries = ["a", "b", "c", "d", "e"].map((id) => ({
+    publicationId: id,
+  }));
+  const readable = new Set(["d", "e"]);
+  const shown = await firstReadable(
+    entries,
+    async (id) => readable.has(id),
+    2,
+  );
+  assert.deepEqual(
+    shown.map((e) => e.publicationId),
+    ["d", "e"],
+  );
+  // The cap still holds.
+  assert.equal(
+    (await firstReadable(entries, async () => true, 2)).length,
+    2,
+  );
+});
+
+test("DG-603 carry-over 3: a member the reader may not read is not listed", async () => {
+  const { readableMembers } = await import(
+    "../../server/managed/design-systems.mjs"
+  );
+  const members = [
+    { kind: "theme", name: "corporate", publicationId: "t" },
+    { kind: "story-template", name: "secret", publicationId: "s" },
+  ];
+  assert.deepEqual(
+    (await readableMembers(members, async (id) => id !== "s")).map(
+      (m) => m.name,
+    ),
+    ["corporate"],
+  );
+});

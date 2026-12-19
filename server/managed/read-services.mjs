@@ -3891,19 +3891,40 @@ export function createManagedReadServices(config) {
   function systemPlace(actor, now, entry, facts) {
     const publication = facts?.publications?.[entry.publicationId];
     const folderId = facts?.documents?.[entry.documentId]?.folderId ?? null;
+    // DG-603 reviewer carry-over 2: the path names only the folders the reader may read, from
+    // the package's folder up to the first one they may not (as `visibleFolderPath`); whether
+    // the package is official still looks at the whole chain.
     const path = [];
     let area = "folder";
+    let readable = true;
+    let depth = 0;
     for (
       let folder = folderId ? facts.folders?.[folderId] : undefined;
-      folder && path.length < 32;
+      folder && depth < 32;
       folder = folder.parentId ? facts.folders?.[folder.parentId] : undefined
     ) {
-      path.unshift(folder.name);
+      depth += 1;
+      readable =
+        readable &&
+        policyDecision(facts, actor, now, "folder.read", {
+          kind: "folder",
+          id: folder.id,
+        }).allowed;
+      if (readable) path.unshift(folder.name);
       if (folder.slot === "design-root") {
         area = "design";
         break;
       }
     }
+    const shownFolderId =
+      folderId &&
+      facts.folders?.[folderId] &&
+      policyDecision(facts, actor, now, "folder.read", {
+        kind: "folder",
+        id: folderId,
+      }).allowed
+        ? folderId
+        : null;
     let owners = [];
     if (folderId) {
       const v = designAreaViewer({ actor, facts, now, sectionIds: [folderId] });
@@ -3915,7 +3936,7 @@ export function createManagedReadServices(config) {
     }
     return {
       official: area === "design",
-      lives: { area, folderId, path },
+      lives: { area, folderId: shownFolderId, path },
       owners,
       lastPublished:
         publication?.approver && publication.createdAt

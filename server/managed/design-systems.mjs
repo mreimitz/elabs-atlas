@@ -475,6 +475,31 @@ function baseSystem(isDefault) {
 }
 
 /**
+ * DG-603 reviewer carry-over 6: the first `max` entries of `entries` (in their order) whose
+ * publication `mayRead(publicationId)` allows. Readability is decided before the cap, so
+ * packages the reader may not read never take a place of the ones they may.
+ */
+export async function firstReadable(entries, mayRead, max) {
+  const out = [];
+  for (const entry of entries) {
+    if (out.length >= max) break;
+    if (await mayRead(entry.publicationId)) out.push(entry);
+  }
+  return out;
+}
+
+/**
+ * DG-603 reviewer carry-over 3: the members of a package the reader may read on their own
+ * (`mayRead(publicationId)`); a member they may not read is not listed (its name, label and
+ * IDs stay hidden), though the package's resolved values still draw on it.
+ */
+export async function readableMembers(members, mayRead) {
+  const out = [];
+  for (const m of members) if (await mayRead(m.publicationId)) out.push(m);
+  return out;
+}
+
+/**
  * The systems `actor` may read, with their effective themes and usage, in one read transaction:
  * `[{ system, effective, usage }]`, ordered official first, the default first, then by label.
  * `only` (a package document ID or `base`) narrows the answer to that system; an unknown or
@@ -501,9 +526,15 @@ export async function loadDesignSystems(
   const candidates = designs.packages
     .filter((entry) => entry.current)
     .filter((entry) => only === null || entry.documentId === only)
-    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-    .slice(0, MAX_SYSTEMS);
-  const visible = await visibleSystems(candidates, { mayRead, prepare });
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const visible = await visibleSystems(candidates, {
+    mayRead,
+    prepare,
+    max: MAX_SYSTEMS,
+  });
+  const listed = new Map();
+  for (const entry of visible)
+    listed.set(entry, await readableMembers(entry.members, mayRead));
   if (only !== null && only !== BASE_SYSTEM && !visible.length)
     throw new StoreError("not-found");
   const themeOf = (entry) => {
@@ -553,7 +584,8 @@ export async function loadDesignSystems(
   const out = [];
   for (const entry of visible) {
     const theme = entry.members.find((m) => m.kind === "theme");
-    const storyDesigns = entry.members
+    const storyDesigns = listed
+      .get(entry)
       .filter((m) => m.kind === "story-template")
       .map((m) =>
         designs.entries.find((e) => e.publicationId === m.publicationId),
@@ -568,7 +600,7 @@ export async function loadDesignSystems(
       publicationId: entry.publicationId,
       ...placed,
       isDefault: !!theme && theme.documentId === defaultThemeId,
-      members: membersInOrder(entry.members).map((m) => ({
+      members: membersInOrder(listed.get(entry)).map((m) => ({
         kind: m.kind,
         documentId: m.documentId,
         name: m.name,
@@ -646,23 +678,24 @@ export async function loadDesignSystems(
 }
 
 /**
- * The `candidates` (package entries) whose current publication `mayRead` allows, in order. Their
+ * The first `max` `candidates` (package entries) whose current publication `mayRead` allows, in
+ * order; readability is decided before the cap (`firstReadable`). Their
  * records are first read in one set (`prepare`); a set read past the read budget only leaves
  * each decision to read its own, as before (the budget is counted by the server, never by a
  * failed statement, so the transaction goes on). Any other failure is thrown: a failed
  * statement has aborted the transaction, and every decision after it would fail on that instead.
  */
-export async function visibleSystems(candidates, { mayRead, prepare }) {
+export async function visibleSystems(
+  candidates,
+  { mayRead, prepare, max = Infinity },
+) {
   if (candidates.length)
     try {
       await prepare(candidates.map((entry) => entry.documentId));
     } catch (error) {
       if (!overBudget(error)) throw error;
     }
-  const visible = [];
-  for (const entry of candidates)
-    if (await mayRead(entry.publicationId)) visible.push(entry);
-  return visible;
+  return firstReadable(candidates, mayRead, max);
 }
 
 /**

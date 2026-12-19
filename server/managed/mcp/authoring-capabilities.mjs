@@ -94,7 +94,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.17.0: DG-543 (whiteboard read of a board retired by a merge answers the board it went into, with mergedFrom).
 // 5.18.0: DG-229 slice 1 (comment_create, comment_reattach and comment_list take the story anchors slide, scene and connection, rect with a slide, and element on a slide; refusal comment-on-source).
 // 5.19.0: DG-150 slice 2 (inbox settings and set-settings carry email (off, each, daily) and emailAvailable).
-export const MCP_CONTRACT_VERSION = "5.19.0";
+// 5.20.0: DG-343 2c (guide verb write kind story serves its operations as part "operations").
+export const MCP_CONTRACT_VERSION = "5.20.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

@@ -658,10 +658,48 @@ const DESIGN_ARGUMENT = Object.freeze({
     'Kind "doc" only: that design\'s section alone, "web" (Web view, front matter, customer story) or "whitepaper" (blocks, page rules).',
 });
 
+/**
+ * DG-343 (contract 5.20.0): the story write topic's operations part, served
+ * alone with the write verb's `part` argument, so write kind story fits
+ * MCP_BUDGETS.guideSectionBytes (with the operations it was 32 KB).
+ */
+const STORY_GUIDE_PARTS = Object.freeze({
+  operations: Object.freeze({
+    operations: STORY_GUIDE.operations,
+    operationsExample: STORY_GUIDE.operationsExample,
+  }),
+});
+/** The story guide without its parts. */
+const STORY_GUIDE_BASE = Object.freeze(
+  Object.fromEntries(
+    Object.entries(STORY_GUIDE).filter(
+      ([key]) =>
+        !Object.values(STORY_GUIDE_PARTS).some((part) =>
+          Object.hasOwn(part, key),
+        ),
+    ),
+  ),
+);
+export const GUIDE_STORY_PARTS = Object.freeze(Object.keys(STORY_GUIDE_PARTS));
+
+/** What write kind story says in place of its operations (DG-343). */
+const STORY_OPERATIONS_POINTER =
+  'The write operations (every op with its arguments, and an operations example) are served on their own: guide {verb: "write", kind: "story", part: "operations"}. Read it before you save with operations.';
+
+/** The write verb's `part` argument (DG-343). */
+const PART_ARGUMENT = Object.freeze({
+  type: "string",
+  enum: GUIDE_STORY_PARTS,
+  description:
+    'Kind "story" only: that part alone, "operations" (every write operation with its arguments, and an example).',
+});
+
 /** The write topic: the kind's keys, rules and example (the former dialect guide tool's text). */
-async function writeTopic(kind, layout, design) {
+async function writeTopic(kind, layout, design, part) {
   if (design !== undefined && kind !== DOCUMENT_GUIDE_KIND)
     throw new ToolArgumentError(['design: only with kind "doc"']);
+  if (part !== undefined && kind !== STORY_GUIDE_KIND)
+    throw new ToolArgumentError(['part: only with kind "story"']);
   if (kind === DOCUMENT_GUIDE_KIND) {
     if (design !== undefined)
       return { kind, design, ...DOCUMENT_DESIGN_SECTIONS[design] };
@@ -669,7 +707,10 @@ async function writeTopic(kind, layout, design) {
   }
   if (kind === PROJECT_GUIDE_KIND) return { kind, ...PROJECT_GUIDE };
   if (kind === PRODUCT_GUIDE_KIND) return { kind, ...PRODUCT_GUIDE };
-  if (kind === STORY_GUIDE_KIND) return { kind, ...STORY_GUIDE };
+  if (kind === STORY_GUIDE_KIND) {
+    if (part !== undefined) return { kind, part, ...STORY_GUIDE_PARTS[part] };
+    return { kind, ...STORY_GUIDE_BASE, parts: STORY_OPERATIONS_POINTER };
+  }
   if (kind === WHITEBOARD_GUIDE_KIND) return { kind, ...WHITEBOARD_GUIDE };
   // The Layout section (DG-117) is generated from the dialect definitions
   // by the content engine; a guide without it is still a guide.
@@ -910,10 +951,15 @@ export function guideTool({
         {
           summary: spec.summary,
           hint: "read",
-          // DG-343: write takes design (a Markdown document's design section).
+          // DG-343: write takes design (a Markdown document's design section)
+          // and part (a story's operations).
           properties:
-            topic === "write" && documents
-              ? { kind, design: DESIGN_ARGUMENT }
+            topic === "write"
+              ? {
+                  kind,
+                  ...(documents ? { design: DESIGN_ARGUMENT } : {}),
+                  ...(stories ? { part: PART_ARGUMENT } : {}),
+                }
               : { kind },
           example: spec.example,
           errors: ["invalid-request"],
@@ -922,7 +968,7 @@ export function guideTool({
             const chosen = args.kind ?? "architecture";
             const result =
               topic === "write"
-                ? await writeTopic(chosen, layout, args.design)
+                ? await writeTopic(chosen, layout, args.design, args.part)
                 : { kind: chosen, ...runs[topic](chosen) };
             // DG-343: the group of every tool outside core the text names;
             // start's own groups sentence (DG-333) leads it.

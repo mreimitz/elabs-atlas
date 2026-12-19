@@ -1,9 +1,9 @@
 // DG-343 (D3a): the guide's size and the groups its text names.
-// - Every guide section (verb and kind, and write kind doc with each design)
-//   is under MCP_BUDGETS.guideSectionBytes, measured as the structured result
-//   the guide tool returns. A named exception carries its reason and its own
-//   byte ceiling; each is asserted to still exceed the budget, so a fix
-//   forces its removal from the list.
+// - Every guide section (verb and kind, write kind doc with each design and
+//   write kind story with each part) is under MCP_BUDGETS.guideSectionBytes,
+//   measured as the structured result the guide tool returns. There is no
+//   exception: write kind story serves its operations as a part since
+//   contract 5.20.0.
 // - Every tool the guide's start and write sections, the server instructions
 //   and the prompts name is a core tool, or the text that names it also
 //   names its group, and the section carries the one tools_enable and
@@ -25,6 +25,7 @@ import {
 } from "../../server/managed/mcp/prompts.mjs";
 import {
   GUIDE_DOCUMENT_DESIGNS,
+  GUIDE_STORY_PARTS,
   GUIDE_TOPICS,
 } from "../../server/managed/mcp/guide.mjs";
 
@@ -83,18 +84,6 @@ const run = (args) => guide.run({ state: {}, args });
 const groupFor = (name) => byName.get(name)?.group ?? groupOf(name);
 const bytes = (value) => Buffer.byteLength(JSON.stringify(value));
 
-/**
- * Sections known to be over the budget, each with why and its own ceiling
- * (UTF-8 bytes; it may not grow past it). Nothing else may be over.
- * - write/story (32,059 bytes when measured, as docs/managed-mcp.md says): story-guide.mjs is edited by
- *   DG-313 at the same time; the section is split after DG-313 lands.
- * write/doc is no exception since DG-343 (contract 4.10.0): its design
- * sections are served one at a time with the design argument.
- */
-const OVER_BUDGET = new Map([
-  ["write/story", { reason: "after DG-313", ceiling: 32 * 1024 }],
-]);
-
 test("every guide section is under the section budget (structured result, UTF-8 bytes)", async () => {
   assert.equal(MCP_BUDGETS.guideSectionBytes, 20 * 1024);
   const sizes = {};
@@ -107,19 +96,17 @@ test("every guide section is under the section budget (structured result, UTF-8 
     sizes[`write/doc/${design}`] = bytes(
       await run({ verb: "write", kind: "doc", design }),
     );
+  // DG-343 (contract 5.20.0): write kind story serves its operations as a
+  // part; with them the section was 32,767 bytes. No section is excepted.
+  assert.deepEqual(GUIDE_STORY_PARTS, ["operations"]);
+  for (const part of GUIDE_STORY_PARTS)
+    sizes[`write/story/${part}`] = bytes(
+      await run({ verb: "write", kind: "story", part }),
+    );
   const over = Object.entries(sizes)
-    .filter(
-      ([key, size]) =>
-        size > (OVER_BUDGET.get(key)?.ceiling ?? MCP_BUDGETS.guideSectionBytes),
-    )
+    .filter(([, size]) => size > MCP_BUDGETS.guideSectionBytes)
     .map(([key, size]) => `${key}: ${size}`);
   assert.deepEqual(over, []);
-  // An exception must still be needed.
-  for (const key of OVER_BUDGET.keys())
-    assert.ok(
-      sizes[key] > MCP_BUDGETS.guideSectionBytes,
-      `${key} fits the budget now: remove it from OVER_BUDGET`,
-    );
 });
 
 test("the shared authoring rules are served once: by start, not again by write", async () => {
@@ -134,6 +121,7 @@ test("the shared authoring rules are served once: by start, not again by write",
   const writes = [
     ...kinds.map((kind) => ({ kind })),
     ...GUIDE_DOCUMENT_DESIGNS.map((design) => ({ kind: "doc", design })),
+    ...GUIDE_STORY_PARTS.map((part) => ({ kind: "story", part })),
   ];
   for (const args of writes) {
     const write = await run({ verb: "write", ...args });

@@ -307,7 +307,50 @@ test("guide offers kind story only with the story tools and returns the guide", 
   });
   assert.equal(value.kind, "story");
   assert.equal(value.example, STORY_GUIDE.example);
-  assert.deepEqual(value.operations, STORY_GUIDE.operations);
+  // DG-343 (contract 5.20.0): the operations are a part of their own, and
+  // the plain section names it in one line.
+  assert.equal(value.operations, undefined);
+  assert.equal(value.operationsExample, undefined);
+  assert.match(
+    value.parts,
+    /guide \{verb: "write", kind: "story", part: "operations"\}/,
+  );
+  assert.ok(
+    guide.inputSchema.properties.part.enum.includes("operations"),
+    "part is offered with the story tools",
+  );
+  assert.equal(plain.inputSchema.properties.part, undefined);
+  const part = await guide.run({
+    actor: { id: "11111111-1111-4111-8111-111111111111" },
+    state: {},
+    args: { verb: "write", kind: "story", part: "operations" },
+    requestId: "r-2",
+  });
+  assert.equal(part.part, "operations");
+  assert.deepEqual(part.operations, STORY_GUIDE.operations);
+  assert.deepEqual(part.operationsExample, STORY_GUIDE.operationsExample);
+  assert.equal(part.steps, undefined);
+  // Step 6 (save with operations) points at the part, not "below".
+  const save = STORY_GUIDE.steps.find((text) => text.startsWith("6. "));
+  assert.match(save, /part: "operations"/);
+  assert.doesNotMatch(save, /names are below/);
+});
+
+test("guide part is refused with any kind but story", async () => {
+  const guide = createManagedTools({ stories: {}, documents: {} }).find(
+    (tool) => tool.name === "guide",
+  );
+  await assert.rejects(
+    guide.run({
+      actor: { id: "11111111-1111-4111-8111-111111111111" },
+      state: {},
+      args: { verb: "write", kind: "doc", part: "operations" },
+      requestId: "r-3",
+    }),
+    (error) =>
+      error.name === "ToolArgumentError" &&
+      error.issues.includes('part: only with kind "story"'),
+  );
 });
 
 test("the old tool names appear nowhere in the MCP server, the guide or the skill", async () => {

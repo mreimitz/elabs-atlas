@@ -60,7 +60,7 @@ Skill: Adds publishing and the questions to `references/tables.md`; `references/
 
 ## Acceptance (pass/fail)
 
-The publish steps of `planning/Research/RS-45-user-tables/outputs/prototype/checks/breakit.mjs` (10 steps) and `planning/Research/RS-45-user-tables/outputs/prototype/checks/books.mjs` (publish a workbook) pass against the hosted build. Plus, as raw-response tests for Eva (no rights): no private value appears through publish, fixed copy, chart, an added column after publishing, a new row picked after publishing, or a deleted row; each test fails when its server check is removed.
+The publish steps of `planning/Research/RS-45-user-tables/outputs/prototype/checks/breakit.mjs` (10 steps) and `planning/Research/RS-45-user-tables/outputs/prototype/checks/books.mjs` (publish a workbook) pass against the hosted build, and the 14 publishing steps of `planning/Research/RS-45-user-tables/outputs/prototype/checks/red.mjs` (all its steps except the 5 editor steps of DG-585 and "P4 circle is refused and named" of DG-586; moved from DG-585, owner decision 2026-12-19). Plus, as raw-response tests for Eva (no rights): no private value appears through publish, fixed copy, chart, an added column after publishing, a new row picked after publishing, or a deleted row; each test fails when its server check is removed.
 
 ## MCP slice
 

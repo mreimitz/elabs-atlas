@@ -56,7 +56,7 @@ Skill: Creates `references/forms.md` in the served skill and adds the `form` too
 
 ## Acceptance (pass/fail)
 
-`planning/Research/RS-45-user-tables/outputs/prototype/checks/forms.mjs` (12 steps) against the hosted build, plus the raw-response tests above, each failing when its server check is removed; two clicks on Send at once create one answer.
+`planning/Research/RS-45-user-tables/outputs/prototype/checks/forms.mjs` (12 steps), `planning/Research/RS-45-user-tables/outputs/prototype/checks/edtest.mjs` "form adds a row" and `planning/Research/RS-45-user-tables/outputs/prototype/checks/breakit.mjs` "form refuses what does not fit; dates without a year and CHF are read" (both moved from DG-585, owner decision 2026-12-19) against the hosted build, plus the raw-response tests above, each failing when its server check is removed; two clicks on Send at once create one answer.
 
 ## Mockups
 

@@ -51,7 +51,7 @@ Skill: Updates `references/documents.md` (table directive, calculations reading 
 
 ## Acceptance (pass/fail)
 
-The document steps of `planning/Research/RS-45-user-tables/outputs/prototype/checks/new.mjs` and `planning/Research/RS-45-user-tables/outputs/prototype/checks/breakit.mjs` against the hosted build; a change of a number in a table reaches a live list in a document at once and a published chart only after Update; the migration proof above passes on the production copy before the job runs in production, and the owner sees its report.
+The document steps of `planning/Research/RS-45-user-tables/outputs/prototype/checks/new.mjs` and `planning/Research/RS-45-user-tables/outputs/prototype/checks/breakit.mjs` against the hosted build, among them `planning/Research/RS-45-user-tables/outputs/prototype/checks/breakit.mjs` "a renamed choice carries through: sums, views, chart" and "drag a table onto the document in the tree", and `planning/Research/RS-45-user-tables/outputs/prototype/checks/edtest.mjs` "connections follow an edit" (moved from DG-585, owner decision 2026-12-19); a change of a number in a table reaches a live list in a document at once and a published chart only after Update; the migration proof above passes on the production copy before the job runs in production, and the owner sees its report.
 
 ## Mockups
 

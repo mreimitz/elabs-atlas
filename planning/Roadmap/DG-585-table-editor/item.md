@@ -75,7 +75,14 @@ Skill: Extends `references/tables.md` with views and columns, and the `define` o
 
 ## Acceptance (pass/fail)
 
-The prototype's editor checks pass against the hosted build, adapted to its selectors: `planning/Research/RS-45-user-tables/outputs/prototype/checks/edtest.mjs` (23 steps), `planning/Research/RS-45-user-tables/outputs/prototype/checks/red.mjs` (20), `planning/Research/RS-45-user-tables/outputs/prototype/checks/breakit.mjs` steps that do not need publishing (14), `planning/Research/RS-45-user-tables/outputs/prototype/checks/new.mjs` steps for tables (12). Plus:
+The prototype's editor checks pass against the hosted build, adapted to its selectors. Only the steps that belong to the editor count here; steps that need links, workbooks, publishing, forms or tables in other assets moved to those items' acceptance (owner decision 2026-12-19, see the log):
+
+- `planning/Research/RS-45-user-tables/outputs/prototype/checks/edtest.mjs`: 21 of 23 steps, all except "connections follow an edit" (DG-593) and "form adds a row" (DG-590).
+- `planning/Research/RS-45-user-tables/outputs/prototype/checks/red.mjs`: the 5 editor steps "P7 a cell with a line break stays one cell", "P8 values without a column are counted", "P9 values with two readings are marked, not guessed", "40 rows: heads and add line stay" and "round 2: escape from the column menu keeps the place". "P4 circle is refused and named" moved to DG-586; the other 14 steps need publishing and moved to DG-588.
+- `planning/Research/RS-45-user-tables/outputs/prototype/checks/breakit.mjs`: the 6 editor steps "number to text warns first", "editing a second column does not take over the first form", "tick three rows, change one: all change; also from the bar", "keyboard: fill down, clear and paste one value in choice columns", "typed new row survives clicking away; undo works from the new line" and "corner square goes when its row is filtered away". The link steps belong to DG-586, "undo in another table says where" to DG-587, the publishing steps to DG-588, the form step to DG-590, "a renamed choice carries through: sums, views, chart" and "drag a table onto the document in the tree" to DG-593.
+- `planning/Research/RS-45-user-tables/outputs/prototype/checks/new.mjs`: the 12 table steps 1–11 and 15 ("colleague: no checks, no grips, no fill handle"). The two fill-handle steps pass once the elabs grid ships its fill handle (see the first milestone); until then fill down by keyboard and paste is checked by the `breakit.mjs` step above.
+
+Plus:
 
 - A reader through a single-asset grant sees no editing affordance and every write attempt is refused by the server.
 - Light, dark and a second brand theme are captured and checked against the theme (no hard-coded colour, as the RS-44 rule requires).

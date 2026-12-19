@@ -64,7 +64,7 @@ Skill: Adds workbooks and templates to `references/tables.md`.
 
 ## Acceptance (pass/fail)
 
-The prototype checks pass against the hosted build: `planning/Research/RS-45-user-tables/outputs/prototype/checks/books.mjs` (14 steps) and `planning/Research/RS-45-user-tables/outputs/prototype/checks/new.mjs` Create steps. Plus: a template made by Bea and used by Eva gives Eva new ids everywhere and no link to Bea's tables (raw-response test); a renamed shared choice changes every table in one revision of each and one undo.
+The prototype checks pass against the hosted build: `planning/Research/RS-45-user-tables/outputs/prototype/checks/books.mjs` (14 steps) and `planning/Research/RS-45-user-tables/outputs/prototype/checks/new.mjs` Create steps, and `planning/Research/RS-45-user-tables/outputs/prototype/checks/breakit.mjs` "undo in another table says where" (moved from DG-585, owner decision 2026-12-19). Plus: a template made by Bea and used by Eva gives Eva new ids everywhere and no link to Bea's tables (raw-response test); a renamed shared choice changes every table in one revision of each and one undo.
 
 ## MCP slice
 

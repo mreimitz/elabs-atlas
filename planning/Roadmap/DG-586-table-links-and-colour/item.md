@@ -62,7 +62,7 @@ Skill: Adds connecting tables, lookups, add-ups and colours to `references/table
 
 ## Acceptance (pass/fail)
 
-The prototype checks pass against the hosted build: `planning/Research/RS-45-user-tables/outputs/prototype/checks/link.mjs` (25 steps), `planning/Research/RS-45-user-tables/outputs/prototype/checks/calc.mjs` (4), the link steps of `planning/Research/RS-45-user-tables/outputs/prototype/checks/breakit.mjs`. Plus:
+The prototype checks pass against the hosted build: `planning/Research/RS-45-user-tables/outputs/prototype/checks/link.mjs` (25 steps), `planning/Research/RS-45-user-tables/outputs/prototype/checks/calc.mjs` (4), the link steps of `planning/Research/RS-45-user-tables/outputs/prototype/checks/breakit.mjs` ("change a column to another table: no white page", "delete a column that another list adds up"), and `planning/Research/RS-45-user-tables/outputs/prototype/checks/red.mjs` "P4 circle is refused and named" (moved from DG-585, owner decision 2026-12-19). Plus:
 
 - At 100,000 rows, a page of 100 rows two links deep under 20 ms; at 1,000,000 a sort by a looked-up value under 2 s (or the large-table path of DG-584).
 - A person who may open Rollout readiness but not Suppliers sees no Phone column and no supplier names except as typed text; the server answer contains no such value (test reads the raw response).

@@ -18,8 +18,12 @@
  * - `transport`: the presenter's post to the audience's channel handler, matched by `seq`.
  *   Budget: 5 ms (study 4, presenter step to audience).
  *
- * Every time is `performance.timeOrigin + performance.now()` in its own page; both pages run in
- * one browser, so they share the clock. Seven runs, each in a fresh browser context: the route
+ * Every time is `performance.timeOrigin + performance.now()` in its own page. The two pages do
+ * not always share that clock: an audience window opened on a cold server started about 2 s off
+ * the presenter's (2026-12-19, every transport sample of the first context 2,110 ms and then
+ * 2,005 ms, flat to 0.1 ms). So each context reads both pages' offset to the wall clock at a
+ * `Date.now()` tick, before and after its timed part, and moves the audience's times onto the
+ * presenter's clock (`clockShift`, written to the evidence; the two readings must agree). Seven runs, each in a fresh browser context: the route
  * part (PageDown to "Business value", two PageDown beats, PageUp back over both builds and the
  * history) is walked once to mount its scenes (warm), then timed. Worst-run rule as in study 8: each category's
  * worst sample is checked against its budget, the medians are printed beside it. The 1-minute
@@ -169,6 +173,30 @@ const control = (page) => ({
   snap: () => page.evaluate(() => window.presentHarness.snapshot()),
 });
 
+/**
+ * The page's wall clock minus its own `timeOrigin + now()` clock, read at the instant `Date.now()`
+ * ticks (so to well under its 1 ms step); the median of seven ticks.
+ */
+const wallOffset = (page) =>
+  page.evaluate(() => {
+    const reads = [];
+    for (let i = 0; i < 7; i++) {
+      const from = Date.now();
+      let wall = from;
+      let own = 0;
+      while (wall === from) {
+        own = performance.timeOrigin + performance.now();
+        wall = Date.now();
+      }
+      reads.push(wall - own);
+    }
+    return reads.sort((a, b) => a - b)[3];
+  });
+
+/** Milliseconds to add to an audience time to put it on the presenter's clock. */
+const clockShift = async (presenter, audience) =>
+  (await wallOffset(audience)) - (await wallOffset(presenter));
+
 /** The audience frame loop: resolves at the second frame after it shows `scene` at `beat`. */
 const arm = (audience, scene, beat) =>
   audience.evaluate(
@@ -264,6 +292,7 @@ try {
       await presenter.keyboard.press(key);
       await settle(scene, beat);
     }
+    const shiftBefore = await clockShift(presenter, audience);
     const timed = [];
     for (const [key, scene, beat, kind] of route) {
       const before = await presenter.evaluate(() => ({
@@ -305,16 +334,29 @@ try {
         scene,
         beat,
         kind,
-        total: shown.second - pr.key.at,
+        total: shown.second + shiftBefore - pr.key.at,
         presenterStep: pr.post.end - pr.key.at,
-        transport: heard.at - pr.post.at,
+        transport: heard.at + shiftBefore - pr.post.at,
         audienceApply: (applied.at(-1) ?? heard.at) - heard.at,
       };
       timed.push(sample);
       samples[kind].push(sample);
     }
     assert.deepEqual(errors, [], "no page errors");
-    runsOut.push({ run: run + 1, load, samples: timed });
+    const shiftAfter = await clockShift(presenter, audience);
+    console.log(
+      `run ${run + 1}: audience clock shift ${shiftBefore.toFixed(2)} ms (after ${shiftAfter.toFixed(2)} ms)`,
+    );
+    assert.ok(
+      Math.abs(shiftAfter - shiftBefore) < 1,
+      `the two pages' clocks drifted ${(shiftAfter - shiftBefore).toFixed(2)} ms during the timed part`,
+    );
+    runsOut.push({
+      run: run + 1,
+      load,
+      clockShift: { before: shiftBefore, after: shiftAfter },
+      samples: timed,
+    });
     await ctx.close();
   }
 } finally {

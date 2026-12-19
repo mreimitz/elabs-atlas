@@ -10,6 +10,7 @@ import { MEDIA_SERVICE_METHODS } from "./media.mjs";
 import { StoreError } from "../store-errors.mjs";
 import { YAML_WRITE_LIMITS, yamlWriteProblem } from "../safe-yaml.mjs";
 import { createManagedTools } from "../mcp/tools.mjs";
+import { STORY_TEMPLATE_METHODS } from "../mcp/story-tools.mjs";
 import { viewRecorder } from "../mcp/stats-tools.mjs";
 import { TOOL_GROUPS_HEADER } from "../mcp/groups.mjs";
 import {
@@ -755,6 +756,14 @@ export function mcpAdapter({
           ...(mcpStoryReadiness
             ? { readiness: (args) => mcpStoryReadiness.check(args) }
             : {}),
+          // DG-227: DG-228's template version operations (verbs template-panel,
+          // template-migration, publication-contract, proposal-contract, template-review
+          // and review-stories), present when the composition passes them.
+          ...Object.fromEntries(
+            STORY_TEMPLATE_METHODS.filter(
+              (method) => typeof stories[method] === "function",
+            ).map((method) => [method, stories[method]]),
+          ),
           // DG-335 E3 story (verb import-template): the template import services of the
           // route, the new template's first revision stored with kind "mcp".
           ...(templateImports

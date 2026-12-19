@@ -7,6 +7,8 @@ import {
   templateWorld,
 } from "./template-versions-fixture.mjs";
 import { validateManagedModel } from "../../server/managed/projections.mjs";
+import { tenantId } from "../tests/helpers/identity-harness.mjs";
+import { mcpFacade } from "./mcp-facade-fixture.mjs";
 
 /**
  * DG-228 D3 (item step 6): the review of a brand template proposal, on PostgreSQL through the
@@ -177,6 +179,29 @@ test("template proposal review: contract, both versions per story, review story 
     403,
     "forbidden",
   );
+  // DG-227: the same choice over MCP (story, verb review-stories) keeps the route's check: the
+  // reader who is not the author is refused as forbidden and nothing is written, while the
+  // author reads the proposal's review over MCP as the route answers it.
+  const mcp = mcpFacade(w, {
+    store: w.store,
+    tenantId,
+    clock: Date.now,
+    administratorEvidence: w.administratorEvidence,
+  });
+  const refusedOverMcp = await mcp.story(owner, {
+    verb: "review-stories",
+    proposalId: proposal.id,
+    documentIds: [follows.id],
+  });
+  assert.equal(refusedOverMcp.ok, false, JSON.stringify(refusedOverMcp.value));
+  assert.equal(refusedOverMcp.value.code, "forbidden");
+  const readOverMcp = await mcp.story(author, {
+    verb: "template-review",
+    proposalId: proposal.id,
+  });
+  assert.equal(readOverMcp.ok, true, JSON.stringify(readOverMcp.value));
+  assert.equal(readOverMcp.value.verb, "template-review");
+  assert.equal(readOverMcp.value.proposalId, proposal.id);
   // A story the author may not read, a document that is no story, an unknown id.
   for (const id of [unseen.id, template.id, randomUUID()])
     assertError(

@@ -195,6 +195,7 @@ import { createStoryRenderImages } from "./story-render-images.mjs";
 import { renderSetupError } from "./render-jobs.mjs";
 import { createRenderStatus } from "./render-status.mjs";
 import { createSkillService } from "./mcp/skill-service.mjs";
+import { STORY_TEMPLATE_METHODS } from "./mcp/story-tools.mjs";
 import { createSetupService } from "./setup.mjs";
 import { setOrganizationOverride } from "./organization.mjs";
 
@@ -2521,6 +2522,19 @@ function composeWith({
                     typeof dependencies.storyRenderImages?.render === "function"
                       ? dependencies.storyRenderImages.render(args)
                       : args.slides.map(() => null),
+                  // DG-227: DG-228's template version operations, the methods the
+                  // HTTP routes (routes/story-contracts.mjs) call, as the person.
+                  ...Object.fromEntries(
+                    STORY_TEMPLATE_METHODS.filter(
+                      (method) =>
+                        typeof dependencies.presentationContracts[method] ===
+                        "function",
+                    ).map((method) => [
+                      method,
+                      (args) =>
+                        dependencies.presentationContracts[method](args),
+                    ]),
+                  ),
                 }),
               }
             : {}),

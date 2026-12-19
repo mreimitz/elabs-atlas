@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createMcpProtocol } from "../../server/managed/mcp/protocol.mjs";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
 import { createMcpRetries } from "../../server/managed/mcp-retries.mjs";
+import { STORY_TEMPLATE_METHODS } from "../../server/managed/mcp/story-tools.mjs";
 
 /**
  * The MCP tools over the composed services of a `templateWorld`, shared by the Design suites
@@ -21,6 +22,28 @@ export function mcpFacade(w, settings) {
   assert.equal(typeof deps.design?.impact, "function");
   assert.equal(typeof deps.design?.packageBump, "function");
   assert.equal(typeof deps.design?.uploadArtwork, "function");
+  // DG-227: the story adapter as routes/mcp.mjs builds it, when the world composes story
+  // manifests: contract, manifest, createStory (kind "mcp") and DG-228's template version
+  // operations straight from the composed presentation contracts.
+  const stories =
+    typeof deps.storyManifests?.manifest === "function" &&
+    typeof deps.writes.createStory === "function"
+      ? Object.freeze({
+          contract: (args) => deps.presentationContracts.contract(args),
+          manifest: (args) => deps.storyManifests.manifest(args),
+          createStory: (args) =>
+            deps.writes.createStory({ ...args, revisionKind: "mcp" }),
+          ...Object.fromEntries(
+            STORY_TEMPLATE_METHODS.filter(
+              (method) =>
+                typeof deps.presentationContracts[method] === "function",
+            ).map((method) => [
+              method,
+              (args) => deps.presentationContracts[method](args),
+            ]),
+          ),
+        })
+      : undefined;
   const protocol = createMcpProtocol({
     tools: createManagedTools({
       reads: deps.reads,
@@ -35,6 +58,7 @@ export function mcpFacade(w, settings) {
       design: deps.design,
       // DG-546 A6: the document tools (find among them), as composition passes them.
       references: deps.references,
+      stories,
     }),
     retries: {
       find: (args) => retries.find(args),
@@ -65,5 +89,9 @@ export function mcpFacade(w, settings) {
       value: JSON.parse(response.result.content[0].text),
     };
   };
-  return { tool, design: (who, args) => tool(who, "design", args) };
+  return {
+    tool,
+    design: (who, args) => tool(who, "design", args),
+    story: (who, args) => tool(who, "story", args),
+  };
 }

@@ -258,6 +258,13 @@ test("the story facade exists only with a story adapter, with its verbs' costs a
       // DG-335 E3: getStoryReadiness and importStoryTemplate.
       ["readiness", 3, "read", 3, false],
       ["import-template", 6, "write", 6, true],
+      // DG-227 (5.16.0): DG-228's template version operations.
+      ["template-panel", 2, "read", 2, false],
+      ["template-migration", 2, "read", 2, false],
+      ["publication-contract", 2, "read", 2, false],
+      ["proposal-contract", 3, "read", 3, false],
+      ["template-review", 4, "read", 4, false],
+      ["review-stories", 2, "write", 2, true],
     ],
   );
   // Verb create is a Public-guarded create: it takes editLive.
@@ -2059,4 +2066,226 @@ test("story verb validate of the text alone reads no illustration", async () => 
     [],
   );
   assert.deepEqual(illustrationReads(calls), []);
+});
+
+/**
+ * DG-227 (contract 5.16.0): DG-228's template version operations as story verbs. Each forwards
+ * the person and its path arguments to the presentationContracts method its HTTP route calls
+ * (routes/story-contracts.mjs), answers that method's value under the verb's output schema,
+ * and maps a refusal with the route's templateError. The policy itself (the author-only
+ * choice included) is the service's, covered by the DB suite managed-template-proposal-review.
+ */
+const PUBLICATION = ID(50);
+const PROPOSAL = ID(60);
+const TEMPLATE_ANSWERS = Object.freeze({
+  storyPanel: {
+    documentId: STORY,
+    template: "corporate",
+    templateDocument: { documentId: ID(41), title: "Corporate" },
+    mode: "latest",
+    resolved: { version: "1.1.0", publicationId: PUBLICATION },
+    latest: { version: "1.1.0", publicationId: PUBLICATION },
+    step: null,
+    changes: [],
+    migration: null,
+  },
+  migrationDetail: {
+    documentId: STORY,
+    revisionId: HEAD,
+    publicationId: PUBLICATION,
+    template: "corporate",
+    version: "1.1.0",
+    previousVersion: "1.0.0",
+    createdAt: "2026-12-19T10:00:00.000Z",
+    valid: true,
+    diagnosticTotal: 0,
+    slides: [],
+  },
+  publicationContract: {
+    template: "corporate",
+    version: "1.1.0",
+    publicationId: PUBLICATION,
+    documentId: ID(41),
+    contract: { canvas: {} },
+    theme: null,
+  },
+  proposalContract: {
+    template: "corporate",
+    version: "2.0.0",
+    proposalId: PROPOSAL,
+    documentId: ID(41),
+    revisionId: ID(42),
+    contract: { canvas: {} },
+  },
+  proposalReview: {
+    proposalId: PROPOSAL,
+    template: "corporate",
+    currentVersion: "1.1.0",
+    proposedVersion: "2.0.0",
+    step: "major",
+    chosen: false,
+    stories: [],
+  },
+  setReviewStories: { proposalId: PROPOSAL, documentIds: [STORY] },
+});
+/** [verb, its arguments, the adapter method, the arguments the method gets besides actor]. */
+const TEMPLATE_VERBS = [
+  [
+    "template-panel",
+    { documentId: STORY },
+    "storyPanel",
+    { documentId: STORY },
+  ],
+  [
+    "template-migration",
+    { documentId: STORY, publicationId: PUBLICATION },
+    "migrationDetail",
+    { documentId: STORY, publicationId: PUBLICATION },
+  ],
+  [
+    "publication-contract",
+    { publicationId: PUBLICATION },
+    "publicationContract",
+    { publicationId: PUBLICATION },
+  ],
+  [
+    "proposal-contract",
+    { proposalId: PROPOSAL },
+    "proposalContract",
+    { proposalId: PROPOSAL },
+  ],
+  [
+    "template-review",
+    { proposalId: PROPOSAL },
+    "proposalReview",
+    { proposalId: PROPOSAL },
+  ],
+  [
+    "review-stories",
+    { proposalId: PROPOSAL, documentIds: [STORY] },
+    "setReviewStories",
+    { proposalId: PROPOSAL, documentIds: [STORY], requestId },
+  ],
+];
+
+/** The story adapter with the six template methods, each recording its call. */
+function templateWorld(overrides = {}) {
+  const base = world();
+  const stories = { ...base.stories };
+  for (const [name, answer] of Object.entries(TEMPLATE_ANSWERS))
+    stories[name] = async (argument) => {
+      base.calls.push([name, argument]);
+      if (overrides[name]) return overrides[name](argument);
+      return structuredClone(answer);
+    };
+  return { ...base, stories };
+}
+
+test("DG-227 story template verbs: costs, write hints and arguments", () => {
+  const { calls: _calls, ...adapters } = templateWorld();
+  const tools = toolsOf(adapters);
+  const story = tools.get("story");
+  assert.deepEqual(facadeProblems(story), []);
+  assert.deepEqual(
+    TEMPLATE_VERBS.map(([verb]) => [
+      verb,
+      story.costFor({ verb }),
+      story.writeFor({ verb }),
+    ]),
+    [
+      ["template-panel", 2, false],
+      ["template-migration", 2, false],
+      ["publication-contract", 2, false],
+      ["proposal-contract", 3, false],
+      ["template-review", 4, false],
+      ["review-stories", 2, true],
+    ],
+  );
+  const { validate } = compileInput(story.inputSchema);
+  for (const [verb, args] of TEMPLATE_VERBS)
+    assert.equal(validate({ verb, ...args }), true, verb);
+  // review-stories: 1 to 5 distinct story IDs.
+  for (const documentIds of [
+    [],
+    [STORY, STORY],
+    Array(6)
+      .fill(0)
+      .map((_, i) => ID(70 + i)),
+    ["not-an-id"],
+  ])
+    assert.equal(
+      validate({ verb: "review-stories", proposalId: PROPOSAL, documentIds }),
+      false,
+      JSON.stringify(documentIds),
+    );
+  // Each verb's own arguments only.
+  assert.equal(
+    validate({
+      verb: "template-panel",
+      documentId: STORY,
+      proposalId: PROPOSAL,
+    }),
+    false,
+  );
+  assert.equal(
+    validate({ verb: "template-migration", documentId: STORY }),
+    false,
+  );
+});
+
+test("DG-227 story template verbs call the route's method as the person and answer its value", async () => {
+  const { calls, ...adapters } = templateWorld();
+  const tools = toolsOf(adapters);
+  const { validate } = compileInput(tools.get("story").outputSchema);
+  for (const [verb, args, method, forwarded] of TEMPLATE_VERBS) {
+    const answer = await run(tools, "story", { verb, ...args });
+    assert.deepEqual(answer, { verb, ...TEMPLATE_ANSWERS[method] }, verb);
+    assert.deepEqual(
+      named(calls, method),
+      [[method, { actor, ...forwarded }]],
+      verb,
+    );
+    assert.equal(validate(answer), true, verb);
+  }
+});
+
+test("DG-227 story template verbs map refusals as their routes do", async () => {
+  const refuse = (code) => () => {
+    throw new StoreError(code);
+  };
+  const { calls: _calls, ...adapters } = templateWorld({
+    setReviewStories: refuse("forbidden"),
+    proposalContract: refuse("invalid-content"),
+    proposalReview: refuse("conflict"),
+  });
+  const tools = toolsOf(adapters);
+  const story = tools.get("story");
+  const refusal = async (verb, args) => {
+    const state = { verb };
+    const error = await run(tools, "story", { verb, ...args }, state).then(
+      () => assert.fail(`${verb} answered`),
+      (caught) => caught,
+    );
+    return story.mapErrorFor(state)(error);
+  };
+  // A person who did not propose the version may not choose its review stories.
+  const forbidden = await refusal("review-stories", {
+    proposalId: PROPOSAL,
+    documentIds: [STORY],
+  });
+  assert.equal(forbidden.status, 403);
+  assert.equal(forbidden.code, "forbidden");
+  assert.match(forbidden.message, /Only the person who proposed/);
+  const invalid = await refusal("proposal-contract", { proposalId: PROPOSAL });
+  assert.equal(invalid.code, "validation-failed");
+  const conflict = await refusal("template-review", { proposalId: PROPOSAL });
+  assert.equal(conflict.code, "conflict");
+  // Without the method (a composition without the service) the verb is unavailable.
+  const { stories, ...rest } = templateWorld();
+  const { storyPanel: _gone, ...partial } = stories;
+  const bare = toolsOf({ ...rest, stories: partial });
+  await assert.rejects(
+    run(bare, "story", { verb: "template-panel", documentId: STORY }),
+    (error) => error.name === "StoreError" && error.code === "unavailable",
+  );
 });

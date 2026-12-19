@@ -3906,20 +3906,29 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         "promoteImage",
       ],
     ],
-    ...["story-template-import", "story-readiness"].map((family) => [
-      "story",
-      family,
-      [
-        "getStoryContract",
-        "getDocument",
-        "getRevision",
-        "getStoryManifest",
-        "createStory",
-        "saveRevision",
-        "getStoryReadiness",
-        "importStoryTemplate",
+    // DG-227 (5.16.0): DG-228's template version operations, as story verbs.
+    ...["story-template-import", "story-readiness", "story-templates"].map(
+      (family) => [
+        "story",
+        family,
+        [
+          "getStoryContract",
+          "getDocument",
+          "getRevision",
+          "getStoryManifest",
+          "createStory",
+          "saveRevision",
+          "getStoryReadiness",
+          "importStoryTemplate",
+          "getStoryTemplatePanel",
+          "getTemplateMigrationDetail",
+          "getTemplatePublicationContract",
+          "getProposalStoryContract",
+          "getTemplateProposalReview",
+          "setTemplateReviewStories",
+        ],
       ],
-    ]),
+    ),
     [
       "project",
       "project-membership",

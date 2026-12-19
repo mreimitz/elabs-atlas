@@ -964,3 +964,64 @@ test("DG-552: an impact report samples the chosen documents, however many are ne
     (await of({})).samples.map((s) => s.title),
   );
 });
+
+test("DG-611: an official theme's report counts what draws through a folder design system based on it", async () => {
+  clearDesignResolutionCache();
+  const w = world();
+  const t1 = w.publish("theme", themeAt("1.0.0"));
+  // A folder's design system: its own theme, which starts from the official one.
+  const acme = w.publish(
+    "theme",
+    YAML.stringify({ ...theme, theme: "acme", extends: "corporate" }),
+  );
+  const packText = YAML.stringify({
+    package: "acme-pack",
+    version: "1.0.0",
+    theme: "acme",
+    "theme-version": "1.0.0",
+  });
+  const pack = {
+    publicationId: randomUUID(),
+    documentId: randomUUID(),
+    number: 1,
+    revisionId: randomUUID(),
+    createdAt: new Date(Date.UTC(2026, 0, 2)).toISOString(),
+    current: true,
+    text: packText,
+    members: [
+      {
+        kind: "theme",
+        name: "acme",
+        version: "1.0.0",
+        memberPublicationId: acme.publicationId,
+        memberDocumentId: acme.documentId,
+      },
+    ],
+  };
+  w.tx.designRecords.packagePublications = async () => [{ ...pack }];
+  const folderId = randomUUID();
+  const inside = w.follower("diagram", "nodes: []\n", { title: "Inside" });
+  w.follower("diagram", "nodes: []\n", { title: "Outside" });
+  w.tx.folderDesignSystems = {
+    forDocuments: async (ids) =>
+      new Map(
+        ids
+          .filter((id) => id === inside.documentId)
+          .map((id) => [
+            id,
+            { folderId, packageId: pack.documentId, depth: 0 },
+          ]),
+      ),
+  };
+  const body = await report(w, t1, themeData("1.1.0"));
+  assert.equal(
+    body.followers.diagrams.count,
+    1,
+    "the folder's diagram follows",
+  );
+  assert.deepEqual(
+    body.followers.diagrams.samples.map((s) => s.documentId),
+    [inside.documentId],
+  );
+  assert.equal(body.followers.designs.count, 1, "the folder's own theme");
+});

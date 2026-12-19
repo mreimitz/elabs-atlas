@@ -2,9 +2,11 @@ import { createHash } from "node:crypto";
 import { emitThemeRoot } from "../../src/spec/theme-css.mjs";
 import { contrastDrops } from "../../src/spec/colour-contrast.mjs";
 import {
+  folderOf,
   followerIndex,
   impactIndexes,
   loadDesignEntries,
+  nearestFolders,
   resolveSubject,
   subjectData,
   withoutRecord,
@@ -154,6 +156,10 @@ export async function contentSubjects(tx, kinds, { chosen = [] } = {}) {
     row.publicationId ? [row.publicationId] : [],
   );
   const records = await tx.designRecords.approvedRecords(published);
+  // DG-611 (RS-50 output 2026-12-19 §8.2): content that follows a folder draws that folder's
+  // design system, so it counts where its nearest folder's system leads (a system based on an
+  // official one reaches that one through its theme's `extends`), never as the default's.
+  const folders = await nearestFolders(tx, rows);
   return {
     truncated,
     subjects: rows.map((row) => {
@@ -161,6 +167,7 @@ export async function contentSubjects(tx, kinds, { chosen = [] } = {}) {
       const data = entry?.data ?? null;
       return {
         ...row,
+        ...folderOf(folders, row),
         data,
         artRefs: entry?.artRefs ?? [],
         slideLayouts: entry?.slideLayouts ?? null,
@@ -170,6 +177,12 @@ export async function contentSubjects(tx, kinds, { chosen = [] } = {}) {
     }),
   };
 }
+
+/** DG-611: what an index needs of a subject: its kind, its data and its nearest folder system. */
+const indexSubject = (s) =>
+  s.folder === undefined
+    ? { kind: s.kind, data: s.data }
+    : { kind: s.kind, data: s.data, folder: s.folder };
 
 /** The current design and theme publications that can follow a theme (`documentId` is the theme). */
 function designSubjects(designs, kind, documentId) {
@@ -411,7 +424,7 @@ export async function impactReport(
   const indexes = await impactIndexes(tx, designs, {
     proposed: [{ kind, documentId, manifest }],
     readable,
-    subjects: subjects.map((s) => ({ kind: s.kind, data: s.data })),
+    subjects: subjects.map(indexSubject),
   });
   const lookList = looks();
   const report = await memberReport(tx, {
@@ -473,7 +486,7 @@ export async function packageImpactReport(
     proposed,
     packageVersion: { documentId, manifest },
     readable,
-    subjects: subjects.map((s) => ({ kind: s.kind, data: s.data })),
+    subjects: subjects.map(indexSubject),
   });
   const lookList = looks();
   const members = [];
@@ -638,7 +651,7 @@ export async function publishedFollowers(
   try {
     const loaded = await followerIndex(tx, designs, {
       readable,
-      subjects: subjects.map((s) => ({ kind: s.kind, data: s.data })),
+      subjects: subjects.map(indexSubject),
     });
     for (const subject of subjects) {
       const resolution = await resolveSubject(subject, loaded, {

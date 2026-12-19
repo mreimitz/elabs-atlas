@@ -729,11 +729,12 @@ test("document_copy and the guard are wired into the tool list", () => {
   const copy = withCopies.get("document_copy");
   assert.ok(copy);
   assert.deepEqual(copy.inputSchema.required, ["documentId"]);
-  // DG-343 (D4c): idempotencyKey, as on every write.
+  // DG-343 (D4c): idempotencyKey, as on every write. DG-584: rows, a table's copy with its rows or empty.
   assert.deepEqual(Object.keys(copy.inputSchema.properties).sort(), [
     "documentId",
     "folderId",
     "idempotencyKey",
+    "rows",
     "title",
   ]);
   assert.match(

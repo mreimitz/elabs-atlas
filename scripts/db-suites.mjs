@@ -28,6 +28,9 @@ export const DB_SUITES = [
   "scripts/integration/managed-whiteboard-used-in.test.mjs",
   // DG-539: its own database (template-versions-fixture).
   "scripts/integration/managed-whiteboard-story.test.mjs",
+  // DG-229: comments on a story's slides, scenes and connections; its own database
+  // (template-versions-fixture).
+  "scripts/integration/managed-story-comments.test.mjs",
   // DG-540: its own database (template-versions-fixture).
   "scripts/integration/managed-whiteboard-embeds.test.mjs",
   // DG-543: its own databases (template-versions-fixture).

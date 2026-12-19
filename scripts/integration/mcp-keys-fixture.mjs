@@ -65,6 +65,9 @@ export async function serveMcp(t, w, logged = [], groups = "whiteboards") {
     if (keys.has(who)) return keys.get(who);
     const id = randomUUID();
     const secret = generateApiKeySecret(id);
+    // One instant for both: the key trigger refuses a check later than the
+    // key's creation, which two separate clock reads produce on a tick.
+    const at = new Date();
     await w.store.transaction((tx) =>
       tx.apiKeys.create({
         id,
@@ -73,10 +76,10 @@ export async function serveMcp(t, w, logged = [], groups = "whiteboards") {
         name: "integration suite",
         prefix: apiKeyPrefix(secret),
         secretHash: hashApiKeySecret(pepper, secret),
-        createdAt: new Date(),
+        createdAt: at,
         expiresAt: null,
         evidence: {
-          checkedAt: new Date(),
+          checkedAt: at,
           identityVersion: eligibilityVersion(config, who.actor.objectId, [
             groupId,
           ]),

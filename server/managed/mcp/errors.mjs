@@ -277,6 +277,9 @@ export const ERROR_HINTS = Object.freeze({
     "Another person is editing this document in Atlas (named in the error). Do not retry the write now; ask the person to hand it over or wait until their lock expires (2 minutes after their editor closes), then read again. lock with verb get names the holder; request-takeover asks them.",
   "suggestion-stale":
     "The draft no longer holds the text this suggestion changes. Read the document and the thread again; reject the suggestion or tell the person.",
+  // DG-229: comment_create and comment_reattach on a story.
+  "comment-on-source":
+    "That part of the story sits inside a section it links from another story (source names it). Comment on the source story instead, with the part's own id there; do not retry here.",
   // DG-335 media: the Media refusals of routes/domain.mjs writeError.
   "media-in-use":
     "The document's text (its draft or a publication) still shows this picture. Remove the image from the text first, or keep the picture.",
@@ -497,6 +500,11 @@ export function toolError(
       }),
     );
     extra = { hint: CHART_CHECKS_HINT, ...(extra ?? {}) };
+  }
+  // DG-229: the source story a linked section's part is commented on in.
+  if (error?.name === "StoreError" && error.code === "comment-on-source") {
+    body.source = error.source ?? null;
+    body.sectionId = error.sectionId ?? null;
   }
   const own =
     error instanceof DocumentReadOnlyError || error instanceof ToolTimeoutError;

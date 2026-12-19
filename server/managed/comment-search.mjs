@@ -33,6 +33,14 @@ import {
  * part index). Every hit carries its snippet with the matched ranges, the
  * part its thread is anchored to and the thread link.
  *
+ * DG-229: stages `all`, `infix` and `corrected` also match a thread's anchor
+ * label (`labelStatement`), so a comment on a story's scene is found by the
+ * scene's title its label carries; the hit's entry is then the thread's
+ * first. A label is matched by the label its caller sees (`labelVisible`).
+ * Labels have no index of their own: the label candidates are read from the
+ * tenant's threads, bounded by `candidates` as an entry stage is. Stage `any`
+ * stays on entry text.
+ *
  * Who sees a hit is DG-203's comment policy, exactly as opening the thread:
  * `commentAccess` on its document (draft access sees every thread, a reader
  * of the publication only threads made on v1..vN, anyone else nothing) and
@@ -191,9 +199,21 @@ export function commentWords(query) {
   ].slice(0, MAX_WORDS);
 }
 
-/** The anchor's id inside its document: an element, an entry, a block or a table row (DG-584). */
+/**
+ * The anchor's id inside its document: an element, an entry, a block or a
+ * table row (DG-584); DG-229: a story's slide, scene or connection, and the
+ * slide of an area on a slide.
+ */
 const anchorId = (anchor) => {
-  const id = anchor.elementId ?? anchor.key ?? anchor.blockId ?? anchor.rowId;
+  const id =
+    anchor.elementId ??
+    anchor.key ??
+    anchor.blockId ??
+    anchor.rowId ??
+    anchor.slideId ??
+    anchor.sceneId ??
+    anchor.connectionId ??
+    anchor.slide;
   return typeof id === "string" && id.length > 0 && id.length <= 512
     ? id
     : null;
@@ -203,7 +223,8 @@ const anchorId = (anchor) => {
  * DG-486: the part a thread is anchored to, as the caller sees it (the
  * reader copy for a reader of the publication): its anchor kind, its id
  * inside the document (an element, a catalog entry, a block or a table row;
- * null for an area, a story step or a place on a whiteboard) and its label
+ * DG-229: a story's slide, scene or connection, or the slide an area is on;
+ * null for any other area, a story step or a place on a whiteboard) and its label
  * (null when the thread stored none or an empty one). `null` without an anchor.
  */
 export function commentPart(anchor, label) {
@@ -291,6 +312,72 @@ function candidateStatement({ tenantId, limit, match, values, join, order }) {
     p.values,
   ];
 }
+
+/**
+ * DG-229: one stage's candidate threads by their anchor label (a story
+ * comment's label names its scene, so a scene's title finds it): the newest
+ * `limit` threads of the tenant's live documents whose editor label or
+ * reader label `matchOf` selects, each with its first entry that is not
+ * deleted as the hit's entry. `draft_label` and `reader_label` say which
+ * label matched: the search keeps a hit only by the label its caller sees
+ * (the reader copy's for a reader of the publication), so a reader never
+ * finds a thread by an editor's label, which may name a draft.
+ */
+function labelStatement({ tenantId, limit, matchOf, values }) {
+  const p = parameters([tenantId, ...values]);
+  const cap = p.at(limit);
+  const draft = matchOf("coalesce(t.anchor_label, '')");
+  const reader = matchOf("coalesce(t.published_anchor_label, '')");
+  return [
+    `SELECT e.id AS entry_id, t.id AS thread_id, e.author_id, e.body,
+            e.created_at, e.edited_at, t.document_id,
+            ${draft} AS draft_label, ${reader} AS reader_label
+       FROM public.comment_threads t
+       JOIN public.documents d ON d.id = t.document_id
+       JOIN public.subjects o ON o.id = d.owner_id
+       CROSS JOIN LATERAL (
+         SELECT e.id, e.author_id, e.body, e.created_at, e.edited_at
+           FROM public.comment_entries e
+          WHERE e.thread_id = t.id AND e.deleted_at IS NULL
+          ORDER BY e.created_at, e.id
+          LIMIT 1) e
+      WHERE d.deleted_at IS NULL AND o.tenant_id = $1
+        AND (${draft} OR ${reader})
+      ORDER BY t.created_at DESC, t.id DESC
+      LIMIT ${cap}`,
+    p.values,
+  ];
+}
+
+/** DG-229: stage `all`'s (and `corrected`'s) label candidates. */
+export function commentLabelAllStatement(tenantId, q, limit) {
+  return labelStatement({
+    tenantId,
+    limit,
+    matchOf: (column) => `${commentVectorSql(column)} @@ $2::tsquery`,
+    values: [q.all],
+  });
+}
+
+/** DG-229: stage `infix`'s label candidates. */
+export function commentLabelInfixStatement(tenantId, q, limit) {
+  return labelStatement({
+    tenantId,
+    limit,
+    matchOf: (column) =>
+      `(${q.words.map((_, i) => `${commentFoldSql(column)} LIKE $${i + 2}`).join(" AND ")})`,
+    values: q.words.map(likePattern),
+  });
+}
+
+/**
+ * DG-229: whether candidate `r` is a hit for a caller with access `a`: an
+ * entry's own text always; a label candidate only by the label the caller
+ * sees.
+ */
+export const labelVisible = (a, r) =>
+  r.draft_label === undefined ||
+  (a.draft ? r.draft_label === true : r.reader_label === true);
 
 /** Stage `all` (and `corrected`): every term, by its token or word form. */
 export function commentAllStatement(tenantId, q, limit) {
@@ -422,7 +509,7 @@ export function createCommentSearch(config) {
           const a = byDocument.get(r.document_id);
           if (!a) continue;
           const t = threads.get(r.thread_id);
-          if (!t || !threadVisible(a, t)) continue;
+          if (!t || !threadVisible(a, t) || !labelVisible(a, r)) continue;
           seen.add(t.id);
           found.push({ r, t, a });
         }
@@ -430,6 +517,12 @@ export function createCommentSearch(config) {
       }
       const run = async (statement) =>
         visible((await tx.query(...statement)).rows);
+      // DG-229: the entries' text first, then the threads' labels.
+      const runWithLabels = async (statement, labels) =>
+        visible([
+          ...(await tx.query(...statement)).rows,
+          ...(await tx.query(...labels)).rows,
+        ]);
 
       // RS-38 contract 2, section 6: the first stage whose candidates hold
       // a thread the caller may read answers. A stage that finds only
@@ -455,13 +548,19 @@ export function createCommentSearch(config) {
           settle(
             "all",
             base,
-            await run(commentAllStatement(tenantId, base, limits.candidates)),
+            await runWithLabels(
+              commentAllStatement(tenantId, base, limits.candidates),
+              commentLabelAllStatement(tenantId, base, limits.candidates),
+            ),
           );
         if (!answer)
           settle(
             "infix",
             base,
-            await run(commentInfixStatement(tenantId, base, limits.candidates)),
+            await runWithLabels(
+              commentInfixStatement(tenantId, base, limits.candidates),
+              commentLabelInfixStatement(tenantId, base, limits.candidates),
+            ),
           );
         // A correction comes from the document words (`search_lexicon`) and
         // is kept only when the caller gets a comment hit with it.
@@ -483,8 +582,9 @@ export function createCommentSearch(config) {
               if (attempts >= CORRECTION_CANDIDATES) break;
               attempts++;
               const next = correctedQuery(q, index, candidate);
-              const found = await run(
+              const found = await runWithLabels(
                 commentAllStatement(tenantId, next, limits.candidates),
+                commentLabelAllStatement(tenantId, next, limits.candidates),
               );
               if (found.found.length) {
                 q = next;

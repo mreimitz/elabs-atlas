@@ -10,6 +10,8 @@ import { DOCUMENT_ANCHOR_KINDS } from "../comment-anchors-document.mjs";
 import "../comment-anchors-whiteboard.mjs";
 // DG-584: comments on a row of a table.
 import "../comment-anchors-table.mjs";
+// DG-229: comments on a story's slides, scenes and connections.
+import "../comment-anchors-story.mjs";
 
 /**
  * DG-203 comments (threads, entries, participants, pictures). Every statement

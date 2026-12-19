@@ -94,7 +94,17 @@ const MODES = new Set(["comment", "question", "suggestion"]);
 export const acceptedSummary = (name) =>
   `Accepted suggestion by ${name || "someone"}`;
 // The anchor kinds a draft-access re-attach may move a reader copy to.
-const READER_COPY_KINDS = Object.freeze(["element", "story", "whiteboard"]);
+// DG-229: a story's slide, scene and connection are found by ID, as an
+// element is, so their being in the publication proves where the reader
+// copy goes; a slide's area (a rect) does not.
+const READER_COPY_KINDS = Object.freeze([
+  "element",
+  "story",
+  "whiteboard",
+  "slide",
+  "scene",
+  "connection",
+]);
 // DG-541: a board's area is always placeable, as a rect is.
 const movesReaderCopy = (anchor) =>
   READER_COPY_KINDS.includes(anchor.kind) && !anchor.rect;

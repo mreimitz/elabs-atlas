@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Collaboration: comments on slides and areas, thumbnails in history and compare"
 description: "Parity proof against DG-218's checklist for the presentation kind."
 tags: ["roadmap", "DG-229"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "planned"
+timestamp: "2026-12-19T15:00:00Z"
+status: "active"
 depends_on: ["DG-224", "DG-226", "DG-203", "DG-207", "DG-208", "DG-211", "DG-212", "DG-213", "DG-214", "DG-218"]
 effort: "S (2 days)"
 priority: "P1"

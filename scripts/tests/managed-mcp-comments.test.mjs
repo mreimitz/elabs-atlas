@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { StoreError } from "../../server/managed/store-errors.mjs";
 import { createManagedTools } from "../../server/managed/mcp/tools.mjs";
-import { toolFailure } from "../../server/managed/mcp/errors.mjs";
+import { toolError, toolFailure } from "../../server/managed/mcp/errors.mjs";
 import * as commentRoutes from "../../server/managed/routes/comments.mjs";
 
 const { commentError } = commentRoutes;
@@ -251,5 +251,45 @@ test("DG-504: a keyed reply with resolve and no earlier reply resolves, then rep
   assert.deepEqual(
     calls.map(([name]) => name),
     ["updateThread", "reply"],
+  );
+});
+
+// DG-229: the comment tools describe the story anchors; the service's refusals
+// answer as the routes do.
+test("DG-229: a malformed story anchor answers invalid-request; a linked section's part comment-on-source with the source story", async () => {
+  const { tools } = build();
+  const create = tools.get("comment_create");
+  const answer = (error, mapError) => {
+    const result = toolError(error, { mapError, requestId: "req-1" });
+    assert.equal(result.isError, true);
+    return JSON.parse(result.content[0].text);
+  };
+  const malformed = answer(new StoreError("invalid-input"), create.mapError);
+  assert.equal(malformed.code, "invalid-request");
+  for (const name of ["comment_create", "comment_reattach"]) {
+    const entry = tools.get(name);
+    const refusal = new StoreError("comment-on-source");
+    refusal.source = "ws/00000000-0000-4000-8000-000000000003";
+    refusal.sectionId = "se-why";
+    const failure = toolFailure(refusal, entry.mapError);
+    assert.deepEqual(
+      [failure.status, failure.code],
+      [409, "comment-on-source"],
+    );
+    assert.match(
+      failure.message,
+      /ws\/00000000-0000-4000-8000-000000000003#se-why/,
+    );
+    const body = answer(refusal, entry.mapError);
+    assert.equal(body.code, "comment-on-source", name);
+    assert.equal(body.source, "ws/00000000-0000-4000-8000-000000000003");
+    assert.equal(body.sectionId, "se-why");
+    assert.match(body.hint, /source story/);
+  }
+  // The tool descriptions say where such a comment goes.
+  assert.match(create.description, /slide, scene or connection/);
+  assert.match(
+    JSON.stringify(create.inputSchema.properties.anchor),
+    /comment-on-source/,
   );
 });

@@ -47,7 +47,7 @@ const ANCHOR = {
   properties: { kind: { type: "string", pattern: "^[a-z][a-z-]{0,31}$" } },
   additionalProperties: true,
   description:
-    'Where the thread sits: {kind:"element", elementId} (a node, zone or flow id of the diagram, e.g. "api" or "api->db"), {kind:"rect", x, y, w, h} (fractions 0 to 1 of the drawing or picture), {kind:"story", stepIndex}; on a catalog file, {kind:"entry", key} (the slug of one of its entries); on a document, {kind:"text", blockId, quote} (a passage of the section under the heading {#blockId}; blockId "_opening" is the text before the first heading), {kind:"block", blockId}, {kind:"chart", blockId, chartId?, chartIndex?, series?, category?} (a chart, or a part of it by its CSV names; chartId is the id attribute of the chart, chartIndex its place among the charts of the section, from 1, for a chart without one) or {kind:"embed", blockId, ref, series?, category?} (the placement of an embedded figure, ref its ws/ reference; series and category only on a placed chart, ::chart-asset, by the names the chart shows); on a whiteboard, kind "whiteboard" with one of object (an object id), frame (a frame id) or rect:{x, y, w, h} (an area in board units); its box is written by the server; on a table, {kind:"row", rowId} (a row id from table read). The target must exist in the revision the person sees.',
+    'Where the thread sits: {kind:"element", elementId} (a node, zone or flow id of the diagram, e.g. "api" or "api->db"), {kind:"rect", x, y, w, h} (fractions 0 to 1 of the drawing or picture), {kind:"story", stepIndex}; on a catalog file, {kind:"entry", key} (the slug of one of its entries); on a document, {kind:"text", blockId, quote} (a passage of the section under the heading {#blockId}; blockId "_opening" is the text before the first heading), {kind:"block", blockId}, {kind:"chart", blockId, chartId?, chartIndex?, series?, category?} (a chart, or a part of it by its CSV names; chartId is the id attribute of the chart, chartIndex its place among the charts of the section, from 1, for a chart without one) or {kind:"embed", blockId, ref, series?, category?} (the placement of an embedded figure, ref its ws/ reference; series and category only on a placed chart, ::chart-asset, by the names the chart shows); on a whiteboard, kind "whiteboard" with one of object (an object id), frame (a frame id) or rect:{x, y, w, h} (an area in board units); its box is written by the server; on a table, {kind:"row", rowId} (a row id from table read); on a story, {kind:"slide", slideId} (a slide, its {#s-…} id), {kind:"scene", sceneId} (a scene of any type, a slide included), {kind:"connection", connectionId} (a connection of the story map), {kind:"element", elementId} (an id written on a slide: a box, embed, heading or primitive) or {kind:"rect", slide, x, y, w, h} (an area of that slide, fractions 0 to 1 of its canvas). A story id is the bare id (sc-…, cn-…, s-…); a part inside a linked section (an id after an instance path, in-x/s-why) is refused with comment-on-source and the source story\'s reference: comment on the source story instead. The target must exist in the revision the person sees.',
 };
 const ANCHOR_LABEL = {
   type: "string",
@@ -96,7 +96,7 @@ export function commentTools({ tool, envelope, comments }) {
           type: "string",
           pattern: "^[a-z][a-z-]{0,31}$",
           description:
-            'Only threads whose anchor has this kind ("element", "rect", "story", "entry", "text", "block", "chart", "embed", "whiteboard", "row").',
+            'Only threads whose anchor has this kind ("element", "rect", "story", "entry", "text", "block", "chart", "embed", "whiteboard", "row", "slide", "scene", "connection").',
         },
       },
       required: ["assetId"],
@@ -132,6 +132,7 @@ export function commentTools({ tool, envelope, comments }) {
         "forbidden",
         "validation-failed",
         "conflict",
+        "comment-on-source",
         "session-read-only",
       ],
       result: "Thread with its first entry",
@@ -143,7 +144,7 @@ export function commentTools({ tool, envelope, comments }) {
       },
       title: "Start a comment thread",
       description:
-        'Start a comment thread on an element, region, story step, catalog entry, whiteboard place or table row of an asset the person may read; the person is its author (a Reader may comment). mode "comment" (default) or "question". A person with draft access comments on the draft, anyone else on the current publication. Returns the new thread with its first entry.',
+        'Start a comment thread on an element, region, story step, catalog entry, whiteboard place, table row, or a story\'s slide, scene or connection of an asset the person may read; the person is its author (a Reader may comment). mode "comment" (default) or "question". A person with draft access comments on the draft, anyone else on the current publication. Returns the new thread with its first entry.',
       properties: {
         assetId: uuid("The asset's document ID."),
         anchor: ANCHOR,
@@ -337,6 +338,7 @@ export function commentTools({ tool, envelope, comments }) {
         "precondition-failed",
         "conflict",
         "validation-failed",
+        "comment-on-source",
         "session-read-only",
       ],
       result: "Thread",
@@ -347,7 +349,7 @@ export function commentTools({ tool, envelope, comments }) {
       },
       title: "Move a thread to another anchor",
       description:
-        "Move a thread to another element, region or story step that exists in the revision the person sees (for example after the original node was renamed). Needs the same right as resolving. Returns the thread.",
+        "Move a thread to another element, region, story step, or a story's slide, scene or connection that exists in the revision the person sees (for example after the original node was renamed). Needs the same right as resolving. Returns the thread.",
       properties: {
         threadId: THREAD,
         anchor: ANCHOR,

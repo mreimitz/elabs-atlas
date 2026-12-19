@@ -43,6 +43,8 @@ import { COMMENT_LIMITS } from "../comment-services.mjs";
  * mention of an unknown or suspended person) is 400; a picture the validator
  * refuses keeps its 400/413/422; accepting a suggestion whose words are no
  * longer in the draft as plain words is 409 `suggestion-stale` (DG-209);
+ * an anchor on a part of a story inside one of its linked sections is 409
+ * `comment-on-source`, naming the source story (DG-229);
  * then `writeError`. The service writes `via: null` for every entry made
  * here.
  */
@@ -91,6 +93,17 @@ const anonymous = () =>
     "Authentication is required.",
   );
 
+/**
+ * DG-229: the answer to a comment on a part of a linked section, naming the
+ * source story and section as the consumer's own text links them.
+ */
+export function commentOnSourceMessage(error) {
+  const where = error.source
+    ? ` Comment on the source story, ${error.source}${error.sectionId ? `#${error.sectionId}` : ""}.`
+    : " Comment on the source story.";
+  return `This part belongs to a section this story links from another story.${where}`;
+}
+
 /** The comment failure mapping (see the module comment). */
 export function commentError(error) {
   if (error?.name === "StoreError" && error.code === "forbidden")
@@ -104,6 +117,13 @@ export function commentError(error) {
       409,
       "suggestion-stale",
       "The suggested words are no longer in the draft. Reply to the suggestion or reject it.",
+    );
+  // DG-229: a story part inside a linked section is the source story's.
+  if (error?.name === "StoreError" && error.code === "comment-on-source")
+    return new TransportError(
+      409,
+      "comment-on-source",
+      commentOnSourceMessage(error),
     );
   if (error?.name === "StoreError" && error.code === "invalid-upload") {
     const { status, code, message } = error.upload ?? {};

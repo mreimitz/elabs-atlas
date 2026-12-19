@@ -44,6 +44,8 @@ export const TOOL_ERROR_CODES = Object.freeze([
   // suggestion whose text the draft no longer holds (thread accept).
   "locked",
   "suggestion-stale",
+  // DG-229: a comment on a story part inside a linked section.
+  "comment-on-source",
   // DG-335 media and people: the Media refusals (routes/domain.mjs
   // writeError) and a directory search that needs the person's sign-in.
   "media-in-use",

@@ -8,13 +8,15 @@ import { registerRevisionHook } from "./revision-hooks.mjs";
 import { elementIdsOf } from "./document-pins.mjs";
 import { documentAnchorsOf } from "./document-sections.mjs";
 import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
+import { storyPath, storyTargetsOf } from "./comment-story-targets.mjs";
 
 /**
  * DG-203: where a comment thread sits. An anchor is a small JSON object whose
  * `kind` names its strategy. A strategy is
  *
  *   { kind, validate(anchor) -> normalized anchor, exists(source, anchor) -> boolean,
- *     place?(source, anchor) -> anchor, found?(tx, target, anchor) -> Promise<boolean> }
+ *     place?(source, anchor) -> anchor, found?(tx, target, anchor) -> Promise<boolean>,
+ *     refuse?(source, anchor) -> undefined (throws) }
  *
  * `validate` is pure and refuses (`invalid-input`) anything but the exact
  * shape; `exists` answers whether the anchor's target is in a revision's
@@ -27,8 +29,13 @@ import { loadWhiteboard } from "../../src/spec/whiteboard-source.mjs";
  * (comment-anchors-whiteboard.mjs). DG-584 adds `row` (comment-anchors-table.mjs),
  * the one kind whose target lives outside the revision: its `found` answers
  * from the store, inside the comment transaction (`anchorFound`), and its
- * `exists` is false for every source. A kind the migration allows but no
- * strategy handles is refused.
+ * `exists` is false for every source. DG-229 adds `slide`, `scene` and
+ * `connection` (comment-anchors-story.mjs), an element of a story's slide and
+ * a rect on one slide (`slide`); `refuse`, where a strategy has one, throws a
+ * refusal of its own before `exists` is asked when a person comments
+ * (`anchorFound`): a target inside a linked section is the source story's
+ * (`comment-on-source`). A kind the migration allows but no strategy handles
+ * is refused.
  *
  * The anchor and its label are user data: stored and returned, never
  * interpreted as instructions.
@@ -64,14 +71,15 @@ const fraction = (value) =>
   value <= 1;
 
 export function registerAnchorStrategy(strategy) {
-  const { kind, validate, exists, place, found } = strategy ?? {};
+  const { kind, validate, exists, place, found, refuse } = strategy ?? {};
   if (
     typeof kind !== "string" ||
     !/^[a-z][a-z-]{0,31}$/.test(kind) ||
     typeof validate !== "function" ||
     typeof exists !== "function" ||
     (place !== undefined && typeof place !== "function") ||
-    (found !== undefined && typeof found !== "function")
+    (found !== undefined && typeof found !== "function") ||
+    (refuse !== undefined && typeof refuse !== "function")
   )
     throw new TypeError("Invalid anchor strategy.");
   const existing = strategies.get(kind);
@@ -80,12 +88,63 @@ export function registerAnchorStrategy(strategy) {
       existing.validate === validate &&
       existing.exists === exists &&
       existing.place === place &&
-      existing.found === found
+      existing.found === found &&
+      existing.refuse === refuse
     )
       return;
     throw new Error(`Anchor strategy ${kind} is already registered.`);
   }
-  strategies.set(kind, Object.freeze({ kind, validate, exists, place, found }));
+  strategies.set(
+    kind,
+    Object.freeze({ kind, validate, exists, place, found, refuse }),
+  );
+}
+
+/**
+ * DG-229: the refusal of a comment on a part of a story that sits inside one
+ * of its linked sections (DG-294: that part is the source story's). `source`
+ * is the source story's reference as the section's link writes it (`ws/<id>`)
+ * and `sectionId` the source section; the caller read both in the story's own
+ * text, so naming them tells nothing new.
+ */
+export const COMMENT_ON_SOURCE = "comment-on-source";
+const SOURCE_REF =
+  /^ws\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const SECTION_ID = /^[a-z][a-z0-9-]{0,63}$/;
+/** The refusal; a reference or section id not of its form is null (it is the story's text). */
+export function commentOnSourceError({ source, sectionId }) {
+  const error = new StoreError(COMMENT_ON_SOURCE);
+  error.source =
+    typeof source === "string" && SOURCE_REF.test(source) ? source : null;
+  error.sectionId =
+    typeof sectionId === "string" && SECTION_ID.test(sectionId)
+      ? sectionId
+      : null;
+  return error;
+}
+
+/**
+ * DG-229: throws `comment-on-source` when `id` (a story id or runtime address,
+ * comment-story-targets.mjs `storyPath`) on story source `source` points into
+ * one of its linked sections; does nothing otherwise.
+ */
+export function refuseLinkedStoryTarget(source, id) {
+  if (source.kind !== "story" || !source.story) return;
+  const path = storyPath(id);
+  if (path === null || path.length < 2) return;
+  const linked = source.story.linked.get(path[0]);
+  if (linked) throw commentOnSourceError(linked);
+}
+
+/**
+ * DG-229: whether `id` is one of the story's `targets` (a set of
+ * comment-story-targets.mjs `storyTargetsOf`) by its own id: a part of the
+ * story itself, never one reached through a section instance.
+ */
+export function storyTargetFound(source, targets, id) {
+  if (source.kind !== "story" || !source.story) return false;
+  const path = storyPath(id);
+  return path !== null && path.length === 1 && targets(source.story).has(id);
 }
 
 export const anchorKinds = () => [...strategies.keys()];
@@ -118,6 +177,8 @@ export function anchorExists(source, anchor) {
  */
 export async function anchorFound(tx, target, source, anchor) {
   const strategy = strategies.get(anchor.kind);
+  // DG-229: a refusal of the strategy's own (a target that is another story's).
+  strategy?.refuse?.(source, anchor);
   if (strategy?.found)
     return (await strategy.found(tx, target, anchor)) === true;
   return anchorExists(source, anchor);
@@ -208,7 +269,10 @@ function boundedElementIds(engine, text) {
  * (`elementIdsFrom`, null when unknown). Markdown and the rest stay null; a
  * Markdown document (`doc`) also carries `blocks`, its comment targets by
  * block id (DG-208, document-sections.mjs `documentAnchorsOf`), and a
- * whiteboard its `board` (DG-541; null when the text is not a valid board).
+ * whiteboard its `board` (DG-541; null when the text is not a valid board),
+ * and a story its `story` (DG-229, comment-story-targets.mjs `storyTargetsOf`:
+ * its slides, scenes, connections, slide elements and linked sections; null
+ * when the text does not read as a story).
  *
  * DG-443: a YAML text past its kind's write bounds (safe-yaml.mjs
  * `yamlBoundsDiagnostics`: a catalog file's take no alias) is never parsed:
@@ -229,6 +293,13 @@ export async function readSource(kind, sourceBytes) {
       value: null,
       elementIds: null,
       board: loadWhiteboard(Buffer.from(sourceBytes).toString("utf8")).board,
+    };
+  if (kind === "story")
+    return {
+      kind,
+      value: null,
+      elementIds: null,
+      story: storyTargetsOf(Buffer.from(sourceBytes).toString("utf8")),
     };
   if (!["diagram", "component", "catalog-entry"].includes(kind))
     return { kind, value: null, elementIds: null };
@@ -257,15 +328,24 @@ const element = {
     return { kind: "element", elementId: anchor.elementId };
   },
   exists(source, anchor) {
+    // DG-229: on a story, an id written on one of its slides.
+    if (source.kind === "story")
+      return storyTargetFound(source, (s) => s.elements, anchor.elementId);
     if (!["diagram", "component"].includes(source.kind)) return false;
     return source.elementIds?.has(anchor.elementId) === true;
   },
+  refuse: (source, anchor) => refuseLinkedStoryTarget(source, anchor.elementId),
 };
 
+/**
+ * A region of the drawing or picture, in fractions of it. DG-229: with
+ * `slide` (a slide id of a story, or its runtime address), a region of that
+ * slide's canvas: found only on a story that has the slide.
+ */
 const rect = {
   kind: "rect",
   validate(anchor) {
-    exactKeys(anchor, ["kind", "x", "y", "w", "h"]);
+    exactKeys(anchor, ["kind", "x", "y", "w", "h"], ["slide"]);
     const { x, y, w, h } = anchor;
     if (
       ![x, y, w, h].every(fraction) ||
@@ -275,10 +355,18 @@ const rect = {
       y + h > 1 + 1e-9
     )
       throw new StoreError("invalid-input");
-    return { kind: "rect", x, y, w, h };
+    if (anchor.slide === undefined) return { kind: "rect", x, y, w, h };
+    if (storyPath(anchor.slide) === null) throw new StoreError("invalid-input");
+    return { kind: "rect", slide: anchor.slide, x, y, w, h };
   },
-  // A region of the drawing or picture: always placeable.
-  exists: () => true,
+  // Without a slide: always placeable.
+  exists: (source, anchor) =>
+    anchor.slide === undefined ||
+    storyTargetFound(source, (s) => s.slides, anchor.slide),
+  refuse: (source, anchor) =>
+    anchor.slide === undefined
+      ? undefined
+      : refuseLinkedStoryTarget(source, anchor.slide),
 };
 
 const story = {

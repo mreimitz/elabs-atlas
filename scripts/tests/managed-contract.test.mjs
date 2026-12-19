@@ -110,6 +110,7 @@ import { DOCUMENT_ANCHOR_LIMITS } from "../../server/managed/comment-anchors-doc
 import { anchorKinds } from "../../server/managed/comment-anchors.mjs";
 import "../../server/managed/comment-anchors-whiteboard.mjs";
 import "../../server/managed/comment-anchors-table.mjs";
+import "../../server/managed/comment-anchors-story.mjs";
 
 const contract = JSON.parse(
   await readFile(

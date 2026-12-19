@@ -13,7 +13,7 @@ import { documentImageReferences } from "../document-assets.mjs";
 import { REFERENCE_MESSAGES } from "../document-pins.mjs";
 import { assetKind } from "../asset-kinds.mjs";
 import { parsePresentation } from "../story-source.mjs";
-import { compileStory } from "../story-envelope.mjs";
+import { compileStory, storyLinkTarget } from "../story-envelope.mjs";
 import {
   DOCUMENT_KIND,
   IMAGE_KIND,
@@ -958,9 +958,11 @@ function readTools({
    * scenes, sections (owned sections and shared section instances) and routes of its story
    * structure (story-envelope.mjs), each `{ type, id, title }` with its envelope or slide id
    * and the one note that no Markdown directive embeds them. A part without an id yet (the
-   * save gives it one) is counted in a note instead.
+   * save gives it one) is counted in a note instead. DG-613: a scene, slide or route another
+   * story may link live also carries `link`, `ws/<story>#<id>`, the link the studio's Other
+   * story writes; a route that plays no scene of the story is not linkable, as there.
    */
-  function storyParts(kind, text, want, push, notes) {
+  function storyParts(kind, documentId, text, want, push, notes) {
     if (want !== "any") {
       notes.push(
         'This is a story: its parts (slides, scenes, sections and routes) are listed with kind "any".',
@@ -985,14 +987,27 @@ function readTools({
       section: story.sections,
       route: story.routes,
     };
+    const own = new Set(story.scenes.map((scene) => scene.id));
+    const linkable = (id) => {
+      const target = storyLinkTarget(story, id);
+      return target?.kind === "scene"
+        ? true
+        : target?.kind === "route" && target.scenes.some((s) => own.has(s));
+    };
     let idless = 0;
+    let links = 0;
     for (const type of assetKind(kind).fragments)
       for (const item of lists[type] ?? []) {
         if (typeof item.id !== "string" || !item.id) {
           idless++;
           continue;
         }
-        if (!push({ type, id: item.id, title: plainLabel(item.title) })) break;
+        const part = { type, id: item.id, title: plainLabel(item.title) };
+        if (type !== "section" && linkable(item.id)) {
+          part.link = `ws/${documentId}#${item.id}`;
+          links++;
+        }
+        if (!push(part)) break;
       }
     if (idless)
       notes.push(
@@ -1001,6 +1016,10 @@ function readTools({
     notes.push(
       "A story's parts are named by their ids; no Markdown directive embeds them yet.",
     );
+    if (links)
+      notes.push(
+        'A part with a link can be shown live in another story: story verb write, operation insertSectionInstance with that link and source {title: the part\'s title, exits: ["done"]}.',
+      );
   }
 
   // DG-145: an Image asset is refused as one (change it in Atlas); DG-221:
@@ -1192,7 +1211,7 @@ function readTools({
           'This is a whiteboard: kind "whiteboard" lists it, its frames, named areas and steps, each with its ::whiteboard line.',
         );
     } else if (assetKind(kind)?.format === "story" && assetKind(kind).fragments)
-      storyParts(kind, read.text, want, push, notes);
+      storyParts(kind, documentId, read.text, want, push, notes);
     else notes.push("This kind of item has no parts a document can reference.");
     return {
       document: {
@@ -1907,6 +1926,7 @@ const FIND_PART = {
     level: { type: "integer" },
     directive: { type: "string" },
     note: { type: "string" },
+    link: { type: "string" },
   },
   required: ["type"],
 };

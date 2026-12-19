@@ -564,6 +564,14 @@ stories they cannot see (owner decision C). The consumer's instance then resolve
 and its Stop panel offers the shared section's recovery choices (Replace, Remove, Keep as
 unavailable). "Used by" lists such instances under the scene's or the route's id.
 
+An MCP client inserts the same link with the same operation the studio writes (tool contract
+`5.25.0`): `find` verb `parts` with the source story's `documentId` gives each scene, slide and
+route another story may show live its `link` (`ws/<story>#<id>`; a route that plays no scene of
+the story has none, as Other story leaves it out), and `story` verb `write` takes
+`insertSectionInstance` with that `link` and `source: {title, exits: ["done"]}`. The replay set
+`tests/fixtures/stories/edits/section-operations.json` holds a scene and a route insertion that
+the studio and verb `write` both reproduce byte for byte.
+
 ## 12. The stamp (DG-386)
 
 Beside the envelope, the front matter may name a stamp: `stamp: Draft` (or `Confidential`, or

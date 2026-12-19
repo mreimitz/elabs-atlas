@@ -96,6 +96,41 @@ test("the chooser's insert replays to the shared fixture; the successor is done"
   assert.equal(text, read("tests/fixtures/stories/edits/section-inserted.md"));
 });
 
+// DG-613 S4: Other story's insertion of a scene or a whole route of another story is the replay
+// set's operation, which MCP story verb write replays too (managed-story-write-parity).
+test("DG-613: Other story inserts a scene and a route of another story with the replay set's operations", async () => {
+  const { storyPartEntriesOf } = await server.ssrLoadModule(
+    "/src/managed/story-section-library.ts",
+  );
+  const replay = JSON.parse(
+    read("tests/fixtures/stories/edits/section-operations.json"),
+  );
+  const fixture = (id) => replay.find((entry) => entry.operation.id === id);
+  const SOURCE = "00000000-0000-4000-8000-000000000613";
+  const parts = storyPartEntriesOf(
+    SOURCE,
+    read("tests/fixtures/stories/reuse-governance-library.md"),
+    "Governance library",
+  );
+  for (const [link, id, after] of [
+    [`ws/${SOURCE}#s-why`, "in-why", "s-open"],
+    [`ws/${SOURCE}#rt-lib`, "in-lib", "s-mid"],
+  ]) {
+    const entry = parts.find((part) => part.link === link);
+    assert.ok(entry, link);
+    const ops = sections.insertSectionOperations(
+      { after, route: "rt-main" },
+      id,
+      entry,
+      {},
+    );
+    const expected = fixture(id);
+    assert.deepEqual(ops, [expected.operation]);
+    const { text } = dispatchStoryOperations(HOST, ops);
+    assert.equal(text, read(expected.after));
+  }
+});
+
 test("an empty required input is named; a set one is not", () => {
   const empty = readStudio(BRIEF_HOST).story.sections.find(
     (s) => s.id === "in-brief",

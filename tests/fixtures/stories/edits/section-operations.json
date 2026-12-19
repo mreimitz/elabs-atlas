@@ -254,5 +254,43 @@
       }
     },
     "preview": "The shared section is replaced by “Customer brief, short” in the same place; the links to it stay. The value of logo does not fit it and is removed."
+  },
+  {
+    "description": "DG-613: insert one scene of another story live, as Other story writes it: the link names the scene, the interface is its title and the one exit done.",
+    "before": "tests/fixtures/stories/edits/section-host.md",
+    "after": "tests/fixtures/stories/edits/section-scene-linked.md",
+    "operation": {
+      "op": "insertSectionInstance",
+      "id": "in-why",
+      "link": "ws/00000000-0000-4000-8000-000000000613#s-why",
+      "after": "s-open",
+      "route": "rt-main",
+      "source": {
+        "title": "Why governance",
+        "exits": [
+          "done"
+        ]
+      }
+    },
+    "preview": "Inserts the shared section “Why governance” after “Opening”. When it ends, the story continues to “Between the sections”."
+  },
+  {
+    "description": "DG-613: insert a whole route of another story live where no connection continues; the next stop becomes its done destination.",
+    "before": "tests/fixtures/stories/edits/section-host.md",
+    "after": "tests/fixtures/stories/edits/section-route-linked.md",
+    "operation": {
+      "op": "insertSectionInstance",
+      "id": "in-lib",
+      "link": "ws/00000000-0000-4000-8000-000000000613#rt-lib",
+      "after": "s-mid",
+      "route": "rt-main",
+      "source": {
+        "title": "All",
+        "exits": [
+          "done"
+        ]
+      }
+    },
+    "preview": "Inserts the shared section “All” after “Between the sections”. When it ends, the story continues to “Close”."
   }
 ]

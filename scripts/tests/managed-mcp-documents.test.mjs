@@ -815,19 +815,38 @@ test("find parts with documentId: a story's slides, scenes, sections and routes 
   assert.equal(value.document.kind, "story");
   assert.equal(value.document.source, "publication");
   assert.equal(value.truncated, false);
+  // DG-613: a scene, slide or route another story may show live carries its link; a linked
+  // instance never does.
+  const link = (id) => `ws/${STORY}#${id}`;
   assert.deepEqual(value.parts, [
-    { type: "slide", id: "s-open", title: "Opening" },
-    { type: "slide", id: "s-mid", title: "Between the sections" },
-    { type: "slide", id: "s-close", title: "Close" },
-    { type: "slide", id: "s-detail", title: "A closer look at the demo" },
-    { type: "scene", id: "sc-demo", title: "Customer demo" },
+    { type: "slide", id: "s-open", title: "Opening", link: link("s-open") },
+    {
+      type: "slide",
+      id: "s-mid",
+      title: "Between the sections",
+      link: link("s-mid"),
+    },
+    { type: "slide", id: "s-close", title: "Close", link: link("s-close") },
+    {
+      type: "slide",
+      id: "s-detail",
+      title: "A closer look at the demo",
+      link: link("s-detail"),
+    },
+    {
+      type: "scene",
+      id: "sc-demo",
+      title: "Customer demo",
+      link: link("sc-demo"),
+    },
     { type: "section", id: "in-first", title: "Governance (first pass)" },
     { type: "section", id: "in-plat", title: "Platform essentials" },
     { type: "section", id: "in-recap", title: "Governance (recap)" },
-    { type: "route", id: "rt-main", title: "Main" },
+    { type: "route", id: "rt-main", title: "Main", link: link("rt-main") },
   ]);
   assert.deepEqual(value.notes, [
     "A story's parts are named by their ids; no Markdown directive embeds them yet.",
+    'A part with a link can be shown live in another story: story verb write, operation insertSectionInstance with that link and source {title: the part\'s title, exits: ["done"]}.',
   ]);
   // query keeps the parts whose title or id contains it.
   const governance = await call("find", {
@@ -862,6 +881,80 @@ test("find parts with documentId: a story's slides, scenes, sections and routes 
   assert.deepEqual(
     slidesOnly.value.parts.map((part) => `${part.type}:${part.id}`),
     ["slide:s-a", "slide:s-b", "route:rt-default"],
+  );
+});
+
+// DG-613 S4: what find lists for another story's scene and route is what the studio's Other
+// story inserts: the replay set's operations (story-studio-sections) take each part's link and
+// its title, and story verb write replays them (managed-story-write-parity).
+test("find parts: a scene and a route of another story carry the link and title the studio's insertion writes", async () => {
+  const SOURCE = ID(613);
+  const call = caller(
+    world({
+      published: {
+        [SOURCE]: {
+          text: readFileSync(
+            new URL(
+              "../../tests/fixtures/stories/reuse-governance-library.md",
+              import.meta.url,
+            ),
+            "utf8",
+          ),
+          kind: "story",
+        },
+      },
+    }),
+  );
+  const { ok, value } = await call("find", {
+    verb: "parts",
+    documentId: SOURCE,
+  });
+  assert.equal(ok, true, JSON.stringify(value));
+  // An owned section is not linked this way: it is shared as a section first (DG-294).
+  assert.deepEqual(
+    value.parts.map((part) => [part.type, part.id, part.link ?? null]),
+    [
+      ["slide", "s-why", `ws/${SOURCE}#s-why`],
+      ["slide", "s-how", `ws/${SOURCE}#s-how`],
+      ["section", "se-gov", null],
+      ["route", "rt-lib", `ws/${SOURCE}#rt-lib`],
+    ],
+  );
+  const replay = JSON.parse(
+    readFileSync(
+      new URL(
+        "../../tests/fixtures/stories/edits/section-operations.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
+  for (const id of ["in-why", "in-lib"]) {
+    const { operation } = replay.find((entry) => entry.operation.id === id);
+    const part = value.parts.find((p) => p.link === operation.link);
+    assert.ok(part, operation.link);
+    assert.deepEqual(operation.source, { title: part.title, exits: ["done"] });
+  }
+  // A route that plays no scene of its story has no link, as Other story leaves it out.
+  const EMPTY = ID(614);
+  const empty = await caller(
+    world({
+      published: {
+        [EMPTY]: {
+          text: "---\nkind: k\ntemplate: corporate\nstory:\n  sections:\n    - id: in-x\n      link: other#s-x\n      exits: {}\n  routes:\n    - title: Main\n      id: rt-main\n      default: true\n      stops: [s-a]\n    - title: Borrowed\n      id: rt-b\n      stops: [in-x]\n---\n\n--- {#s-a}\n# A\n",
+          kind: "story",
+        },
+      },
+    }),
+  )("find", { verb: "parts", documentId: EMPTY });
+  assert.deepEqual(
+    empty.value.parts.map((part) => [part.id, part.link ?? null]),
+    [
+      ["s-a", `ws/${EMPTY}#s-a`],
+      ["in-x", null],
+      ["rt-main", `ws/${EMPTY}#rt-main`],
+      ["rt-b", null],
+    ],
   );
 });
 

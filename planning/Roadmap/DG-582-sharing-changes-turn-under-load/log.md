@@ -1,4 +1,4 @@
-# Owner sign-in form hidden until asked for Update Log
+# Sharing changes get their turn under load Update Log
 
 ## 2026-12-17
 

@@ -1,0 +1,51 @@
+html,body,#r{height:100%;margin:0}
+.fxnote{margin:14px 8px 0;font-size:12px;line-height:17px;opacity:.7}
+.fxhead{display:flex;align-items:center;gap:10px;height:52px;padding:0 24px;border-bottom:1px solid var(--border)}
+.fxhead h2{font-size:16px;font-weight:600;margin:0}
+.dpage,.wpage,.cpage{flex:1;min-height:0;display:flex;flex-direction:column}
+.dbar{display:flex;align-items:center;gap:4px;height:44px;padding:0 16px 0 24px;border-bottom:1px solid var(--border)}
+.dcrumb{font-size:12.5px;color:var(--muted-foreground)}
+.dwrap{flex:1;min-height:0;overflow:auto;display:flex;gap:40px;padding:36px 40px}
+.dbody{flex:1;max-width:680px;font-size:16px;line-height:28px}
+.dbody h1{font-size:30px;line-height:38px;font-weight:650;margin:0 0 18px}
+.dbody h2{font-size:20px;font-weight:600;margin:28px 0 8px}
+.dbody p{margin:0 0 14px}
+.dval,.dcalc{display:inline;font:inherit;padding:1px 5px;border-radius:5px;cursor:pointer;font-variant-numeric:tabular-nums}
+.dval{color:var(--info-text,var(--foreground));background:color-mix(in oklab,var(--info-text,var(--foreground)) 8%,transparent);border-bottom:1.5px dashed color-mix(in oklab,var(--info-text,var(--foreground)) 55%,transparent);border-radius:5px 5px 0 0}
+.dcalc{background:color-mix(in oklab,var(--chart-2,var(--primary)) 12%,transparent);box-shadow:inset 0 -1.5px 0 color-mix(in oklab,var(--chart-2,var(--primary)) 60%,transparent);font-weight:550}
+.dval:hover,.dcalc:hover{filter:brightness(.96);outline:1px solid var(--ring)}
+.cbad{color:var(--destructive-text,var(--destructive));font-weight:600}
+.dside{position:sticky;top:0;flex:0 0 280px;align-self:flex-start;border:1px solid var(--border);border-radius:10px;padding:12px;display:flex;flex-direction:column;gap:2px;background:var(--card)}
+.dside h3{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--muted-foreground);margin:0 0 6px}
+.drow{display:grid;grid-template-columns:1fr auto;gap:0 8px;text-align:left;padding:6px;border-radius:6px;font-size:13px}
+.drow:hover{background:var(--muted)}
+.dn{font-family:var(--font-mono,monospace);font-size:12.5px}.dv{font-variant-numeric:tabular-nums;font-weight:550}
+.df{grid-column:1/3;font-size:11.5px;color:var(--muted-foreground);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wcanvas{flex:1;position:relative;overflow:auto;background-color:var(--muted);background-image:radial-gradient(color-mix(in oklab,var(--foreground) 16%,transparent) 1px,transparent 1px);background-size:20px 20px}
+.wobj{position:absolute;display:flex;flex-direction:column;gap:6px;cursor:default;user-select:none}
+.wsticky{width:190px;min-height:118px;padding:12px 14px;border-radius:4px;box-shadow:0 1px 2px rgb(0 0 0/.12),0 4px 12px rgb(0 0 0/.06);background:color-mix(in oklab,var(--chart-4,#f5d76e) 30%,var(--card))}
+.wsticky[data-tone="2"]{background:color-mix(in oklab,var(--chart-2) 22%,var(--card))}
+.wsticky[data-tone="3"]{background:color-mix(in oklab,var(--chart-3) 22%,var(--card))}
+.wsticky[data-tone="4"]{background:color-mix(in oklab,var(--chart-1) 22%,var(--card))}
+.wshape{width:190px;padding:12px 14px;border:1.5px solid var(--foreground);border-radius:12px;background:var(--card)}
+.wtext{min-width:200px;padding:6px 4px}
+.wobj[data-sel]{outline:2px solid var(--ring);outline-offset:3px}
+.wtag{align-self:flex-start;font:600 11px var(--font-mono,monospace);padding:1px 6px;border-radius:4px;background:var(--primary);color:var(--primary-foreground)}
+.wlabel{font-size:12.5px;color:color-mix(in oklab,var(--foreground) 72%,transparent)}
+.wval,.wcalc{font-size:26px;line-height:32px;font-weight:650;font-variant-numeric:tabular-nums;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.wtext .wval,.wtext .wcalc{font-size:22px}
+.wsticky:has(.wcalc) .wcalc,.wtext .wcalc{font-size:21px}
+.wfx{flex:none;opacity:.55}
+.win{width:100%;font:650 24px var(--font-sans,inherit);background:var(--background);border:1px solid var(--ring);border-radius:4px;padding:0 4px}
+.wtool{position:absolute;z-index:5;display:flex;align-items:center;gap:8px;padding:5px 8px;border-radius:8px;background:var(--popover);color:var(--popover-foreground);border:1px solid var(--border);box-shadow:0 6px 18px rgb(0 0 0/.12);font-size:13px;white-space:nowrap}
+.cwrap{flex:1;min-height:0;overflow:auto;padding:24px 32px;display:flex;flex-direction:column;gap:16px;max-width:980px}
+.cfig{margin:0;border:1px solid var(--border);border-radius:10px;padding:14px 16px;background:var(--card)}
+.cfig figcaption{display:flex;align-items:center;gap:8px;font-weight:600;margin-bottom:8px}
+.ctable{border:1px solid var(--border);border-radius:10px;overflow:hidden;font-size:13px}
+.crow{display:grid;grid-template-columns:90px 90px 130px 1fr 1fr}
+.crow>span{padding:7px 12px;border-top:1px solid var(--border)}
+.chead>span{border-top:0;font-weight:600;background:var(--muted);display:flex;align-items:center;gap:5px}
+.chead .ccomp{cursor:pointer;color:var(--primary-text,var(--foreground))}.chead .ccomp:hover{text-decoration:underline}
+.crow:not(.chead){cursor:pointer}.crow[data-sel]>span{background:color-mix(in oklab,var(--primary) 7%,transparent)}
+.num{text-align:right;justify-content:flex-end;font-variant-numeric:tabular-nums}
+.crow>.ccomp:not(:is(.chead *)){background:color-mix(in oklab,var(--chart-2) 6%,transparent)}

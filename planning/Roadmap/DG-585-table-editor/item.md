@@ -1,0 +1,107 @@
+---
+type: "Roadmap Item"
+title: "Table editor"
+description: "The page where people work in a table: edit in place like a spreadsheet, views, filter, sort, group, board, the opened row, undo of one's own changes, phone layout, all in the Atlas theme on the elabs grid."
+tags: ["roadmap", "DG-585"]
+timestamp: "2026-12-18T11:00:00Z"
+status: "planned"
+depends_on: ["DG-584", "DG-583"]
+mcp: "in-item"
+---
+
+# Table editor
+
+## Goal
+
+A person opens a table and works in it without an edit mode: click, type, paste, fill down, tick rows, open a row, switch views. Everything is drawn with the elabs components and follows the theme in light, dark and every brand.
+
+## Why it matters
+
+The editor decides whether people leave Excel for Atlas. Five simulated testers and a design review shaped the prototype's behaviour ([study 8](/Research/RS-45-user-tables/notes/2026-12-17-study-8-design.md), [study 9](/Research/RS-45-user-tables/notes/2026-12-17-study-9-break-it.md)); this item builds that behaviour on the real store.
+
+## Milestones
+
+- [ ] The elabs grid (`@elabs-ai/components-data` `DataGrid`) gains the options of decision 10 through the brand-ui workflow (`/update-brand-ui`): fill handle, tick boxes per row, drag grip for rows and columns, resize without covering narrow headers, and no render loop when `data` changes identity (both found in the prototype)
+- [ ] Table page at `/tables/{id}`: title, views as tabs, the tools bar (find, filter, sort, group, columns, colour, density) with state shown in the buttons, the grid, totals at the bottom, row count
+- [ ] Cell editing by type, keyboard model and paste of the specification below, writing through the rows API of DG-584 with `version`
+- [ ] Views: grid and board; filter, sort and group are the person's own until "Save for everyone"; a row being worked in stays in place until the person leaves it, then the bar says where it went
+- [ ] The opened row slides over the grid (decision 9): every field, its last changes, previous and next
+- [ ] Column card: add, edit, type change with the list of what stops, delete with "Hide it instead"; formula card with the first row's result (DG-583)
+- [ ] Undo and redo of the person's own changes only; a cell someone else changed since stays theirs and the message says so
+- [ ] Phone: rows as a list, one tap opens the row; 44 px targets
+- [ ] The column menu item "Only for us" (marks `internal`, owner decision 29) with its eye icon in the header
+- [ ] MCP `table` verb `define` with operations (add, set, remove column; add, set view; set colours), as the chart tool's operations
+
+- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill adds a board view grouped by Status, adds a column, marks it "Only for us", and saves a filtered view for everyone, recorded in the item's log
+## Scope
+
+In: the table page for tables in folders and in workbooks; the table as shown in a document when opened. Out: links and their cards (DG-586), workbooks strip and map (DG-587), presence and others' changes (DG-589), publish dialog (DG-588), forms view (DG-590), download window (DG-591).
+
+## Interaction specification
+
+| Action | Result |
+| --- | --- |
+| Click a cell | Selects it. Typing replaces the value; Enter opens the editor; Tab and Shift+Tab move; arrows move; Escape leaves |
+| Type in a choice or person cell | Opens the picker filtered by what was typed; Enter takes the first; a new word in a choice cell offers "Add" |
+| Shift+arrows, drag | Selects a range; the sum of the numbers shows at the bottom |
+| Ctrl+D | Fills down from the first selected row; one undo step |
+| Delete on a range | Clears it; one undo step; "4 cells cleared" with Undo |
+| Paste | A grid of cells from the clipboard; one value into a selected range fills it; values that do not fit stay as typed and marked; "12 cells pasted, 1 marked" |
+| Space on a row, or the open icon | Opens the row |
+| Tick boxes | Ticking rows and then changing one cell changes the same cell in all ticked rows (decision 10); the bar offers the same |
+| New row line | Typing in it creates the row; clicking away keeps it |
+| Ctrl+Z, Ctrl+Y | The person's own changes only |
+
+**Words.** Use the prototype's words: "Only you see this" for a view changed but not saved, "Save for everyone", "Moved out of “Still open”" with Show, "No rows yet. Type below, or paste from a spreadsheet." Never "relation", "lookup", "rollup", "field".
+
+**Visual states.** Empty table; table with marked values (question-mark icon with the reason as tooltip); read-only for a reader (no new-row line, no column menu items that change); a saving indicator "Saving" then "Saved"; offline refusal shown as a toast that keeps the typed value.
+
+## Assistant parity
+
+What a person does in this item: Views (add, rename, delete, save for everyone), filter, sort, group, hidden columns, board; columns (add, edit, change type, delete, hide, "Only for us"); undo of one's own changes.
+
+| In the UI | Over MCP |
+| --- | --- |
+| Add, rename, delete a view; board view | `table define` operations `addView`, `setView`, `removeView` (`kind: grid | board`) |
+| Filter, sort, group, hide for oneself | `table read` and `query` take `filter`, `sort`, `group`, `hidden` for the call; `table define setView {personal: true}` keeps them as the person's own |
+| Save a view for everyone | `table define setView {forEveryone: true}` |
+| Add, edit, delete, hide a column | `table define` `addColumn`, `setColumn`, `removeColumn`, `hideColumn`; a type change with `dryRun` answers what stops working, as the card lists it |
+| "Only for us" | `table define setColumn {internal: true}` |
+| Undo one's own change | `table restore` of one's own change (DG-594); until then `write` with the old value |
+| Not offered (UI only) | Column width, density, row height, scroll: excluded as family `ui-only` in `x-managed-mcp.exclusions` with that reason |
+
+Skill: Extends `references/tables.md` with views and columns, and the `define` operations in `references/tools.md`.
+
+## Acceptance (pass/fail)
+
+The prototype's editor checks pass against the hosted build, adapted to its selectors: `planning/Research/RS-45-user-tables/outputs/prototype/checks/edtest.mjs` (23 steps), `planning/Research/RS-45-user-tables/outputs/prototype/checks/red.mjs` (20), `planning/Research/RS-45-user-tables/outputs/prototype/checks/breakit.mjs` steps that do not need publishing (14), `planning/Research/RS-45-user-tables/outputs/prototype/checks/new.mjs` steps for tables (12). Plus:
+
+- A reader through a single-asset grant sees no editing affordance and every write attempt is refused by the server.
+- Light, dark and a second brand theme are captured and checked against the theme (no hard-coded colour, as the RS-44 rule requires).
+- At 100,000 rows the grid scrolls at 60 frames a second on the reference machine with rows fetched in pages.
+
+## MCP slice
+
+`table define` with operations; refused for readers; `dryRun` answers the new definition and what would stop.
+
+## Mockups
+
+- [Edit in place: a choice cell open](/Research/RS-45-user-tables/outputs/mockups/editor-01-edit-in-place.jpg)
+- [Phone: rows as a list](/Research/RS-45-user-tables/outputs/mockups/editor-02-phone.jpg)
+- [Dark theme](/Research/RS-45-user-tables/outputs/mockups/editor-03-dark.jpg)
+- [The grid with a colour rule (rule itself in DG-586)](/Research/RS-45-user-tables/outputs/mockups/colour-02-overdue-rows.jpg)
+
+## Test / gate
+
+`pnpm gate`; the browser walk steps for tables (`--walk -- --only tables-editor`, new).
+
+## For the coding agent
+
+- The behaviour is specified by this item, the [draft contract](/Research/RS-45-user-tables/outputs/2026-12-18-contract.md) and the prototype. Where they disagree, this item wins, then the contract; the prototype shows behaviour and words, never code to copy. It is a single-page React prototype on the elabs components with all data in the browser: no rights, no server, no persistence.
+- Open the prototype: `planning/Research/RS-45-user-tables/outputs/prototype/tables-prototype.html` in a browser. Its source is under `planning/Research/RS-45-user-tables/outputs/prototype/src/`; its Chromium checks under `planning/Research/RS-45-user-tables/outputs/prototype/checks/` (they expect the build at `/home/claude/v3/dist-editor/editor.html` and Playwright; read them as executable scenarios).
+- Words shown to people are part of the specification: use the prototype's wording unless this item says otherwise. No "relation", "lookup", "rollup" or "field" in the interface.
+- Build and check in hosted mode (`pnpm dev`). Follow `.claude/CLAUDE.md`: list the checks with time estimates first, fail-without-fix proof for every bug-fix test, one squash commit, READY to the supervisor.
+
+## Linked research
+
+- [RS-45](/Research/RS-45-user-tables/topic.md), in particular the [draft contract](/Research/RS-45-user-tables/outputs/2026-12-18-contract.md)

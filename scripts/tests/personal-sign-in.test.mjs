@@ -318,7 +318,7 @@ test("email and password the owner's alone: Google first as the accent, then the
   assert.ok(!sso.includes('data-slot="personal-sign-in-owner"'));
 });
 
-// DG-582 (owner ruling 2026-12-17): where email and password are the owner's alone, invited
+// DG-597 (owner ruling 2026-12-17): where email and password are the owner's alone, invited
 // people see only Google and a passkey; the owner opens the form with `#owner`.
 test("email and password the owner's alone: the owner form stays hidden until #owner asks for it", () => {
   const labels = ui.PERSONAL_SIGN_IN_LABELS;

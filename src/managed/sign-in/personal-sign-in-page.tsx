@@ -11,7 +11,7 @@
  * and a passkey, which then come first, Google as the page's accent. The words never say who
  * the owner is.
  *
- * DG-582 (owner ruling 2026-12-17, superseding the visible form of DG-509): that owner form is
+ * DG-597 (owner ruling 2026-12-17, superseding the visible form of DG-509): that owner form is
  * hidden until the address asks for it with `#owner` (`/sign-in#owner`, on arrival or added
  * later), so invited people see only Google and a passkey. "Start again" keeps `#owner`, and the
  * login redirect carries it on to the new sign-in page.
@@ -109,10 +109,10 @@ export function otherSignInMethods(
 export const ownerOnlyPassword = (methods: SignInMethods) =>
   methods.password === false;
 
-/** The fragment that opens the owner's email-and-password form (DG-582). */
+/** The fragment that opens the owner's email-and-password form (DG-597). */
 export const OWNER_FRAGMENT = "#owner";
 
-/** Whether an address fragment asks for the owner form (DG-582). */
+/** Whether an address fragment asks for the owner form (DG-597). */
 export const asksForOwnerForm = (hash: string) => hash === OWNER_FRAGMENT;
 
 /**
@@ -146,7 +146,7 @@ type PageProps = {
   link?: SignInLink | "invalid" | null;
   /** Test seam: open on the "Forgot password?" screen. */
   initialForgot?: boolean;
-  /** Test seam: whether the address asks for the owner form; by default `#owner` (DG-582). */
+  /** Test seam: whether the address asks for the owner form; by default `#owner` (DG-597). */
   ownerForm?: boolean;
 };
 
@@ -206,7 +206,7 @@ function PasswordSignIn({
   // DG-509: email and password are the owner's alone; Google leads.
   // Under single sign-on the break-glass section speaks for the owner instead.
   const ownerOnly = !sso && ownerOnlyPassword(methods);
-  // DG-582: the owner's form shows only when the address asks for it (`#owner`).
+  // DG-597: the owner's form shows only when the address asks for it (`#owner`).
   const [ownerFormAsked, setOwnerFormAsked] = useState(
     () => givenOwnerForm ?? asksForOwnerForm(addressHash()),
   );

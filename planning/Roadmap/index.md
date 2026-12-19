@@ -71,7 +71,22 @@
 * [Source editor keeps the first typed character](DG-577-source-editor-first-character/) - Browse source editor keeps the first typed character.
 * [Convert service image in every release](DG-578-convert-service-image-in/) - Browse convert service image in every release.
 * [A document design decorates the closing band](DG-581-closing-band-artwork/) - Browse a document design decorates the closing band.
-* [Owner sign-in form hidden until asked for](DG-582-owner-sign-in-hidden/) - Browse owner sign-in form hidden until asked for.
+* [Sharing changes get their turn under load](DG-582-sharing-changes-turn-under-load/) - Browse sharing changes get their turn under load.
+* [Formula columns in tables](DG-583-table-formula-module/) - Browse formula columns in tables.
+* [Table row store and table kind](DG-584-table-row-store/) - Browse table row store and table kind.
+* [Table editor](DG-585-table-editor/) - Browse table editor.
+* [Links, lookups, rollups and colour rules](DG-586-table-links-and-colour/) - Browse links, lookups, rollups and colour rules.
+* [Workbooks, templates and the Create window](DG-587-table-workbooks-and-create/) - Browse workbooks, templates and the create window.
+* [Publishing tables and workbooks](DG-588-table-publishing/) - Browse publishing tables and workbooks.
+* [Live changes and presence in tables](DG-589-table-live-changes/) - Browse live changes and presence in tables.
+* [Forms and polls](DG-590-table-forms-and-polls/) - Browse forms and polls.
+* [Downloads of tables and workbooks](DG-591-table-downloads/) - Browse downloads of tables and workbooks.
+* [Excel import into workbooks](DG-592-table-excel-import/) - Browse excel import into workbooks.
+* [Tables in documents, stories and charts](DG-593-table-in-other-assets/) - Browse tables in documents, stories and charts.
+* [Table history, restore and erasure](DG-594-table-history-and-erasure/) - Browse table history, restore and erasure.
+* [User tables launch acceptance](DG-595-table-launch-acceptance/) - Browse user tables launch acceptance.
+* [One formula language for all Atlas assets](DG-596-formula-language/) - Browse one formula language for all atlas assets.
+* [Owner sign-in form hidden until asked for](DG-597-owner-sign-in-hidden/) - Browse owner sign-in form hidden until asked for.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

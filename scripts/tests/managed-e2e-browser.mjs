@@ -100787,7 +100787,7 @@ async function setupPasswordWalk(browser) {
  * DG-509 (owner ruling 2026-12-01, option b): email and password for the owner alone. Its own
  * throwaway hosted mode with personal sign-in and `--owner-only-password`: the sign-in page puts
  * Google first, words the password form for the owner without naming anyone, refuses another
- * person's right password, and signs the owner in with theirs. DG-582 (owner ruling 2026-12-17):
+ * person's right password, and signs the owner in with theirs. DG-597 (owner ruling 2026-12-17):
  * the form stays hidden until `#owner` asks for it, by bookmark or on the open page.
  */
 async function ownerOnlyPasswordWalk(browser) {
@@ -100822,7 +100822,7 @@ async function ownerOnlyPasswordWalk(browser) {
     });
     const signIn = page.locator('[data-slot="personal-sign-in"]');
     const form = signIn.locator('[data-slot="personal-sign-in-form"]');
-    // DG-582 (owner ruling 2026-12-17): invited people see Google, never the owner's form.
+    // DG-597 (owner ruling 2026-12-17): invited people see Google, never the owner's form.
     await verify(
       "owner-only password walk: a signed-out visit shows Sign in with Google and no password form",
       async () => {

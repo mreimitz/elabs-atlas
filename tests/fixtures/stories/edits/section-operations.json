@@ -59,6 +59,26 @@
     "preview": "“Governance” becomes a copy in this story and stops following “Governance library”: later changes there no longer reach it. 2 scenes are copied; pictures and diagrams they show stay linked."
   },
   {
+    "description": "Make a copy of an instance whose section shows a diagram: the diagram scene is copied with a fresh id and its asset reference unchanged, so it stays linked (criterion 12).",
+    "before": "tests/fixtures/stories/edits/section-arch-linked.md",
+    "after": "tests/fixtures/stories/edits/section-arch-copied.md",
+    "sourceFile": "tests/fixtures/stories/reuse-diagram-library.md",
+    "operation": {
+      "op": "makeSectionCopy",
+      "instance": "in-arch",
+      "confirm": true,
+      "source": {
+        "title": "Architecture library"
+      },
+      "ids": {
+        "s-arch-why": "s-host-why",
+        "sc-arch": "sc-host-arch"
+      },
+      "completionId": "cn-arch-done"
+    },
+    "preview": "“Architecture” becomes a copy in this story and stops following “Architecture library”: later changes there no longer reach it. 2 scenes are copied; pictures and diagrams they show stay linked."
+  },
+  {
     "description": "Insert a section with inputs where no connection continues; the next stop becomes its done destination.",
     "before": "tests/fixtures/stories/edits/section-host.md",
     "after": "tests/fixtures/stories/edits/section-brief-inserted.md",

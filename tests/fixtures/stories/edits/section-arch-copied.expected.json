@@ -1,0 +1,110 @@
+{
+  "story": {
+    "envelope": true,
+    "line": 5,
+    "scenes": [
+      {
+        "id": "s-open",
+        "type": "slide",
+        "title": "Opening",
+        "line": 31,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-close",
+        "type": "slide",
+        "title": "Close",
+        "line": 34,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "s-host-why",
+        "type": "slide",
+        "title": "Why the architecture matters",
+        "line": 37,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "sc-host-arch",
+        "type": "diagram",
+        "title": "The architecture",
+        "line": 7,
+        "explanation": null,
+        "notes": null,
+        "fallback": "The architecture as a picture",
+        "hidden": false,
+        "provisional": false,
+        "entry": {
+          "ref": "ws/diagrams/architecture.yaml"
+        },
+        "beats": []
+      }
+    ],
+    "sections": [
+      {
+        "id": "in-arch",
+        "kind": "owned",
+        "title": "Architecture",
+        "line": 13,
+        "link": null,
+        "scenes": [
+          "s-host-why",
+          "sc-host-arch"
+        ],
+        "details": [],
+        "exits": [],
+        "inputs": {},
+        "provenance": "diaglib#se-arch"
+      }
+    ],
+    "connections": [
+      {
+        "id": "cn-arch-done",
+        "from": "in-arch",
+        "to": "s-close",
+        "exit": null,
+        "meaning": "continue",
+        "label": null,
+        "estimate": null,
+        "line": 20
+      }
+    ],
+    "routes": [
+      {
+        "id": "rt-main",
+        "title": "Main",
+        "audience": null,
+        "default": true,
+        "implicit": false,
+        "stops": [
+          "s-open",
+          "in-arch",
+          "s-close"
+        ],
+        "optional": [],
+        "line": 25
+      }
+    ],
+    "defaultRoute": "rt-main",
+    "layout": {}
+  },
+  "diagnostics": []
+}

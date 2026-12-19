@@ -1,0 +1,47 @@
+[
+  {
+    "description": "Make a reusable section from the pilot's selection: three scenes in sequence, one detail, the cost link exposed as the exit deep, the skip link left out, two inputs, an estimate and an audience; the Make shared section dialog writes the same bytes (criterion 14)",
+    "before": "tests/fixtures/stories/sections/pilot-sections.md",
+    "operation": {
+      "op": "createReusableSection",
+      "id": "se-layer",
+      "title": "Why a semantic layer",
+      "members": [
+        "s-missing",
+        "s-layer",
+        "s-yours"
+      ],
+      "details": [
+        "s-reason-1"
+      ],
+      "exits": [
+        "done",
+        "deep"
+      ],
+      "crossing": {
+        "cn-cost": {
+          "exit": "deep"
+        },
+        "cn-different": "leave"
+      },
+      "purpose": "Show why AI needs a governed layer",
+      "inputs": [
+        {
+          "name": "customer",
+          "type": "text",
+          "label": "Customer name",
+          "required": true
+        },
+        {
+          "name": "estate",
+          "type": "asset",
+          "label": "Their estate"
+        }
+      ],
+      "estimate": 6,
+      "audience": "Data leaders"
+    },
+    "after": "tests/fixtures/stories/edits/section-created.md",
+    "preview": "Makes “What's missing is the trusted intelligence layer” and 3 more scenes a reusable section, “Why a semantic layer”. It starts there. Besides its end it can leave through deep."
+  }
+]

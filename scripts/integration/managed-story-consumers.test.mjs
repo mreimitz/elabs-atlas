@@ -14,6 +14,7 @@ import { createDeletionServices } from "../../server/managed/deletion-services.m
 import { createInbox } from "../../server/managed/notification-services.mjs";
 import { createStoryResolution } from "../../server/managed/story-resolution.mjs";
 import { createStoryConsumers } from "../../server/managed/story-consumers.mjs";
+import { createManagedReadServices } from "../../server/managed/read-services.mjs";
 import { writeError } from "../../server/managed/routes/domain.mjs";
 import { publicError } from "../../server/managed/routes/transport.mjs";
 import { aggregateEtag } from "../../server/managed/preconditions.mjs";
@@ -44,7 +45,9 @@ const CORPORATE_TEMPLATE = findStarterContent(
  * and `part-withdrawn` for the owner (criterion 9). "Used by" lists only consumers the caller
  * may read and counts the rest, for a person who may author the source (criterion 10). A
  * section whose scene the consumer may not read resolves that scene to a placeholder and
- * names it nowhere in the consumer's inbox (criterion 11). Every revision after a story's
+ * names it nowhere in the consumer's inbox (criterion 11). A session started before a republish
+ * still reads the publication it named (criterion 7). A copied section's diagram scene follows
+ * the diagram's next publication, while the library story's do not reach it (criterion 12). Every revision after a story's
  * first is appended through the content save path and every publication through the review
  * service.
  */
@@ -174,6 +177,13 @@ test("story section consumers: republish, approval compatibility, withdrawal, Us
     administratorEvidence,
   });
   const inbox = createInbox({ ...settings, administratorEvidence, directory });
+  const reads = createManagedReadServices({
+    ...settings,
+    administratorEvidence,
+    loadEngine: () => {
+      throw new Error("a story read must never load the content engine");
+    },
+  });
 
   /** A top-level restricted folder `owners` (Alice and Dave) own, with further grants. */
   const folder = (folderName, people, owners = [alice, dave]) =>
@@ -504,6 +514,13 @@ story:
         assert.equal(section(after, id).publicationId, republished);
       }
       assert.notEqual(section(after, "in-first").revisionId, before.revisionId);
+      // A session started before the republish keeps its revisions: the publication its
+      // manifest named still reads, with the text it had then (S14).
+      const kept = await reads.publicationSnapshot({
+        actor: bob,
+        publicationId: before.publicationId,
+      });
+      assert.equal(kept.snapshot.root.yaml, libraryText);
     },
   );
 
@@ -737,6 +754,77 @@ story:
   );
 
   await t.test(
+    "a copied section stays linked to the diagram it shows and follows its next publication; the source story's updates stop reaching it (criterion 12)",
+    async () => {
+      const diagramYaml = (title) =>
+        `diagram: "1"\ntitle: ${title}\nnodes:\n  - id: a\n  - id: b\n`;
+      const diagram = await create(
+        library.id,
+        "Platform architecture",
+        "diagram",
+        diagramYaml("Platform architecture"),
+      );
+      const firstDiagram = await publish(diagram);
+      const atDiagram = (text) =>
+        text.replaceAll("ws/diagrams/architecture.yaml", `ws/${diagram}`);
+      const libraryOfDiagram = valid(
+        atDiagram(fixture("reuse-diagram-library.md")),
+      );
+      const archLibrary = await story(
+        library.id,
+        "Architecture library",
+        libraryText,
+      );
+      await save(alice, archLibrary, libraryOfDiagram);
+      await publish(archLibrary);
+      // The edit fixtures name the library `diaglib`; here it is the stored story.
+      const hosted = (file) =>
+        valid(
+          atDiagram(fixture(`edits/${file}`)).replaceAll(
+            "diaglib#se-arch",
+            `ws/${archLibrary}#se-arch`,
+          ),
+        );
+      const host = await story(
+        team.id,
+        "Bob's architecture host",
+        libraryText,
+        bob,
+      );
+      await save(bob, host, hosted("section-arch-linked.md"));
+      assert.deepEqual(await edgesOf(host), [
+        { target_document_id: archLibrary, kind: "story", role: "head" },
+      ]);
+      // Make a copy: the host no longer links the library story.
+      await save(bob, host, hosted("section-arch-copied.md"));
+      assert.deepEqual(await edgesOf(host), []);
+      const copied = (m) => m.scenes.find((s) => s.id === "sc-host-arch");
+      const first = copied(await manifest(bob, host));
+      assert.equal(first.status, "ok");
+      assert.equal(first.documentId, diagram);
+      assert.equal(first.publicationId, firstDiagram.publicationId);
+      // The diagram republishes: the copy's next session shows the new publication.
+      await save(alice, diagram, diagramYaml("Platform architecture 2"));
+      const nextDiagram = (await publish(diagram)).publicationId;
+      assert.notEqual(nextDiagram, firstDiagram.publicationId);
+      const live = copied(await manifest(bob, host));
+      assert.equal(live.status, "ok");
+      assert.equal(live.publicationId, nextDiagram);
+      // The library story republishes: it reaches the copy no more, so Bob hears nothing.
+      await save(
+        alice,
+        archLibrary,
+        libraryOfDiagram.replace(
+          "# Why the architecture matters",
+          "# Why the architecture matters now",
+        ),
+      );
+      await publish(archLibrary);
+      assert.equal(await writtenFor(bob, "part-republished", archLibrary), 0);
+    },
+  );
+
+  await t.test(
     "a trashed source is a withdrawn placeholder for every instance with nothing cached, and part-withdrawn for its consumers (criterion 9)",
     async () => {
       await deletion.deleteDocument({
@@ -766,6 +854,15 @@ story:
         documentId: bobsHost,
         title: "Bob's host",
       });
+      // The Trash is Atlas's only withdrawal: even a session that named the source's first
+      // publication reads nothing of it any more.
+      await assert.rejects(
+        reads.publicationSnapshot({
+          actor: bob,
+          publicationId: firstPublication.publicationId,
+        }),
+        { code: "not-found" },
+      );
       // Used by of a source in the Trash is not-found, as an unknown id.
       await assert.rejects(
         consumers.consumers({ actor: alice, documentId: lib }),

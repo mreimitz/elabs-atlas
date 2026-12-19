@@ -637,6 +637,27 @@ test("remove without a done destination removes the links into the instance; a l
   );
 });
 
+test("a connection without an id into an instance has no id in the removal plan, and remove refuses it", async () => {
+  const mapped = await read(
+    "tests/fixtures/stories/edits/section-exit-mapped.md",
+  );
+  const unnamed = mapped.replace(
+    "    - id: cn-demo\n",
+    "    - from: s-close\n      to: in-gov\n      meaning: explore\n    - id: cn-demo\n",
+  );
+  assert.notEqual(unnamed, mapped);
+  const { story } = storyOf(unnamed);
+  assert.ok(story, "the story compiles");
+  const plan = ops.sectionRemovalPlan(story, "in-gov");
+  assert.deepEqual(
+    plan.connections.map((c) => c.id),
+    ["cn-on", null],
+  );
+  const refused = removeSection(unnamed, { instance: "in-gov" });
+  assert.equal(refused.ok, false);
+  assert.equal(refused.reason, "in-use");
+});
+
 test("remove takes a nested instance out of its owned section, in flow and block lists", async () => {
   const library = await read(
     "tests/fixtures/stories/reuse-platform-section.md",

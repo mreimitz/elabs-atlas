@@ -35,6 +35,7 @@ const LIBRARIES = {
   loop: "linked-section-cycle.md",
   govlib: "reuse-governance-library.md",
   platform: "reuse-platform-section.md",
+  diaglib: "reuse-diagram-library.md",
 };
 const libraries = Object.fromEntries(
   await Promise.all(

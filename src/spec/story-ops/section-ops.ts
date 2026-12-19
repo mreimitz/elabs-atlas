@@ -1380,8 +1380,11 @@ function memberRemoval(
 export interface SectionRemovalPlan {
   /** Where links into the instance lead on to (its done destination), or null. */
   onward: string | null;
-  /** Each connection touching the instance, in order: led on (`retarget`) or removed. */
-  connections: { id: string; retarget: boolean }[];
+  /**
+   * Each connection touching the instance, in order: led on (`retarget`) or removed. A
+   * connection written without an id has `id` null: `removeSection` refuses it, never guesses.
+   */
+  connections: { id: string | null; retarget: boolean }[];
   /** Each other instance's exit that led to it: led on (`to` set) or unmapped (`to` null). */
   exits: { instance: string; exit: string; to: string | null }[];
   /** Links into the instance that now lead on. */
@@ -1432,7 +1435,7 @@ export function sectionRemovalPlan(
       repointed.add(c.from);
       plan.led += 1;
     } else if (into) plan.cut += 1;
-    plan.connections.push({ id: c.id ?? "", retarget });
+    plan.connections.push({ id: c.id ?? null, retarget });
   }
   for (const other of story.sections) {
     if (other.kind !== "linked" || other.id === id || !other.id) continue;
@@ -1498,7 +1501,8 @@ export function removeSection(
       );
   }
   for (const act of plan.connections) {
-    const connection = act.id;
+    // Never null here: a connection without an id touching the instance was refused above.
+    const connection = act.id!;
     current = act.retarget
       ? step(current.text, (t) =>
           retargetConnection(t, { id: connection, to: onward! }),

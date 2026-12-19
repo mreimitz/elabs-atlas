@@ -1,0 +1,75 @@
+{
+  "story": {
+    "envelope": true,
+    "line": 5,
+    "scenes": [
+      {
+        "id": "s-arch-why",
+        "type": "slide",
+        "title": "Why the architecture matters",
+        "line": 24,
+        "explanation": null,
+        "notes": null,
+        "fallback": null,
+        "hidden": false,
+        "provisional": false,
+        "entry": {},
+        "beats": []
+      },
+      {
+        "id": "sc-arch",
+        "type": "diagram",
+        "title": "The architecture",
+        "line": 7,
+        "explanation": null,
+        "notes": null,
+        "fallback": "The architecture as a picture",
+        "hidden": false,
+        "provisional": false,
+        "entry": {
+          "ref": "ws/diagrams/architecture.yaml"
+        },
+        "beats": []
+      }
+    ],
+    "sections": [
+      {
+        "id": "se-arch",
+        "kind": "owned",
+        "title": "Architecture",
+        "line": 13,
+        "link": null,
+        "scenes": [
+          "s-arch-why",
+          "sc-arch"
+        ],
+        "details": [],
+        "exits": [
+          {
+            "name": "done",
+            "to": null
+          }
+        ],
+        "inputs": {}
+      }
+    ],
+    "connections": [],
+    "routes": [
+      {
+        "id": "rt-lib",
+        "title": "All",
+        "audience": null,
+        "default": true,
+        "implicit": false,
+        "stops": [
+          "se-arch"
+        ],
+        "optional": [],
+        "line": 18
+      }
+    ],
+    "defaultRoute": "rt-lib",
+    "layout": {}
+  },
+  "diagnostics": []
+}

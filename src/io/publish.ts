@@ -25,7 +25,9 @@ import {
   PRESERVE_COLOR_PACKS,
 } from "../icons/register-packs";
 import { createViewerSnapshot } from "../viewer/create-snapshot";
-import { viewerHtml } from "../viewer/html";
+import { snapshotHasFigure, viewerHtml } from "../viewer/html";
+import type { FramesLeftOut } from "../viewer/figure-frames";
+import { publishFigureFrames } from "./publish-figure-frames"; // DG-476
 import { organizationName, organizationShortName } from "../pack/wording";
 import { fetchViewerTemplate } from "./viewer-template"; // DG-474
 import type { EmbeddedIcon } from "../viewer/manifest";
@@ -79,6 +81,8 @@ export async function publishDiagram({
 }: { stamp?: DownloadStamp } = {}): Promise<{
   name: string;
   bytes: number;
+  /** DG-476 slice 3: the figure frames left out of the page, and why; absent when none were. */
+  framesLeftOut?: FramesLeftOut;
 }> {
   const { text, drawn, path: sourcePath, loadCount } = diagramStore.get();
   const title = drawn.ast?.title ?? "Diagram";
@@ -161,6 +165,21 @@ export async function publishDiagram({
     },
   });
   const template = await fetchViewerTemplate(snapshot);
+  // DG-476 slice 3: the frames of the page's figures in a shader style, drawn now at paper
+  // density, so a reader without WebGL sees the style (`publish-figure-frames.ts`).
+  const figures = snapshotHasFigure(snapshot)
+    ? await publishFigureFrames(snapshot, {
+        // the page's own copy of each text, as the viewer compiles it, so both reach one key
+        compile: (path, documentText) =>
+          compileText(documentText, {
+            catalog: currentDocumentCatalog(),
+            files: currentComponentFiles(),
+            ...(path === snapshot.root ? { detail } : {}),
+          }),
+        contentTheme,
+        signal: new AbortController().signal,
+      })
+    : null;
   const current = diagramStore.get();
   if (
     current.text !== text ||
@@ -175,13 +194,20 @@ export async function publishDiagram({
       "The diagram or catalog changed while publishing. Please retry.",
     );
   // DG-505: the page names the organization in effect now (the server's names, src/pack/wording.ts).
-  const page = await viewerHtml(snapshot, template, title, {
-    name: organizationName,
-    shortName: organizationShortName,
-  });
+  const page = await viewerHtml(
+    snapshot,
+    template,
+    title,
+    { name: organizationName, shortName: organizationShortName },
+    figures?.frames,
+  );
   const html = stamp ? stampHtml(page, stamp) : page;
   const blob = new Blob([html], { type: "text/html;charset=utf-8" });
   const name = pictureFileName(title, "svg").replace(/\.svg$/, ".atlas.html");
   saveBlob(blob, name);
-  return { name, bytes: blob.size };
+  return {
+    name,
+    bytes: blob.size,
+    ...(figures?.leftOut.count ? { framesLeftOut: figures.leftOut } : {}),
+  };
 }

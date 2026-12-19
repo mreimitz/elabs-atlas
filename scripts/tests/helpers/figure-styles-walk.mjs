@@ -27,6 +27,14 @@
  *    frames at paper density (300/96 against the screen's), with no note. With WebGL turned
  *    off, the pictures are the line stills, with no note on screen; on the PDF's pages each
  *    figure has the quiet note naming its style.
+ * 7. slice 3 (lead decision 2026-12-19, option A): the offline page. The dots file published as
+ *    Interactive HTML and opened offline with WebGL off shows the frame drawn at publish time over
+ *    its still, 3.13 times the figure's size, with no note and no network request. The line and
+ *    accent files add nothing (no frames element, no frame, no note). Published from a page with
+ *    WebGL off, the dots frame cannot be drawn: the author's message names the count and the
+ *    reason, and the offline page shows the quiet note naming the style. (The 20 MB page budget
+ *    is proven by `scripts/tests/offline-figure-frames.test.mjs`: one figure per figure file
+ *    cannot reach it here.)
  *
  * Pixels are read in a page of the step's own (a canvas over the PNG), as `painted-frames.mjs`
  * does. The thresholds are recorded with each value in `report.measurements`.
@@ -36,6 +44,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { expect } from "@playwright/test";
 import { parse as parseYaml } from "yaml";
 
@@ -1058,6 +1067,224 @@ export async function runFigureStylesWalk(origin, { admin, adminName }, deps) {
       );
       noErrors(page, where);
       await close(page);
+    }
+
+    // 7. Slice 3: the offline page carries each shader figure's frame, drawn at publish time.
+    {
+      const FRAME = "img[data-published-frame]";
+      const PAGE_NOTE = '[data-slot="figure-frame-note"]';
+      /** The toolbar's Export menu, then Interactive HTML; answers the saved file and its text. */
+      const publish = async (page, name) => {
+        const toolbar = page.locator('[data-slot="diagram-toolbar"]');
+        await expect(toolbar).toHaveAttribute("aria-busy", "false", {
+          timeout: 60000,
+        });
+        const wide = toolbar.getByRole("button", {
+          name: "Export",
+          exact: true,
+        });
+        await expect(wide).toBeEnabled({ timeout: 60000 });
+        await wide.click();
+        const item = page.getByRole("menuitem", {
+          name: "Interactive HTML",
+          exact: true,
+        });
+        await expect(item).toBeEnabled({ timeout: 60000 });
+        const downloaded = page.waitForEvent("download", { timeout: 300000 });
+        await item.click();
+        const file = join(out, `figure-styles-offline-${name}.html`);
+        await (await downloaded).saveAs(file);
+        return { file, text: readFileSync(file, "utf8") };
+      };
+      /** Opens a published file offline, WebGL off; records page errors and network requests. */
+      const openOfflinePage = async (file) => {
+        const offline = await context
+          .browser()
+          .newContext({ offline: true, viewport: VIEWPORT });
+        const page = await offline.newPage();
+        page.styleErrors = [];
+        page.network = [];
+        page.on("pageerror", (error) => page.styleErrors.push(error.message));
+        page.on("request", (request) => {
+          if (!/^(file|data|blob):/.test(request.url()))
+            page.network.push(request.url());
+        });
+        await page.addInitScript(noWebGl);
+        await page.goto(pathToFileURL(file).href);
+        await expect(page.locator(`${HOST}[data-live="still"]`)).toHaveCount(
+          1,
+          { timeout: 120000 },
+        );
+        return {
+          page,
+          close: () => offline.close().catch(() => undefined),
+        };
+      };
+      const FRAMES_ELEMENT = 'id="atlas-figure-frames"';
+      const framesIn = (text) =>
+        Object.keys(
+          JSON.parse(
+            text.match(
+              /<script id="atlas-figure-frames" type="application\/json">([^<]*)<\/script>/,
+            )?.[1] ?? "{}",
+          ),
+        ).length;
+
+      // dots, published with WebGL on: the frame, at paper density, with WebGL off
+      {
+        const where = "offline page, dots";
+        const app = await openPage();
+        await verify(`${who} (${where}): the dots file draws live`, () =>
+          openCanvas(app, files.dots),
+        );
+        const published = await publish(app, "dots");
+        noErrors(app, `${where}, publishing`);
+        await close(app);
+        const { page, close: closeOffline } = await openOfflinePage(
+          published.file,
+        );
+        await verify(`${who} (${where}): the frame shows`, () =>
+          expect(page.locator(FRAME)).toBeVisible({ timeout: 60000 }),
+        );
+        const facts = await page.evaluate(
+          ({ host, frame, note }) => {
+            const box = document.querySelector(host);
+            const img = document.querySelector(frame);
+            return {
+              style: img?.dataset.publishedFrame ?? null,
+              loaded: Boolean(img?.complete && img.naturalWidth > 0),
+              natural: img ? [img.naturalWidth, img.naturalHeight] : null,
+              host: box ? [box.offsetWidth, box.offsetHeight] : null,
+              notes: document.querySelectorAll(note).length,
+              still: Boolean(
+                box?.querySelector("svg[data-atlas-illustration]"),
+              ),
+            };
+          },
+          { host: HOST, frame: FRAME, note: PAGE_NOTE },
+        );
+        const want = 300 / 96;
+        const ratio =
+          facts.natural && facts.host?.[0]
+            ? round(facts.natural[0] / facts.host[0], 3)
+            : null;
+        const fileBytes = Buffer.byteLength(published.text);
+        measure(where, {
+          ...facts,
+          ratio,
+          want,
+          frames: framesIn(published.text),
+          fileBytes,
+          network: page.network,
+        });
+        if (facts.loaded)
+          await keep(
+            "offline-dots",
+            await page.locator(FRAME).evaluate((img) => img.src),
+          );
+        check(
+          `${who} (${where}): with WebGL off, the page shows the dots frame over the still, with no note`,
+          facts.style === "dots" &&
+            facts.loaded &&
+            facts.still &&
+            facts.notes === 0 &&
+            framesIn(published.text) === 1,
+          JSON.stringify(facts),
+        );
+        check(
+          `${who} (${where}): the frame is ${round(want, 2)} times the figure's size (within 3%)`,
+          ratio !== null && Math.abs(ratio / want - 1) <= 0.03,
+          JSON.stringify({ ratio, want, ...facts }),
+        );
+        check(
+          `${who} (${where}): the offline page makes no network request`,
+          page.network.length === 0,
+          page.network.join(" | "),
+        );
+        await shot(page, "figure-style-offline-dots");
+        noErrors(page, where);
+        await closeOffline();
+      }
+
+      // line and accent: nothing added
+      for (const id of ["line", "accent"]) {
+        const where = `offline page, ${id}`;
+        const app = await openPage();
+        await verify(`${who} (${where}): the ${id} file draws live`, () =>
+          openCanvas(app, files[id]),
+        );
+        const published = await publish(app, id);
+        await close(app);
+        const { page, close: closeOffline } = await openOfflinePage(
+          published.file,
+        );
+        const facts = {
+          element: published.text.includes(FRAMES_ELEMENT),
+          frames: await page.locator(FRAME).count(),
+          notes: await page.locator(PAGE_NOTE).count(),
+        };
+        measure(where, facts);
+        check(
+          `${who} (${where}): a ${id} figure adds nothing (no frames element, no frame, no note)`,
+          !facts.element && facts.frames === 0 && facts.notes === 0,
+          JSON.stringify(facts),
+        );
+        noErrors(page, where);
+        await closeOffline();
+      }
+
+      // dots, published with WebGL off: the frame fails; the author is told, the page has the note
+      {
+        const where = "offline page, dots, frame failed";
+        const app = await openPage([[noWebGl]]);
+        await app.goto(`${origin}/#m/doc/${files.dots}`, {
+          waitUntil: "domcontentloaded",
+        });
+        await app.reload({ waitUntil: "domcontentloaded" });
+        await verify(`${who} (${where}): the dots file draws its still`, () =>
+          expect(app.locator(`${HOST}[data-live="still"]`)).toHaveCount(1, {
+            timeout: 120000,
+          }),
+        );
+        const published = await publish(app, "dots-failed");
+        const told =
+          "1 figure shows a line drawing without WebGL: the style could not be drawn (1).";
+        await verify(
+          `${who} (${where}): the author's message names the count and the reason`,
+          () =>
+            expect(app.getByText(told, { exact: false })).toBeVisible({
+              timeout: 30000,
+            }),
+        );
+        await close(app);
+        const { page, close: closeOffline } = await openOfflinePage(
+          published.file,
+        );
+        await verify(`${who} (${where}): the note shows`, () =>
+          expect(page.locator(PAGE_NOTE)).toHaveCount(1, { timeout: 60000 }),
+        );
+        const note = await page.locator(PAGE_NOTE).evaluate((el) => ({
+          text: el.textContent?.trim(),
+          caption: el.classList.contains("text-caption"),
+        }));
+        const facts = {
+          ...note,
+          element: published.text.includes(FRAMES_ELEMENT),
+          frames: await page.locator(FRAME).count(),
+        };
+        measure(where, facts);
+        check(
+          `${who} (${where}): the page keeps the line still with the quiet note naming the style`,
+          facts.caption &&
+            facts.text ===
+              "Shown as a line drawing instead of the Dots style." &&
+            !facts.element &&
+            facts.frames === 0,
+          JSON.stringify(facts),
+        );
+        noErrors(page, where);
+        await closeOffline();
+      }
     }
   } finally {
     for (const one of [...opened]) await one.close().catch(() => undefined);

@@ -2,6 +2,7 @@ import { validateSnapshot, type ViewerSnapshot } from "./manifest";
 import { parse } from "yaml";
 import type { OrganizationNames } from "../pack/runtime-organization";
 import { offlinePage } from "./page";
+import { validateFigureFrames, type FigureFrames } from "./figure-frames";
 export interface ViewerTemplate {
   code: string;
   css: string;
@@ -19,23 +20,25 @@ export interface ViewerTemplate {
  * code; any other page is written exactly as before.
  */
 export function snapshotHasFigure(snapshot: ViewerSnapshot): boolean {
-  return Object.values(snapshot.documents).some((text) => {
-    if (typeof text !== "string" || !text.includes("figure")) return false;
-    try {
-      const root: unknown = parse(text);
-      if (!root || typeof root !== "object" || Array.isArray(root))
-        return false;
-      const { kind, figure } = root as Record<string, unknown>;
-      return (
-        kind === "illustration" &&
-        !!figure &&
-        typeof figure === "object" &&
-        !Array.isArray(figure)
-      );
-    } catch {
-      return false;
-    }
-  });
+  return Object.values(snapshot.documents).some(isFigureDocument);
+}
+
+/** DG-476 slice 3: whether one document's text is an illustration with a figure model. */
+export function isFigureDocument(text: unknown): boolean {
+  if (typeof text !== "string" || !text.includes("figure")) return false;
+  try {
+    const root: unknown = parse(text);
+    if (!root || typeof root !== "object" || Array.isArray(root)) return false;
+    const { kind, figure } = root as Record<string, unknown>;
+    return (
+      kind === "illustration" &&
+      !!figure &&
+      typeof figure === "object" &&
+      !Array.isArray(figure)
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -47,8 +50,11 @@ export async function viewerHtml(
   template: ViewerTemplate,
   title: string,
   organization?: OrganizationNames,
+  figureFrames?: FigureFrames,
 ): Promise<string> {
   validateSnapshot(snapshot);
+  // DG-476 slice 3: the frames are bounded and checked as the snapshot is; a bad set is refused.
+  if (figureFrames !== undefined) validateFigureFrames(figureFrames);
   if (typeof template.code !== "string" || typeof template.css !== "string")
     throw new Error("The offline viewer template is invalid.");
   if (template.live !== undefined && typeof template.live !== "string")
@@ -65,5 +71,6 @@ export async function viewerHtml(
     css: template.css,
     title,
     organization,
+    figureFrames,
   });
 }

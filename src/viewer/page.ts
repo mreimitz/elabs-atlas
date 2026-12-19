@@ -9,6 +9,7 @@ import {
   type OrganizationNames,
 } from "../pack/runtime-organization";
 import { safeSnapshotJson } from "./snapshot-json";
+import { FIGURE_FRAMES_ELEMENT, type FigureFrames } from "./figure-frames";
 
 const htmlText = (text: string) =>
   text.replace(
@@ -46,6 +47,11 @@ export interface OfflinePage {
   readonly title: string;
   /** DG-505: the organization's names in effect; without them the page names the pack's. */
   readonly organization?: OrganizationNames | undefined;
+  /**
+   * DG-476 slice 3: the engine frames of the page's figures in a shader style, already checked
+   * (`figure-frames.ts`); written as their own JSON element only when there is one.
+   */
+  readonly figureFrames?: FigureFrames | undefined;
 }
 
 /** Hashes exactly the escaped script bytes that the HTML parser will execute. */
@@ -55,6 +61,7 @@ export async function offlinePage({
   css,
   title,
   organization,
+  figureFrames,
 }: OfflinePage): Promise<string> {
   // The neutral scheme marker core CSS keys light and dark on, as in the app (app-theme.ts).
   const colorScheme = schemeOf(snapshot.theme);
@@ -64,6 +71,10 @@ export async function offlinePage({
     new TextEncoder().encode(code),
   );
   const hash = btoa(String.fromCharCode(...new Uint8Array(digest)));
+  const frames =
+    figureFrames && Object.keys(figureFrames).length
+      ? `<script id="${FIGURE_FRAMES_ELEMENT}" type="application/json">${safeSnapshotJson(figureFrames)}</script>`
+      : "";
   const csp = `default-src 'none'; script-src 'sha256-${hash}'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`;
-  return `<!doctype html><html lang="en" data-theme="${htmlText(snapshot.theme)}"${colorScheme ? ` data-color-scheme="${colorScheme}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${organizationMeta(organization)}<meta http-equiv="Content-Security-Policy" content="${htmlText(csp)}"><title>${htmlText(title)}</title><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body><div id="root"></div><script id="atlas-snapshot" type="application/json">${safeSnapshotJson(snapshot)}</script><script>${code}</script></body></html>`;
+  return `<!doctype html><html lang="en" data-theme="${htmlText(snapshot.theme)}"${colorScheme ? ` data-color-scheme="${colorScheme}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${organizationMeta(organization)}<meta http-equiv="Content-Security-Policy" content="${htmlText(csp)}"><title>${htmlText(title)}</title><style>${css.replace(/<\/style/gi, "<\\/style")}</style></head><body><div id="root"></div><script id="atlas-snapshot" type="application/json">${safeSnapshotJson(snapshot)}</script>${frames}<script>${code}</script></body></html>`;
 }

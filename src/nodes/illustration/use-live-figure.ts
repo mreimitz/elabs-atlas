@@ -101,6 +101,17 @@ const ALWAYS = () => () => undefined;
 const ON_STAGE = () => true;
 
 /**
+ * DG-476 slice 3: the engine frames an offline page carries, by figure key
+ * (`viewer/figure-frames.ts`). Provided by the offline viewer only: there a figure in a shader
+ * style that is not live shows its frame over the still, or, without one, the still with the
+ * caption note. Absent (null): any other surface, which shows neither.
+ */
+export const PublishedFigureFramesContext = createContext<ReadonlyMap<
+  string,
+  string
+> | null>(null);
+
+/**
  * The live figure's host element: 5:4, as the still's plate is, and at least 160 px tall. The
  * engine lays its plate out in the element's own box (its layout size, which the canvas's zoom
  * does not change), and the live drawing matches the still's share of its plate only in such an

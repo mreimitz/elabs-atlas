@@ -174,6 +174,8 @@ const ILLUSTRATION_LAYER_KEYS = ["id", "emphasis", "texture"];
 const ILLUSTRATION_SEGMENT_KEYS = ["id", "label", "emphasis"];
 // DG-183: a free drawing's part entry.
 const ILLUSTRATION_PART_KEYS = ["title", "documentation"];
+/** DG-476: a figure file's `display` (docs/dialect-v2.md §16.6): its style and hero drawing. */
+const FIGURE_DISPLAY_KEYS = ["style", "hero"];
 const ILLUSTRATION_ARROW_KEYS =
   "id from to label line head route emphasis".split(" ");
 // DG-182: an iso solid's face details (a preset and its options) and the root `scene`.
@@ -654,6 +656,12 @@ function sequenceKeys(
     // DG-472: a figure model, kept as written as a free drawing's svg is: it is plain data and
     // the compile refuses a model with any finding, so nothing outside the model is drawn.
     if (Object.hasOwn(raw, "figure")) out.figure = raw.figure;
+    // DG-476: how the figure is shown (its style and hero drawing), beside the model; without it
+    // a published figure in a shader style was drawn as a line figure.
+    if (Object.hasOwn(raw, "display"))
+      out.display = object(raw.display)
+        ? pick(raw.display, FIGURE_DISPLAY_KEYS)
+        : raw.display;
     return;
   }
   if (raw.kind !== "sequence") return;

@@ -32,6 +32,8 @@ import { navigate, parseRoute, useRoute } from "../routes/use-hash";
 import { registerIconPacks } from "./adapters/icons";
 import { provideFrameView } from "../nodes/frame-slot";
 import { snapshot } from "./snapshot";
+import { readFigureFrames } from "./figure-frames"; // DG-476
+import { PublishedFigureFramesContext } from "../nodes/illustration/use-live-figure";
 import { provideEmbeddedThemeFonts } from "../design/theme-typefaces-client"; // DG-549
 import { kindHasErdDetail, kindHasLensSwitch } from "../chrome/kind-chrome"; // DG-92, DG-95
 import {
@@ -210,6 +212,7 @@ function Viewer() {
     </main>
   );
 }
+const figureFrames = readFigureFrames(document);
 createRoot(document.getElementById("root")!).render(
   <ThemeProvider
     themes={[
@@ -224,7 +227,10 @@ createRoot(document.getElementById("root")!).render(
     motionStorageKey={null}
   >
     <TooltipProvider>
-      <Viewer />
+      {/* DG-476 slice 3: the frames drawn at publish time for figures in a shader style. */}
+      <PublishedFigureFramesContext.Provider value={figureFrames}>
+        <Viewer />
+      </PublishedFigureFramesContext.Provider>
     </TooltipProvider>
   </ThemeProvider>,
 );

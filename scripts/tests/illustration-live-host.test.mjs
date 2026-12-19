@@ -183,8 +183,9 @@ before(async () => {
             if (id !== "\0illustration-live-host-test") return null;
             return [
               `export { IllustrationFigure } from "${root}src/nodes/illustration/figure-node.tsx";`,
-              `export { LiveFiguresContext, LiveFigureDriveContext, stillTokens } from "${root}src/nodes/illustration/use-live-figure.ts";`,
+              `export { LiveFiguresContext, LiveFigureDriveContext, PublishedFigureFramesContext, stillTokens } from "${root}src/nodes/illustration/use-live-figure.ts";`,
               `export { createFigureDrive } from "${root}src/story-player/adapters/figure-drive.ts";`,
+              `export { figureFrameKey } from "${root}src/viewer/figure-frames.ts";`,
               `export { IllustrationStoryContext } from "${root}src/illustration/runtime/story-context.ts";`,
               `export { IllustrationPrintContext } from "${root}src/illustration/inline/inline-illustration.tsx";`,
               `export { ILLUSTRATION_TOKEN_NAMES } from "${root}src/illustration/inline/sanitise.ts";`,
@@ -219,7 +220,13 @@ function figureData(text) {
 /** Renders the figure node, optionally under contexts; returns the host and an unmount. */
 async function renderFigure(
   data,
-  { live = true, print = null, story = null, drive = null } = {},
+  {
+    live = true,
+    print = null,
+    story = null,
+    drive = null,
+    published = null,
+  } = {},
 ) {
   const host = document.createElement("div");
   document.body.append(host);
@@ -247,6 +254,11 @@ async function renderFigure(
     element = React.createElement(
       M.LiveFigureDriveContext.Provider,
       { value: drive },
+      element,
+    );
+    element = React.createElement(
+      M.PublishedFigureFramesContext.Provider,
+      { value: published },
       element,
     );
     return React.createElement(
@@ -700,6 +712,82 @@ test("a body without a live figure renders the node no more often than before", 
   ])
     assert.equal(await renders(data), 2);
   assert.equal(fake.starts.length, 0);
+});
+
+// ------------------------------------------------- DG-476 slice 3: the offline page's frames
+
+/** The fixture in `style` (a line figure has no display). */
+const styledFigure = (style) =>
+  style === "line"
+    ? FIGURE_TEXT
+    : FIGURE_TEXT.replace(/^figure:/m, `display:\n  style: ${style}\nfigure:`);
+const FRAME_URL = "data:image/png;base64,iVBORw0KGgo=";
+/** The page's frames: the figure's own frame, under the key the publisher gives it. */
+function framesFor(data) {
+  const figure = data.illustration.figure;
+  return new Map([[M.figureFrameKey(figure.model, figure.display), FRAME_URL]]);
+}
+const frameParts = (view) => ({
+  frame: view.host.querySelector("img[data-published-frame]"),
+  note: view.host.querySelector('[data-slot="figure-frame-note"]'),
+});
+
+test("offline page: a dots figure that is not live shows its frame over the still", async () => {
+  fake.reset();
+  fake.outcome = "still";
+  const data = figureData(styledFigure("dots"));
+  for (const live of [false, true]) {
+    const view = await renderFigure(data, {
+      live,
+      published: framesFor(data),
+    });
+    const { frame, note } = frameParts(view);
+    assert.ok(frame, `the frame shows (live figures ${live})`);
+    assert.equal(frame.getAttribute("src"), FRAME_URL);
+    assert.equal(frame.dataset.publishedFrame, "dots");
+    assert.equal(frame.getAttribute("aria-hidden"), "true");
+    assert.equal(frame.getAttribute("alt"), "");
+    assert.equal(note, null);
+    assert.ok(view.still, "the still stays under it (its parts, its labels)");
+    await view.unmount();
+  }
+});
+
+test("offline page: a shader figure without its frame keeps the still and shows the note", async () => {
+  fake.reset();
+  const data = figureData(styledFigure("pencil"));
+  const view = await renderFigure(data, { live: false, published: new Map() });
+  const { frame, note } = frameParts(view);
+  assert.equal(frame, null);
+  assert.ok(note, "the note shows");
+  assert.equal(
+    note.textContent,
+    "Shown as a line drawing instead of the Pencil style.",
+  );
+  assert.ok(view.still);
+  await view.unmount();
+});
+
+test("offline page: a live figure shows neither; neither shows off the offline page or for a line or accent figure", async () => {
+  fake.reset();
+  const dots = figureData(styledFigure("dots"));
+  const live = await renderFigure(dots, { published: framesFor(dots) });
+  assert.equal(fake.starts.length, 1);
+  assert.deepEqual(frameParts(live), { frame: null, note: null });
+  await live.unmount();
+  // the app's canvas: no page frames at all
+  const canvas = await renderFigure(dots, { live: false });
+  assert.deepEqual(frameParts(canvas), { frame: null, note: null });
+  await canvas.unmount();
+  for (const style of ["line", "accent"]) {
+    const data = figureData(styledFigure(style));
+    const view = await renderFigure(data, {
+      live: false,
+      published: new Map(),
+    });
+    assert.deepEqual(frameParts(view), { frame: null, note: null }, style);
+    await view.unmount();
+  }
 });
 
 // ---------------------------------------------------------------- the published page

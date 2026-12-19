@@ -22,9 +22,13 @@ import { useContentArtwork } from "../../catalog/content-artwork";
 import { pickPart } from "../../state/part-pick";
 import {
   livePlateFits,
+  PublishedFigureFramesContext, // DG-476 slice 3
   useLiveFigure,
   type LiveFigureLook,
 } from "./use-live-figure";
+import { isShaderStyle } from "../../illustration/figure/display.mjs";
+import { figureFrameKey } from "../../viewer/figure-frames";
+import { FRAME_NOTE_LABELS } from "../../managed/figures/frame-note";
 
 export type IllustrationFigureNode = Node<
   IllustrationFigureData & Record<string, unknown>,
@@ -91,6 +95,18 @@ export function IllustrationFigure({
     look,
     held: (storyParts?.get(id)?.length ?? 0) > 0,
   });
+  // DG-476 slice 3: on an offline page, a figure in a shader style that is not live shows the
+  // frame drawn at publish time over its still, or, without one, the still and the caption note.
+  const published = useContext(PublishedFigureFramesContext);
+  const frameStyle =
+    published && model && isShaderStyle(figure?.display?.style)
+      ? figure!.display!.style
+      : null;
+  const frameKey = useMemo(
+    () => (frameStyle && model ? figureFrameKey(model, figure?.display) : null),
+    [frameStyle, model, figure?.display],
+  );
+  const frameUrl = frameKey ? published?.get(frameKey) : undefined;
   // DG-474: the live figure ended with focus on it: the still, its focus stop again (its runtime
   // attached in this commit's earlier child effects), takes it back.
   useEffect(() => {
@@ -127,6 +143,7 @@ export function IllustrationFigure({
       // Only a figure model has a live figure; any other body skips the extra render.
       ref={model ? setContainer : undefined}
       data-slot="illustration-figure"
+      className={frameStyle ? "relative" : undefined}
       style={{ width: drawn.width, height: drawn.height }}
       // Owner walk-through 2026-10-19: a click on a part picks that element for the inspector
       // (a layer or segment picks its element: the id before `#`). A free drawing (DG-183) has no
@@ -150,6 +167,27 @@ export function IllustrationFigure({
           ? { onSvg: setStill, onTokens, covered: live, coveredPart: active }
           : {})}
       />
+      {frameStyle && !live ? (
+        frameUrl ? (
+          <img
+            data-published-frame={frameStyle}
+            src={frameUrl}
+            alt=""
+            aria-hidden="true"
+            draggable={false}
+            className="pointer-events-none absolute inset-0 block h-full w-full"
+          />
+        ) : (
+          <p
+            data-slot="figure-frame-note"
+            className="absolute inset-x-0 top-full mt-1 text-caption text-muted-foreground"
+          >
+            {FRAME_NOTE_LABELS.failed(
+              FRAME_NOTE_LABELS.styles[frameStyle] ?? frameStyle,
+            )}
+          </p>
+        )
+      ) : null}
     </div>
   );
 }

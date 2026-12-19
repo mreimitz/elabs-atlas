@@ -1,7 +1,7 @@
 ---
 type: "Roadmap Item"
 title: "Figure styles on screen and in print"
-description: "The same figure is shown in any of five styles chosen by the host: line, accent part, dot matrix, pencil and textured walls. Each style keeps its look in the browser print, in PDF and slide exports and in published script-free stories, at print resolution and with no loss of quality."
+description: "The same figure is shown in any of five styles chosen by the host: line, accent part, dot matrix, pencil and textured walls. Each style keeps its look in the browser print, in PDF and slide exports and on the offline page, at print resolution and with no loss of quality."
 tags: ["roadmap", "DG-476"]
 timestamp: "2026-11-29T16:57:37Z"
 status: "planned"
@@ -14,7 +14,7 @@ mcp: "in-item"
 
 ## Goal
 
-The same figure is shown in any of five styles chosen by the host: line, accent part, dot matrix, pencil and textured walls. Each style keeps its look in the browser print, in PDF and slide exports and in published script-free stories, at print resolution and with no loss of quality.
+The same figure is shown in any of five styles chosen by the host: line, accent part, dot matrix, pencil and textured walls. Each style keeps its look in the browser print, in PDF and slide exports and on the offline page, at print resolution and with no loss of quality.
 
 ## Why it matters
 
@@ -26,7 +26,7 @@ Owner decisions of 2026-11-29 (RS-15): all five styles are wanted; a styled figu
 - [ ] Shader styles live: dot matrix, pencil and textured walls from the bundled style files, loaded only when used; reduced motion holds every animated texture still (check: each style in both themes with two accent colours, measured on rendered pixels)
 - [ ] Browser print: on the print event the figure swaps its drawing surface for a frame the engine draws at the placed width times 300 dpi, lossless and with the grain on, and swaps back afterwards; a frame over 50 MB is reported, never reduced (check: a printed document page compared with the screen)
 - [ ] Server exports: the render service headless browser draws the same frame for PDF, slide and image exports (check: a non-blank frame equal to the screen frame at the requested resolution; cold-start time and size per style recorded; when capture fails the line still is shown and the export says so)
-- [ ] Published script-free stories: the frame is drawn at publish time and embedded as an image
+- [ ] The offline page: the frame is drawn at publish time and embedded as an image, within a 20 MB frame budget per page (check: with WebGL off the page shows each frame in its style; past the budget a figure keeps the line still with the note, and the author is told how many and why)
 - [ ] MCP, solo and last: a style argument on `illustration_preview`; documented row and contract version
 - [ ] Proof, once, at the end: one document printed from the browser, one PDF, one slide export and one published story, each showing a shader style at print resolution inside the size budget
 

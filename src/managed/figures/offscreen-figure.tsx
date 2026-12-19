@@ -28,6 +28,7 @@
  * is refused as one the story does not have.
  */
 import { withFigureDisplay } from "./figure-display-override";
+import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { ThemeProvider } from "@elabs-ai/components-tokens";
 import { ReactFlowProvider, useReactFlow } from "../../compat/flow";
@@ -56,6 +57,7 @@ import { IllustrationSurfaceContext } from "../../illustration/kind/surface-cont
 import {
   FigureFramesContext, // DG-476
   LiveFiguresContext, // DG-474
+  type FigureFrameEntry,
 } from "../../nodes/illustration/use-live-figure";
 import { createFrameRegistry, drawEngineFrames } from "./engine-frames";
 import {
@@ -71,6 +73,7 @@ import {
   FigureUnsupportedError,
   figureArtwork,
   type FigureAudience,
+  type FigureFrameReport,
   type FigureLook,
   type FigurePart,
   type FigurePicture,
@@ -430,16 +433,16 @@ export function regionFit<
   };
 }
 
-async function drawPicture(
-  inputs: ReturnType<typeof figureInputs>,
-  request: FigureRequest & { theme: FigureTheme },
-  signal: AbortSignal,
-): Promise<FigurePicture> {
-  const { visual, step } = inputs;
-  const fitted = regionFit(inputs.compiled, request.fit);
-  const compiled = fitted.compiled;
-  if (signal.aborted) throw abortError();
-  const flow: { current: ReactFlowInstance | null } = { current: null };
+/** What a figure stage draws under: the page's theme, the host's theme and surface, the art. */
+type StageLook = Pick<FigureRequest, "contentTheme" | "surface" | "artwork"> & {
+  theme: FigureTheme;
+};
+
+/**
+ * A fixed-size host outside the visible page, `inert` and `aria-hidden`, with its own React root
+ * and the frame registry its shader-style figures announce themselves to (DG-476).
+ */
+function openStage(look: StageLook) {
   const host = document.createElement("div");
   host.dataset.slot = "figure-stage";
   host.setAttribute("aria-hidden", "true");
@@ -453,54 +456,122 @@ async function drawPicture(
     overflow: "hidden",
     pointerEvents: "none",
   });
-  host.dataset.colorScheme = request.theme;
+  host.dataset.colorScheme = look.theme;
   document.body.append(host);
   const root = createRoot(host);
-  // DG-476: shader-style figures on this canvas, framed by the engine before serialising.
   const frameRegistry = createFrameRegistry();
+  return {
+    host,
+    frameRegistry,
+    render(canvas: ReactNode) {
+      root.render(
+        <ThemeProvider
+          themes={appThemes}
+          defaultTheme={themeName(look.theme)}
+          storageKey={null}
+          attributeTarget={host}
+        >
+          <ContentThemeScope theme={look.contentTheme} scheme={look.theme}>
+            <div className="relative h-full w-full bg-canvas text-foreground">
+              <IllustrationSurfaceContext.Provider
+                value={look.surface ?? "light"}
+              >
+                {/* DG-474: a picture is the still; no live figure starts off screen. */}
+                <LiveFiguresContext.Provider value={false}>
+                  <FigureFramesContext.Provider value={frameRegistry.add}>
+                    <ContentArtworkContext.Provider value={figureArtwork(look)}>
+                      <ReactFlowProvider>{canvas}</ReactFlowProvider>
+                    </ContentArtworkContext.Provider>
+                  </FigureFramesContext.Provider>
+                </LiveFiguresContext.Provider>
+              </IllustrationSurfaceContext.Provider>
+            </div>
+          </ContentThemeScope>
+        </ThemeProvider>,
+      );
+    },
+    close() {
+      root.unmount();
+      host.remove();
+    },
+  };
+}
+
+/**
+ * DG-476 slice 3: the engine frames of a compiled document's figures in a shader style, for an
+ * offline page. The document is drawn on a stage as a picture would be (`drawPicture`), and
+ * `select` picks, in the order the figures announced themselves, the ones to draw (the
+ * publisher's budget leaves the rest out); each is drawn at `density` and handed to `onFrame`.
+ * Resolves with each drawn entry's report; a document that does not lay out resolves with none.
+ */
+export async function drawDocumentFrames(
+  compiled: CompiledDiagram,
+  look: StageLook & { density: number },
+  signal: AbortSignal,
+  {
+    select,
+    onFrame,
+  }: {
+    select: (entries: FigureFrameEntry[]) => FigureFrameEntry[];
+    onFrame: (entry: FigureFrameEntry, url: string) => void;
+  },
+): Promise<{ entry: FigureFrameEntry; report: FigureFrameReport }[]> {
+  if (!drawable(compiled) || !compiled.graph.nodes.length) return [];
+  if (signal.aborted) throw abortError();
+  const stage = openStage(look);
   try {
-    root.render(
-      <ThemeProvider
-        themes={appThemes}
-        defaultTheme={themeName(request.theme)}
-        storageKey={null}
-        attributeTarget={host}
-      >
-        <ContentThemeScope theme={request.contentTheme} scheme={request.theme}>
-          <div className="relative h-full w-full bg-canvas text-foreground">
-            <IllustrationSurfaceContext.Provider
-              value={request.surface ?? "light"}
-            >
-              {/* DG-474: a picture is the still; no live figure starts off screen. */}
-              <LiveFiguresContext.Provider value={false}>
-                <FigureFramesContext.Provider value={frameRegistry.add}>
-                  <ContentArtworkContext.Provider
-                    value={figureArtwork(request)}
-                  >
-                    <ReactFlowProvider>
-                      <FlowProbe into={flow} />
-                      {visual ? (
-                        <VisualLiveCanvas
-                          ast={visual.ast}
-                          sources={visual.sources}
-                          headingLevel={2}
-                        />
-                      ) : (
-                        <LiveCanvas
-                          compiled={compiled}
-                          headingLevel={2}
-                          picture
-                          {...(step ? { storyStep: step } : {})}
-                        />
-                      )}
-                    </ReactFlowProvider>
-                  </ContentArtworkContext.Provider>
-                </FigureFramesContext.Provider>
-              </LiveFiguresContext.Provider>
-            </IllustrationSurfaceContext.Provider>
-          </div>
-        </ContentThemeScope>
-      </ThemeProvider>,
+    stage.render(<LiveCanvas compiled={compiled} headingLevel={2} picture />);
+    await laidOut(stage.host, signal);
+    await frame();
+    await frame();
+    await document.fonts?.ready;
+    if (signal.aborted) throw abortError();
+    const entries = select(stage.frameRegistry.entries());
+    const reports = await drawEngineFrames(entries, {
+      density: look.density,
+      signal,
+      onFrame,
+    });
+    return entries.map((entry, index) => ({
+      entry,
+      report: reports[index] ?? { style: entry.display.style, state: "failed" },
+    }));
+  } finally {
+    stage.close();
+  }
+}
+
+async function drawPicture(
+  inputs: ReturnType<typeof figureInputs>,
+  request: FigureRequest & { theme: FigureTheme },
+  signal: AbortSignal,
+): Promise<FigurePicture> {
+  const { visual, step } = inputs;
+  const fitted = regionFit(inputs.compiled, request.fit);
+  const compiled = fitted.compiled;
+  if (signal.aborted) throw abortError();
+  const flow: { current: ReactFlowInstance | null } = { current: null };
+  const stage = openStage(request);
+  const { host, frameRegistry } = stage;
+  try {
+    stage.render(
+      <>
+        <FlowProbe into={flow} />
+        {visual ? (
+          <VisualLiveCanvas
+            ast={visual.ast}
+            sources={visual.sources}
+            headingLevel={2}
+          />
+        ) : (
+          <LiveCanvas
+            compiled={compiled}
+            headingLevel={2}
+            picture
+            {...(step ? { storyStep: step } : {})}
+          />
+        )}
+      </>,
     );
     const canvas = await laidOut(
       host,
@@ -547,7 +618,6 @@ async function drawPicture(
       error instanceof Error ? error.message : String(error),
     );
   } finally {
-    root.unmount();
-    host.remove();
+    stage.close();
   }
 }

@@ -125,6 +125,7 @@ function drawOne(
   entry: FigureFrameEntry,
   density: number,
   mounted: () => void,
+  onFrame?: (entry: FigureFrameEntry, url: string) => void,
 ): FigureFrameReport {
   const style = entry.display.style;
   const failed: FigureFrameReport = { style, state: "failed" };
@@ -161,6 +162,7 @@ function drawOne(
   if (!url.startsWith(PNG_PREFIX) || url.length <= PNG_PREFIX.length)
     return failed;
   place(entry, url, style);
+  onFrame?.(entry, url);
   const bytes = dataUrlBytes(url);
   return {
     style,
@@ -173,7 +175,8 @@ function drawOne(
 
 /**
  * Draws and places the frame of each entry, one at a time, at `density`; resolves with a report
- * per entry, in order. An engine that does not load reports every entry `failed`.
+ * per entry, in order. An engine that does not load reports every entry `failed`. `onFrame`
+ * (DG-476 slice 3, the offline page's frames) is handed each frame drawn, as its data URL.
  */
 export function drawEngineFrames(
   entries: readonly FigureFrameEntry[],
@@ -181,10 +184,12 @@ export function drawEngineFrames(
     density,
     signal,
     engine = loadEngine,
+    onFrame,
   }: {
     density: number;
     signal: AbortSignal;
     engine?: () => Promise<FrameEngine>;
+    onFrame?: (entry: FigureFrameEntry, url: string) => void;
   },
 ): Promise<FigureFrameReport[]> {
   if (!entries.length) return Promise.resolve([]);
@@ -213,9 +218,15 @@ export function drawEngineFrames(
           continue;
         }
         reports.push(
-          drawOne(lib, entry, density, () => {
-            held.release ??= lib.holdStage();
-          }),
+          drawOne(
+            lib,
+            entry,
+            density,
+            () => {
+              held.release ??= lib.holdStage();
+            },
+            onFrame,
+          ),
         );
       }
     } finally {

@@ -118,6 +118,7 @@ import {
   type DocumentExportSource,
 } from "../managed/document-export/export-actions";
 import { wording } from "../pack/wording";
+import { framesLeftOutText } from "../viewer/figure-frames";
 
 /**
  * n9: a `graph` with zero nodes (the "Nothing to draw yet" empty document) is as undrawable
@@ -335,15 +336,20 @@ function publishHtml() {
         recordDownload(download, "html");
         return result;
       }),
-    (result) => ({
-      message: EXPORT_LABELS.saved(result.name),
-      description:
+    (result) => {
+      const offline =
         kind() === "sequence"
           ? EXPORT_LABELS.sequenceOffline
           : kind() === "erd"
             ? EXPORT_LABELS.erdOffline
-            : EXPORT_LABELS.offline,
-    }),
+            : EXPORT_LABELS.offline;
+      // DG-476 slice 3: the figure frames left out of the page, counted with their reasons.
+      const leftOut = framesLeftOutText(result.framesLeftOut);
+      return {
+        message: EXPORT_LABELS.saved(result.name),
+        description: leftOut ? `${offline} ${leftOut}` : offline,
+      };
+    },
   );
 }
 

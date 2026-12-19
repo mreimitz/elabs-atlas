@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "External Atlas authoring: one server, focused skills and shared tooling"
 description: "Dependency-ordered authoring package, capabilities, specialist skills, illustration build parity and cross-client evidence."
 tags: ["roadmap", "plan"]
-timestamp: "2026-12-19T13:12:05Z"
+timestamp: "2026-12-19T14:46:00Z"
 status: "active"
 ---
 
@@ -18,7 +18,7 @@ Owner requested roadmap allocation after discussing one governed MCP server, a s
 | [DG-302](../completed/DG-302-atlas-authoring-package/item.md) | Install and roll back a reproducible authoring package from canonical sources | None in this track |
 | [DG-303](../completed/DG-303-atlas-authoring-capabilities/item.md) | Discover the actual connected server's capabilities and compatible versions | None in this track |
 | [DG-304](../completed/DG-304-atlas-focused-authoring-skills/item.md) | Entry skill routes to focused diagram, illustration and document workflows | DG-302, DG-303 |
-| [DG-305](../DG-305-atlas-illustration-toolkit/item.md) | External coding client builds audited standalone illustrations without the Atlas checkout | DG-302, DG-303 |
+| [DG-305](../completed/DG-305-atlas-illustration-toolkit/item.md) | External coding client builds audited standalone illustrations without the Atlas checkout | DG-302, DG-303 |
 | [DG-306](../completed/DG-306-atlas-hosted-illustration-builder/item.md) | MCP-only client builds/previews the same declarative illustration and saves through existing governed operations | DG-303, DG-305 |
 | [DG-307](../completed/DG-307-atlas-authoring-evaluation/item.md) | Cross-client trials establish supported behavior and quality, with recorded failures | DG-304, DG-306 |
 

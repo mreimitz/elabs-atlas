@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-19T14:21:00Z"
+timestamp: "2026-12-19T14:46:00Z"
 status: "current"
 ---
 
@@ -379,6 +379,22 @@ Completed 2026-12-06. Roadmap item: [DG-304](/Roadmap/completed/DG-304-atlas-foc
 **Where the code lives:**
 
 - Not recorded.
+
+### DG-305 — Versioned standalone illustration authoring toolkit
+
+Completed 2026-12-19. Roadmap item: [DG-305](/Roadmap/completed/DG-305-atlas-illustration-toolkit/item.md).
+
+**Shipped:** A coding-capable client installs the authoring package and builds detailed native illustrations with the versioned standalone toolkit (atlas-illustration-build/1, toolkit 1.1.0): deterministic bytes, stable semantic parts, pinned recipes and profiles, unsupported versions refused; the three samples are reviewed in light and dark, at phone width and at 4x on their joints, and a saved toolkit illustration is keyboard-reachable on the hosted canvas with every declared part a stop and Escape resetting (docs/findings/2026-12-19-illustration-toolkit-acceptance.md).
+
+**Planned vs delivered:** The visual receipts were reviewed by a separate reviewer agent from screenshots, not by a person; a person's look moved to DG-456 (lead 2026-12-19).; The 2026-11-01 integrated gate was red; the acceptance rests on the focused suites, the walk step illustrationAuthoringWalk (green 50/50, red when the runtime skips a part) and the nightly proofs on main since then, not on that run.; The 2026-11-01 engine receipt was superseded: toolkit 1.1.0 (DG-358) changed the samples' SVG, so all three samples were recaptured and re-receipted.
+
+**Known gaps:** Hosted concurrent peak memory and latency of the builder are not measured here; they belong to the hosted builder (DG-306).; Only the three samples carry visual receipts; another input needs its own.
+
+**Where the code lives:**
+
+- `src/illustration/authoring/`
+- `scripts/illustration-author.mjs`
+- `scripts/tests/managed-e2e-browser.mjs`
 
 ### DG-306 — Build and preview illustrations through hosted MCP
 

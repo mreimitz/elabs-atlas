@@ -224,6 +224,7 @@
 * [Atlas authoring package and canonical skill distribution](DG-302-atlas-authoring-package/) - Browse atlas authoring package and canonical skill distribution.
 * [Discover authoring capabilities and version compatibility](DG-303-atlas-authoring-capabilities/) - Browse discover authoring capabilities and version compatibility.
 * [Focused Atlas authoring skills with shared workflow rules](DG-304-atlas-focused-authoring-skills/) - Browse focused atlas authoring skills with shared workflow rules.
+* [Versioned standalone illustration authoring toolkit](DG-305-atlas-illustration-toolkit/) - Browse versioned standalone illustration authoring toolkit.
 * [Build and preview illustrations through hosted MCP](DG-306-atlas-hosted-illustration-builder/) - Browse build and preview illustrations through hosted mcp.
 * [Cross-client authoring evaluation and release evidence](DG-307-atlas-authoring-evaluation/) - Browse cross-client authoring evaluation and release evidence.
 * [User feedback: marked-up screenshots filed as GitHub issues](DG-308-user-feedback-to-github/) - Browse user feedback: marked-up screenshots filed as github issues.

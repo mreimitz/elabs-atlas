@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Versioned standalone illustration authoring toolkit"
 description: "A coding-capable external client builds detailed native illustrations using a distributable, deterministic toolkit instead of repository-only helpers or hand-drawn mockup code."
 tags: ["roadmap", "DG-305"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "active"
+timestamp: "2026-12-19T14:46:00Z"
+status: "done"
 depends_on: ["DG-302", "DG-303"]
-priority: "P1"
 effort: "Estimate after contract checkpoint"
 mcp: "n/a: client-side toolkit, no hosted capability"
+priority: "P1"
 ---
 
 # Versioned standalone illustration authoring toolkit
@@ -25,7 +25,7 @@ Keeps one governed Atlas service while making external authoring focused, reusab
 
 - [x] Contract and compatibility decisions reviewed
 - [x] Bounded implementation and migration complete
-- [ ] Acceptance evidence and required checks recorded
+- [x] Acceptance evidence and required checks recorded
 
 ## Linked research
 
@@ -55,7 +55,7 @@ Before implementation, inspect current contracts and delivery records; reuse fun
 
 ## Delivery track
 
-[Order, decision gates and existing-work reconciliation](../plans/2026-11-01-external-authoring-skills-plan.md).
+[Order, decision gates and existing-work reconciliation](../../plans/2026-11-01-external-authoring-skills-plan.md).
 
 ## Implementation authorization — 2026-11-01
 

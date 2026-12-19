@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-12-19T15:40:00Z"
+timestamp: "2026-12-19T16:10:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -123,6 +123,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 - [ ] The 192-cell comparison of the coding-capable and MCP-only authoring clients (broad skill against the focused package) runs with eligible client and model identities, with the benchmark and harness from the source repository, where the frozen task set and its adapters live; this checkout holds none of them (from DG-307)
 - [ ] The hosted guidance benchmark of 24 tasks runs once against the hosted server from Claude Code and Claude Desktop with recorded transcripts, at least 20 of 24 completed within two rounds, and the finding is appended to `docs/findings` (from DG-307, DG-333)
 - [ ] The object-figure skill's evaluation (DG-473 milestone 5), once per client kind: a coding-capable client with the installed authoring package (1.8.0 or later) and an MCP-only client through the hosted connector each run the three one-line object briefs and the explanation brief of the kit in DG-473's log, and record client, model, version and permissions; per brief the client sends the plan message with three concepts and no file, and after confirmation the saved figure model validates with no diagnostics and its named frames are checked; a person who sees only each saved figure, in both themes, names its object; the explanation brief gets an archetype with labels. Each result goes into DG-473's evidence table; an unrun client counts as not passed (from DG-473)
+- [ ] A person looks at the illustration toolkit's 18 acceptance shots (DG-305): the three samples in light and dark at 1280 and 390 px and at 4x on their joints, recaptured from an installed authoring package as `docs/findings/2026-12-19-illustration-toolkit-acceptance.md` describes, and records agree or a finding against the receipts there (a reviewer agent found no blocking problem; the storage disc stack's crowded seams are its minor note). (from DG-305)
 
 ### G-OPS (logs, alerts, backups, restore timings)
 

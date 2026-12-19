@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T14:39:29Z"
+timestamp: "2026-12-19T14:51:25Z"
 status: "active"
 ---
 
@@ -51,7 +51,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-293-story-studio](DG-293-story-studio/item.md) — Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas · `active`
 * [DG-294-reusable-sections](DG-294-reusable-sections/item.md) — Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance · `active`
 * [DG-295-story-readiness-and-recovery](DG-295-story-readiness-and-recovery/item.md) — Story readiness and recovery: readiness check before presenting, failures during authoring and presenting · `active`
-* [DG-305-atlas-illustration-toolkit](DG-305-atlas-illustration-toolkit/item.md) — Versioned standalone illustration authoring toolkit · `active`
 * [DG-32-present-mode-v2](DG-32-present-mode-v2/item.md) — Present mode v2: full-screen, presenter window with speaker notes, story links, per-step PNG/SVG, WebM recording · `planned`
 * [DG-33-live-ops-layer](DG-33-live-ops-layer/item.md) — Live-ops layer: status dots/ghosting, phase slider, metrics in the card, story glow; legend entries · `planned`
 * [DG-339-hosted-events-and-safety-nets](DG-339-hosted-events-and-safety-nets/item.md) — Hosted events for the rest and read safety nets retired · `active`
@@ -315,6 +314,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-302-atlas-authoring-package](completed/DG-302-atlas-authoring-package/item.md) — Atlas authoring package and canonical skill distribution · `done`
 * [DG-303-atlas-authoring-capabilities](completed/DG-303-atlas-authoring-capabilities/item.md) — Discover authoring capabilities and version compatibility · `done`
 * [DG-304-atlas-focused-authoring-skills](completed/DG-304-atlas-focused-authoring-skills/item.md) — Focused Atlas authoring skills with shared workflow rules · `done`
+* [DG-305-atlas-illustration-toolkit](completed/DG-305-atlas-illustration-toolkit/item.md) — Versioned standalone illustration authoring toolkit · `done`
 * [DG-306-atlas-hosted-illustration-builder](completed/DG-306-atlas-hosted-illustration-builder/item.md) — Build and preview illustrations through hosted MCP · `done`
 * [DG-307-atlas-authoring-evaluation](completed/DG-307-atlas-authoring-evaluation/item.md) — Cross-client authoring evaluation and release evidence · `done`
 * [DG-308-user-feedback-to-github](completed/DG-308-user-feedback-to-github/item.md) — User feedback: marked-up screenshots filed as GitHub issues · `done`

@@ -62789,19 +62789,70 @@ async function illustrationAuthoringWalk(origin, { admin, adminName }) {
       );
       themeColours.push(await checkBrandColours(theme));
       await admin.mouse.move(0, 0);
+      // DG-305: the toolkit's keyboard contract in a real browser (the DOM test does not
+      // substitute). Tab reaches the drawing from its neighbour; the arrow keys visit every
+      // semantic part the build declared, one at a time, and nothing else; Escape resets.
       await drawing.focus();
+      await admin.keyboard.press("Shift+Tab");
+      const leftDrawing = await drawing.evaluate(
+        (svg) => svg.ownerDocument.activeElement !== svg,
+      );
+      await admin.keyboard.press("Tab");
+      check(
+        "Illustration authoring: Tab reaches the drawing from its neighbour",
+        leftDrawing &&
+          (await drawing.evaluate(
+            (svg) => svg.ownerDocument.activeElement === svg,
+          )),
+      );
+      const declared = (built.value.sidecar?.parts ?? [])
+        .filter((part) => part.role !== "decor")
+        .map((part) => part.id)
+        .sort();
       await admin.keyboard.press("Home");
       await expect(drawing.locator("[data-key-active]")).toHaveCount(1);
       const firstPart = await drawing
         .locator("[data-key-active]")
         .getAttribute("data-part");
-      await admin.keyboard.press("ArrowRight");
-      await expect(drawing.locator("[data-key-active]")).toHaveCount(1);
+      const visited = [];
+      for (let step = 0; step <= declared.length; step++) {
+        if (step) await admin.keyboard.press("ArrowRight");
+        await expect(drawing.locator("[data-key-active]")).toHaveCount(1);
+        visited.push(
+          await drawing.locator("[data-key-active]").evaluate((part) => ({
+            id: part.getAttribute("data-part"),
+            role: part.getAttribute("data-role"),
+          })),
+        );
+      }
+      // The host's live region beside the drawing (the inline figure's own, or the runtime's
+      // fallback when a host passes no announcer).
+      const said = await drawing.evaluate(
+        (svg) =>
+          svg.parentNode?.querySelector(
+            "[aria-live='polite'], [data-illustration-live]",
+          )?.textContent ?? "",
+      );
       check(
-        "Illustration authoring: keyboard moves to another semantic part",
+        "Illustration authoring: arrow keys visit every declared semantic part and no decorative solid",
+        declared.length > 1 &&
+          JSON.stringify([...new Set(visited.map((v) => v.id))].sort()) ===
+            JSON.stringify(declared) &&
+          visited.every((v) => v.role !== "decor") &&
+          visited[1]?.id !== firstPart &&
+          said.trim() !== "",
+        JSON.stringify({ declared, visited, said }),
+      );
+      await admin.keyboard.press("Escape");
+      await expect(
+        drawing.locator("[data-key-active], [data-play]"),
+      ).toHaveCount(0);
+      await admin.keyboard.press("ArrowRight");
+      check(
+        "Illustration authoring: Escape resets, so the next arrow starts at the first part again",
         (await drawing
           .locator("[data-key-active]")
-          .getAttribute("data-part")) !== firstPart,
+          .getAttribute("data-part")) === firstPart,
       );
       await admin.keyboard.press("Escape");
       await expect(

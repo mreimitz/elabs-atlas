@@ -103,6 +103,7 @@ import {
   MapCommentPin,
   mapCardTarget,
   mapEdgeTarget,
+  useThreadPlace,
 } from "../comments/story-comments";
 import {
   connectionAnchorOf,
@@ -3615,6 +3616,16 @@ function EditMap({
     },
     [model, extensions, context, isRestricted],
   );
+  // DG-229 slice 3: a thread opened in the panel selects its card (brought into view) or its
+  // connection on the map.
+  useThreadPlace(context.text, (place) => {
+    const id = place.mapId;
+    if (id === null || readOnly) return;
+    if (graph.cards.some((card) => card.id === id))
+      studioActions.select(path, id, true);
+    else if (graph.edges.some((edge) => edge.id === id))
+      studioActions.select(path, id);
+  });
   // DG-229: which card or connection a right-click or the menu key is on, for a comment there.
   const commentTargetOf = (element: Element): ContextTarget | null => {
     const edgeId =

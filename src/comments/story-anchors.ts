@@ -166,3 +166,106 @@ export function slideElementIds(text: string): Set<string> | null {
     return null;
   }
 }
+
+/**
+ * Whether a thread on `anchor` belongs to scene `sceneId` as its reader sees it: a comment on
+ * the scene, on it as a slide (a slide is a scene of type slide, one id for both) or on an area
+ * of that slide. An element is left out: its slide is known only from the story's text.
+ */
+export function onScene(anchor: CommentAnchor, sceneId: string): boolean {
+  if (anchor.kind === "scene") return anchor.sceneId === sceneId;
+  if (anchor.kind === "slide") return anchor.slideId === sceneId;
+  return anchor.kind === "rect" && anchor.slide === sceneId;
+}
+
+/**
+ * DG-229 slice 3: the threads the presenter view and the reader show for the scene on screen,
+ * read-only: the open ones on that scene (`onScene`), never a resolved or an orphaned one.
+ */
+export function sceneThreadsOf<
+  T extends { anchor: CommentAnchor; status: string; orphaned: boolean },
+>(threads: readonly T[], sceneId: string | null): T[] {
+  if (!sceneId) return [];
+  return threads.filter(
+    (thread) =>
+      thread.status === "open" &&
+      !thread.orphaned &&
+      onScene(thread.anchor, sceneId),
+  );
+}
+
+/** Whether a thread's place is one only a story has (a scene, connection, slide or slide area). */
+export function isStoryPlace(anchor: CommentAnchor): boolean {
+  return (
+    anchor.kind === "scene" ||
+    anchor.kind === "connection" ||
+    anchor.kind === "slide" ||
+    (anchor.kind === "rect" && anchor.slide !== undefined)
+  );
+}
+
+/**
+ * Where the story editor goes when a thread opens: the slide to present (a slide's, a slide
+ * area's, the slide an element is written on, a scene that is a slide) and the card or
+ * connection to select on the map. A runtime address (a part of a linked section) has no place
+ * of its own here: null for both.
+ */
+export function threadPlace(
+  anchor: CommentAnchor,
+  text: string,
+): { slideId: string | null; mapId: string | null } {
+  const plain = (id: string | undefined) =>
+    id && isStoryId(id) && !id.includes("/") ? id : null;
+  if (anchor.kind === "slide") {
+    const id = plain(anchor.slideId);
+    return { slideId: id, mapId: id };
+  }
+  if (anchor.kind === "rect") {
+    const id = plain(anchor.slide);
+    return { slideId: id, mapId: id };
+  }
+  if (anchor.kind === "connection")
+    return { slideId: null, mapId: plain(anchor.connectionId) };
+  if (anchor.kind === "scene") {
+    const id = plain(anchor.sceneId);
+    return { slideId: id && slideIdsOf(text).has(id) ? id : null, mapId: id };
+  }
+  if (anchor.kind === "element") {
+    const id = slideOfElement(text, anchor.elementId);
+    return { slideId: id, mapId: id };
+  }
+  return { slideId: null, mapId: null };
+}
+
+function slideIdsOf(text: string): Set<string> {
+  try {
+    return new Set(
+      parsePresentation(text).slides.flatMap((slide) =>
+        slide.attributes.id ? [slide.attributes.id] : [],
+      ),
+    );
+  } catch {
+    return new Set();
+  }
+}
+
+/** The id of the slide that writes element `elementId`, or null. */
+function slideOfElement(text: string, elementId: string): string | null {
+  try {
+    for (const slide of parsePresentation(text).slides) {
+      const id = slide.attributes.id;
+      if (!id) continue;
+      if (slide.title?.id === elementId || slide.subtitle?.id === elementId)
+        return id;
+      for (const node of walkSlide(slide))
+        if (
+          (node.type === "directive" || node.type === "heading") &&
+          node.id === elementId
+        )
+          return id;
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}

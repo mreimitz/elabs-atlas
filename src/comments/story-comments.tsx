@@ -60,6 +60,7 @@ import {
   type Fraction,
   type FractionBox,
   type MapCardLike,
+  threadPlace,
 } from "./story-anchors";
 import { useComments } from "./use-comments";
 
@@ -106,6 +107,39 @@ function registerStoryActions(): () => void {
     }),
   ];
   return () => removals.forEach((remove) => remove());
+}
+
+/** Where an opened thread is, in the story editor (`threadPlace`). */
+export type ThreadPlace = ReturnType<typeof threadPlace>;
+
+/**
+ * DG-229 slice 3: a thread opened in the Comments panel (or from a pin) takes its view to its
+ * place: the slides pane presents its slide, the map selects its card or connection. `go` runs
+ * once per opened thread, with the source the editor holds then; an orphaned thread, a
+ * read-only binding and a place outside the story's own (a linked section's part) go nowhere.
+ */
+export function useThreadPlace(
+  text: string,
+  go: (place: ThreadPlace) => void,
+): void {
+  const openId = useComments((s) =>
+    s.host !== null && !s.host.readOnly ? s.openThreadId : null,
+  );
+  const latest = useRef({ text, go });
+  useLayoutEffect(() => {
+    latest.current = { text, go };
+  });
+  useEffect(() => {
+    if (!openId) return;
+    const state = comments.store.get();
+    // A thread just posted here opens where the person already is: the view stays.
+    if (state.postedThreadId === openId) return;
+    const thread = state.threads.find((t) => t.id === openId);
+    if (!thread || thread.orphaned) return;
+    const place = threadPlace(thread.anchor, latest.current.text);
+    if (place.slideId === null && place.mapId === null) return;
+    latest.current.go(place);
+  }, [openId]);
 }
 
 /** The story's menu entries, while a slide stage or a map that offers them is mounted. */

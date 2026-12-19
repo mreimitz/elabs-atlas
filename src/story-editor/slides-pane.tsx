@@ -67,6 +67,7 @@ import {
   slideTargetAt,
   storyTarget,
   useStoryCommentActions,
+  useThreadPlace,
 } from "../comments/story-comments";
 import { slideElementIds } from "../comments/story-anchors";
 import { useComments } from "../comments/use-comments";
@@ -192,7 +193,6 @@ export function slotTargetAt(x: number, y: number): HTMLElement | null {
   return null;
 }
 
-/** The node marks the editing layers find their targets by. */
 /** The stage's overlay: the editor's layers, then the comments' (DG-229) over them. */
 function withLayer(
   editor: ReactNode | undefined,
@@ -207,6 +207,7 @@ function withLayer(
   );
 }
 
+/** The node marks the editing layers find their targets by. */
 const editingAnnotate: SlideAnnotate = (node: PresentationTreeNode) => {
   if (node.type === "heading" && (node.depth === 1 || node.depth === 2))
     return { "data-editable": "slot" };
@@ -346,6 +347,13 @@ export function SlidesPane({
   // DG-229: the story's comments, where they are bound (never in a nested editor's stage).
   const commentsOn = useComments((s) => s.host !== null) && !isolatedStage;
   useStoryCommentActions();
+  // DG-229 slice 3: a thread opened in the panel presents its slide.
+  useThreadPlace(source, (place) => {
+    if (!commentsOn || place.slideId === null) return;
+    const index = deck.findIndex((slide) => slide.id === place.slideId);
+    if (index >= 0)
+      storyEditorActions.present(path, { slideId: place.slideId, index });
+  });
   const slideMenu = useRef<PointMenuHandle>(null);
   const knownIds = useMemo(
     () => (commentsOn ? slideElementIds(source) : null),

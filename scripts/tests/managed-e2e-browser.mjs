@@ -90528,6 +90528,201 @@ async function continueToNextScene(page, view) {
  * two-page harness (scripts/tests/story-present-browser.mjs).
  */
 /**
+ * DG-229 (slice 3): a story's history and compare show each scene's comments. A story saved twice
+ * (one slide reworded) has two comments on that slide, one on the slide and one on an area of it,
+ * written through the API. The compare shows the changed slide's two pictures side by side with a
+ * "2 comments" count on the newer one only; opening it lists both threads read-only (no composer,
+ * reply or resolve) and does not open the full-size view. The saved version's entry in Versions
+ * shows its changed scene beside the previous version's the same way. This walk has no render
+ * service, so the pictures are sketch cards.
+ */
+async function storyCommentsHistoryWalk(origin, { admin }) {
+  const fixture = readFileSync(
+    join(root, "tests/fixtures/stories/concept-data-to-decisions.md"),
+    "utf8",
+  );
+  const created = await api(admin, "POST", "/api/v1/stories", {
+    folderId: await personalRootId(admin),
+    title: `Story comments history ${Date.now()}`,
+    yaml: fixture,
+  });
+  const id = created.body?.id;
+  const first = created.body?.headRevisionId;
+  const read = id
+    ? await api(admin, "GET", `/api/v1/documents/${id}`)
+    : { status: 0, body: null, etag: null };
+  const saved = id
+    ? await api(
+        admin,
+        "POST",
+        `/api/v1/documents/${id}/revisions`,
+        {
+          expectedRevisionId: read.body?.headRevisionId,
+          yaml: fixture.replace(
+            "Agree the scope, connect one source, start the pilot.",
+            "Agree the scope and the date, connect one source, start the pilot.",
+          ),
+          schemaVersion: "1",
+          summary: "Comments history proof",
+        },
+        { "If-Match": read.etag },
+      )
+    : { status: 0, body: null };
+  const onSlide = id
+    ? await apiAgain(admin, "POST", `/api/v1/documents/${id}/comments`, {
+        anchor: { kind: "slide", slideId: "s-next" },
+        anchorLabel: "Next steps",
+        mode: "comment",
+        body: "Is the pilot date realistic?",
+      })
+    : { status: 0, body: null };
+  const onArea = id
+    ? await apiAgain(admin, "POST", `/api/v1/documents/${id}/comments`, {
+        anchor: {
+          kind: "rect",
+          slide: "s-next",
+          x: 0.1,
+          y: 0.2,
+          w: 0.3,
+          h: 0.2,
+        },
+        anchorLabel: "Next steps",
+        mode: "comment",
+        body: "This area needs an owner name.",
+      })
+    : { status: 0, body: null };
+  check(
+    "Setup: a story with two versions (one slide reworded) and two comments on that slide (DG-229)",
+    created.status === 201 &&
+      saved.status === 201 &&
+      onSlide.status === 201 &&
+      onArea.status === 201,
+    `create ${created.status}, save ${saved.status} ${JSON.stringify(saved.body?.code ?? "")}, slide ${onSlide.status}, area ${onArea.status} ${JSON.stringify(onArea.body?.code ?? "")}`,
+  );
+  if (
+    created.status !== 201 ||
+    saved.status !== 201 ||
+    onSlide.status !== 201 ||
+    onArea.status !== 201
+  )
+    return;
+
+  await preferTheme(admin, LIGHT);
+  await admin.goto(
+    `${origin}/#m/doc/${id}&compare=${first}..${saved.body.id}`,
+    { waitUntil: "domcontentloaded" },
+  );
+  const scenes = admin
+    .locator('[data-slot="compare-review"]')
+    .locator('[data-slot="story-compare-scenes"]');
+  await expect(scenes).toBeVisible({ timeout: 60000 });
+  const pair = scenes.locator(
+    '[data-slot="story-scene-pair"][data-scene="s-next"]',
+  );
+  await pair.scrollIntoViewIfNeeded();
+  const tiles = pair.locator('[data-slot="story-scene-tile"]');
+  await expect(tiles).toHaveCount(2, { timeout: 60000 });
+  const places = await tiles.evaluateAll((nodes) =>
+    nodes.map((n) => Math.round(n.getBoundingClientRect().left)),
+  );
+  check(
+    "Compare: the changed slide's two pictures stand side by side, the older left (DG-229)",
+    (await pair.getAttribute("data-change")) === "changed" &&
+      places.length === 2 &&
+      places[0] < places[1],
+    `${await pair.getAttribute("data-change")} ${JSON.stringify(places)}`,
+  );
+  const count = pair.getByRole("button", { name: "2 comments" });
+  await verify(
+    "Compare: the changed slide shows one quiet count, '2 comments', on the newer picture only (DG-229)",
+    async () => {
+      await expect(count).toHaveCount(1, { timeout: 30000 });
+      await expect(
+        tiles.nth(1).getByRole("button", { name: "2 comments" }),
+      ).toHaveCount(1);
+      await expect(
+        tiles.nth(0).getByRole("button", { name: "2 comments" }),
+      ).toHaveCount(0);
+      await expect(count).toHaveAttribute("aria-expanded", "false");
+    },
+  );
+  await count.click();
+  const threadRows = pair.locator('[data-slot="story-scene-thread"]');
+  await verify(
+    "Compare: opening the count lists both threads read-only, and the full-size view stays closed (DG-229)",
+    async () => {
+      await expect(count).toHaveAttribute("aria-expanded", "true");
+      await expect(threadRows).toHaveCount(2, { timeout: 15000 });
+      await expect(
+        pair.getByText("Is the pilot date realistic?"),
+      ).toBeVisible();
+      await expect(
+        pair.getByText("This area needs an owner name."),
+      ).toBeVisible();
+      await expect(
+        pair.locator(
+          'textarea, [data-slot="comment-reply-link"], [data-slot="comment-resolve"]',
+        ),
+      ).toHaveCount(0);
+      await expect(admin.locator('[data-slot="scene-lightbox"]')).toHaveCount(
+        0,
+      );
+    },
+  );
+  await shot(admin, "story-comments-history-compare-light");
+
+  await admin.goto("about:blank");
+  await admin.goto(`${origin}/#m/doc/${id}&history=${saved.body.id}`, {
+    waitUntil: "domcontentloaded",
+  });
+  const entry = admin
+    .locator('[data-slot="details-panel"]')
+    .locator(
+      `[data-slot="managed-revision"][data-revision-id="${saved.body.id}"]`,
+    );
+  const changed = entry.locator('[data-slot="story-compare-scenes"]');
+  await verify(
+    "Versions: the saved version's entry shows only its changed slide, the previous version's picture left of this one's (DG-229)",
+    async () => {
+      await expect(changed).toBeVisible({ timeout: 60000 });
+      await expect(
+        changed.locator('[data-slot="story-scene-pair"]'),
+      ).toHaveCount(1);
+      await expect(
+        changed.locator(
+          '[data-slot="story-scene-pair"][data-scene="s-next"][data-change="changed"]',
+        ),
+      ).toHaveCount(1);
+      await expect(
+        changed.locator('[data-slot="story-scene-tile"]'),
+      ).toHaveCount(2, { timeout: 60000 });
+      const lefts = await changed
+        .locator('[data-slot="story-scene-tile"]')
+        .evaluateAll((nodes) =>
+          nodes.map((n) => Math.round(n.getBoundingClientRect().left)),
+        );
+      expect(lefts[0]).toBeLessThan(lefts[1]);
+    },
+  );
+  const entryCount = changed.getByRole("button", { name: "2 comments" });
+  await verify(
+    "Versions: the changed slide's count opens the same two threads, read-only (DG-229)",
+    async () => {
+      await expect(entryCount).toHaveCount(1, { timeout: 30000 });
+      await entryCount.click();
+      await expect(
+        changed.locator('[data-slot="story-scene-thread"]'),
+      ).toHaveCount(2);
+      await expect(
+        changed.locator(
+          'textarea, [data-slot="comment-reply-link"], [data-slot="comment-resolve"]',
+        ),
+      ).toHaveCount(0);
+    },
+  );
+}
+
+/**
  * DG-387: in Compare versions a story's changed scene opens at full size. A story saved twice
  * (one scene reworded, one added to the main route, one taken off it) is compared; a click on the
  * changed pair opens both versions side by side, the switch lays them one over the other with a
@@ -98193,6 +98388,13 @@ async function storyCommentsWalk(origin, { admin }) {
   await expect(panel.locator('[data-slot="comments-reattaching"]')).toBeVisible(
     { timeout: 5000 },
   );
+  await verify(
+    "Story map: the re-attach hint names a story's places (DG-229 slice 3)",
+    () =>
+      expect(panel.locator('[data-slot="comments-reattaching"]')).toContainText(
+        "Right-click the scene, connection or slide this comment belongs to",
+      ),
+  );
   await pill("cn-demo").click({ button: "right" });
   await expect(menu).toBeVisible({ timeout: 10000 });
   await menu.locator('[data-menu-entry="story-reattach-comment"]').click();
@@ -98211,6 +98413,185 @@ async function storyCommentsWalk(origin, { admin }) {
         )
         .toBe("cn-demo");
     },
+  );
+}
+
+/**
+ * DG-229 slice 3: a story's comments where it is presented and read, read-only. A thread on a
+ * diagram scene and one on a demo scene, posted through the API, are listed under the scene's
+ * notes in the presenter view (who wrote, what, no composer); the audience window shows none and
+ * asks for none; the reader's bar counts the scene's threads and lists them in the read-only
+ * comments reader, with no way to write.
+ */
+async function storyCommentsPlayerWalk(origin, { admin }) {
+  const folderId = await personalRootId(admin);
+  const created = await api(admin, "POST", "/api/v1/stories", {
+    folderId,
+    title: `Story comments read ${Date.now()}`,
+    yaml: await mixedStoryYaml(admin, folderId, `comments read ${Date.now()}`),
+  });
+  check(
+    "Setup: a mixed story to read comments on (DG-229 slice 3)",
+    created.status === 201,
+    `${created.status} ${JSON.stringify(created.body).slice(0, 400)}`,
+  );
+  if (created.status !== 201) return;
+  const id = created.body.id;
+  const ON_ARCH = "Does the engine scale past the pilot?";
+  const ON_DEMO = "Which build does the live app run?";
+  const comment = async (sceneId, label, body) =>
+    (
+      await apiAgain(admin, "POST", `/api/v1/documents/${id}/comments`, {
+        anchor: { kind: "scene", sceneId },
+        anchorLabel: label,
+        mode: "comment",
+        body,
+      })
+    ).body?.thread ?? null;
+  const onArch = await comment("sc-arch", "The architecture", ON_ARCH);
+  const onDemo = await comment("sc-demo", "The live app", ON_DEMO);
+  check(
+    "Setup: a thread on a diagram scene and one on a demo scene",
+    Boolean(onArch?.id && onDemo?.id),
+    `${onArch?.id} ${onDemo?.id}`,
+  );
+  if (!onArch?.id || !onDemo?.id) return;
+
+  // A. The presenter view: the scene's thread under its notes; the audience window none.
+  const presenter = await admin.context().newPage();
+  let audience;
+  let demo;
+  const audienceAsks = [];
+  try {
+    await presenter.setViewportSize(VIEWPORT);
+    await presenter.goto(`${origin}/#story/${id}/sc-arch&present`, {
+      waitUntil: "domcontentloaded",
+    });
+    const view = presenter.locator('[data-slot="presenter-view"]');
+    await expect(view).toHaveAttribute("data-scene", "sc-arch", {
+      timeout: 60000,
+    });
+    const list = presenter.locator(
+      '[data-slot="present-notes"] [data-slot="present-scene-comments"]',
+    );
+    await verify(
+      "Presenter view: a diagram scene's comment is listed under its notes (DG-229)",
+      async () => {
+        await expect(
+          list.locator(`li[data-thread="${onArch.id}"]`),
+        ).toContainText(ON_ARCH, { timeout: 30000 });
+        await expect(list.locator("li")).toHaveCount(1);
+      },
+    );
+    await verify(
+      "Presenter view: the list is read-only (no composer, field or button)",
+      async () => {
+        await expect(list).toHaveAttribute("data-read-only", "true");
+        await expect(
+          list.locator('textarea, input, button, [data-slot="comments-new"]'),
+        ).toHaveCount(0);
+      },
+    );
+    [audience] = await Promise.all([
+      presenter.context().waitForEvent("page", { timeout: 30000 }),
+      presenter.locator('[data-present-control="open-audience"]').click(),
+    ]);
+    // A request for comment data: any API path naming comments. The dev server's own module
+    // files (`/src/comments/*.ts`) are the shared app code every page loads, not comment data.
+    audience.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname.startsWith("/api/") && pathname.includes("comment"))
+        audienceAsks.push(request.url());
+    });
+    const shown = audience.locator('[data-slot="audience-window"]');
+    await expect(shown).toHaveAttribute("data-scene", "sc-arch", {
+      timeout: 60000,
+    });
+    // Give a late fetch its chance before counting what the audience asked for.
+    await audience.waitForTimeout(1500);
+    const audienceText = await audience.locator("body").innerText();
+    check(
+      "Audience window: no comment is shown and none is asked for (DG-229)",
+      !audienceText.includes(ON_ARCH) &&
+        !audienceText.includes(ON_DEMO) &&
+        (await audience
+          .locator(
+            '[data-slot="present-scene-comments"], [data-slot="comments-reader"]',
+          )
+          .count()) === 0 &&
+        audienceAsks.length === 0,
+      audienceAsks.join(", ").slice(0, 300),
+    );
+    await audience.close();
+    audience = undefined;
+    // A second presenter, opened at the demo scene (a fresh tab, so no presenter session moves it).
+    demo = await admin.context().newPage();
+    await demo.setViewportSize(VIEWPORT);
+    await demo.goto(`${origin}/#story/${id}/sc-demo&present`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(demo.locator('[data-slot="presenter-view"]')).toHaveAttribute(
+      "data-scene",
+      "sc-demo",
+      { timeout: 60000 },
+    );
+    const demoList = demo.locator(
+      '[data-slot="present-notes"] [data-slot="present-scene-comments"]',
+    );
+    await verify(
+      "Presenter view: a demo scene lists its own comment, not the diagram scene's",
+      async () => {
+        await expect(
+          demoList.locator(`li[data-thread="${onDemo.id}"]`),
+        ).toContainText(ON_DEMO, { timeout: 30000 });
+        await expect(
+          demoList.locator(`li[data-thread="${onArch.id}"]`),
+        ).toHaveCount(0);
+      },
+    );
+  } finally {
+    await audience?.close();
+    await demo?.close();
+    await presenter.close();
+  }
+
+  // B. Explore: the scene's bar counts its threads; a press lists them read-only.
+  const scene = admin.locator('[data-slot="explore-scene"]');
+  const count = admin.locator('[data-slot="explore-scene-comments"]');
+  const reader = admin.locator(
+    '[data-slot="comments-reader"][data-read-only="true"]',
+  );
+  await admin.goto(`${origin}/#story/${id}/sc-arch`, {
+    waitUntil: "domcontentloaded",
+  });
+  await expect(scene).toHaveAttribute("data-scene", "sc-arch", {
+    timeout: 60000,
+  });
+  await verify(
+    "Explore: the diagram scene's bar counts its one comment (DG-229)",
+    () => expect(count).toHaveAttribute("data-count", "1", { timeout: 30000 }),
+  );
+  await count.click();
+  await verify(
+    "Explore: the count opens the scene's thread in the read-only comments reader",
+    async () => {
+      await expect(reader).toBeVisible({ timeout: 10000 });
+      await expect(reader).toContainText(ON_ARCH, { timeout: 15000 });
+      await expect(
+        reader.locator('textarea, [data-slot="comments-new"]'),
+      ).toHaveCount(0);
+    },
+  );
+  await admin.keyboard.press("Escape");
+  await expect(reader).toHaveCount(0, { timeout: 5000 });
+  await admin.goto(`${origin}/#story/${id}/s-end`, {
+    waitUntil: "domcontentloaded",
+  });
+  await expect(scene).toHaveAttribute("data-scene", "s-end", {
+    timeout: 60000,
+  });
+  await verify("Explore: a scene without comments shows no count", () =>
+    expect(count).toHaveCount(0, { timeout: 10000 }),
   );
 }
 
@@ -107342,8 +107723,12 @@ function walkSteps(origin) {
     // DG-293 gate 2: a slide opened from the map, a slot edited, Back to the same card, selection
     // and camera; a diagram scene added through the chooser; reopened.
     admin(storyStudioWalk, starter),
+    // DG-229 slice 3: a story's compare and its Versions entry show each changed scene's comments.
+    admin(storyCommentsHistoryWalk, starter),
     // DG-229: comments on a story map's scene and connection, and re-attaching an orphaned one.
     admin(storyCommentsWalk, starter),
+    // DG-229 slice 3: a scene's comments in the presenter view and Explore, never the audience's.
+    admin(storyCommentsPlayerWalk, starter),
     // DG-293 (lead ruling 2026-12-19): a conflicting save in the studio, Compare and Keep mine,
     // then Use theirs.
     admin(storyStudioConflictWalk, starter),

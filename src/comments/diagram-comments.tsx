@@ -418,8 +418,19 @@ export function DiagramComments({
       shownPublication,
       assetHash,
       denied,
+      // DG-229: a story's reader reads its comments and writes none.
+      ...(readOnly && surface === "story" ? { readOnly: true } : {}),
     });
-  }, [documentId, subjectId, moderate, shownPublication, assetHash, denied]);
+  }, [
+    documentId,
+    subjectId,
+    moderate,
+    shownPublication,
+    assetHash,
+    denied,
+    readOnly,
+    surface,
+  ]);
   useEffect(() => () => comments.unbind(documentId), [documentId]);
   useEffect(() => bindCommentsExclusive(documentId), [documentId]);
   const canvasWrites = !readOnly && surface === "canvas";

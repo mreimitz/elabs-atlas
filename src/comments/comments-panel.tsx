@@ -69,7 +69,7 @@ import {
   type ThreadSort,
 } from "./model";
 import { panelThreads } from "./panel-list";
-import { sourceStoryOf } from "./story-anchors";
+import { isStoryPlace, sourceStoryOf } from "./story-anchors";
 import { accessLost, comments, orphanedList } from "./store";
 import { CARD_CLASS, ParticipantStack, ThreadCard } from "./thread-card";
 import { ThreadView, THREAD_LABELS } from "./thread-view";
@@ -102,6 +102,9 @@ export const PANEL_LABELS = {
   newOn: (label: string) => `New comment on ${label}`,
   reattaching:
     "Right-click the element this comment belongs to, then choose Attach comment here.",
+  // DG-229: a story's scene, connection or slide (its map and slides offer the same entry).
+  reattachingStory:
+    "Right-click the scene, connection or slide this comment belongs to, then choose Attach comment here.",
   cancel: "Cancel",
   loading: "Loading comments…",
   dismiss: "Dismiss",
@@ -576,6 +579,10 @@ export function CommentsPanelBody({
   const source = sourceStoryOf(notice);
   const lost = useComments(accessLost);
   const reattaching = useComments((s) => s.reattaching);
+  const reattachingStory = useComments((s) => {
+    const thread = s.threads.find((t) => t.id === s.reattaching);
+    return thread ? isStoryPlace(thread.anchor) : false;
+  });
   const busy = useComments((s) => s.busy);
   const query = useSearch(host?.documentId ?? "");
   const [scrolled, setScrolled] = useState(false);
@@ -640,7 +647,9 @@ export function CommentsPanelBody({
             className={NOTICE_CLASS}
           >
             <Text variant="caption" className="flex-1">
-              {PANEL_LABELS.reattaching}
+              {reattachingStory
+                ? PANEL_LABELS.reattachingStory
+                : PANEL_LABELS.reattaching}
             </Text>
             <Button
               type="button"

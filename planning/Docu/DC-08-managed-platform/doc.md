@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-19T15:18:10Z"
+timestamp: "2026-12-19T15:22:29Z"
 status: "current"
 ---
 
@@ -1117,6 +1117,23 @@ Completed 2026-10-25. Roadmap item: [DG-222](/Roadmap/completed/DG-222-brand-tem
 - `server/managed/presentation-templates.mjs`
 - `server/managed/presentation-render.mjs`
 - `src/managed/template-preview.tsx`
+
+### DG-229 — Collaboration: comments on slides and areas, thumbnails in history and compare
+
+Completed 2026-12-19. Roadmap item: [DG-229](/Roadmap/completed/DG-229-collaboration-comments-on-slides/item.md).
+
+**Shipped:** Comments on a story's slides, slide areas, slide elements, scenes and connections: anchors, search, reader copy and MCP comment_create (API 1.116.0, MCP 5.18.0, migration 157); Add comment and Mark an area on the slide canvas and the story map, with pins, the re-attach flow and the refusal inside a linked section; read-only scene comments in the presenter view's notes column and as a count on Explore's scene bar, never in the audience window; history and compare show a story revision's changed scenes side by side with each scene's comment count; an opened thread takes the editor to its slide, card or connection.
+
+**Planned vs delivered:** The presenter view shows a scene's comments in its notes column, not behind a notes toggle: the presenter view has no such toggle and the design target shows none (lead decision 2026-12-19, recorded in the log).
+
+**Known gaps:** Comments on a slide element are not listed in the presenter view or Explore (their scene is known only from the story text).; The presenter list and Explore count ignore the comments on/off setting and read the list once on load (refresh only while the panel is open or the setting is on).; Not checked in a browser: a keyboard-only run of every story comment flow, map pins and the presenter list in dark theme and at phone width, and a story export free of comment text (the published viewer's module graph is unit-checked).; The story editor's compact (phone) bar has no comments entry, as a diagram's has none.
+
+**Where the code lives:**
+
+- `src/comments/story-read-comments.tsx`
+- `src/comments/story-anchors.ts`
+- `src/history/story-scene-comments.ts`
+- `server/managed/comment-services.mjs`
 
 ### DG-238 — Comment reader anchors follow publication
 

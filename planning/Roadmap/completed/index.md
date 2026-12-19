@@ -147,6 +147,7 @@
 * [Export and visual gate: server-side PDF and thumbnails, measured rules](DG-226-export-and-visual-gate/) - Browse export and visual gate: server-side pdf and thumbnails, measured rules.
 * [Story MCP tools, story facade and authoring skill](DG-227-mcp-tools-spec-guide/) - Browse story mcp tools, story facade and authoring skill.
 * [Kinds, starters, template pin and compare, migration](DG-228-kinds-starters-template-pin/) - Browse kinds, starters, template pin and compare, migration.
+* [Collaboration: comments on slides and areas, thumbnails in history and compare](DG-229-collaboration-comments-on-slides/) - Browse collaboration: comments on slides and areas, thumbnails in history and compare.
 * [Home: recents with thumbnails, folder tree + components, health tiles, start-from, search](DG-23-home/) - Browse home: recents with thumbnails, folder tree + components, health tiles, start-from, search.
 * [Focal emphasis for architecture diagrams](DG-231-focal-emphasis/) - Browse focal emphasis for architecture diagrams.
 * [Cross-cutting bars](DG-232-cross-cutting-bars/) - Browse cross-cutting bars.

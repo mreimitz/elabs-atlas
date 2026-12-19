@@ -158,6 +158,7 @@ import {
   DiagramComments,
 } from "../comments/diagram-comments"; // DG-207
 import { PictureCommentsProvider } from "../comments/image-comments"; // DG-218
+import { CommentsReader } from "../comments/comments-reader"; // DG-229
 import { comments } from "../comments/store"; // DG-208
 import { PreviewCommentOverlay } from "../comments/preview-comments"; // DG-208
 import { provideSectionIds } from "../comments/section-ids";
@@ -1499,21 +1500,25 @@ export function ManagedDocumentPage({
       ) : null}
       <div className="relative flex min-h-0 min-w-0 flex-1">
         {document?.kind === "story" && storyRoute && shownHere ? (
-          <StoryRoute
-            route={{ ...storyRoute, view: storyView }}
-            modes={HOSTED_STORY_MODES}
-            drawEmbeds={drawHostedSlideEmbeds}
-            embedded
-            expectedRevisionId={storyRoute.revision ?? head?.id}
-            expectedPublicationId={published?.id}
-            byline={{
-              documentName: document.title,
-              ...(document.owner?.displayName
-                ? { owner: document.owner.displayName }
-                : {}),
-              ...(head?.createdAt ? { updated: head.createdAt } : {}),
-            }}
-          />
+          <>
+            <StoryRoute
+              route={{ ...storyRoute, view: storyView }}
+              modes={HOSTED_STORY_MODES}
+              drawEmbeds={drawHostedSlideEmbeds}
+              embedded
+              expectedRevisionId={storyRoute.revision ?? head?.id}
+              expectedPublicationId={published?.id}
+              byline={{
+                documentName: document.title,
+                ...(document.owner?.displayName
+                  ? { owner: document.owner.displayName }
+                  : {}),
+                ...(head?.createdAt ? { updated: head.createdAt } : {}),
+              }}
+            />
+            {/* DG-229: the scene's comments, opened from the reader bar, read-only. */}
+            {session ? <CommentsReader /> : null}
+          </>
         ) : (document?.kind ?? listedKind) === "whiteboard" ? (
           // DG-533: the read-only board view; a reader without access gets the ordinary page.
           // DG-534: an author in edit mode gets the editor on the held text.
@@ -1685,8 +1690,10 @@ export function ManagedDocumentPage({
         document &&
         permissions &&
         commentable(document.kind) &&
-        (document.kind !== "story" || (!storyReading && !presentation)) ? (
+        (document.kind !== "story" ||
+          (!presentation && (!storyReading || session))) ? (
           // DG-207: comments on a diagram, docked as the Details panel is (exclusive with it).
+          // DG-229: a story's reader binds them read-only, for a signed-in person only.
           <DiagramComments
             host={{
               documentId: document.id,
@@ -1699,8 +1706,8 @@ export function ManagedDocumentPage({
               denied: `${labels.denied}.`,
             }}
             overlay={phone}
-            panel={!presentation && !canvasOnly}
-            readOnly={presentation}
+            panel={!presentation && !canvasOnly && !storyReading}
+            readOnly={presentation || storyReading}
             surface={
               document.kind === "doc"
                 ? "document"

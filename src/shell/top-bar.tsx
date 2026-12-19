@@ -246,6 +246,7 @@ import {
   useFoldsAvailable,
 } from "../interaction/interaction-controls"; // DG-18
 import { CommentsMenuItem, CommentsToggle } from "../comments/comments-toggle"; // DG-218
+import { SceneCommentsButton } from "../comments/story-read-comments"; // DG-229
 
 /** The top bar's strings, in one place (`conventions/i18n-strings`). */
 const TOP_BAR_LABELS = {
@@ -1005,7 +1006,11 @@ export function TopBar() {
               <DraftPreviewButton />
             ) : null}
             {readerBar ? (
-              <ReaderBarActions model={readerBar} />
+              <>
+                {/* DG-229: the scene's open comments, counted; a press lists them read-only. */}
+                <SceneCommentsButton sceneId={readerBar.sceneId ?? null} />
+                <ReaderBarActions model={readerBar} />
+              </>
             ) : publishedStoryEditHref && !edit ? (
               <WithTooltip
                 label={TOP_BAR_LABELS.editStory}
@@ -1066,9 +1071,14 @@ export function TopBar() {
               <CommentsToggle />
             ) : null}
             {/* DG-229: a story's comments toggle, while its editor's slides and map draw them
-              (the reader binds none, so it shows none). Like a diagram's, the compact bar has
-              no comments entry: its menu is the diagram one, which carries none. */}
-            {onDoc && storyBar && !readerBar && !compact ? (
+              (the reader has none: its bar counts the scene's comments instead). Like a
+              diagram's, the compact bar has no comments entry: its menu is the diagram one,
+              which carries none. */}
+            {onDoc &&
+            storyBar &&
+            route.kind !== "story" &&
+            !readerBar &&
+            !compact ? (
               <CommentsToggle />
             ) : null}
             {/* DG-411: no Export while a story is edited (the compact bar's menu keeps its item,

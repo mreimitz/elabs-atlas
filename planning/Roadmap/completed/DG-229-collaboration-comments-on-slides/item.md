@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Collaboration: comments on slides and areas, thumbnails in history and compare"
 description: "Parity proof against DG-218's checklist for the presentation kind."
 tags: ["roadmap", "DG-229"]
-timestamp: "2026-12-19T15:00:00Z"
-status: "active"
+timestamp: "2026-12-19T15:22:29Z"
+status: "done"
 depends_on: ["DG-224", "DG-226", "DG-203", "DG-207", "DG-208", "DG-211", "DG-212", "DG-213", "DG-214", "DG-218"]
 effort: "S (2 days)"
-priority: "P1"
 mcp: "in-item"
+priority: "P1"
 ---
 
 # Collaboration: comments on slides and areas, thumbnails in history and compare
@@ -23,12 +23,12 @@ Realises comments on slides and on marked areas of a slide, and slide thumbnails
 
 ## Milestones
 
-- [ ] Anchors `slide:<id>`, `element:<id>`, `rect:{slide,x,y,w,h}` in canvas %
-- [ ] The context menu's Add comment / Mark an area on slides
-- [ ] Pins on the slide canvas
-- [ ] History entries with changed-slide thumbnails side by side
-- [ ] Comment search covers presentations
-- [ ] MCP comment tools (DG-211) accept presentation anchors.
+- [x] Anchors `slide:<id>`, `element:<id>`, `rect:{slide,x,y,w,h}` in canvas %
+- [x] The context menu's Add comment / Mark an area on slides
+- [x] Pins on the slide canvas
+- [x] History entries with changed-slide thumbnails side by side
+- [x] Comment search covers presentations
+- [x] MCP comment tools (DG-211) accept presentation anchors.
 
 ## Linked research
 
@@ -44,7 +44,7 @@ Realises comments on slides and on marked areas of a slide, and slide thumbnails
 
 ## Brief for the orchestrator (binding, owner 2026-10-24)
 
-Every item reads the same four documents first: [concept](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-presentation-concept.md), [template contract](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-template-contract.md), [MCP contract](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-mcp-contract.md), [fidelity spike note](../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-fidelity-spike.md); the fixtures are in `tests/fixtures/presentations/`. Decisions are P-numbers of [the owner interview](../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-owner-interview.md).
+Every item reads the same four documents first: [concept](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-presentation-concept.md), [template contract](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-template-contract.md), [MCP contract](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-mcp-contract.md), [fidelity spike note](../../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-fidelity-spike.md); the fixtures are in `tests/fixtures/presentations/`. Decisions are P-numbers of [the owner interview](../../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-owner-interview.md).
 
 - **The spike is evidence, not implementation.** `.local/review/presentations/spike/` uses the old
   colour-named tokens and hand-placed geometry. The template contract and the manifest are the

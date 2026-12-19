@@ -42,6 +42,8 @@ export interface ReaderBarModel {
   readonly place: ReaderPlace | null;
   /** "Edit this slide", "Edit this diagram" or "Edit this scene". */
   readonly editLabel: string;
+  /** DG-229: the scene shown, whose comments the bar counts (read-only). */
+  readonly sceneId?: string;
   back(): void;
   presenter?(): void;
   edit?(): void;

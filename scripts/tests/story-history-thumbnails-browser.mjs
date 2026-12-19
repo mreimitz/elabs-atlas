@@ -162,6 +162,14 @@ async function open({
     if (message.type() === "error") errors.push(message.text());
   });
   const route = await stubThumbnails(page, thumbnails);
+  // DG-229: the tiles ask for the story's comments for their counts; this story has none.
+  await page.route("**/api/v1/documents/*/comments*", (answer) =>
+    answer.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ threads: [], truncated: false, people: [] }),
+    }),
+  );
   // The first load waits for Vite's cold dependency optimisation.
   await page.goto(
     `${harness}?view=${view}&theme=${theme}&data=${data}&current=${current}`,

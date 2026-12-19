@@ -70,6 +70,11 @@ export interface CommentsHost {
   entryKey?: string | null;
   /** DG-541: what a new comment says when its asset may not be read any more. */
   denied?: string;
+  /**
+   * DG-229: the comments are read here and never written (a story's reader and presenter
+   * view): no new comment starts, and the story's slides and map draw no pin.
+   */
+  readOnly?: boolean;
 }
 
 /**
@@ -120,6 +125,12 @@ export interface CommentsState {
   panelOpen: boolean;
   /** The thread the panel shows; `null`: the list. */
   openThreadId: string | null;
+  /**
+   * DG-229: the thread this person has just posted here, open in the panel. Its place is where
+   * they already are, so an editor that goes to an opened thread's place leaves the view alone.
+   * Opening any thread from the list or a pin clears it.
+   */
+  postedThreadId?: string | null;
   view: ThreadViewState | null;
   /** The thread whose anchor is raised on the canvas (a hovered or focused card). */
   focusedThreadId: string | null;
@@ -326,7 +337,7 @@ export function boardThreads(state: CommentsState): MarkThreadData[] {
  * connections', slide elements' and slide areas' (orphaned ones only in the panel).
  */
 export function storyThreads(state: CommentsState): MarkThreadData[] {
-  if (!state.visible || state.host === null) return [];
+  if (!state.visible || state.host === null || state.host.readOnly) return [];
   return markThreads(
     state.threads.filter(
       (thread) =>
@@ -603,7 +614,8 @@ export function createCommentsController(
           state.host.moderate !== next.moderate ||
           state.host.shownPublication !== next.shownPublication ||
           state.host.assetHash !== next.assetHash ||
-          state.host.denied !== next.denied
+          state.host.denied !== next.denied ||
+          (state.host.readOnly ?? false) !== (next.readOnly ?? false)
         )
           set({ host: next });
         return;
@@ -671,6 +683,7 @@ export function createCommentsController(
         panelOpen: true,
         visible: true,
         openThreadId: threadId,
+        postedThreadId: null,
         composer: null,
         focusedThreadId: threadId,
         filter,
@@ -821,6 +834,7 @@ export function createCommentsController(
         people: peopleOf(state.people, view.people),
         composer: null,
         openThreadId: view.thread.id,
+        postedThreadId: view.thread.id,
         view: { status: "ready", data: view, error: null },
         focusedThreadId: view.thread.id,
         filter: statusShows(state.filter.status, view.thread)

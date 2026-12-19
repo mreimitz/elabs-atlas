@@ -274,6 +274,7 @@ export function ExploreSceneView({
             alone,
             place,
             editLabel,
+            sceneId: node,
             back: () => session.openOpening(),
             ...(hasPresenter
               ? { presenter: () => handlers.current.onPresenter?.() }

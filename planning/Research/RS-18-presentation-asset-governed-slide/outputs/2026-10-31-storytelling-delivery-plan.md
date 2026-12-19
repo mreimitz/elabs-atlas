@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Storytelling delivery plan: phases, dependency graph, first usable release and gates"
 description: "Proposed delivery order for the premium interactive storytelling feature: ten new items, eight amended deck items, one investigations topic, the first usable release boundary with both Present and Explore, and the design, research and validation gates per milestone."
 tags: ["research", "output", "RS-18", "storytelling", "plan"]
-timestamp: "2026-12-19T13:51:19Z"
+timestamp: "2026-12-19T15:22:29Z"
 status: "review"
 ---
 
@@ -65,7 +65,7 @@ landed).
 | [DG-226](../../../Roadmap/completed/DG-226-export-and-visual-gate/item.md) | Amend | Server-side PNG and PDF, measured rules, thumbnails | PDF covers the default route (S18, P24) with static substitutes for native scenes; thumbnails must not leak restricted parts |
 | [DG-227](../../../Roadmap/completed/DG-227-mcp-tools-spec-guide/item.md) | Amend | Tools over the shared compiler, byte-exact operations, guide, skill | Tools renamed `story_*`; operations cover scenes, connections, sections and routes; `spec_guide kind story`; same validation and permissions as the studio |
 | [DG-228](../../../Roadmap/completed/DG-228-kinds-starters-template-pin/item.md) | Amend | Kinds, `from: outline`, template pin/compare, migration report | Starters become narrative starters (linear deck, walkthrough with detours, demo story); create flow creates a story |
-| [DG-229](../../../Roadmap/DG-229-collaboration-comments-on-slides/item.md) | Amend; inside the first usable release per P27 (confirmed S24) | Comment anchors on slides and areas, history thumbnails, comment search | Anchors gain `scene:<id>` and `connection:<id>`; not needed by the nine journeys, kept in phase 5 by P27 |
+| [DG-229](../../../Roadmap/completed/DG-229-collaboration-comments-on-slides/item.md) | Amend; inside the first usable release per P27 (confirmed S24) | Comment anchors on slides and areas, history thumbnails, comment search | Anchors gain `scene:<id>` and `connection:<id>`; not needed by the nine journeys, kept in phase 5 by P27 |
 | DG-230 (in the source repository) | Amend | AI-analysis deck recreated, fidelity sheet | Also a mixed-asset branching pilot (slide, diagram, slide, demo, slide, video) walked through all nine journeys with the owner |
 
 Left unchanged, with reasons, in the [reconciliation record](2026-10-31-storytelling-current-state-and-reconciliation.md#reconciliation):

@@ -107,6 +107,11 @@ export interface PresenterViewProps {
   onClose?(): void;
   /** DG-364: Reader view, the other layout of the player, at this scene. */
   onReader?(): void;
+  /**
+   * DG-229: the scene's comments, read-only, drawn under its notes (the hosted page passes its
+   * colleagues' open threads). Never sent to the audience window.
+   */
+  sceneComments?(sceneId: string): ReactNode;
 }
 
 const AUDIENCE_TARGET = "atlas-story-audience";
@@ -150,6 +155,7 @@ export function PresenterView({
   onEnd,
   onClose,
   onReader,
+  sceneComments,
 }: PresenterViewProps) {
   const snap = useSyncExternalStore(session.subscribe, session.snapshot);
   const nav = session.nav();
@@ -777,6 +783,7 @@ export function PresenterView({
                         {L.noNotes}
                       </p>
                     )}
+                    {scene && sceneComments ? sceneComments(scene.id) : null}
                   </div>
                 </section>
               </aside>

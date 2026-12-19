@@ -65,6 +65,10 @@ import {
 import { Button, StatePanel, toast } from "@elabs-ai/components-ui";
 import type { SceneSources, PresenterStructure } from "./scene-sources";
 import { PresenterStoryMap } from "../present/presenter-story-map";
+import {
+  SceneCommentList,
+  useStoryReadComments,
+} from "../../comments/story-read-comments";
 import { StoryMarkdown } from "../../story/story-markdown";
 import type { LoadedSlide } from "../slide/slide-adapter";
 import type { SceneAdapter, SceneSignals } from "../adapter";
@@ -282,6 +286,11 @@ function PageFrame({
 
 const NO_SUBSCRIBE = () => () => undefined;
 
+/** DG-229: the presenter's read-only list of a scene's comments. */
+const presenterSceneComments = (sceneId: string) => (
+  <SceneCommentList sceneId={sceneId} />
+);
+
 function HostedPresent(props: StorySurfaceProps) {
   const [session, setSession] = useState<PresenterSession | null>(null);
   const [started, setStarted] = useState(false);
@@ -339,6 +348,8 @@ function HostedPresent(props: StorySurfaceProps) {
     [previewAdapterFor],
   );
   const onClose = useCallback(() => closeToStoryPage(opened.storyId), [opened]);
+  // DG-229: the story's comments, read-only, under each scene's notes (the audience binds none).
+  useStoryReadComments(opened.storyId);
   // DG-364: the reader at the presenter's scene (the same story, the same version).
   const onReader = useCallback(() => {
     if (!session) return;
@@ -383,6 +394,7 @@ function HostedPresent(props: StorySurfaceProps) {
             )}
             onClose={onClose}
             onReader={onReader}
+            sceneComments={presenterSceneComments}
           />
         ) : null}
       </div>

@@ -21,10 +21,15 @@ export const COMMENT_ACTION_LABELS = {
 
 const commentModeStore = createStore<{ on: boolean }>({ on: false });
 
-/** A new comment may start here: a bound host, and no orphaned thread waiting to re-attach. */
+/**
+ * A new comment may start here: a bound host that is not read-only (DG-229: a story's reader and
+ * presenter view), and no orphaned thread waiting to re-attach.
+ */
 export function canComment(): boolean {
   const state = comments.store.get();
-  return state.host !== null && state.reattaching === null;
+  return (
+    state.host !== null && !state.host.readOnly && state.reattaching === null
+  );
 }
 
 export const commentModeOn = (): boolean => commentModeStore.get().on;

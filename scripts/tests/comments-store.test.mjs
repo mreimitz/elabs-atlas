@@ -435,6 +435,20 @@ test("posting creates the thread on the composer's anchor and opens it in the pa
   assert.equal(drawnThreads(get(), null)[0].id, "new");
 });
 
+test("DG-229: a thread just posted is marked as posted here; opening a thread from the list clears the mark", async () => {
+  const { controller, get } = setup([]);
+  await settle();
+  controller.startComposer({ kind: "slide", slideId: "s-open" }, "Slide");
+  await controller.post({ body: "Too much text here.", mode: "comment" });
+  assert.equal(get().openThreadId, "new");
+  // The story editor leaves its view where the person posted (`useThreadPlace`).
+  assert.equal(get().postedThreadId, "new");
+  controller.closeThread();
+  controller.openThread("new");
+  assert.equal(get().openThreadId, "new");
+  assert.equal(get().postedThreadId ?? null, null);
+});
+
 test("DG-208: a thread on an embedded figure is posted on the figure's asset and kept out of this asset's list", async () => {
   const { controller, get, calls } = setup([]);
   await settle();

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T15:18:10Z"
+timestamp: "2026-12-19T15:22:30Z"
 status: "active"
 ---
 
@@ -45,7 +45,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-125-permanent-purge](DG-125-permanent-purge/item.md) — Permanent purge under approved retention · `active`
 * [DG-148-document-wysiwyg-editing](DG-148-document-wysiwyg-editing/item.md) — WYSIWYG document editing with live embeds · `planned`
 * [DG-164-diagram-tool-set-for](DG-164-diagram-tool-set-for/item.md) — Diagram tool set for the shared toolbar shell · `planned`
-* [DG-229-collaboration-comments-on-slides](DG-229-collaboration-comments-on-slides/item.md) — Collaboration: comments on slides and areas, thumbnails in history and compare · `active`
 * [DG-29-catalog-panel-palette](DG-29-catalog-panel-palette/item.md) — Catalog panel with drag-to-canvas and ⌘K command palette insert · `planned`
 * [DG-293-story-studio](DG-293-story-studio/item.md) — Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas · `active`
 * [DG-294-reusable-sections](DG-294-reusable-sections/item.md) — Reusable sections: live references, nested reuse, inputs, repeated instances and maintenance · `active`
@@ -235,6 +234,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-226-export-and-visual-gate](completed/DG-226-export-and-visual-gate/item.md) — Export and visual gate: server-side PDF and thumbnails, measured rules · `done`
 * [DG-227-mcp-tools-spec-guide](completed/DG-227-mcp-tools-spec-guide/item.md) — Story MCP tools, story facade and authoring skill · `done`
 * [DG-228-kinds-starters-template-pin](completed/DG-228-kinds-starters-template-pin/item.md) — Kinds, starters, template pin and compare, migration · `done`
+* [DG-229-collaboration-comments-on-slides](completed/DG-229-collaboration-comments-on-slides/item.md) — Collaboration: comments on slides and areas, thumbnails in history and compare · `done`
 * [DG-23-home](completed/DG-23-home/item.md) — Home: recents with thumbnails, folder tree + components, health tiles, start-from, search · `done`
 * [DG-231-focal-emphasis](completed/DG-231-focal-emphasis/item.md) — Focal emphasis for architecture diagrams · `done`
 * [DG-232-cross-cutting-bars](completed/DG-232-cross-cutting-bars/item.md) — Cross-cutting bars · `done`

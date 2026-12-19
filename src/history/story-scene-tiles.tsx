@@ -38,6 +38,7 @@ import { isAbort, managedErrorMessage } from "../managed/client";
 import type { ManagedRevision } from "../managed/guards";
 import { formatWhen } from "../managed/session";
 import { managedClient } from "../managed/store";
+import type { CommentThreadSummary } from "../comments/model";
 import { COMPARE_BADGE, COMPARE_MARK_CLASS } from "./compare/compare-marks";
 import {
   pairScenes,
@@ -46,6 +47,9 @@ import {
   type SceneChange,
   type ScenePair,
 } from "./story-scenes";
+import { SceneComments } from "./scene-comments";
+import { elementSlides, threadsByTile } from "./story-scene-comments";
+import { useStoryThreads } from "./use-story-threads";
 import { StorySceneLightbox } from "./story-scene-lightbox";
 import { SceneMedia, SketchNote, sceneShown } from "./story-scene-media";
 import { useSceneThumbnail } from "./use-scene-thumbnail";
@@ -72,6 +76,10 @@ export const STORY_SCENE_LABELS = {
   } satisfies Record<SceneChange, string>,
   rowLabel: (change: string, title: string) => `${change}: ${title}`,
   openFull: "Open both versions at full size (Enter)",
+  previousVersion: "Previous",
+  thisVersion: "This version",
+  changedScenesOf: (when: string) =>
+    `Changed scenes, version of ${when} beside its previous version`,
 } as const;
 
 const L = STORY_SCENE_LABELS;
@@ -90,11 +98,14 @@ function SceneTile({
   width,
   change,
   current = false,
+  threads,
 }: {
   documentId: string;
   revisionId: string;
   scene: RouteScene;
   width: number;
+  /** DG-229: the comments on this scene (shown on one tile of a compare row, never two). */
+  threads?: readonly CommentThreadSummary[];
   /** In compare: the row's mark, outlined on the tile. */
   change?: SceneChange | null;
   /** In compare: the row J and K stopped on; its outline is drawn thicker. */
@@ -144,33 +155,26 @@ function SceneTile({
         </Text>
         <SketchNote state={state} />
       </div>
+      {threads ? <SceneComments threads={threads} /> : null}
     </Card>
   );
 }
 
-/** A revision's exact text: given (compare), or read once (the history entry). */
-function useRevisionText(
+/** A revision, read once (the history entry). */
+function useRevision(
   documentId: string,
-  revisionId: string,
-  given?: string,
+  revisionId: string | null,
 ):
   | { status: "loading" }
-  | { status: "ready"; text: string }
+  | { status: "ready"; revision: ManagedRevision }
   | { status: "failed"; message: string } {
   const [loaded, setLoaded] = useState<
     | { status: "loading" }
-    | { status: "ready"; text: string }
+    | { status: "ready"; revision: ManagedRevision }
     | { status: "failed"; message: string }
-  >(
-    given === undefined
-      ? { status: "loading" }
-      : { status: "ready", text: given },
-  );
+  >({ status: "loading" });
   useEffect(() => {
-    if (given !== undefined) {
-      setLoaded({ status: "ready", text: given });
-      return;
-    }
+    if (revisionId === null) return;
     const controller = new AbortController();
     setLoaded({ status: "loading" });
     managedClient()
@@ -178,7 +182,7 @@ function useRevisionText(
       .then(
         (revision) => {
           if (!controller.signal.aborted)
-            setLoaded({ status: "ready", text: revision.yaml });
+            setLoaded({ status: "ready", revision });
         },
         (error: unknown) => {
           if (controller.signal.aborted || isAbort(error)) return;
@@ -186,7 +190,7 @@ function useRevisionText(
         },
       );
     return () => controller.abort();
-  }, [documentId, revisionId, given]);
+  }, [documentId, revisionId]);
   return loaded;
 }
 
@@ -201,75 +205,101 @@ export function StoryRevisionScenes({
   /** The version's time, for the region's name. */
   when: string;
 }) {
-  const loaded = useRevisionText(documentId, revisionId);
+  const loaded = useRevision(documentId, revisionId);
+  const revision = loaded.status === "ready" ? loaded.revision : null;
   const scenes = useMemo(
-    () => (loaded.status === "ready" ? routeScenes(loaded.text) : []),
-    [loaded],
+    () => (revision ? routeScenes(revision.yaml) : []),
+    [revision],
   );
+  const allThreads = useStoryThreads(documentId);
+  const byTile = useMemo(
+    () => threadsByTile(allThreads, elementSlides(revision?.yaml ?? "")),
+    [allThreads, revision],
+  );
+  // The version before this one, for the changed scenes side by side (older | newer).
+  const previous = useRevision(documentId, revision?.parentRevisionId ?? null);
   const [all, setAll] = useState(false);
   // One hidden tile is not worth a button: up to seven scenes all show.
   const long = scenes.length > HISTORY_SCENES_SHOWN + 1;
   const shown = all || !long ? scenes : scenes.slice(0, HISTORY_SCENES_SHOWN);
   return (
-    <section
-      data-slot="story-revision-scenes"
-      data-status={loaded.status}
-      aria-label={L.scenesOf(when)}
-      className="flex min-w-0 flex-col gap-2"
-    >
-      <Text variant="meta" tone="muted">
-        {L.scenes}
-      </Text>
-      {loaded.status === "loading" ? (
-        <div
-          role="status"
-          aria-label={L.loading}
-          className="grid grid-cols-2 gap-2"
-        >
-          {[0, 1].map((i) => (
-            <Skeleton key={i} className="aspect-video rounded-lg" />
-          ))}
-        </div>
-      ) : loaded.status === "failed" ? (
-        <Text variant="meta" tone="muted" role="status">
-          {L.failed(loaded.message)}
-        </Text>
-      ) : scenes.length === 0 ? (
+    <>
+      <section
+        data-slot="story-revision-scenes"
+        data-status={loaded.status}
+        aria-label={L.scenesOf(when)}
+        className="flex min-w-0 flex-col gap-2"
+      >
         <Text variant="meta" tone="muted">
-          {L.none}
+          {L.scenes}
         </Text>
-      ) : (
-        <>
-          <ol className="grid grid-cols-2 gap-2">
-            {shown.map((scene) => (
-              <li key={scene.key} className="min-w-0">
-                <SceneTile
-                  documentId={documentId}
-                  revisionId={revisionId}
-                  scene={scene}
-                  width={HISTORY_WIDTH}
-                />
-              </li>
+        {loaded.status === "loading" ? (
+          <div
+            role="status"
+            aria-label={L.loading}
+            className="grid grid-cols-2 gap-2"
+          >
+            {[0, 1].map((i) => (
+              <Skeleton key={i} className="aspect-video rounded-lg" />
             ))}
-          </ol>
-          {long ? (
-            // One toggle, as the product page's sub-product list: it stays where it is, so
-            // focus stays on it, and it takes the list back.
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              className="self-start"
-              data-slot="story-scenes-show-all"
-              aria-expanded={all}
-              onClick={() => setAll((open) => !open)}
-            >
-              {all ? L.showFewer : L.showAll(scenes.length)}
-            </Button>
-          ) : null}
-        </>
-      )}
-    </section>
+          </div>
+        ) : loaded.status === "failed" ? (
+          <Text variant="meta" tone="muted" role="status">
+            {L.failed(loaded.message)}
+          </Text>
+        ) : scenes.length === 0 ? (
+          <Text variant="meta" tone="muted">
+            {L.none}
+          </Text>
+        ) : (
+          <>
+            <ol className="grid grid-cols-2 gap-2">
+              {shown.map((scene) => (
+                <li key={scene.key} className="min-w-0">
+                  <SceneTile
+                    documentId={documentId}
+                    revisionId={revisionId}
+                    scene={scene}
+                    width={HISTORY_WIDTH}
+                    threads={byTile.get(scene.key)}
+                  />
+                </li>
+              ))}
+            </ol>
+            {long ? (
+              // One toggle, as the product page's sub-product list: it stays where it is, so
+              // focus stays on it, and it takes the list back.
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="self-start"
+                data-slot="story-scenes-show-all"
+                aria-expanded={all}
+                onClick={() => setAll((open) => !open)}
+              >
+                {all ? L.showFewer : L.showAll(scenes.length)}
+              </Button>
+            ) : null}
+          </>
+        )}
+      </section>
+      {revision &&
+      revision.parentRevisionId !== null &&
+      previous.status === "ready" ? (
+        // Outside the region above: its tiles are that version's own scenes, these the changes.
+        <StoryCompareScenes
+          documentId={documentId}
+          before={previous.revision}
+          after={revision}
+          names={{ left: L.previousVersion, right: L.thisVersion }}
+          current={-1}
+          changedOnly
+          width={HISTORY_WIDTH}
+          label={L.changedScenesOf(when)}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -322,6 +352,9 @@ export function StoryCompareScenes({
   names,
   current,
   onCurrent,
+  changedOnly = false,
+  width = COMPARE_WIDTH,
+  label = L.scenes,
 }: {
   documentId: string;
   before: ManagedRevision;
@@ -332,12 +365,33 @@ export function StoryCompareScenes({
   current: number;
   /** The full-size view stepped to another changed row (DG-387); the review follows it. */
   onCurrent?: (index: number) => void;
+  /** DG-229: only the changed scenes, no folded unchanged runs (a history entry's view). */
+  changedOnly?: boolean;
+  /** The tiles' picture width (the history's are narrower than the compare's). */
+  width?: number;
+  /** The region's name. */
+  label?: string;
 }) {
   const pairs = useMemo(
     () => pairScenes(routeScenes(before.yaml), routeScenes(after.yaml)),
     [before.yaml, after.yaml],
   );
-  const rows = useMemo(() => compareRows(pairs), [pairs]);
+  const rows = useMemo(
+    () =>
+      changedOnly
+        ? pairs
+            .filter((pair) => pair.change !== null)
+            .map((pair): CompareRow => ({ kind: "pair", pair }))
+        : compareRows(pairs),
+    [pairs, changedOnly],
+  );
+  // DG-229: each scene's comments, on the newer tile (the older when the scene was removed).
+  const allThreads = useStoryThreads(documentId);
+  const byTile = useMemo(() => {
+    const slides = elementSlides(before.yaml);
+    for (const [id, slide] of elementSlides(after.yaml)) slides.set(id, slide);
+    return threadsByTile(allThreads, slides);
+  }, [allThreads, before.yaml, after.yaml]);
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const changedPairs = useMemo(
     () => pairs.filter((pair) => pair.change !== null),
@@ -367,6 +421,7 @@ export function StoryCompareScenes({
     row?.focus({ preventScroll: true });
     row?.scrollIntoView({ block: "nearest", inline: "nearest" });
   };
+  if (changedOnly && changedPairs.length === 0) return null;
   let changed = -1;
   const heading = (name: string, revision: ManagedRevision) => (
     <h4 className="font-medium">
@@ -426,7 +481,8 @@ export function StoryCompareScenes({
               documentId={documentId}
               revisionId={before.id}
               scene={pair.before}
-              width={COMPARE_WIDTH}
+              width={width}
+              threads={pair.after ? undefined : byTile.get(pair.key)}
               change={pair.change === "added" ? null : pair.change}
               current={isCurrent}
             />
@@ -438,7 +494,8 @@ export function StoryCompareScenes({
               documentId={documentId}
               revisionId={after.id}
               scene={pair.after}
-              width={COMPARE_WIDTH}
+              width={width}
+              threads={byTile.get(pair.key)}
               change={pair.change === "removed" ? null : pair.change}
               current={isCurrent}
             />
@@ -453,7 +510,7 @@ export function StoryCompareScenes({
     <section
       ref={section}
       data-slot="story-compare-scenes"
-      aria-label={L.scenes}
+      aria-label={label}
       className={cn("flex min-w-0 flex-col gap-3", COMPARE_MARK_CLASS)}
     >
       <div className="grid grid-cols-2 gap-3">

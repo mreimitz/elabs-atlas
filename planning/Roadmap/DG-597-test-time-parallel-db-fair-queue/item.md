@@ -56,7 +56,7 @@ In delivery order (lead's order of 2026-12-18, after the test audit of that day)
 - [x] The focused DB run is capped by estimated time from recorded durations instead of 8 suites, and a change under the migrations folder selects every migration-history suite; tested in the gate plan's unit tests
 - [ ] The test PostgreSQL runs natively on Apple silicon at the version the tests run today (16.16, arm64 variant), the platform pinned explicitly, one tag, its digest recorded in the DB evidence as before; migration and suite times measured before and after
 - [x] The audit export walk step no longer sleeps 306 s on the server's 5-minute clamp: the clamp is injectable in test mode
-- [ ] Unit selection follows the real import graph instead of string literals, with per-file start-up time (Vite, jsdom) measured before and after
+- [x] Unit selection keeps the literal scan, after a replay of the last 20 commits against the real import graph found that 410 of the 417 picks the import graph would drop are real loads through file lists (lead decision 2026-12-19); per-file start-up time (plain, Vite, jsdom, both) measured, and the replay estimates the unit run time of each selection from it
 - [ ] The walk (about 3 h, 304 steps) is sharded into 3 or 4 parts after a dependency audit, with per-step times recorded and the slowest steps (story studio wire 717 s, mostly screenshots) examined
 - [ ] Flaky tests go to a quarantine list with an owner and an expiry, and night failures are rerun by failed suite or step only
 - [x] The browser probe scripts referenced nowhere are deleted in one commit, once a search confirms nothing calls them (the owner's call, relayed 2026-12-18): 12 of the 15 found, the other 3 kept because feature items still run them by hand

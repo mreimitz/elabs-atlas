@@ -21,6 +21,16 @@
  */
 import { engineTones, PLATE_SHARE, toEngineDefinition } from "./adapter.mjs";
 import { createStage, mountFigure, STYLE_MODULES } from "./vendor/index.js";
+import { frameScale, PRINT_DPI, PRINT_MAX_SIDE } from "./print-scale.mjs";
+
+// DG-476: the frame and print sizes live in a pure module; re-exported for the loader's callers.
+export {
+  frameScale,
+  printScale,
+  PRINT_BUDGET_BYTES,
+  PRINT_DPI,
+  PRINT_MAX_SIDE,
+} from "./print-scale.mjs";
 
 /** The page's one stage (one WebGL context), its stylesheet, and how many figures use it. */
 let shared = null;
@@ -259,35 +269,6 @@ export function engineQuery({ reduced = false, intro, style, brand } = {}) {
   if (typeof brand === "string" && /^#[0-9a-f]{6}$/i.test(brand))
     q.set("brand", brand);
   return q.toString();
-}
-
-/** DG-476: the print frame's resolution: placed width at 300 dpi (CSS px are 96 to the inch). */
-export const PRINT_DPI = 300;
-/** DG-476: a print frame's longest side never exceeds this (and the GPU's renderbuffer limit). */
-export const PRINT_MAX_SIDE = 8192;
-/** DG-476: a print frame above this many bytes (as PNG) is reported; it is never reduced. */
-export const PRINT_BUDGET_BYTES = 50 * 1024 * 1024;
-
-/**
- * DG-476: the print frame's scale for a plate of `width` by `height` CSS px: 300 dpi
- * (`PRINT_DPI / 96`), held so the longest side stays within `maxSide`
- * (min(`PRINT_MAX_SIDE`, the GPU's renderbuffer limit)).
- */
-export function printScale(width, height, maxSide = PRINT_MAX_SIDE) {
-  return frameScale(width, height, PRINT_DPI / 96, maxSide);
-}
-
-/**
- * DG-476 slice 2: a frame's scale for a plate of `width` by `height` CSS px at `density` device
- * px per CSS px (a screen's pixel ratio, or 300/96 for paper), held so the longest side stays
- * within `maxSide` (min(`PRINT_MAX_SIDE`, the GPU's renderbuffer limit)). A density that is no
- * positive number is 1.
- */
-export function frameScale(width, height, density, maxSide = PRINT_MAX_SIDE) {
-  const want = Number.isFinite(density) && density > 0 ? density : 1;
-  const side = Math.max(width, height);
-  if (!(side > 0)) return want;
-  return Math.min(want, Math.min(maxSide, PRINT_MAX_SIDE) / side);
 }
 
 /** DG-475: a driven figure's progress where the assembly ends and the hero's move begins. */

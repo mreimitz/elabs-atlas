@@ -23,7 +23,7 @@ import { before, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
 import { atlasPack } from "../../server/organization-pack-plugin.mjs";
-import { PRINT_BUDGET_BYTES } from "../../src/illustration/live/mount.mjs";
+import { PRINT_BUDGET_BYTES } from "../../src/illustration/live/print-scale.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const FIGURE_TEXT = readFileSync(

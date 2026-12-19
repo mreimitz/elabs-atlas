@@ -144,3 +144,11 @@ test("the adapter is pure: no engine, no three, no DOM", () => {
   }
   assert.doesNotMatch(text, /\b(document|window|getComputedStyle)\b/);
 });
+
+test("the print sizes module is pure: it imports nothing and touches no DOM", () => {
+  // Code and tests outside the live folder take the frame and print sizes from here, never
+  // from the mount module, which loads the engine.
+  const text = readFileSync(resolve(root, LIVE, "print-scale.mjs"), "utf8");
+  assert.deepEqual(importsOf(text), []);
+  assert.doesNotMatch(text, /\b(document|window|getComputedStyle)\b/);
+});

@@ -88,20 +88,13 @@ export declare function displayHero(
   display?: Partial<FigureDisplay>,
   hero?: string,
 ): string | undefined;
-export declare const PRINT_DPI: 300;
-export declare const PRINT_MAX_SIDE: 8192;
-export declare const PRINT_BUDGET_BYTES: number;
-export declare function printScale(
-  width: number,
-  height: number,
-  maxSide?: number,
-): number;
-export declare function frameScale(
-  width: number,
-  height: number,
-  density: number,
-  maxSide?: number,
-): number;
+export {
+  frameScale,
+  printScale,
+  PRINT_BUDGET_BYTES,
+  PRINT_DPI,
+  PRINT_MAX_SIDE,
+} from "./print-scale.mjs";
 
 export declare function engineQuery(options?: {
   reduced?: boolean;

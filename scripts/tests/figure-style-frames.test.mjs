@@ -21,7 +21,7 @@ import {
   frameScale,
   printScale,
   PRINT_MAX_SIDE,
-} from "../../src/illustration/live/mount.mjs";
+} from "../../src/illustration/live/print-scale.mjs";
 import { figureStyleNotes } from "../../services/render/service.mjs";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));

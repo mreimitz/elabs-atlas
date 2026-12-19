@@ -466,12 +466,22 @@ const harness = `http://127.0.0.1:${port}/tests/design-area/index.html`;
 const browser = await chromium.launch();
 let failed = false;
 
+/**
+ * A check that cannot apply under the active pack (its pieces are not in the catalog) throws
+ * this before opening a page; it prints as a named SKIP, never as a pass.
+ */
+class Skip extends Error {}
+
 async function check(name, fn) {
   if (only && !name.includes(only)) return;
   try {
     await fn();
     console.log(`ok - ${name}`);
   } catch (error) {
+    if (error instanceof Skip) {
+      console.log(`ok - ${name} # SKIP ${error.message}`);
+      return;
+    }
     failed = true;
     console.log(`not ok - ${name}`);
     console.log(
@@ -685,8 +695,7 @@ const createActions = (page) =>
       (await p
         .locator("[data-design-area] main")
         .getByRole("button", { name: CREATE })
-        .count()) +
-      (await p.getByRole("menuitem", { name: CREATE }).count()),
+        .count()) + (await p.getByRole("menuitem", { name: CREATE }).count()),
   );
 
 const SECTIONS = ["themes", "artwork", "stories", "documents"];
@@ -2544,7 +2553,10 @@ try {
       await go(page, unfiledHash("documents"));
       await actions.first().waitFor();
       const gaps = await measure();
-      assert.deepEqual(gaps.map(({ action }) => action), ["Default"]);
+      assert.deepEqual(
+        gaps.map(({ action }) => action),
+        ["Default"],
+      );
       for (const { action, cut, gap } of gaps) {
         assert.ok(
           cut,
@@ -3724,7 +3736,18 @@ try {
         ...piece,
         logo: families[piece.id]?.family === "logo",
       }));
-      assert.ok(pieces.some((piece) => piece.logo));
+      assert.ok(pieces.length > 0, "the Artwork page draws the catalog");
+      // A logo must be drawn whenever the active pack's catalog has one; a pack without logos
+      // (the neutral pack) has no clear space to measure, and says so.
+      if (Object.values(families).some((piece) => piece?.family === "logo"))
+        assert.ok(
+          pieces.some((piece) => piece.logo),
+          "the catalog's logos are drawn",
+        );
+      else
+        console.log(
+          "  # the active pack's catalog has no logo piece: clear space not measured",
+        );
       for (const piece of pieces)
         assert.equal(piece.padding, piece.logo ? 12 : 0, piece.id);
       // A piece of the tile's own shape (16:9, as a slide) fills it, within the tile's border.
@@ -3807,6 +3830,12 @@ try {
       }
       return tiles;
     }, slugs);
+  // The pieces these checks measure ship with a pack (the base catalog has only `wash-corner`).
+  // Each is measured whenever the active pack's catalog holds it; one it lacks is named, and the
+  // check is a SKIP only when it holds none of them.
+  const CONTRAIL = "slide-contrail-top";
+  const inCatalog = (ids) => ids.filter((id) => catalog[id]);
+  const absent = [...PANELS, ...FLUSH, CONTRAIL].filter((id) => !catalog[id]);
   for (const [label, viewport] of [
     ["1280", DESKTOP],
     ["390", PHONE],
@@ -3814,13 +3843,23 @@ try {
     await check(
       `a panel is drawn at its own shape, on its anchor's side at ${label}`,
       async () => {
+        const panels = inCatalog(PANELS);
+        const measured = inCatalog([...PANELS, ...FLUSH]);
+        if (measured.length === 0 && !catalog[CONTRAIL])
+          throw new Skip(
+            `the active pack's catalog has none of ${absent.join(", ")}`,
+          );
+        if (absent.length > 0)
+          console.log(
+            `  # not in the active pack's catalog, not measured: ${absent.join(", ")}`,
+          );
         const { page, errors, close } = await open({
           hash: sectionHash("artwork"),
           viewport,
         });
         await page.locator("[data-artwork-card] img").first().waitFor();
-        const tiles = await tilesOf(page, [...PANELS, ...FLUSH]);
-        for (const id of PANELS) {
+        const tiles = await tilesOf(page, measured);
+        for (const id of panels) {
           const drawn = tiles[id].width / tiles[id].height;
           // `slide-divider-e` is held to the catalog's .5, not its picture's true .546: documents
           // read `size` as a decoration's default width (`decorationMarker` in
@@ -3835,7 +3874,7 @@ try {
             `${id} is drawn ${drawn.toFixed(3)}, its shape is ${expected.toFixed(3)}`,
           );
         }
-        for (const id of [...PANELS, ...FLUSH]) {
+        for (const id of measured) {
           const gap = catalog[id].anchor.includes("left")
             ? tiles[id].left
             : tiles[id].right;
@@ -3849,46 +3888,54 @@ try {
           );
         }
         // The agenda band is a band on a light tile, not a tile of navy.
-        assert.ok(
-          Math.abs(
-            tiles["slide-agenda-c"].share - catalog["slide-agenda-c"].size,
-          ) <= 0.01,
-          `the agenda band takes ${tiles["slide-agenda-c"].share} of its tile`,
-        );
+        if (catalog["slide-agenda-c"])
+          assert.ok(
+            Math.abs(
+              tiles["slide-agenda-c"].share - catalog["slide-agenda-c"].size,
+            ) <= 0.01,
+            `the agenda band takes ${tiles["slide-agenda-c"].share} of its tile`,
+          );
         // A wash meant for the corner starts there, so its own square ends on the tile's side.
-        assert.equal(tiles["wash-corner"].position, "100% 0%");
-        assert.equal(tiles["slide-appendix"].position, "0% 50%");
+        if (catalog["wash-corner"])
+          assert.equal(tiles["wash-corner"].position, "100% 0%");
+        if (catalog["slide-appendix"])
+          assert.equal(tiles["slide-appendix"].position, "0% 50%");
         // A contrail lands as every slide draws it: .82 of the width on the light ground, along
         // the top, flush right, mirrored so its dense end is at that side.
-        const contrail = await page
-          .locator('[data-artwork-card="catalog:slide-contrail-top"]')
-          .evaluate((node) => {
-            const image = node.querySelector("img");
-            const tile = image.parentElement.getBoundingClientRect();
-            const box = image.getBoundingClientRect();
-            const style = getComputedStyle(image);
-            return {
-              over: Math.abs(box.width - 0.82 * tile.width),
-              top: box.top - tile.top,
-              right: tile.right - box.right,
-              ground: image.parentElement.dataset.artworkGround,
-              position: style.objectPosition,
-              // Tailwind's `-scale-x-100` is the `scale` property, not `transform`.
-              scaleX: Number(style.scale.split(" ")[0]),
-            };
-          });
-        assert.ok(
-          contrail.over <= 1,
-          `the contrail is ${contrail.over} px off`,
-        );
-        assert.ok(Math.abs(contrail.top) <= 1, `contrail top ${contrail.top}`);
-        assert.ok(
-          Math.abs(contrail.right) <= 1,
-          `contrail right ${contrail.right}`,
-        );
-        assert.equal(contrail.scaleX, -1, "the contrail is mirrored");
-        assert.equal(contrail.ground, "light");
-        assert.equal(contrail.position, "100% 0%");
+        if (catalog[CONTRAIL]) {
+          const contrail = await page
+            .locator(`[data-artwork-card="catalog:${CONTRAIL}"]`)
+            .evaluate((node) => {
+              const image = node.querySelector("img");
+              const tile = image.parentElement.getBoundingClientRect();
+              const box = image.getBoundingClientRect();
+              const style = getComputedStyle(image);
+              return {
+                over: Math.abs(box.width - 0.82 * tile.width),
+                top: box.top - tile.top,
+                right: tile.right - box.right,
+                ground: image.parentElement.dataset.artworkGround,
+                position: style.objectPosition,
+                // Tailwind's `-scale-x-100` is the `scale` property, not `transform`.
+                scaleX: Number(style.scale.split(" ")[0]),
+              };
+            });
+          assert.ok(
+            contrail.over <= 1,
+            `the contrail is ${contrail.over} px off`,
+          );
+          assert.ok(
+            Math.abs(contrail.top) <= 1,
+            `contrail top ${contrail.top}`,
+          );
+          assert.ok(
+            Math.abs(contrail.right) <= 1,
+            `contrail right ${contrail.right}`,
+          );
+          assert.equal(contrail.scaleX, -1, "the contrail is mirrored");
+          assert.equal(contrail.ground, "light");
+          assert.equal(contrail.position, "100% 0%");
+        }
         assert.deepEqual(errors, []);
         await close();
       },
@@ -4053,8 +4100,16 @@ try {
         theme,
         viewport: PHONE,
       });
-      const agenda = phone.page.locator('[data-artwork-card$="slide-agenda-c"]');
-      await agenda.scrollIntoViewIfNeeded();
+      // The agenda tile ships with a pack; without it the phone shot is the page's top.
+      if (catalog["slide-agenda-c"])
+        await phone.page
+          .locator('[data-artwork-card$="slide-agenda-c"]')
+          .scrollIntoViewIfNeeded();
+      else
+        console.log(
+          "  # slide-agenda-c is not in the active pack's catalog: no agenda tile to scroll to",
+        );
+      await phone.page.locator("[data-artwork-card] img").first().waitFor();
       await noSidewaysScroll(phone.page, "artwork on a phone");
       await shot(phone.page, `artwork-${theme}-390-agenda`);
       assert.deepEqual(phone.errors, []);

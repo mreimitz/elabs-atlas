@@ -46,8 +46,8 @@ export type LiveFigure = {
   onDrawn(fn: () => void): void;
   /** DG-476: the style drawn (line when the shader style's file is not in). */
   style: FigureStyle;
-  /** DG-476: the figure at rest in `into` at 300 dpi of the plate's size (cap applied). */
-  printFrame(into?: HTMLCanvasElement): PrintFrame;
+  /** DG-476: the figure at rest in `into` at 300 dpi of the plate's size, or at `density` device px per CSS px (cap applied). */
+  printFrame(into?: HTMLCanvasElement, density?: number): PrintFrame;
   dispose(): void;
 };
 
@@ -76,6 +76,12 @@ export declare const PRINT_BUDGET_BYTES: number;
 export declare function printScale(
   width: number,
   height: number,
+  maxSide?: number,
+): number;
+export declare function frameScale(
+  width: number,
+  height: number,
+  density: number,
   maxSide?: number,
 ): number;
 

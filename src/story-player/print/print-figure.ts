@@ -21,8 +21,10 @@ import type {
   FigureLens,
   FigurePart,
   FigureRequest,
+  FigureFrameReport,
   FigureTheme,
 } from "../../managed/figures/figure-renderer";
+import { frameNote } from "../../managed/figures/frame-note";
 import type { FigureStory } from "../../managed/figures/story-figure-model";
 import type { AdapterScene } from "../adapter";
 
@@ -31,6 +33,13 @@ export interface PrintFigure {
   readonly imageUrl: string | null;
   /** The titles of the part's story steps in order (maybe none). */
   readonly steps: readonly string[];
+  /**
+   * DG-476: the quiet note under the picture when a style frame could not be drawn or came out
+   * over the budget (`frameNote`); null when every frame was drawn or there was none.
+   */
+  readonly note: string | null;
+  /** DG-476: the picture's frame reports, for the render service's log (`frameLogNotes`). */
+  readonly frames: readonly FigureFrameReport[];
   /** Lets the figure's URL go (the sheet is gone). */
   release(): void;
 }
@@ -99,6 +108,8 @@ export async function printFigure(
   const release = figure ? deps.hold(figure) : () => {};
   return {
     imageUrl: figure?.url ?? null,
+    note: frameNote(figure?.frames),
+    frames: figure?.frames ?? [],
     steps: story.steps.map((step) => step.title.trim()).filter(Boolean),
     release,
   };

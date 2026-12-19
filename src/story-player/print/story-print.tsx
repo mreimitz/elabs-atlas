@@ -154,6 +154,8 @@ type Content =
       /** The adapter's accessible description (DG-290), carried by every sheet. */
       description: string;
       imageUrl: string | null;
+      /** DG-476: the note under the picture when its style could not be shown as drawn. */
+      note: string | null;
       /** A diagram's story step titles, listed beside its picture (owner report 2026-11-25). */
       steps: readonly string[];
       /** A chart with every step, in place of a picture and a step list (DG-558). */
@@ -262,6 +264,8 @@ async function fallbackContent(
       text,
       description,
       imageUrl: fallback?.imageUrl ?? extra?.imageUrl ?? null,
+      // The note is the figure's: an adapter's own picture has none.
+      note: fallback?.imageUrl ? null : (extra?.note ?? null),
       steps: extra?.steps ?? [],
       drawing: chart,
     };
@@ -464,6 +468,7 @@ function FallbackSheet({
   text,
   description,
   imageUrl,
+  note,
   steps,
   drawing,
   titleId,
@@ -472,6 +477,7 @@ function FallbackSheet({
   text: string;
   description: string;
   imageUrl: string | null;
+  note: string | null;
   steps: readonly string[];
   drawing: ReactNode | null;
   titleId: string;
@@ -544,6 +550,16 @@ function FallbackSheet({
               </div>
             ) : null}
           </div>
+        ) : null}
+        {/* DG-476: short and quiet, in the caption style, under the figure; paper only. */}
+        {imageUrl && note && !drawing ? (
+          <Text
+            as="p"
+            data-slot="story-print-figure-note"
+            className="shrink-0 text-caption text-muted-foreground"
+          >
+            {note}
+          </Text>
         ) : null}
         {shownText ? (
           <Text
@@ -631,6 +647,7 @@ function Sheet({
           text={content.text}
           description={content.description}
           imageUrl={content.imageUrl}
+          note={content.note}
           steps={content.steps}
           drawing={content.drawing}
           titleId={titleId}

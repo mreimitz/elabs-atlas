@@ -49,6 +49,7 @@ function fixturePage({
   measure = true,
   probes = false,
   noScene = false,
+  figureNotes = "",
 }) {
   const sections = Array.from(
     { length: pages },
@@ -116,6 +117,7 @@ html, body { margin: 0 }
   await document.fonts.ready;
   setTimeout(() => {
     ${state === "failed" ? `document.documentElement.dataset.renderError = "scene-load-failed";` : ""}
+    ${figureNotes ? `document.documentElement.dataset.renderFigureNotes = ${JSON.stringify(figureNotes)};` : ""}
     ${state === "never" ? "" : `document.documentElement.dataset.renderState = ${JSON.stringify(state)};`}
   }, ${delayMs});
 })();
@@ -157,6 +159,7 @@ before(async () => {
             : url.searchParams.get("measure") !== "0",
         probes: url.searchParams.get("probes") === "1",
         noScene: url.searchParams.get("noscene") === "1",
+        figureNotes: url.searchParams.get("notes") ?? "",
       });
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       return res.end(html);
@@ -550,6 +553,44 @@ test("a client that hangs up mid-render frees its slot and closes its context", 
   const entry = logs.find((e) => e.event === "render-job" && e.jobId === jobId);
   assert.equal(entry?.status, 499);
   assert.equal(entry?.code, "client-closed");
+});
+
+test("DG-476: one log line per figure whose style frame failed, known words only", async () => {
+  const notes = JSON.stringify([
+    {
+      figure: "doc-1",
+      style: "pencil",
+      reason: "draw-failed",
+      text: "page text",
+    },
+    { figure: "doc-2", style: "walls", reason: "over-50MB" },
+    { figure: "doc 3", style: "dots", reason: "draw-failed" },
+  ]);
+  const body = job({
+    pageUrl: `/page?pages=1&notes=${encodeURIComponent(notes)}`,
+  });
+  const { status } = await post(body);
+  assert.equal(status, 200);
+  const logged = logs.filter(
+    (e) => e.event === "figure-style-note" && e.jobId === body.jobId,
+  );
+  assert.deepEqual(logged, [
+    {
+      event: "figure-style-note",
+      jobId: body.jobId,
+      figure: "doc-1",
+      style: "pencil",
+      reason: "draw-failed",
+    },
+    {
+      event: "figure-style-note",
+      jobId: body.jobId,
+      figure: "doc-2",
+      style: "walls",
+      reason: "over-50MB",
+    },
+  ]);
+  assertNoOpenContext();
 });
 
 test("a page that never gets ready is 504 at the deadline", async () => {

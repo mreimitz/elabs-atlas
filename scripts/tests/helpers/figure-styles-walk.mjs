@@ -19,6 +19,15 @@
  *    not); the frame is not blank and agrees with the screen (silhouettes); afterprint takes it
  *    away. A line or accent figure prints its still, with no frame.
  *
+ * 6. slice 2 (lead calls 2026-12-19): a document embeds the dots, pencil and walls files. Its
+ *    reading view shows each in its style: the engine's frame drawn into the embed's picture,
+ *    one picture at a time: at most two WebGL contexts on the page at once (the engine's stage
+ *    and its export renderer, counted by an init script), at most two made per picture and none
+ *    left once drawn, and nothing drawn again on scroll; no note on screen. The PDF's pages hold the
+ *    frames at paper density (300/96 against the screen's), with no note. With WebGL turned
+ *    off, the pictures are the line stills, with no note on screen; on the PDF's pages each
+ *    figure has the quiet note naming its style.
+ *
  * Pixels are read in a page of the step's own (a canvas over the PNG), as `painted-frames.mjs`
  * does. The thresholds are recorded with each value in `report.measurements`.
  *
@@ -199,6 +208,98 @@ function boxOverlap(a, b) {
   return both / (area(a) + area(b) - both);
 }
 
+/**
+ * Init script: counts the WebGL contexts the page holds at once (`__glWatch`: made, live, max).
+ * A context counts as gone when it is lost, or at once when the page asks for that
+ * (`WEBGL_lose_context.loseContext`), so a stage let go and the next one made are not overlapping.
+ */
+function glWatch() {
+  const watch = (window.__glWatch = { made: 0, live: 0, max: 0 });
+  const seen = new WeakSet();
+  const lost = new WeakSet();
+  const drop = (gl) => {
+    if (!gl || !seen.has(gl) || lost.has(gl)) return;
+    lost.add(gl);
+    watch.live -= 1;
+  };
+  const original = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+    const gl = original.call(this, kind, ...rest);
+    if (!gl || !/webgl/i.test(String(kind)) || seen.has(gl)) return gl;
+    seen.add(gl);
+    watch.made += 1;
+    watch.live += 1;
+    watch.max = Math.max(watch.max, watch.live);
+    this.addEventListener("webglcontextlost", () => drop(gl));
+    const getExtension = gl.getExtension.bind(gl);
+    gl.getExtension = (name) => {
+      const extension = getExtension(name);
+      if (extension && name === "WEBGL_lose_context" && !extension.__watched) {
+        const loseContext = extension.loseContext.bind(extension);
+        extension.loseContext = () => {
+          drop(gl);
+          return loseContext();
+        };
+        extension.__watched = true;
+      }
+      return extension;
+    };
+    return gl;
+  };
+}
+
+/** Init script: no WebGL of any kind (a GPU blocklisted or turned off). */
+function noWebGl() {
+  const original = HTMLCanvasElement.prototype.getContext;
+  HTMLCanvasElement.prototype.getContext = function (kind, ...rest) {
+    if (/webgl/i.test(String(kind))) return null;
+    return original.call(this, kind, ...rest);
+  };
+}
+
+/**
+ * In the page: for each picture under `selector` (an embed's `img`, an SVG object URL), whether
+ * it loaded, the styles of the engine frames in it and each frame's PNG width in pixels (read
+ * from the PNG's header).
+ */
+async function pictureFrames(selector) {
+  const out = [];
+  for (const img of document.querySelectorAll(selector)) {
+    let text = "";
+    try {
+      text = await (await fetch(img.src)).text();
+    } catch {
+      text = "";
+    }
+    const frames = [...text.matchAll(/<img\b[^>]*>/g)]
+      .map((match) => match[0])
+      .filter((tag) => tag.includes("data-engine-frame"))
+      .map((tag) => {
+        const style = /data-engine-frame="([a-z]+)"/.exec(tag)?.[1] ?? null;
+        const body = /data:image\/png;base64,([A-Za-z0-9+/]{32})/.exec(
+          tag,
+        )?.[1];
+        let width = null;
+        if (body) {
+          const bytes = atob(body);
+          width =
+            ((bytes.charCodeAt(16) << 24) |
+              (bytes.charCodeAt(17) << 16) |
+              (bytes.charCodeAt(18) << 8) |
+              bytes.charCodeAt(19)) >>>
+            0;
+        }
+        return { style, width };
+      });
+    out.push({
+      loaded: img.complete && img.naturalWidth > 0 && img.naturalHeight > 0,
+      svg: text.startsWith("<svg") || text.includes("<svg"),
+      frames,
+    });
+  }
+  return out;
+}
+
 const round = (n, places = 3) =>
   n === null || n === undefined
     ? n
@@ -367,6 +468,7 @@ export async function runFigureStylesWalk(origin, { admin, adminName }, deps) {
     keepTheme,
     restoreTheme,
     appliedTheme,
+    openDocumentEditor,
     LIGHT,
     DARK,
     report,
@@ -698,6 +800,264 @@ export async function runFigureStylesWalk(origin, { admin, adminName }, deps) {
           accent: solid?.stillChangedByAccent,
         }),
       );
+    }
+
+    // 6. Slice 2: the three shader styles embedded in a document, on screen and on paper.
+    await preferTheme(admin, LIGHT);
+    const shaders = STYLES.filter((style) => style.file).map(
+      (style) => style.id,
+    );
+    const made = await mcp.call("document_create", {
+      title: `E2E figure styles embedded ${suffix}`,
+      from: {
+        kind: "text",
+        text: `# Figure styles ${suffix}\n\n${shaders
+          .map((id) => `The ${id} crate.\n\n::diagram{ref="ws/${files[id]}"}\n`)
+          .join("\n")}`,
+      },
+    });
+    const docId = made.value?.document?.id;
+    check(
+      `Setup: ${who}: a document embeds the dots, pencil and walls files`,
+      !made.isError && Boolean(docId),
+      JSON.stringify(made.value).slice(0, 300),
+    );
+    const embedOf = (id) =>
+      `[data-slot="document-embed"][data-embed-directive="diagram"][data-embed-document="${files[id]}"]`;
+    const ready = '[data-slot="document-figure"][data-figure="ready"]';
+    const NOTE = '[data-slot="document-figure-style-note"]';
+    /** Opens the document's reading view and brings each embed into view until all are drawn. */
+    const openEmbeds = async (page) => {
+      await page.goto(`${origin}/#m/doc/${docId}`, {
+        waitUntil: "domcontentloaded",
+      });
+      await page.reload({ waitUntil: "domcontentloaded" });
+      for (const id of shaders) {
+        const figure = page.locator(`${ready}:has(${embedOf(id)})`);
+        const placed = page.locator(embedOf(id)).first();
+        await expect(placed).toBeAttached({ timeout: 120000 });
+        await placed.scrollIntoViewIfNeeded();
+        await expect(figure).toHaveCount(1, { timeout: 120000 });
+        await expect
+          .poll(() =>
+            figure
+              .locator("img")
+              .first()
+              .evaluate((img) => img.complete && img.naturalWidth > 0),
+          )
+          .toBe(true);
+      }
+    };
+    const framesOf = (page, prefix = "") =>
+      Promise.all(
+        shaders.map(async (id) => ({
+          id,
+          ...((
+            await page.evaluate(
+              pictureFrames,
+              `${prefix}${ready} ${embedOf(id)} img`,
+            )
+          )[0] ?? { loaded: false, frames: [] }),
+        })),
+      );
+    /** The PDF export with the print dialog stubbed, read under print media; `read` runs then. */
+    const onPaper = async (page, where, read) => {
+      await openDocumentEditor(page);
+      const choice = page
+        .locator('[data-slot="document-view-controls"] [data-editor="visual"]')
+        .first();
+      await expect(choice).toBeVisible({ timeout: 60000 });
+      if ((await choice.getAttribute("aria-checked")) !== "true")
+        await choice.click();
+      const split = page
+        .locator('[data-slot="document-view-controls"] [data-layout="split"]')
+        .first();
+      if ((await split.getAttribute("aria-checked")) !== "true")
+        await split.click();
+      await page.evaluate(() => {
+        window.__e2eStylePrint = { printBefore: window.print, paper: null };
+        window.print = () => {
+          window.__e2eStylePrint.paper = "asked";
+        };
+      });
+      try {
+        const exportButton = page
+          .locator('[data-slot="diagram-toolbar"]')
+          .getByRole("button", { name: "Export", exact: true });
+        if (await exportButton.isVisible()) await exportButton.click();
+        else {
+          await page.getByRole("button", { name: "Document options" }).click();
+          await page
+            .getByRole("menuitem", { name: "Export", exact: true })
+            .click();
+        }
+        const pdf = page.getByRole("menuitem", { name: "PDF", exact: true });
+        await expect(pdf).toBeEnabled({ timeout: 60000 });
+        await pdf.click();
+        await verify(
+          `${who} (${where}): the PDF export asks for the print dialog`,
+          () =>
+            page.waitForFunction(
+              () => window.__e2eStylePrint.paper === "asked",
+              null,
+              { timeout: 180000 },
+            ),
+        );
+        await page.emulateMedia({ media: "print" });
+        return await read();
+      } finally {
+        await page.emulateMedia({ media: null });
+        await page.evaluate(() => {
+          window.dispatchEvent(new Event("afterprint"));
+          if (window.__e2eStylePrint)
+            window.print = window.__e2eStylePrint.printBefore;
+          delete window.__e2eStylePrint;
+        });
+      }
+    };
+    const PAPER = '[data-slot="document-print-surface"] .pagedjs_page ';
+
+    // WebGL on: each embed shows its frame, one context at a time, nothing redrawn on scroll.
+    {
+      const where = "document, WebGL";
+      const page = await openPage([[glWatch]]);
+      await verify(
+        `${who} (${where}): the three embeds draw as loaded pictures`,
+        () => openEmbeds(page),
+      );
+      const screen = await framesOf(page);
+      const watched = await page.evaluate(() => ({ ...window.__glWatch }));
+      const density = await page.evaluate(
+        () =>
+          Math.round(
+            Math.min(4, Math.max(1, Math.min(3, devicePixelRatio))) * 100,
+          ) / 100,
+      );
+      measure(where, { screen, watched, density });
+      check(
+        `${who} (${where}): each embed's picture holds the engine's frame in its own style`,
+        screen.every(
+          (one) =>
+            one.loaded &&
+            one.svg &&
+            one.frames.length === 1 &&
+            one.frames[0].style === one.id &&
+            one.frames[0].width > 0,
+        ),
+        JSON.stringify(screen),
+      );
+      check(
+        `${who} (${where}): at most two WebGL contexts at a time (stage and export, three pictures in turn), at most two made per picture, none left`,
+        watched.max <= 2 &&
+          watched.made >= 1 &&
+          watched.made <= 2 * shaders.length &&
+          watched.live === 0,
+        JSON.stringify(watched),
+      );
+      check(
+        `${who} (${where}): no style note on screen`,
+        (await page.locator(NOTE).count()) === 0,
+      );
+      // scrolling away and back draws nothing again
+      await page.evaluate(() => window.scrollTo(0, 0));
+      for (const id of [...shaders].reverse())
+        await page.locator(embedOf(id)).first().scrollIntoViewIfNeeded();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.waitForTimeout(1500);
+      const after = await page.evaluate(() => ({ ...window.__glWatch }));
+      check(
+        `${who} (${where}): scrolling away and back draws no frame again (no new WebGL context)`,
+        after.made === watched.made && after.max <= 2,
+        JSON.stringify({ before: watched, after }),
+      );
+      await shot(page, "figure-styles-document");
+      const paper = await onPaper(page, "PDF, WebGL", async () => {
+        const figures = await framesOf(page, PAPER);
+        const notes = await page.locator(`${PAPER}${NOTE}`).count();
+        return { figures, notes };
+      });
+      const ratios = paper.figures.map((one, i) =>
+        one.frames[0]?.width && screen[i].frames[0]?.width
+          ? round(one.frames[0].width / screen[i].frames[0].width)
+          : null,
+      );
+      const want = round(3.13 / density);
+      measure("PDF, WebGL", { paper, ratios, want });
+      check(
+        `${who} (PDF, WebGL): the pages hold each frame at paper density (300/96 of the screen's, within 3%), with no note`,
+        paper.figures.every(
+          (one, i) => one.loaded && one.frames[0]?.style === shaders[i],
+        ) &&
+          ratios.every(
+            (ratio) => ratio !== null && Math.abs(ratio / want - 1) <= 0.03,
+          ) &&
+          paper.notes === 0,
+        JSON.stringify({ paper, ratios, want }),
+      );
+      const total = await page.evaluate(() => ({ ...window.__glWatch }));
+      check(
+        `${who} (PDF, WebGL): still at most two WebGL contexts at a time, none left`,
+        total.max <= 2 && total.live === 0,
+        JSON.stringify(total),
+      );
+      noErrors(page, where);
+      await close(page);
+    }
+
+    // WebGL off: the line stills, no note on screen; on paper, the note naming each style.
+    {
+      const where = "document, no WebGL";
+      const page = await openPage([[noWebGl]]);
+      await verify(
+        `${who} (${where}): the three embeds draw as loaded pictures`,
+        () => openEmbeds(page),
+      );
+      const screen = await framesOf(page);
+      check(
+        `${who} (${where}): each picture is the line still (no frame) and no note is on screen`,
+        screen.every(
+          (one) => one.loaded && one.svg && one.frames.length === 0,
+        ) && (await page.locator(NOTE).count()) === 0,
+        JSON.stringify(screen),
+      );
+      const paper = await onPaper(page, "PDF, no WebGL", async () => {
+        await expect(page.locator(`${PAPER}${NOTE}`)).toHaveCount(3, {
+          timeout: 120000,
+        });
+        return Promise.all(
+          shaders.map(async (id) => ({
+            id,
+            note: (
+              await page
+                .locator(
+                  `${PAPER}[data-slot="document-figure"]:has(${embedOf(id)}) ${NOTE}`,
+                )
+                .first()
+                .textContent()
+            )?.trim(),
+            caption: await page
+              .locator(
+                `${PAPER}[data-slot="document-figure"]:has(${embedOf(id)}) ${NOTE}`,
+              )
+              .first()
+              .evaluate((el) => el.classList.contains("text-caption")),
+          })),
+        );
+      });
+      measure("PDF, no WebGL", { paper });
+      const name = { dots: "Dots", pencil: "Pencil", walls: "Walls" };
+      check(
+        `${who} (PDF, no WebGL): under each figure the quiet caption-style note names its style`,
+        paper.every(
+          (one) =>
+            one.caption &&
+            one.note ===
+              `Shown as a line drawing instead of the ${name[one.id]} style.`,
+        ),
+        JSON.stringify(paper),
+      );
+      noErrors(page, where);
+      await close(page);
     }
   } finally {
     for (const one of [...opened]) await one.close().catch(() => undefined);

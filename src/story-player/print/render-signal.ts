@@ -9,6 +9,10 @@
  * goes away, so another route never inherits a stale `ready`.
  */
 import type { MeasuredDiagnostic } from "../slide/slide-measure";
+import type { FrameLogNote } from "../../managed/figures/frame-note";
+
+/** At most this many figure notes are offered to the render service's log. */
+export const MAX_FIGURE_NOTES = 20;
 
 export type RenderState = "loading" | "ready" | "failed";
 
@@ -48,11 +52,35 @@ export function renderErrorCode(error: unknown): string {
   return "failed";
 }
 
-/** Removes the state and the measure hook (the page left). */
+/**
+ * DG-476 slice 2 (lead call 2026-12-19): adds `notes` (a figure whose style frame failed or came
+ * out over the budget) to `dataset.renderFigureNotes`, the JSON the render service reads once
+ * the page is ready and writes one log line per entry for. Ids, style and a fixed reason only;
+ * at most `MAX_FIGURE_NOTES`.
+ */
+export function noteFigureStyles(notes: readonly FrameLogNote[]): void {
+  if (!notes.length) return;
+  const data = document.documentElement.dataset;
+  let kept: FrameLogNote[] = [];
+  try {
+    const parsed: unknown = JSON.parse(data.renderFigureNotes ?? "[]");
+    if (Array.isArray(parsed)) kept = parsed as FrameLogNote[];
+  } catch {
+    kept = [];
+  }
+  const next = [
+    ...kept,
+    ...notes.map(({ figure, style, reason }) => ({ figure, style, reason })),
+  ].slice(0, MAX_FIGURE_NOTES);
+  data.renderFigureNotes = JSON.stringify(next);
+}
+
+/** Removes the state, the figure notes and the measure hook (the page left). */
 export function clearRenderState(): void {
   const data = document.documentElement.dataset;
   delete data.renderState;
   delete data.renderError;
+  delete data.renderFigureNotes;
 }
 
 /** Offers `api` as `window.__atlasRender` until the returned function is called. */

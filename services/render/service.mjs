@@ -21,7 +21,8 @@ import { createServer } from "node:http";
  *
  * The service never logs the grant, the page URL or page content; it logs jobId, kind, status,
  * milliseconds and the caller's `X-Request-Id` when that matches `REQUEST_ID_PATTERN` (DG-81; an
- * ID that does not match is dropped, never logged). It imports nothing from the Atlas server:
+ * ID that does not match is dropped, never logged), and, per figure that could not show its
+ * style, its id, style and a fixed reason word (DG-476, `figureStyleNotes`). It imports nothing from the Atlas server:
  * it is its own deployable.
  *
  * Errors answer `{ error: message, code, retryable }`:
@@ -95,6 +96,40 @@ export function forwardedRequestId(value) {
 const MAX_GRANT_LENGTH = 8 * 1024;
 const MAX_PAGE_URL_LENGTH = 2048;
 const MAX_PAGE_ERROR_LENGTH = 200;
+
+/**
+ * DG-476 slice 2 (lead call 2026-12-19): a print page whose figure could not show its style
+ * frame says so in `dataset.renderFigureNotes` (JSON: `[{ figure, style, reason }]`); the
+ * service writes one log line per note, so it is known how often it happens. Only the known
+ * words and an id-shaped figure pass; the rest of the page's text never reaches the log.
+ */
+const MAX_FIGURE_NOTES = 20;
+const FIGURE_NOTE_STYLES = new Set(["dots", "pencil", "walls"]);
+const FIGURE_NOTE_REASONS = new Set(["draw-failed", "over-50MB"]);
+const FIGURE_NOTE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** The page's figure notes, kept only when every field is one the service knows. */
+export function figureStyleNotes(raw) {
+  if (typeof raw !== "string" || !raw || raw.length > 8192) return [];
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  return parsed
+    .filter(
+      (note) =>
+        note &&
+        typeof note.figure === "string" &&
+        FIGURE_NOTE_ID.test(note.figure) &&
+        FIGURE_NOTE_STYLES.has(note.style) &&
+        FIGURE_NOTE_REASONS.has(note.reason),
+    )
+    .slice(0, MAX_FIGURE_NOTES)
+    .map(({ figure, style, reason }) => ({ figure, style, reason }));
+}
 const JOB_KINDS = new Set(["pdf", "png", "measure"]);
 const JOB_KEYS = new Set([
   "contractVersion",
@@ -557,6 +592,13 @@ export function createRenderService({
             : "The page reported a failure.",
         );
       }
+      const notes = figureStyleNotes(
+        await page.evaluate(
+          () => document.documentElement.dataset.renderFigureNotes ?? "",
+        ),
+      );
+      for (const note of notes)
+        logger({ event: "figure-style-note", jobId: job.jobId, ...note });
       const result = await produce(page, job, remaining);
       timings.renderMs = Math.round(
         performance.now() - startedAt - timings.readyMs,

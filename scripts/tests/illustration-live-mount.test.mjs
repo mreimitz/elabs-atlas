@@ -18,7 +18,11 @@ import test from "node:test";
 import YAML from "yaml";
 import { TOKENS } from "../../src/illustration/kit/tokens.mjs";
 import { loadLiveFigures } from "../../src/illustration/live/load.mjs";
-import { installDom, stageMaker } from "./helpers/live-figure-dom.mjs";
+import {
+  FakeElement,
+  installDom,
+  stageMaker,
+} from "./helpers/live-figure-dom.mjs";
 
 const MODELS = new URL(
   "../../src/illustration/figure/models/",
@@ -265,4 +269,66 @@ test("the host's hero drawing reaches the engine: the solid accent draws in Atla
   const line = plate();
   assert.ok(mount(line, "line-crate", { hero: "accent-line" }).ok);
   assert.equal(line.dataset.style, "lineart");
+});
+
+test("DG-476 slice 2: the WebGL contexts the engine's export makes are lost when the figure goes", async (t) => {
+  const { mount, plate, stages } = await setup(t);
+  // a canvas that answers WebGL with a context that can be lost (the fake DOM's answers 2D only)
+  const made = [];
+  const proto = FakeElement.prototype;
+  const getContext = proto.getContext;
+  const hadCanvasClass = "HTMLCanvasElement" in globalThis;
+  const canvasClass = globalThis.HTMLCanvasElement;
+  globalThis.HTMLCanvasElement = FakeElement;
+  proto.getContext = function (kind, ...rest) {
+    if (!/webgl/.test(String(kind)))
+      return getContext.call(this, kind, ...rest);
+    const gl = {
+      lost: false,
+      getExtension: (name) =>
+        name === "WEBGL_lose_context"
+          ? {
+              loseContext() {
+                gl.lost = true;
+              },
+            }
+          : null,
+    };
+    made.push(gl);
+    return gl;
+  };
+  t.after(() => {
+    proto.getContext = getContext;
+    if (hadCanvasClass) globalThis.HTMLCanvasElement = canvasClass;
+    else delete globalThis.HTMLCanvasElement;
+  });
+  const el = plate();
+  const m = mount(el, "line-crate");
+  assert.ok(m.ok);
+  // the engine's export draws with a renderer of its own (a context made on its canvas); the
+  // stand-in stage has no GPU, so the capture is stood in for the same way
+  const fig = stages.made[0].plates.get(el).fig;
+  fig.capture = () => {
+    const canvas = document.createElement("canvas");
+    canvas.getContext("webgl2");
+    canvas.width = 10;
+    canvas.height = 8;
+    return canvas;
+  };
+  assert.ok(m.printFrame(undefined, 1).canvas);
+  assert.ok(m.printFrame(undefined, 1).canvas);
+  assert.equal(made.length, 2, "each capture made its context");
+  assert.deepEqual(
+    made.map((gl) => gl.lost),
+    [false, false],
+    "kept while the figure is up: a later print draws with them",
+  );
+  // a context the page makes outside a capture is not the figure's
+  document.createElement("canvas").getContext("webgl");
+  m.dispose();
+  assert.deepEqual(
+    made.map((gl) => gl.lost),
+    [true, true, false],
+    "the figure gone, its export contexts are lost at once, not left to the garbage collector",
+  );
 });

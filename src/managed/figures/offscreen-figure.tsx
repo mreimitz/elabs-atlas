@@ -53,7 +53,11 @@ import { appThemes, themeName } from "../../themes/app-theme";
 import { ContentThemeScope } from "../../themes/content-theme-context";
 import { ContentArtworkContext } from "../../catalog/content-artwork";
 import { IllustrationSurfaceContext } from "../../illustration/kind/surface-context";
-import { LiveFiguresContext } from "../../nodes/illustration/use-live-figure"; // DG-474
+import {
+  FigureFramesContext, // DG-476
+  LiveFiguresContext, // DG-474
+} from "../../nodes/illustration/use-live-figure";
+import { createFrameRegistry, drawEngineFrames } from "./engine-frames";
 import {
   CustomerOmissionError,
   customerSourceSteps,
@@ -452,6 +456,8 @@ async function drawPicture(
   host.dataset.colorScheme = request.theme;
   document.body.append(host);
   const root = createRoot(host);
+  // DG-476: shader-style figures on this canvas, framed by the engine before serialising.
+  const frameRegistry = createFrameRegistry();
   try {
     root.render(
       <ThemeProvider
@@ -467,25 +473,29 @@ async function drawPicture(
             >
               {/* DG-474: a picture is the still; no live figure starts off screen. */}
               <LiveFiguresContext.Provider value={false}>
-                <ContentArtworkContext.Provider value={figureArtwork(request)}>
-                  <ReactFlowProvider>
-                    <FlowProbe into={flow} />
-                    {visual ? (
-                      <VisualLiveCanvas
-                        ast={visual.ast}
-                        sources={visual.sources}
-                        headingLevel={2}
-                      />
-                    ) : (
-                      <LiveCanvas
-                        compiled={compiled}
-                        headingLevel={2}
-                        picture
-                        {...(step ? { storyStep: step } : {})}
-                      />
-                    )}
-                  </ReactFlowProvider>
-                </ContentArtworkContext.Provider>
+                <FigureFramesContext.Provider value={frameRegistry.add}>
+                  <ContentArtworkContext.Provider
+                    value={figureArtwork(request)}
+                  >
+                    <ReactFlowProvider>
+                      <FlowProbe into={flow} />
+                      {visual ? (
+                        <VisualLiveCanvas
+                          ast={visual.ast}
+                          sources={visual.sources}
+                          headingLevel={2}
+                        />
+                      ) : (
+                        <LiveCanvas
+                          compiled={compiled}
+                          headingLevel={2}
+                          picture
+                          {...(step ? { storyStep: step } : {})}
+                        />
+                      )}
+                    </ReactFlowProvider>
+                  </ContentArtworkContext.Provider>
+                </FigureFramesContext.Provider>
               </LiveFiguresContext.Provider>
             </IllustrationSurfaceContext.Provider>
           </div>
@@ -502,24 +512,35 @@ async function drawPicture(
     await frame();
     await document.fonts?.ready;
     if (signal.aborted) throw abortError();
+    const frames = await drawEngineFrames(frameRegistry.entries(), {
+      density: request.density ?? 1,
+      signal,
+    });
+    const reported = frames.length ? { frames } : {};
     if (step) {
       const crop = flow.current ? stepCrop(step, flow.current, canvas) : null;
       if (!crop)
         throw new FigureDrawError("This story step shows nothing to draw.");
-      return await pictureOfCanvas(step.title, {
+      return {
+        ...(await pictureOfCanvas(step.title, {
+          canvas,
+          kind: diagramKind(compiled.spec),
+          crop,
+          keepViewState: true,
+          ...lookOptions(request.look),
+        })),
+        ...reported,
+      };
+    }
+    return {
+      ...(await pictureOfCanvas(compiled.spec.title ?? undefined, {
         canvas,
         kind: diagramKind(compiled.spec),
-        crop,
-        keepViewState: true,
         ...lookOptions(request.look),
-      });
-    }
-    return await pictureOfCanvas(compiled.spec.title ?? undefined, {
-      canvas,
-      kind: diagramKind(compiled.spec),
-      ...lookOptions(request.look),
-      ...fitted.options,
-    });
+        ...fitted.options,
+      })),
+      ...reported,
+    };
   } catch (error) {
     if (signal.aborted || error instanceof FigureDrawError) throw error;
     throw new FigureDrawError(

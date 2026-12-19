@@ -38,10 +38,36 @@ import { ILLUSTRATION_TOKEN_NAMES } from "../../illustration/inline/sanitise";
 import { loadLiveRuntime } from "../../illustration/live/host-load.mjs";
 import type { Figure } from "../../illustration/figure/model.d.mts";
 import type { FigureDisplay } from "../../illustration/figure/display.d.mts";
+import { isShaderStyle } from "../../illustration/figure/display.mjs";
 import type { LiveFigureHandle } from "../../illustration/live/runtime.mjs";
 
 /** False: figures below draw their still only (a picture's off-screen canvas). */
 export const LiveFiguresContext = createContext(true);
+
+/**
+ * DG-476 slice 2: a figure in a shader style on a picture's off-screen canvas, for the engine
+ * frame the picture shows in its still's place (`managed/figures/engine-frames.ts`).
+ */
+export interface FigureFrameEntry {
+  /** The still's plate element, sized as the still (5:4, `LIVE_PLATE`). */
+  container: HTMLElement;
+  /** The still's drawing root; its tokens are the frame's colours. */
+  still: SVGSVGElement;
+  /** The figure model. */
+  model: Readonly<Record<string, unknown>>;
+  /** The figure's style (a shader style) and hero drawing. */
+  display: Readonly<FigureDisplay>;
+  /** The theme the still was drawn in. */
+  dark: boolean;
+}
+
+/**
+ * DG-476 slice 2: where a still-only figure in a shader style says it is there (the picture's
+ * off-screen canvas provides it); the returned function takes it back. Absent: nothing is told.
+ */
+export const FigureFramesContext = createContext<
+  ((entry: FigureFrameEntry) => () => void) | null
+>(null);
 
 /**
  * The live figure's host element: 5:4, as the still's plate is, and at least 160 px tall. The
@@ -145,6 +171,7 @@ export function useLiveFigure({
   held = false,
 }: UseLiveFigureOptions): LiveFigureState {
   const allowed = useContext(LiveFiguresContext);
+  const frames = useContext(FigureFramesContext);
   const printing = useContext(IllustrationPrintContext) !== null;
   const enabled = allowed && !printing && !held;
   // Once the figure has been live, it comes back without its intro (after a story step).
@@ -237,6 +264,22 @@ export function useLiveFigure({
     if (!look || !still) return;
     handle.current?.retheme(stillTokens(still), look.dark ? "dark" : "light");
   }, [look, still]);
+
+  // DG-476 slice 2: a still-only figure in a shader style tells the picture it is there, so the
+  // picture shows the engine's frame in its still's place.
+  const dark = look?.dark ?? null;
+  useEffect(() => {
+    if (allowed || !frames || !container || !still || dark === null) return;
+    const now = latest.current;
+    if (!now.model || !now.display || !isShaderStyle(now.display.style)) return;
+    return frames({
+      container,
+      still,
+      model: now.model,
+      display: now.display,
+      dark,
+    });
+  }, [allowed, frames, container, still, key, dark]);
 
   return { live, active, takeFocus };
 }

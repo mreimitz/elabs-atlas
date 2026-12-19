@@ -64050,6 +64050,7 @@ async function figureStylesWalk(origin, people) {
     verify,
     shot,
     mcpClient,
+    openDocumentEditor,
     preferTheme,
     keepTheme,
     restoreTheme,

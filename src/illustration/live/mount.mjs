@@ -125,6 +125,40 @@ function renderbufferLimit(stage) {
   }
 }
 
+/**
+ * DG-476 slice 2: runs `fn` and adds to `into` each WebGL context made while it runs. The engine's
+ * export (`capture`) draws with a renderer of its own, made on the first capture and only
+ * disposed with the figure, which leaves its context to the garbage collector; the mount keeps
+ * those contexts so its `dispose` can let them go at once (`loseContexts`).
+ */
+function noteNewContexts(fn, into) {
+  if (typeof HTMLCanvasElement !== "function") return fn();
+  const proto = HTMLCanvasElement.prototype;
+  const getContext = proto.getContext;
+  proto.getContext = function (kind, ...rest) {
+    const gl = getContext.call(this, kind, ...rest);
+    if (gl && /webgl/i.test(String(kind))) into.add(gl);
+    return gl;
+  };
+  try {
+    return fn();
+  } finally {
+    proto.getContext = getContext;
+  }
+}
+
+/** Loses each context in `contexts` (freed now, not at garbage collection) and forgets them. */
+function loseContexts(contexts) {
+  for (const gl of contexts) {
+    try {
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch {
+      // a context already lost or gone
+    }
+  }
+  contexts.clear();
+}
+
 /** Writes the engine's tone variables onto `el` as concrete colours; returns their names. */
 function paintTones(el, tokens, hero) {
   const tones = engineTones(tokens, { hero });
@@ -236,7 +270,17 @@ export const PRINT_BUDGET_BYTES = 50 * 1024 * 1024;
  * (min(`PRINT_MAX_SIDE`, the GPU's renderbuffer limit)).
  */
 export function printScale(width, height, maxSide = PRINT_MAX_SIDE) {
-  const want = PRINT_DPI / 96;
+  return frameScale(width, height, PRINT_DPI / 96, maxSide);
+}
+
+/**
+ * DG-476 slice 2: a frame's scale for a plate of `width` by `height` CSS px at `density` device
+ * px per CSS px (a screen's pixel ratio, or 300/96 for paper), held so the longest side stays
+ * within `maxSide` (min(`PRINT_MAX_SIDE`, the GPU's renderbuffer limit)). A density that is no
+ * positive number is 1.
+ */
+export function frameScale(width, height, density, maxSide = PRINT_MAX_SIDE) {
+  const want = Number.isFinite(density) && density > 0 ? density : 1;
   const side = Math.max(width, height);
   if (!(side > 0)) return want;
   return Math.min(want, Math.min(maxSide, PRINT_MAX_SIDE) / side);
@@ -400,6 +444,8 @@ export function mountLiveFigure(el, figure, options = {}) {
     return done;
   };
   let gone = false;
+  /** The WebGL contexts the engine's export made for this figure, lost on dispose. */
+  const exportContexts = new Set();
   return {
     ok: true,
     findings: [],
@@ -431,6 +477,7 @@ export function mountLiveFigure(el, figure, options = {}) {
     /**
      * DG-476: the print frame: the figure at rest, drawn by the engine at the plate's size times
      * `printScale` (300 dpi, longest side within the cap), into `into` (a canvas) when given.
+     * Slice 2: `density` (device px per CSS px) over the 300 dpi, for a frame drawn for a screen.
      * Synchronous, so it can run in `beforeprint`. Returns `{ canvas, width, height, scale }` in
      * device px.
      *
@@ -439,18 +486,22 @@ export function mountLiveFigure(el, figure, options = {}) {
      * figure is captured at `PLATE_SHARE` of the scale (its own pixels at 300 dpi) and centred in
      * the frame, whose margins take the plate's colour (the capture's corner).
      */
-    printFrame(into) {
+    printFrame(into, density = PRINT_DPI / 96) {
       const width = Math.max(1, el.clientWidth);
       const height = Math.max(1, el.clientHeight);
-      const scale = printScale(width, height, renderbufferLimit(s));
+      const scale = frameScale(width, height, density, renderbufferLimit(s));
       const t = typeof live.duration === "function" ? live.duration() : 0;
-      const figure = live.capture({
-        t,
-        width,
-        height,
-        scale: scale * PLATE_SHARE,
-        reduced: true,
-      });
+      const figure = noteNewContexts(
+        () =>
+          live.capture({
+            t,
+            width,
+            height,
+            scale: scale * PLATE_SHARE,
+            reduced: true,
+          }),
+        exportContexts,
+      );
       const canvas = into ?? el.ownerDocument.createElement("canvas");
       canvas.width = Math.floor(width * scale);
       canvas.height = Math.floor(height * scale);
@@ -502,6 +553,7 @@ export function mountLiveFigure(el, figure, options = {}) {
       gone = true;
       settlers.delete(settle);
       s.remove(el);
+      loseContexts(exportContexts);
       releaseStage();
       restore();
     },

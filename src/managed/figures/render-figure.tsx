@@ -65,8 +65,10 @@ import { resolveThemeIsDark } from "@elabs-ai/components-tokens";
 import { useContentTheme } from "../../themes/content-theme-context";
 import {
   FigureUnsupportedError,
+  PAPER_DENSITY,
   createFigureRenderer,
   figureKey,
+  screenDensity,
   unsupportedFigure,
   type Figure,
   type FigureAudience,
@@ -147,6 +149,8 @@ export function figureRenderer(): FigureRenderer {
     // Loaded by then: `load` imported the module before the story is read.
     story: (source, audience) => storyOf(source, audience),
     theme: pageTheme,
+    // DG-476 slice 2: an engine frame is drawn for the screen's pixels unless the host says.
+    density: screenDensity,
     createUrl: (svg) =>
       URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" })),
     revokeUrl: (url) => URL.revokeObjectURL(url),
@@ -222,6 +226,9 @@ export function useFigure(
         ...(request.artwork === undefined && hostArtwork
           ? { artwork: hostArtwork }
           : {}),
+        // DG-476 slice 2: paper draws an engine frame at 300 dpi, a screen at its pixel ratio.
+        density:
+          request.density ?? (display.paper ? PAPER_DENSITY : screenDensity()),
       }
     : null;
   const key = themed ? figureKey(themed, themed.theme) : null;

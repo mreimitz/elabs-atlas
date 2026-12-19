@@ -98,6 +98,51 @@ export interface FigureRequest {
    * laid over the file's own `display` before the compile. Absent: the file's display.
    */
   display?: FigureDisplayOverride;
+  /**
+   * DG-476 slice 2: device px per CSS px of an engine frame drawn for a figure in a shader style
+   * (a screen's pixel ratio, `PAPER_DENSITY` for paper). Absent: the renderer's default (the
+   * page's pixel ratio in the app). A figure with no shader style draws the same at any density.
+   */
+  density?: number;
+}
+
+/** DG-476 slice 2: paper's density, 300 dpi over CSS's 96 px to the inch. */
+export const PAPER_DENSITY = 300 / 96;
+
+/**
+ * DG-476 slice 2: a density as the renderer keys and draws it: a positive number within 1 to 4
+ * (paper's 3.125 included), to two decimals; anything else is 1.
+ */
+export function figureDensity(density: unknown): number {
+  if (typeof density !== "number" || !Number.isFinite(density) || density <= 0)
+    return 1;
+  return Math.round(Math.min(4, Math.max(1, density)) * 100) / 100;
+}
+
+/** DG-476 slice 2: a density as a key segment (`px:<density>`), or none at 1. */
+export function densityKey(density: unknown): string {
+  const value = figureDensity(density);
+  return value === 1 ? "" : `px:${value}`;
+}
+
+/** DG-476 slice 2: the screen's density (its pixel ratio, 1 to 3), 1 outside a browser. */
+export function screenDensity(): number {
+  const ratio = (globalThis as { devicePixelRatio?: unknown }).devicePixelRatio;
+  return figureDensity(typeof ratio === "number" ? Math.min(3, ratio) : 1);
+}
+
+/** DG-476 slice 2: how an engine frame for a shader-style figure in the picture came out. */
+export type FigureFrameState = "drawn" | "failed" | "over-budget";
+
+/** DG-476 slice 2: one engine frame of a picture: its style and how it came out. */
+export interface FigureFrameReport {
+  style: FigureStyle;
+  state: FigureFrameState;
+  /** The frame as PNG, in bytes (a drawn or over-budget frame). */
+  bytes?: number;
+  /** The frame's size in device px (a drawn or over-budget frame). */
+  width?: number;
+  height?: number;
 }
 
 /** DG-569: artwork by slug, as a resolved theme holds it (null: retired). */
@@ -186,6 +231,11 @@ export interface Figure {
    * once it is drawn; absent when the drawing did not say.
    */
   lensSwitch?: boolean;
+  /**
+   * DG-476 slice 2: the engine frames drawn for the shader-style figures in the picture, in
+   * page order; absent when it has none.
+   */
+  frames?: readonly FigureFrameReport[];
 }
 
 /** A part's text and pinned dependencies, as the revision preview compiles them. */
@@ -202,6 +252,8 @@ export interface FigurePicture {
   height: number;
   /** DG-374: the part's kind has the technical/visual switch (`Figure.lensSwitch`). */
   lensSwitch?: boolean;
+  /** DG-476 slice 2: the picture's engine frames (`Figure.frames`). */
+  frames?: readonly FigureFrameReport[];
 }
 
 export type FigureUnsupported = "lens" | "step" | "audience";
@@ -272,6 +324,8 @@ export function figureKey(request: FigureRequest, theme: FigureTheme): string {
     ...(request.fit ? [`f:${request.fit}`] : []),
     // DG-476: only a figure drawn with a display of the host's has the segment.
     ...(displayKey(request.display) ? [displayKey(request.display)] : []),
+    // DG-476 slice 2: only a figure drawn at a density other than 1 has the segment.
+    ...(densityKey(request.density) ? [densityKey(request.density)] : []),
   ].join("|");
 }
 
@@ -291,6 +345,8 @@ export interface FigureRendererDeps {
   story?(source: FigureSource, audience: FigureAudience): FigureStory;
   /** The page's theme, for a request that names none. */
   theme(): FigureTheme;
+  /** DG-476 slice 2: the density for a request that names none; absent: 1. */
+  density?(): number;
   createUrl(svg: string): string;
   revokeUrl(url: string): void;
   limit?: number;
@@ -428,8 +484,13 @@ export function createFigureRenderer(deps: FigureRendererDeps): FigureRenderer {
   };
 
   const themeOf = (request: FigureRequest) => request.theme ?? deps.theme();
+  const densityOf = (request: FigureRequest) =>
+    figureDensity(request.density ?? deps.density?.() ?? 1);
   const keyOf = (request: FigureRequest) =>
-    figureKey(request, themeOf(request));
+    figureKey({ ...request, density: densityOf(request) }, themeOf(request));
+  /** The key with no density: where a picture without engine frames is kept, for any density. */
+  const plainKeyOf = (request: FigureRequest) =>
+    figureKey({ ...request, density: 1 }, themeOf(request));
 
   const touch = (key: string): Figure | undefined => {
     const hit = cache.get(key);
@@ -438,6 +499,21 @@ export function createFigureRenderer(deps: FigureRendererDeps): FigureRenderer {
       cache.set(key, hit);
     }
     return hit;
+  };
+
+  /**
+   * DG-476 slice 2: the picture for `request`: the one drawn at its density, else (a density
+   * other than 1) the plain one, when that has no engine frame: only a frame depends on the
+   * density, so a figure with no shader style is drawn once for the screen and paper alike.
+   */
+  const lookup = (request: FigureRequest): Figure | undefined => {
+    const key = keyOf(request);
+    const hit = touch(key);
+    if (hit) return hit;
+    const plain = plainKeyOf(request);
+    if (plain === key) return undefined;
+    const kept = cache.get(plain);
+    return kept && !kept.frames ? touch(plain) : undefined;
   };
 
   const remember = (key: string, figure: Figure) => {
@@ -456,11 +532,12 @@ export function createFigureRenderer(deps: FigureRendererDeps): FigureRenderer {
     const controller = new AbortController();
     const { signal } = controller;
     const theme = themeOf(request);
+    const density = densityOf(request);
     const promise = (async () => {
       const source = await loadSource(request.part, signal);
       if (signal.aborted) throw abortError();
       const picture = await queue.run(
-        () => deps.draw(source, { ...request, theme }, signal),
+        () => deps.draw(source, { ...request, theme, density }, signal),
         signal,
       );
       if (signal.aborted) throw abortError();
@@ -471,8 +548,10 @@ export function createFigureRenderer(deps: FigureRendererDeps): FigureRenderer {
         ...(picture.lensSwitch !== undefined
           ? { lensSwitch: picture.lensSwitch }
           : {}),
+        ...(picture.frames?.length ? { frames: picture.frames } : {}),
       };
-      remember(key, figure);
+      // A picture with no engine frame is the same at every density: kept under the plain key.
+      remember(figure.frames ? key : plainKeyOf(request), figure);
       return figure;
     })();
     const job: Job = { promise, controller, waiters: 0 };
@@ -492,7 +571,7 @@ export function createFigureRenderer(deps: FigureRendererDeps): FigureRenderer {
     if (reason) return Promise.reject(new FigureUnsupportedError(reason));
     if (signal?.aborted) return Promise.reject(abortError());
     const key = keyOf(request);
-    const hit = touch(key);
+    const hit = lookup(request);
     if (hit) return Promise.resolve(hit);
     const running = jobs.get(key);
     // A render every requester left is being cancelled: a new requester starts afresh.
@@ -553,7 +632,7 @@ export function createFigureRenderer(deps: FigureRendererDeps): FigureRenderer {
   return {
     render,
     peek: (request) =>
-      unsupportedFigure(request) ? undefined : touch(keyOf(request)),
+      unsupportedFigure(request) ? undefined : lookup(request),
     story,
     peekStory: (part, audience = "internal") =>
       stories.get(storyKey(part, audience)),

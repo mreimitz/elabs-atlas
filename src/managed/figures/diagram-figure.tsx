@@ -101,6 +101,7 @@ import {
   reservedBox,
   useFigureBox,
 } from "./web-figure-frame";
+import { frameNote } from "./frame-note";
 
 export { FIGURE_LABELS };
 
@@ -521,6 +522,10 @@ function PageDiagramFigure({ entry, caption: override }: DiagramFigureProps) {
   const footer = override ?? attributes.caption;
   const pending = state.status === "waiting" || state.status === "loading";
   const note = figureNote(entry, state);
+  // DG-476: a style frame that could not be drawn, or came out over the budget, is said under
+  // the figure on paper only (the Pages view and the PDF), never on screen.
+  const styleNote =
+    paper && state.status === "ready" ? frameNote(state.figure.frames) : null;
   // DG-251: a figure of the Web presentation, expandable once it is drawn.
   const slides = useMemo(
     () => diagramSlides(drawn, status, design, true),
@@ -612,6 +617,7 @@ function PageDiagramFigure({ entry, caption: override }: DiagramFigureProps) {
             </ReferenceFooter>
             {/* A draft or withdrawn part, a change since approval and an update stay in view. */}
             {status ||
+            styleNote ||
             entry.target?.changedSinceApproval ||
             (!paper && entry.part?.documentId) ? (
               <div
@@ -624,6 +630,15 @@ function PageDiagramFigure({ entry, caption: override }: DiagramFigureProps) {
                     className="text-caption text-muted-foreground"
                   >
                     {status}
+                  </Text>
+                ) : null}
+                {styleNote ? (
+                  <Text
+                    as="span"
+                    data-slot="document-figure-style-note"
+                    className="text-caption text-muted-foreground"
+                  >
+                    {styleNote}
                   </Text>
                 ) : null}
                 {entry.target?.changedSinceApproval ? (

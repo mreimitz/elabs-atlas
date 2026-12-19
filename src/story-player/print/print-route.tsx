@@ -27,12 +27,15 @@ import {
   renderFigure,
 } from "../../managed/figures/render-figure";
 import {
+  PAPER_DENSITY,
   themeArtwork,
   type FigureTheme,
 } from "../../managed/figures/figure-renderer";
+import { frameLogNotes } from "../../managed/figures/frame-note";
 import { printFigure } from "./print-figure";
 import {
   clearRenderState,
+  noteFigureStyles,
   renderErrorCode,
   setRenderState,
 } from "./render-signal";
@@ -75,12 +78,14 @@ export function printSources(
     adapterFor: (scene) => adapters(scene),
     // A diagram's or illustration's picture, drawn as the presenter's story map draws it, and
     // its steps (owner report 2026-11-25: such a scene printed its title and one sentence).
-    figure: (scene, signal) =>
-      printFigure(
+    figure: async (scene, signal) => {
+      const printed = await printFigure(
         scene,
         sources.entry(scene).lens === "visual" ? "visual" : "technical",
         {
-          render: renderFigure,
+          // DG-476: a style frame on the page is drawn at paper density (300 dpi).
+          render: (request, abort) =>
+            renderFigure({ ...request, density: PAPER_DENSITY }, abort),
           story: (part, abort) => figureStory(part, abort),
           hold: (figure) => figureRenderer().hold(figure),
           artwork: async (asked, abort) =>
@@ -88,7 +93,12 @@ export function printSources(
           theme: scheme,
         },
         signal,
-      ),
+      );
+      // DG-476: a frame that failed or came out over the budget is logged by the render service.
+      if (printed && scene.documentId)
+        noteFigureStyles(frameLogNotes(scene.documentId, printed.frames));
+      return printed;
+    },
     // DG-558: a chart's sheet holds every step of its walkthrough; DG-539: a whiteboard's
     // holds the whole board and its steps' words.
     drawing: async (scene, signal) =>

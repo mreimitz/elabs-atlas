@@ -2,7 +2,7 @@
 // bytes, so a silent generator change fails. To write a new version after a deliberate change,
 // add a `-v3` file (keep `-v2` until no test reads it); never overwrite `-v2` to make this pass.
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
@@ -209,4 +209,36 @@ test("assertBoard rejects broken boards", () => {
 test("fixture seeds: representative is 40 and stress is 41", () => {
   assert.equal(SEEDS.representative, 40);
   assert.equal(SEEDS.stress, 41);
+});
+
+test("every board in the fixture folder loads with the DG-533 parser", async () => {
+  const files = (await readdir(dir)).filter((f) => f.endsWith(".yaml")).sort();
+  assert.ok(files.includes("study-x.yaml") && files.length >= 4, String(files));
+  for (const file of files)
+    assert.deepEqual(problems(await readFile(dir + file, "utf8")), [], file);
+});
+
+// DG-544 S5: the paired study's two content sets differ only in words, so neither editor gets
+// an easier board. Ids, types, boxes, colors, members and connector ends must match exactly.
+test("study content sets X and Y share every id, type, box and link", async () => {
+  const words = new Set(["title", "text", "label"]);
+  const shapeOf = (board) =>
+    JSON.parse(JSON.stringify(board, (k, v) => (words.has(k) ? undefined : v)));
+  const [x, y] = await Promise.all(
+    ["study-x.yaml", "study-y.yaml"].map(async (f) =>
+      parse(await readFile(dir + f, "utf8")),
+    ),
+  );
+  assert.deepEqual(shapeOf(x), shapeOf(y));
+  assert.notEqual(x.title, y.title);
+  const texts = (b) =>
+    b.objects.filter((o) => o.type === "sticky").map((o) => o.text);
+  assert.equal(texts(x).length, 11);
+  assert.equal(new Set([...texts(x), ...texts(y)]).size, 22, "words differ");
+  for (const b of [x, y]) {
+    const wrong = b.objects.find((o) => o.id === "t4-wrong");
+    assert.equal(wrong.to.object, "t4-c", "task 4 starts on the wrong target");
+    const group = b.objects.find((o) => o.type === "group");
+    assert.equal(group.members.length, 4);
+  }
 });

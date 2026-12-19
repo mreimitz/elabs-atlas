@@ -1,0 +1,140 @@
+# Atlas whiteboard: paired first-use study, content set X (an online shop order).
+# DG-544 S5. Set X and set Y share every id, type, box and color; only the words differ.
+# The facilitator imports a fresh copy before each participant (study kit in RS-40 outputs).
+whiteboard: 1
+title: Study board X
+style: { line: clean, pattern: solid }
+objects:
+  - id: f-t1
+    type: frame
+    title: "Task 1"
+    box: { x: 0, y: 0, w: 1400, h: 420 }
+    members: [t1-hint]
+  - id: f-t2
+    type: frame
+    title: "Task 2"
+    box: { x: 1500, y: 0, w: 1400, h: 420 }
+    members: [t2-hint]
+  - id: f-t3
+    type: frame
+    title: "Task 3"
+    box: { x: 0, y: 520, w: 1400, h: 640 }
+    members: [t3-hint, t3-n1, t3-n2, t3-n3, t3-n4, t3-n5, t3-n6, t3-n7, t3-n8]
+  - id: f-t4
+    type: frame
+    title: "Task 4"
+    box: { x: 1500, y: 520, w: 1400, h: 640 }
+    members: [t4-hint, t4-a, t4-b, t4-c]
+  - id: f-t5
+    type: frame
+    title: "Task 5"
+    box: { x: 0, y: 1260, w: 1400, h: 520 }
+    members: [t5-hint, t5-s1, t5-s2, t5-s3, t5-box]
+  - id: t1-hint
+    type: text
+    box: { x: 40, y: 40, w: 600, h: 60 }
+    text: "Build the flow in this frame."
+  - id: t2-hint
+    type: text
+    box: { x: 1540, y: 40, w: 600, h: 60 }
+    text: "Paste the prepared notes and images in this frame."
+  - id: t3-hint
+    type: text
+    box: { x: 40, y: 560, w: 600, h: 60 }
+    text: "Tidy these eight notes."
+  - id: t3-n1
+    type: sticky
+    box: { x: 60, y: 640, w: 160, h: 160 }
+    text: Cart saved
+    color: note-1
+  - id: t3-n2
+    type: sticky
+    box: { x: 330, y: 700, w: 160, h: 160 }
+    text: Coupon used
+    color: note-2
+  - id: t3-n3
+    type: sticky
+    box: { x: 610, y: 620, w: 160, h: 160 }
+    text: Stock low
+    color: note-3
+  - id: t3-n4
+    type: sticky
+    box: { x: 930, y: 690, w: 160, h: 160 }
+    text: Gift wrap
+    color: note-1
+  - id: t3-n5
+    type: sticky
+    box: { x: 130, y: 900, w: 160, h: 160 }
+    text: Address changed
+    color: note-2
+  - id: t3-n6
+    type: sticky
+    box: { x: 420, y: 960, w: 160, h: 160 }
+    text: Invoice sent
+    color: note-3
+  - id: t3-n7
+    type: sticky
+    box: { x: 700, y: 870, w: 160, h: 160 }
+    text: Return asked
+    color: note-1
+  - id: t3-n8
+    type: sticky
+    box: { x: 1030, y: 940, w: 160, h: 160 }
+    text: Review left
+    color: note-2
+  - id: t4-hint
+    type: text
+    box: { x: 1540, y: 560, w: 600, h: 60 }
+    text: "One connector points to the wrong step."
+  - id: t4-a
+    type: shape
+    shape: rect
+    box: { x: 1600, y: 760, w: 220, h: 120 }
+    label: Checkout
+  - id: t4-b
+    type: shape
+    shape: rect
+    box: { x: 2000, y: 760, w: 220, h: 120 }
+    label: Payment
+  - id: t4-c
+    type: shape
+    shape: rect
+    box: { x: 2400, y: 760, w: 220, h: 120 }
+    label: Shipping
+  - id: t4-wrong
+    type: connector
+    from: { object: t4-a, anchor: right }
+    to: { object: t4-c, anchor: left }
+    arrow: end
+  - id: t4-right
+    type: connector
+    from: { object: t4-b, anchor: right }
+    to: { object: t4-c, anchor: left }
+    arrow: end
+  - id: t5-hint
+    type: text
+    box: { x: 40, y: 1300, w: 600, h: 60 }
+    text: "Move this group, then undo the move."
+  - id: t5-s1
+    type: sticky
+    box: { x: 120, y: 1560, w: 160, h: 160 }
+    text: Picker
+    color: note-3
+  - id: t5-s2
+    type: sticky
+    box: { x: 340, y: 1560, w: 160, h: 160 }
+    text: Packer
+    color: note-3
+  - id: t5-s3
+    type: sticky
+    box: { x: 560, y: 1560, w: 160, h: 160 }
+    text: Courier
+    color: note-3
+  - id: t5-box
+    type: shape
+    shape: rect
+    box: { x: 120, y: 1400, w: 600, h: 120 }
+    label: Warehouse
+  - id: t5-group
+    type: group
+    members: [t5-box, t5-s1, t5-s2, t5-s3]

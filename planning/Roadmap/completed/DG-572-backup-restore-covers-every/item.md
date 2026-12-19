@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Backup restore covers every content kind"
 description: "The nightly backup and the operator restore tool carry every kind of content an installation holds, with the full review history, and a failed restore test raises an alert, so a recovery loses nothing a person saved."
 tags: ["roadmap", "DG-572"]
-timestamp: "2026-12-07T23:32:03Z"
-status: "active"
+timestamp: "2026-12-19T13:50:17Z"
+status: "done"
 mcp: "n/a: operations tooling, no hosted capability"
 ---
 
@@ -24,7 +24,7 @@ DG-80 delivered backups, a restore tool and a restore job for documents and thei
 - [x] A restore tool covering blocks, images, comments, tags, publications, proposals, folder requests and theme artwork
 - [x] Restore and import of charts, stories and whiteboards, including an owned chart's parent link
 - [x] The recovery-test alert from DG-81: a missed or failed restore test alerts the named recipients
-- [ ] Everything else a person saved comes back: design defaults (C6a), chart conversion links (C6b), a manifest that tells a missing part from an empty one (C6c), catalog icons (C7a) and catalog history (C7b)
+- [x] Everything else a person saved comes back: design defaults (C6a), chart conversion links (C6b), a manifest that tells a missing part from an empty one (C6c), catalog icons (C7a) and catalog history (C7b)
 
 ## Linked research
 

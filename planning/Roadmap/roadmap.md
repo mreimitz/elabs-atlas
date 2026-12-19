@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T13:32:44Z"
+timestamp: "2026-12-19T13:50:18Z"
 status: "active"
 ---
 
@@ -70,11 +70,10 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `planned`
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `active`
 * [DG-532-whiteboard-editor-study](DG-532-whiteboard-editor-study/item.md) — Whiteboard editor study and foundation decision · `active`
-* [DG-543-whiteboard-merge](DG-543-whiteboard-merge/item.md) — Whiteboard merge and consolidation · `planned`
+* [DG-543-whiteboard-merge](DG-543-whiteboard-merge/item.md) — Whiteboard merge and consolidation · `active`
 * [DG-544-whiteboard-launch-acceptance](DG-544-whiteboard-launch-acceptance/item.md) — Whiteboard launch acceptance · `planned`
 * [DG-557-chart-conversion](DG-557-chart-conversion/item.md) — One-time conversion of existing charts · `active`
 * [DG-567-whiteboard-stale-proposal-combine](DG-567-whiteboard-stale-proposal-combine/item.md) — Combine a stale whiteboard proposal · `planned`
-* [DG-572-backup-restore-covers-every](DG-572-backup-restore-covers-every/item.md) — Backup restore covers every content kind · `active`
 * [DG-578-convert-service-image-in](DG-578-convert-service-image-in/item.md) — Convert service image in every release · `active`
 * [DG-583-table-formula-module](DG-583-table-formula-module/item.md) — Formula columns in tables · `planned`
 * [DG-585-table-editor](DG-585-table-editor/item.md) — Table editor · `planned`
@@ -578,6 +577,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-57-atlas-server](completed/DG-57-atlas-server/item.md) — Production server and shared service boundaries · `done`
 * [DG-570-approved-design-drafts-leave](completed/DG-570-approved-design-drafts-leave/item.md) — Approved design drafts leave the Personal list · `done`
 * [DG-571-document-design-print-roles](completed/DG-571-document-design-print-roles/item.md) — Document design print roles · `done`
+* [DG-572-backup-restore-covers-every](completed/DG-572-backup-restore-covers-every/item.md) — Backup restore covers every content kind · `done`
 * [DG-573-design-releases-without-limit](completed/DG-573-design-releases-without-limit/item.md) — A design can be released any number of times · `done`
 * [DG-574-chart-owned-by-parent](completed/DG-574-chart-owned-by-parent/item.md) — Charts owned by a document, story or whiteboard · `done`
 * [DG-575-story-pdf-slide-embeds](completed/DG-575-story-pdf-slide-embeds/item.md) — Story PDF draws what is placed on a slide · `done`

@@ -483,6 +483,7 @@
 * [Production server and shared service boundaries](DG-57-atlas-server/) - Browse production server and shared service boundaries.
 * [Approved design drafts leave the Personal list](DG-570-approved-design-drafts-leave/) - Browse approved design drafts leave the personal list.
 * [Document design print roles](DG-571-document-design-print-roles/) - Browse document design print roles.
+* [Backup restore covers every content kind](DG-572-backup-restore-covers-every/) - Browse backup restore covers every content kind.
 * [A design can be released any number of times](DG-573-design-releases-without-limit/) - Browse a design can be released any number of times.
 * [Charts owned by a document, story or whiteboard](DG-574-chart-owned-by-parent/) - Browse charts owned by a document, story or whiteboard.
 * [Story PDF draws what is placed on a slide](DG-575-story-pdf-slide-embeds/) - Browse story pdf draws what is placed on a slide.

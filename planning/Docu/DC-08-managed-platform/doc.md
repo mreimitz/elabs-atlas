@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-19T11:02:41Z"
+timestamp: "2026-12-19T13:50:17Z"
 status: "current"
 ---
 
@@ -3469,6 +3469,22 @@ Completed 2026-12-18. Roadmap item: [DG-570](/Roadmap/completed/DG-570-approved-
 - `server/managed/archived-drafts.mjs`
 - `server/managed/read-services.mjs`
 - `server/managed/read-models.mjs`
+
+### DG-572 — Backup restore covers every content kind
+
+Completed 2026-12-19. Roadmap item: [DG-572](/Roadmap/completed/DG-572-backup-restore-covers-every/item.md).
+
+**Shipped:** The nightly backup carries the full review history and the operator restore tool brings back every content kind a person saved: the texts of all 13 kinds, pictures, blocks, tags, comments, theme artwork, publications, proposals, folder requests, proposal comment threads, design defaults, chart conversion records, catalog icons and catalog history; the import command takes charts, stories and whiteboards; the manifest tells a missing part from an empty one; a missed or failed restore test fires the restore-test alert (C6a 5614b1542, C6b bab4323fe, C6c 777ad3cca, C7a 1d9529000, C7b 77b5f6fcf; DB suite managed-restore-details 5/5 on 77b5f6fcf)
+
+**Planned vs delivered:** Scope widened on 2026-12-19 (repo lead, under the owner's delegation) to a fifth milestone: design defaults, chart conversion links, the manifest's part list, catalog icons and catalog history (C6a-C7b); the restore and import of charts, stories and whiteboards came over from DG-574; Two privacy faults in the restore shipped by DG-80 were found and fixed first (a private draft named the operator as author; Personal-area content could land in a team folder), and three more during the work (C3b, C5)
+
+**Known gaps:** hosted_catalog_sources are not restored: an administrator puts the source files back; Shared with me arrangements (shared_arrangement_folders, shared_placements) are not restored, by decision: sharing is not restored; table rows are owned by DG-594; Live restore drills, the alert on Azure and its email delivery, and the restore-test cadence (90 days is a placeholder) are in DG-456
+
+**Where the code lives:**
+
+- `server/managed/`
+- `scripts/restore-managed.mjs`
+- `scripts/backup-managed.mjs`
 
 ### DG-573 — A design can be released any number of times
 

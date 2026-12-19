@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Charts owned by a document, story or whiteboard"
 description: "A chart can belong to one document, story or whiteboard instead of a folder: made from inside it, readable by whoever may read that parent at the revision it pins, kept out of the library, and carried along when the parent is moved, trashed, restored, copied, published or backed up. Move to library turns an owned chart into a folder chart and Make a local copy makes an owned copy of a library chart; neither changes the chart's text."
 tags: ["roadmap", "DG-574"]
-timestamp: "2026-12-07T23:32:02Z"
+timestamp: "2026-12-19T13:50:17Z"
 status: "done"
 depends_on: ["DG-554"]
 mcp: "in-item"
@@ -41,7 +41,7 @@ Most charts in a story or report exist only for that one piece. Today each one m
 - 2026-12-07: Started. Decisions by the repo lead and this track:
   - Readers get no pin-based read permission. An owned chart is published only together with its parent (the DG-315 path), so a reader of the parent's publications, an older one included, reads exactly the chart revisions published with them.
   - The chart's owner is also always its parent's. Who wrote its earlier revisions does not change.
-  - Restore and import of charts, with the parent link, move to [DG-572](/Roadmap/DG-572-backup-restore-covers-every/item.md): both tools refuse every chart, story and whiteboard today. This item keeps the link in the backup and the operator export, and proves that the backup holds what is needed to rebuild it.
+  - Restore and import of charts, with the parent link, move to [DG-572](/Roadmap/completed/DG-572-backup-restore-covers-every/item.md): both tools refuse every chart, story and whiteboard today. This item keeps the link in the backup and the operator export, and proves that the backup holds what is needed to rebuild it.
   - Saving an owned chart in Public publishes its parent again in the same transaction. While someone else edits the parent the whole save is refused, so nobody's work is overwritten ('Refuse until editing ends', owner decision of 2026-10-25).
   - Product call (charts track): an owned chart is not put in the Trash by itself. It is moved to the library first, then to the Trash. The refusal says so in the app and over MCP and names the parent when the person may read it: "This chart belongs to <parent title>. Move it to the library first, then move it to the Trash." If people find the two steps annoying, deleting an unused owned chart directly becomes its own item.
   - Private copies: a copy does not duplicate the charts. It shows the original's published charts until its author makes a local copy of one. The first approved change puts that chart into the original as a new chart; the one it replaces stays with the original, with its history. Later approvals from the same copy change that new chart. When both sides changed it, the approved state becomes current and the other stays in its history. Another person's copy brings a new chart of its own.

@@ -1,4 +1,5 @@
 import { useDiagramStyle } from "../style/react-style";
+import { profileShape } from "../style/profile-paint";
 import {
   FlowEdgePath,
   EdgeLabelRenderer,
@@ -179,18 +180,20 @@ export function VisualFlowEdge({
   const { visual: profile } = useDiagramStyle();
   const fixed = !profile.ground.followTheme;
   const paint = profile.flows[data?.solid ? "data" : "control"];
+  // DG-550: width and dash as the profile, or a theme's look under the app's colours, set them.
+  const shape = profileShape(profile).flows[data?.solid ? "data" : "control"];
   if (!data) return null;
   return (
     <>
       <FlowEdgePath
         path={data.path}
         stroke={fixed ? paint.stroke : "var(--muted-foreground)"}
-        strokeWidth={fixed ? paint.width : 1.5}
+        strokeWidth={shape.width ?? 1.5}
         strokeDasharray={
-          fixed
-            ? paint.dash === "none"
+          shape.dash
+            ? shape.dash === "none"
               ? undefined
-              : paint.dash
+              : shape.dash
             : data.solid
               ? undefined
               : "6 4"

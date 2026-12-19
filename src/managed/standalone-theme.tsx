@@ -9,7 +9,8 @@
  * (`loadDiagramTheme`), so a theme draft reaches no diagram until it is
  * approved. A name that is no published theme (a vendor's brand family, `theme: base`) resolves
  * to base, the corporate default, and adds no element. A read that fails draws the default: the
- * canvas never fails for its theme.
+ * canvas never fails for its theme. DG-550: a hosted diagram's canvas waits for that read, so a
+ * themed diagram never draws the default look first.
  */
 import { useEffect, useState, type ReactNode } from "react";
 import type { EffectiveTheme } from "../spec/theme-resolution.mjs";
@@ -88,29 +89,71 @@ export function standaloneThemeFor(
   return loadStandaloneTheme(client(), name, resolve);
 }
 
-/** The shown diagram's standalone theme, null until it is read (the default draws meanwhile). */
-export function useStandaloneTheme(): EffectiveTheme | null {
+/** How long a hosted diagram's canvas waits for its theme before it draws the default. */
+const HOLD_AT_MOST_MS = 3_000;
+
+/**
+ * The shown diagram's standalone theme, and whether its canvas waits for it (`held`). DG-550: a
+ * hosted diagram draws nothing until its theme is read (at most `HOLD_AT_MOST_MS`, then the
+ * default), so a themed diagram never shows the default look first. While a changed `theme:` is
+ * read, the theme already drawn stays, so an edit does not blink; another diagram, or a first
+ * name after none, waits.
+ */
+function useStandaloneThemeRead(): {
+  theme: EffectiveTheme | null;
+  held: boolean;
+} {
   const path = useDiagram((s) => s.path);
   const name = useDiagram((s) => s.drawn.ast?.theme ?? null);
   const key = `${path ?? ""}\u0000${name ?? ""}`;
+  const managed = isManagedPath(path);
   const [shown, setShown] = useState<{
     key: string;
+    path: string | null;
+    name: string | null;
     theme: EffectiveTheme | null;
   } | null>(null);
+  const [waited, setWaited] = useState<string | null>(null);
   useEffect(() => {
     let live = true;
     void standaloneThemeFor(path, name).then((theme) => {
-      if (live) setShown({ key, theme });
+      if (live) setShown({ key, path, name, theme });
     });
     return () => {
       live = false;
     };
   }, [key, path, name]);
-  return shown?.key === key ? shown.theme : null;
+  const settled = shown?.key === key;
+  useEffect(() => {
+    if (!managed || settled) return;
+    const timer = setTimeout(() => setWaited(key), HOLD_AT_MOST_MS);
+    return () => clearTimeout(timer);
+  }, [key, managed, settled]);
+  if (!managed) return { theme: null, held: false };
+  if (settled) return { theme: shown.theme, held: false };
+  if (shown && shown.path === path && shown.name)
+    return { theme: shown.theme, held: false };
+  return { theme: null, held: waited !== key };
 }
 
-/** Draws `children` (the shown diagram's own canvas, never the shell) under its own theme. */
+/** The shown diagram's standalone theme, null until it is read. */
+export function useStandaloneTheme(): EffectiveTheme | null {
+  return useStandaloneThemeRead().theme;
+}
+
+/**
+ * Draws `children` (the shown diagram's own canvas, never the shell) under its own theme; a
+ * hosted diagram's canvas waits for that theme (`useStandaloneThemeRead`).
+ */
 export function StandaloneThemeScope({ children }: { children: ReactNode }) {
-  const theme = useStandaloneTheme();
+  const { theme, held } = useStandaloneThemeRead();
+  if (held)
+    return (
+      <div
+        data-slot="standalone-theme-pending"
+        aria-busy="true"
+        className="h-full w-full"
+      />
+    );
   return <ContentThemeScope theme={theme}>{children}</ContentThemeScope>;
 }

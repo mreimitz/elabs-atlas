@@ -2,6 +2,61 @@
 
 ## 2026-12-19
 
+### Plan: the look draws under the application's theme (lead decision 2026-12-19)
+
+The lead held the retirement: with `followTheme` only `pills.enabled` draws, so the goal ("a
+theme changes how its diagrams look and not only their colours") is not met in this edition.
+Decision (lead, under the owner's repo delegation, in this item): under `followTheme` colours keep
+following the application's theme, and every non-colour look field draws from the theme's look;
+no first paint in the default look; D2 proves a non-colour field. D1 stays green.
+
+- **Design A, chosen: only what the theme's look writes.** The profiles a theme's look is merged
+  into carry that look (a symbol key, so no snapshot, schema or JSON sees it). Under
+  `followTheme` a visual node or edge draws a non-colour field from it when the theme sets it and
+  keeps today's drawing when it does not; a fixed profile draws the whole profile as today. A
+  diagram on a theme without a look draws exactly as before, so D1 holds by construction.
+- **Design B, rejected: draw the merged profile's non-colour fields.** The shipped values
+  (radius 8, title weight 600, data width 2, ...) are not what the followTheme drawing uses
+  today, so every diagram would move and D1 would fail.
+- **Scope: the visual lens.** Its readers are `lane-panel-node.tsx` (zone radius, accent height),
+  `capability-box-node.tsx` (title weight and alignment, item icons and bullets),
+  `visual-flow-edge.tsx` and `build-visual-graph.ts` (flow width, dash, marker, arrowheads); pills
+  already draw. The technical lens draws no profile field but colours: its zones take their
+  radius from their kind (a cloud account rounder than an on-premises site) and its lines their
+  dash from the flow's style, so one look radius or dash would erase that meaning. Recorded as a
+  gap for the lead, not built.
+- **First paint:** `StandaloneThemeScope` holds a hosted diagram's canvas until its theme is
+  read (at most 3 s, then the default), and keeps the theme drawn while a changed `theme:` is
+  read, so an edit does not blink.
+- **Checks, each failing without its fix:**
+  - unit (`theme-diagram-look.test.mjs`): a followTheme profile with a theme look draws the look's
+    radius, title weight and flow width; without a look nothing; a fixed profile its own values.
+  - unit (`standalone-diagram-theme.test.mjs`): a named theme whose read is pending draws nothing,
+    then the theme once read.
+  - walk (`themeDiagramLookChecks`): the theme also sets the visual lane radius to 0 and the data
+    flow width to 5; the lane panel's radius and the flow's stroke width differ between the
+    default and themed standalone diagrams and between the two slide pictures; the themed
+    diagram's first draw shows no pill.
+- **Run:** the two unit files, `audit-ui`, ESLint and Prettier on the touched files, then
+  `pnpm gate --walk -- --only visualRoundTripWalk,themedDiagramWalk`. Fail: any check red.
+
+### Result: the look draws under the application's theme
+
+- Unit: `theme-diagram-look.test.mjs` 11/11 and `standalone-diagram-theme.test.mjs` 6/6; each new
+  test fails with the product files at main (look test: AssertionError; hold test: the canvas drew
+  before the read). The tests reaching the changed readers pass (visual-layout, card-lazy-boundary,
+  visual-label-mode, visual-lens-legacy-parity, visual-protocols, visual-figures,
+  visual-sole-member, publish-snapshot). Typecheck, ESLint, Prettier and `audit-ui` clean.
+- Walk: `visualRoundTripWalk` (D1) green; `themedDiagramWalk` green in 178 s: first draw 0 pills,
+  default radius 4px and flows 1.5px, themed radius 0px and flows 5px, the themed slide picture
+  square with 5-pixel flows and the control's neither.
+- Each new walk check fails without its fix: without any product change, "never draws the default
+  look first" (1 pill group at first draw); without the shape change, the standalone radius and
+  width check (themed radius 4px, flows 1.5px) and, with that check skipped in a throwaway copy,
+  the picture check (a rounded lane, 0 wide flows).
+- Gap: the technical lens still draws no non-colour look field (see the plan); it is the lead's
+  call whether it needs an item.
+
 ### Plan: the owed walk (D1, D2)
 
 - **Finding before building D2.** Both shipped profiles have `ground.followTheme: true`, and every

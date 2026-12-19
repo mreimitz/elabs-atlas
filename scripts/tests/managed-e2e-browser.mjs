@@ -87217,12 +87217,15 @@ function pdfMagentaFills(pdf) {
 /**
  * DG-550 (D2): a theme's diagram look reaches a standalone diagram naming the theme and one on a
  * slide of a story whose design names it, and no other diagram. The theme of themedDiagramWalk
- * turns the visual lens's process pills off (`diagram.visual.pills.enabled: false`). One
+ * turns the visual lens's process pills off (`diagram.visual.pills.enabled: false`), squares its
+ * lane panels (`zones.radius: 0`) and draws its data flows 5 pixels wide, while its colours follow
+ * the application's theme. A themed diagram's first draw is already in the theme's look. One
  * architecture diagram whose box carries the process `replication` is saved twice, once naming
  * the theme; a story on the theme's design and one on a design whose theme is the same but for
  * the diagram look each draw it on a slide in the visual lens. The pills show in the visual lens
  * of the diagram without the theme and in the control story's picture; they show in neither the
- * themed diagram nor the themed story's picture.
+ * themed diagram nor the themed story's picture; the same holds for the lane radius and the
+ * flow width.
  */
 async function themeDiagramLookChecks(
   { admin },
@@ -87341,17 +87344,30 @@ async function themeDiagramLookChecks(
       .not.toHaveCount(0, { timeout: 30000 })
       .catch(() => undefined);
   };
+  // The look's non-colour fields as drawn: the first lane panel's corner, the data flows' width.
+  const shape = () =>
+    admin.evaluate(() => {
+      const pane = document.querySelector('[data-lens-pane="visual"]');
+      const lane = pane?.querySelector('[data-slot="lane-panel"]');
+      return {
+        radius: lane ? getComputedStyle(lane).borderTopLeftRadius : null,
+        widths: [
+          ...(pane?.querySelectorAll(".react-flow__edge-path") ?? []),
+        ].map((path) => getComputedStyle(path).strokeWidth),
+      };
+    });
   await openVisual(plain.id);
   const plainPills = await admin.locator(PILLS).count();
   const plainBoxes = await admin.locator(BOXES).count();
+  const plainShape = await shape();
   check(
     `${who}: the visual lens of a diagram on the default theme shows its box's process as a pill (DG-550)`,
     plainBoxes > 0 && plainPills > 0,
     `${plainBoxes} boxes, ${plainPills} pill groups`,
   );
   await openVisual(themed.id);
+  // The canvas waits for its theme, so its first draw is already in the theme's look.
   const firstPills = await admin.locator(PILLS).count();
-  // The theme is read after the canvas first draws, as for the illustration naming it above.
   await expect
     .poll(() => admin.locator(PILLS).count(), { timeout: 30000 })
     .toBe(0)
@@ -87362,6 +87378,22 @@ async function themeDiagramLookChecks(
     `${who}: the visual lens of a diagram naming the theme draws the theme's look: no process pill (DG-550)`,
     themedBoxes > 0 && themedPills === 0,
     `${themedBoxes} boxes, ${themedPills} pill groups (${firstPills} at first draw)`,
+  );
+  check(
+    `${who}: a diagram naming the theme never draws the default look first: no pill at its first draw (DG-550)`,
+    firstPills === 0 && themedBoxes > 0,
+    `${firstPills} pill groups at first draw`,
+  );
+  const themedShape = await shape();
+  check(
+    `${who}: the visual lens of a diagram naming the theme draws the look's lane radius and flow width under the application's colours (DG-550)`,
+    plainShape.radius !== "0px" &&
+      themedShape.radius === "0px" &&
+      plainShape.widths.length > 0 &&
+      !plainShape.widths.includes("5px") &&
+      themedShape.widths.length > 0 &&
+      themedShape.widths.every((width) => width === "5px"),
+    `default: radius ${plainShape.radius}, flows ${plainShape.widths.join(" ") || "none"}; themed: radius ${themedShape.radius}, flows ${themedShape.widths.join(" ") || "none"}`,
   );
 
   // A story's slide draws its diagram as a picture: the process is a word in that picture's SVG.
@@ -87386,12 +87418,31 @@ async function themeDiagramLookChecks(
     looklessCount > 0,
     `${looklessCount} pills "${PROCESS}" in ${looklessSvg.length} characters`,
   );
+  // The lane panel's tag and the flows' declared widths, as the picture holds them.
+  const pictureShape = (svg) => ({
+    lane: svg.match(/<div[^>]*data-slot="lane-panel"[^>]*>/)?.[0] ?? "",
+    wide: svg.match(/stroke-width:\s*5(?:px)?\b/g)?.length ?? 0,
+  });
+  // The picture inlines each element's computed style and leaves out a corner of 0.
+  const square = (tag) => !/radius:\s*(?:[1-9]|0?\.\d*[1-9])/.test(tag);
   const themedSvg = await pictureText(themedStory.id);
   const themedCount = pills(themedSvg);
   check(
     `${who}: a story on the theme's design draws the same diagram on its slide in the theme's look: no process pill (DG-550)`,
     themedSvg.length > 0 && themedCount === 0 && themedSvg.includes("Kept"),
     `${themedCount} pills "${PROCESS}" in ${themedSvg.length} characters; box title ${themedSvg.includes("Kept")}`,
+  );
+  const looklessShape = pictureShape(looklessSvg);
+  const themedShapeSvg = pictureShape(themedSvg);
+  check(
+    `${who}: the slide's picture of the diagram on the theme's design has the look's square lanes and 5-pixel flows; the control's has neither (DG-550)`,
+    themedShapeSvg.lane !== "" &&
+      square(themedShapeSvg.lane) &&
+      themedShapeSvg.wide > 0 &&
+      looklessShape.lane !== "" &&
+      !square(looklessShape.lane) &&
+      looklessShape.wide === 0,
+    `themed: lane ${themedShapeSvg.lane.slice(0, 300)} with ${themedShapeSvg.wide} wide flows; control: lane ${looklessShape.lane.slice(0, 300)} with ${looklessShape.wide} wide flows`,
   );
 }
 
@@ -87626,11 +87677,13 @@ async function themedDiagramWalk(origin, { admin, reader }) {
         "typefaces:",
         `  Walk Face: { files: [{ file: "sha256:${fontHash}", weight: 400, style: normal }] }`,
         // DG-550 (D2): a diagram look. The shipped profiles follow the application's theme, so
-        // their colours, radii and weights are not drawn; whether the visual lens shows a box's
-        // processes as pills is drawn in every edition, so that is what the theme changes.
+        // the look's colours are not drawn; its other fields are: the visual lens shows no
+        // process pills, square lane panels and data flows five pixels wide.
         "diagram:",
         "  visual:",
         "    pills: { enabled: false }",
+        "    zones: { radius: 0 }",
+        "    flows: { data: { width: 5 } }",
         "",
       ].join("\n");
       made.push(
@@ -87671,7 +87724,7 @@ async function themedDiagramWalk(origin, { admin, reader }) {
           "theme",
           themeText
             .replace(`theme: ${themeName}\n`, `theme: ${lookless.theme}\n`)
-            .replace(/^diagram:\n {2}visual:\n {4}pills: .*\n/m, ""),
+            .replace(/^diagram:\n(?: {2,}.*\n)+/m, ""),
         ),
       );
       made.push(

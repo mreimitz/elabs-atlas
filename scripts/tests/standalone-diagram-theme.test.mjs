@@ -399,3 +399,50 @@ test("the canvas scope paints a hosted diagram's own theme and adds nothing unde
   assert.equal(plain.name, null, "the corporate default adds no element");
   assert.ok(plain.drawn);
 });
+
+test("a hosted diagram's canvas waits for its theme and never draws the default look first", async (t) => {
+  // DG-550: the walk saw a themed diagram's first paint in the default look (its pills drawn).
+  const { createRoot } = await import("react-dom/client");
+  const { act } = await import("react");
+  let open;
+  const gate = new Promise((resolve) => (open = resolve));
+  standalone.replaceStandaloneThemeResolver((...args) =>
+    gate.then(() => resolver(...args)),
+  );
+  t.after(() => standalone.replaceStandaloneThemeResolver(null));
+  standalone.configureManaged({
+    client: fakeClient([CORPORATE_THEME, EVENT], {
+      defaultName: CORPORATE_THEME.theme,
+    }),
+  });
+  standalone.diagramActions.load(
+    'diagram: "1"\ntheme: event\ntitle: Waits\nnodes:\n  - { id: a, type: service }\n',
+    `atlas:managed:${uuid(2407)}`,
+  );
+  const host = document.createElement("div");
+  document.body.append(host);
+  const app = createRoot(host);
+  t.after(async () => {
+    await act(async () => app.unmount());
+    host.remove();
+  });
+  await act(async () => {
+    app.render(
+      h(
+        standalone.StandaloneThemeScope,
+        null,
+        h("p", { "data-slot": "drawn" }, "drawn"),
+      ),
+    );
+  });
+  for (let i = 0; i < 5; i += 1)
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+  assert.equal(host.querySelector('[data-slot="drawn"]'), null);
+  assert.ok(host.querySelector('[data-slot="standalone-theme-pending"]'));
+  open();
+  for (let i = 0; i < 20; i += 1)
+    await act(() => new Promise((resolve) => setTimeout(resolve, 5)));
+  assert.ok(host.querySelector('[data-slot="drawn"]'));
+  const scope = host.querySelector('[data-slot="content-theme"]');
+  assert.equal(scope?.getAttribute("data-atlas-theme"), "event");
+});

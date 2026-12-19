@@ -7,6 +7,7 @@ import {
   cn,
 } from "@elabs-ai/components-ui";
 import { useDiagramStyle } from "../style/react-style";
+import { profileShape, type ProfileShape } from "../style/profile-paint";
 import { lazy, Suspense, useState } from "react";
 import { createPortal } from "react-dom";
 import { Network } from "lucide-react";
@@ -40,9 +41,20 @@ const BOX_LABELS = {
 const UNOWNED_STYLE_AS: ZoneOwner = "hosted";
 
 /** Read-only capability list; Alt-activation frames its members in the technical lens. */
+/** A member's icon as the drawn look asks: mono unless it says otherwise; semantic keeps lucide marks mono. */
+function iconVariant(
+  shape: ProfileShape,
+  icon: string | undefined,
+): "mono" | "brand" {
+  if (shape.itemIcon === "semantic")
+    return icon?.startsWith("lucide/") ? "mono" : "brand";
+  return shape.itemIcon ?? "mono";
+}
 export function CapabilityBoxNode({ data }: NodeProps<CapabilityBoxNodeType>) {
   const { visual: profile, hero } = useDiagramStyle();
   const fixed = !profile.ground.followTheme;
+  // DG-550: title, icon and bullet as the profile, or a theme's look under the app's colours, set.
+  const shape = profileShape(profile);
   const paint =
     profile.roles[
       hero && data.provider === hero ? "hero" : data.aside ? "generic" : "other"
@@ -186,13 +198,14 @@ export function CapabilityBoxNode({ data }: NodeProps<CapabilityBoxNodeType>) {
             data-slot="capability-box-title"
             data-member-id={soleMember?.id}
             style={
-              fixed
+              shape.titleWeight !== undefined || shape.titleAlign
                 ? {
-                    fontWeight: profile.boxes.title.weight,
-                    justifyContent:
-                      profile.boxes.title.align === "center"
+                    fontWeight: shape.titleWeight,
+                    justifyContent: shape.titleAlign
+                      ? shape.titleAlign === "center"
                         ? "center"
-                        : "start",
+                        : "start"
+                      : undefined,
                     width: "100%",
                   }
                 : undefined
@@ -209,15 +222,7 @@ export function CapabilityBoxNode({ data }: NodeProps<CapabilityBoxNodeType>) {
                 <ArchMark
                   icon={soleMember.icon}
                   size={14}
-                  variant={
-                    fixed && profile.boxes.items.icon === "semantic"
-                      ? soleMember.icon?.startsWith("lucide/")
-                        ? "mono"
-                        : "brand"
-                      : fixed
-                        ? (profile.boxes.items.icon as "mono" | "brand")
-                        : "mono"
-                  }
+                  variant={iconVariant(shape, soleMember.icon)}
                 />
               </span>
             ) : null}
@@ -289,7 +294,7 @@ export function CapabilityBoxNode({ data }: NodeProps<CapabilityBoxNodeType>) {
                       "rounded-sm border border-current px-1",
                   )}
                 >
-                  {fixed && profile.boxes.items.bullet === "ring" ? (
+                  {shape.itemBullet === "ring" ? (
                     <span
                       aria-hidden="true"
                       className="size-1.5 shrink-0 rounded-full border border-current"
@@ -298,15 +303,7 @@ export function CapabilityBoxNode({ data }: NodeProps<CapabilityBoxNodeType>) {
                   <ArchMark
                     icon={member.icon}
                     size={16}
-                    variant={
-                      fixed && profile.boxes.items.icon === "semantic"
-                        ? member.icon?.startsWith("lucide/")
-                          ? "mono"
-                          : "brand"
-                        : fixed
-                          ? (profile.boxes.items.icon as "mono" | "brand")
-                          : "mono"
-                    }
+                    variant={iconVariant(shape, member.icon)}
                     className="shrink-0"
                   />
                   <span className="text-meta min-w-0 truncate">

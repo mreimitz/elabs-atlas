@@ -242,6 +242,76 @@ test("a theme's look reaches its content theme, its key and the drawn profiles",
   assert.equal(BUILTIN_PROFILES.get("marketecture").zones.radius, 6);
 });
 
+test("under the application's theme a visual diagram draws the non-colour fields its theme's look sets", async () => {
+  const {
+    BUILTIN_PROFILES,
+    profilesWithLook,
+    THEME_LOOK,
+    profileShape,
+    resolveStyle,
+    themeBindingFor,
+    DiagramStyleProvider,
+    LanePanelNode,
+  } = await load("scripts/tests/helpers/theme-look-entry.ts");
+  const { createElement: h } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const look = Object.freeze({
+    visual: {
+      zones: { radius: 0 },
+      boxes: { title: { weight: 400 } },
+      flows: { data: { width: 5, dash: "6 5" }, control: { marker: "none" } },
+      roles: { hero: { fill: "#112233" } },
+    },
+  });
+  const styled = (profiles) =>
+    resolveStyle({ theme: themeBindingFor("light"), profiles });
+  const plain = styled(BUILTIN_PROFILES);
+  const themed = styled(
+    profilesWithLook(BUILTIN_PROFILES, look, { drawn: true }),
+  );
+  // Both lenses follow the application's theme, so no colour of the look is drawn...
+  assert.equal(themed.visual.ground.followTheme, true);
+  assert.deepEqual(themed.visual[THEME_LOOK], look.visual);
+  // ...and of the rest only what the look wrote: a field it left out keeps the lens's drawing.
+  assert.deepEqual(profileShape(plain.visual), {
+    flows: { data: {}, control: {} },
+  });
+  assert.deepEqual(profileShape(themed.visual), {
+    zoneRadius: 0,
+    titleWeight: 400,
+    flows: { data: { width: 5, dash: "6 5" }, control: { marker: "none" } },
+  });
+  // The edition's look (builtins) is merged but not drawn under the application's theme.
+  assert.equal(
+    profilesWithLook(BUILTIN_PROFILES, look).get("marketecture")[THEME_LOOK],
+    undefined,
+  );
+  assert.equal(
+    JSON.stringify(themed.visual).includes("atlas.themeLook"),
+    false,
+    "no JSON sees the record",
+  );
+  // A fixed profile draws all of its own.
+  const fixed = {
+    ...themed.visual,
+    ground: { ...themed.visual.ground, followTheme: false },
+  };
+  assert.equal(profileShape(fixed).zoneRadius, 0);
+  assert.equal(profileShape(fixed).flows.data.width, 5);
+  assert.equal(profileShape(fixed).titleAlign, fixed.boxes.title.align);
+  // A lane panel draws the look's radius; without a look, its class's radius as before.
+  const panel = (value) =>
+    renderToStaticMarkup(
+      h(
+        DiagramStyleProvider,
+        { value },
+        h(LanePanelNode, { data: { title: "Lane", role: "sources" } }),
+      ),
+    );
+  assert.match(panel(themed), /border-radius:0(px)?[;"]/);
+  assert.doesNotMatch(panel(plain), /style=/);
+});
+
 test("D3 (pack check): an edition's profiles become its base package's look", async () => {
   const visual = parseYaml(baseText("marketecture"));
   visual.profile = "edition-visual";

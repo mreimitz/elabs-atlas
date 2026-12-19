@@ -38,7 +38,7 @@ export function useResolvedStyle(ast?: ArchDiagram | null) {
         theme: themeBindingFor(theme),
         workspace,
         diagram: ast?.style,
-        profiles: profilesWithLook(BUILTIN_PROFILES, look),
+        profiles: profilesWithLook(BUILTIN_PROFILES, look, { drawn: true }),
       }),
     [theme, workspace, ast?.style, look],
   );

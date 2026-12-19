@@ -1,4 +1,5 @@
 import { useDiagramStyle } from "../style/react-style";
+import { profileShape } from "../style/profile-paint";
 import type { NodeProps } from "../compat/flow";
 import { cn } from "@elabs-ai/components-ui";
 import type { LanePanelNodeType } from "./visual-node-data";
@@ -13,6 +14,12 @@ import type { LanePanelNodeType } from "./visual-node-data";
 export function LanePanelNode({ data }: NodeProps<LanePanelNodeType>) {
   const { visual: profile } = useDiagramStyle();
   const fixed = !profile.ground.followTheme;
+  // DG-550: the radius and accent a theme's look sets draw under the application's colours too.
+  const shape = profileShape(profile);
+  const drawn = {
+    borderRadius: shape.zoneRadius,
+    borderTopWidth: shape.zoneAccentHeight,
+  };
   return (
     <div
       data-slot="lane-panel"
@@ -21,12 +28,14 @@ export function LanePanelNode({ data }: NodeProps<LanePanelNodeType>) {
           ? {
               backgroundColor: profile.roles.zone.fill,
               borderColor: profile.roles.zone.stroke,
-              borderRadius: profile.zones.radius,
-              borderTopWidth: profile.zones.accentHeight,
+              ...drawn,
               borderTopColor: profile.zones.accents[data.role],
               color: profile.roles.zone.text,
             }
-          : undefined
+          : shape.zoneRadius !== undefined ||
+              shape.zoneAccentHeight !== undefined
+            ? drawn
+            : undefined
       }
       className={cn(
         "h-full w-full rounded-lg border border-border bg-surface-muted",

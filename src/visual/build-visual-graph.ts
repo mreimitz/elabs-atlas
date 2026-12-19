@@ -1,6 +1,7 @@
 // Keep pure graph construction independent of the UI barrel and its browser-only assets.
 import { visualProtocols, visualProtocolLabelWidth } from "./visual-protocols";
 import type { StyleProfile } from "../style/types";
+import { profileShape } from "../style/profile-paint";
 import { MarkerType } from "@xyflow/react";
 import {
   LANE_HEADER_HEIGHT,
@@ -267,8 +268,10 @@ export function buildVisualGraph(
         profile && !profile.ground.followTheme
           ? profile.flows[flow.kind === "data" ? "data" : "control"]
           : undefined;
+      // DG-550: a theme's look under the app's colours may drop the marker too.
       const arrows =
-        paint?.marker !== "none" && profile?.flows.arrowheads !== "none";
+        profileShape(profile).flows[flow.kind === "data" ? "data" : "control"]
+          .marker !== "none" && profile?.flows.arrowheads !== "none";
       const protocols = visualProtocols(flow);
       const edge: VisualFlowEdgeType = {
         id: flow.id,

@@ -3,12 +3,12 @@ type: "Roadmap Item"
 title: "Editors: source, split and slides views; sorter; slot editing; box drag"
 description: "The owner's scene-2 interactions work in the real app; the Markdown after a drag–edit–reorder session differs from the original only in the intended attributes."
 tags: ["roadmap", "DG-225"]
-timestamp: "2026-11-11T08:56:59Z"
-status: "active"
+timestamp: "2026-12-19T13:51:19Z"
+status: "done"
 depends_on: ["DG-223", "DG-224", "DG-158", "DG-159", "DG-160", "DG-161", "DG-162", "DG-163", "DG-191", "DG-193", "DG-194"]
 effort: "L (5 days)"
-priority: "P1"
 mcp: "n/a: editor UI over existing story calls"
+priority: "P1"
 ---
 
 # Editors: source, split and slides views; sorter; slot editing; box drag
@@ -23,13 +23,13 @@ Realises the visual editor of P4 and P13 (sorter, slot editing, pickers, free po
 
 ## Milestones
 
-- [ ] Views and panel shell → switching views keeps the slide.
-- [ ] Sorter with thumbnails and reorder → source order changes, ids kept.
-- [ ] Slot editing → typing in the title rewrites only the `#` line.
-- [ ] Box drag/resize with snapping → exactly one line of the source changes per drop (byte-diff test).
-- [ ] Layout picker → `layout=` rewritten, orphans flagged L-003.
-- [ ] Validation tab fed by PR-1 on save → the pilot with an injected error shows it with the fix action.
-- [ ] Browser recording of the whole flow for the owner.
+- [x] Views and panel shell → switching views keeps the slide.
+- [x] Sorter with thumbnails and reorder: moved to DG-293 by owner decision S23 (amendment 2026-10-31); the studio outline reorders scenes on a route.
+- [x] Slot editing → typing in the title rewrites only the `#` line.
+- [x] Box drag/resize with snapping → exactly one line of the source changes per drop (byte-diff test).
+- [x] Layout picker → `layout=` rewritten, orphans flagged L-003.
+- [x] Validation tab fed by PR-1 on save → the pilot with an injected error shows it with the fix action.
+- [x] Browser recording of the whole flow for the owner: moved to DG-456 (pilot acceptance) as the owner's own recording.
 
 ## Linked research
 
@@ -47,7 +47,7 @@ Realises the visual editor of P4 and P13 (sorter, slot editing, pickers, free po
 
 ## Brief for the orchestrator (binding, owner 2026-10-24)
 
-Every item reads the same four documents first: [concept](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-presentation-concept.md), [template contract](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-template-contract.md), [MCP contract](../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-mcp-contract.md), [fidelity spike note](../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-fidelity-spike.md); the fixtures are in `tests/fixtures/presentations/`. Decisions are P-numbers of [the owner interview](../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-owner-interview.md).
+Every item reads the same four documents first: [concept](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-presentation-concept.md), [template contract](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-template-contract.md), [MCP contract](../../../Research/RS-18-presentation-asset-governed-slide/outputs/2026-10-24-mcp-contract.md), [fidelity spike note](../../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-fidelity-spike.md); the fixtures are in `tests/fixtures/presentations/`. Decisions are P-numbers of [the owner interview](../../../Research/RS-18-presentation-asset-governed-slide/notes/2026-10-24-owner-interview.md).
 
 - **The spike is evidence, not implementation.** `.local/review/presentations/spike/` uses the old
   colour-named tokens and hand-placed geometry. The template contract and the manifest are the
@@ -111,4 +111,3 @@ Reasons: (1) the plan's item table makes the outline's default-route view the so
 DG-164 (diagram tool set for the shared toolbar shell) and DG-165 (document block assets) are no
 longer prerequisites. The slide editor reuses the document editor parts that are already done
 (DG-158 to DG-163, DG-191, DG-193, DG-194); the two items stay separate work outside the story track.
-

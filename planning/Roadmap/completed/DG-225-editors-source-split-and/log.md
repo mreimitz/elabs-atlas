@@ -1,0 +1,31 @@
+# Editors: source, split and slides views; sorter; slot editing; box drag Update Log
+
+## 2026-12-19
+
+* **Evidence, closing proof (commit cff3d0b484 on main 77b5f6fcf)**: The four browser proofs of this item run again under the active pack and exit 0. Views 18/18 (`scripts/tests/story-editor-views-browser.mjs`, with light and dark screenshots at 1280 and 390, plain and stressed); slot editing 15 ok; box drag 14 ok; validation 14 ok. The hosted walk step `storyEditorWalk`: green on the same commit (`pnpm gate --walk -- --only storyEditorWalk`, 62 s).
+* **Milestone 1, views and panel shell**: the views proof switches Source, Split and Slides and keeps the slide and the selection; the walk step does the same in the hosted app.
+* **Milestone 2, sorter**: moved to DG-293 by owner decision S23 (amendment 2026-10-31). The amendment's check "no reorder control in the slide views once DG-293 lands" stays with DG-293, which is still active.
+* **Milestone 3, slot editing**: the slot proof and the walk step type in the title and see only the `#` line change.
+* **Milestone 4, box drag**: the box proof drops and resizes with snapping and sees exactly one source line change per drop.
+* **Milestone 5, layout picker**: the views proof and the walk step switch a layout, see only `layout=` rewritten and L-003 listed for the orphaned regions, with its fix.
+* **Milestone 6, validation tab**: the validation proof injects an orphaning layout into the pilot, saves through the server's own inspection, and lists the three L-003 entries with "Move the text into the main area" and "Show in Source".
+* **Milestone 7, recording**: moved to DG-456 (pilot acceptance), where "The owner's own recording for the story pilot is made (from DG-225)" is already listed.
+* **Binding design, idempotence on the pilot**: `scripts/tests/slide-source-edit.test.mjs` gains the pilot test. The active pack's pilot saves byte for byte (LF and CRLF). One edit of each kind (title, a region, notes, `layout=`, and a box drop on a box inserted on a pilot scene) changes only its own line. The test fails when the splice step re-serialises attributes (mutation run, then restored); 6/6 pass.
+* **Finding, dead proofs**: Since the open-repository split, none of the four browser proofs had run green, and no automated run reaches them. The views and validation harnesses read a contract fixture only the former organization pack had. The slot proof waited for a hard-coded title. Two view steps still clicked Split from Slides, where DG-413 removed it. The locked-zone press check needed a zone over the title, which no shipped design has. The harnesses now build the contract from the active pack's design with the product's icon inventory. The validation proof's server inspection uses the built content engine. A harness flag (`zoneOverTitle=1`) moves the design's first locked zone over the title's top edge, and the check itself is unchanged. The slide player's harness (`tests/story-player/slide-harness/`) still asks the pack for `presentation-contract/pilot-tree.json`, which the neutral pack lacks. That belongs to its own item and is reported to the orchestrator.
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-05. 7 milestone(s) ticked. (task board waived)
+
+## 2026-11-09
+
+* **Lead ruling, undo past the stamp**: Undoing past the save that gave a typed scene its id leaves that scene without one in the editor, and each such step stores a head with a fresh id. This stays. Undo is linear, so anything authored against the id after it appeared is undone first, and no text in the story can still name it. Giving the id back by matching text could hand a deleted scene's id to a different one, which is the fault the id pass exists to prevent. A link from outside the story to an id that an undo removed would break; nothing outside links to a scene id today (not checked beyond the story's own routes and links).
+* **Follow-up**: MCP `story_write` reaches `saveStory` and stores the text as sent, with no id pass, so a scene stays id-less until a person's next edited editor save. From reading the code and a `compilePresentation` probe; no live MCP call.
+* **Follow-up**: On a fresh server with no starter content, every story create and save answers 422 `validation-failed` with no reason in the body, and the id still stamps into the editor when the save is refused.
+* **Walk**: The story steps now set up the release's story design themselves, so each works alone with `--only`.
+* **Product fix**: A save from the story editor no longer stamps Markdown heading ids. The hosted save used the Markdown document codec for stories and story templates, so one title edit added `{#s-…}` to all 28 heading lines of the pilot story and to all 33 `#` comment lines of the brand template. That broke this item's binding acceptance ("typing in the title rewrites only the `#` line", "differs from the original only in the intended attributes") and the slide source's own rule that title and subtitle headings take no id. A story template saves as typed. A story saves as typed plus the documented id passes (`addPresentationIds`, then `addStoryIds`, in `saveCodec("story")`), which a technical ruling wired in the same change, because `server/managed/story-ids.mjs` said a save runs them and no save path did: a hand-typed scene compiled with `id: null`, so it could not be linked or addressed. They edit only the lines of elements without an id, so a fully identified story changes only the lines the person edited. A source whose front matter does not read as a map comes back unchanged, and a new id never takes one the server's text has. Stories saved earlier keep the `{#s-…}` heading ids they were given; nothing rewrites them. Opening an older story writes nothing; its first edited save adds its missing ids. A whole-text MCP `story_write` runs no pass and stays as it is. Found while making the hosted walk step `storyEditorWalk` pass.
+
+## 2026-11-06
+
+* **Owner decision**: DG-164 and DG-165 removed from the prerequisites; the slide editor reuses the finished document editor parts. Recorded in [item.md](item.md).
+
+## 2026-10-24
+
+* **Initialization**: Created roadmap item [item.md](item.md).

@@ -142,6 +142,7 @@
 * [Brand template asset, manifest, class vocabulary and `.potx` importer](DG-222-brand-template-asset-manifest/) - Browse brand template asset, manifest, class vocabulary and `.potx` importer.
 * [Slide renderer: static renderer with Atlas stepping and the slide scene adapter](DG-223-renderer-on-reveal-js/) - Browse slide renderer: static renderer with atlas stepping and the slide scene adapter.
 * [Embeds and parts: diagram modes, document parts, presentation parts](DG-224-embeds-and-parts-diagram/) - Browse embeds and parts: diagram modes, document parts, presentation parts.
+* [Editors: source, split and slides views; sorter; slot editing; box drag](DG-225-editors-source-split-and/) - Browse editors: source, split and slides views; sorter; slot editing; box drag.
 * [Export and visual gate: server-side PDF and thumbnails, measured rules](DG-226-export-and-visual-gate/) - Browse export and visual gate: server-side pdf and thumbnails, measured rules.
 * [Story MCP tools, story facade and authoring skill](DG-227-mcp-tools-spec-guide/) - Browse story mcp tools, story facade and authoring skill.
 * [Kinds, starters, template pin and compare, migration](DG-228-kinds-starters-template-pin/) - Browse kinds, starters, template pin and compare, migration.

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-19T13:19:51Z"
+timestamp: "2026-12-19T13:51:19Z"
 status: "current"
 ---
 
@@ -195,6 +195,21 @@ Completed 2026-12-02. Roadmap item: [DG-224](/Roadmap/completed/DG-224-embeds-an
 **Where the code lives:**
 
 - `src/managed/`
+
+### DG-225 — Editors: source, split and slides views; sorter; slot editing; box drag
+
+Completed 2026-12-19. Roadmap item: [DG-225](/Roadmap/completed/DG-225-editors-source-split-and/item.md).
+
+**Shipped:** The story editor's source, split and slides views keep the slide and the selection; typing in a slot rewrites only that line; a box drop rewrites only that box's line; the layout picker rewrites layout= and flags orphaned regions L-003 with a fix; the Validation tab lists the save's diagnostics with fix actions. Evidence: commit cff3d0b484, the four browser proofs (views 18/18, slot, box, validation) and storyEditorWalk green; the pilot idempotence test in slide-source-edit.test.mjs.
+
+**Planned vs delivered:** The sorter with thumbnails and reorder moved to DG-293 (owner decision S23, amendment 2026-10-31); its 'no reorder control in the slide views' check stays with DG-293.; The owner's browser recording moved to DG-456 (pilot acceptance).; The closing proof found the item's four browser proofs had not run green since the open-repository split; they were repaired to read the active pack's design, and the locked-zone check gets its overlap from a harness flag because no shipped design puts a locked zone over a title.
+
+**Known gaps:** The four browser proofs are not part of any automated run; the hosted walk step storyEditorWalk is the one that runs.
+
+**Where the code lives:**
+
+- `src/story-editor/`
+- `src/story/slide-source-edit.ts`
 
 ### DG-228 — Kinds, starters, template pin and compare, migration
 

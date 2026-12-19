@@ -9,6 +9,7 @@ import {
   singleHeader,
 } from "./transport.mjs";
 import { readJsonBody, requireJsonContentType } from "./body.mjs";
+import { validateRequest } from "../service-context.mjs";
 import { referenceItemDirective } from "../mcp/document-tools.mjs";
 import {
   UUID,
@@ -218,6 +219,29 @@ export function proposalAdapter({
               input,
               ifMatch,
               ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+              requestId,
+            }),
+        }
+      : {}),
+    // Optional (DG-611): without the folder design-system publish the route is 503. The body
+    // names the package draft revision; the package is both the target and the submitted document.
+    ...(typeof reviewServices.publishFolderSystem === "function"
+      ? {
+          publishFolderSystem: ({
+            actor,
+            systemId,
+            input,
+            idempotencyKey,
+            requestId,
+          }) =>
+            reviewServices.publishFolderSystem({
+              actor,
+              input: {
+                ...input,
+                targetDocumentId: systemId,
+                submittedDocumentId: systemId,
+              },
+              idempotencyKey,
               requestId,
             }),
         }
@@ -574,6 +598,48 @@ const combineWhiteboardProposal = (context) => {
         requestId,
       }),
     }),
+  )({
+    ...context,
+    dependencies: {
+      ...context.dependencies,
+      writes: usable ? proposals : undefined,
+    },
+  });
+};
+
+/**
+ * POST /api/v1/design-systems/{system}/publish (publishFolderDesignSystem, DG-611, owner
+ * decision 2026-12-19): strict PublishFolderDesignSystem `{submittedRevisionId,
+ * expectedPublicationId, summary}` for a design system in a Personal or team folder, with a
+ * required Idempotency-Key and no If-Match (nothing was submitted yet, so there is no proposal
+ * ETag to name). The review service submits the package draft to itself and approves it in one
+ * transaction; who may is the policy's reviewer rule (its owner, or whoever may edit its folder
+ * and every changed member's folder). 201 PublicPublication with the approved proposal's ETag;
+ * an official or Public package is 400. An adapter without `publishFolderSystem` is 503.
+ */
+const publishFolderDesignSystem = (context) => {
+  const proposals = context.dependencies?.proposals;
+  const usable =
+    proposals &&
+    typeof proposals.publishFolderSystem === "function" &&
+    ADAPTER_METHODS.every((name) => typeof proposals[name] === "function");
+  return protectedWrite(
+    {
+      status: 201,
+      ifMatch: "forbidden",
+      idempotency: "required",
+      mapError: approvalError,
+    },
+    async ({ actor, params, body, idempotencyKey, requestId, writes }) => {
+      const { value, etag } = await writes.publishFolderSystem({
+        actor,
+        systemId: params.system,
+        input: validateRequest("PublishFolderDesignSystem", body),
+        idempotencyKey,
+        requestId,
+      });
+      return { body: value, etag };
+    },
   )({
     ...context,
     dependencies: {
@@ -1134,6 +1200,13 @@ export const proposalRoutes = defineRoutes([
     path: "/api/v1/proposals/{proposalId}/whiteboard-combine",
     maxBodyBytes: PROPOSAL_BODY_BYTES,
     handler: combineWhiteboardProposal,
+  },
+  {
+    name: "design-systems-publish",
+    method: "POST",
+    path: "/api/v1/design-systems/{system}/publish",
+    maxBodyBytes: PROPOSAL_BODY_BYTES,
+    handler: publishFolderDesignSystem,
   },
   {
     name: "publications-list",

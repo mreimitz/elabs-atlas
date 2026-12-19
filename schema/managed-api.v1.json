@@ -7464,6 +7464,116 @@
         }
       }
     },
+    "/api/v1/design-systems/{system}/publish": {
+      "post": {
+        "operationId": "publishFolderDesignSystem",
+        "summary": "publish a folder design system in place",
+        "description": "DG-611 (owner decision 2026-12-19, RS-50): publishes the next version of a design system that lives in a Personal or team folder, without review. The package's owner of record, or whoever may edit its folder and the folder of every member design the version changes, may publish (the policy reviewer rule for folder design systems); anyone else is refused and nothing is written. The Idempotency-Key is required: a retry with the same key and body answers the same publication; the same key with another body is 409 conflict. If-Match is refused: no proposal exists yet. A package in the Design area or in a Public folder is 400 invalid-request and keeps its review (submitProposal, then approveProposal); a stale expectedPublicationId is 409 as for submitProposal. The answer is the package's new PublicPublication; the member designs the version changes are published in the same transaction. Over MCP it is planned under DG-611 (x-managed-mcp.exclusions.planned, family folder-design-system).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "publication.approve",
+        "x-work-item": "DG-611",
+        "parameters": [
+          {
+            "name": "system",
+            "in": "path",
+            "required": true,
+            "description": "The design-system package's document ID (a canonical UUID).",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Authorized result.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              },
+              "ETag": {
+                "schema": {
+                  "$ref": "#/components/schemas/MutationETag"
+                },
+                "description": "Strong ETag of the approved proposal the publish recorded. Exact same-payload authorized retries replay this ETag unchanged."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPublication"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "422": {
+            "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishFolderDesignSystem"
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shared": {
       "get": {
         "operationId": "listSharedFolders",
@@ -43908,6 +44018,38 @@
           }
         ]
       },
+      "PublishFolderDesignSystem": {
+        "type": "object",
+        "properties": {
+          "submittedRevisionId": {
+            "type": "string",
+            "minLength": 1,
+            "format": "uuid",
+            "maxLength": 4096
+          },
+          "expectedPublicationId": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "format": "uuid",
+                "maxLength": 4096
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "maxLength": 4000,
+            "pattern": "^[^\\u0000\\uD800-\\uDFFF]*$"
+          }
+        },
+        "required": ["submittedRevisionId", "expectedPublicationId", "summary"],
+        "additionalProperties": false,
+        "description": "DG-611 (owner decision 2026-12-19): the next version of a design system in a Personal or team folder, published without review. submittedRevisionId is a revision of the package document itself (a folder design system has no private draft); expectedPublicationId is its current publication, or null for its first. The server submits the package to itself and approves it in one transaction, so the package version and every member design it changes are published together or nothing is written."
+      },
       "Proposal": {
         "type": "object",
         "properties": {
@@ -66745,9 +66887,10 @@
           "operations": [
             "getFolderDesignSystem",
             "setFolderDesignSystem",
-            "clearFolderDesignSystem"
+            "clearFolderDesignSystem",
+            "publishFolderDesignSystem"
           ],
-          "note": "DG-611 phase A ships the routes; its MCP phase brings them to the design facade."
+          "note": "DG-611 phase A ships the routes; its MCP phase brings them to the design facade (the publish as the design tool's publish verb)."
         }
       ],
       "unclassified": {

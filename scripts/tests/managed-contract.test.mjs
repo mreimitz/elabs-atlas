@@ -849,6 +849,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/admin/users/{subjectId}/suspension",
     "POST /api/v1/copies",
     "POST /api/v1/design-drafts",
+    "POST /api/v1/design-systems/{system}/publish",
     "POST /api/v1/documents",
     "POST /api/v1/documents/{documentId}/access/email",
     "POST /api/v1/documents/{documentId}/access/unreadable-parts",

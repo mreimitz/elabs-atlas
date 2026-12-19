@@ -267,6 +267,8 @@ export function createDeletionServices(config) {
           await recordPartWithdrawn(tx, {
             partId: documentId,
             actorId: actor.id,
+            // DG-150: the logger and cap of the inbox drain after the commit.
+            notices: config.partNotices ?? null,
           });
           return {
             value: null,

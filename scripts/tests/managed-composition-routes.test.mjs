@@ -190,6 +190,8 @@ test("composition builds history and deletion adapters over the shared service i
     "administratorEvidence",
     "clock",
     "onCatalogChange",
+    // DG-150: the logger of the part change drain after a trash.
+    "partNotices",
     "roleMaps",
     "store",
     "tenantId",
@@ -302,7 +304,7 @@ test("composition builds personal, proposal and move adapters over the same inst
   // also gets the content services, whose prepared save an approval that
   // merges a stale proposal writes the merged text with.
   for (const [name, extra] of [
-    ["review", ["contentServices", "notifier", "shippedIcon"]],
+    ["review", ["contentServices", "notifier", "partNotices", "shippedIcon"]],
     ["move", ["content"]],
   ]) {
     const config = calls.find((call) => call.name === name).config;

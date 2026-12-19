@@ -447,6 +447,11 @@ export const TABLE_COVERAGE = Object.freeze({
     backup: "carried",
     restore: "restored",
   },
+  part_change_notices: {
+    backup: "excluded",
+    reason:
+      "a part change waiting a moment for its inbox entries (DG-150); the inbox entries themselves are not in the backup either",
+  },
   whiteboard_merges: {
     backup: "excluded",
     reason:

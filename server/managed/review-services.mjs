@@ -387,7 +387,9 @@ export function createReviewServices(config) {
         ? config.onCatalogChange
         : () => {},
     // DG-210: submission and decision notes, delivered after the commit.
-    notifier = config.notifier ?? null;
+    notifier = config.notifier ?? null,
+    // DG-150: the logger and cap of the part change drain after the commit.
+    notices = config.partNotices ?? null;
   // DG-143 step 9: the content engine the approval hook hashes override
   // sources with, obtained as the references read obtains it.
   let content;
@@ -1799,6 +1801,7 @@ export function createReviewServices(config) {
       authorId: p.authorId,
       previousPublicationId: null,
       content: overrideContent(),
+      notices,
     });
     await templateRecords(
       tx,
@@ -4070,6 +4073,7 @@ export function createReviewServices(config) {
       // DG-574: the parent is being published with it, so its owner is told
       // nothing about its own chart.
       parentId: withParent ? target.parentDocumentId : null,
+      notices,
     });
     await templateRecords(
       tx,

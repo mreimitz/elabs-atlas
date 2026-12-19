@@ -250,7 +250,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // table_row_changes and table_links (150, the table kind, and 151, the row
   // comment anchor, add none); 155 (DG-491, the home-setup migration) adds
   // home_setup_hidden; 156 (DG-543, the whiteboard merge) adds whiteboard_merges
-  // (157, DG-229's story comment anchors, adds none).
+  // (157, DG-229's story comment anchors, adds none); 158 (DG-150, the part
+  // change queue) adds part_change_notices.
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",
@@ -283,6 +284,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
     "table_row_changes",
     "table_links",
     "home_setup_hidden",
+    "part_change_notices",
   ];
   const publicTablesBefore107 = async () => {
     const tables = await publicTables();

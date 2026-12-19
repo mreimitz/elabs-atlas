@@ -12,6 +12,7 @@ import {
 } from "./policy.mjs";
 import { outOfTrash } from "./owned-charts.mjs";
 import { requireUuid } from "./facts.mjs";
+import { historySchema } from "./repositories/common.mjs";
 import { DOCUMENT_BUDGETS } from "./document-references.mjs";
 import {
   overrideEngineOf,
@@ -43,15 +44,21 @@ import {
  *
  * Writing (`recordPartPublished`, `recordPartWithdrawn`): called once inside
  * the approval or trash transaction, after the publication or the trash is
- * written. Recipients are the owners of the live `doc` documents whose head
- * revision or current publication pins the part (reference_edges, current
- * for every other document inside the transaction), never the people the
- * call excludes (the approver and the proposal's author, or the person who
- * trashed the part). Each recipient then keeps at most `INBOX_RETENTION`
- * entries, the newest. No audit row and no event: an entry is a derived
- * notice that grants nothing. Known limit (no cap, an open owner question):
- * the fan-out is one entry per using document, all written inside the
- * approving or trashing transaction, which for a trash holds the policy lock.
+ * written. Since DG-150 that call only queues the change (one
+ * `part_change_notices` row, migration 158) and registers its drain after
+ * the commit (`drainPartNotices`), which writes the entries in a transaction
+ * of its own that deletes the row; a row left behind is drained by the daily
+ * job `part-change-drain`. On a schema without the queue, or a store without
+ * `afterCommit`, the entries are written inline as before. Recipients are
+ * the owners of the live `doc` documents whose head revision or current
+ * publication pins the part (reference_edges), counted when the entries are
+ * written, never the people the change excludes (the approver and the
+ * proposal's author, or the person who trashed the part), and at most
+ * `NOTIFICATION_RECIPIENT_CAP` people per change, the first by subject id
+ * (one `notification-fanout-truncated` log line when more were left out).
+ * Each recipient then keeps at most `INBOX_RETENTION` entries, the newest.
+ * No audit row and no event: an entry is a derived notice that grants
+ * nothing.
  *
  * `override-source-changed` (written by `recordPartPublished` only, besides
  * that document's `part-republished` entry): for each recipient document,
@@ -270,25 +277,33 @@ function inboxChanged(tx, recipients) {
 /**
  * The live `doc` and `story` documents (DG-288: a story shows shared sections and assets)
  * using `partId` (head revision or current publication), except those the `excluded` people
- * own, in owner order:
- * `{ id, owner_id }`.
+ * own, in owner order: `{ id, owner_id }`. DG-150: at most the first `owners` owners by id
+ * plus one (so the caller sees that the cap cut someone), and of each owner at most
+ * INBOX_RETENTION documents (the inbox keeps no more), lowest id first.
  */
-async function usingDocuments(tx, partId, excluded) {
+async function usingDocuments(tx, partId, excluded, owners) {
   const skip = [...new Set(excluded.filter(Boolean).map(requireUuid))];
   const { rows } = await tx.query(
-    `SELECT d.id, d.owner_id
-       FROM public.reference_edges e
-       JOIN public.documents d ON d.id=e.source_document_id
-      WHERE e.target_document_id=$1
-        AND d.id<>$1
-        AND d.deleted_at IS NULL
-        AND d.kind IN ('doc','story')
-        AND NOT (d.owner_id=ANY($2::uuid[]))
-        AND ((e.role='head' AND e.revision_id=d.head_revision_id)
-          OR (e.role='publication' AND e.publication_id=d.publication_id))
-      GROUP BY d.id, d.owner_id
-      ORDER BY d.owner_id, d.id`,
-    [partId, skip],
+    `WITH used AS (
+       SELECT d.id, d.owner_id
+         FROM public.reference_edges e
+         JOIN public.documents d ON d.id=e.source_document_id
+        WHERE e.target_document_id=$1
+          AND d.id<>$1
+          AND d.deleted_at IS NULL
+          AND d.kind IN ('doc','story')
+          AND NOT (d.owner_id=ANY($2::uuid[]))
+          AND ((e.role='head' AND e.revision_id=d.head_revision_id)
+            OR (e.role='publication' AND e.publication_id=d.publication_id))
+        GROUP BY d.id, d.owner_id),
+     first_owners AS (
+       SELECT DISTINCT owner_id FROM used ORDER BY owner_id LIMIT $3),
+     ranked AS (
+       SELECT u.id, u.owner_id,
+              row_number() OVER (PARTITION BY u.owner_id ORDER BY u.id) AS n
+         FROM used u JOIN first_owners f ON f.owner_id=u.owner_id)
+     SELECT id, owner_id FROM ranked WHERE n<=$4 ORDER BY owner_id, id`,
+    [partId, skip, owners + 1, INBOX_RETENTION],
   );
   return rows;
 }
@@ -427,6 +442,171 @@ async function overrideSourceChanged(
 }
 
 /**
+ * DG-150: the entries of one part change (`notice`: `{ partId,
+ * publicationId, previousPublicationId, event, excluded, parentId }`, see
+ * `recordPartPublished` and `recordPartWithdrawn`), written in `tx`. At most
+ * `cap` recipients, the first by subject id; the rest get no entry and
+ * `notification-fanout-truncated` is logged (`logger`), once per change.
+ * Resolves to the number of entries written.
+ */
+async function writePartChange(tx, notice, { content, logger, cap }) {
+  let using = (
+    await usingDocuments(tx, notice.partId, notice.excluded, cap)
+  ).filter((row) => row.id !== notice.parentId);
+  const owners = [...new Set(using.map((row) => row.owner_id))];
+  if (owners.length > cap) {
+    const kept = new Set(owners.slice(0, cap));
+    using = using.filter((row) => kept.has(row.owner_id));
+    logSafely(logger, {
+      event: "notification-fanout-truncated",
+      kind: notice.event,
+      cap,
+    });
+  }
+  if (!using.length) return 0;
+  await insertEntries(tx, using, {
+    partId: notice.partId,
+    publicationId: notice.publicationId,
+    event: notice.event,
+  });
+  let overridden = [];
+  if (notice.event === "part-republished") {
+    const changed = await overrideSourceChanged(tx, {
+      partId: notice.partId,
+      publicationId: notice.publicationId,
+      previousPublicationId: notice.previousPublicationId,
+      content,
+      documents: using.map((row) => row.id),
+    });
+    overridden = using.filter((row) => changed.has(row.id));
+    await insertEntries(tx, overridden, {
+      partId: notice.partId,
+      publicationId: notice.publicationId,
+      event: "override-source-changed",
+    });
+  }
+  await trim(tx, using);
+  return using.length + overridden.length;
+}
+
+function logSafely(logger, event) {
+  if (typeof logger !== "function") return;
+  try {
+    logger(event);
+  } catch {
+    // A logger failure never fails the change it reports on.
+  }
+}
+
+/**
+ * DG-150: queue `notice` in `tx` (one `part_change_notices` row) and drain
+ * it once `tx` has committed (`drainPartNotices`, its own transaction).
+ * False, and nothing written, when `tx` cannot run work after its commit (a
+ * test double) or the schema has no queue (before migration 158): the
+ * caller then writes the entries in `tx`, as before.
+ */
+async function queuePartChange(tx, notice, { content, logger, cap }) {
+  if (typeof tx.afterCommit !== "function") return false;
+  if (!(await historySchema(tx)).partChangeNotices) return false;
+  const id = randomUUID();
+  await tx.query(
+    `INSERT INTO public.part_change_notices
+            (id, part_document_id, publication_id, previous_publication_id,
+             event, excluded_ids, parent_document_id)
+     VALUES ($1, $2, $3, $4, $5, $6::uuid[], $7)`,
+    [
+      id,
+      notice.partId,
+      notice.publicationId,
+      notice.previousPublicationId,
+      notice.event,
+      notice.excluded,
+      notice.parentId,
+    ],
+  );
+  tx.afterCommit((store) =>
+    drainPartNotices(store, { ids: [id], content, logger, cap }),
+  );
+  return true;
+}
+
+/**
+ * DG-150: write the entries of waiting part changes, each in a transaction
+ * of its own that also deletes its queue row, so a change reaches the
+ * inboxes once: a second drain of the same row finds it gone (the delete
+ * waits for a drain in progress and then removes nothing) and writes
+ * nothing. `ids`: only these rows (the after-commit drain of one change);
+ * without them the oldest rows first, at most `limit` (the daily job
+ * `part-change-drain`, which also runs at every start). A row whose drain
+ * fails stays for the next run and is logged
+ * (`part-change-notice-failed`, its code only); the others go on. The
+ * entries of a change name the people who use the part when it is drained,
+ * not when it was queued. Resolves `{ drained, entries, failed }`.
+ */
+export async function drainPartNotices(
+  store,
+  {
+    ids = null,
+    content = null,
+    logger = null,
+    cap = NOTIFICATION_RECIPIENT_CAP,
+    limit = 1000,
+  } = {},
+) {
+  const result = { drained: 0, entries: 0, failed: 0 };
+  const wanted = ids === null ? null : ids.map(requireUuid);
+  const skipped = [];
+  for (let i = 0; wanted ? i < wanted.length : i < limit; i++) {
+    let found = false;
+    try {
+      await store.transaction(async (tx) => {
+        found = false;
+        const { rows } = await tx.query(
+          `DELETE FROM public.part_change_notices
+            WHERE id=(SELECT id FROM public.part_change_notices
+                       WHERE ($1::uuid IS NULL OR id=$1)
+                         AND NOT (id=ANY($2::uuid[]))
+                       ORDER BY created_at, id
+                       LIMIT 1)
+           RETURNING id, part_document_id, publication_id,
+                     previous_publication_id, event, excluded_ids,
+                     parent_document_id`,
+          [wanted ? wanted[i] : null, skipped],
+        );
+        const row = rows[0];
+        if (!row) return;
+        found = row.id;
+        result.entries += await writePartChange(
+          tx,
+          {
+            partId: row.part_document_id,
+            publicationId: row.publication_id,
+            previousPublicationId: row.previous_publication_id,
+            event: row.event,
+            excluded: row.excluded_ids,
+            parentId: row.parent_document_id,
+          },
+          { content, logger, cap },
+        );
+      });
+    } catch (e) {
+      result.failed++;
+      logSafely(logger, {
+        event: "part-change-notice-failed",
+        code: e?.code ?? e?.name ?? "error",
+      });
+      // Without a row id the failure came before the claim: stop the sweep.
+      if (wanted === null && typeof found !== "string") break;
+      if (typeof found === "string") skipped.push(found);
+      continue;
+    }
+    if (found) result.drained++;
+    else if (wanted === null) break;
+  }
+  return result;
+}
+
+/**
  * Approval hook: `publicationId` is the part's new current publication
  * (its first included), `previousPublicationId` the current publication it
  * replaced (null for the first). Excludes the approver and the proposal's
@@ -435,7 +615,11 @@ async function overrideSourceChanged(
  * changed (`content` is the content compatibility service or engine; see
  * the module header). DG-574: `parentId`, the document an owned chart is
  * published with, gets no entry: it is published in the same step.
- * Resolves to the number of entries written.
+ *
+ * DG-150: the entries are written after the approval committed, from the
+ * queue (`queuePartChange`); `notices` carries the `logger` and the
+ * recipient `cap` of that drain. Resolves to the number of entries written
+ * in `tx`: 0 once queued.
  */
 export async function recordPartPublished(
   tx,
@@ -447,43 +631,46 @@ export async function recordPartPublished(
     previousPublicationId = null,
     content = null,
     parentId = null,
+    notices = null,
   },
 ) {
   requireUuid(partId);
   requireUuid(publicationId);
   if (previousPublicationId !== null) requireUuid(previousPublicationId);
-  const using = (
-    await usingDocuments(tx, partId, [approverId, authorId])
-  ).filter((row) => row.id !== parentId);
-  if (!using.length) return 0;
-  await insertEntries(tx, using, {
-    partId,
-    publicationId,
-    event: "part-republished",
-  });
-  const changed = await overrideSourceChanged(tx, {
+  if (parentId !== null) requireUuid(parentId);
+  const notice = {
     partId,
     publicationId,
     previousPublicationId,
+    event: "part-republished",
+    excluded: [
+      ...new Set([approverId, authorId].filter(Boolean).map(requireUuid)),
+    ],
+    parentId,
+  };
+  const options = drainOptions(content, notices);
+  if (await queuePartChange(tx, notice, options)) return 0;
+  return writePartChange(tx, notice, options);
+}
+
+function drainOptions(content, notices) {
+  return {
     content,
-    documents: using.map((row) => row.id),
-  });
-  const overridden = using.filter((row) => changed.has(row.id));
-  await insertEntries(tx, overridden, {
-    partId,
-    publicationId,
-    event: "override-source-changed",
-  });
-  await trim(tx, using);
-  return using.length + overridden.length;
+    logger: notices?.logger ?? null,
+    cap: notices?.cap ?? NOTIFICATION_RECIPIENT_CAP,
+  };
 }
 
 /**
  * Trash hook: entries name the part's current publication at the time it
  * went to the trash; a part never published gets none. Excludes the person
- * who trashed it.
+ * who trashed it. DG-150: written after the trash committed, as
+ * `recordPartPublished`'s.
  */
-export async function recordPartWithdrawn(tx, { partId, actorId }) {
+export async function recordPartWithdrawn(
+  tx,
+  { partId, actorId, notices = null },
+) {
   requireUuid(partId);
   const { rows } = await tx.query(
     "SELECT publication_id FROM public.documents WHERE id=$1",
@@ -491,15 +678,17 @@ export async function recordPartWithdrawn(tx, { partId, actorId }) {
   );
   const publicationId = rows[0]?.publication_id ?? null;
   if (publicationId === null) return 0;
-  const using = await usingDocuments(tx, partId, [actorId]);
-  if (!using.length) return 0;
-  await insertEntries(tx, using, {
+  const notice = {
     partId,
     publicationId,
+    previousPublicationId: null,
     event: "part-withdrawn",
-  });
-  await trim(tx, using);
-  return using.length;
+    excluded: [...new Set([actorId].filter(Boolean).map(requireUuid))],
+    parentId: null,
+  };
+  const options = drainOptions(null, notices);
+  if (await queuePartChange(tx, notice, options)) return 0;
+  return writePartChange(tx, notice, options);
 }
 
 /**

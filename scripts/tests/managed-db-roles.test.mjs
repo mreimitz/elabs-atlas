@@ -227,6 +227,9 @@ const LOCK_SITES = {
   // exchanged (UPDATE of its token and session columns, schema 112), and
   // before a pending test sign-in is spent (its probe columns, schema 115).
   "repositories/setup.mjs": ["setup_state", "setup_state"],
+  // DG-572 C7b: the tenant's catalog version row, before a restore writes
+  // the catalog history it holds back (UPDATE granted).
+  "repositories/restore-history.mjs": ["hosted_catalog_versions"],
   // DG-203: a thread before its resolve, reopen or re-attach; an entry
   // before its edit or deletion.
   "repositories/comments.mjs": ["comment_threads", "comment_entries"],

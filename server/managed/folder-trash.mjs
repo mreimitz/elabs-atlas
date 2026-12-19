@@ -223,7 +223,7 @@ export async function trashFolderTree(
   c,
   actor,
   state,
-  { folderId, name, audit, requestId },
+  { folderId, name, audit, requestId, notices = null },
 ) {
   const tree = await tx.folders.liveSubtree({
     id: folderId,
@@ -339,7 +339,11 @@ export async function trashFolderTree(
       withFolderId: folderId,
       audit: { ...documentAudit, details: { trashEntryId: folderId } },
     });
-    await recordPartWithdrawn(tx, { partId: d.id, actorId: actor.id });
+    await recordPartWithdrawn(tx, {
+      partId: d.id,
+      actorId: actor.id,
+      notices,
+    });
   }
   await tx.folders.trash({
     rootId: folderId,

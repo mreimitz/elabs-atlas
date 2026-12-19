@@ -2391,6 +2391,8 @@ export function createFolderServices(config) {
           folderId,
           name: locked.name,
           requestId,
+          // DG-150: the inbox entries of the withdrawn parts' drain.
+          notices: config.partNotices ?? null,
           audit: {
             ...audit,
             details: { name: locked.name, parentId: locked.parentId },

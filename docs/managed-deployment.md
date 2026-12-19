@@ -660,11 +660,12 @@ Neither is a queue that can fall behind, so neither has a metric:
 
 ### Daily jobs with more than one replica (lead decision 2026-11-30)
 
-The app runs with `activeRevisionsMode: 'Multiple'` (`infra/azure/modules/app.bicep:62`), so during a rollout, or with more than one replica, several processes run the daily jobs (`stats-rollup`, `access-marks`, `request-answers`, `db-telemetry`, `search-index-repair`, `restore-test`; `server/managed/composition.mjs`, where `dailyJobs.register` names them). Slice 1 keeps that and adds no lease. The rationale:
+The app runs with `activeRevisionsMode: 'Multiple'` (`infra/azure/modules/app.bicep:62`), so during a rollout, or with more than one replica, several processes run the daily jobs (`stats-rollup`, `access-marks`, `request-answers`, `db-telemetry`, `search-index-repair`, `part-change-drain`, `restore-test`; `server/managed/composition.mjs`, where `dailyJobs.register` names them). Slice 1 keeps that and adds no lease. The rationale:
 
 - The ledger is per day and shared: the scheduler runs a job only when its last recorded day is before today and records the day after the run (`server/managed/migrations/102-scheduled-job-days.sql`, `server/managed/daily-jobs.mjs:20-36`). Every registered job must be safe to repeat for a day.
 - `db-telemetry` and `restore-test` only read; a repeat writes one more line with the state of that moment.
 - `search-index-repair` (DG-501) rebuilds search rows stored without the content engine, at most `SEARCH_REPAIR_DAILY_BATCHES` batches of 50, each under the search repair's advisory lock (`pg_try_advisory_xact_lock`, `BACKFILL_LOCK` in `server/managed/search-text.mjs`): a second process stops while one works, and a repeat finds nothing left to rebuild. It logs `search-index-repair` with counts only.
+- `part-change-drain` (DG-150) claims each queued part change by deleting its row in the transaction that writes its inbox entries, so two processes never write one change twice, and a repeat finds nothing left. It logs `part-change-drain` with counts only.
 - The statistics rollup takes a transaction advisory lock per day (`pg_advisory_xact_lock`, `server/managed/stats-rollup.mjs:412-415`), so two processes never roll up the same day at once.
 
 This is a lead decision, not an owner decision. Pilot acceptance (DG-456) asks the owner to confirm it or to ask for a lease.

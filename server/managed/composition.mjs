@@ -66,7 +66,11 @@ import { createHomeSetup } from "./home-setup-services.mjs";
 import { homeSetupAdapter } from "./routes/home-setup.mjs";
 import { createEventServices } from "./event-services.mjs";
 import { createEventStreamHub } from "./event-stream.mjs";
-import { createInbox, createNotifier } from "./notification-services.mjs";
+import {
+  createInbox,
+  createNotifier,
+  drainPartNotices,
+} from "./notification-services.mjs";
 import {
   mcpReaderMarksAdapter,
   readerMarksAdapter,
@@ -1375,6 +1379,12 @@ function composeWith({
         roleMaps,
         onCatalogChange: () => catalogChanged(),
       };
+      // DG-150: an approval (review services) or a trash (deletion and
+      // folder services) queues its part change; the drain after the commit
+      // logs the cut of a capped fan-out here.
+      const partNotices = {
+        logger: (event) => logSafely(logger ?? (() => {}), event),
+      };
       // DG-403: the mail port, its adapter chosen by ATLAS_MAIL (unset:
       // graph-delegated with Entra sign-in, else none). The services send
       // invitation, share, fix notice and announcement emails through it.
@@ -1505,6 +1515,7 @@ function composeWith({
         seams.createFolderServices ?? createFolderServices
       )({
         ...serviceConfig,
+        partNotices,
         directory: identity.principals,
         mail,
         administratorEvidence,
@@ -1820,7 +1831,13 @@ function composeWith({
       // text through the content services' prepared save.
       const reviewServices = (
         seams.createReviewServices ?? createReviewServices
-      )({ ...serviceConfig, notifier, shippedIcon, contentServices });
+      )({
+        ...serviceConfig,
+        notifier,
+        shippedIcon,
+        contentServices,
+        partNotices,
+      });
       if (typeof reviewServices.publishPublicHead === "function")
         publishPublicHead = reviewServices.publishPublicHead;
       if (typeof reviewServices.publishSavedOwned === "function")
@@ -1972,6 +1989,19 @@ function composeWith({
           ...result,
         });
       });
+      // DG-150: a part change still queued (the server stopped between the
+      // approval or trash and its drain) reaches the inboxes here, oldest
+      // first, each in its own transaction; also at every start.
+      dailyJobs.register("part-change-drain", async () => {
+        const result = await drainPartNotices(store, {
+          content: createContentCompatibility({ loadEngine }),
+          logger: partNotices.logger,
+        });
+        logSafely(logger ?? (() => {}), {
+          event: "part-change-drain",
+          ...result,
+        });
+      });
       // DG-572: one line a day on how the operator's restore tests stand; the
       // recovery-test alert reads it (restore-test-status.mjs).
       dailyJobs.register("restore-test", () =>
@@ -2100,7 +2130,7 @@ function composeWith({
       dependencies.deletions = deletionAdapter({
         deletionServices: (
           seams.createDeletionServices ?? createDeletionServices
-        )(serviceConfig),
+        )({ ...serviceConfig, partNotices }),
         pagination: cursors.pagination,
         tenantId,
       });

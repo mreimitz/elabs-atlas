@@ -224,6 +224,9 @@ GRANT SELECT, INSERT, UPDATE ON public.shared_placements TO atlas_runtime;
 -- and trim each recipient to the newest 500 (DELETE); the inbox routes list
 -- them and mark them read (UPDATE of read_at).
 GRANT SELECT, INSERT, UPDATE, DELETE ON public.notification_entries TO atlas_runtime;
+-- DG-150 (schema 158): a part change waiting for its inbox entries; the
+-- drain deletes the row in the transaction that writes them.
+GRANT SELECT, INSERT, DELETE ON public.part_change_notices TO atlas_runtime;
 
 -- Reader change marks (schema 27): the visit route reads a reader's marks
 -- for one document, inserts and replaces them (UPDATE) and deletes the marks

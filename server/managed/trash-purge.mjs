@@ -325,6 +325,9 @@ export const PURGE_FOREIGN_KEYS = Object.freeze({
   "notification_entries.notification_entries_proposal_id_fkey": "cascade",
   "notification_entries.notification_entries_part_document_id_publication_id_fkey":
     "cascade",
+  // DG-150: a part change still waiting to reach the inboxes goes with the
+  // publication it names.
+  "part_change_notices.part_change_notices_publication_fk": "cascade",
   // Uploaded images and their bytes.
   "asset_bytes.asset_bytes_object_key_fkey": "asset-bytes",
   "asset_uploads.asset_uploads_asset_id_fkey": "asset",
@@ -408,6 +411,11 @@ export const PURGE_SOFT_COLUMNS = Object.freeze({
   "proposals.target_folder_id": { use: "reference", target: ["folders"] },
   // History keeps naming what it was about; an identity of its own.
   "audit.resource_id": { use: "ignore" },
+  // DG-150: a waiting part change names the publication it replaced and the
+  // document an owned chart was published with only to leave them out of
+  // the inbox entries; it goes with its own publication.
+  "part_change_notices.previous_publication_id": { use: "ignore" },
+  "part_change_notices.parent_document_id": { use: "ignore" },
   "event_outbox.resource_id": { use: "ignore" },
   "asset_objects.object_key": { use: "ignore" },
 });

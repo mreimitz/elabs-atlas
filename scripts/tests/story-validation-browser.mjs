@@ -31,7 +31,6 @@ import { atlasPack } from "../../server/organization-pack-plugin.mjs";
 import { createContentCompatibility } from "../../server/managed/content-compatibility.mjs";
 import { mapScopedDiagnostic } from "../../server/managed/projections.mjs";
 import { parseTemplate } from "../../server/managed/story-template.mjs";
-import fixtureContract from "../../tests/fixtures/presentation-contract/corporate.mjs";
 import { testViteServer } from "./helpers/vite-server.mjs";
 import { readTestFixture } from "./helpers/dialect-fixtures.mjs";
 import { testPort } from "../../server/local-settings.mjs";
@@ -55,14 +54,10 @@ const pilot = await readTestFixture(
   "tests/fixtures/presentations/pilot-ai-analysis.md",
 );
 const { manifest } = parseTemplate(await readFile(CORPORATE_TEMPLATE, "utf8"));
-const iconNames = new Set(
-  fixtureContract.icons.sets.flatMap((set) =>
-    set.icons.map((name) => `${set.id}/${name}`),
-  ),
-);
-const adapter = createContentCompatibility({
-  loadEngine: async () => ({ ICON_NAMES: iconNames }),
-});
+// The server's own inspection with the build's content engine (its icon names), as the pack's
+// checks compile its pilot (pack/<id>/checks/presentation-fixtures.test.mjs): the pack's pilot
+// reads against the pack's design with the icons the server knows. Needs `pnpm build:managed`.
+const adapter = createContentCompatibility();
 /** What a save of `text` stores and the API returns for the head revision. */
 async function saved(text) {
   const inspection = await adapter.inspectContent({

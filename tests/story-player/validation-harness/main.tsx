@@ -18,7 +18,6 @@ import "../../../src/index.css";
 import { StrictMode, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 const pilot = packCheckText("presentations/pilot-ai-analysis.md");
-const fixtureContract = packCheckData("presentation-contract/corporate.mjs");
 import {
   contractFromManifest,
   parseTemplate,
@@ -27,15 +26,12 @@ import type { Diagnostic } from "../../../src/managed/guards";
 import type { MeasuredDiagnostic } from "../../../src/story-player/slide/slide-measure";
 import { editorDiagnostics } from "../../../src/story-editor/validation-model";
 import { ValidationTab } from "../../../src/story-editor/validation-tab";
+import { templateIconInventory } from "../../../src/managed/template-preview-model";
 import type {
   EditorDiagnostic,
   SlideSelection,
 } from "../../../src/story-editor/types";
-import {
-  packStarterText,
-  packCheckText,
-  packCheckData,
-} from "../../pack-content";
+import { packStarterText, packCheckText } from "../../pack-content";
 
 const manifestText = packStarterText("corporate.story-template.yaml");
 
@@ -45,11 +41,9 @@ document.documentElement.dataset.theme = harnessTheme(params.get("theme"));
 const parsed = parseTemplate(manifestText);
 if (!parsed.manifest) throw new Error(JSON.stringify(parsed.diagnostics));
 const manifest = parsed.manifest;
-const icons = Object.fromEntries(
-  (
-    fixtureContract as { icons: { sets: { id: string; icons: string[] }[] } }
-  ).icons.sets.map((set) => [set.id, set.icons]),
-);
+// The icon inventory as the product builds it from the design's sets (template-preview-model.ts),
+// so the pack's own pilot reads against its own design.
+const icons = templateIconInventory(manifest);
 const contract = contractFromManifest(manifest, { icons }) as Record<
   string,
   unknown

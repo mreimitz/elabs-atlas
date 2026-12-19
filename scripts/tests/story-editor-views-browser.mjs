@@ -128,7 +128,9 @@ await check(
     await view(page, "slides");
     assert.equal(await slideId(page), "s-missing");
     assert.deepEqual(await story(page), before);
-    // The source cursor moved by the author selects its slide on the slides.
+    // The source cursor moved by the author selects its slide on the slides. Split is Source's
+    // toggle (DG-413): from Slides the author opens Source, then turns Split on.
+    await view(page, "source");
     await view(page, "split");
     await page
       .locator('[data-slot="harness-source"]')
@@ -310,15 +312,16 @@ await check(
 await check(
   "a press where a locked zone overlaps the title reaches the title slot",
   async () => {
-    const { page, errors, context } = await open({ query: "?boxes=1" });
+    const { page, errors, context } = await open({
+      query: "?boxes=1&zoneOverTitle=1",
+    });
     await view(page, "slides");
     const title = await page
       .locator('[data-slot-target="title"]')
       .boundingBox();
-    const zone = await page
-      .locator('[data-chrome-zone="contrail"]')
-      .boundingBox();
-    // The fixture's geometry: the contrail zone covers the title's top edge.
+    // The harness moves the design's first locked zone over the title's top edge (no shipped
+    // design lets one reach a title); the layer draws it from the manifest as any other zone.
+    const zone = await page.locator("[data-chrome-zone]").first().boundingBox();
     const x = Math.max(title.x, zone.x) + 20;
     const y = title.y + 4;
     assert.ok(y < zone.y + zone.height && x < zone.x + zone.width);
@@ -658,7 +661,16 @@ if (shots)
               height,
               query: `?theme=${theme}${stress ? "&stress=1" : ""}`,
             });
-            await view(page, width < 768 ? "slides" : "split");
+            // A wide editor opens in Split; Split is Source's toggle (DG-413), so a click on it
+            // would turn it off. A phone opens one pane: Slides.
+            if (width < 768) await view(page, "slides");
+            else
+              assert.equal(
+                await page
+                  .locator('[data-slot="harness-area"]')
+                  .getAttribute("data-view"),
+                "split",
+              );
             if (width < 768)
               await page.locator('[data-slot="story-panel-toggle"]').click();
             else {

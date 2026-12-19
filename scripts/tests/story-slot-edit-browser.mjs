@@ -145,8 +145,9 @@ try {
     await opened(page);
     assert.equal(await surfaces(page).count(), 1, "one live editor");
     await page.keyboard.type(" Really");
-    await page.waitForFunction(() =>
-      window.slotHarness.source().includes("analysis? Really"),
+    await page.waitForFunction(
+      (typed) => window.slotHarness.source().includes(typed),
+      `# ${COVER_TITLE} Really`,
     );
     const titled = await source(page);
     const diff = changedLines(initial, titled);

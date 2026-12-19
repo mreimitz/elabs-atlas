@@ -56,7 +56,6 @@
 * [Test time: parallel DB suites, a fair gate queue and walk timing](DG-597-test-time-parallel-db-fair-queue/) - Browse test time: parallel db suites, a fair gate queue and walk timing.
 * [Search: a one-word search in one transaction at 20 ms](DG-601-search-one-word-20ms/) - Browse search: a one-word search in one transaction at 20 ms.
 * [Table edits at 1,000 a second](DG-602-table-edit-rate-1000/) - Browse table edits at 1,000 a second.
-* [Add stop reuses this story's scenes and shared sections](DG-612-add-stop-reuses-this/) - Browse add stop reuses this story's scenes and shared sections.
 * [Live scenes and routes from other stories](DG-613-live-scenes-and-routes/) - Browse live scenes and routes from other stories.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.

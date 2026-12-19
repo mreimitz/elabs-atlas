@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-19T12:13:07Z"
+timestamp: "2026-12-19T13:19:51Z"
 status: "current"
 ---
 
@@ -1309,6 +1309,23 @@ Completed 2026-12-19. Roadmap item: [DG-600](/Roadmap/completed/DG-600-theme-typ
 **Where the code lives:**
 
 - `src/spec/theme-resolution.mjs`
+
+### DG-612 — Add stop reuses this story's scenes and shared sections
+
+Completed 2026-12-19. Roadmap item: [DG-612](/Roadmap/completed/DG-612-add-stop-reuses-this/item.md).
+
+**Shipped:** Add stop on a story's route opens on Existing stop: this story's scenes and sections not yet on that route, with pictures, search and the routes each is on, inserted at the + point in one undo step; the story page's Add stop offers shared sections and Make shared section is on its frame and Scenes-tab card menus; naming a story fills its template's {{title}} in the slides in the same undo step and a {{...}} token is never shown as a name (main 53daf2481; walk storyRouteMapEditWalk 30/30; story units 112/112)
+
+**Planned vs delivered:** Owner decision A's Existing scene ships as Existing stop under the stop-noun rule of 2026-11-09; behaviour unchanged; The story page's shared-section wiring is proven by the walk; the library list and preview by their existing unit tests
+
+**Known gaps:** Scenes and whole routes from other stories, live (owner decisions C and D), are DG-613, waiting for DG-293 and DG-294
+
+**Where the code lives:**
+
+- `src/story-studio/`
+- `src/managed/story-page-edit.tsx`
+- `src/story-player/explore/`
+- `server/managed/story-slide-name.mjs`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

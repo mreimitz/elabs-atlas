@@ -1,0 +1,8 @@
+# actionlint settings, read by `pnpm infra:lint` (scripts/deploy/lint.sh).
+paths:
+  .github/workflows/release-artifacts.yml:
+    ignore:
+      # The Release artifacts workflow stays disabled (owner decision 2026-11-06): its one job
+      # is `if: false` on purpose, so the constant condition is the point, not a mistake.
+      # Only that finding is ignored, and only in this file.
+      - 'constant expression "false" in condition'

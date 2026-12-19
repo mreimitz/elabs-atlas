@@ -1,5 +1,12 @@
 # Test time: parallel DB suites, a fair gate queue and walk timing Update Log
 
+## 2026-12-19
+
+* **Delivered 2026-12-18, recorded today**: these commits landed without ticking their milestones: 5aca591d8 (pinned numbers derived), 7ac45c39f (DB suites on parallel workers, each with its own PostgreSQL), b42825f3d (focused DB run capped by planned time; a migration change selects every migration suite), 7b9a2e97d (PostgreSQL 16.16 by digest in the machine's native build), fde086805 (audit export settle time injectable, the walk waits 3 s), 4eb17881f (unit and DB selection by what code loads), 80b952add (12 unused browser probes deleted) and 3c827c94d (walk in time-balanced slices).
+* **Pinned numbers: planted-value proof**: each derived assertion failed on a planted wrong value and passed again when restored. A schema version of 147 makes `scripts/integration/migration-expectations.mjs`, which the better-auth suite loads, refuse to load. An extra `GRANT UPDATE ON public.folders` in the backup grants fails managed-backup. An extra kind in 048 and 057 fails the projects and products migration suites right after their own migration; an extra kind in 138's document check fails presentation-kinds, and one in 078's revision pin check fails story-kinds. An MCP contract constant of 5.4.1 fails 3 tests of managed-mcp, and an API contract version of 1.101.0 fails managed-contract's version check. Gap kept: presentation-kinds and story-kinds measure the document kind checks before their migration and after the full one, not right after their own, as they did before the derivation.
+* **Ticked**: pinned numbers (proof above), the time-capped focused DB run (tested in `scripts/tests/db-suite-plan.test.mjs` and `scripts/tests/gate.test.mjs`), the injectable audit export clamp (tested in `scripts/tests/dev-managed.test.mjs`, `scripts/tests/managed-composition-routes.test.mjs` and the managed-administration DB suite) and the probe deletion, reworded to the 12 deleted and the 3 kept.
+* **Left open**: the parallel workers, native PostgreSQL and import-graph milestones are built but lack their measured before and after times (whole DB run against the 20 min target, migration and suite times, per-file start-up); walk sharding waits for the nightly sharded walk, which the supervisor ticks when it passes; flaky quarantine and template copies are not started.
+
 ## 2026-12-18
 
 * **Initialization**: Created roadmap item [item.md](item.md).

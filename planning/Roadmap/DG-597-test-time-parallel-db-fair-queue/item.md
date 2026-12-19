@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Test time: parallel DB suites, a fair gate queue and walk timing"
 description: "A whole DB run takes 20 minutes or less, a focused fix rerun starts within 10 minutes of being queued, and no proof run starts in the daytime, with results unchanged."
 tags: ["roadmap", "DG-597"]
-timestamp: "2026-12-18T17:30:00Z"
-status: "planned"
+timestamp: "2026-12-19T15:00:00Z"
+status: "active"
 mcp: "n/a: test tooling only, no hosted capability changes"
 ---
 
@@ -51,15 +51,15 @@ From the proof run of 2026-12-18 (DB log `2026-12-18T11-27-05-823Z-db.log`, walk
 In delivery order (lead's order of 2026-12-18, after the test audit of that day):
 
 - [x] The heavy-lock queue serves every focused run before any waiting proof run, and a proof run starts only from 22:00 to 07:00 (ATLAS_PROOF_DAYTIME=1 only on the owner's yes for that run); tested in the lock's unit tests
-- [ ] Pinned numbers come from their source of truth: the contract version pinned in 15 test files, the schema version in the better-auth suite, the backup statement count in the backup suite, and the hand-kept kind lists in the migration-history suites; each derived assertion still fails on a planted wrong value
+- [x] Pinned numbers come from their source of truth: the contract version pinned in 15 test files, the schema version in the better-auth suite, the backup statement count in the backup suite, and the hand-kept kind lists in the migration-history suites; each derived assertion still fails on a planted wrong value
 - [ ] DB suites run in 4 workers, each with its own disposable PostgreSQL container, longest first by recorded duration; the store, identity and seals chain stays in one worker; every suite passes as it does serially; the whole DB run measured before and after, target 20 min or less
-- [ ] The focused DB run is capped by estimated time from recorded durations instead of 8 suites, and a change under the migrations folder selects every migration-history suite; tested in the gate plan's unit tests
+- [x] The focused DB run is capped by estimated time from recorded durations instead of 8 suites, and a change under the migrations folder selects every migration-history suite; tested in the gate plan's unit tests
 - [ ] The test PostgreSQL runs natively on Apple silicon at the version the tests run today (16.16, arm64 variant), the platform pinned explicitly, one tag, its digest recorded in the DB evidence as before; migration and suite times measured before and after
-- [ ] The audit export walk step no longer sleeps 306 s on the server's 5-minute clamp: the clamp is injectable in test mode
+- [x] The audit export walk step no longer sleeps 306 s on the server's 5-minute clamp: the clamp is injectable in test mode
 - [ ] Unit selection follows the real import graph instead of string literals, with per-file start-up time (Vite, jsdom) measured before and after
 - [ ] The walk (about 3 h, 304 steps) is sharded into 3 or 4 parts after a dependency audit, with per-step times recorded and the slowest steps (story studio wire 717 s, mostly screenshots) examined
 - [ ] Flaky tests go to a quarantine list with an owner and an expiry, and night failures are rerun by failed suite or step only
-- [ ] The 15 browser probe scripts referenced nowhere are deleted in one commit, once a search confirms nothing calls them (the owner's call, relayed 2026-12-18)
+- [x] The browser probe scripts referenced nowhere are deleted in one commit, once a search confirms nothing calls them (the owner's call, relayed 2026-12-18): 12 of the 15 found, the other 3 kept because feature items still run them by hand
 - [ ] Only if the DB run misses 20 min: migrate once per worker and give each suite a template copy where its assertions allow it; migration-history suites keep their own path; measured before and after
 
 ## Linked research

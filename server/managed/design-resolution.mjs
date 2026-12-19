@@ -374,14 +374,11 @@ async function visitedIndex(
   { entries, current, chosen, packages = [] },
   { readable, subjects },
 ) {
-  // DG-611: the current publication of every package a subject's nearest folder names, and the
-  // publications a reader of that subject may read through it (`folderGrants`).
+  // DG-611: the current publication of every package a subject's nearest folder names. What a
+  // reader of a following subject may read through it is decided per package (`scoped`), never
+  // for the whole batch: another subject's own choice gains nothing from it.
   const folderSystems = currentPackages(packages, subjects);
-  const granted = folderGrants(folderSystems);
-  const decisions = createDecisions(
-    tx,
-    granted.size ? grantedReader(readable, granted) : readable,
-  );
+  const decisions = createDecisions(tx, readable);
   const nameOf = async (kind) => {
     const entry = current.get(chosen[kind]);
     return entry &&
@@ -424,20 +421,39 @@ async function visitedIndex(
       [...folderSystems.values()].some((f) => f.name === entry.name),
   );
   const of = (kind) => entries.filter((entry) => entry.kind === kind);
-  return {
-    index: createDesignIndex({
+  const indexOver = (excluded) =>
+    createDesignIndex({
       themes: of("theme"),
       storyDesigns: of("story-template"),
       documentDesigns: of("document-design"),
       packages: reached,
-      excluded: decisions.excluded,
-    }),
+      excluded,
+    });
+  // DG-611: one `{ decisions, index }` per folder package, made when a subject first follows it.
+  const scopes = new Map();
+  const scoped = (packageId) => {
+    const system = folderSystems.get(packageId);
+    if (!system) return null;
+    let scope = scopes.get(packageId);
+    if (!scope) {
+      const own = createDecisions(
+        tx,
+        grantedReader(readable, folderGrants(system)),
+      );
+      scope = { decisions: own, index: indexOver(own.excluded) };
+      scopes.set(packageId, scope);
+    }
+    return scope;
+  };
+  return {
+    index: indexOver(decisions.excluded),
     defaults,
     entries,
     packages: reached,
     byPublication: new Map(entries.map((e) => [e.publicationId, e])),
     decisions,
     folderSystems,
+    scoped,
   };
 }
 
@@ -466,17 +482,15 @@ function currentPackages(packages, subjects) {
 
 /**
  * DG-611 (RS-50 output 2026-12-19 §2: readers of an asset read the resolved values of its design
- * system): the publications a reader of a following subject may read through it, the folder
- * package's current publication and the member publications it froze. Only subjects the caller
- * has already authorized carry a `folder` (resolvePublications: the caller checks each
- * subject's `publication.read`), so this grants nothing past what those subjects draw with.
+ * system): the publications a reader of a subject that follows `system` may read through it, the
+ * folder package's current publication and the member publications it froze. Only subjects the
+ * caller has already authorized carry a `folder` (resolvePublications: the caller checks each
+ * subject's `publication.read`), and only a subject whose step is that folder resolves with it
+ * (`resolveSubject`, `loaded.scoped`), so this grants nothing past what that subject draws with.
  */
-function folderGrants(folderSystems) {
-  const out = new Set();
-  for (const system of folderSystems.values()) {
-    out.add(system.publicationId);
-    for (const m of system.members) out.add(m.publicationId);
-  }
+function folderGrants(system) {
+  const out = new Set([system.publicationId]);
+  for (const m of system.members) out.add(m.publicationId);
   return out;
 }
 
@@ -556,6 +570,13 @@ export async function resolveSubject(subject, loaded, { view = "live" } = {}) {
     loaded,
     view,
   );
+  // DG-611: a subject that follows a folder resolves in that folder package's scope, so the grant
+  // reaches it alone.
+  const scope = (step.folder && loaded.scoped?.(step.folder.packageId)) || {
+    decisions: loaded.decisions,
+    index: loaded.index,
+  };
+  const at = { ...loaded, ...scope };
   const data = { ...step.data };
   const used = [];
   if (
@@ -574,7 +595,7 @@ export async function resolveSubject(subject, loaded, { view = "live" } = {}) {
     data.design = loaded.defaults.documentDesign;
     used.push("document-design");
   }
-  const result = await loaded.decisions.settle((rests) =>
+  const result = await at.decisions.settle((rests) =>
     resolveTheme(
       {
         kind,
@@ -583,13 +604,13 @@ export async function resolveSubject(subject, loaded, { view = "live" } = {}) {
           subject.kind,
           data,
           subject.records ?? null,
-          loaded,
+          at,
           view,
           rests,
         ),
         publicationId: subject.publicationId ?? null,
       },
-      loaded.index,
+      at.index,
       {
         defaultTheme: loaded.defaults.theme,
         view,

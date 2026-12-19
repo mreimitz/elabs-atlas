@@ -1425,3 +1425,36 @@ test("DG-611: as approved, following content keeps the design its approval recor
   assert.equal(resolution.theme.name, "corporate");
   assert.equal(resolution.source.step, "as-approved");
 });
+
+test("DG-611: a folder's grant reaches only the assets that follow that folder, never another asset in the batch", async () => {
+  clearDesignResolutionCache();
+  const w = await folderWorld();
+  // `chooser` lies outside the folder and names the hidden theme itself; `bare` follows the
+  // folder. The reader may not read the theme, the design or the package on their own.
+  const chooser = w.publish("diagram", "theme: corporate\nnodes: []\n");
+  const bare = w.publish("diagram", "nodes: []\n");
+  w.inFolder.add(bare.documentId);
+  const hidden = new Set([w.t.publicationId, w.pack.publicationId]);
+  const readable = async ({ publicationId }) => !hidden.has(publicationId);
+  for (const order of [
+    [chooser, bare],
+    [bare, chooser],
+  ]) {
+    clearDesignResolutionCache();
+    const resolved = await resolvePublications(w.tx, {
+      publicationIds: order.map((row) => row.publicationId),
+      readable,
+      tenantId: TENANT,
+    });
+    const b = resolved.get(bare.publicationId);
+    assert.equal(b.theme.name, "corporate", "the follower reads through it");
+    assert.equal(b.source.step, "folder");
+    const c = resolved.get(chooser.publicationId);
+    assert.notEqual(
+      c.theme?.name,
+      "corporate",
+      "another asset's own choice gains nothing from the follower's folder",
+    );
+    assert.notEqual(c.effective.light.roles["brand.accent"], "#123456");
+  }
+});

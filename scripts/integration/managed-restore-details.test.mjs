@@ -499,7 +499,8 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
     const detailsOf = (r, id) =>
       r.items.find((i) => i.sourceDocumentId === id).details;
     const preview = await cli(operator, ["--all"], backup);
-    assert.deepEqual(preview.backupLacks, []);
+    assert.deepEqual(preview.backupEmpty, []);
+    assert.deepEqual(preview.backupUnknown, []);
     assert.deepEqual(detailsOf(preview, report.id), {
       pictures: 2,
       blocks: 4,
@@ -642,12 +643,8 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
       "the trashed original keeps its own",
     );
 
-    // --- A backup an older release made has none of these parts. ---
-    const older = `${backup}-older`;
-    await cp(backup, older, { recursive: true });
-    const path = join(older, BACKUP_MANIFEST_NAME),
-      manifest = JSON.parse(await readFile(path, "utf8"));
-    for (const part of [
+    // --- A backup an older release made has none of these parts, and no list of them. ---
+    const parts = [
       "documentImages",
       "themeArtwork",
       "themeFonts",
@@ -656,13 +653,8 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
       "blocks",
       "contentDetails",
       "reviewHistory",
-    ])
-      delete manifest[part];
-    await writeFile(path, JSON.stringify(manifest));
-    await lose([own.d], { assetIds: [own.image, own.remark] });
-    const ownOnly = ["--document", own.d.id];
-    const poorer = await cli(operator, ownOnly, older);
-    assert.deepEqual(poorer.backupLacks, [
+    ];
+    const named = [
       "pictures",
       "blocks",
       "tags",
@@ -671,7 +663,29 @@ test("a restored document has its pictures, blocks, tags, comments and Media aga
       "theme artwork",
       "theme fonts",
       "publications and proposals",
-    ]);
+    ];
+    const without = async (suffix, keepList) => {
+      const copy = `${backup}-${suffix}`;
+      await cp(backup, copy, { recursive: true });
+      const path = join(copy, BACKUP_MANIFEST_NAME),
+        manifest = JSON.parse(await readFile(path, "utf8"));
+      assert.ok(Array.isArray(manifest.parts), "this release lists its parts");
+      for (const part of parts) delete manifest[part];
+      if (!keepList) delete manifest.parts;
+      await writeFile(path, JSON.stringify(manifest));
+      return copy;
+    };
+    const older = await without("older", false),
+      emptied = await without("emptied", true);
+    await lose([own.d], { assetIds: [own.image, own.remark] });
+    const ownOnly = ["--document", own.d.id];
+    // DG-572 C6c: a writer that listed its parts had none of them; an older one cannot say.
+    const empty = await cli(operator, ownOnly, emptied);
+    assert.deepEqual(empty.backupEmpty, named);
+    assert.deepEqual(empty.backupUnknown, []);
+    const poorer = await cli(operator, ownOnly, older);
+    assert.deepEqual(poorer.backupUnknown, named);
+    assert.deepEqual(poorer.backupEmpty, []);
     assert.deepEqual(detailsOf(poorer, own.d.id), { picturesMissing: 1 });
     const plain = await cli(
       operator,

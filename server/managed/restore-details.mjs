@@ -37,6 +37,9 @@ import { checkThemeFont, themeFontHashes } from "./theme-font-services.mjs";
  *   this server does not know is left out and counted.
  * - A backup without a part (an older one, or one with nothing of that kind)
  *   restores without it; the report says what each document then lacks.
+ *   The manifest lists the parts its writer knew (C6c): a part it lists but
+ *   does not hold was empty; one it does not list, or any part of a backup
+ *   written before the list, is unknown.
  *
  * The caller reads the files (`details.read`, one at a time); every file is
  * checked here against the manifest's length and hash again.
@@ -205,10 +208,12 @@ function parentsFirst(folders) {
 
 /**
  * Reads what the backup holds about the documents of `locals` (each
- * `{sourceDocumentId, kind, text}`). `details` is `{sections, read}`: the
- * manifest's sections by name, and the caller's reader of one listed file.
- * Returns `{lacks, of, artwork, fonts, designDefaults, read, section, readRecord}`: the parts
- * the backup does not have, each document's parts, the theme artwork and the
+ * `{sourceDocumentId, kind, text}`). `details` is `{known, sections, read}`:
+ * the parts the manifest says its writer knew (null or absent before C6c),
+ * the manifest's sections by name, and the caller's reader of one listed file.
+ * Returns `{empty, unknown, of, artwork, fonts, designDefaults, read, section, readRecord}`:
+ * the parts the backup does not have, split into those its writer knew (there
+ * were none) and those it cannot speak for, each document's parts, the theme artwork and the
  * theme fonts by bare hash, the tenant's design default choices,
  * a reader that checks length and hash, and for restore-history.mjs the same
  * access to a section and to one record file. Pictures are only listed, never
@@ -216,6 +221,10 @@ function parentsFirst(folders) {
  */
 export async function readRestoreDetails(details, locals) {
   const sections = details?.sections ?? {};
+  const known =
+    details?.known === undefined || details.known === null
+      ? null
+      : new Set(list(details.known).map(text));
   const section = (name) =>
     sections[name] === undefined || sections[name] === null
       ? null
@@ -399,8 +408,11 @@ export async function readRestoreDetails(details, locals) {
     of.set(id, d);
   }
   return {
-    lacks: Object.keys(RESTORE_DETAIL_PARTS).filter(
-      (name) => section(name) === null,
+    empty: Object.keys(RESTORE_DETAIL_PARTS).filter(
+      (name) => section(name) === null && known?.has(name) === true,
+    ),
+    unknown: Object.keys(RESTORE_DETAIL_PARTS).filter(
+      (name) => section(name) === null && known?.has(name) !== true,
     ),
     of,
     artwork: new Map(

@@ -739,7 +739,8 @@ test("the report names what comes back, what does not and what it needs", async 
     planDigest: sha("plan"),
     manifestHash: sha("manifest"),
     scope: { notRestored: [] },
-    backupLacks: [],
+    backupEmpty: [],
+    backupUnknown: [],
     summary: { create: 1 },
     items: [
       {
@@ -1006,7 +1007,8 @@ test("the report says what became of the folder requests", () => {
     planDigest: sha("plan"),
     manifestHash: sha("manifest"),
     scope: { notRestored: ["grants"] },
-    backupLacks: [],
+    backupEmpty: [],
+    backupUnknown: [],
     summary: {},
     items: [],
     folderRequests: {
@@ -1163,7 +1165,8 @@ test("the report says what became of the design defaults", () => {
     planDigest: sha("plan"),
     manifestHash: sha("manifest"),
     scope: { notRestored: ["grants"] },
-    backupLacks: [],
+    backupEmpty: [],
+    backupUnknown: [],
     summary: {},
     items: [],
     designDefaults: {
@@ -1365,7 +1368,8 @@ test("the report counts the chart conversion records left out", () => {
     planDigest: sha("plan"),
     manifestHash: sha("manifest"),
     scope: { notRestored: [] },
-    backupLacks: [],
+    backupEmpty: [],
+    backupUnknown: [],
     summary: { created: 1 },
     items: [
       {

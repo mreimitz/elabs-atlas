@@ -19,6 +19,7 @@ import {
   BACKUP_DEFAULT_LIMITS,
   BACKUP_HARD_LIMITS,
   BACKUP_MANIFEST_NAME,
+  BACKUP_MANIFEST_PARTS,
   BACKUP_SCOPE,
   BACKUP_DOCUMENT_IMAGES_SCOPE,
   BACKUP_MAX_TAG_BYTES,
@@ -352,6 +353,48 @@ test("inconsistent snapshots fail the whole plan", () => {
   fails({ documents: [{ ...w.documents[0], kind: "spreadsheet" }] });
 });
 
+// DG-572 C6c: a part the writer can leave out must be in its list, or a restore would call it
+// unknown when it was only empty.
+test("the manifest's list of parts names every part the writer can leave out", () => {
+  const files = { files: [] },
+    split = { files: [], people: { byteLength: 0 }, storedFiles: [] };
+  const full = buildBackupManifest({
+    tenantId: tenant,
+    sourceSchemaVersion: SUPPORTED_SCHEMA_VERSION,
+    areas: [],
+    items: [],
+    catalogSources: [{ byteLength: 0 }],
+    documentImages: files,
+    comments: { files: [], pictures: [], people: { byteLength: 0 } },
+    sharedArrangements: files,
+    tags: files,
+    blocks: files,
+    reviews: { files: [], revisionFiles: [] },
+    themeArtwork: files,
+    themeFonts: files,
+    reviewHistory: split,
+    contentDetails: split,
+  });
+  const bare = buildBackupManifest({
+    tenantId: tenant,
+    sourceSchemaVersion: SUPPORTED_SCHEMA_VERSION,
+    areas: [],
+    items: [],
+  });
+  const always = new Set([
+    ...Object.keys(bare),
+    "catalogSourceCount",
+    "yamlFileCount",
+  ]);
+  assert.deepEqual(
+    Object.keys(full)
+      .filter((key) => !always.has(key))
+      .sort(),
+    [...BACKUP_MANIFEST_PARTS].sort(),
+  );
+  assert.deepEqual(bare.parts, [...BACKUP_MANIFEST_PARTS]);
+});
+
 test("the manifest is deterministic, carries no YAML and marks private drafts", () => {
   const w = world();
   const plan = planBackup({ tenantId: tenant, ...w });
@@ -373,6 +416,8 @@ test("the manifest is deterministic, carries no YAML and marks private drafts", 
     manifest.totalBytes,
     w.documents.reduce((n, d) => n + d.byteLength, 0),
   );
+  // DG-572 C6c: every part the writer knows is named, held or not.
+  assert.deepEqual(manifest.parts, [...BACKUP_MANIFEST_PARTS]);
   // No run ID or time: the same content gives the same bytes.
   assert.equal(JSON.stringify(manifest).includes("runId"), false);
   const again = manifestBytes(

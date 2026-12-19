@@ -365,11 +365,13 @@ async function readListedFile(rootReal, entry) {
 
 /**
  * DG-572: what the backup holds beside the documents' text, for the service: the manifest's
- * parts, and a reader of one file they list. A path no part lists is never read.
+ * parts, the list of parts its writer knew (null in a backup written before the list, C6c),
+ * and a reader of one file they list. A path no part lists is never read.
  */
 export function backupDetails(rootReal, manifest) {
   const listed = new Set(backupManifestFiles(manifest).map((f) => f.path));
   return {
+    known: manifest.parts === undefined ? null : manifest.parts,
     sections: Object.fromEntries(
       Object.keys(RESTORE_DETAIL_PARTS).map((name) => [
         name,
@@ -537,9 +539,14 @@ export function formatRestoreReport(report, { titles = true } = {}) {
   lines.push(
     `Summary: ${JSON.stringify(report.results ?? report.summary)}`,
     `Restored kinds: ${RESTORABLE_KINDS.join(", ")}. Not restored: ${report.scope.notRestored.join(", ")}.`,
-    ...(report.backupLacks?.length
+    ...(report.backupEmpty?.length
       ? [
-          `This backup holds no ${report.backupLacks.join(", no ")}: there was none, or an older release made it.`,
+          `This backup holds no ${report.backupEmpty.join(", no ")}: there were none when it was made.`,
+        ]
+      : []),
+    ...(report.backupUnknown?.length
+      ? [
+          `Unknown whether there were ${report.backupUnknown.join(", ")}: an older release made this backup and did not record them.`,
         ]
       : []),
     ...(report.historySkipped

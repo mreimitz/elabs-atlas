@@ -157,10 +157,45 @@ test("a backup without the parts restores the text alone and says which it lacks
       details,
       locals(`::block{ref="blk/${CHART}"}\n`),
     );
-    assert.deepEqual(read.lacks, Object.keys(RESTORE_DETAIL_PARTS));
+    // No list of the parts its writer knew: every missing part is unknown, never empty.
+    assert.deepEqual(read.unknown, Object.keys(RESTORE_DETAIL_PARTS));
+    assert.deepEqual(read.empty, []);
     // Nothing comes back beside the text, and the gap in it is counted.
     assert.deepEqual(plan(read).summary, { blocksMissing: 1 });
   }
+});
+
+// DG-572 C6c: the manifest lists the parts its writer knew, so a part it does not hold was empty.
+test("a part the writer knew but does not hold was empty; one it did not know is unknown", async () => {
+  const known = Object.keys(RESTORE_DETAIL_PARTS).filter(
+    (name) => name !== "themeFonts",
+  );
+  const read = await readRestoreDetails(
+    { known, sections: {}, read: async () => null },
+    locals("# Plain\n"),
+  );
+  assert.deepEqual(read.empty, known);
+  assert.deepEqual(read.unknown, ["themeFonts"]);
+  // A part the backup holds is neither.
+  const tags = await readRestoreDetails(
+    {
+      known: Object.keys(RESTORE_DETAIL_PARTS),
+      sections: { tags: { files: [] } },
+      read: async () => null,
+    },
+    locals("# Plain\n"),
+  );
+  assert.equal(tags.empty.includes("tags"), false);
+  assert.deepEqual(tags.unknown, []);
+  // A list that is not a list of names is a broken manifest.
+  for (const bad of ["tags", [1], {}])
+    await assert.rejects(
+      readRestoreDetails(
+        { known: bad, sections: {}, read: async () => null },
+        locals("# Plain\n"),
+      ),
+      refused("backup-manifest-invalid"),
+    );
 });
 
 test("every file is checked again, and only those of the chosen documents are read", async () => {
@@ -531,7 +566,7 @@ test("theme fonts: read from the backup by hash, named only by a theme", async (
     b.details,
     locals(fontTheme(bare(woff2), bare(ttf), bare(woff2)), "theme"),
   );
-  assert.equal(theme.lacks.includes("themeFonts"), false);
+  assert.equal(theme.unknown.includes("themeFonts"), false);
   assert.deepEqual(
     [...theme.fonts.keys()].sort(),
     [bare(woff2), bare(ttf)].sort(),
@@ -550,7 +585,7 @@ test("theme fonts: read from the backup by hash, named only by a theme", async (
     backup(() => ({})).details,
     locals(fontTheme(bare(woff2)), "theme"),
   );
-  assert.ok(none.lacks.includes("themeFonts"));
+  assert.ok(none.unknown.includes("themeFonts"));
   assert.equal(none.fonts.size, 0);
 });
 
@@ -641,14 +676,15 @@ test("a font the restore stores with the theme is not reported unknown", async (
   );
 });
 
-test("the report says what comes back with a document and what the backup lacks", () => {
+test("the report says what comes back with a document and which parts were empty or are unknown", () => {
   const report = {
     mode: "preview",
     planDigest: sha("plan"),
     manifestHash: sha("manifest"),
     fallbackFolderId: null,
     scope: { notRestored: ["publications"] },
-    backupLacks: ["comments", "theme artwork"],
+    backupEmpty: ["comments", "theme artwork"],
+    backupUnknown: ["theme fonts"],
     summary: { create: 1 },
     items: [
       {
@@ -665,10 +701,16 @@ test("the report says what comes back with a document and what the backup lacks"
   assert.match(text, /2 pictures.*1 blocks.*1 pictures missing/);
   assert.match(
     text,
-    /This backup holds no comments, no theme artwork: there was none, or an older release made it\./,
+    /This backup holds no comments, no theme artwork: there were none when it was made\./,
   );
-  assert.doesNotMatch(
-    formatRestoreReport({ ...report, backupLacks: [] }),
-    /This backup holds no/,
+  assert.match(
+    text,
+    /Unknown whether there were theme fonts: an older release made this backup and did not record them\./,
   );
+  const neither = formatRestoreReport({
+    ...report,
+    backupEmpty: [],
+    backupUnknown: [],
+  });
+  assert.doesNotMatch(neither, /This backup holds no|Unknown whether/);
 });

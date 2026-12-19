@@ -564,7 +564,8 @@ function validateBackup(backup, tenantId) {
   ]);
   if (
     backup.details !== undefined &&
-    typeof closedInput(backup.details, ["sections", "read"]).read !== "function"
+    typeof closedInput(backup.details, ["known", "sections", "read"]).read !==
+      "function"
   )
     throw new StoreError("invalid-input");
   if (
@@ -1933,8 +1934,10 @@ export function createRestoreServices(config) {
         manifestHash: backup.manifestHash,
         fallbackFolderId,
         scope: RESTORE_SCOPE,
-        // Parts the backup does not have: it is an older one, or there were none.
-        backupLacks: backed.lacks.map((name) => RESTORE_DETAIL_PARTS[name]),
+        // Parts the backup does not have. Empty: its writer knew them and there were none.
+        // Unknown: an older writer, so the backup cannot say whether there were any (C6c).
+        backupEmpty: backed.empty.map((name) => RESTORE_DETAIL_PARTS[name]),
+        backupUnknown: backed.unknown.map((name) => RESTORE_DETAIL_PARTS[name]),
         // Documents that are not restored here but that releases left out here were made with.
         ...(wanted.length ? { historyNeeds: wanted } : {}),
         ...(args.skipReviewHistory === true ? { historySkipped: true } : {}),

@@ -112,6 +112,27 @@ export { BACKUP_PAGE, bytePages };
 export const BACKUP_FORMAT = "atlas-backup";
 export const BACKUP_FORMAT_VERSION = 1;
 export const BACKUP_MANIFEST_NAME = "atlas-backup-manifest.json";
+/**
+ * DG-572 C6c: every optional part of the manifest this writer knows, by the
+ * manifest key. A part is left out of the manifest when there is nothing of
+ * its kind, so the manifest names them all in `parts`: a part named here but
+ * absent was empty, and a part not named (or a manifest without the list,
+ * written before it) is unknown to the backup. A new part is added here in
+ * the release that first writes it.
+ */
+export const BACKUP_MANIFEST_PARTS = Object.freeze([
+  "blocks",
+  "catalogSources",
+  "comments",
+  "contentDetails",
+  "documentImages",
+  "reviewHistory",
+  "reviews",
+  "sharedArrangements",
+  "tags",
+  "themeArtwork",
+  "themeFonts",
+]);
 export const BACKUP_TEAM_AREA = "team";
 export const BACKUP_PERSONAL_AREA = "personal";
 export const BACKUP_DEFAULT_LIMITS = Object.freeze({
@@ -428,6 +449,8 @@ export function buildBackupManifest({
         }
       : {}),
     privateDraftCount: items.filter((i) => i.visibility === "private").length,
+    // The optional parts this writer knows, present or empty (DG-572 C6c).
+    parts: [...BACKUP_MANIFEST_PARTS],
     areas,
     items,
     // Present only when an exported head links an image (DG-151).

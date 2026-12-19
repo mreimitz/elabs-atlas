@@ -1169,7 +1169,6 @@ export const sameHistory = (a, b) => {
   return written(a) === written(b);
 };
 
-/** Why a folder request is left out, as the report says it (DG-572 C3c). */
 /**
  * DG-572 part C6b: which records of the conversion of older charts (DG-557) come back with the
  * versions a restore unit wrote, and how many are left out. Without them the converted versions
@@ -1249,6 +1248,7 @@ export function planConversions({ documents, sourceHere }) {
   return { revisions, charts, leftOut };
 }
 
+/** Why a folder request is left out, as the report says it (DG-572 C3c). */
 export const FOLDER_REQUEST_REASONS = Object.freeze([
   "readers-not-in-backup",
   "publishing-in-progress",

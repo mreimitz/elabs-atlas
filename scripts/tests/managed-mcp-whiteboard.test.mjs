@@ -44,6 +44,9 @@ const actorFor = (id, now = Date.now()) => ({
  * repeated write with the same key replays instead of saving again.
  */
 async function whiteboardWorld({ readerId, whiteboardExports } = {}) {
+  // DG-542: the asset service a copy with ids reads pictures through and uploads them with.
+  const assetCalls = [];
+  const assetFaults = new Map();
   const { createManagedTools } =
     await import("../../server/managed/mcp/tools.mjs");
   const { loadWhiteboard } =
@@ -227,9 +230,32 @@ async function whiteboardWorld({ readerId, whiteboardExports } = {}) {
   const pictures = new Map();
   const listings = { count: 0, fault: null };
   const stub = {};
+  let uploaded = 0;
+  const assets = {
+    async content({ actor, assetId, scope }) {
+      assetCalls.push(["content", actor.id, assetId, scope]);
+      if (assetFaults.has(assetId)) throw assetFaults.get(assetId);
+      const body = (async function* () {
+        yield Buffer.from(`bytes of ${assetId}`);
+      })();
+      return { contentType: "image/png", body, release() {} };
+    },
+    async upload({ actor, documentId, expectedRevisionId, bytes, ifMatch }) {
+      assetCalls.push(["upload", actor.id, documentId, String(bytes), ifMatch]);
+      if (actor.id !== author.id) throw notFound();
+      const head = docs.get(documentId).headRevisionId;
+      if (ifMatch !== tag(head)) throw new StoreError("precondition-failed");
+      if (expectedRevisionId !== head) throw new StoreError("conflict");
+      uploaded += 1;
+      const id = ID(8800 + uploaded);
+      pictures.set(id, { name: `Picture ${uploaded}` });
+      return { value: { id, documentId }, etag: tag(head) };
+    },
+  };
   const tools = createManagedTools({
     appOrigin: "https://atlas.test",
     whiteboardExports,
+    assets,
     reads,
     writes,
     history: stub,
@@ -341,6 +367,8 @@ async function whiteboardWorld({ readerId, whiteboardExports } = {}) {
     listings,
     inputs,
     access,
+    assetCalls,
+    assetFaults,
   };
 }
 
@@ -2773,4 +2801,223 @@ test("DG-542: a missing part answers target; a render refusal keeps its code; ac
   const lost = await call({ verb: "export", documentId: board, pages });
   assert.equal(lost.ok, false);
   assert.equal(lost.value.code, "not-found");
+});
+
+/**
+ * DG-542 milestone 28: whiteboard copy with ids, the server's paste. A frame of the board goes
+ * onto another board with new IDs; its connectors keep their ends, one to outside stays behind,
+ * a placement the person cannot open stays out, and a picture is read as the person from the
+ * source and uploaded into the target's Media first. One save of the target.
+ */
+const COPY_SOURCE = (hidden) =>
+  [
+    "title: Source board",
+    "whiteboard: 1",
+    "objects:",
+    "  - { id: a, type: sticky, box: { x: 0, y: 0, w: 100, h: 100 }, text: Alpha }",
+    "  - { id: b, type: sticky, box: { x: 200, y: 0, w: 100, h: 100 }, text: Beta }",
+    "  - { id: out, type: sticky, box: { x: 900, y: 0, w: 100, h: 100 }, text: Outside }",
+    `  - { id: p1, type: placement, asset: ${hidden}, resolution: live, box: { x: 0, y: 200, w: 100, h: 100 } }`,
+    `  - { id: img, type: image, media: ${ID(8700)}, box: { x: 200, y: 200, w: 100, h: 100 } }`,
+    "  - { id: f1, type: frame, box: { x: -20, y: -20, w: 400, h: 400 }, members: [a, b, p1, img], title: Ingest }",
+    "  - { id: c1, type: connector, from: { object: a, anchor: right }, to: { object: b, anchor: left } }",
+    "  - { id: c2, type: connector, from: { object: b, anchor: right }, to: { object: out, anchor: left } }",
+    "steps:",
+    "  - { id: s1, title: Ingest, view: { frame: f1 } }",
+    "",
+  ].join("\n");
+
+async function copyWorld(options) {
+  const world = await whiteboardWorld(options);
+  const source = ID(610);
+  const target = ID(611);
+  world.pictures.set(ID(8700), { name: "Diagram" });
+  const sourceRevision = world.append(
+    source,
+    COPY_SOURCE(world.hidden),
+    "Source board",
+  );
+  const targetRevision = world.append(
+    target,
+    "title: Target board\nwhiteboard: 1\nobjects:\n  - { id: t1, type: sticky, box: { x: 0, y: 0, w: 50, h: 50 }, text: Here }\n  - { id: a, type: sticky, box: { x: 60, y: 0, w: 50, h: 50 }, text: Taken }\n",
+    "Target board",
+  );
+  return { ...world, source, target, sourceRevision, targetRevision };
+}
+
+test("DG-542 M28: copy with ids puts a frame and its contents on another board under new IDs, in one save of the target", async () => {
+  const world = await copyWorld();
+  const { call, source, target, targetRevision, tag, saves, assetCalls } =
+    world;
+  const before = saves.length;
+  const result = await call({
+    verb: "copy",
+    documentId: source,
+    ids: ["f1"],
+    targetId: target,
+    etag: tag(targetRevision),
+    expectedRevisionId: targetRevision,
+    at: { x: 1000, y: 1000 },
+    steps: true,
+  });
+  assert.equal(result.ok, true, JSON.stringify(result.value));
+  assert.equal(saves.length, before + 1, "one save of the target");
+  const value = result.value;
+  assert.equal(value.documentId, target);
+  assert.equal(value.etag, tag(value.revision.id));
+  const { loadWhiteboard } =
+    await import("../../src/spec/whiteboard-source.mjs");
+  const { board } = loadWhiteboard(saves.at(-1));
+  const byId = new Map(board.objects.map((o) => [o.id, o]));
+  // The target keeps its own objects; a copied ID the target already uses gets a new one.
+  assert.equal(byId.get("t1").text, "Here");
+  assert.equal(byId.get("a").text, "Taken");
+  assert.notEqual(value.copies.a, "a");
+  assert.equal(byId.get(value.copies.a).text, "Alpha");
+  for (const old of ["f1", "a", "b", "c1", "img"]) {
+    assert.ok(value.copies[old], `${old} was copied`);
+    assert.ok(byId.has(value.copies[old]));
+  }
+  // The frame names its new members; the connector between two of them is rebound.
+  const frame = byId.get(value.copies.f1);
+  assert.deepEqual(
+    [...frame.members].sort(),
+    [value.copies.a, value.copies.b, value.copies.img].sort(),
+  );
+  const connector = byId.get(value.copies.c1);
+  assert.equal(connector.from.object, value.copies.a);
+  assert.equal(connector.to.object, value.copies.b);
+  // Centred on at: the frame's box (x -20..380, y -20..380 with c2 left behind) moves as one.
+  assert.equal(frame.box.x + frame.box.w / 2, 1000);
+  // The connector to outside stays behind; the placement the author cannot open stays out.
+  assert.equal(value.copies.c2, undefined);
+  assert.equal(value.copies.p1, undefined);
+  const codes = value.notes.map((n) => `${n.code}:${n.id}:${n.reason ?? ""}`);
+  assert.ok(codes.includes("connector-outside:c2:"), codes.join(", "));
+  assert.ok(codes.includes("left-out:p1:restricted"), codes.join(", "));
+  // The picture is read from the source's head as the author and uploaded onto the target.
+  const read = assetCalls.find(([kind]) => kind === "content");
+  assert.deepEqual(read.slice(1), [
+    world.author.id,
+    ID(8700),
+    { type: "revision", revisionId: world.sourceRevision },
+  ]);
+  const upload = assetCalls.find(([kind]) => kind === "upload");
+  assert.equal(upload[2], target);
+  const image = byId.get(value.copies.img);
+  assert.notEqual(image.media, ID(8700));
+  assert.equal(world.pictures.has(image.media), true);
+  // The step that shows only the frame comes too, naming the new frame.
+  const { parseWhiteboard } =
+    await import("../../src/spec/whiteboard-source.mjs");
+  const steps = parseWhiteboard(saves.at(-1)).value.steps;
+  assert.equal(steps.length, 1);
+  assert.deepEqual(steps[0].view, { frame: value.copies.f1 });
+  // C6: the same request again (a retry after a lost answer) names a board that has moved on:
+  // refused, nothing saved and no second picture stored, so the target holds one set of copies.
+  const pictures = world.pictures.size;
+  const retried = await call({
+    verb: "copy",
+    documentId: source,
+    ids: ["f1"],
+    targetId: target,
+    etag: tag(targetRevision),
+    expectedRevisionId: targetRevision,
+    at: { x: 1000, y: 1000 },
+    steps: true,
+  });
+  assert.equal(retried.ok, false);
+  assert.equal(retried.value.code, "precondition-failed");
+  assert.equal(saves.length, before + 1, "still one save of the target");
+  assert.equal(world.pictures.size, pictures, "no second picture stored");
+  // The source board is unchanged.
+  assert.equal(world.docs.get(source).headRevisionId, world.sourceRevision);
+});
+
+test("DG-542 M28: copy with ids on the same board uploads nothing; a picture that cannot be read stays out as picture", async () => {
+  const world = await copyWorld();
+  const { call, source, target, targetRevision, tag, saves, assetCalls } =
+    world;
+  const head = world.docs.get(source).headRevisionId;
+  const same = await call({
+    verb: "copy",
+    documentId: source,
+    ids: ["a", "img"],
+    targetId: source,
+    etag: tag(head),
+    expectedRevisionId: head,
+  });
+  assert.equal(same.ok, true, JSON.stringify(same.value));
+  assert.equal(assetCalls.length, 0, "no picture moves on its own board");
+  const { loadWhiteboard } =
+    await import("../../src/spec/whiteboard-source.mjs");
+  const { board } = loadWhiteboard(saves.at(-1));
+  const copied = board.objects.find((o) => o.id === same.value.copies.img);
+  assert.equal(copied.media, ID(8700));
+  assert.equal(board.objects.filter((o) => o.type === "image").length, 2);
+
+  world.assetFaults.set(ID(8700), new StoreError("not-found"));
+  const across = await call({
+    verb: "copy",
+    documentId: source,
+    ids: ["a", "img"],
+    targetId: target,
+    etag: tag(targetRevision),
+    expectedRevisionId: targetRevision,
+  });
+  assert.equal(across.ok, true, JSON.stringify(across.value));
+  assert.equal(across.value.copies.img, undefined);
+  assert.ok(
+    across.value.notes.some(
+      (n) => n.code === "left-out" && n.id === "img" && n.reason === "picture",
+    ),
+    JSON.stringify(across.value.notes),
+  );
+  assert.ok(across.value.copies.a);
+});
+
+test("DG-542 M28: copy with ids is refused for a stale target, a person who cannot read the source, and mixed arguments; nothing is saved", async () => {
+  const world = await copyWorld({ readerId: ID(102) });
+  const { call, source, target, targetRevision, tag, saves } = world;
+  const before = saves.length;
+  const base = {
+    verb: "copy",
+    documentId: source,
+    ids: ["f1"],
+    targetId: target,
+    etag: tag(targetRevision),
+    expectedRevisionId: targetRevision,
+  };
+  const stale = await call({ ...base, etag: '"wb-old"' });
+  assert.equal(stale.ok, false);
+  assert.equal(
+    stale.value.code,
+    "precondition-failed",
+    JSON.stringify(stale.value),
+  );
+  const outsider = await call(base, actorFor(ID(103)));
+  assert.equal(outsider.ok, false);
+  assert.equal(
+    outsider.value.code,
+    "not-found",
+    JSON.stringify(outsider.value),
+  );
+  // A reader of both boards who may not save the target.
+  const reader = await call(base, actorFor(ID(102)));
+  assert.equal(reader.ok, false);
+  assert.equal(reader.value.code, "not-found", JSON.stringify(reader.value));
+  for (const [args, text] of [
+    [{ ...base, targetId: undefined }, "copy with ids needs targetId"],
+    [{ ...base, title: "Mine" }, "give title or ids, not both"],
+    [
+      { verb: "copy", documentId: source, targetId: target },
+      "targetId: only with ids",
+    ],
+    [{ ...base, ids: ["nope"] }, "The board has no object"],
+  ]) {
+    const refused = await call(args);
+    assert.equal(refused.ok, false);
+    assert.match(JSON.stringify(refused.value), new RegExp(text));
+  }
+  assert.equal(saves.length, before, "nothing was saved");
 });

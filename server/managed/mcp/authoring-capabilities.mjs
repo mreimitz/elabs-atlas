@@ -84,7 +84,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.5.0: DG-584 (tables: kind table in diagram_create and the document tools, document_copy rows, the table tool describe/read/write, find rows, comment_create part row, guide topic tables).
 // 5.6.0: DG-565 (charts: the form driver-tree, the chart key tree, chart write operation setTree, the diagnostic bad-tree and the check tree-adds-up).
 // 5.7.0: DG-565 part B (charts: the emphasis rule largest-driver, the placeholders driver.name, driver.effect and driver.top, the diagnostic rule-needs-tree).
-export const MCP_CONTRACT_VERSION = "5.7.0";
+// 5.8.0: DG-542 (whiteboard copy with ids: a frame or some objects onto a board, by the paste's rules).
+export const MCP_CONTRACT_VERSION = "5.8.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

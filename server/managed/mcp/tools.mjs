@@ -4539,6 +4539,8 @@ export function createManagedTools({
       stories,
       // DG-536: the name of a picture the operation image adds.
       media,
+      // DG-542: copy with ids reads a picture and uploads it onto the target board.
+      assets,
       personalRootId,
       appOrigin,
     }),

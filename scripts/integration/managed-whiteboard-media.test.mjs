@@ -1512,6 +1512,87 @@ test("DG-536: a whiteboard owns its uploaded pictures on PostgreSQL", async (t) 
   );
 
   await t.test(
+    "DG-542 M28: over MCP, copy with ids pastes a frame onto another board as its writer reads the source, the picture uploaded into the target's Media",
+    async () => {
+      const file = png();
+      const framed = (assetId) =>
+        `${board()}  - { id: pic, type: image, media: ${JSON.stringify(assetId)}, box: { x: 0, y: 200, w: 320, h: 240 }, alt: A picture }\n  - { id: f1, type: frame, box: { x: -20, y: -20, w: 400, h: 500 }, members: [n1, pic], title: Ingest }\n`;
+      const source = await create();
+      const { assetId } = await uploaded(author, source, { file });
+      await saved(author, source, framed(assetId));
+      const target = await create();
+      const sourceBefore = await row(source);
+      const targetBefore = await row(target);
+      const pasteOnto = async (who, from = source) => ({
+        verb: "copy",
+        documentId: from,
+        ids: ["f1"],
+        targetId: target,
+        etag: await etagOf(target),
+        expectedRevisionId: (await row(target)).head_revision_id,
+      });
+      // Someone who cannot read the target, and an outsider: the not-found of an unknown
+      // board; nothing is saved and no picture moves.
+      for (const who of [reader, outsider]) {
+        const refused = await tool(who, "whiteboard", await pasteOnto(who));
+        assert.equal(refused.ok, false);
+        assert.equal(
+          refused.value.code,
+          "not-found",
+          JSON.stringify(refused.value),
+        );
+      }
+      // A writer of the target who can no longer read the source: the same not-found.
+      const place = await folder("Closing");
+      const hidden = await create({
+        folderId: place.id,
+        yaml: `${board()}  - { id: f1, type: frame, box: { x: -20, y: -20, w: 400, h: 300 }, members: [n1], title: Ingest }\n`,
+      });
+      await db.query(
+        "DELETE FROM folder_grants WHERE folder_id=$1 AND object_id=$2",
+        [place.id, second.actor.objectId],
+      );
+      const lost = await tool(
+        second,
+        "whiteboard",
+        await pasteOnto(second, hidden),
+      );
+      assert.equal(lost.ok, false);
+      assert.equal(lost.value.code, "not-found", JSON.stringify(lost.value));
+      assert.deepEqual(await row(target), targetBefore);
+      assert.deepEqual(await mediaOf(target), {});
+      // A writer of both boards: one save of the target; n1 is taken there, so it comes as a
+      // new ID; the picture is uploaded into the target's Media as the writer.
+      const pasted = await tool(second, "whiteboard", await pasteOnto(second));
+      assert.equal(pasted.ok, true, JSON.stringify(pasted.value));
+      const { copies, revision } = pasted.value;
+      assert.notEqual(copies.n1, "n1");
+      assert.ok(copies.f1 && copies.pic, JSON.stringify(copies));
+      const head = (await row(target)).head_revision_id;
+      assert.equal(revision.id, head);
+      assert.equal(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM revisions WHERE document_id=$1",
+            [target],
+          )
+        ).rows[0].n,
+        2,
+      );
+      const pictures = await mediaOf(target);
+      assert.equal(Object.keys(pictures).length, 1, JSON.stringify(pictures));
+      const [moved] = Object.keys(pictures);
+      assert.equal(pictures[moved][2], second.actor.id);
+      assert.deepEqual(await links(head), [moved]);
+      const shown = await bytesOf(second, moved, head);
+      assert.equal(shown.status, 200, shown.body);
+      assert.deepEqual(shown.bytes, file);
+      // The source is as it was.
+      assert.deepEqual(await row(source), sourceBefore);
+    },
+  );
+
+  await t.test(
     "over MCP a copy shows the picture its original gained only with reviewBasePublicationId",
     async () => {
       const id = await create();

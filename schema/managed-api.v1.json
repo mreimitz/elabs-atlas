@@ -56529,7 +56529,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.7.0"
+      "version": "5.8.0"
     },
     "limits": {
       "bodyBytes": 4259840,

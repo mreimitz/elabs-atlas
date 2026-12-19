@@ -272,14 +272,19 @@ test("tools/list size per group is measured (printed; the default group is budge
 /**
  * DG-533 K13: the whiteboard kind costs the default list at most 300 bytes
  * (the kind in find and guide, the group in tools_enable), and the opt-in
- * whiteboards group stays within its 32 KiB ceiling. The default list without
+ * whiteboards group stays within its 34 KiB ceiling. The default list without
  * the whiteboard kind is derived from the same definitions: every "whiteboard"
  * or "whiteboards" enum value and description mention removed.
  */
 const WHITEBOARD_DEFAULT_GROWTH_BYTES = 300;
 /** K13: what the default list keeps free, by this file's measure (58,573 on 2026-12-05). */
 const DEFAULT_HEADROOM_BYTES = 2000;
-const WHITEBOARDS_GROUP_BYTES = 32 * 1024;
+// DG-542 (lead 2026-12-19): 32 to 34 KiB for whiteboard copy with ids (34,195 bytes at 5.8.0,
+// 32,693 before). The group is opt-in and the default list is unchanged; growth past 34 KiB needs a
+// split or a trim of the group, not another raise.
+const WHITEBOARDS_GROUP_BYTES = 34 * 1024;
+/** DG-554: the charts group keeps the 32 KiB ceiling; DG-542 raised only the whiteboards group's. */
+const CHARTS_GROUP_BYTES = 32 * 1024;
 /**
  * DG-540: document_read's sentence on the `boards` of its answer (each
  * `::whiteboard` of the document) is the board embeds' own cost, bounded by
@@ -307,7 +312,7 @@ const withoutWhiteboard = (value) => {
   return value;
 };
 
-test("DG-533: the whiteboard kind grows the default list by at most 300 bytes, 2,000 stay free; the whiteboards group is at most 32 KiB", (t) => {
+test("DG-533: the whiteboard kind grows the default list by at most 300 bytes, 2,000 stay free; the whiteboards group is at most 34 KiB", (t) => {
   const listed = (group) =>
     tools.filter((tool) => groupFor(tool.name) === group).map(listedDefinition);
   const core = listed("core");
@@ -359,7 +364,8 @@ test("DG-540: document_read's board embeds sentence grows the default list by at
  * DG-554: the chart kind costs the default list at most 150 bytes (the kind
  * in find, the group in tools_enable; it has no guide kind, the chart tool's
  * contract verb carries the format), the headroom above still holds, and the
- * opt-in charts group stays within the same 32 KiB ceiling.
+ * opt-in charts group stays within 32 KiB, the whiteboards group's ceiling before DG-542 raised
+ * that one alone.
  */
 const CHART_DEFAULT_GROWTH_BYTES = 150;
 const withoutChart = (value) => {
@@ -402,7 +408,7 @@ test("DG-554: the chart kind grows the default list by at most 150 bytes, 2,000 
     listed("charts").map((tool) => tool.name),
     ["chart"],
   );
-  assert.ok(group <= WHITEBOARDS_GROUP_BYTES, String(group));
+  assert.ok(group <= CHARTS_GROUP_BYTES, String(group));
 });
 
 test("DG-533: guide kind whiteboard answers start with the worked example and write with a valid board", async (t) => {

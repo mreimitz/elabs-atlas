@@ -530,11 +530,11 @@ export function domainWriteAdapter({
     return folderDesignSystems;
   };
   return Object.freeze({
-    getFolderDesignSystem: ({ actor, folderId }) =>
+    getFolderDesignSystem: async ({ actor, folderId }) =>
       designSystems().get({ actor, folderId }),
-    setFolderDesignSystem: ({ actor, folderId, input, requestId }) =>
+    setFolderDesignSystem: async ({ actor, folderId, input, requestId }) =>
       designSystems().set({ actor, folderId, input, requestId }),
-    clearFolderDesignSystem: ({ actor, folderId, requestId }) =>
+    clearFolderDesignSystem: async ({ actor, folderId, requestId }) =>
       designSystems().clear({ actor, folderId, requestId }),
     // DG-504: with an optional key, a repeat replays the first folder, read
     // again as the caller (`readFolder`, GET /api/v1/folders/{folderId}).

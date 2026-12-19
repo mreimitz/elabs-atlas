@@ -1159,7 +1159,7 @@ test("folder grants list carries the folder ETag only when it is stable", async 
   assertError(await get(), 503, "service-unavailable");
 });
 
-test("the write adapter exposes only the twenty-one delegating operations", async () => {
+test("the write adapter exposes only the twenty-four delegating operations", async () => {
   const seen = [];
   const service = (name) =>
     new Proxy(
@@ -1177,6 +1177,8 @@ test("the write adapter exposes only the twenty-one delegating operations", asyn
   });
   assert.ok(Object.isFrozen(adapter));
   assert.deepEqual(Object.keys(adapter).sort(), [
+    // DG-611: a folder's design system (unavailable without its services).
+    "clearFolderDesignSystem",
     "copyWhiteboard",
     "createDocument",
     "createFolder",
@@ -1184,6 +1186,7 @@ test("the write adapter exposes only the twenty-one delegating operations", asyn
     "deleteFolder",
     "getAssetGrants",
     "getDocumentOwner",
+    "getFolderDesignSystem",
     "listFolderGrants",
     "makeLocalCopy",
     "moveToLibrary",
@@ -1196,9 +1199,14 @@ test("the write adapter exposes only the twenty-one delegating operations", asyn
     "sendShareEmail",
     "setAssetGrants",
     "setDocumentOwner",
+    "setFolderDesignSystem",
     "setFolderGrants",
     "unreadableParts",
   ]);
+  await assert.rejects(
+    adapter.getFolderDesignSystem({ actor: {}, folderId: "f" }),
+    (error) => error?.code === "unavailable",
+  );
   const input = { a: 1 };
   await adapter.createFolder({ actor, input, requestId: "r", extra: true });
   await adapter.setFolderGrants({

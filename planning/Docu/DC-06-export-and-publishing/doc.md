@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Export and publishing"
 description: "Image export and the self-contained interactive HTML viewer."
 tags: ["documentation", "DC-06"]
-timestamp: "2026-12-18T15:21:13Z"
+timestamp: "2026-12-19T11:00:10Z"
 status: "current"
 ---
 
@@ -429,6 +429,20 @@ Completed 2026-12-18. Roadmap item: [DG-581](/Roadmap/completed/DG-581-closing-b
 
 - `src/managed/document-export/designs/`
 - `server/managed/document-design.mjs`
+
+### DG-598 — A dragged closing zone stays inside the closing band
+
+Completed 2026-12-19. Roadmap item: [DG-598](/Roadmap/completed/DG-598-a-dragged-closing-zone/item.md).
+
+**Shipped:** A closing zone placed by hand in a document design is drawn at its place inside the closing band, wherever the band lands on the last page and however tall it is, in the paged view and the PDF; its stored place is unchanged (the editor's sample page box), read through the sample band's fixed frame, so existing designs keep their look in the editor without a version. The closing band clips its artwork at its top and bottom (side bleed kept), and the editor's sample closing page clips the same way, so closing art never draws over the text above.
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- Not recorded.
 
 ### DG-91 — Diagram kind spine: kind key, layout family registry, Create dialog
 

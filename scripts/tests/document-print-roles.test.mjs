@@ -77,6 +77,20 @@ const withoutDg549Typeface = (css) =>
     /font-family:\s+var\(--atlas-typeface-([a-z]+), (var\(--atlas-brand-fonts-\1\))\),\s+\2;/g,
     "font-family: $2;",
   );
+/**
+ * DG-598: the one rule the closing band adds to the shared frame (`print.css`): only a band marked
+ * `data-atlas-closing` matches it, so it changes no existing design's page until a document has a
+ * closing band with closing art. Taken out (it must be there exactly once), the page frame CSS
+ * must be byte for byte what it was.
+ */
+const DG598_CLOSING_CLIP =
+  /\n\/\* DG-598: the closing band \(`page-art\.ts` `insertClosingArt`\) clips its art to itself, wherever\n \* it lands on the page: cut at its top and bottom, its side bleed \(the 18mm box-shadow\) kept\. \*\/\n\[data-print-bleed="band"\]\[data-atlas-closing\] \{\n {2}clip-path: inset\(0 -18mm\);\n\}\n/g;
+const withoutDg598ClosingClip = (css) => {
+  assert.equal(css.match(DG598_CLOSING_CLIP)?.length, 1, "DG-598 clip rule");
+  return css.replace(DG598_CLOSING_CLIP, "");
+};
+/** The page frame CSS as it was before DG-549 and DG-598. */
+const frameBefore = (css) => withoutDg598ClosingClip(withoutDg549Typeface(css));
 
 test("print roles: a design with every role validates and emits bounded variables", () => {
   assert.deepEqual(validateDocumentDesign(ROLES), []);
@@ -246,7 +260,7 @@ test("print roles W2: existing designs give byte-identical page frame CSS and va
   const digests = {};
   for (const [key, manifest] of Object.entries(designs)) {
     const input = printInput(manifest);
-    digests[key] = digest({ ...input, css: withoutDg549Typeface(input.css) });
+    digests[key] = digest({ ...input, css: frameBefore(input.css) });
     assert.equal(
       M.resolvedDocumentDesign(manifest.design, manifest).css,
       M.documentDesign(manifest.family).css,
@@ -265,7 +279,7 @@ test("print roles W2: existing designs give byte-identical page frame CSS and va
     const input = printInput(null, id);
     digests[`family:${id}`] = digest({
       ...input,
-      css: withoutDg549Typeface(input.css),
+      css: frameBefore(input.css),
     });
   }
   // The Basic family's four font declarations are the only ones set back.

@@ -116101,6 +116101,10 @@ async function documentPrintRolesWalk(origin, { admin, adminName }) {
  *   last page, loaded; no other page carries either.
  * - B2: a document whose band is followed by ordinary text draws neither picture, in the paged
  *   view and the PDF, and its band is still drawn.
+ * - DG-598: the published design also holds a third closing zone placed by hand (`rect`), high in
+ *   the editor's sample band. In both documents, in the paged view and the PDF, it is drawn as the
+ *   band's own picture with its centre inside the real band (which sits at the foot of the last
+ *   page, far below the sample band's top), and the closing band clips its art (`clip-path`).
  *
  * The new design stays published (a published version keeps the draft it came from; the
  * nativeDocumentPrintWalk and documentPrintRolesWalk designs stay the same way); the three
@@ -116116,7 +116120,11 @@ async function documentClosingBandWalk(origin, { admin, adminName }) {
   const name = `walk-closing-band-${suffix}`;
   const ART = "data-lines-on-dark";
   const LOGO = "swoosh";
-  const pieces = [`design/${ART}`, `design/${LOGO}`];
+  // DG-598: a closing zone placed by hand, high in the sample band (its centre 30% across and
+  // 15% down the editor's sample band: page shares 0.335, 0.65).
+  const DRAGGED = "streak-on-dark";
+  const draggedSrc = `design/${DRAGGED}`;
+  const pieces = [`design/${ART}`, `design/${LOGO}`, draggedSrc];
   const designText = [
     `design: ${name}`,
     "version: 1.0.0",
@@ -116272,6 +116280,23 @@ async function documentClosingBandWalk(origin, { admin, adminName }) {
                         image.closest('[data-print-bleed="band"]'),
                       ),
                     loaded: image.complete && image.naturalWidth > 0,
+                    // DG-598: the picture's centre lies in its band's box, and the band clips.
+                    ...(() => {
+                      const host = image.closest('[data-print-bleed="band"]');
+                      if (!host) return { centreInBand: false, clipped: false };
+                      const r = image.getBoundingClientRect();
+                      const b = host.getBoundingClientRect();
+                      const x = r.left + r.width / 2;
+                      const y = r.top + r.height / 2;
+                      return {
+                        centreInBand:
+                          x >= b.left &&
+                          x <= b.right &&
+                          y >= b.top &&
+                          y <= b.bottom,
+                        clipped: getComputedStyle(host).clipPath !== "none",
+                      };
+                    })(),
                   }),
                 ),
               ),
@@ -116325,6 +116350,13 @@ async function documentClosingBandWalk(origin, { admin, adminName }) {
             laid.pictures[src][0].loaded,
         ),
         JSON.stringify(laid.pictures),
+      );
+      check(
+        `${who} (${label}, ${where}): the closing art placed by hand has its centre inside the closing band, which clips its art (DG-598)`,
+        laid.pictures[draggedSrc].length === 1 &&
+          laid.pictures[draggedSrc][0].centreInBand &&
+          laid.pictures[draggedSrc][0].clipped,
+        JSON.stringify(laid.pictures[draggedSrc]),
       );
       check(
         `${who} (${label}, ${where}): no page but the last carries the closing art or logo`,
@@ -116567,10 +116599,22 @@ async function documentClosingBandWalk(origin, { admin, adminName }) {
     await shot(admin, "closing-band-editor-dark");
     await restoreTheme(admin, themeBefore);
 
-    // The anchored text again (the drag is the editor's proof, not the documents'), then the
-    // draft proposed into Document designs and approved by its author.
+    // The anchored text again (the drag is the editor's proof, not the documents'), with a
+    // third closing zone placed by hand (DG-598), then the draft proposed into Document designs
+    // and approved by its author.
     await admin.goto(`${origin}/`, { waitUntil: "domcontentloaded" });
-    const back = await saveText(draftId, designText, "Anchored again (walk)");
+    const back = await saveText(
+      draftId,
+      [
+        designText.trimEnd(),
+        "  closing-dragged:",
+        `    content: { art: ${DRAGGED} }`,
+        "    on: closing",
+        "    rect: { x: 0.21, y: 0.62, w: 0.25, h: 0.06 }",
+        "",
+      ].join("\n"),
+      "Anchored again, one zone placed by hand (walk)",
+    );
     const head = await apiAgain(admin, "GET", `/api/v1/documents/${draftId}`);
     const proposal = await apiAgain(admin, "POST", "/api/v1/proposals", {
       targetFolderId: folder,

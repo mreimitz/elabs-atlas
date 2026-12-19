@@ -22,8 +22,10 @@
  * DG-581: the closing band page is a sample page ending in a band, the document's closing band,
  * where the design's `closing` zones sit as the paged view draws them: under the band text, over
  * the band fill, an anchored zone at its anchor in the band (`bandArtStyle`), a `rect` zone at its
- * centre on the page. The read preview shows it only for a design with a closing zone; the editor
- * always offers it.
+ * centre on this sample page. The read preview shows it only for a design with a closing zone; the
+ * editor always offers it. DG-598: the sample band's box is the frame of a hand-placed closing
+ * zone (`page-art.ts` `CLOSING_SAMPLE_BAND_MM`): the paged view puts the zone at the same place in
+ * the document's real closing band, and the closing art here is clipped to the band as it is there.
  */
 import { cn } from "@elabs-ai/components-ui";
 import { useState, type CSSProperties } from "react";
@@ -31,6 +33,7 @@ import { designSrc } from "../../server/managed/design-files.mjs";
 import { packLogoSrc } from "../managed/document-export/designs/cover-logo";
 import {
   bandArtStyle,
+  CLOSING_SAMPLE_TOP,
   decorationStyle,
   MARGIN_MM,
   PAGE_MM,
@@ -121,8 +124,8 @@ function zoneStyle(zone: DocumentZoneLook, width: number): CSSProperties {
   }) as CSSProperties;
 }
 
-/** DG-581: the sample closing band's top, as a share of the page height. */
-const CLOSING_BAND_TOP = 0.6;
+/** DG-581: the sample closing band's top, as a share of the page height (shared with the print). */
+const CLOSING_BAND_TOP = CLOSING_SAMPLE_TOP;
 /** The sample band's box in millimetres: inside the side margins, down to the content's foot. */
 const BAND_MM = {
   left: MARGIN_MM.side,
@@ -144,8 +147,8 @@ const bandLength = (value: string, along: number) =>
 /**
  * DG-581: where an anchored closing zone sits on the sample page: the band's own picture
  * (`bandArtStyle`, relative to the band) moved onto the page by the band's box, so the editor
- * measures and moves it as any other zone. A `rect` zone sits on the page (`zoneStyle`), as the
- * paged view puts a hand-placed band picture at its page centre.
+ * measures and moves it as any other zone. A `rect` zone sits at its centre on this page
+ * (`zoneStyle`); the paged view puts it at the same place in the real band (DG-598).
  */
 function closingZoneStyle(zone: DocumentZoneLook): CSSProperties {
   if (zone.rect) return zoneStyle(zone, 0.5);
@@ -176,6 +179,14 @@ const CLOSING_BAND_BOX: CSSProperties = {
   right: `${(MARGIN_MM.side / PAGE_MM.width) * 100}%`,
   top: `${CLOSING_BAND_TOP * 100}%`,
   bottom: `${(MARGIN_MM.bottom / PAGE_MM.height) * 100}%`,
+};
+/**
+ * DG-598: the closing art is clipped to the band's box, its side bleed kept, as the print clips
+ * it (`print.css`, `[data-atlas-closing]`). The clip leaves the pictures' boxes alone, so the
+ * editor still measures and moves a piece the band hides.
+ */
+const CLOSING_ART_CLIP: CSSProperties = {
+  clipPath: `inset(${CLOSING_BAND_TOP * 100}% 0 ${Number(((MARGIN_MM.bottom / PAGE_MM.height) * 100).toFixed(4))}% 0)`,
 };
 const CLOSING_BAND_FILL = "var(--atlas-brand-document-band)";
 const ON_BAND = "var(--atlas-brand-document-page)";
@@ -686,19 +697,26 @@ export function DocumentPage({
       {page === "closing" ? (
         <>
           <ClosingBandFill />
-          {/* DG-581: the band's own pictures, under its text, over its fill. */}
-          {look.zones
-            .filter((zone) => zone.on === "closing")
-            .map((zone) => (
-              <ZonePicture
-                key={zone.id}
-                zone={zone}
-                artSrc={artSrc}
-                logos={logos}
-                bare={!sample}
-                place={closingZoneStyle(zone)}
-              />
-            ))}
+          {/* DG-581: the band's own pictures, under its text, over its fill; DG-598: clipped
+              to the band. */}
+          <span
+            className="absolute inset-0"
+            style={CLOSING_ART_CLIP}
+            data-closing-clip=""
+          >
+            {look.zones
+              .filter((zone) => zone.on === "closing")
+              .map((zone) => (
+                <ZonePicture
+                  key={zone.id}
+                  zone={zone}
+                  artSrc={artSrc}
+                  logos={logos}
+                  bare={!sample}
+                  place={closingZoneStyle(zone)}
+                />
+              ))}
+          </span>
           <ClosingBandText sample={sample === true} />
         </>
       ) : null}

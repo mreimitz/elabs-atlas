@@ -36,6 +36,14 @@
  * band's side bleed; `behind-next` is the band's middle. DG-581: a design's `closing` rules put
  * such markers at the end of the document's closing band, the body's last band when nothing
  * printed follows it (`insertClosingArt`).
+ *
+ * DG-598: a closing zone moved by hand is placed by its share of the closing band, not of the
+ * page. Its stored centre stays a share of the page the editor draws it on, the sample closing
+ * page (`document-look.tsx`), whose band has a fixed box (`CLOSING_SAMPLE_BAND_MM`); the marker
+ * says it is closing art (`data-closing`), and the page handler maps that centre from the sample
+ * band onto the real band (`closingBandShare`), wherever the band lands and however tall it is.
+ * The closing band (`data-atlas-closing`) clips its art to itself, its side bleed kept
+ * (`../print.css`), so a picture never draws over the text above or below the band.
  */
 import { designSrc } from "../../../../server/managed/design-files.mjs";
 import type { DecorationAnchor, DesignPlacement } from "./types";
@@ -45,6 +53,36 @@ export const PAGE_MM = { width: 210, height: 297 } as const;
 export const MARGIN_MM = { top: 20, side: 18, bottom: 20 } as const;
 /** How near a page edge, in CSS pixels, a band's edge counts as on it. */
 export const EDGE_TOLERANCE_PX = 2;
+
+/** DG-581: the top of the editor's sample closing band, as a share of the page height. */
+export const CLOSING_SAMPLE_TOP = 0.6;
+/**
+ * DG-598: the box of the editor's sample closing band in millimetres (`document-look.tsx`):
+ * inside the side margins, from `CLOSING_SAMPLE_TOP` down to the content's foot. A hand-placed
+ * closing zone is stored as a centre on that sample page; this box is its frame.
+ */
+export const CLOSING_SAMPLE_BAND_MM = Object.freeze({
+  left: MARGIN_MM.side,
+  top: CLOSING_SAMPLE_TOP * PAGE_MM.height,
+  width: PAGE_MM.width - 2 * MARGIN_MM.side,
+  height:
+    PAGE_MM.height - MARGIN_MM.bottom - CLOSING_SAMPLE_TOP * PAGE_MM.height,
+});
+
+/**
+ * DG-598: a hand-placed closing zone's centre, stored as shares of the sample closing page, as
+ * shares of the closing band's box (0 to 1 inside it): the sample band mapped onto the real one.
+ */
+export function closingBandShare(
+  x: number,
+  y: number,
+): { x: number; y: number } {
+  const band = CLOSING_SAMPLE_BAND_MM;
+  return {
+    x: (x * PAGE_MM.width - band.left) / band.width,
+    y: (y * PAGE_MM.height - band.top) / band.height,
+  };
+}
 
 export const DECORATION_ANCHORS: readonly DecorationAnchor[] = Object.freeze([
   "top-left",
@@ -340,6 +378,8 @@ export interface PlacedArt {
   mirrored?: boolean;
   /** DG-328: the picture is mirrored (a zone's `flip`). */
   flip?: boolean;
+  /** DG-598: a `closing` rule's art (a hand-placed centre is a place in the closing band). */
+  closing?: boolean;
 }
 
 /** A rule's art, mirrored (left and right swapped) on an alternate turn. */
@@ -398,7 +438,9 @@ export function closingPlacements(
   placements: readonly DesignPlacement[],
 ): PlacedArt[] {
   return placements.flatMap((rule, index) =>
-    rule.on === "closing" ? [placed(rule, index, false)] : [],
+    rule.on === "closing"
+      ? [{ ...placed(rule, index, false), closing: true }]
+      : [],
   );
 }
 
@@ -416,6 +458,7 @@ export function decorationMarker(art: PlacedArt): Record<string, string> {
     ...(art.rule !== undefined ? { "data-rule": String(art.rule) } : {}),
     ...(art.mirrored ? { "data-mirrored": "true" } : {}),
     ...(art.flip ? { "data-flip": "true" } : {}),
+    ...(art.closing ? { "data-closing": "true" } : {}),
     "aria-hidden": "true",
   };
 }
@@ -506,6 +549,8 @@ export function insertClosingArt(
   )
     for (let next = node.nextSibling; next; next = next.nextSibling)
       if (printsSomething(next)) return;
+  // DG-598: the closing band clips its art to itself (`../print.css`).
+  band.setAttribute("data-atlas-closing", "");
   for (const art of arts) {
     const marker = band.ownerDocument.createElement("span");
     for (const [name, value] of Object.entries(decorationMarker(art)))
@@ -758,8 +803,34 @@ export function paintPageArt(
         );
         for (const [name, value] of Object.entries(bandArtStyle(decoration)))
           art.style.setProperty(name, value);
-        // A hand-placed centre is a share of the page box; the band is the containing block.
+        // DG-598: a hand-placed closing zone's centre is a place in the closing band (the
+        // sample band mapped onto this one), in the band's own layout pixels, so neither the
+        // band's place on the page, its height nor the view's zoom moves it out of the band.
         if (
+          decoration.x !== undefined &&
+          decoration.y !== undefined &&
+          marker.getAttribute("data-closing") === "true"
+        ) {
+          const share = closingBandShare(decoration.x, decoration.y);
+          for (const name of ["right", "bottom", "transform"])
+            art.style.removeProperty(name);
+          art.style.setProperty(
+            "left",
+            `${Number((share.x * band.clientWidth).toFixed(3))}px`,
+          );
+          art.style.setProperty(
+            "top",
+            `${Number((share.y * band.clientHeight).toFixed(3))}px`,
+          );
+          art.style.setProperty(
+            "transform",
+            decoration.flip
+              ? "translate(-50%, -50%) scaleX(-1)"
+              : "translate(-50%, -50%)",
+          );
+        }
+        // A hand-placed centre is a share of the page box; the band is the containing block.
+        else if (
           decoration.x !== undefined &&
           decoration.y !== undefined &&
           boxRect.width > 0

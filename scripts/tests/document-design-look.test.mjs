@@ -340,3 +340,45 @@ test("an unplaced logo zone without a picture is as wide as its lockup, a placed
     ).width,
   );
 });
+
+// DG-598 (M2, M3): the editor's sample closing page draws a dragged closing zone where it always
+// did (its stored centre on the sample page, the frame the paged view maps onto the real band),
+// and clips the closing art to the sample band, as the print clips it to the real one.
+test("DG-598: the sample closing page keeps a dragged zone's place and clips closing art to the band", () => {
+  const rect = { x: 0.45, y: 0.55, w: 0.3, h: 0.1 };
+  const look = {
+    family: "whitepaper",
+    contents: true,
+    zones: [
+      {
+        id: "closing-art",
+        content: "art",
+        piece: "streak-light",
+        on: "closing",
+        rect,
+      },
+    ],
+  };
+  const html = renderToStaticMarkup(
+    h(Look.DocumentPage, { look, page: "closing" }),
+  );
+  const { document } = new JSDOM(`<!doctype html><body>${html}</body>`).window;
+  const zone = document.querySelector('[data-document-zone="closing-art"]');
+  assert.ok(zone, "the closing zone is drawn");
+  const expected = PageArt.decorationStyle({
+    at: "top-left",
+    bleed: false,
+    ...Model.rectPlacement(rect),
+  });
+  assert.equal(zone.style.left, expected.left);
+  assert.equal(zone.style.top, expected.top);
+  assert.equal(zone.style.width, expected.width);
+  const clip = zone.closest("[data-closing-clip]");
+  assert.ok(clip, "the closing art sits in the band's clip");
+  assert.equal(
+    clip.style.clipPath,
+    `inset(${PageArt.CLOSING_SAMPLE_TOP * 100}% 0 ${Number(((20 / 297) * 100).toFixed(4))}% 0)`,
+  );
+  // The band's fill and text stay outside the clip.
+  assert.equal(clip.querySelector("[data-closing-band]"), null);
+});

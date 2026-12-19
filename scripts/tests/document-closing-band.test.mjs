@@ -226,6 +226,182 @@ test("B3: a closing band holding the author's own picture draws both, under the 
   );
 });
 
+// ── DG-598: a dragged closing zone stays inside the closing band ────────────
+
+/** The sample closing page's share (page height) at `t` of the way down its band. */
+const sampleY = (t) =>
+  (M.CLOSING_SAMPLE_BAND_MM.top + t * M.CLOSING_SAMPLE_BAND_MM.height) / 297;
+/** The sample closing page's share (page width) at `u` of the way across its band. */
+const sampleX = (u) =>
+  (M.CLOSING_SAMPLE_BAND_MM.left + u * M.CLOSING_SAMPLE_BAND_MM.width) / 210;
+const rectAt = (x, y, w = 0.3, h = 0.1) => ({
+  x: x - w / 2,
+  y: y - h / 2,
+  w,
+  h,
+});
+const box = (left, top, width, height) => ({
+  left,
+  top,
+  width,
+  height,
+  right: left + width,
+  bottom: top + height,
+  x: left,
+  y: top,
+});
+
+/**
+ * A laid-out last page (A4 at 96 dpi) whose closing band starts `bandTop` pixels down and is
+ * `bandHeight` tall, holding the closing art of a design whose `closing-art` zone is `zone`.
+ * JSDOM lays nothing out, so the boxes a browser measures are given here.
+ */
+function paintedClosingPage(zone, { bandTop, bandHeight }, author = "") {
+  const document = printBody(BAND("closing", `${author}<h2>Talk to us</h2>`));
+  M.insertClosingArt(document.body, M.zonePlacements({ "closing-art": zone }));
+  const page = document.createElement("div");
+  page.className = "pagedjs_page";
+  page.dataset.pageNumber = "3";
+  page.innerHTML =
+    '<div class="pagedjs_pagebox"><div class="pagedjs_area"></div></div>';
+  page
+    .querySelector(".pagedjs_area")
+    .append(document.querySelector('[data-slot="document-print"]'));
+  document.body.append(page);
+  const pageBox = page.querySelector(".pagedjs_pagebox");
+  pageBox.getBoundingClientRect = () => box(0, 0, 794, 1123);
+  Object.defineProperty(pageBox, "offsetWidth", { value: 794 });
+  page.querySelector(".pagedjs_area").getBoundingClientRect = () =>
+    box(68, 76, 658, 1123 - 152);
+  const band = document.getElementById("closing");
+  band.getBoundingClientRect = () => box(68, bandTop, 658, bandHeight);
+  Object.defineProperty(band, "clientWidth", { value: 658 });
+  Object.defineProperty(band, "clientHeight", { value: bandHeight });
+  M.paintPageArt(page);
+  return band;
+}
+const closingArt = (band) =>
+  band.querySelector(':scope > img.atlas-band-art[data-rule="0"]');
+const px = (value) => Number.parseFloat(value);
+
+test("DG-598 M1: a dragged closing zone is drawn at its share of the closing band, wherever the band sits", () => {
+  // The zone's centre a quarter across and three quarters down the editor's sample band.
+  const zone = {
+    content: { art: "streak-light" },
+    on: "closing",
+    rect: rectAt(sampleX(0.25), sampleY(0.75)),
+  };
+  for (const band of [
+    { bandTop: 76, bandHeight: 200 }, // high on the page, short
+    { bandTop: 520, bandHeight: 480 }, // low and tall
+  ]) {
+    const art = closingArt(paintedClosingPage(zone, band));
+    assert.ok(art, "the closing art is drawn as the band's own picture");
+    const where = JSON.stringify(band);
+    assert.ok(
+      Math.abs(px(art.style.left) - 0.25 * 658) < 0.01,
+      `${where}: left ${art.style.left} is a quarter across the band`,
+    );
+    assert.ok(
+      Math.abs(px(art.style.top) - 0.75 * band.bandHeight) < 0.01,
+      `${where}: top ${art.style.top} is three quarters down the band`,
+    );
+    assert.equal(art.style.transform, "translate(-50%, -50%)");
+    assert.equal(art.style.right, "");
+    assert.equal(art.style.bottom, "");
+  }
+});
+
+test("DG-598 M1: the closing marker says it is closing art, so its centre is read in the band", () => {
+  const [rule] = M.zonePlacements({
+    "closing-art": {
+      content: { art: "streak-light" },
+      on: "closing",
+      rect: rectAt(0.5, 0.8),
+    },
+  });
+  const [art] = M.closingPlacements([rule]);
+  assert.equal(art.closing, true);
+  const document = printBody(BAND("closing"));
+  M.insertClosingArt(document.body, [rule]);
+  const [marker] = markersIn(document.getElementById("closing"));
+  assert.equal(marker.getAttribute("data-closing"), "true");
+  // Other pages' rules carry no such mark.
+  assert.equal(
+    M.coverPlacements([{ ...rule, on: "cover" }])[0].closing,
+    undefined,
+  );
+});
+
+test("DG-598 M2: the closing band clips its art to itself, keeping its side bleed", () => {
+  const document = printBody(
+    `${BAND("first")}<p>Between.</p>${BAND("closing")}`,
+  );
+  M.insertClosingArt(document.body, closingRules());
+  assert.ok(
+    document.getElementById("closing").hasAttribute("data-atlas-closing"),
+  );
+  assert.ok(
+    !document.getElementById("first").hasAttribute("data-atlas-closing"),
+    "only the closing band clips",
+  );
+  const css = read("src/managed/document-export/print.css");
+  assert.match(
+    css,
+    /\[data-print-bleed="band"\]\[data-atlas-closing\]\s*{\s*clip-path:\s*inset\(0 -18mm\);\s*}/,
+  );
+  // The side bleed the clip keeps is the band's own (its sideways box-shadow).
+  assert.match(
+    css,
+    /\[data-print-bleed="band"\]\s*{[^}]*-18mm 0 0 var\(--atlas-band-fill\),\s*18mm 0 0 var\(--atlas-band-fill\);/,
+  );
+});
+
+test("DG-598 M3: the sample band maps onto itself, so a stored centre keeps its look there", () => {
+  const band = M.CLOSING_SAMPLE_BAND_MM;
+  assert.deepEqual(
+    { ...band },
+    { left: 18, top: 0.6 * 297, width: 174, height: 297 - 20 - 0.6 * 297 },
+  );
+  for (const [u, t] of [
+    [0, 0],
+    [1, 1],
+    [0.25, 0.75],
+    [-0.2, 1.3],
+  ]) {
+    const share = M.closingBandShare(sampleX(u), sampleY(t));
+    assert.ok(Math.abs(share.x - u) < 1e-9, `x ${u}`);
+    assert.ok(Math.abs(share.y - t) < 1e-9, `y ${t}`);
+  }
+  // On a band in the sample's own place the picture sits where the editor draws it: the same
+  // page pixels as a page-share centre.
+  const art = closingArt(
+    paintedClosingPage(
+      {
+        content: { art: "streak-light" },
+        on: "closing",
+        rect: rectAt(0.62, 0.81),
+      },
+      { bandTop: 0.6 * 1123, bandHeight: (band.height / 297) * 1123 },
+    ),
+  );
+  assert.ok(Math.abs(px(art.style.left) - (0.62 * 794 - 68)) < 0.5);
+  assert.ok(Math.abs(px(art.style.top) - (0.81 - 0.6) * 1123) < 0.5);
+});
+
+// This guards behaviour DG-598 leaves alone, so it passes with or without that change.
+test("DG-598: an author's own picture moved by hand in a band keeps its page-share centre", () => {
+  const band = paintedClosingPage(
+    { content: { art: "streak-light" }, on: "closing", anchor: "bottom" },
+    { bandTop: 76, bandHeight: 200 },
+    '<span data-slot="atlas-decoration" data-src="design/swoosh" data-at="top-left" data-size="0.3" data-bleed="false" data-x="0.5" data-y="0.9" data-offset="40" aria-hidden="true"></span>',
+  );
+  const author = band.querySelector('img[data-offset="40"]');
+  assert.ok(author);
+  assert.equal(px(author.style.left), 0.5 * 794 - 68);
+  assert.ok(Math.abs(px(author.style.top) - (0.9 * 1123 - 76)) < 0.01);
+});
+
 // ── The refusals ────────────────────────────────────────────────────────────
 
 const whitepaper = () =>

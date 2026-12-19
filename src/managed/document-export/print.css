@@ -107,6 +107,12 @@
   pointer-events: none;
 }
 
+/* DG-598: the closing band (`page-art.ts` `insertClosingArt`) clips its art to itself, wherever
+ * it lands on the page: cut at its top and bottom, its side bleed (the 18mm box-shadow) kept. */
+[data-print-bleed="band"][data-atlas-closing] {
+  clip-path: inset(0 -18mm);
+}
+
 /* DG-179: the block after a page break directive starts the page (`paged-layout.ts`
  * `markPageStarts`; the directive itself breaks nothing, so a marker pushed onto a fresh page by
  * a full one never leaves that page empty). (Paged.js drops a rule with a sibling combinator.) */

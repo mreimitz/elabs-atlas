@@ -75,6 +75,11 @@ GRANT SELECT, INSERT ON public.how_to_build_visits TO atlas_runtime;
 GRANT SELECT, INSERT ON public.home_pins TO atlas_runtime;
 GRANT UPDATE (pins, updated_at) ON public.home_pins TO atlas_runtime;
 
+-- Home setup list hidden (the home-setup migration, DG-491): one row per
+-- person who hid their "Get set up" list, inserted once by POST
+-- /api/v1/me/setup/hide (a repeat inserts nothing); never updated or deleted.
+GRANT SELECT, INSERT ON public.home_setup_hidden TO atlas_runtime;
+
 -- Email request keys (schema 119, DG-504): the optional Idempotency-Key of the
 -- three email writes. A claim is inserted before the send, finished in place
 -- (UPDATE of state and result) or given back (DELETE), and expired rows older

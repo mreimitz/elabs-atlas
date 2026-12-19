@@ -144,6 +144,7 @@ export const DB_SUITES = [
   "scripts/integration/managed-home-published.test.mjs",
   "scripts/integration/managed-home-featured.test.mjs",
   "scripts/integration/managed-home-announcement.test.mjs",
+  "scripts/integration/managed-home-setup.test.mjs",
   "scripts/integration/managed-reader-marks.test.mjs",
   "scripts/integration/managed-comments.test.mjs",
   "scripts/integration/managed-document-comments.test.mjs",

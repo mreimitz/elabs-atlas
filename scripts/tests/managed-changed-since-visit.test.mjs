@@ -513,6 +513,11 @@ test("the MCP docs and the skill reference document the tool at contract 3.10.0"
       "`4.34.0` (API contract 1.67.0) adds optional Basic print metrics",
     ),
   );
+  assert.ok(
+    mcp.includes(
+      "`5.11.0` (API contract 1.108.0, DG-475) lets a story step drive an illustration's live figure",
+    ),
+  );
   assert.ok(mcp.includes("`4.32.0` (DG-525"));
   assert.ok(mcp.includes("`4.25.0` (DG-499"));
   assert.ok(mcp.includes("`4.21.0` (DG-504"));

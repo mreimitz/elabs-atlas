@@ -301,6 +301,8 @@ test("inbox follows the facade convention in group comments", () => {
     // DG-493: the person's own pins on Home.
     "pins",
     "set-pins",
+    // DG-491: Home's setup facts.
+    "setup",
   ]);
   for (const [verb, write, cost = 1] of [
     ["list", false],
@@ -315,6 +317,7 @@ test("inbox follows the facade convention in group comments", () => {
     ["since", false, 2],
     ["pins", false],
     ["set-pins", true],
+    ["setup", false],
   ]) {
     assert.equal(inbox.writeFor({ verb }), write, verb);
     assert.equal(inbox.costFor({ verb }), cost, verb);
@@ -455,6 +458,65 @@ test("the MCP inbox adapter reads Home with apiKey true and never moves the mark
     assert.equal(without.needs, undefined);
     assert.equal(without.since, undefined);
   }
+});
+
+// DG-491 step 2: Home's setup facts on the inbox facade.
+test("inbox setup takes no argument and calls the adapter's setup read as the key's person", async () => {
+  const facts = {
+    signedIn: true,
+    hasKey: true,
+    ownsAsset: false,
+    follows: true,
+    hidden: false,
+  };
+  const { adapter, calls } = recorder([...INBOX_METHODS, "setup"], {
+    setup: facts,
+  });
+  const tool = inboxFacade({ inbox: adapter, maxBodyBytes: 1 });
+  const validate = compileInput(tool.inputSchema).validate;
+  assert.equal(validate({ verb: "setup" }), true);
+  for (const extra of [{ limit: 5 }, { cursor: "c" }, { entryId: ENTRY }])
+    assert.equal(validate({ verb: "setup", ...extra }), false);
+  assert.deepEqual(calls, []);
+  assert.deepEqual(await run(tool, { verb: "setup" }), {
+    verb: "setup",
+    ...facts,
+  });
+  assert.deepEqual(calls, [["setup", { actor: ACTOR }]]);
+  assert.equal(tool.mapErrorFor({ verb: "setup" }), domainError);
+  // An adapter without the setup read answers as the route without it: 503.
+  const bare = inboxFacade({
+    inbox: recorder(INBOX_METHODS).adapter,
+    maxBodyBytes: 1,
+  });
+  await assert.rejects(run(bare, { verb: "setup" }), { code: "unavailable" });
+});
+
+test("the MCP inbox adapter reads the setup facts with apiKey true and never hides", async () => {
+  const calls = [];
+  const service = (name) => async (input) => {
+    calls.push([name, input]);
+    return { name };
+  };
+  const setup = { setup: service("setup"), hide: service("hide") };
+  const paging = { pagination: { begin() {}, page() {} }, tenantId: "t" };
+  const inbox = recorder(INBOX_METHODS).adapter;
+  const adapter = mcpInboxAdapter({ inbox, ...paging, setup });
+  assert.equal(adapter.hide, undefined);
+  await adapter.setup({ actor: ACTOR });
+  await run(inboxFacade({ inbox: adapter, maxBodyBytes: 1 }), {
+    verb: "setup",
+  });
+  assert.deepEqual(calls, [
+    ["setup", { actor: ACTOR, apiKey: true }],
+    ["setup", { actor: ACTOR, apiKey: true }],
+  ]);
+  // Without the setup services the verb is not carried.
+  for (const partial of [undefined, { hide: setup.hide }])
+    assert.equal(
+      mcpInboxAdapter({ inbox, ...paging, setup: partial }).setup,
+      undefined,
+    );
 });
 
 test("inbox failures map like the /me/inbox routes", () => {

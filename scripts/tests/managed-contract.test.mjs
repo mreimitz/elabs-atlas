@@ -719,6 +719,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/me/pins",
     "GET /api/v1/me/published",
     "GET /api/v1/me/recent",
+    "GET /api/v1/me/setup",
     "GET /api/v1/me/since",
     "GET /api/v1/personal",
     "GET /api/v1/proposals",
@@ -810,6 +811,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/me/how-to-build/visit",
     "POST /api/v1/me/inbox/read-all",
     "POST /api/v1/me/inbox/{entryId}/read",
+    "POST /api/v1/me/setup/hide",
     "POST /api/v1/proposals",
     "POST /api/v1/proposals/{proposalId}/approve",
     "POST /api/v1/proposals/{proposalId}/decision",
@@ -3645,6 +3647,9 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
       // DG-495 (contract 1.61.0): Home's published-work list only aggregates, for the Home
       // tile, figures MCP clients already read (owner decision 2026-12-01, "Home only for now").
       "home-published": "2026-12-01",
+      // DG-491 (contract 1.113.0): only the person hides Home's setup list (owner
+      // decision 2026-12-01).
+      "home-setup-hide": "2026-12-01",
     },
   );
 
@@ -3715,6 +3720,8 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         // DG-493 (4.27.0): the person's own pins on Home.
         "getMyPins",
         "setMyPins",
+        // DG-491 (5.15.0): Home's setup facts.
+        "getMySetup",
       ],
     ],
     // DG-335 E2a (4.1.0): the person's own watch and notification choices.
@@ -3736,6 +3743,8 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
         // DG-493 (4.27.0): the person's own pins on Home.
         "getMyPins",
         "setMyPins",
+        // DG-491 (5.15.0): Home's setup facts.
+        "getMySetup",
       ],
     ],
     [
@@ -6504,11 +6513,12 @@ test("DG-488 Home reads: needs, since and seen are implemented; needs and since 
   // The documented tool contract, not a pin (DG-597).
   assert.equal(mcp.serverInfo.version, DOCUMENTED_MCP_VERSION);
   const inbox = mcp.tools.find((t) => t.name === "inbox");
-  assert.deepEqual(inbox.operations.slice(-4), [
+  assert.deepEqual(inbox.operations.slice(-5), [
     "listNeeds",
     "listSince",
     "getMyPins",
     "setMyPins",
+    "getMySetup",
   ]);
   assert.match(inbox.authorization, /since never moves the Home mark/);
   const tools = mcp.tools.flatMap((t) => t.operations ?? []);

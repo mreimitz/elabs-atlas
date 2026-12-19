@@ -61,6 +61,8 @@ import { createHomePublished } from "./home-published-services.mjs";
 import { homePublishedAdapter } from "./routes/home-published.mjs";
 import { createHomeFeatured } from "./home-featured-services.mjs";
 import { homeFeaturedAdapter } from "./routes/home-featured.mjs";
+import { createHomeSetup } from "./home-setup-services.mjs";
+import { homeSetupAdapter } from "./routes/home-setup.mjs";
 import { createEventServices } from "./event-services.mjs";
 import { createEventStreamHub } from "./event-stream.mjs";
 import { createInbox, createNotifier } from "./notification-services.mjs";
@@ -2273,10 +2275,15 @@ function composeWith({
       dependencies.homeFeatured = homeFeaturedAdapter({
         featured: createHomeFeatured(catalogConfig),
       });
+      // DG-491 Home setup facts: derived at read time, plus the one stored
+      // choice that the person hid the list.
+      const homeSetupServices = createHomeSetup(catalogConfig);
+      dependencies.homeSetup = homeSetupAdapter({ setup: homeSetupServices });
       // DG-335: the inbox services for the hosted MCP inbox facade alone; this
       // adapter admits the personal API key as its own person (the routes
       // above never do). No route reads it; mcpAdapter takes it as `mcpInbox`.
       // DG-488: it also carries the Home reads (needs, since), never the mark.
+      // DG-491: and the Home setup facts (setup), never the hide.
       dependencies.mcpInbox = mcpInboxAdapter({
         inbox: inboxServices,
         pagination: cursors.pagination,
@@ -2284,6 +2291,7 @@ function composeWith({
         home: homeServices,
         // DG-493: and the caller's own pins (inbox verbs pins, set-pins).
         pins: dependencies.homePins,
+        setup: homeSetupServices,
       });
       // DG-73 step 4 move preview and commit over one move service instance.
       dependencies.moves = moveAdapter({

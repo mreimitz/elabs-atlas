@@ -67,7 +67,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-456-pilot-acceptance](DG-456-pilot-acceptance/item.md) — Pilot acceptance: the steps only the owner or a live system can do · `active`
 * [DG-473-illustration-skill-object-figures](DG-473-illustration-skill-object-figures/item.md) — Illustration skill: object figures · `active`
 * [DG-476-figure-styles-on-screen](DG-476-figure-styles-on-screen/item.md) — Figure styles on screen and in print · `planned`
-* [DG-491-home-new-user](DG-491-home-new-user/item.md) — Home for a new user: start here, examples and setup · `active`
 * [DG-529-pack-test-kit-edition-checks](DG-529-pack-test-kit-edition-checks/item.md) — Pack test kit covers the first edition's checks · `active`
 * [DG-530-real-time-asset-collaboration](DG-530-real-time-asset-collaboration/item.md) — Real-time collaboration across Atlas assets · `planned`
 * [DG-531-multi-release-upgrade](DG-531-multi-release-upgrade/item.md) — Upgrade a hosted server across many releases · `active`
@@ -505,6 +504,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-488-home-needs-and-since](completed/DG-488-home-needs-and-since/item.md) — Home reads: what needs you and what changed since your last visit · `done`
 * [DG-489-home-page-frame](completed/DG-489-home-page-frame/item.md) — Home page: hero, slots and hairline seams · `done`
 * [DG-490-home-covers](completed/DG-490-home-covers/item.md) — Covers for documents and stories · `done`
+* [DG-491-home-new-user](completed/DG-491-home-new-user/item.md) — Home for a new user: start here, examples and setup · `done`
 * [DG-492-home-reader](completed/DG-492-home-reader/item.md) — Home for a reader: featured lead, continue reading, products · `done`
 * [DG-493-home-pins](completed/DG-493-home-pins/item.md) — Pins: a person's own shortcuts on Home · `done`
 * [DG-494-home-featured-and-announcement](completed/DG-494-home-featured-and-announcement/item.md) — Featured publications and the announcement line on Home · `done`

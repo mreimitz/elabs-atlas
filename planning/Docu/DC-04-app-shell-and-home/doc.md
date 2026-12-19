@@ -3,7 +3,7 @@ type: "Documentation"
 title: "App shell and home"
 description: "The application frame: skeleton, shell, home browser, details card and title polish."
 tags: ["documentation", "DC-04"]
-timestamp: "2026-12-18T07:47:08Z"
+timestamp: "2026-12-19T13:04:20Z"
 status: "current"
 ---
 
@@ -693,6 +693,22 @@ Completed 2026-11-30. Roadmap item: [DG-490](/Roadmap/completed/DG-490-home-cove
 
 - `src/home/asset-cover.tsx`
 - `src/home/asset-cover-model.ts`
+
+### DG-491 — Home for a new user: start here, examples and setup
+
+Completed 2026-12-19. Roadmap item: [DG-491](/Roadmap/completed/DG-491-home-new-user/item.md).
+
+**Shipped:** Home for a new user: Start here (three ways in: Connect an assistant opens Settings on the MCP tab, Browse templates, Import a file, as gray plates), See what good looks like (one example per kind from Public's Examples), Get set up (four steps from server facts, GET /api/v1/me/setup, hidden per person with POST /api/v1/me/setup/hide, migration home-setup), Shared with you and Active projects; New in Public as a three-row list for a new user; the orphaned-folders row opens the Users tab. MCP: inbox verb setup (getMySetup, contract 5.15.0, API 1.113.0); hiding the list excluded as family home-setup-hide (owner 2026-12-01).
+
+**Planned vs delivered:** Delivered as planned.
+
+**Known gaps:** None.
+
+**Where the code lives:**
+
+- `src/managed/home`
+- `server/managed/home-setup-services.mjs`
+- `server/managed/routes/home-setup.mjs`
 
 ### DG-492 — Home for a reader: featured lead, continue reading, products
 

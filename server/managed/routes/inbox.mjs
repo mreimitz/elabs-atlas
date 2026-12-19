@@ -143,6 +143,11 @@ export const MCP_NOTIFICATION_METHODS = Object.freeze([
  * /api/v1/me/pins with `apiKey: true`; each reads or replaces only the
  * caller's own list. Without `pins` the `inbox` verbs `pins` and `set-pins`
  * answer service-unavailable.
+ * DG-491: with `setup` (the Home setup services, home-setup-services.mjs) it
+ * also carries `setup`, the same service call as GET /api/v1/me/setup with
+ * `apiKey: true`. It never carries `hide`: POST /api/v1/me/setup/hide stays
+ * browser-session only. Without `setup` the `inbox` verb `setup` answers
+ * service-unavailable.
  */
 export function mcpInboxAdapter({
   inbox,
@@ -150,6 +155,7 @@ export function mcpInboxAdapter({
   tenantId,
   home,
   pins,
+  setup,
 } = {}) {
   if (
     MCP_INBOX_METHODS.some((name) => typeof inbox?.[name] !== "function") ||
@@ -198,6 +204,10 @@ export function mcpInboxAdapter({
           setPins: ({ actor, items }) =>
             pins.setPins({ actor, items, apiKey: true }),
         }
+      : {}),
+    // DG-491: the Home setup facts, same admission; never the hide.
+    ...(typeof setup?.setup === "function"
+      ? { setup: ({ actor }) => setup.setup({ actor, apiKey: true }) }
       : {}),
   });
 }

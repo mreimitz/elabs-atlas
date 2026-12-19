@@ -4,6 +4,8 @@
  * N views" (DG-217's 30-day count, from the screen's one batched read). "Browse Public" opens the
  * Public area in the Explorer. Featured publications (DG-494) lead, labelled "Featured" before
  * the kind and never repeated; the reader's first one is a wide card, then three ordinary cards.
+ * A new user (DG-491, state image 02) gets a short list instead: three rows in one frame, each
+ * the kind's icon, the title, the owner and the date; a featured row says "Featured" first.
  */
 import { useEffect, useMemo } from "react";
 import { Text } from "@elabs-ai/components-ui";
@@ -18,9 +20,12 @@ import {
   useKnownFolders,
 } from "../store";
 import { useManagedSession } from "../session";
+import { kindListIcon } from "../asset-kinds";
+import { toHash } from "../../routes/use-hash";
 import { createTimedLoader, useTimedLoader } from "../timed-loader";
 import {
   HOME_PAGE_LABELS,
+  NEW_IN_PUBLIC_ROWS,
   newInPublic,
   sinceWhen,
   splitLead,
@@ -36,6 +41,7 @@ import {
 import { FeaturedLeadCard } from "./featured-lead-card";
 import {
   CardGridSkeleton,
+  RowsSkeleton,
   SlotFailure,
   SlotHeading,
   SlotLink,
@@ -94,9 +100,15 @@ export function NewInPublicSlot({ home }: HomeSlotProps) {
   const featuredIds = new Set(featured.map((item) => item.id));
   const publicRoot = known.find((folder) => folder.slot === "public-root");
   const me = session?.subject.id ?? null;
+  const asList = home.state === "new";
   const items =
     view.phase === "ready"
-      ? newInPublic(view.value, known, undefined, featured)
+      ? newInPublic(
+          view.value,
+          known,
+          asList ? NEW_IN_PUBLIC_ROWS : undefined,
+          featured,
+        )
       : [];
   const { lead, cards } = splitLead(items, featured, home.state === "reader");
   return (
@@ -119,7 +131,11 @@ export function NewInPublicSlot({ home }: HomeSlotProps) {
         }
       />
       {view.phase === "skeleton" ? (
-        <CardGridSkeleton count={4} className={HOME_CARD_GRID_FOUR} />
+        asList ? (
+          <RowsSkeleton count={NEW_IN_PUBLIC_ROWS} />
+        ) : (
+          <CardGridSkeleton count={4} className={HOME_CARD_GRID_FOUR} />
+        )
       ) : view.phase === "failed" ? (
         <SlotFailure
           message={slotFailureText("newInPublic")}
@@ -129,6 +145,13 @@ export function NewInPublicSlot({ home }: HomeSlotProps) {
         <Text variant="caption" tone="muted">
           {HOME_PAGE_LABELS.newInPublicEmpty}
         </Text>
+      ) : asList ? (
+        <PublicRows
+          items={items}
+          featuredIds={featuredIds}
+          me={me}
+          now={home.now}
+        />
       ) : (
         <div className="flex min-w-0 flex-col gap-4">
           {lead ? (
@@ -174,5 +197,68 @@ export function NewInPublicSlot({ home }: HomeSlotProps) {
         </div>
       )}
     </section>
+  );
+}
+
+/** The new user's New in Public: one frame, a row per publication, rules between rows. */
+function PublicRows({
+  items,
+  featuredIds,
+  me,
+  now,
+}: {
+  items: readonly PublishedDocumentItem[];
+  featuredIds: ReadonlySet<string>;
+  me: string | null;
+  now: number;
+}) {
+  return (
+    <ul className="rounded-lg border border-rule bg-card">
+      {items.map((item) => {
+        const Icon = kindListIcon(item.kind);
+        return (
+          <li
+            key={item.id}
+            data-slot="home-public-row"
+            data-resource-id={item.id}
+            className="flex min-w-0 items-center gap-3 border-t border-rule px-4 py-3 first:border-t-0"
+          >
+            <Icon
+              aria-hidden="true"
+              className="size-4 shrink-0 text-muted-foreground"
+            />
+            <a
+              href={toHash({ kind: "managed", view: "document", id: item.id })}
+              className="focus-ring min-w-0 flex-1 truncate rounded-sm text-body font-medium hover:underline"
+            >
+              {item.title}
+            </a>
+            <Text
+              as="span"
+              variant="meta"
+              tone="muted"
+              data-slot="item-meta"
+              className="shrink-0"
+            >
+              {featuredIds.has(item.id) ? (
+                <>
+                  <span
+                    className="text-primary-text"
+                    data-slot="home-featured-label"
+                  >
+                    {HOME_PAGE_LABELS.featured}
+                  </span>
+                  {" · "}
+                </>
+              ) : null}
+              {item.owner.id === me
+                ? HOME_PAGE_LABELS.you
+                : item.owner.displayName}
+              {` · ${sinceWhen(item.publishedAt, now)}`}
+            </Text>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

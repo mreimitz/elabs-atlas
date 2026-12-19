@@ -1194,6 +1194,8 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     "email-keys.mjs": 3,
     // DG-212: the summary edit; gates with c.authenticate(tx).
     "history-services.mjs": 1,
+    // DG-491: hiding Home's setup list; gates with c.authenticate(tx).
+    "home-setup-services.mjs": 1,
     // DG-488: Home's mark-seen write; gates with c.authenticate(tx).
     // DG-494: the administrator's featured list; gates through
     // administrator(tx), which calls c.authenticate(tx) first.

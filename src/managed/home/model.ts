@@ -59,7 +59,8 @@ export interface SlotLayout {
 /**
  * What Home shows for a state. Slots that show "when the person has them" (announcement, Pinned,
  * Products, Your published work, Get set up) are listed always; the page hides an empty one.
- * Continue and Earlier are absent for a reader and a new user; New in Public leads for a reader.
+ * Continue and Earlier are absent for a reader and a new user; New in Public leads for a reader,
+ * and Start here leads for a new user (DG-491).
  */
 export function slotsFor(state: PersonState, narrow: boolean): SlotLayout {
   if (narrow) return { main: narrowOrder(state), side: [] };
@@ -84,9 +85,9 @@ export function slotsFor(state: PersonState, narrow: boolean): SlotLayout {
       return {
         main: [
           "announcement",
-          "newInPublic",
           "startHere",
           "seeWhatGoodLooksLike",
+          "newInPublic",
         ],
         side: ["needs", "since", "getSetUp", "sharedWithYou", "activeProjects"],
       };
@@ -124,13 +125,13 @@ function narrowOrder(state: PersonState): HomeSlot[] {
       return [
         "announcement",
         "needs",
-        "newInPublic",
         "startHere",
-        "seeWhatGoodLooksLike",
-        "since",
         "getSetUp",
+        "seeWhatGoodLooksLike",
         "sharedWithYou",
         "activeProjects",
+        "since",
+        "newInPublic",
       ];
   }
 }

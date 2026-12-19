@@ -23,7 +23,15 @@ import {
 export type LoadedSlot = "continue" | "needs" | "since";
 
 /** Every slot that can fail: the three above, Earlier's filtered reads and New in Public's listing. */
-export type FailingSlot = LoadedSlot | "earlier" | "newInPublic" | "products";
+export type FailingSlot =
+  | LoadedSlot
+  | "earlier"
+  | "newInPublic"
+  | "products"
+  | "examples"
+  | "setup"
+  | "shared"
+  | "projects";
 
 /** The words of a failed slot, in one place (`conventions/i18n-strings`). */
 export const SLOT_LABELS = {
@@ -35,6 +43,10 @@ export const SLOT_LABELS = {
     earlier: "Earlier",
     newInPublic: "New in Public",
     products: "Products",
+    examples: "the examples",
+    setup: "Get set up",
+    shared: "Shared with you",
+    projects: "Active projects",
   },
 } as const satisfies { retry: string; names: Record<FailingSlot, string> };
 

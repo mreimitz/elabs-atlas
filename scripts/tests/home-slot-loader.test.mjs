@@ -127,6 +127,14 @@ test("a failed slot says what could not load and Try again asks again; the other
     ui.slotFailureText("newInPublic"),
     "Could not load New in Public.",
   );
+  // DG-491: the new user's slots say what could not load, in words.
+  assert.equal(ui.slotFailureText("examples"), "Could not load the examples.");
+  assert.equal(ui.slotFailureText("setup"), "Could not load Get set up.");
+  assert.equal(ui.slotFailureText("shared"), "Could not load Shared with you.");
+  assert.equal(
+    ui.slotFailureText("projects"),
+    "Could not load Active projects.",
+  );
   assert.equal(ui.SLOT_LABELS.retry, "Try again");
   assert.equal(view(slots.continue).phase, "ready");
   assert.equal(view(slots.since).phase, "ready");

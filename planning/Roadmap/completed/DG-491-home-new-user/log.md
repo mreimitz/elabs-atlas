@@ -1,5 +1,9 @@
 # Home for a new user: start here, examples and setup Update Log
 
+## 2026-12-19
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-04. 0 milestone(s) ticked. (task board waived)
+
 ## 2026-11-30
 
 * **Initialization**: Created roadmap item [item.md](item.md).
@@ -38,3 +42,18 @@ Wind-down asked by the owner through the test supervisor. Nothing of this item i
 - **Not run yet:** the four walk steps (the one attempt did not start: the machine was overloaded, exit 75); `pnpm gate`; the dev check against state image 02.
 - **Left:** 491-C (New in Public as a list for the new user, and the Settings targets that use DG-495's tab address) once DG-494 and DG-495 are on main; then rebase on main, take the next free migration number (`121-home-setup.sql` on the branch) and the next contract versions at landing; the end checks of step 7, with the four new-user walk steps placed before `homeAnnouncementDismissWalk`.
 - **Next step:** after DG-494 and DG-495 land, rebase `wp/DG-491` on main and dispatch 491-C.
+
+## 2026-12-19 — ported onto main and finished (491-C)
+
+The work on `wp/DG-491` (stranded on the old history, later kept as `rescue/DG-491-home`) was ported onto main `5826c6f4` as new work on `wp/DG-491-port`; the rescue branch was a reference only, every file re-checked against today's main. Numbers set by the supervisor at landing (2026-12-19): migration `155-home-setup.sql` (built as 157; DG-491 landed before DG-594 and DG-543, which take the next numbers), API contract 1.113.0, MCP contract 5.15.0 (built as 1.111.0 and 5.13.0). The owner's exclusion of hiding the list (`home-setup-hide`) is kept as recorded.
+
+491-C, built on the port:
+
+- "Connect an assistant" (the Start here button and the setup list's "Open connection settings") opens Settings on the MCP tab (`#settings&tab=mcp`, DG-495's tab address). **Deviation:** the milestone said "at the key step". The MCP tab's first section after the server address is "Your API key", so the tab is where the key is made; addressing the section itself would need a section address in Settings, a routing change outside this item. The milestone is reworded to what shipped.
+- The orphaned-folders row of "What needs you" opens Settings on the Users tab (its "Needs new owner" filter). The template-update row keeps plain Settings (lead decision at dispatch).
+- New in Public, for a new user, is a list of three rows in one frame (the kind's icon, the title, owner and date; "Featured" first on a featured row), as state image 02 draws it; readers and authors keep the cover cards.
+- Examples (one per kind from Public's Examples, newest first) and the gray start plates (the `secondary` button, whose border token is transparent) were already as specified in the ported code; the walk now checks the plates.
+
+Walk fix: `homeNewUserHideSetupWalk` read the setup facts before the hide's POST had reached the server (the page drops the list at once); it now waits for the POST's 204 first. The check itself is unchanged.
+
+Checks (migration temporarily numbered 155 for the runs, because the runner refuses a gap; made final at landing, when the supervisor numbered it 155): DB suites `managed-home-setup` 10/10 and `managed-better-auth` 22/22; walk `--only` the four new-user steps plus `readerOpenWalk` (its New in Public check follows the person state), 51/51; unit files home-page-model, home-setup-model (each fails without the 491-C change), home-setup-guards, managed-home-setup, home-model, home-slot-loader, settings-ui, and the port's contract and MCP files (managed-contract, managed-authoring-capabilities, managed-mcp, managed-mcp-surface and the others named in the port commit); typecheck, ESLint, audit-ui, the organization-words check and the MCP reference check.

@@ -1182,6 +1182,27 @@ async function mockManaged(page, data, { keysMounted = true } = {}) {
       (data.homeDismissed ??= []).push(decodeURIComponent(dismissal[1]));
       return route.fulfill({ status: 204, body: "" });
     }
+    // DG-491: the setup facts Home's Get set up reads. A test may seed `data.setup`; the default
+    // is a finished list, so a Home fixture that does not care shows no list. The new user's
+    // side column also lists shared documents and projects: none unless a test seeds them.
+    const setupFacts = () =>
+      data.setup ?? {
+        signedIn: true,
+        hasKey: true,
+        ownsAsset: true,
+        follows: true,
+        hidden: false,
+      };
+    if (method === "GET" && path === "/api/v1/me/setup")
+      return route.fulfill(json(200, setupFacts()));
+    if (method === "POST" && path === "/api/v1/me/setup/hide") {
+      data.setup = { ...setupFacts(), hidden: true };
+      return route.fulfill({ status: 204, body: "" });
+    }
+    if (method === "GET" && path === "/api/v1/shared/documents")
+      return route.fulfill(json(200, pageOf(data.sharedDocuments ?? [])));
+    if (method === "GET" && path === "/api/v1/projects")
+      return route.fulfill(json(200, pageOf(data.projects ?? [])));
     if (method === "GET" && path === "/api/v1/documents") {
       const folderId = url.searchParams.get("folderId");
       const view = url.searchParams.get("view");

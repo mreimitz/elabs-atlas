@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.112.0",
+    "version": "1.113.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -25863,6 +25863,134 @@
             "$ref": "#/components/responses/Error503"
           }
         }
+      }
+    },
+    "/api/v1/me/setup": {
+      "get": {
+        "operationId": "getMySetup",
+        "summary": "getMySetup",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-491",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Authorized result.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeSetup"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "Home's \"Get set up\" facts for the caller (docs/managed-platform-contract.md, \"Setup facts (DG-491)\"): signedIn (always true), hasKey (an unrevoked personal API key; an expired one that was never revoked still counts), ownsAsset (an owned document outside the Trash), follows (a stored project follow, never the implicit one of a member, or a watch of a document or product, on a document outside the Trash) and hidden (the caller hid the list). The four facts are derived at read time; only hidden is stored. The answer names no document, so no access check runs. No query parameters (any is 400 invalid-request). Browser session only (a personal API key as bearer is 401); the hosted MCP inbox verb setup is the same read for a personal API key's person. A read budget that runs out is capacity-exceeded. Reads only: no CSRF, ETag or audit."
+      }
+    },
+    "/api/v1/me/setup/hide": {
+      "post": {
+        "operationId": "hideMySetup",
+        "summary": "hideMySetup",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "session.read",
+        "x-work-item": "DG-491",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The list is hidden.",
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "description": "Hides the caller's Home setup list (home_setup_hidden, one row per person, inserted once): hidden turns true for the caller only. A repeat answers 204 and changes nothing; there is no un-hide. No body, query, If-Match or Idempotency-Key (400). No audit row. Refused with 503 session-read-only during directory-outage grace. Browser session only (a personal API key as bearer is 401)."
       }
     },
     "/api/v1/documents/{documentId}/watch": {
@@ -52854,6 +52982,29 @@
         "required": ["kind", "actor", "target", "count", "at"],
         "additionalProperties": false
       },
+      "HomeSetup": {
+        "type": "object",
+        "description": "DG-491: Home's \"Get set up\" facts for the caller; four derived at read time, hidden stored.",
+        "properties": {
+          "signedIn": {
+            "const": true
+          },
+          "hasKey": {
+            "type": "boolean"
+          },
+          "ownsAsset": {
+            "type": "boolean"
+          },
+          "follows": {
+            "type": "boolean"
+          },
+          "hidden": {
+            "type": "boolean"
+          }
+        },
+        "required": ["signedIn", "hasKey", "ownsAsset", "follows", "hidden"],
+        "additionalProperties": false
+      },
       "DocumentWatch": {
         "type": "object",
         "description": "DG-210: one person's notification choice for one document.",
@@ -56585,7 +56736,7 @@
     "serverInfo": {
       "name": "atlas-managed",
       "title": "Atlas",
-      "version": "5.14.0"
+      "version": "5.15.0"
     },
     "limits": {
       "bodyBytes": 4259840,
@@ -57589,10 +57740,11 @@
           "listNeeds",
           "listSince",
           "getMyPins",
-          "setMyPins"
+          "setMyPins",
+          "getMySetup"
         ],
         "actions": ["mcp.connect", "session.read", "document.read"],
-        "authorization": "DG-335 facade over the person's own DG-143 inbox (owner decision 2026-11-08): list (listInbox), unread (getInboxUnread), mark-read (markInboxEntryRead), mark-all-read (markAllInboxRead), and the person's own DG-210 notification choices: watch (getDocumentWatch), set-watch (setDocumentWatch), settings (getNotificationSettings), set-settings (setNotificationSettings). Each verb calls the same inbox service as its route through the MCP inbox adapter, the only caller that admits a personal API key, as the key's person; the /api/v1/me routes stay browser-session only. Every verb reads or marks only the key owner's own entries, each entry checked again at read time as on the Inbox page; another person's entry and an unknown id are the same not-found. list pages with the routes' sealed cursors (purpose me.inbox, bound to the key); mark-read answers {entryId, read: true} and mark-all-read {allRead: true} where the routes answer 204. The reads map failures through domainError and the marks through writeError, as on the routes. watch and set-watch need the comment policy's access to the document (its draft, or its current publication, readable by the person; not-found otherwise, an unknown document the same) and read or set only the person's own watch state (watch, mute or default); settings and set-settings read or replace only the person's own list of muted event kinds. These four answer exactly the routes' bodies ({state} and {offEvents}) and map every failure through writeError, as their routes do (E2a). Retry: no idempotencyKey (DG-343, 4.10.0): every write verb (mark-read, mark-all-read, set-watch, set-settings) only records the person's own state and is idempotent, so a repeat changes nothing; the tool is marked idempotent and a key is invalid-request. DG-488 (4.19.0) adds the person's own Home reads: needs (listNeeds) and since (listSince, limit 1 to 20, default 5), each the same service call as its route with apiKey: true through the MCP inbox adapter, each row checked at read as on the route; they answer the routes' bodies and map failures through domainError. since never moves the Home mark; no verb calls markHomeSeen (excluded, family home-mark). DG-493 (4.27.0) adds the person's own pins on Home: pins (getMyPins) and set-pins (setMyPins, the whole ordered list, at most eight), each the same service call as its route with apiKey: true through the MCP inbox adapter, every target checked as on the route; they answer the routes' bodies ({items}) and map every failure through the route's pinsError, so the limit and area refusals carry the route's sentences. pins never writes; set-pins replaces only the key owner's own list, is idempotent and takes no idempotencyKey."
+        "authorization": "DG-335 facade over the person's own DG-143 inbox (owner decision 2026-11-08): list (listInbox), unread (getInboxUnread), mark-read (markInboxEntryRead), mark-all-read (markAllInboxRead), and the person's own DG-210 notification choices: watch (getDocumentWatch), set-watch (setDocumentWatch), settings (getNotificationSettings), set-settings (setNotificationSettings). Each verb calls the same inbox service as its route through the MCP inbox adapter, the only caller that admits a personal API key, as the key's person; the /api/v1/me routes stay browser-session only. Every verb reads or marks only the key owner's own entries, each entry checked again at read time as on the Inbox page; another person's entry and an unknown id are the same not-found. list pages with the routes' sealed cursors (purpose me.inbox, bound to the key); mark-read answers {entryId, read: true} and mark-all-read {allRead: true} where the routes answer 204. The reads map failures through domainError and the marks through writeError, as on the routes. watch and set-watch need the comment policy's access to the document (its draft, or its current publication, readable by the person; not-found otherwise, an unknown document the same) and read or set only the person's own watch state (watch, mute or default); settings and set-settings read or replace only the person's own list of muted event kinds. These four answer exactly the routes' bodies ({state} and {offEvents}) and map every failure through writeError, as their routes do (E2a). Retry: no idempotencyKey (DG-343, 4.10.0): every write verb (mark-read, mark-all-read, set-watch, set-settings) only records the person's own state and is idempotent, so a repeat changes nothing; the tool is marked idempotent and a key is invalid-request. DG-488 (4.19.0) adds the person's own Home reads: needs (listNeeds) and since (listSince, limit 1 to 20, default 5), each the same service call as its route with apiKey: true through the MCP inbox adapter, each row checked at read as on the route; they answer the routes' bodies and map failures through domainError. since never moves the Home mark; no verb calls markHomeSeen (excluded, family home-mark). DG-493 (4.27.0) adds the person's own pins on Home: pins (getMyPins) and set-pins (setMyPins, the whole ordered list, at most eight), each the same service call as its route with apiKey: true through the MCP inbox adapter, every target checked as on the route; they answer the routes' bodies ({items}) and map every failure through the route's pinsError, so the limit and area refusals carry the route's sentences. pins never writes; set-pins replaces only the key owner's own list, is idempotent and takes no idempotencyKey. DG-491 (5.15.0) adds the person's own Home setup facts: setup (getMySetup, no argument), the same service call as its route with apiKey: true through the MCP inbox adapter; it answers the route's HomeSetup body and maps failures through domainError; hiding the list (hideMySetup) stays out of MCP (excluded, family home-setup-hide)."
       },
       {
         "name": "history",
@@ -58328,6 +58480,13 @@
           "decided": "2026-12-01",
           "decision": "Owner decision 2026-12-01 (DG-495, \"Home only for now\"): listMyPublished only aggregates, for the Home tile, figures MCP clients already read through asset_stats, comment_list and the used-in read (activity verb used-in); no MCP tool",
           "operations": ["listMyPublished"]
+        },
+        {
+          "family": "home-setup-hide",
+          "reason": "Hiding Home's \"Get set up\" list is the person's own click on Home; an assistant reads the progress (inbox verb setup) but must not hide the list for them, and there is no way to show it again.",
+          "decided": "2026-12-01",
+          "decision": "Owner decision 2026-12-01 (DG-491, \"Only the person hides it\"): hiding the setup list is the person's own click on Home; assistants read the progress through inbox setup but never hide it",
+          "operations": ["hideMySetup"]
         }
       ],
       "planned": [

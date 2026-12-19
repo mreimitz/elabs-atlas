@@ -248,7 +248,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // conversion) adds its two records; 149 (DG-584, the row store of tables)
   // adds table_stores, table_rows with its 32 hash partitions,
   // table_row_changes and table_links (150, the table kind, and 151, the row
-  // comment anchor, add none).
+  // comment anchor, add none); 155 (DG-491, the home-setup migration) adds
+  // home_setup_hidden.
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",
@@ -279,6 +280,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
     ...Array.from({ length: 32 }, (_, i) => `table_rows_p${i}`),
     "table_row_changes",
     "table_links",
+    "home_setup_hidden",
   ];
   const publicTablesBefore107 = async () => {
     const tables = await publicTables();

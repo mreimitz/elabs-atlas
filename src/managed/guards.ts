@@ -1967,6 +1967,39 @@ export function parseHomeAnnouncement(value: unknown): HomeAnnouncementAnswer {
   };
 }
 
+// ── Setup facts (DG-491, `GET /api/v1/me/setup`) ─────────────────────────────────────────
+
+/** The caller's setup facts: four derived at read time, and the one stored flag. */
+export interface SetupFacts {
+  /** Always true: the read needs the session. */
+  signedIn: boolean;
+  /** The person has an unrevoked personal API key. */
+  hasKey: boolean;
+  /** The person owns at least one document outside Trash. */
+  ownsAsset: boolean;
+  /** The person follows a project, or watches a document or product. */
+  follows: boolean;
+  /** The person hid the list. */
+  hidden: boolean;
+}
+
+export function parseSetupFacts(value: unknown): SetupFacts {
+  const v = shape(value, "SetupFacts", [
+    "signedIn",
+    "hasKey",
+    "ownsAsset",
+    "follows",
+    "hidden",
+  ]);
+  return {
+    signedIn: boolean(v.signedIn, "SetupFacts.signedIn"),
+    hasKey: boolean(v.hasKey, "SetupFacts.hasKey"),
+    ownsAsset: boolean(v.ownsAsset, "SetupFacts.ownsAsset"),
+    follows: boolean(v.follows, "SetupFacts.follows"),
+    hidden: boolean(v.hidden, "SetupFacts.hidden"),
+  };
+}
+
 export const parseDeletedDocumentPage = pageOf(
   "DeletedDocumentPage",
   parseDeletedDocument,

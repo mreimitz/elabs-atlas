@@ -52,11 +52,13 @@ import {
   parsePublishedWorkList,
   parseHomeFeatured,
   parseHomeAnnouncement,
+  parseSetupFacts,
   type NeedsList,
   type SinceList,
   type PublishedWorkList,
   type HomeFeatured,
   type HomeAnnouncementAnswer,
+  type SetupFacts,
   type RecentWorkItem,
   type DocumentKind,
   parseGrantPage,
@@ -1005,6 +1007,10 @@ export interface ManagedClient {
   /** `PUT /admin/home/featured` (DG-494): replaces the ordered list (zero to two publication ids); answers what the read now answers. */
   setHomeFeatured(publicationIds: readonly string[]): Promise<HomeFeatured>;
   // --- end DG-494-C2 ---
+  /** `GET /me/setup` (DG-491): the four setup facts of the caller and whether they hid the list. */
+  getMySetup(signal?: AbortSignal): Promise<SetupFacts>;
+  /** `POST /me/setup/hide` (DG-491, no body): the caller hides their own setup list. */
+  hideMySetup(): Promise<void>;
   getRevision(
     documentId: string,
     revisionId: string,
@@ -2702,6 +2708,11 @@ export function createManagedClient(
         "POST",
         `${V1}/home/announcement/${encodeURIComponent(id)}/dismiss`,
       );
+    },
+    getMySetup: async (signal) =>
+      get(`${V1}/me/setup`, parseSetupFacts, signal),
+    hideMySetup: async () => {
+      await command("POST", `${V1}/me/setup/hide`);
     },
     listRevisions: async (documentId, { cursor, limit, signal } = {}) =>
       get(

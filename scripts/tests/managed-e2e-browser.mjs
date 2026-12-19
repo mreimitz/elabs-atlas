@@ -8081,9 +8081,22 @@ async function readerOpenWalk(origin, reader, readerName) {
       await expect(band).toBeVisible({ timeout: 30000 });
       const cards = band.locator("[data-resource-id]");
       await expect(cards.first()).toBeVisible({ timeout: 30000 });
-      await expect(
-        cards.first().locator('[data-slot="home-card-kind"]'),
-      ).toContainText(/ · version \d+/);
+      // DG-491: owning nothing as well makes the reader a new user, whose New in Public is a
+      // list of at most three rows (no kind line); otherwise the cover cards.
+      const state = await reader
+        .locator("[data-home-state]")
+        .getAttribute("data-home-state");
+      if (state === "new") {
+        await expect(band.locator('[data-slot="home-card-kind"]')).toHaveCount(
+          0,
+        );
+        expect(
+          await band.locator('[data-slot="home-public-row"]').count(),
+        ).toBeLessThanOrEqual(3);
+      } else
+        await expect(
+          cards.first().locator('[data-slot="home-card-kind"]'),
+        ).toContainText(/ · version \d+/);
       await expect(
         cards.first().locator('[data-slot="item-meta"]'),
       ).toContainText(" · ");
@@ -79491,6 +79504,8 @@ const PEOPLE = {
   dana: "Dana Reviewer",
   alex: "Alex Admin",
   chris: "Chris Colleague",
+  // DG-491: the new user's Home steps; an administrator invites her (inviteNewUser).
+  fay: "Fay Newcomer",
 };
 
 /** Whether the page holds a session; a page that never loaded the app holds none. */
@@ -105020,6 +105035,360 @@ async function homeAnnouncementDismissWalk(
   }
 }
 
+/**
+ * DG-491: the new user's Home. The walk's named people all own documents, keys or recent reads
+ * by the time these steps run, so the steps use Fay Newcomer, who no other step signs in as: she
+ * is outside the employees group, so an administrator invites her here (the invitation walk,
+ * later in the full walk, invites and cancels her again), and the last step cancels the
+ * invitation again. The steps run in
+ * this order in the full walk and each starts by checking what it needs of her, so an order
+ * dependence shows as a setup failure.
+ */
+const NEW_USER = "Fay Newcomer";
+
+/** Invites Fay through the administration API unless she already holds an invitation. */
+async function inviteNewUser(admin) {
+  const found = await api(
+    admin,
+    "GET",
+    `/api/v1/admin/directory?query=${encodeURIComponent(NEW_USER)}&limit=10`,
+  );
+  const entry = found.body?.items?.find((p) => p.displayName === NEW_USER);
+  check(
+    `Setup: the directory finds ${NEW_USER}`,
+    Boolean(entry),
+    `${found.status} ${found.body?.code ?? ""}`,
+  );
+  if (entry.access === "invited" || entry.access === "group") return;
+  const invited = await api(admin, "POST", "/api/v1/admin/invitations", {
+    person: {
+      type: "user",
+      tenantId: entry.tenantId,
+      objectId: entry.objectId,
+    },
+  });
+  check(
+    `Setup: an administrator invites ${NEW_USER} (201)`,
+    invited.status === 201,
+    `${invited.status} ${invited.body?.code ?? ""}`,
+  );
+}
+
+/** Cancels Fay's invitation, so the walk leaves her as the invitation walk did. */
+async function cancelNewUserInvitation(admin) {
+  const found = await api(
+    admin,
+    "GET",
+    `/api/v1/admin/directory?query=${encodeURIComponent(NEW_USER)}&limit=10`,
+  );
+  const entry = found.body?.items?.find((p) => p.displayName === NEW_USER);
+  if (!entry?.subjectId || entry.access !== "invited") return;
+  const now = await api(admin, "GET", `/api/v1/admin/users/${entry.subjectId}`);
+  await api(
+    admin,
+    "DELETE",
+    `/api/v1/admin/users/${entry.subjectId}/invitation`,
+    undefined,
+    { "If-Match": now.etag },
+  );
+}
+
+/** Fay's setup facts, as the page's own read asks them. */
+const setupFacts = async (page) =>
+  (await apiAgain(page, "GET", "/api/v1/me/setup")).body;
+
+/** Fails with a setup message unless the person owns no document and has no recent read. */
+async function newUserOwnsNothing(page, who) {
+  const recent = await apiAgain(page, "GET", "/api/v1/me/recent?limit=50");
+  const mine = await apiAgain(
+    page,
+    "GET",
+    "/api/v1/documents?view=mine&limit=1",
+  );
+  check(
+    `Setup: ${who} owns no document and has no recent read (a new user)`,
+    recent.body?.items?.length === 0 && mine.body?.items?.length === 0,
+    `recent ${recent.body?.items?.length}, owned ${mine.body?.items?.length}`,
+  );
+}
+
+const homeSetupList = (page) => page.locator('[data-slot="home-setup"]');
+const homeSetupSteps = (page) =>
+  page.locator('[data-slot="home-setup"] [data-slot="home-setup-step"]');
+
+/** Fay's page, signed in after an administrator invited her. */
+async function newUserPage(w) {
+  const { admin } = await w.admin();
+  await inviteNewUser(admin);
+  return w.page("fay");
+}
+
+/**
+ * DG-491: a fresh account sees Start here and no Continue, no Continue reading and no Earlier,
+ * with Get set up one step in four done (signed in).
+ */
+async function homeNewUserStartHereWalk(origin, { fay }) {
+  const who = `${NEW_USER}: the new user's Home`;
+  await newUserOwnsNothing(fay, NEW_USER);
+  await freshHome(fay, origin, NEW_USER);
+  await verify(`${who}: Start here shows its three ways in`, async () => {
+    await expect(fay.locator('[data-slot="home-start-here"]')).toBeVisible({
+      timeout: 60000,
+    });
+    for (const slot of [
+      "home-start-assistant",
+      "home-start-template",
+      "home-start-import",
+    ])
+      await expect(fay.locator(`[data-slot="${slot}"]`)).toBeVisible();
+  });
+  check(
+    `${who}: no Continue, no Continue reading and no Earlier`,
+    (await fay.locator('[data-slot="home-continue"]').count()) === 0 &&
+      (await fay.locator('[data-slot="home-continue-reading"]').count()) ===
+        0 &&
+      (await fay.locator('[data-slot="home-earlier"]').count()) === 0,
+  );
+  await verify(`${who}: Get set up says 1 of 4 done`, async () => {
+    await expect(homeSetupList(fay)).toContainText("1 of 4 done", {
+      timeout: 60000,
+    });
+    await expect(homeSetupSteps(fay)).toHaveCount(4);
+    await expect(
+      fay.locator('[data-slot="home-setup-step"][data-done]'),
+    ).toHaveCount(1);
+  });
+  await shot(fay, "home-new-user-start-here");
+  // 491-C: the three start buttons are gray plates (a filled surface, no border), never outlined.
+  const plates = await fay
+    .locator('[data-slot="home-start-here"] button')
+    .evaluateAll((buttons) =>
+      buttons.map((button) => {
+        const style = getComputedStyle(button);
+        return {
+          fill: style.backgroundColor,
+          border: style.borderTopWidth,
+        };
+      }),
+    );
+  check(
+    `${who}: the three start buttons are gray plates, not outlined`,
+    plates.length === 3 &&
+      plates.every(
+        (plate) =>
+          plate.fill !== "rgba(0, 0, 0, 0)" &&
+          plate.fill !== "transparent" &&
+          plate.border === "0px",
+      ),
+    JSON.stringify(plates),
+  );
+  // 491-C: New in Public is a short list for the new user (state image 02): at most three rows,
+  // no cover cards. Run alone, Public may hold nothing; then the slot says so.
+  const publicBand = fay.locator('[data-slot="home-new-in-public"]');
+  await verify(
+    `${who}: New in Public is a list of at most three rows`,
+    async () => {
+      await expect(publicBand).toBeVisible({ timeout: 60000 });
+      await expect(
+        publicBand.locator('[data-slot="home-card-kind"]'),
+      ).toHaveCount(0);
+      const rows = publicBand.locator('[data-slot="home-public-row"]');
+      expect(await rows.count()).toBeLessThanOrEqual(3);
+      if ((await rows.count()) > 0)
+        await expect(
+          rows.first().locator('[data-slot="item-meta"]'),
+        ).toContainText(" · ");
+    },
+  );
+  // 491-C: "Connect an assistant" opens Settings on the MCP tab, where the personal key is made.
+  await fay
+    .locator('[data-slot="home-start-assistant"]')
+    .getByRole("button", { name: "Connect an assistant" })
+    .click();
+  await verify(
+    `${who}: Connect an assistant opens Settings on the MCP tab`,
+    async () => {
+      await expect(fay).toHaveURL(`${origin}/#settings&tab=mcp`, {
+        timeout: 30000,
+      });
+      const dialog = fay.getByRole("dialog", { name: "Settings" });
+      await expect(dialog).toBeVisible({ timeout: 30000 });
+      await expect(dialog.locator('[data-settings-tab="mcp"]')).toHaveAttribute(
+        "aria-selected",
+        "true",
+      );
+      await expect(dialog.getByText("Your API key").first()).toBeVisible();
+    },
+  );
+}
+
+/** DG-491: creating a key ticks the second step, on the page and in the setup read. */
+async function homeNewUserKeyTicksSetupWalk(origin, { fay }) {
+  const who = `${NEW_USER}: Get set up`;
+  check(
+    `Setup: ${NEW_USER} has no key yet and her list is not hidden`,
+    (await setupFacts(fay))?.hasKey === false &&
+      (await setupFacts(fay))?.hidden === false,
+    JSON.stringify(await setupFacts(fay)),
+  );
+  const key = await api(fay, "POST", "/api/v1/me/api-keys", {
+    name: `DG491 setup ${randomUUID().slice(0, 8)}`,
+    validity: "7d",
+  });
+  try {
+    check(
+      `${who}: creating a key is accepted (201)`,
+      key.status === 201,
+      `${key.status} ${key.body?.code ?? ""}`,
+    );
+    check(
+      `${who}: the setup read reports the key`,
+      (await setupFacts(fay))?.hasKey === true,
+      JSON.stringify(await setupFacts(fay)),
+    );
+    await freshHome(fay, origin, NEW_USER);
+    await verify(
+      `${who}: the second step is ticked and says 2 of 4`,
+      async () => {
+        await expect(homeSetupList(fay)).toContainText("2 of 4 done", {
+          timeout: 60000,
+        });
+        await expect(homeSetupSteps(fay).nth(1)).toHaveAttribute(
+          "data-done",
+          "",
+        );
+        await expect(homeSetupSteps(fay).nth(2)).not.toHaveAttribute(
+          "data-done",
+        );
+      },
+    );
+    await shot(fay, "home-new-user-key-ticked");
+  } finally {
+    if (key.body?.key?.id)
+      await api(fay, "DELETE", `/api/v1/me/api-keys/${key.body.key.id}`);
+  }
+}
+
+/** DG-491: Hide removes the list for that account only; a colleague still sees theirs. */
+async function homeNewUserHideSetupWalk(
+  origin,
+  { fay, colleague, colleagueName },
+) {
+  const who = `${NEW_USER}: Hide this list`;
+  const mine = await setupFacts(fay);
+  const theirs = await setupFacts(colleague);
+  check(
+    `Setup: neither ${NEW_USER} nor ${colleagueName} has hidden the list, and ${colleagueName}'s steps are not all done`,
+    mine?.hidden === false &&
+      theirs?.hidden === false &&
+      !(theirs.signedIn && theirs.hasKey && theirs.ownsAsset && theirs.follows),
+    JSON.stringify({ mine, theirs }),
+  );
+  await freshHome(fay, origin, NEW_USER);
+  await expect(homeSetupList(fay)).toContainText("of 4 done", {
+    timeout: 60000,
+  });
+  // The page drops the list at once; the server read below waits for the hide's own answer.
+  const hidden = fay.waitForResponse(
+    (response) =>
+      response.url().includes("/api/v1/me/setup/hide") &&
+      response.request().method() === "POST",
+    { timeout: 30000 },
+  );
+  await fay.locator('[data-slot="home-setup-hide"]').click();
+  await verify(`${who}: the list is gone from the page`, () =>
+    expect(homeSetupList(fay)).toHaveCount(0, { timeout: 30000 }),
+  );
+  check(
+    `${who}: the server answers the hide (204)`,
+    (await hidden).status() === 204,
+  );
+  check(
+    `${who}: the setup read says hidden`,
+    (await setupFacts(fay))?.hidden === true,
+    JSON.stringify(await setupFacts(fay)),
+  );
+  await freshHome(fay, origin, NEW_USER);
+  await verify(`${who}: the list stays gone on the next visit`, async () => {
+    await expect(fay.locator('[data-slot="home-start-here"]')).toBeVisible({
+      timeout: 60000,
+    });
+    await expect(homeSetupList(fay)).toHaveCount(0, { timeout: 30000 });
+  });
+  await shot(fay, "home-new-user-setup-hidden");
+  await freshHome(colleague, origin, colleagueName);
+  await verify(`${colleagueName}: the list is still there for them`, () =>
+    expect(homeSetupList(colleague)).toContainText("of 4 done", {
+      timeout: 60000,
+    }),
+  );
+  check(
+    `${colleagueName}: their setup read is not hidden`,
+    (await setupFacts(colleague))?.hidden === false,
+    JSON.stringify(await setupFacts(colleague)),
+  );
+}
+
+/**
+ * DG-491: creating a document flips the page to the author's on the next visit: Start here is
+ * gone and Continue leads with the document. The last of the new-user steps: it leaves Fay as an
+ * author, so it deletes her document and cancels her invitation.
+ */
+async function homeNewUserFlipsToAuthorWalk(origin, { fay, admin }) {
+  const who = `${NEW_USER}: after creating a document`;
+  await newUserOwnsNothing(fay, NEW_USER);
+  const title = `E2E new user ${randomUUID().slice(0, 8)}`;
+  let documentId = null;
+  try {
+    const rootId = await personalRootId(fay);
+    const made = await api(fay, "POST", "/api/v1/documents", {
+      folderId: rootId,
+      title,
+      kind: "diagram",
+      yaml: `diagram: "1"\ntitle: ${title}\nnodes:\n  - { id: api }\n  - { id: db }\nedges:\n  - { from: api, to: db }\n`,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    documentId = made.body?.id;
+    check(
+      `${who}: the document is created (201)`,
+      made.status === 201 && Boolean(documentId),
+      `${made.status} ${made.body?.code ?? ""}`,
+    );
+    // Opened once, so Continue leads with it (the pattern of the Continue steps above).
+    await fay.goto(`${origin}/#m/doc/${documentId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await expect(
+      fay.getByRole("heading", { level: 1, name: title }),
+    ).toBeVisible({ timeout: 60000 });
+    await freshHome(fay, origin, NEW_USER);
+    await verify(`${who}: Continue leads with the document`, () =>
+      expect(homeContinueCard(fay, documentId)).toBeVisible({
+        timeout: 60000,
+      }),
+    );
+    check(
+      `${who}: Start here is gone`,
+      (await fay.locator('[data-slot="home-start-here"]').count()) === 0,
+    );
+    check(
+      `${who}: the setup read reports the first asset`,
+      (await setupFacts(fay))?.ownsAsset === true,
+      JSON.stringify(await setupFacts(fay)),
+    );
+    await shot(fay, "home-new-user-flipped-to-author");
+  } finally {
+    if (documentId) {
+      const now = await api(fay, "GET", `/api/v1/documents/${documentId}`);
+      await api(fay, "DELETE", `/api/v1/documents/${documentId}`, undefined, {
+        "If-Match": now.etag,
+      });
+    }
+    await cancelNewUserInvitation(admin);
+  }
+}
+
 function walkSteps(origin) {
   const step = (fn, run, needs) => ({ name: fn.name, run, needs });
   const chris = async (w) => ({
@@ -105572,6 +105941,26 @@ function walkSteps(origin) {
           ...(await w.admin()),
           reader: await w.page("dana"),
           readerName: PEOPLE.dana,
+        }),
+      ),
+    ),
+    // DG-491: the new user's Home, with Fay Newcomer, whom no other step signs in as and who owns
+    // nothing. Before homeAnnouncementDismissWalk: an account first signed in after it still sees
+    // that announcement. No earlier step invites Fay; these steps invite her themselves (so a
+    // --only run works) and the last cancels it, so inviteWalk later finds her uninvited again.
+    // Hide runs before the document flips her to an author.
+    ...[
+      homeNewUserStartHereWalk,
+      homeNewUserKeyTicksSetupWalk,
+      homeNewUserHideSetupWalk,
+      homeNewUserFlipsToAuthorWalk,
+    ].map((fn) =>
+      step(fn, async (w) =>
+        fn(origin, {
+          ...(await w.admin()),
+          fay: await newUserPage(w),
+          colleague: await w.page("chris"),
+          colleagueName: PEOPLE.chris,
         }),
       ),
     ),

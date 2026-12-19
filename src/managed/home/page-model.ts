@@ -122,6 +122,9 @@ export function earlierState(
 /** Cards New in Public shows. */
 export const NEW_IN_PUBLIC_CARDS = 4;
 
+/** Rows New in Public lists for a new user (DG-491, state image 02): a short list, no covers. */
+export const NEW_IN_PUBLIC_ROWS = 3;
+
 /** Kinds that are not work to read in Public (Catalog, pictures and designs have their own places). */
 const NOT_PUBLIC_WORK: ReadonlySet<DocumentKind> = new Set([
   "catalog-entry",
@@ -293,7 +296,11 @@ export function needsRowText(row: NeedsRow): NeedsRowText {
             ? "1 folder has no owner"
             : `${row.count} folders have no owner`,
         detail: "Administrator · hand them to someone in Settings",
-        action: { label: "Open", href: toHash({ kind: "settings" }) },
+        // Handover lives on the Users tab (its "Needs new owner" filter).
+        action: {
+          label: "Open",
+          href: toHash({ kind: "settings", tab: "users" }),
+        },
       };
   }
 }

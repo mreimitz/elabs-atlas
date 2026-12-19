@@ -54,6 +54,11 @@ import { PinnedSlot } from "./home/pinned-slot";
 import { ProductsSlot } from "./home/products-slot";
 import { SinceSlot } from "./home/since-slot";
 import { PublishedSlot } from "./home/published-slot";
+import { StartHereSlot } from "./home/start-here-slot";
+import { ExamplesSlot } from "./home/examples-slot";
+import { SetupSlot } from "./home/setup-slot";
+import { SharedWithYouSlot } from "./home/shared-with-you-slot";
+import { ActiveProjectsSlot } from "./home/active-projects-slot";
 
 /** The shared Create dialog, loaded when first opened (2026-10-06). */
 const ManagedCreateDialog = lazy(() => import("./managed-create-dialog"));
@@ -77,6 +82,11 @@ const SLOT_VIEWS: Partial<Record<HomeSlot, ComponentType<HomeSlotProps>>> = {
   products: ProductsSlot,
   since: SinceSlot,
   published: PublishedSlot,
+  startHere: StartHereSlot,
+  seeWhatGoodLooksLike: ExamplesSlot,
+  getSetUp: SetupSlot,
+  sharedWithYou: SharedWithYouSlot,
+  activeProjects: ActiveProjectsSlot,
 };
 
 /** The body is one column under 64rem of content width (`@5xl`, as the hero's drawing). */

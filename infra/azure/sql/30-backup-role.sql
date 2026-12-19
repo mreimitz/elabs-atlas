@@ -79,6 +79,11 @@ GRANT SELECT (subject_id, item_kind, item_id, area, folder_id, basis, placed_at)
 -- documents; after a restore each person's Home starts without pins. The
 -- backup does not read them.
 
+-- public.home_setup_hidden (the home-setup migration, DG-491): no access.
+-- Hiding the Home setup list is a per-person display choice; after a restore
+-- the list shows again until its four steps are done or it is hidden again.
+-- The backup does not read it.
+
 -- public.email_request_keys (schema 119, DG-504): no access. A claim of an
 -- email write's Idempotency-Key lives 24 hours; after a restore a repeat of
 -- a request sent before it is a new request. The backup does not read it.

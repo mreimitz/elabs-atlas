@@ -89,7 +89,8 @@ import { inputObject } from "./schemas.mjs";
 // 5.11.0: DG-475 (stories: a story step drives an illustration's live figure; slides embed a figure by reference).
 // 5.12.0: DG-565 part D (charts: the forms flow, tree and network drawn, their starters, the check links-drawn).
 // 5.14.0: DG-476 (illustrations: style and hero on illustration_build, illustration_validate and illustration_preview with a figure; the answer's display, styleDrawn and note).
-export const MCP_CONTRACT_VERSION = "5.14.0";
+// 5.15.0: DG-491 (inbox verb setup: Home's setup facts; hiding the list stays out of MCP).
+export const MCP_CONTRACT_VERSION = "5.15.0";
 export const AUTHORING_CAPABILITIES_VERSION = "1.0.0";
 const categories = ["tool", "kind", "schema", "recipe", "profile", "playback"];
 const identifier = { type: "string", minLength: 1, maxLength: 128 };

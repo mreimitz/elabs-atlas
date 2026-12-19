@@ -102,6 +102,12 @@ test("New in Public: only Public work, newest publication first, four at most", 
     ["doc", "story"],
   );
   assert.deepEqual(ui.newInPublic(items, []), []);
+  // DG-491: a new user's New in Public is the same order, cut to three rows.
+  assert.equal(ui.NEW_IN_PUBLIC_ROWS, 3);
+  assert.deepEqual(
+    ui.newInPublic(items, folders, ui.NEW_IN_PUBLIC_ROWS).map((i) => i.id),
+    ["doc", "story", "part"],
+  );
 });
 
 test("a mention or reply says who and where, and Reply opens its thread on the document", () => {
@@ -207,7 +213,7 @@ test("starter content runs its own flow; orphaned folders open Settings", () => 
     excerpt: null,
   });
   assert.equal(orphaned.title, "3 folders have no owner");
-  assert.equal(orphaned.action.href, "#settings");
+  assert.equal(orphaned.action.href, "#settings&tab=users");
 });
 
 test("narrow Needs you shows two rows and counts the rest for the inbox", () => {

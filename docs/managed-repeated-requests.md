@@ -192,6 +192,7 @@ A repeat leaves the same state, or only plans, reads or signs in again.
 - `claimHowToBuildVisit`: further claims return `firstVisit: false`. If the browser loses
   the first answer, it continues to Home and the guide stays available from the sidebar.
 - `markHomeSeen`: moves the mark to the repeat's own time, never backwards.
+- `hideMySetup`: the list stays hidden; the first `hidden_at` stays.
 - `setDocumentWatch`: sets the same choice.
 - `setNotificationSettings`: sets the same settings.
 - `setMyPins`: a repeat writes the same whole ordered list; a ninth pin is refused either way.

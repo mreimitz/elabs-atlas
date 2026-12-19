@@ -10,9 +10,11 @@ export {
   TEMPLATE_STEPS,
   parsePublishedWorkRow,
   parsePublishedWorkList,
+  parseSetupFacts,
 } from "../../../src/managed/guards";
 export { createManagedClient } from "../../../src/managed/client";
 export * from "../../../src/managed/home/page-model";
+export * from "../../../src/managed/home/setup-model";
 export {
   parseHomeFeatured,
   parseHomeFeaturedItem,

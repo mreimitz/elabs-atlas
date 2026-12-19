@@ -67,24 +67,50 @@ test("the author's narrow page is one column in the order of concept section 6",
   ]);
 });
 
-test("a reader and a new user have no Continue and no Earlier; New in Public leads their main column", () => {
+test("a reader and a new user have no Continue and no Earlier; New in Public leads a reader's main column", () => {
   for (const state of ["reader", "new"]) {
     for (const narrow of [false, true]) {
       const { main, side } = ui.slotsFor(state, narrow);
       const all = [...main, ...side];
       assert.equal(all.includes("continue"), false, `${state} ${narrow}`);
       assert.equal(all.includes("earlier"), false, `${state} ${narrow}`);
-      assert.equal(
-        main.find((slot) => slot !== "announcement"),
-        narrow ? "needs" : "newInPublic",
-        `${state} ${narrow}`,
-      );
+      // DG-491: a new user's main column leads with Start here, not New in Public.
+      if (state === "reader")
+        assert.equal(
+          main.find((slot) => slot !== "announcement"),
+          narrow ? "needs" : "newInPublic",
+          `${state} ${narrow}`,
+        );
       assert.ok(all.includes("needs") && all.includes("since"));
     }
   }
   assert.ok(ui.slotsFor("reader", false).main.includes("continueReading"));
   assert.ok(ui.slotsFor("new", false).main.includes("startHere"));
-  assert.equal(ui.slotsFor("new", false).main[1], "newInPublic");
+  assert.equal(ui.slotsFor("new", false).main[1], "startHere");
+});
+
+test("a new user's page: Start here leads, then the examples, then New in Public; the setup list is in the side column", () => {
+  assert.deepEqual(ui.slotsFor("new", false), {
+    main: ["announcement", "startHere", "seeWhatGoodLooksLike", "newInPublic"],
+    side: ["needs", "since", "getSetUp", "sharedWithYou", "activeProjects"],
+  });
+  assert.deepEqual(ui.slotsFor("new", true), {
+    main: [
+      "announcement",
+      "needs",
+      "startHere",
+      "getSetUp",
+      "seeWhatGoodLooksLike",
+      "sharedWithYou",
+      "activeProjects",
+      "since",
+      "newInPublic",
+    ],
+    side: [],
+  });
+  // The setup list shows for an author and a reader too, until done or hidden (ruling 2).
+  for (const state of ["author", "reader"])
+    assert.ok(ui.slotsFor(state, false).side.includes("getSetUp"), state);
 });
 
 test("a slot is listed once per layout and only from the known set", () => {

@@ -57,6 +57,7 @@ import { eventRoutes } from "./events.mjs";
 import { homePinRoutes } from "./home-pins.mjs";
 import { homePublishedRoutes } from "./home-published.mjs";
 import { homeFeaturedRoutes } from "./home-featured.mjs";
+import { homeSetupRoutes } from "./home-setup.mjs";
 import { MCP_PATH, mcpMethodNotAllowed, mcpRoutes } from "./mcp.mjs";
 
 /** Reviewed session and sign-in protocol routes. */
@@ -181,6 +182,8 @@ const coreRoutes = defineRoutes([
  * (everyone else 404) set them; 503 until the composition provides `dependencies.homeFeatured`.
  * `homeAnnouncementRoutes` (DG-494) read the announcement Home shows the signed-in person and
  * dismiss it; 503 until the composition provides `dependencies.homeAnnouncement`.
+ * `homeSetupRoutes` (DG-491) read the signed-in person's Home setup facts and hide their setup
+ * list (browser session); 503 until the composition provides `dependencies.homeSetup`.
  */
 export const managedRouteFragments = Object.freeze([
   coreRoutes,
@@ -240,6 +243,7 @@ export const managedRouteFragments = Object.freeze([
   homePublishedRoutes,
   homeFeaturedRoutes,
   homeAnnouncementRoutes,
+  homeSetupRoutes,
 ]);
 const match = compileRoutes(managedRouteFragments);
 

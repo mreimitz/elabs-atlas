@@ -188,7 +188,7 @@ export const CHART_CHECKS = Object.freeze(
       severity: "warning",
       label: "Single values set apart",
       applies:
-        "Every drawn form but lines, bars, pie, donut, treemap, unit chart, table and filled map, when the emphasis of the chart or of a step sets apart single values.",
+        "Every drawn form but lines, bars, pie, donut, treemap, unit chart, table, filled map, heat grid and waterfall, when the emphasis of the chart or of a step sets apart single values.",
     },
     {
       id: "line-unordered-categories",

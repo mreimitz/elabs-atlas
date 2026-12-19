@@ -133,6 +133,23 @@ index 8928cc3620315593563d2f7c7bebee4f54131570..784248fa12a49da308ed9bef510795d7
    const [latched, setLatched] = useState(reduced);
    if (reduced && !latched) {
      setLatched(true);
+diff --git a/dist/chunk-OSKRO7LU.js b/dist/chunk-OSKRO7LU.js
+index 5bb17d36654e609edaef4e4036ea72d02f5966dd..33ddfe4205727fbd0cf02f36d147cdc3cdbb14a8 100644
+--- a/dist/chunk-OSKRO7LU.js
++++ b/dist/chunk-OSKRO7LU.js
+@@ -930,7 +930,11 @@ function renderChart(type, spec, series, resolvedData, timeCoercedData, plotHeig
+           annotations: spec.annotations,
+           copyValueOnActivate,
+           zoomToDifferences: spec.zoomToDifferences,
+-          onDatapointClick: links.onDatapointClick
++          onDatapointClick: links.onDatapointClick,
++          // Atlas patch: the waterfall takes the selection states every other family gets here,
++          // so a host can set one step apart; `WaterfallChart` already paints them.
++          selectionStates: links.selectionStates,
++          dimExcluded: links.dimExcluded
+         }
+       );
+     }
 diff --git a/dist/chunk-U3M2SGAU.js b/dist/chunk-U3M2SGAU.js
 index 4e880e404aa443f5c4d25126464cacb8990055c5..0a75df42bd651f127defc20727c23103149c5415 100644
 --- a/dist/chunk-U3M2SGAU.js

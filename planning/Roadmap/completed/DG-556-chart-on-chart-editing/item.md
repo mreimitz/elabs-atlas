@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Editing on the chart"
 description: "Clicking a part of the chart is the main way to edit it: series, axes, headline, description, notes, ranges and markers are selected on the chart, get a small toolbar beside them, and can be dragged; notes and ranges are added with a tool or a double-click, and the period shown is dragged on a bar under the chart."
 tags: ["roadmap", "DG-556"]
-timestamp: "2026-12-08T01:46:47Z"
+timestamp: "2026-12-19T10:06:45Z"
 status: "done"
 depends_on: ["DG-555"]
 mcp: "in-item"
@@ -74,7 +74,7 @@ Owner decision 2026-12-05: clicking the chart comes first and the settings panel
 - The period bar shows when there are more than two x values and x is a date or a number. For line and area, x may also be text.
 - Texts are typed in place on every form.
 - A series is selected by a click on its drawing on line, area, columns, bars, stacked bars, stream and heat grid. On scatter and radar it is selected in the legend or by its button.
-- A tool that a form does not support is not shown there. Marks on more forms are [DG-563](/Roadmap/DG-563-chart-devices/item.md).
+- A tool that a form does not support is not shown there. Marks on more forms are [DG-563](/Roadmap/completed/DG-563-chart-devices/item.md).
 
 ## Hand-off list for the component library
 

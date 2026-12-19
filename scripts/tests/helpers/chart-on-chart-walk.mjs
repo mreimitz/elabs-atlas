@@ -15,6 +15,10 @@
  * The page then draws the chart without any editing mark, in Light and in Dark, where the coloured
  * names are readable on the sheet. On a phone the note that would cover the lines is a number with
  * its text in a key below, and the same headline is typed in place at that width.
+ *
+ * DG-563: on a heat grid a second click selects one cell, which its toolbar makes the story; at a
+ * step of the walkthrough the same tool sets apart another cell for that step only, and Done saves
+ * both. A waterfall that sets one step apart greys the others where it is read.
  */
 import { randomUUID } from "node:crypto";
 import { expect } from "@playwright/test";
@@ -328,6 +332,179 @@ const contrasts = (names) =>
     });
   });
 
+const MONTHS = ["2026-01", "2026-02", "2026-03", "2026-04"];
+const SHOPS = ["North", "South", "West"];
+const GRID_SOURCE = `chart: 1
+title: Orders by shop and month
+form: heat-grid
+data:
+  columns:
+    - { key: month, label: Month, type: date }
+    - { key: shop, label: Shop, type: text }
+    - { key: orders, label: Orders, type: number }
+  rows:
+${MONTHS.flatMap((month, at) => SHOPS.map((shop, index) => `    - [${month}, ${shop}, ${10 + at * 10 + index * 5}]`)).join("\n")}
+encoding: { x: month, y: orders, series: shop }
+steps:
+  - { id: later, title: West in April }
+parts:
+  - { id: chart, kind: chart, width: full }
+`;
+const WATERFALL_SOURCE = `chart: 1
+title: Orders by shop
+form: waterfall
+data:
+  columns:
+    - { key: shop, label: Shop, type: text }
+    - { key: orders, label: Orders, type: number }
+  rows:
+    - [North, 30]
+    - [South, 20]
+    - [West, 10]
+    - [East, 5]
+encoding: { x: shop, y: orders }
+emphasis: { mode: pick, picks: [{ x: South }] }
+parts:
+  - { id: chart, kind: chart, width: full }
+`;
+
+/**
+ * DG-563: single values set apart on a heat grid, by clicks on its cells, for the chart and for a
+ * step of its walkthrough; and on a waterfall as it is read.
+ */
+async function setApartOnTheChart(
+  origin,
+  author,
+  { who, api, check, verify, shot, rootId },
+) {
+  const save = async (title, yaml) => {
+    const created = await api(author, "POST", "/api/v1/documents", {
+      folderId: rootId,
+      title: `${title} ${randomUUID().slice(0, 8)}`,
+      kind: "chart",
+      yaml,
+      schemaVersion: "1",
+      dependencySelections: [],
+    });
+    check(
+      `Setup: ${who} saves a ${title.toLowerCase()}`,
+      created.status === 201 && typeof created.body?.id === "string",
+      `${created.status} ${created.body?.code ?? ""}`,
+    );
+    return created.body;
+  };
+  const view = author.locator(
+    '[data-slot="chart-asset-view"][data-state="ready"]',
+  );
+  const editor = author.locator(
+    '[data-slot="chart-asset-view"][data-state="edit"] [data-part="chart-editor"]',
+  );
+  const toggle = author.locator('[data-slot="managed-document-edit"]');
+  const marks = (where, state) =>
+    where.locator(
+      `[data-slot="chart-selection-mark"][data-selection="${state}"]`,
+    );
+  const story = author.locator(
+    '[data-slot="atlas-floating-toolbar"] [aria-label^="Make this the story"]',
+  );
+  const inspector = editor.locator('[data-part="chart-inspector"]');
+
+  const grid = await save("Heat grid", GRID_SOURCE);
+  await author.goto(`${origin}/#m/doc/${grid?.id}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await toggle.click({ timeout: 60000 });
+  /** A cell of the grid, by its column (the month) and its row (the shop), counted from 0. */
+  const cell = (column, row) =>
+    editor.locator(`[data-heatmap-cell="${column}:${row}"]`);
+  /** The cells set apart, as the grid writes them. */
+  const apart = () =>
+    marks(editor, "associated")
+      .locator("[data-heatmap-cell]")
+      .evaluateAll((all) =>
+        all.map((one) => one.getAttribute("data-heatmap-cell")),
+      );
+  const pickCell = async (column, row) => {
+    await cell(column, row).click({ timeout: 60000 });
+    await expect(inspector).toHaveAttribute("data-selection", "series");
+    await cell(column, row).click();
+    await expect(inspector).toHaveAttribute("data-selection", "value");
+    await expect(story).toHaveAttribute("aria-pressed", "false");
+    await story.click();
+    await expect(story).toHaveAttribute("aria-pressed", "true");
+  };
+  await verify(
+    `${who}: a second click on a heat grid's cell selects its value, which its toolbar makes the story`,
+    async () => {
+      await pickCell(1, 1);
+      await expect(marks(editor, "excluded")).toHaveCount(11);
+      expect(await apart()).toEqual(["1:1"]);
+    },
+  );
+  await shot(author, "chart-set-apart-cell");
+  const steps = editor.locator('[data-part="chart-step-line"]');
+  await verify(
+    `${who}: at a step of the walkthrough the toolbar sets apart another cell for that step only`,
+    async () => {
+      await author.keyboard.press("Escape");
+      await steps.locator('[data-step="later"]').click();
+      await pickCell(3, 2);
+      await expect.poll(apart).toEqual(["3:2"]);
+      await steps.locator('[data-step=""]').click();
+      await expect.poll(apart).toEqual(["1:1"]);
+    },
+  );
+  await toggle.click();
+  await verify(
+    `${who}: Done saves the cell of the chart and of the step`,
+    async () => {
+      await expect(marks(view, "excluded")).toHaveCount(11, { timeout: 60000 });
+      let saved = null;
+      await expect
+        .poll(
+          async () => {
+            const head = await api(
+              author,
+              "GET",
+              `/api/v1/documents/${grid?.id}`,
+            );
+            if (head.body?.headRevisionId === grid?.headRevisionId) return null;
+            const answer = await api(
+              author,
+              "GET",
+              `/api/v1/documents/${grid?.id}/revisions/${head.body?.headRevisionId}`,
+            );
+            saved = loadChart(answer.body?.yaml ?? "").chart;
+            return JSON.stringify([
+              saved?.emphasis.picks,
+              saved?.steps[0]?.state.emphasis?.picks,
+            ]);
+          },
+          { timeout: 30000 },
+        )
+        .toBe(
+          JSON.stringify([
+            [{ series: "South", x: "2026-02" }],
+            [{ series: "West", x: "2026-04" }],
+          ]),
+        );
+    },
+  );
+
+  const waterfall = await save("Waterfall", WATERFALL_SOURCE);
+  await author.goto(`${origin}/#m/doc/${waterfall?.id}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await verify(
+    `${who}: a waterfall that sets one step apart greys the others where it is read`,
+    async () => {
+      await expect(marks(view, "excluded")).toHaveCount(3, { timeout: 60000 });
+      await expect(marks(view, "associated")).toHaveCount(1);
+    },
+  );
+  await shot(author, "chart-set-apart-step");
+}
+
 export async function runChartOnChartWalk(
   origin,
   {
@@ -524,4 +701,12 @@ export async function runChartOnChartWalk(
     if (viewport) await author.setViewportSize(viewport);
     await author.reload({ waitUntil: "domcontentloaded" });
   }
+  await setApartOnTheChart(origin, author, {
+    who,
+    api,
+    check,
+    verify,
+    shot,
+    rootId,
+  });
 }

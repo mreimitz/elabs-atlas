@@ -470,6 +470,7 @@
 * [Chart page and downloads](DG-560-chart-page-export/) - Browse chart page and downloads.
 * [Chart checks](DG-561-chart-checks/) - Browse chart checks.
 * [Combined charts: key figures and charts in one frame](DG-562-chart-figure-cards/) - Browse combined charts: key figures and charts in one frame.
+* [Chart devices: panels, reference marks, emphasis and computed text](DG-563-chart-devices/) - Browse chart devices: panels, reference marks, emphasis and computed text.
 * [Table charts: rows with small charts in cells](DG-564-chart-table-form/) - Browse table charts: rows with small charts in cells.
 * [Map charts](DG-566-chart-map-form/) - Browse map charts.
 * [Document Web reader: smaller text, figures on the text width, diagrams without cards](DG-568-document-web-reader-smaller/) - Browse document web reader: smaller text, figures on the text width, diagrams without cards.

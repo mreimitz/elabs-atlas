@@ -662,7 +662,8 @@ test("emphasis-whole-series: single values on an area are flagged; on lines and 
       }),
     ).includes("emphasis-whole-series"),
   );
-  for (const form of ["line", "columns", "stacked-bars"])
+  // DG-563: a heat grid greys every cell but the one set apart.
+  for (const form of ["line", "columns", "stacked-bars", "heat-grid"])
     assert.ok(
       !ids(seriesChart(["North", "South"], { form, emphasis: point })).includes(
         "emphasis-whole-series",

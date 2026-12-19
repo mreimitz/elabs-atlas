@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Chart Studio verdict and concept"
 description: "Why the current chart editor fails, how Atlas compares with editorial chart platforms, and the concept the owner chose on 2026-12-05: one chart asset kind, a story-first full-screen workbench, on-chart editing and chart walkthroughs."
 tags: ["research", "output", "RS-42"]
-timestamp: "2026-12-19T09:36:54Z"
+timestamp: "2026-12-19T10:06:45Z"
 status: "review"
 ---
 
@@ -469,6 +469,26 @@ Checks round (product calls, 2026-12-19, DG-561).
   the colours the editor reads; the server's publish refusal reads no palette, so colour checks
   never decide a publication.
 
+Emphasis round (product calls, 2026-12-19, DG-563).
+
+- Product call (chart track): a heat grid sets one cell apart and a waterfall one step; every other
+  cell or step turns grey, as on lines and bars. Areas, streams, funnels and the other drawings
+  still colour whole series only, and the check `emphasis-whole-series` keeps saying so for them.
+- Product call (chart track): the heat grid needed no new drawing. It already greys every cell but
+  the selected ones; the earlier verdict that it could not came from a test page that never told
+  the grid it was on screen, so the grid drew nothing.
+- Product call (chart track): the waterfall gets the selection states every other form already
+  gets, by a two-line patch to the chart library (`docs/brand-ui-updates.md`), until a library
+  release does it itself. Added to the library requests below.
+- Product call (chart track): a walkthrough step sets its own marks with the same click and the
+  same "Make this the story" button, while that step is shown. The chart's own picks stay and
+  come back on the whole chart. No new control.
+- Product call (chart track): a second click on a heat grid's cell selects that value, as on a
+  line. A drawing with no plot area of its own is read as a whole, so the selection's toolbar
+  stands where the click was.
+- Product call (chart track): no MCP or API version change. The tool shapes are unchanged; only
+  the check's answer for these two forms changes, and MCP already returns the checks.
+
 The owner also asked that the design think like someone who makes all sorts of charts and tells
 stories with them, and use the full breadth of the library and the public gallery.
 
@@ -485,7 +505,7 @@ stories with them, and use the full breadth of the library and the public galler
 8. [DG-561](/Roadmap/completed/DG-561-chart-checks/item.md): Chart checks: phone, colour, screen reader, missing source.
 9. [DG-562](/Roadmap/completed/DG-562-chart-figure-cards/item.md): Combined charts: key figures and charts in one frame, rows with snapping,
    text switches, linked parts, automatic narrow arrangement with overrides.
-10. [DG-563](/Roadmap/DG-563-chart-devices/item.md): Devices on every form: panels, reference marks, emphasis, computed text. Placed
+10. [DG-563](/Roadmap/completed/DG-563-chart-devices/item.md): Devices on every form: panels, reference marks, emphasis, computed text. Placed
     directly after on-chart editing in delivery, because eight of the twelve yardstick patterns
     depend on it.
 11. [DG-564](/Roadmap/completed/DG-564-chart-table-form/item.md): Table charts with small charts in cells.
@@ -497,7 +517,8 @@ stories with them, and use the full breadth of the library and the public galler
 A drag callback and a selection hook for annotations and chart parts; hero series, bar value
 labels and hatch in the chart specification; validated custom colours; per-chart language and
 custom date patterns; a published field-level schema; a fix for line and area charts keeping the
-first value axis when data changes; highlight, brush and zoom as stored state.
+first value axis when data changes; highlight, brush and zoom as stored state; the waterfall taking the selection states (and
+dimming) from the automatic chart, as every other form does (DG-563).
 
 ## Not verified
 

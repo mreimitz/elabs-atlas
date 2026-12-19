@@ -344,6 +344,13 @@ drawings. A table (DG-564) sets apart a row (`{ x }`), every column that shows a
 or those cells of one row (`{ series, x }`) with a tint. A column of the table whose data column
 is not a `y` column cannot be picked.
 
+A single value (`{ series, x }`, or `{ x }` across series) is set apart, and every other value
+drawn grey, in lines, every bar form, pie and donut, treemap, unit chart, table, filled map, heat grid
+(a cell) and waterfall (a step) (DG-563). Other drawings colour whole series only, and the check
+`emphasis-whole-series` says so (`docs/chart-checks.md`). On the chart, a second click selects the
+value under the pointer and "Make this the story" sets it apart; while a walkthrough step is shown,
+the same click sets that step's own emphasis and the chart's stays as it was.
+
 Where the subheader names a series that has a colour of its own on the chart, the name is written in
 that colour, so a chart with a few series often needs no key. The name must stand there as a whole
 word, written as the series is; names of one character are left alone, and so is every name when

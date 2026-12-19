@@ -52,8 +52,19 @@ class Sized {
   disconnect() {}
 }
 globalThis.ResizeObserver = Sized;
+/** The heat grid draws its cells once they are in view; jsdom has no such observer. */
+class InView {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+  takeRecords() {
+    return [];
+  }
+}
+globalThis.IntersectionObserver = InView;
 installDom();
 window.ResizeObserver = Sized;
+window.IntersectionObserver = InView;
 window.Element.prototype.getBoundingClientRect = () => BOX;
 window.SVGElement.prototype.getTotalLength = () => WIDTH;
 window.SVGElement.prototype.getPointAtLength = () => ({ x: 0, y: 0 });
@@ -81,7 +92,7 @@ const { TooltipProvider } = await import("@elabs-ai/components-ui");
 
 const MONTHS = ["2026-01", "2026-02", "2026-03", "2026-04"];
 const SHOPS = ["North", "South", "West"];
-const chartOf = (form, emphasis) => {
+const chartOf = (form, emphasis, more = {}) => {
   const { chart, diagnostics } = loadChart(
     stringify({
       chart: 1,
@@ -100,14 +111,15 @@ const chartOf = (form, emphasis) => {
       encoding: { x: "month", y: "orders", series: "shop" },
       emphasis,
       parts: [{ id: "chart", kind: "chart", width: "full" }],
+      ...more,
     }),
   );
   assert.deepEqual(diagnostics, []);
   return chart;
 };
 
-/** The sheet once the library has drawn; a copy without React. */
-async function drawn(chart) {
+/** The sheet once the library has drawn, at a step of the walkthrough; a copy without React. */
+async function drawn(chart, stepId = null) {
   const host = document.createElement("div");
   document.body.append(host);
   const view = createRoot(host);
@@ -116,7 +128,11 @@ async function drawn(chart) {
       h(
         ThemeProvider,
         null,
-        h(TooltipProvider, null, h(ChartSheet, { chart, width: "full" })),
+        h(
+          TooltipProvider,
+          null,
+          h(ChartSheet, { chart, stepId, width: "full" }),
+        ),
       ),
     ),
   );
@@ -452,6 +468,125 @@ test("a second click on a selected line selects a month of the data, on a date a
     // value selected only while its x value is in the data.
     assert.deepEqual(chosen, [
       { kind: "value", id: valueSelectionId("North", "2026-04") },
+    ]);
+  } finally {
+    await act(async () => view.unmount());
+    host.remove();
+  }
+});
+
+/**
+ * What the marks set apart stand for: a heat grid's cell (its column and its row), a waterfall's step
+ * (its place among the steps, in the order of the data).
+ */
+const setApart = (page) => {
+  const marks = [
+    ...page.querySelectorAll('[data-slot="chart-selection-mark"]'),
+  ];
+  return marks.flatMap((mark, at) =>
+    mark.getAttribute("data-selection") === "associated"
+      ? [
+          mark
+            .querySelector("[data-heatmap-cell]")
+            ?.getAttribute("data-heatmap-cell") ?? at,
+        ]
+      : [],
+  );
+};
+
+test("a heat grid sets one cell apart, a waterfall one step (DG-563)", async () => {
+  // A cell is one value: South in February, the second column and the second row.
+  assert.ok(setsValuesApart("heat-grid"));
+  const heat = await drawn(
+    chartOf("heat-grid", {
+      mode: "pick",
+      picks: [{ series: "South", x: "2026-02" }],
+    }),
+  );
+  assert.deepEqual(states(heat), { associated: 1, excluded: 11, none: 0 });
+  assert.deepEqual(setApart(heat), ["1:1"]);
+  // A step is one value of the one series: South's, the second step.
+  assert.ok(setsValuesApart("waterfall"));
+  const steps = await drawn(
+    namesOf("waterfall", { mode: "pick", picks: [{ x: "South" }] }),
+  );
+  assert.deepEqual(states(steps), { associated: 1, excluded: 3, none: 0 });
+  assert.deepEqual(setApart(steps), [1]);
+});
+
+test("a walkthrough step sets apart other marks than the chart (DG-563)", async () => {
+  const chart = chartOf(
+    "heat-grid",
+    { mode: "pick", picks: [{ series: "South", x: "2026-02" }] },
+    {
+      steps: [
+        {
+          id: "west",
+          title: "West in April",
+          state: {
+            emphasis: {
+              mode: "pick",
+              picks: [
+                { series: "West", x: "2026-04" },
+                { series: "North", x: "2026-01" },
+              ],
+            },
+          },
+        },
+      ],
+    },
+  );
+  assert.deepEqual(setApart(await drawn(chart)), ["1:1"]);
+  const step = await drawn(chart, "west");
+  assert.deepEqual(states(step), { associated: 2, excluded: 10, none: 0 });
+  // North in January and West in April: column and row, counted from 0.
+  assert.deepEqual(setApart(step), ["0:0", "3:2"]);
+});
+
+test("a second click on a heat grid's cell selects its value, with a place for its toolbar (DG-563)", async () => {
+  const { valueSelectionId } = await server.ssrLoadModule(
+    `${root}src/chart/chart-sheet-shared.ts`,
+  );
+  const chosen = [];
+  const host = document.createElement("div");
+  document.body.append(host);
+  const view = createRoot(host);
+  const wait = (time) =>
+    act(() => new Promise((done) => setTimeout(done, time)));
+  try {
+    await act(async () =>
+      view.render(
+        h(
+          ThemeProvider,
+          null,
+          h(
+            TooltipProvider,
+            null,
+            h(ChartSheet, {
+              chart: chartOf("heat-grid", undefined),
+              width: "full",
+              selected: { kind: "series", id: "South" },
+              onSelect: (selection) => chosen.push(selection),
+            }),
+          ),
+        ),
+      ),
+    );
+    const cell = () => host.querySelector('[data-heatmap-cell="1:1"]');
+    for (let turn = 0; turn < 1000 && !cell(); turn += 1) await wait(10);
+    await wait(200);
+    // The grid has no plot of its own: the drawing as a whole is where the toolbar is placed.
+    assert.ok(
+      host.querySelector('[data-part="chart-selection-anchor"]'),
+      "the selected row has a place for its toolbar",
+    );
+    await act(async () =>
+      cell().dispatchEvent(
+        new window.MouseEvent("click", { bubbles: true, detail: 1 }),
+      ),
+    );
+    assert.deepEqual(chosen, [
+      { kind: "value", id: valueSelectionId("South", "2026-02") },
     ]);
   } finally {
     await act(async () => view.unmount());

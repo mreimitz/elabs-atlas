@@ -404,7 +404,9 @@ export function PlotStage({
   const isRead = probes !== undefined;
   const readDrawing = useCallback(() => {
     const root = drawing.current;
-    const plot = root && plotElement(root);
+    // DG-563: a drawing with no plot of its own (a heat grid's cells) and nothing to probe is
+    // read as a whole, so a click on it has a place and the selection's toolbar stands there.
+    const plot = root && (plotElement(root) ?? (plan.current ? null : root));
     if (!root || !plot) return;
     const box = plot.getBoundingClientRect();
     const width = attribute(plot, "width");

@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-19T09:57:10Z"
+timestamp: "2026-12-19T10:06:45Z"
 status: "current"
 ---
 
@@ -944,6 +944,22 @@ Completed 2026-12-07. Roadmap item: [DG-562](/Roadmap/completed/DG-562-chart-fig
 - `src/chart/`
 - `src/spec/`
 - `server/managed/chart-operations.mjs`
+
+### DG-563 — Chart devices: panels, reference marks, emphasis and computed text
+
+Completed 2026-12-19. Roadmap item: [DG-563](/Roadmap/completed/DG-563-chart-devices/item.md).
+
+**Shipped:** Charts carry devices on every form: panels by a column or by series with shared or own scales, column counts, a baseline and computed panel titles; reference lines, bands, a target per row and two-colour thresholds, all draggable; computed values in headline, subheader, notes, panel titles and key figures; rule-based headline suggestions; and emphasis that sets whole series or single values apart (rows, bars, slices, cells, points, panels, waterfall steps) by click on the chart, per walkthrough step too. MCP reads and sets every device (contract 4.74.0, 4.78.0 at the 12-18 landing). Evidence: walk steps chartEditWalk and chartOnChartWalk (36/36 on 2026-12-19), chart-emphasis-drawing 11/11, chart-checks 29/29, fail-without-fix proofs in the item log.
+
+**Planned vs delivered:** Single-value emphasis on a waterfall needed a two-line addition to the existing chart library patch (docs/brand-ui-updates.md) so the automatic chart hands it the selection states; it is removed once a library release does this.; The heat grid needed no new drawing: the 12-17 verdict that it could not set a cell apart came from a test page without an in-view observer. A drawing with no plot area of its own is now read as a whole, so a cell's selection toolbar has a place.; Delivered in five parts (computed text, single-mark emphasis, panels, reference marks, suggestions and MCP) landed 12-18; emphasis on cells and waterfall steps and the walkthrough-step proof followed on 12-19 with no MCP or API version change.
+
+**Known gaps:** Areas, streams, rank lines and funnels colour whole series only; the check emphasis-whole-series says so instead of drawing something wrong.; Clicking a waterfall step to select it is not walked in the browser; the walk proves the waterfall's read view, the unit tests prove the drawing.
+
+**Where the code lives:**
+
+- `src/chart/`
+- `src/spec/chart-schema.mjs`
+- `patches/@elabs-ai__components-charts@6.0.0.patch`
 
 ### DG-564 — Table charts: rows with small charts in cells
 

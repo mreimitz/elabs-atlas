@@ -158,10 +158,12 @@ export async function buildFrontend() {
   const dir = await mkdtemp(join(tmpdir(), "atlas-whiteboard-timing-"));
   const remove = () => rm(dir, { recursive: true, force: true });
   try {
-    // A child process: Vite's build sets NODE_ENV in the process that calls it.
+    // A child process: Vite's build sets NODE_ENV in the process that calls it. Its heap is the
+    // one `pnpm build:managed` gives (the default heap runs out).
     await promisify(execFile)(
       process.execPath,
       [
+        "--max-old-space-size=8192",
         "--input-type=module",
         "-e",
         "const [, module, outDir] = process.argv; await (await import(module)).buildManaged({ outDir });",

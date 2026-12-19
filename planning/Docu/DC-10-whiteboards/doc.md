@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Whiteboards"
 description: "Hosted whiteboards: the whiteboard source format, the whiteboard asset kind with its scopes, search, create and board view, its MCP tools, and the later drawing, collaboration and placement work of the Whiteboards track."
 tags: ["documentation", "DC-10"]
-timestamp: "2026-12-18T07:30:36Z"
+timestamp: "2026-12-19T06:45:10Z"
 status: "current"
 ---
 
@@ -148,6 +148,23 @@ Completed 2026-12-18. Roadmap item: [DG-539](/Roadmap/completed/DG-539-whiteboar
 - `src/story-player/adapters/whiteboard-scene.tsx`
 - `src/spec/whiteboard-steps.mjs`
 - `server/managed/`
+
+### DG-540 — Whiteboard scoped references in Documents
+
+Completed 2026-12-19. Roadmap item: [DG-540](/Roadmap/completed/DG-540-whiteboard-document-embeds/item.md).
+
+**Shipped:** A Document embeds a whole whiteboard, a frame, one walkthrough step, an excerpt of steps, a named area or a drawn rectangle with ::whiteboard{ref scope}; the scope is chosen and edited in the shared reference picker (area chooser with typed bounds), drawn cropped in Web, Pages and PDF with restricted placeholders, live or pinned with Update pins, written as part edges so Used in names the document, and read and written through MCP. Landed 479bdc8dc3 with fixes after; closing walk whiteboardEmbedClosingWalk 44 of 44 (1e852bc7a); DB suite managed-whiteboard-embeds 9 of 9; D10 timing 13 of 13 (typing p95 28.9 ms with six boards, far figures read only when scrolled to, lightbox opens 66 to 98 ms).
+
+**Planned vs delivered:** D10's over-plain bound restated from 10 ms to one frame (16.7 ms): keystroke times are frame-quantized, so 10 ms was below the measure's resolution; recorded in the log 2026-12-19.; D10's lightbox stepping is measured as opening each of the six figures in turn: body figures open alone, only gallery figures step as a sequence.; D8's export half closes on the DB suite, not a walk step: withdrawing access between drawing and recording an export cannot be timed from the walk without a product hook.
+
+**Known gaps:** Used in on a board names the board, not the area or rectangle a document uses; MCP find offers the ::whiteboard insert line for every board whatever the caller edits; a placement asset that is no document ID shows a failed tile with a Try again that cannot succeed; Story sections and slides do not accept ::whiteboard; Tab order across the picker dialog is not measured; in the visual editor End after a click jumped the scroll to the document's foot (cause unsettled).
+
+**Where the code lives:**
+
+- `src/whiteboard/`
+- `src/managed/figures/`
+- `server/managed/`
+- `scripts/tests/whiteboard-embed-timing.mjs`
 
 ### DG-541 — Whiteboard review and recovery
 

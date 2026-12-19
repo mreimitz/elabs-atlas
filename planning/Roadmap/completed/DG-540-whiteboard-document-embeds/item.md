@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Whiteboard scoped references in Documents"
 description: "Document authors embed a whole board, one walkthrough step or excerpt, or a named or drawn area, choose and edit the scope in the shared picker and figure settings, and resolve live or approved revisions with pins, in Web, Pages and PDF."
 tags: ["roadmap", "DG-540"]
-timestamp: "2026-12-18T11:00:00Z"
-status: "active"
+timestamp: "2026-12-19T06:45:10Z"
+status: "done"
 depends_on: ["DG-539", "DG-541"]
 mcp: "in-item"
 ---
@@ -21,13 +21,13 @@ Documents are where most readers meet a board. Scoped embeds let one board feed 
 
 ## Milestones
 
-- [ ] Scope selector and area chooser in the shared reference picker and figure settings; insert, edit, open source and update pins reuse existing flows
-- [ ] Whole board, step, step excerpt and area render in Web, Pages and PDF with exact scope and caption order
-- [ ] Live and pinned reads, Update pins, renamed or reordered steps and removed targets each behave as specified, including a reader with reduced source access
-- [ ] Embed edges written with their scope; Used in on the board names a real Document consumer of a frame and of a step
-- [ ] Document typing and figure navigation stay within budget with six scoped embeds, hidden previews out of the editing path
-- [ ] MCP: insert and edit a scoped Whiteboard embed in a Document; read returns the resolved scope and revision
-- [ ] Craft review: a named reviewer checks the picker's scope page, the area chooser and the three outputs against the mock in Light and Dark before READY
+- [x] Scope selector and area chooser in the shared reference picker and figure settings; insert, edit, open source and update pins reuse existing flows
+- [x] Whole board, step, step excerpt and area render in Web, Pages and PDF with exact scope and caption order
+- [x] Live and pinned reads, Update pins, renamed or reordered steps and removed targets each behave as specified, including a reader with reduced source access
+- [x] Embed edges written with their scope; Used in on the board names a real Document consumer of a frame and of a step
+- [x] Document typing and figure navigation stay within budget with six scoped embeds, hidden previews out of the editing path
+- [x] MCP: insert and edit a scoped Whiteboard embed in a Document; read returns the resolved scope and revision
+- [x] Craft review: a named reviewer checks the picker's scope page, the area chooser and the three outputs against the mock in Light and Dark before READY
 
 ## Scope
 

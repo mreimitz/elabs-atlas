@@ -113,6 +113,12 @@ GRANT SELECT, INSERT, UPDATE ON public.api_keys TO atlas_runtime;
 -- and UPDATE one by one.
 GRANT SELECT, INSERT, UPDATE ON public.provisioning_tokens TO atlas_runtime;
 
+-- Directory blocks (DG-400, schema 162): a SCIM deactivation inserts the
+-- person's block and a reactivation deletes it; sign-in reads it. Rows are
+-- never updated. The backup role has no access. Readiness checks SELECT,
+-- INSERT and DELETE one by one.
+GRANT SELECT, INSERT, DELETE ON public.subject_directory_blocks TO atlas_runtime;
+
 -- Folders and access. folders: create, version and grant changes, moves,
 -- and the move to the Trash and back (GitHub #16, folders.trash and
 -- folders.untrash: an UPDATE of deleted_at, deleted_by and deleted_root_id;

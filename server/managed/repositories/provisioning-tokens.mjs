@@ -168,6 +168,23 @@ export function provisioningTokenRepositories(tx) {
         };
       },
       /**
+       * The administrator who created the tenant's token (revoked or not):
+       * the actor a SCIM change made with it is audited as (DG-400 S2);
+       * null when the tenant has no such token. Reads only.
+       */
+      async creator({ tenantId, id }) {
+        uuid(tenantId);
+        uuid(id);
+        return (
+          (
+            await tx.query(
+              "SELECT created_by FROM provisioning_tokens WHERE tenant_id=$1 AND id=$2",
+              [tenantId, id],
+            )
+          ).rows[0]?.created_by ?? null
+        );
+      },
+      /**
        * Records a use of an unrevoked token at `at`, at most once a minute:
        * a use within a minute of the recorded one changes nothing.
        */

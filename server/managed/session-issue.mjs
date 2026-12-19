@@ -214,6 +214,10 @@ export function createSessionIssuance({
         // Suspended in Atlas: no session even though the directory still
         // allows the person. Same non-leaking refusal, nothing written.
         if (subject.suspendedAt != null) throw authenticationRequired();
+        // DG-400 S2: deactivated by the identity provider's SCIM client
+        // (a directory block): the same refusal, nothing written.
+        if (await tx.directoryBlocks.blocked(subject.id))
+          throw authenticationRequired();
         // Invitation evidence: the invitation must still be active under the
         // same policy lock its cancellation takes.
         if (

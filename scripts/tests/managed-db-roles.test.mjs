@@ -620,6 +620,13 @@ test("seals, receipts and migration records are read-only; nothing is truncatabl
     "SELECT",
     "UPDATE",
   ]);
+  // DG-400 (schema 162): a directory block is inserted and deleted, never
+  // updated.
+  assert.deepEqual([...grants.tables.subject_directory_blocks].sort(), [
+    "DELETE",
+    "INSERT",
+    "SELECT",
+  ]);
   assert.deepEqual([...grants.tables.administrator_grants].sort(), [
     "INSERT",
     "SELECT",
@@ -793,6 +800,8 @@ test("every statement of the backup modules is covered by 30-backup-role.sql, co
     "held_directory_tokens",
     // DG-400: SCIM bearer token hashes.
     "provisioning_tokens",
+    // DG-400: the identity provider's directory blocks (access state).
+    "subject_directory_blocks",
     "audit",
     "folder_grants",
     "folder_owners",

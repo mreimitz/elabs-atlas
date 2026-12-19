@@ -1211,6 +1211,7 @@ function composeWith({
           clock,
           readinessCacheMs,
           scimLog,
+          credentialRevocations,
         })
       : selectedIdentity.createIdentity({
           config: identityConfig,
@@ -1220,6 +1221,9 @@ function composeWith({
           // DG-400 S1: the SCIM adapter's `scim-request` and
           // `scim-unavailable` lines (Better Auth with single sign-on only).
           scimLog,
+          // DG-400 S2: a SCIM deactivation revokes API keys through the
+          // shared registry, as an administrator's suspension does.
+          credentialRevocations,
           ...(seams.oidcConfigurationFactory
             ? { oidcConfigurationFactory: seams.oidcConfigurationFactory }
             : {}),

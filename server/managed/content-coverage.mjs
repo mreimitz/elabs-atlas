@@ -618,6 +618,11 @@ export const TABLE_COVERAGE = Object.freeze({
     reason:
       "credentials never go into the backup; an administrator creates new tokens",
   },
+  subject_directory_blocks: {
+    backup: "excluded",
+    reason:
+      "access state set by the identity provider; its SCIM client sets it again",
+  },
   subject_invitations: {
     backup: "excluded",
     reason: "invitations to sign in; an administrator invites again",

@@ -1091,6 +1091,23 @@ test("every managed write transaction site is gated or a reviewed identity exemp
         exempted.push("provisioning token authentication without a session");
         continue;
       }
+      // DG-400 S2: the SCIM client's deactivation and reactivation of a
+      // person (the plugin's identity hook). The identity provider's server
+      // sends no session; the request was authenticated by the provisioning
+      // token above, whose creator is the audit actor. A deactivation only
+      // takes access away (revokes the person's sessions and API keys and
+      // records the directory block); a reactivation lifts only that block
+      // and grants nothing an administrator took away. Matched by its exact
+      // opening.
+      if (
+        file === "identity-port/scim-deactivation.mjs" &&
+        /^\s*async\s*\(tx\)\s*=>\s*\{\s*const subject = await tx\.directoryBlocks\.lockSubject\(\{/.test(
+          args,
+        )
+      ) {
+        exempted.push("SCIM deactivation and reactivation without a session");
+        continue;
+      }
       // DG-210: the notifier's delivery. It runs after the comment, lock or
       // review command that caused it committed (that command gated itself),
       // as no person, and writes only inbox rows (notification_entries); each
@@ -1328,6 +1345,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // password reset's sign-out everywhere (reviewed identity exemptions
     // above).
     "identity-port/better-auth.mjs": 6,
+    // DG-400 S2: the SCIM client's deactivation and reactivation (reviewed
+    // exemption above).
+    "identity-port/scim-deactivation.mjs": 1,
     // The document export record (DG-141) and the DG-226 story PDF record
     // (recordStoryPdf); each gates directly with c.authenticate(tx).
     "export-records.mjs": 2,
@@ -1536,7 +1556,8 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   // slice 2 one more: the daily change summary claim. DG-594 one more: the
   // daily pruning of a table's changes. DG-400 S1 one more: the SCIM
   // provisioning token's lookup and last-use record, which no session reaches.
-  assert.equal(exempted.length, 62);
+  // DG-400 S2 one more: the SCIM client's deactivation and reactivation.
+  assert.equal(exempted.length, 63);
 });
 
 test("evidence time is taken before the first directory request", async () => {

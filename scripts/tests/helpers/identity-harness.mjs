@@ -63,6 +63,8 @@ export function memoryStore(clock) {
     attempts: new Map(),
     sessions: new Map(),
     subjects: new Map(),
+    // DG-400 S2: subject IDs the identity provider's SCIM client deactivated.
+    directoryBlocks: new Set(),
     fail: false,
     commits: 0,
   };
@@ -80,6 +82,9 @@ export function memoryStore(clock) {
           state.attempts.delete(stateHash);
           return row;
         },
+      },
+      directoryBlocks: {
+        blocked: async (subjectId) => state.directoryBlocks.has(subjectId),
       },
       subjects: {
         upsert: async ({

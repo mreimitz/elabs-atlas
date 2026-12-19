@@ -210,6 +210,9 @@ test("SCIM on PostgreSQL: tokens in public, the plugin's tables in auth, the run
 
   const token = await createToken();
   let userId;
+  // The engine user the SCIM resource maps to (the hook's userId and the
+  // subject's object_id); the SCIM resource id is the plugin's own.
+  let engineUserId;
 
   await t.test(
     "a stored token reaches the engine and records its last use",
@@ -239,6 +242,11 @@ test("SCIM on PostgreSQL: tokens in public, the plugin's tables in auth, the run
       const created = JSON.parse(res.body);
       assert.equal(created.userName, "pat@example.test");
       userId = created.id;
+      engineUserId = (
+        await db.query('SELECT "userId" FROM "auth"."scimUser" WHERE id=$1', [
+          userId,
+        ])
+      ).rows[0].userId;
       const rows = (await db.query('SELECT email, name FROM "auth"."user"'))
         .rows;
       assert.deepEqual(rows, [
@@ -291,6 +299,404 @@ test("SCIM on PostgreSQL: tokens in public, the plugin's tables in auth, the run
       );
       assert.equal(await count('"auth"."scimGroup"'), 1);
       assert.equal(await count('"auth"."scimGroupMember"'), 1);
+    },
+  );
+
+  // DG-400 S2: deactivation. Pat (the SCIM user above) is known to Atlas,
+  // as after a first sign-in: a subject, two sessions, two API keys and the
+  // engine's SSO admission record.
+  const patch = (active) =>
+    JSON.stringify({
+      schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+      Operations: [{ op: "replace", path: "active", value: active }],
+    });
+  const setActive = (active, secret = token.secret) =>
+    call(identity, "PATCH", `${SCIM_BASE}/Users/${userId}`, {
+      secret,
+      body: patch(active),
+    });
+  const patId = randomUUID();
+  const addSession = () =>
+    db.query(
+      "INSERT INTO sessions(id,subject_id,token_hash,csrf_hash,absolute_expires_at,idle_expires_at) VALUES($1,$2,$3,$3,now()+interval '1 hour',now()+interval '1 hour')",
+      [randomUUID(), patId, randomBytes(32).toString("hex")],
+    );
+  const addKey = () =>
+    db.query(
+      "INSERT INTO api_keys(id,tenant_id,subject_id,name,prefix,secret_hash,created_at,expires_at,eligibility_checked_at,eligibility_identity_version,eligibility_group_ids) VALUES($1,$2,$3,'Pat key','atlas_PATKEY',$4,now(),NULL,now(),'v','[]')",
+      [randomUUID(), tenantId, patId, randomBytes(32).toString("hex")],
+    );
+  const patState = async () =>
+    (
+      await db.query(
+        `SELECT
+           (SELECT count(*)::int FROM sessions WHERE subject_id=$1 AND revoked_at IS NULL) AS sessions,
+           (SELECT count(*)::int FROM api_keys WHERE subject_id=$1 AND revoked_at IS NULL) AS keys,
+           (SELECT count(*)::int FROM api_keys WHERE subject_id=$1 AND revoke_reason='suspension') AS suspended_keys,
+           (SELECT count(*)::int FROM subject_directory_blocks WHERE subject_id=$1) AS blocks,
+           (SELECT count(*)::int FROM audit WHERE action LIKE 'scim.user.%') AS audits,
+           (SELECT count(*)::int FROM "auth"."atlasSsoMember" WHERE "userId"=$2) AS members,
+           (SELECT suspended_at IS NOT NULL FROM subjects WHERE id=$1) AS suspended`,
+        [patId, engineUserId],
+      )
+    ).rows[0];
+  // An administrator's suspension (or its end) as the administration
+  // service writes it: complete, advancing the administration version, with
+  // the audit row for that version in the same transaction.
+  const adminSuspension = async (suspend) => {
+    await db.query("BEGIN");
+    try {
+      await db.query(
+        suspend
+          ? "UPDATE subjects SET suspended_at=now(),suspended_by=$2,suspension_reason='Left the team',admin_version=admin_version+1 WHERE id=$1"
+          : "UPDATE subjects SET suspended_at=NULL,suspended_by=NULL,suspension_reason=NULL,admin_version=admin_version+1 WHERE id=$1",
+        suspend ? [patId, adminId] : [patId],
+      );
+      await db.query(
+        "INSERT INTO audit(id,actor_id,action,resource_id,resource_version,request_id) SELECT $1,$2,'subject.suspension.fixture',id,admin_version,$3 FROM subjects WHERE id=$4",
+        [randomUUID(), adminId, randomUUID(), patId],
+      );
+      await db.query("COMMIT");
+    } catch (error) {
+      await db.query("ROLLBACK");
+      throw error;
+    }
+  };
+  const refuses = async (promise, pattern) => {
+    const error = await promise.then(
+      () => null,
+      (caught) => caught,
+    );
+    assert.ok(error, "the database accepted the statement");
+    assert.match(error.message, pattern);
+  };
+
+  await t.test(
+    "a SCIM deactivation revokes the person's sessions and keys, blocks, audits once and ends the engine admission",
+    async () => {
+      await db.query(
+        "INSERT INTO subjects(id,tenant_id,object_id,display_name) VALUES($1,$2,$3,'Pat Provisioned')",
+        [patId, tenantId, engineUserId.toLowerCase()],
+      );
+      await addSession();
+      await addSession();
+      await addKey();
+      await addKey();
+      await db.query(
+        `INSERT INTO "auth"."atlasSsoMember"("userId","administrator","decidedAt") VALUES($1,false,now())`,
+        [engineUserId],
+      );
+      assert.deepEqual(await patState(), {
+        sessions: 2,
+        keys: 2,
+        suspended_keys: 0,
+        blocks: 0,
+        audits: 0,
+        members: 1,
+        suspended: false,
+      });
+      const res = await setActive(false);
+      assert.equal(res.status, 200, res.body);
+      assert.equal(JSON.parse(res.body).active, false);
+      assert.deepEqual(await patState(), {
+        sessions: 0,
+        keys: 0,
+        suspended_keys: 2,
+        blocks: 1,
+        audits: 1,
+        members: 0,
+        suspended: false,
+      });
+      const [audit] = (
+        await db.query(
+          "SELECT actor_id,action,resource_id,details FROM audit WHERE action LIKE 'scim.user.%'",
+        )
+      ).rows;
+      assert.deepEqual(audit, {
+        actor_id: adminId,
+        action: "scim.user.deactivate",
+        resource_id: tenantId,
+        details: { subjectId: patId, tokenId: token.id },
+      });
+      const [block] = (
+        await db.query(
+          "SELECT tenant_id,token_id FROM subject_directory_blocks WHERE subject_id=$1",
+          [patId],
+        )
+      ).rows;
+      assert.deepEqual(block, { tenant_id: tenantId, token_id: token.id });
+      // The same deactivation again converges: 200, no second audit.
+      const again = await setActive(false);
+      assert.equal(again.status, 200, again.body);
+      assert.equal((await patState()).audits, 1);
+    },
+  );
+
+  await t.test(
+    "while blocked the database refuses a new session, a new key and a rewrite of the block",
+    async () => {
+      await refuses(addSession(), /subject blocked by the directory/);
+      await refuses(addKey(), /subject blocked by the directory/);
+      await refuses(
+        db.query(
+          "UPDATE subject_directory_blocks SET blocked_at=now() WHERE subject_id=$1",
+          [patId],
+        ),
+        /directory block is never rewritten/,
+      );
+      // Sign-in's session issuance reads the block through the store.
+      assert.equal(
+        await store.read((tx) => tx.directoryBlocks.blocked(patId)),
+        true,
+      );
+    },
+  );
+
+  await t.test(
+    "a reactivation lifts only the directory block: an administrator's suspension and the revoked credentials stay",
+    async () => {
+      await adminSuspension(true);
+      const res = await setActive(true);
+      assert.equal(res.status, 200, res.body);
+      assert.deepEqual(await patState(), {
+        sessions: 0,
+        keys: 0,
+        suspended_keys: 2,
+        blocks: 0,
+        audits: 2,
+        members: 0,
+        suspended: true,
+      });
+      const [audit] = (
+        await db.query(
+          "SELECT actor_id,action,resource_id,details FROM audit WHERE action='scim.user.reactivate'",
+        )
+      ).rows;
+      assert.deepEqual(audit, {
+        actor_id: adminId,
+        action: "scim.user.reactivate",
+        resource_id: tenantId,
+        details: { subjectId: patId, tokenId: token.id },
+      });
+      // The administrator's suspension still refuses a session; once it
+      // ends, nothing blocks one: the database takes a session again.
+      await refuses(addSession(), /subject suspended/);
+      await adminSuspension(false);
+      await addSession();
+      await db.query(
+        "UPDATE sessions SET revoked_at=now() WHERE subject_id=$1",
+        [patId],
+      );
+    },
+  );
+
+  await t.test(
+    "an Atlas failure answers 500 and changes nothing in either schema; the retry converges",
+    async () => {
+      await addSession();
+      await addKey();
+      await db.query(
+        `INSERT INTO "auth"."atlasSsoMember"("userId","administrator","decidedAt") VALUES($1,false,now())`,
+        [engineUserId],
+      );
+      // The block's insert fails (a trigger installed for this test only),
+      // after the sessions and keys were revoked in the same transaction.
+      await db.query(`
+        CREATE FUNCTION scim_test_fail_block() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN RAISE EXCEPTION 'test failure'; END $$;
+        CREATE TRIGGER test_fail_block BEFORE INSERT ON subject_directory_blocks
+          FOR EACH ROW EXECUTE FUNCTION scim_test_fail_block();
+      `);
+      try {
+        const before = await patState();
+        const failed = await setActive(false);
+        assertScimError(failed, 500);
+        assert.deepEqual(await patState(), before);
+        assert.deepEqual(before, {
+          sessions: 1,
+          keys: 1,
+          suspended_keys: 2,
+          blocks: 0,
+          audits: 2,
+          members: 1,
+          suspended: false,
+        });
+        const read = await call(
+          identity,
+          "GET",
+          `${SCIM_BASE}/Users/${userId}`,
+          { secret: token.secret },
+        );
+        assert.equal(JSON.parse(read.body).active, true);
+      } finally {
+        await db.query(
+          "DROP TRIGGER test_fail_block ON subject_directory_blocks; DROP FUNCTION scim_test_fail_block()",
+        );
+      }
+      // The identity provider's retry converges.
+      const retried = await setActive(false);
+      assert.equal(retried.status, 200, retried.body);
+      assert.deepEqual(await patState(), {
+        sessions: 0,
+        keys: 0,
+        suspended_keys: 3,
+        blocks: 1,
+        audits: 3,
+        members: 0,
+        suspended: false,
+      });
+    },
+  );
+
+  // A statement-level trigger that fails one engine step after the hook,
+  // installed for one request only.
+  const failEngineStep = (table, events) =>
+    db.query(`
+      CREATE FUNCTION scim_test_fail_engine() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN RAISE EXCEPTION 'test engine failure'; END $$;
+      CREATE TRIGGER scim_test_fail_engine BEFORE ${events} ON ${table}
+        FOR EACH STATEMENT EXECUTE FUNCTION scim_test_fail_engine();
+    `);
+  const restoreEngineStep = (table) =>
+    db.query(
+      `DROP TRIGGER scim_test_fail_engine ON ${table}; DROP FUNCTION scim_test_fail_engine()`,
+    );
+  const engineActive = async () => {
+    const read = await call(identity, "GET", `${SCIM_BASE}/Users/${userId}`, {
+      secret: token.secret,
+    });
+    assert.equal(read.status, 200, read.body);
+    return JSON.parse(read.body).active;
+  };
+
+  await t.test(
+    "a reactivation whose engine commit fails after Atlas unblocked: 500, the engine user stays inactive, the repeat converges",
+    async () => {
+      assert.equal(await engineActive(), false);
+      const before = await patState();
+      assert.equal(before.blocks, 1);
+      // The connection fence runs after the hook: its update fails.
+      await failEngineStep('"auth"."scimConnectionBinding"', "UPDATE");
+      const failed = await setActive(true).finally(() =>
+        restoreEngineStep('"auth"."scimConnectionBinding"'),
+      );
+      assertScimError(failed, 500);
+      // Atlas committed the unblock; the engine rolled back, so the person
+      // stays inactive there with no admission decision: sign-in refused.
+      assert.deepEqual(await patState(), {
+        ...before,
+        blocks: 0,
+        audits: before.audits + 1,
+      });
+      assert.equal(await engineActive(), false);
+      assert.equal((await patState()).members, 0);
+      const again = await setActive(true);
+      assert.equal(again.status, 200, again.body);
+      assert.equal(await engineActive(), true);
+      assert.equal((await patState()).audits, before.audits + 1);
+    },
+  );
+
+  await t.test(
+    "a deactivation whose engine session deletion fails after the hook: 500, Atlas already blocked, the repeat converges without a second audit",
+    async () => {
+      await addSession();
+      await addKey();
+      // An engine session, so that its deletion has a row to end.
+      await db.query(
+        `INSERT INTO "auth"."session"("expiresAt","token","updatedAt","userId") VALUES(now()+interval '1 hour',$1,now(),$2)`,
+        [randomBytes(16).toString("hex"), engineUserId],
+      );
+      const before = await patState();
+      assert.equal(before.blocks, 0);
+      await failEngineStep('"auth"."session"', "UPDATE OR DELETE");
+      const failed = await setActive(false).finally(() =>
+        restoreEngineStep('"auth"."session"'),
+      );
+      assertScimError(failed, 500);
+      // Fails closed: Atlas committed the block and the revocations.
+      assert.deepEqual(await patState(), {
+        ...before,
+        sessions: 0,
+        keys: 0,
+        suspended_keys: before.suspended_keys + 1,
+        blocks: 1,
+        audits: before.audits + 1,
+      });
+      assert.equal(await engineActive(), true);
+      const again = await setActive(false);
+      assert.equal(again.status, 200, again.body);
+      assert.equal(await engineActive(), false);
+      assert.equal((await patState()).audits, before.audits + 1);
+    },
+  );
+
+  await t.test(
+    "a SCIM write that does not change active writes nothing in Atlas",
+    async () => {
+      const before = await patState();
+      const res = await call(
+        identity,
+        "PATCH",
+        `${SCIM_BASE}/Users/${userId}`,
+        {
+          secret: token.secret,
+          body: JSON.stringify({
+            schemas: ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+            Operations: [
+              { op: "replace", path: "name.givenName", value: "Patricia" },
+            ],
+          }),
+        },
+      );
+      assert.equal(res.status, 200, res.body);
+      assert.deepEqual(await patState(), before);
+    },
+  );
+
+  await t.test(
+    "the database refuses a directory block that leaves a session unrevoked",
+    async () => {
+      const otherId = randomUUID();
+      await db.query(
+        "INSERT INTO subjects(id,tenant_id,object_id,display_name) VALUES($1,$2,$3,'Other')",
+        [otherId, tenantId, randomUUID()],
+      );
+      await db.query(
+        "INSERT INTO sessions(id,subject_id,token_hash,csrf_hash,absolute_expires_at,idle_expires_at) VALUES($1,$2,$3,$3,now()+interval '1 hour',now()+interval '1 hour')",
+        [randomUUID(), otherId, randomBytes(32).toString("hex")],
+      );
+      await db.query("BEGIN");
+      try {
+        await db.query(
+          "INSERT INTO subject_directory_blocks(subject_id,tenant_id,token_id,blocked_at) VALUES($1,$2,$3,now())",
+          [otherId, tenantId, token.id],
+        );
+      } catch (error) {
+        await db.query("ROLLBACK");
+        throw error;
+      }
+      await refuses(
+        db.query("COMMIT"),
+        /directory block must revoke every session/,
+      );
+      assert.equal(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM subject_directory_blocks WHERE subject_id=$1",
+            [otherId],
+          )
+        ).rows[0].n,
+        0,
+      );
+      // Another tenant's token is refused too.
+      await refuses(
+        db.query(
+          "INSERT INTO subject_directory_blocks(subject_id,tenant_id,token_id,blocked_at) VALUES($1,$2,$3,now())",
+          [otherId, randomUUID(), token.id],
+        ),
+        /directory block tenant/,
+      );
     },
   );
 

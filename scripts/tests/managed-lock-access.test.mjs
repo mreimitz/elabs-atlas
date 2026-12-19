@@ -46,6 +46,7 @@ const PROBED = [
   "whiteboard_merges",
   "part_change_notices",
   "notification_email",
+  "directory_blocks",
 ];
 function lockServices(
   facts,

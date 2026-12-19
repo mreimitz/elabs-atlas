@@ -912,6 +912,15 @@ export function createPostgresStore(options = {}) {
           "SELECT has_table_privilege(current_user,'public.provisioning_tokens','SELECT') AND has_table_privilege(current_user,'public.provisioning_tokens','INSERT') AND has_table_privilege(current_user,'public.provisioning_tokens','UPDATE') AS granted",
         );
         if (tokenGrant.rows[0]?.granted !== true) return false;
+        // Schema 162 (DG-400): a SCIM deactivation inserts a directory
+        // block, a reactivation deletes it, and sign-in reads it.
+        await probe(
+          "SELECT subject_id,tenant_id,token_id,blocked_at FROM subject_directory_blocks LIMIT 0",
+        );
+        const blockGrant = await probe(
+          "SELECT has_table_privilege(current_user,'public.subject_directory_blocks','SELECT') AND has_table_privilege(current_user,'public.subject_directory_blocks','INSERT') AND has_table_privilege(current_user,'public.subject_directory_blocks','DELETE') AS granted",
+        );
+        if (blockGrant.rows[0]?.granted !== true) return false;
         // Schema 38: held directory tokens are read, stored and deleted,
         // and its triggers delete them on every suspension, forced sign-out
         // and recorded loss of eligibility with the runtime role's rights.

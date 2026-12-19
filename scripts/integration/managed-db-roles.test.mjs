@@ -1045,6 +1045,7 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
           "TRUNCATE public.audit",
           "TRUNCATE public.api_keys",
           "TRUNCATE public.provisioning_tokens",
+          "TRUNCATE public.subject_directory_blocks",
           "TRUNCATE public.revisions",
           "TRUNCATE public.document_manifest_seals",
           "UPDATE public.audit SET action = action",
@@ -1079,6 +1080,8 @@ test("database roles and grants: Azure-like administrator, real migrations, comp
           "DELETE FROM public.schema_migrations",
           "DELETE FROM public.api_keys",
           "DELETE FROM public.provisioning_tokens",
+          // DG-400: a directory block is deleted, never rewritten.
+          "UPDATE public.subject_directory_blocks SET blocked_at = blocked_at",
           "DELETE FROM public.administrator_grants",
           "DELETE FROM public.documents",
           "DELETE FROM public.sessions",

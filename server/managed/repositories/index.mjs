@@ -40,6 +40,7 @@ import { emailRequestKeyRepositories } from "./email-request-keys.mjs";
 import { chartConversionRepositories } from "./chart-conversions.mjs";
 import { whiteboardMergeRepositories } from "./whiteboard-merges.mjs";
 import { provisioningTokenRepositories } from "./provisioning-tokens.mjs";
+import { directoryBlockRepositories } from "./directory-blocks.mjs";
 export function attachRepositories(tx) {
   Object.assign(
     tx,
@@ -85,6 +86,7 @@ export function attachRepositories(tx) {
     chartConversionRepositories(tx),
     whiteboardMergeRepositories(tx),
     provisioningTokenRepositories(tx),
+    directoryBlockRepositories(tx),
   );
   return tx;
 }

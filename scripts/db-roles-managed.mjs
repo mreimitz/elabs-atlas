@@ -632,6 +632,7 @@ export async function applyGrants(
             app.query(
               `SELECT has_table_privilege($1, 'public.api_keys', 'SELECT') AND has_table_privilege($1, 'public.api_keys', 'INSERT') AND has_table_privilege($1, 'public.api_keys', 'UPDATE') AS keys,
                 has_table_privilege($1, 'public.provisioning_tokens', 'SELECT') AND has_table_privilege($1, 'public.provisioning_tokens', 'INSERT') AND has_table_privilege($1, 'public.provisioning_tokens', 'UPDATE') AS tokens,
+                has_table_privilege($1, 'public.subject_directory_blocks', 'SELECT') AND has_table_privilege($1, 'public.subject_directory_blocks', 'INSERT') AND has_table_privilege($1, 'public.subject_directory_blocks', 'DELETE') AS blocks,
                 NOT has_schema_privilege($1, 'public', 'CREATE') AS no_create,
                 (SELECT count(*) FROM pg_class WHERE relowner = $1::regrole)::int + (SELECT count(*) FROM pg_proc WHERE proowner = $1::regrole)::int AS owned,
                 (SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND has_table_privilege($1, oid, 'SELECT'))::int AS readable`,
@@ -642,6 +643,7 @@ export async function applyGrants(
         if (
           !check.keys ||
           !check.tokens ||
+          !check.blocks ||
           !check.no_create ||
           check.owned !== 0
         )

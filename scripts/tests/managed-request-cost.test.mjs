@@ -444,8 +444,9 @@ test("the readiness probe counts each of its statements", async (t) => {
   const { store, statements } = fakeDatabase(t, { clock });
   await withRequestCost(async () => {
     assert.equal(await store.ready(), true);
-    assert.equal(statements.length, 12);
-    assert.deepEqual(requestCost(), { dbStatements: 12, dbMs: 84 });
+    // DG-400 S2: the directory block's column probe and grant check.
+    assert.equal(statements.length, 14);
+    assert.deepEqual(requestCost(), { dbStatements: 14, dbMs: 98 });
   });
 });
 
@@ -654,7 +655,7 @@ test("a real store through the server: the line equals the database's statement 
   );
   assert.equal((await call(port, "/health/ready")).status, 200);
   const [entry] = await completed(logs, 1);
-  assert.equal(statements.length, 12);
+  assert.equal(statements.length, 14);
   assert.equal(entry.dbStatements, statements.length);
   const line = JSON.stringify(entry);
   // Numbers only: no SQL, no table, no value reaches the log.

@@ -288,6 +288,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
     "home_setup_hidden",
     "part_change_notices",
     "provisioning_tokens",
+    "subject_directory_blocks",
   ];
   const publicTablesBefore107 = async () => {
     const tables = await publicTables();

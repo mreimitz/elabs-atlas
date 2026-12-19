@@ -49,6 +49,7 @@ import {
   SCIM_ENDPOINTS,
   scimRequestContext,
 } from "./scim.mjs";
+import { createScimIdentityHooks } from "./scim-deactivation.mjs";
 
 /**
  * The Better Auth adapter of the identity port (DG-397, contract D6;
@@ -1849,6 +1850,7 @@ export function createBetterAuthEngine({
           origin: config.origin,
           log: scimSeam.log,
           ...(scimSeam.now ? { now: scimSeam.now } : {}),
+          ...(scimSeam.identity ? { identity: scimSeam.identity } : {}),
         });
       }
       auth = betterAuth(
@@ -3205,6 +3207,7 @@ export function createBetterAuthIdentity({
   engineFactory = createBetterAuthEngine,
   privateNetworks = "allow",
   scimLog,
+  credentialRevocations,
 }) {
   const used =
     engine ??
@@ -3224,7 +3227,8 @@ export function createBetterAuthIdentity({
         clock,
       }),
       // DG-400 S1: SCIM's token lookup (the Atlas store, schema public) and
-      // its log, only with single sign-on.
+      // its log, only with single sign-on. S2: the deactivation hook, with
+      // the composition's credential revocation registry.
       ...(config.sso
         ? {
             scim: {
@@ -3235,6 +3239,12 @@ export function createBetterAuthIdentity({
               }),
               log: scimLog,
               now: clock,
+              identity: createScimIdentityHooks({
+                store,
+                tenantId: config.tenantId,
+                clock,
+                credentialRevocations,
+              }),
             },
           }
         : {}),

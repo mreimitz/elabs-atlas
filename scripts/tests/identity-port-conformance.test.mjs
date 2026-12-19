@@ -970,6 +970,26 @@ conformance(
   },
 );
 
+// DG-400 S2: a person the identity provider's SCIM client deactivated (a
+// directory block), still eligible in the directory, is refused at sign-in
+// exactly like a suspended one, and no session is written.
+conformance(
+  26,
+  "a subject blocked by the directory still eligible there cannot sign in",
+  null,
+  async (f) => {
+    await f.signIn();
+    f.state.directoryBlocks.add(subjectOf(f).id);
+    f.advance(1000);
+    await assert.rejects(f.signIn(), code("authentication-required"));
+    assert.equal(sessionsOf(f).length, 1);
+    // Reactivated (the block lifted): the next sign-in works.
+    f.state.directoryBlocks.delete(subjectOf(f).id);
+    await f.signIn();
+    assert.equal(sessionsOf(f).length, 2);
+  },
+);
+
 conformance(
   17,
   "an active invitation admits a person outside every group",

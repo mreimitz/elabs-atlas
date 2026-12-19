@@ -395,6 +395,7 @@
 * [Figure model: an object described as data](DG-472-figure-model-an-object/) - Browse figure model: an object described as data.
 * [Live figures: assembly, hero response, turn and zoom](DG-474-live-figures-assembly-hero/) - Browse live figures: assembly, hero response, turn and zoom.
 * [Figures in stories and slides](DG-475-figures-in-stories-and/) - Browse figures in stories and slides.
+* [Figure styles on screen and in print](DG-476-figure-styles-on-screen/) - Browse figure styles on screen and in print.
 * [Folder listings in alphabetical order](DG-477-folder-listings-in-alphabetical/) - Browse folder listings in alphabetical order.
 * [Search: index story slides, diagram narration and flow labels](DG-478-search-index-missing-content/) - Browse search: index story slides, diagram narration and flow labels.
 * [Search: part index and word lexicon](DG-479-search-part-index/) - Browse search: part index and word lexicon.

@@ -3,7 +3,7 @@ type: "Research Output"
 title: "Line figures and live figures: proposed item split and order"
 description: "Proposed work packages for the owner's line-figure direction of 2026-11-29, both halves: spikes first, then the kit camera and curves, the line look profile, the figure model with its hosted build, the live engine, the skill, story integration and the styles; dependencies, MCP disposition, acceptance evidence, links to open roadmap items and the decisions the owner must take before intake."
 tags: ["research", "RS-15", "output"]
-timestamp: "2026-12-19T12:13:07Z"
+timestamp: "2026-12-19T13:50:32Z"
 status: "review"
 ---
 
@@ -19,7 +19,7 @@ Status: taken in. The owner confirmed the split on 2026-11-29 and the bundle's t
 | D | [DG-473](../../../Roadmap/DG-473-illustration-skill-object-figures/item.md) | Skill: object figures |
 | E | [DG-474](../../../Roadmap/completed/DG-474-live-figures-assembly-hero/item.md) | Live figures |
 | F | [DG-475](../../../Roadmap/completed/DG-475-figures-in-stories-and/item.md) | Figures in stories and slides |
-| G | [DG-476](../../../Roadmap/DG-476-figure-styles-on-screen/item.md) | Figure styles on screen and in print |
+| G | [DG-476](../../../Roadmap/completed/DG-476-figure-styles-on-screen/item.md) | Figure styles on screen and in print |
 
 Two things changed at intake so one orchestrator can run the track: the spikes became the first milestones of the items that need them, and the exact-arc option is off for every existing profile so no saved asset changes a byte.
 

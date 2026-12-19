@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Pilot acceptance: the steps only the owner or a live system can do"
 description: "One list of every acceptance step that no local check can prove (owner judgement, corporate approval, a live Azure server, real Entra groups, production readings), each named with the item it came from, so finished items can retire and nothing the owner must do is lost."
 tags: ["roadmap", "DG-456"]
-timestamp: "2026-12-19T02:00:00Z"
+timestamp: "2026-12-19T14:45:00Z"
 status: "active"
 mcp: "n/a: an acceptance checklist, no hosted capability"
 ---
@@ -160,6 +160,7 @@ Each line is one step that an item moved to pilot acceptance (formerly named DG-
 
 ### Other
 
+- [ ] A document with a figure in the Dots, Pencil and Walls styles printed through a real browser's print dialog (Chrome and Safari, to paper or the system PDF printer) shows each style as itself with no visible loss, and the owner looks at the results of the machine proof (the story PDF and scene image, the document PDF and the offline page in the evidence of the walk step `figureStylesWalk`) (from DG-476)
 - [ ] A live figure's frame time measured on a named real phone (canvas and published page, one and six figures), recorded with the phone's name; this machine's headless readings are in DG-474's log (from DG-474)
 - [ ] The project's MCP client config (`.mcp.json`) and the diagram-authoring skill (`.claude/skills/atlas-diagram`) point at the hosted endpoint with a personal API key, and the skill's flow is checked against the hosted server (DG-113 step 4, moved there from DG-112 step 4) (from DG-113)
 - [ ] The owner confirms outbound fetching from production is allowed, if IT approval is needed (from DG-283, check)

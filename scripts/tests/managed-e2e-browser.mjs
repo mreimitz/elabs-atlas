@@ -64058,6 +64058,8 @@ async function liveFigureWalk(origin, people) {
  */
 async function figureStylesWalk(origin, people) {
   return runFigureStylesWalk(origin, people, {
+    renderService: RENDER_SERVICE_CONFIGURED,
+    personalRootId,
     api,
     check,
     verify,
@@ -105845,7 +105847,8 @@ function walkSteps(origin) {
     // DG-474 (milestone 7): figure models drawn live on the canvas and in a published page.
     admin(liveFigureWalk),
     // DG-476 (milestones 1 to 3): figure styles on screen and in print.
-    admin(figureStylesWalk),
+    // starter: slice 5's story PDF names the corporate starter template.
+    admin(figureStylesWalk, starter),
     // DG-324 (H12): a drawing in a story takes the story's theme; alone it does not.
     adminAndReader(themedDiagramWalk),
     // DG-423 (RS-36): the deck fidelity features in hosted pages: a dark-canvas marketecture alone,

@@ -35,6 +35,11 @@
  *    reason, and the offline page shows the quiet note naming the style. (The 20 MB page budget
  *    is proven by `scripts/tests/offline-figure-frames.test.mjs`: one figure per figure file
  *    cannot reach it here.)
+ * 8. slice 5 (the proof, with `--render`): the render service draws a story whose illustration
+ *    scene shows the dots file. Its PDF holds the engine's frame as a picture at paper density
+ *    (at least 1400 px wide, the plate's 5:4); the same story with the line file holds no such
+ *    picture. The scene's thumbnail (the image export) differs from the line story's. Without a
+ *    render service the step says it skipped this part, in its output and `report.skipped`.
  *
  * Pixels are read in a page of the step's own (a canvas over the PNG), as `painted-frames.mjs`
  * does. The thresholds are recorded with each value in `report.measurements`.
@@ -45,6 +50,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { inflateSync } from "node:zlib";
 import { expect } from "@playwright/test";
 import { parse as parseYaml } from "yaml";
 
@@ -466,6 +472,46 @@ async function readPictures(reader, pictures) {
   }, pictures);
 }
 
+/**
+ * The pictures a PDF holds, as `{ width, height }`: every image XObject's dictionary, read from
+ * the file and from its compressed streams (object streams hold dictionaries too).
+ */
+export function pdfImageSizes(pdf) {
+  const raw = pdf.toString("latin1");
+  const texts = [raw];
+  for (const match of raw.matchAll(/stream\r?\n/g)) {
+    const from = match.index + match[0].length;
+    const to = raw.indexOf("endstream", from);
+    if (raw.slice(match.index - 3, match.index) === "end" || to < 0) continue;
+    try {
+      texts.push(inflateSync(pdf.subarray(from, to)).toString("latin1"));
+    } catch {
+      // Not a compressed stream, or a picture of another filter.
+    }
+  }
+  const sizes = [];
+  for (const text of texts)
+    for (const found of text.matchAll(/\/Subtype\s*\/Image\b/g)) {
+      const open = text.lastIndexOf("<<", found.index);
+      const close = text.indexOf(">>", found.index);
+      const dict = text.slice(open, close);
+      const width = Number(dict.match(/\/Width\s+(\d+)/)?.[1]);
+      const height = Number(dict.match(/\/Height\s+(\d+)/)?.[1]);
+      if (width > 0 && height > 0) sizes.push({ width, height });
+    }
+  return sizes;
+}
+
+/** A frame at paper density: at least 1400 px wide and the plate's 5:4 (within 3%). */
+const FRAME_MIN_WIDTH = 1400;
+const isPaperFrame = ({ width, height }) =>
+  width >= FRAME_MIN_WIDTH && Math.abs(width / height / 1.25 - 1) <= 0.03;
+/** The share of a thumbnail's pixels that must differ between the dots and the line story. */
+// The dots texture against the line still, in the figure's band of a 960 px
+// thumbnail (measured 2026-12-19: 0.026 in the band, 0.014 over the whole
+// slide, where the figure is a small part).
+const THUMBNAIL_DIFFERENCE_FLOOR = 0.01;
+
 export async function runFigureStylesWalk(origin, { admin, adminName }, deps) {
   const {
     api,
@@ -482,6 +528,8 @@ export async function runFigureStylesWalk(origin, { admin, adminName }, deps) {
     DARK,
     report,
     out,
+    renderService = false,
+    personalRootId,
   } = deps;
   const who = `${adminName}: figure styles (DG-476)`;
   const suffix = randomUUID().slice(0, 8);
@@ -1285,6 +1333,225 @@ export async function runFigureStylesWalk(origin, { admin, adminName }, deps) {
         noErrors(page, where);
         await closeOffline();
       }
+    }
+
+    // 8. Slice 5: the render service draws a dots figure's frame into the story PDF and thumbnail.
+    if (!renderService) {
+      const skipped = `${who}: the render service's story PDF and thumbnail of a dots figure (DG-476 slice 5): the walk's server has no render service; run this step with --render`;
+      report.skipped.push(skipped);
+      console.log(`SKIP ${skipped}`);
+    } else {
+      const folderId = await personalRootId(admin);
+      /** The story's draft PDF and its figure scene's thumbnail, as the person asks for them. */
+      const story = async (style) => {
+        const title = `Figure style story ${style} ${suffix}`;
+        const created = await api(admin, "POST", "/api/v1/stories", {
+          folderId,
+          title,
+          yaml: `---
+kind: customer-pitch
+template: corporate
+title: ${title}
+customer: Figure proof
+story:
+  scenes:
+    - { id: s-open, type: slide }
+    - type: illustration
+      id: sc-figure
+      title: The crate in ${style}
+      ref: ws/${files[style]}
+  routes:
+    - id: rt-main
+      title: Main
+      default: true
+      stops: [s-open, sc-figure]
+---
+
+--- {#s-open layout=cover}
+# ${title}
+`,
+        });
+        const id = created.body?.id;
+        const head = id
+          ? await api(admin, "GET", `/api/v1/documents/${id}`)
+          : { body: null };
+        const fetched = (path, body) =>
+          admin.evaluate(
+            async ({ path, body }) => {
+              const csrf = body
+                ? (
+                    await (
+                      await fetch("/api/auth/csrf", { cache: "no-store" })
+                    ).json()
+                  ).token
+                : null;
+              const response = await fetch(path, {
+                cache: "no-store",
+                ...(body
+                  ? {
+                      method: "POST",
+                      headers: {
+                        "Content-Type": "application/json",
+                        "X-CSRF-Token": csrf,
+                      },
+                      body: JSON.stringify(body),
+                    }
+                  : {}),
+              });
+              const bytes = new Uint8Array(await response.arrayBuffer());
+              let binary = "";
+              for (let at = 0; at < bytes.length; at += 0x8000)
+                binary += String.fromCharCode(
+                  ...bytes.subarray(at, at + 0x8000),
+                );
+              return {
+                status: response.status,
+                type: response.headers.get("content-type") ?? "",
+                base64: btoa(binary),
+              };
+            },
+            { path, body },
+          );
+        const started = Date.now();
+        const pdf = id
+          ? await fetched(`/api/v1/stories/${id}/pdf`, {
+              acknowledgeUngoverned: true,
+              revisionId: head.body?.headRevisionId,
+            })
+          : { status: 0, type: "", base64: "" };
+        const pdfMs = Date.now() - started;
+        // A draft has no publication: the thumbnail names its revision,
+        // as the PDF does.
+        const thumbnail = id
+          ? await fetched(
+              `/api/v1/stories/${id}/thumbnail?scene=sc-figure&width=960&revision=${head.body?.headRevisionId}`,
+            )
+          : { status: 0, type: "", base64: "" };
+        const file = Buffer.from(pdf.base64, "base64");
+        if (pdf.status === 200)
+          writeFileSync(join(out, `figure-styles-story-${style}.pdf`), file);
+        return {
+          created: created.status,
+          error: created.body?.error ?? null,
+          pdf: {
+            status: pdf.status,
+            type: pdf.type,
+            bytes: file.length,
+            ms: pdfMs,
+            images: pdf.status === 200 ? pdfImageSizes(file) : [],
+          },
+          thumbnail: {
+            status: thumbnail.status,
+            type: thumbnail.type,
+            src: `data:image/png;base64,${thumbnail.base64}`,
+          },
+        };
+      };
+      const dots = await story("dots");
+      const line = await story("line");
+      for (const [style, told] of [
+        ["dots", dots],
+        ["line", line],
+      ])
+        measure(`story PDF through the render service, ${style}`, {
+          created: told.created,
+          ...told.pdf,
+          thumbnail: told.thumbnail.status,
+        });
+      const frames = dots.pdf.images.filter(isPaperFrame);
+      check(
+        `${who} (story PDF, render service): the dots scene's page holds the engine's frame at paper density`,
+        dots.created === 201 &&
+          dots.pdf.status === 200 &&
+          dots.pdf.type.startsWith("application/pdf") &&
+          frames.length >= 1,
+        JSON.stringify({
+          created: dots.created,
+          error: dots.error,
+          ...dots.pdf,
+        }),
+      );
+      check(
+        `${who} (story PDF, render service): the line scene's page holds no such picture (its still stays a drawing)`,
+        line.created === 201 &&
+          line.pdf.status === 200 &&
+          line.pdf.images.filter(isPaperFrame).length === 0,
+        JSON.stringify({
+          created: line.created,
+          error: line.error,
+          ...line.pdf,
+        }),
+      );
+      const shown = [dots, line].every(
+        (one) =>
+          one.thumbnail.status === 200 &&
+          one.thumbnail.type.startsWith("image/png"),
+      );
+      const difference = shown
+        ? await reader.evaluate(
+            async ([a, b]) => {
+              const read = async (src) => {
+                const image = new Image();
+                image.src = src;
+                await image.decode();
+                const canvas = document.createElement("canvas");
+                canvas.width = image.naturalWidth;
+                canvas.height = image.naturalHeight;
+                const ctx = canvas.getContext("2d", {
+                  willReadFrequently: true,
+                });
+                ctx.drawImage(image, 0, 0);
+                return ctx.getImageData(0, 0, canvas.width, canvas.height);
+              };
+              const [one, two] = [await read(a), await read(b)];
+              if (one.width !== two.width || one.height !== two.height)
+                return { share: 1, size: false };
+              // Only the figure's band (rows 35 % to 83 %): the slide's
+              // title, the panel label and the caption name the style
+              // and differ anyway.
+              const top = Math.round(one.height * 0.35);
+              const bottom = Math.round(one.height * 0.83);
+              let differ = 0;
+              for (
+                let at = top * one.width * 4;
+                at < bottom * one.width * 4;
+                at += 4
+              )
+                if (
+                  Math.max(
+                    Math.abs(one.data[at] - two.data[at]),
+                    Math.abs(one.data[at + 1] - two.data[at + 1]),
+                    Math.abs(one.data[at + 2] - two.data[at + 2]),
+                  ) > 32
+                )
+                  differ += 1;
+              return {
+                share: differ / (one.width * (bottom - top)),
+                size: true,
+              };
+            },
+            [dots.thumbnail.src, line.thumbnail.src],
+          )
+        : null;
+      if (shown) {
+        await keep("story-thumbnail-dots", dots.thumbnail.src);
+        await keep("story-thumbnail-line", line.thumbnail.src);
+      }
+      measure("story thumbnail, dots against line", {
+        ...difference,
+        floor: THUMBNAIL_DIFFERENCE_FLOOR,
+      });
+      check(
+        `${who} (story thumbnail, render service): the dots scene's image is drawn in its style, not as the line still`,
+        shown &&
+          difference?.size === true &&
+          difference.share >= THUMBNAIL_DIFFERENCE_FLOOR,
+        JSON.stringify({
+          dots: dots.thumbnail.status,
+          line: line.thumbnail.status,
+          ...difference,
+        }),
+      );
     }
   } finally {
     for (const one of [...opened]) await one.close().catch(() => undefined);

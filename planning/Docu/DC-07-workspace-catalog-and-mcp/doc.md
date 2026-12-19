@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-19T13:12:05Z"
+timestamp: "2026-12-19T13:50:32Z"
 status: "current"
 ---
 
@@ -661,6 +661,25 @@ Completed 2026-12-02. Roadmap item: [DG-472](/Roadmap/completed/DG-472-figure-mo
 - `src/spec/dialect/`
 - `server/managed/illustration-build-services.mjs`
 - `server/managed/mcp/illustration-tools.mjs`
+
+### DG-476 — Figure styles on screen and in print
+
+Completed 2026-12-19. Roadmap item: [DG-476](/Roadmap/completed/DG-476-figure-styles-on-screen/item.md).
+
+**Shipped:** A figure is shown in one of five styles chosen by its file or the embedding host (line, accent part, dots, pencil, textured walls): live on screen, as an engine frame at paper density in the browser print and a document's PDF, in the render service's story PDF and scene image, and on the offline published page (20 MB frame budget per page); MCP's illustration build, validate and preview take style and hero (5.14.0). Evidence: slices 3dc343235, 05eb8e11b, 24cc6d0d8, 927f78724 and the slice 5 walk proof (figureStylesWalk with the render service, 205 of 205).
+
+**Planned vs delivered:** Milestone 7 proven by machine (print media, the render service's PDF and scene image, the offline page); a real print-dialog print and the owner's viewing moved to DG-456.; Frames are the plate's natural size times 300/96, not the placed width at 300 dpi; the page holds at most 2 WebGL contexts at once (the vendored engine unedited), not 1.; A hero given with a non-line style is left out with a warning by the MCP build, not refused (the dialect only warns).
+
+**Known gaps:** Pencil and walls not drawn through the render service (dots and line measured); the 20 MB page budget proven by unit test only; a reader's own browser print cannot reach the server log; no server log line for the offline page (the author is told instead).
+
+**Where the code lives:**
+
+- `src/illustration/`
+- `src/managed/figures/`
+- `src/viewer/figure-frames.ts`
+- `src/io/publish-figure-frames.ts`
+- `server/managed/mcp/illustration-tools.mjs`
+- `scripts/tests/helpers/figure-styles-walk.mjs`
 
 ### DG-481 — Search: MCP find with evidence
 

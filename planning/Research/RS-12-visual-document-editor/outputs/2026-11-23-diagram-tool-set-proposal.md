@@ -3,15 +3,16 @@ type: "Research Output"
 title: "Diagram tool set — proposal for owner approval"
 description: "Research output of RS-12 for DG-164: every control on a diagram page today, in view and edit mode, and a proposed tool set that follows the controls rule of 2026-11-22 and the story page's document bar: what stays, what merges, what moves into a menu and what goes, with the control each change replaces and the questions the owner must answer before DG-164 is built."
 tags: ["research", "RS-12"]
-timestamp: "2026-11-23T16:39:09Z"
-status: "review"
+timestamp: "2026-12-19T15:26:18Z"
+status: "final"
 ---
 
 # Diagram tool set — proposal for owner approval
 
-Status: proposal written 2026-11-23 at the supervisor's request (DG-164 option b). No code was
-changed and DG-164 stays `planned`. Nothing here is a decision until the owner approves it; the
-open questions are in section 6 and in the open-decisions list.
+Status: proposal written 2026-11-23 at the supervisor's request (DG-164 option b). **Approved by
+the owner on 2026-12-19**, every question answered as recommended, with an empty-canvas hint added
+to 6.3: see [the owner answers](../notes/2026-12-19-diagram-tool-set-owner-answers.md), which also
+refreshes section 3 against main after DG-454.
 
 ## 1. Why this exists
 

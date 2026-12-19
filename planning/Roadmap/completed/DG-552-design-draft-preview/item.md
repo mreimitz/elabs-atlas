@@ -3,7 +3,7 @@ type: "Roadmap Item"
 title: "Preview real content against a draft design"
 description: "Before publishing, a design owner and their AI session render chosen real stories, documents, diagrams and illustrations against a draft package in light and dark, as page images or PDF, and see the version the change needs."
 tags: ["roadmap", "DG-552"]
-timestamp: "2026-12-18T08:54:43Z"
+timestamp: "2026-12-19T13:12:05Z"
 status: "done"
 depends_on: ["DG-547"]
 mcp: "in-item"
@@ -28,7 +28,7 @@ Content renders with published designs only, so the 2027 update built throwaway 
 ## Scope
 
 - Render chosen real content against a draft package, light and dark, as page images or PDF, in the browser and over MCP: stories, documents, standalone and embedded diagrams, illustrations.
-- The design owner keeps a sample set per package; the impact report uses it too (the template review stories planned in [DG-227](/Roadmap/DG-227-mcp-tools-spec-guide/item.md) become this set).
+- The design owner keeps a sample set per package; the impact report uses it too (the template review stories planned in [DG-227](/Roadmap/completed/DG-227-mcp-tools-spec-guide/item.md) become this set).
 - The dry run reports the version the change needs ("this needs a major release") before approval.
 - The server PDF works for draft designs; the 422 `render-failed` of the 2027 update is reproduced first and fixed.
 - A preview never changes the published view or any default.

@@ -12,7 +12,6 @@
 * [Change notification email, daily digest and inbox fan-out limit](DG-150-change-notification-email/) - Browse change notification email, daily digest and inbox fan-out limit.
 * [Diagram tool set for the shared toolbar shell](DG-164-diagram-tool-set-for/) - Browse diagram tool set for the shared toolbar shell.
 * [Editors: source, split and slides views; sorter; slot editing; box drag](DG-225-editors-source-split-and/) - Browse editors: source, split and slides views; sorter; slot editing; box drag.
-* [Story MCP tools, story facade and authoring skill](DG-227-mcp-tools-spec-guide/) - Browse story mcp tools, story facade and authoring skill.
 * [Collaboration: comments on slides and areas, thumbnails in history and compare](DG-229-collaboration-comments-on-slides/) - Browse collaboration: comments on slides and areas, thumbnails in history and compare.
 * [Catalog panel with drag-to-canvas and ⌘K command palette insert](DG-29-catalog-panel-palette/) - Browse catalog panel with drag-to-canvas and ⌘k command palette insert.
 * [Story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas](DG-293-story-studio/) - Browse story studio: map, outline, scene, connection and route editing on the brand-ui flow canvas.

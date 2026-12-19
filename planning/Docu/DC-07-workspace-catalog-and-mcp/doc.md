@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-19T12:55:19Z"
+timestamp: "2026-12-19T13:12:05Z"
 status: "current"
 ---
 
@@ -281,6 +281,21 @@ Completed 2026-10-26. Roadmap item: [DG-211](/Roadmap/completed/DG-211-mcp-comme
 **Where the code lives:**
 
 - `server/managed/mcp/`
+
+### DG-227 — Story MCP tools, story facade and authoring skill
+
+Completed 2026-12-19. Roadmap item: [DG-227](/Roadmap/completed/DG-227-mcp-tools-spec-guide/item.md).
+
+**Shipped:** One story MCP tool with verbs (contract, read, create, from-document, write, validate, render, readiness, import-template) now also reads and chooses template versions (template-panel, template-migration, publication-contract, proposal-contract, template-review, review-stories; contract 5.16.0), with output schemas per verb and the routes' permission checks (commits 4cd21adfc, cc6e25f97).
+
+**Planned vs delivered:** The six story_* tools became one story facade (owner decisions RS-29, contract 4.0.0, no alias); from_document is spelled from-document. DG-228's template version operations, first a planned exclusion, were added as six verbs in contract 5.16.0 (number provisional until landing).; Milestone 6 (a Claude session drafting the pilot's slides 1 to 5) moved to DG-456 (pilot acceptance): it needs a live Claude client only the owner can run. The 2026-11-23 log entry names it DG-123, the older name of that step.
+
+**Known gaps:** The recorded Claude session drafting the pilot slides is not part of this item; DG-456 holds it.
+
+**Where the code lives:**
+
+- `server/managed/mcp/story-tools.mjs`
+- `mcp/skills/atlas-stories/`
 
 ### DG-24 — Catalog service + metadata
 

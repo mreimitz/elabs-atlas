@@ -90,7 +90,7 @@ async function referenceEntryProducts(tx, c, actor, state) {
 
 /** The statement that enters a transaction's folder tree (`folders.prefetchTree`). */
 const TREE_STATEMENT =
-  "SELECT f.*,octet_length(canonical_catalog_json(to_jsonb(f)))::bigint AS batch_bytes,n.c AS batch_owner_count";
+  "SELECT f.id,f.parent_id,f.name,f.access_mode,f.policy_revision,f.version,";
 
 /** Statements sent and their summed time while `fn` runs. */
 async function counted(fn) {

@@ -7,7 +7,16 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import pg from "pg";
 import { createPostgresStore } from "../../server/managed/postgres.mjs";
+import {
+  prepared,
+  statementName,
+} from "../../server/managed/statement-names.mjs";
 import { HEADER_TITLE_BYTES } from "../../server/managed/repositories/content.mjs";
+import {
+  ASSET_COLUMNS,
+  FOLDER_COLUMNS,
+  PUBLICATION_COLUMNS,
+} from "../../server/managed/repositories/read-models.mjs";
 import { migrateManaged } from "../migrate-managed.mjs";
 import { SUPPORTED_SCHEMA_VERSION } from "./migration-expectations.mjs";
 let connectionString = process.env.ATLAS_DB_TEST_URL;
@@ -279,6 +288,71 @@ test("real PostgreSQL storage acceptance", async (t) => {
           ),
         );
         assert.equal(literals.rows[0].literal, "; COMMIT");
+      },
+    );
+    await t.test(
+      "DG-601: the prefetch statements list the folder, publication and image columns the schema has, in its order",
+      async () => {
+        const columns = async (table) =>
+          (
+            await admin(
+              "SELECT attname FROM pg_attribute WHERE attrelid=$1::regclass AND attnum>0 AND NOT attisdropped ORDER BY attnum",
+              [table],
+            )
+          ).rows.map((r) => r.attname);
+        assert.deepEqual(await columns("folders"), Object.keys(FOLDER_COLUMNS));
+        assert.deepEqual(await columns("publications"), PUBLICATION_COLUMNS);
+        assert.deepEqual(await columns("asset_objects"), ASSET_COLUMNS);
+      },
+    );
+    await t.test(
+      "DG-601: a prepared read whose result type changes under it is logged and read once more on a fresh connection",
+      async () => {
+        const logs = [];
+        const planned = createPostgresStore({
+          connectionString,
+          ssl: false,
+          poolMax: 1,
+          logger: (entry) => logs.push(entry),
+        });
+        const table = `plan_probe_${randomUUID().replaceAll("-", "")}`;
+        await admin(`CREATE TABLE ${table}(a int)`);
+        await admin(`INSERT INTO ${table} VALUES (1)`);
+        const probe = prepared(`SELECT t.a FROM ${table} t`);
+        let calls = 0;
+        const read = () =>
+          planned.read(async (tx) => {
+            calls++;
+            const { rows } = await tx.query(probe, []);
+            const pid = await tx.query("SELECT pg_backend_pid() AS pid");
+            return { rows, pid: pid.rows[0].pid };
+          });
+        try {
+          const first = await read();
+          assert.deepEqual(first.rows, [{ a: 1 }]);
+          assert.equal(calls, 1);
+          await admin(`ALTER TABLE ${table} ALTER COLUMN a TYPE bigint`);
+          const second = await read();
+          assert.notEqual(second.pid, first.pid, "a fresh connection");
+          assert.deepEqual(second.rows, [{ a: "1" }]);
+          assert.equal(calls, 3, "read once more after the stale statement");
+          assert.deepEqual(logs, [
+            {
+              level: "warn",
+              event: "store-plan-stale",
+              statement: statementName(probe),
+              stalePlans: 1,
+            },
+          ]);
+          const third = await read();
+          assert.equal(third.pid, second.pid);
+          assert.deepEqual(third.rows, [{ a: "1" }]);
+          assert.equal(calls, 4);
+          assert.equal(logs.length, 1, "logged once");
+        } finally {
+          await planned.close();
+          await admin(`DROP TABLE ${table}`);
+        }
       },
     );
     await t.test(

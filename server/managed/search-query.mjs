@@ -489,6 +489,12 @@ const PAGE_COLUMNS = `k.document_id, k.source, k.tier, k.score, k.updated_at, k.
  * title first) are ranked, and one page of them is answered with the total.
  * Always one row at least: `total` with a NULL page row when the page is
  * past the end.
+ *
+ * DG-601: it runs unnamed, planned for its words each time. A named
+ * statement under plan_cache_mode auto took a generic plan after five runs,
+ * and a word in every document then took 262 ms in place of 81 ms (the
+ * evidence of a two-letter prefix ran out of time). The correction, facets
+ * and evidence statements, which read the same index, run unnamed too.
  */
 function rankedStatement({
   match,

@@ -94,6 +94,20 @@ const policyLockStatement = (exclusive) =>
  */
 const PREPARED_STATEMENT_LOST = ["0A000", "26000"];
 /**
+ * DG-601: a prepared statement whose result columns changed under it
+ * (PostgreSQL 0A000 "cached plan must not change result type"), on `error`
+ * or a cause below it. A read that meets one runs once more (`read`).
+ */
+export function planChanged(error) {
+  for (let e = error, n = 0; e && n < 8; e = e.cause, n++)
+    if (
+      e.code === "0A000" &&
+      /cached plan must not change result type/.test(String(e.message))
+    )
+      return true;
+  return false;
+}
+/**
  * DG-332: the read transaction a hosted MCP read call shares
  * (call-scope.mjs) lives at most as long as the call (which its 11-second
  * budget ends) and is released once idle for SHARED_READ_IDLE_MS, well inside
@@ -161,6 +175,13 @@ export function createPostgresStore(options = {}) {
         application_name: "atlas-managed",
       })
     : null;
+  // DG-601: the store's log (a named statement whose result changed), JSON
+  // lines, and how many such statements it met.
+  const logger =
+    typeof options.logger === "function"
+      ? options.logger
+      : (entry) => console.log(JSON.stringify(entry));
+  let stalePlans = 0;
   // Pool errors contain infrastructure details; keep them out of logs and readiness DTOs.
   pool?.on("error", () => {});
   policyPool?.on("error", () => {});
@@ -307,8 +328,17 @@ export function createPostgresStore(options = {}) {
             if (
               statement[0]?.name &&
               PREPARED_STATEMENT_LOST.includes(error?.code)
-            )
+            ) {
               discard = true;
+              // DG-601: counted and logged; `read` runs once more.
+              if (planChanged(error))
+                logger({
+                  level: "warn",
+                  event: "store-plan-stale",
+                  statement: statement[0].name,
+                  stalePlans: ++stalePlans,
+                });
+            }
             throw error;
           });
     // DG-332: a connection held by an idle shared read of a call is the
@@ -888,12 +918,23 @@ export function createPostgresStore(options = {}) {
      * the pool's lock and statement timeouts for this transaction only,
      * from its first statement on (`read` too: DG-216's comment search).
      */
-    read(fn, { bounds } = {}) {
-      if (!bounds) {
-        const shared = sharedRead(fn);
-        if (shared) return shared;
+    async read(fn, { bounds } = {}) {
+      const once = () => {
+        if (!bounds) {
+          const shared = sharedRead(fn);
+          if (shared) return shared;
+        }
+        return run(fn, { readOnly: true, bounds });
+      };
+      // DG-601: a read that met a named statement whose result changed is
+      // read once more, in a new transaction: its connection was discarded
+      // (PREPARED_STATEMENT_LOST), so the next one prepares it afresh.
+      try {
+        return await once();
+      } catch (error) {
+        if (!planChanged(error)) throw error;
+        return once();
       }
-      return run(fn, { readOnly: true, bounds });
     },
     async transaction(
       fn,

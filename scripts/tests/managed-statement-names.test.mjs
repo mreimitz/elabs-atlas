@@ -156,11 +156,13 @@ test("a connection whose named statement broke is discarded, one whose plain sta
       : null,
   );
   await assert.rejects(store.read((tx) => tx.query(broken, [5])));
-  assert.deepEqual(released, [true]);
+  // DG-601: the read runs once more, on a fresh connection, which the fake
+  // breaks too.
+  assert.deepEqual(released, [true, true]);
   await assert.rejects(
     store.read((tx) => tx.query("SELECT 6 AS dg584_plain_fail", [])),
   );
-  assert.deepEqual(released, [true, false]);
+  assert.deepEqual(released, [true, true, false, false]);
 });
 
 test("a write transaction has written once it sent a statement that may write, a read never", async (t) => {

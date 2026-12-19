@@ -233,6 +233,8 @@ function treeRows(db, bound) {
     count = Math.min(owners.length, bound);
   return [...db.folders.values()].map((f, i) => ({
     ...f,
+    // DG-601: the folder table's width, as on the current schema.
+    batch_width: 13,
     batch_bytes: "100",
     batch_owner_count: count,
     batch_owners:
@@ -270,7 +272,7 @@ function treeTx(db, during = {}) {
         }
       return result;
     };
-    if (sql.startsWith("SELECT f.*,octet_length"))
+    if (sql.startsWith("SELECT f.id,f.parent_id,"))
       return answer(["folders", "grants", "subjects"], () =>
         treeRows(db, values[1]),
       );
@@ -761,6 +763,7 @@ function prefetchTx(during = {}) {
         {
           batch_kind: "p",
           batch_bytes: "120",
+          batch_width: 12,
           id: publicationId,
           tenant_id: tenantId,
           proposal_id: proposalId,
@@ -910,7 +913,7 @@ test("DG-337: the tree prefetch reads each folder's owners with it, and enters n
   let bound = null;
   tx.query = async (sql, values) => {
     const result = await query(sql, values);
-    if (sql.startsWith("SELECT f.*,octet_length")) {
+    if (sql.startsWith("SELECT f.id,f.parent_id,")) {
       bound = values[1];
       for (const r of result.rows) {
         r.batch_owner_count = values[1];
@@ -1203,7 +1206,7 @@ test("DG-337: a tree whose grant or people list is missing enters nothing, rathe
       query = tx.query;
     tx.query = async (sql, values) => {
       const result = await query(sql, values);
-      if (sql.startsWith("SELECT f.*,octet_length"))
+      if (sql.startsWith("SELECT f.id,f.parent_id,"))
         result.rows[0][column] = null;
       return result;
     };
@@ -1340,7 +1343,7 @@ test("DG-337: a person read before the tree keeps the bytes it was entered with"
   // The tree statement measures the people larger than their own read did.
   tx.query = async (sql, values) => {
     const result = await query.call(tx, sql, values);
-    if (sql.startsWith("SELECT f.*,octet_length"))
+    if (sql.startsWith("SELECT f.id,f.parent_id,"))
       for (const r of result.rows)
         for (const p of r.batch_people ?? []) p.batch_bytes = "5000";
     return result;

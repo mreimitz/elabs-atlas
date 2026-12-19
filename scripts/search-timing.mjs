@@ -5,18 +5,20 @@
  * three words, a word in every document, a two-letter prefix, a typo and a
  * question. A measurement, not a gate, and not HTTP.
  *
- * One run of a case is two parts, timed together:
- * - the ladder and the evidence statement over the synthetic documents, in
- *   one read transaction through the store, each leg bounded
- *   (`boundedLeg`, `tx.bounded`), as the service runs them;
- * - the policy step for 25 hits: the service's own search (role map, scope,
- *   ladder, policy step, evidence, hit tags, facets) for a page of 20 over
- *   25 real published documents the caller reads, so 25 candidates pass the
- *   policy step. The synthetic rows have no revisions the policy could load.
- * The sum overstates a search by one small ladder and one transaction. Each
- * case also prints the first part alone, the measurement of the timing
- * before review round 1 (the ladder and evidence, no policy step). With 15
- * rounds the p95 is the slowest round.
+ * DG-601: one run of a case is one whole search, in one service read
+ * transaction: the service's own search (session check, role map, scope,
+ * ladder, policy step, evidence, hit tags, facets) for a page of 20 over 25
+ * real published documents the caller reads, so 25 candidates pass the
+ * policy step, with the case's ladder and evidence over the synthetic
+ * documents run first in the same transaction, each leg bounded
+ * (`boundedLeg`, `tx.bounded`), as the service runs them. The synthetic rows
+ * have no revisions the policy could load, so the service's own ladder and
+ * evidence legs (over the 25 real documents) are timed and left out: the
+ * ladder counts once, the case's. Each case also prints the ladder and
+ * evidence alone and the rest of the service's search, and a digest of what
+ * it found (the ladder's rows, the evidence rows and the page's documents),
+ * which a change that keeps the results keeps. With 15 rounds the p95 is
+ * the slowest round.
  *
  *   node scripts/search-timing.mjs postgresql://postgres:x@127.0.0.1:PORT/postgres
  *
@@ -48,6 +50,9 @@ import { migrateManaged } from "./migrate-managed.mjs";
 const COUNT = Number(process.env.ATLAS_TIMING_DOCS ?? 20000);
 const ROUNDS = Number(process.env.ATLAS_TIMING_ROUNDS ?? 15);
 const WARMUP = 3;
+// The case ladder's clock, fixed: its recency term moves the scores with the
+// time, and a digest compares rows across rounds and across runs (DG-601).
+const LADDER_NOW = "2026-12-19T00:00:00.000Z";
 const FOLDERS = 40;
 const PARTS = 10;
 const BATCH = 250;
@@ -201,18 +206,27 @@ try {
   let over = false;
   const policyAlone = [];
   for (const [label, query, target, options] of queries) {
-    const { p50, p95, ladder50, ladder95, answer, evidence, policyMs } =
-      await time(store, scope, query, options, policy);
-    policyAlone.push(...policyMs);
+    const {
+      p50,
+      p95,
+      ladder50,
+      ladder95,
+      rest50,
+      restMs,
+      answer,
+      evidence,
+      digest: found,
+    } = await time(scope, query, options, policy);
+    policyAlone.push(...restMs);
     const verdict = p95 > 2 * target ? "OVER 2x" : p95 > target ? "over" : "ok";
     if (p95 > 2 * target) over = true;
     console.log(
-      `${label.padEnd(26)} "${query}"  median ${p50.toFixed(1).padStart(6)} ms  p95 ${p95.toFixed(1).padStart(6)} ms  target ${target} ms ${verdict}  (ladder and evidence alone: median ${ladder50.toFixed(1)}, p95 ${ladder95.toFixed(1)})  stage ${answer.stage}${answer.corrected ? ` (${answer.corrected})` : ""}, ${answer.rows.length} rows, ${evidence} parts, ${answer.statements} statements${answer.capped ? ", capped" : ""}${answer.partial ? ", partial" : ""}`,
+      `${label.padEnd(26)} "${query}"  median ${p50.toFixed(1).padStart(6)} ms  p95 ${p95.toFixed(1).padStart(6)} ms  target ${target} ms ${verdict}  (ladder and evidence: median ${ladder50.toFixed(1)}, p95 ${ladder95.toFixed(1)}; the rest: median ${rest50.toFixed(1)})  digest ${found}  stage ${answer.stage}${answer.corrected ? ` (${answer.corrected})` : ""}, ${answer.rows.length} rows, ${evidence} parts, ${answer.statements} statements${answer.capped ? ", capped" : ""}${answer.partial ? ", partial" : ""}`,
     );
   }
   policyAlone.sort((a, b) => a - b);
   console.log(
-    `policy page alone (25 candidates): median ${quantile(policyAlone, 0.5).toFixed(1)} ms  p95 ${quantile(policyAlone, 0.95).toFixed(1)} ms over ${policyAlone.length} runs`,
+    `the service's search without its ladder and evidence (25 candidates): median ${quantile(policyAlone, 0.5).toFixed(1)} ms  p95 ${quantile(policyAlone, 0.95).toFixed(1)} ms over ${policyAlone.length} runs`,
   );
   process.exitCode = over ? 1 : 0;
 } finally {
@@ -595,15 +609,62 @@ async function policyFixture(target, client) {
   return policyAsk(target, tenantId, reader);
 }
 
-/** The policy fixture's search: its caller's first page of POLICY_WORD. */
+/**
+ * DG-601: `target` with its next read armed: `arm(before)` makes the next
+ * `read` run `before(tx)` first in its transaction and time every bounded
+ * leg after it (`ownMs`), so a whole search counts its case's legs and
+ * leaves out the service's own over the policy fixture. Every other read
+ * (the comment search aside, a later ask) is the store's own.
+ */
+function oneTransaction(target) {
+  let armed = null;
+  const shell = Object.create(target);
+  shell.read = (fn, options) => {
+    const hook = armed;
+    armed = null;
+    if (!hook) return target.read(fn, options);
+    return target.read(async (tx) => {
+      hook.ownMs = 0;
+      hook.result = await hook.before(tx);
+      hook.ownFrom = performance.now();
+      const bounded = tx.bounded;
+      tx.bounded = async (ms, work) => {
+        const started = performance.now();
+        try {
+          return await bounded.call(tx, ms, work);
+        } finally {
+          hook.ownMs += performance.now() - started;
+        }
+      };
+      try {
+        return await fn(tx);
+      } finally {
+        tx.bounded = bounded;
+      }
+    }, options);
+  };
+  return {
+    shell,
+    arm(before) {
+      armed = { before, ownMs: 0, result: undefined };
+      return armed;
+    },
+  };
+}
+
+/**
+ * The policy fixture's search: its caller's first page of POLICY_WORD,
+ * `ask(before)` with the case's legs `before` it in its transaction.
+ */
 async function policyAsk(target, tenantId, reader) {
   const engine = await import("../.managed/content-engine.mjs");
+  const { shell, arm } = oneTransaction(target);
   const reads = createManagedReadServices({
-    store: target,
+    store: shell,
     tenantId,
     loadEngine: () => engine,
   });
-  const ask = () =>
+  const search = () =>
     reads.search({
       actor: reader,
       query: POLICY_WORD,
@@ -611,6 +672,12 @@ async function policyAsk(target, tenantId, reader) {
       position: null,
       limit: PAGE,
     });
+  const ask = async (before) => {
+    if (!before) return search();
+    const hook = arm(before);
+    const page = await search();
+    return { page, hook };
+  };
   const first = await ask();
   if (first.items.length !== PAGE || first.stage !== "all")
     throw Error(
@@ -625,66 +692,101 @@ function quantile(sorted, q) {
 }
 
 /**
- * One search as the service runs it, in one read transaction: the ladder,
- * then the evidence of its page, each leg bounded in a savepoint.
+ * The case's ladder, then the evidence of its page, each leg bounded in a
+ * savepoint, in the whole search's read transaction (`tx`).
  */
-async function search(target, scope, query, { typing = false } = {}) {
-  return target.read(async (tx) => {
-    // The service's own leg (read-services.mjs, `rankedSearch`).
-    const leg = boundedLeg(tx);
-    const answer = await rankedStages({
-      leg,
-      words: query.split(/\s+/),
-      typing,
-      mode: "all",
-      literal: false,
-      scope,
-      filters: {},
-      position: null,
-      size: PAGE,
-      now: new Date().toISOString(),
-    });
-    let evidence = 0;
-    const hits = answer.rows.slice(0, PAGE).map((row) => ({
-      id: row.document_id,
-      source: row.source,
-      revisionId: row.revision_id,
-    }));
-    if (hits.length && answer.q)
-      await leg(STATEMENT_MS, async (send) => {
-        const result = await send(...evidenceStatement(hits, answer.q.any));
-        evidence = result.rows.length;
-      });
-    return { answer, evidence };
+async function caseLegs(tx, scope, query, { typing = false } = {}) {
+  // The service's own leg (read-services.mjs, `rankedSearch`).
+  const leg = boundedLeg(tx);
+  const answer = await rankedStages({
+    leg,
+    words: query.split(/\s+/),
+    typing,
+    mode: "all",
+    literal: false,
+    scope,
+    filters: {},
+    position: null,
+    size: PAGE,
+    now: LADDER_NOW,
   });
+  let evidence = [];
+  const hits = answer.rows.slice(0, PAGE).map((row) => ({
+    id: row.document_id,
+    source: row.source,
+    revisionId: row.revision_id,
+  }));
+  if (hits.length && answer.q)
+    await leg(STATEMENT_MS, async (send) => {
+      evidence = (await send(...evidenceStatement(hits, answer.q.any))).rows;
+    });
+  return { answer, evidence };
 }
 
-async function time(target, scope, query, options, policy) {
+/** What a case found, as a short digest: equal before and after a change. */
+function digest(answer, evidence, page) {
+  const plain = (rows) =>
+    rows.map((row) =>
+      Object.fromEntries(
+        Object.entries(row)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([k, v]) => [k, v instanceof Date ? v.toISOString() : v]),
+      ),
+    );
+  return createHash("sha256")
+    .update(
+      JSON.stringify({
+        rows: plain(answer.rows),
+        stage: answer.stage,
+        corrected: answer.corrected ?? null,
+        evidence: plain(evidence),
+        page: page.items.map((item) => item.id),
+      }),
+    )
+    .digest("hex")
+    .slice(0, 12);
+}
+
+async function time(scope, query, options, ask) {
   const samples = [],
     ladderMs = [],
-    policyMs = [];
-  let last;
+    restMs = [];
+  let last, sum;
   for (let i = 0; i < WARMUP + ROUNDS; i += 1) {
+    let legsMs = 0;
     const start = performance.now();
-    last = await search(target, scope, query, options);
-    const between = performance.now();
-    await policy();
-    const end = performance.now();
+    const { page, hook } = await ask(async (tx) => {
+      const from = performance.now();
+      const done = await caseLegs(tx, scope, query, options);
+      legsMs = performance.now() - from;
+      return done;
+    });
+    const whole = performance.now() - start - hook.ownMs;
+    const found = digest(hook.result.answer, hook.result.evidence, page);
+    if (sum !== undefined && found !== sum)
+      throw Error(`${query}: a different answer in round ${i}`);
+    sum = found;
+    last = hook.result;
     if (i >= WARMUP) {
-      samples.push(end - start);
-      ladderMs.push(between - start);
-      policyMs.push(end - between);
+      samples.push(whole);
+      ladderMs.push(legsMs);
+      restMs.push(whole - legsMs);
     }
   }
   samples.sort((a, b) => a - b);
   const ladder = ladderMs.toSorted((a, b) => a - b);
-  if (last.evidence > PAGE * EVIDENCE_PARTS) throw Error("evidence overflow");
+  const rest = restMs.toSorted((a, b) => a - b);
+  if (last.evidence.length > PAGE * EVIDENCE_PARTS)
+    throw Error("evidence overflow");
   return {
     p50: quantile(samples, 0.5),
     p95: quantile(samples, 0.95),
     ladder50: quantile(ladder, 0.5),
     ladder95: quantile(ladder, 0.95),
-    policyMs,
-    ...last,
+    rest50: quantile(rest, 0.5),
+    restMs,
+    answer: last.answer,
+    evidence: last.evidence.length,
+    digest: sum,
   };
 }

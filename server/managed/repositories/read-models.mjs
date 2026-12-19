@@ -1103,6 +1103,21 @@ const SET_DOCUMENT_KEYS = [
     "catalog_bytes",
     "child_bytes",
   ];
+// DG-601: the closure statement's columns by name, never `x.*`: a named
+// statement keeps its plan, so what it lists fixes its result.
+const SET_COLUMNS = [
+  ...["batch_found", ...SET_DOCUMENT_KEYS].map((c) => `x.${c}`),
+  ...[
+    "batch_copied",
+    "batch_descriptors",
+    "batch_root_authors",
+    "batch_grants",
+    "batch_metadata",
+  ].map((c) => `y.${c}`),
+  ...["batch_actor", ...SET_MEASURE_KEYS].map((c) => `m.${c}`),
+  "a.batch_authority",
+  ...[...SET_CHILD_KEYS, "batch_content"].map((c) => `ch.${c}`),
+].join();
 /**
  * DG-337: the one statement of a set prefetch. `$1` the documents, `$2` the
  * most pairs, `$3` the largest document row, `$4` the content allowance.
@@ -1136,7 +1151,7 @@ const setSqlText = (grants, overrideBases) => `WITH RECURSIVE c(doc,rev) AS (
 ), pairs AS (SELECT doc,rev FROM c LIMIT $2),
 docs AS (SELECT z.id,z.batch_bytes,sum(z.batch_bytes) OVER (ORDER BY z.id) AS batch_running FROM (SELECT DISTINCT doc FROM pairs) q CROSS JOIN LATERAL (SELECT t.id,${canonicalBytes("to_jsonb(t)")}::bigint AS batch_bytes FROM documents t WHERE t.id=q.doc OFFSET 0) z),
 ranked AS (SELECT p.doc,p.rev,row_number() OVER (PARTITION BY p.doc ORDER BY p.rev NULLS FIRST)=1 AS batch_first FROM pairs p)
-SELECT k.doc AS batch_document,k.rev AS batch_revision,k.batch_first,s.batch_bytes,x.*,y.*,m.*,a.batch_authority,ch.*
+SELECT k.doc AS batch_document,k.rev AS batch_revision,k.batch_first,s.batch_bytes,${SET_COLUMNS}
 FROM ranked k JOIN docs s ON s.id=k.doc
 LEFT JOIN LATERAL (SELECT true AS batch_found,${DOCUMENT_SELECT} WHERE k.batch_first AND s.batch_bytes<=$3::bigint AND s.batch_running<=$4::bigint AND d.id=k.doc) x ON true
 LEFT JOIN LATERAL (SELECT EXISTS(SELECT 1 FROM copy_origins WHERE document_id=k.doc) AS batch_copied,
@@ -1179,6 +1194,33 @@ const SEED_FOLDERS_SQL = `SELECT z.batch_bytes,(SELECT array_agg(q.subject_id) F
   CASE WHEN row_number() OVER ()=1 THEN (SELECT coalesce(json_agg(g.v),'[]'::json) FROM (SELECT CASE WHEN gz.batch_bytes<=$3::bigint THEN ${GRANT_JSON} ELSE '{}'::jsonb END||jsonb_build_object('batch_bytes',gz.batch_bytes::text) AS v FROM folder_grants g0 CROSS JOIN LATERAL (SELECT ${canonicalBytes("to_jsonb(g0)")}::bigint AS batch_bytes) gz WHERE g0.folder_id=ANY($1::uuid[]) LIMIT $4) g) END AS batch_grants,
   CASE WHEN row_number() OVER ()=1 THEN (SELECT coalesce(json_agg(p),'[]'::json) FROM (${SUBJECT_SEED_SELECT} WHERE s.id IN (SELECT subject_id FROM folder_owners WHERE folder_id=ANY($1::uuid[])) OR s.id=ANY($5::uuid[]) LIMIT $4) p) END AS batch_people,
   x.* FROM folders t CROSS JOIN LATERAL (SELECT octet_length(canonical_catalog_json(to_jsonb(t)))::bigint AS batch_bytes) z JOIN LATERAL (SELECT t.* WHERE z.batch_bytes<=$2) x ON true WHERE t.id=ANY($1::uuid[])`;
+// DG-601: a folder row's columns by name, never `f.*` (a named statement
+// keeps its plan, so what it lists fixes its result), in the table's order.
+// The columns later migrations added (008, 019, 031, 073) are read through
+// the row's JSON, so the statement runs on the older schemas the upgrade
+// suites seed; there the row's width (`batch_width`) differs and the tree is
+// read folder by folder, as a folder's own read (`SELECT *`) answers it.
+export const FOLDER_COLUMNS = {
+    id: null,
+    parent_id: null,
+    name: null,
+    access_mode: null,
+    policy_revision: null,
+    version: null,
+    personal_owner_id: "uuid",
+    slot: "text",
+    created_at: "timestamptz",
+    updated_at: "timestamptz",
+    deleted_at: "timestamptz",
+    deleted_by: "uuid",
+    deleted_root_id: "uuid",
+  },
+  FOLDER_WIDTH = Object.keys(FOLDER_COLUMNS).length,
+  FOLDER_SELECT = Object.entries(FOLDER_COLUMNS)
+    .map(([c, type]) =>
+      type ? `(to_jsonb(f)->>'${c}')::${type} AS ${c}` : `f.${c}`,
+    )
+    .join();
 // DG-337: the one statement of a transaction's tree (`readTree`; it was
 // three). Every folder in id order (at most `$1`, one past the bound), with
 // its size, its owners and the tenant's owner count up to `$2` (one past
@@ -1190,10 +1232,12 @@ const SEED_FOLDERS_SQL = `SELECT z.batch_bytes,(SELECT array_agg(q.subject_id) F
 // a person hold uuid, text and boolean values and a grant's time as the row
 // read writes it, so each arrives as the same strings and booleans a row
 // read returns.
-const TREE_SQL = `SELECT f.*,octet_length(canonical_catalog_json(to_jsonb(f)))::bigint AS batch_bytes,n.c AS batch_owner_count,CASE WHEN n.c<$2::int THEN ARRAY(SELECT o.subject_id FROM folder_owners o WHERE o.folder_id=f.id) END AS batch_owners,
+// DG-601: a named prepared statement (`prepared`).
+export const TREE_SQL =
+  prepared(`SELECT ${FOLDER_SELECT},(SELECT count(*) FROM jsonb_object_keys(to_jsonb(f)))::int AS batch_width,octet_length(canonical_catalog_json(to_jsonb(f)))::bigint AS batch_bytes,n.c AS batch_owner_count,CASE WHEN n.c<$2::int THEN ARRAY(SELECT o.subject_id FROM folder_owners o WHERE o.folder_id=f.id) END AS batch_owners,
   CASE WHEN row_number() OVER (ORDER BY f.id)=1 THEN (SELECT coalesce(json_agg(g.v),'[]'::json) FROM (SELECT ${GRANT_JSON}||jsonb_build_object('batch_bytes',octet_length(canonical_catalog_json(to_jsonb(g0)))::text) AS v FROM folder_grants g0 LIMIT $2) g) END AS batch_grants,
   CASE WHEN row_number() OVER (ORDER BY f.id)=1 AND n.c<$2::int THEN (SELECT coalesce(json_agg(p),'[]'::json) FROM (${SUBJECT_SEED_SELECT} WHERE s.id IN (SELECT subject_id FROM folder_owners) LIMIT $2) p) END AS batch_people
-  FROM folders f CROSS JOIN (SELECT count(*)::int AS c FROM (SELECT 1 FROM folder_owners LIMIT $2::int) x) n ORDER BY f.id LIMIT $1`;
+  FROM folders f CROSS JOIN (SELECT count(*)::int AS c FROM (SELECT 1 FROM folder_owners LIMIT $2::int) x) n ORDER BY f.id LIMIT $1`);
 // DG-337: a column list as `[{ expr, name }]` (`expr AS name` or a column).
 const columnsOf = (columns) =>
   columns.split(",").map((c) => {
@@ -1268,35 +1312,61 @@ const PUBLICATION_METADATA_SET_COLUMNS = [
  * `s`) come first; the metadata and publication columns are typed in every
  * branch.
  */
-export const PUBLICATION_SET_SQL = (() => {
-  const nulls = (kind, columns) =>
-    columns.map((_, n) => `NULL AS batch_${kind}_${n}`);
-  const typed = (kind, columns) =>
-    columns.map((c, n) => `${c.type} AS batch_${kind}_${n}`);
-  const own = (kind, columns) =>
-    columns.map((c, n) => `${c.expr} AS batch_${kind}_${n}`);
-  const meta = (kind) =>
-    [
-      ...(kind === "m"
-        ? own("m", PUBLICATION_METADATA_SET_COLUMNS)
-        : typed("m", PUBLICATION_METADATA_SET_COLUMNS)),
-      ...(kind === "r"
-        ? own("r", PROPOSAL_METADATA_SET_COLUMNS)
-        : typed("r", PROPOSAL_METADATA_SET_COLUMNS)),
-      kind === "m" || kind === "r"
-        ? "(SELECT count(*) FROM jsonb_object_keys(to_jsonb(m)))::int AS batch_width"
-        : "NULL::int AS batch_width",
-    ].join();
-  return `WITH RECURSIVE c(id,n) AS (SELECT DISTINCT x,0 FROM unnest($1::uuid[]) AS x UNION SELECT q.expected_publication_id,c.n+1 FROM c JOIN publications p ON p.id=c.id JOIN proposals q ON q.id=p.proposal_id WHERE q.expected_publication_id IS NOT NULL AND c.n<$2),
+// DG-601: the publication columns by name (migration 001, unchanged since),
+// never `t.*` or `(NULL::publications).*`: a named statement keeps its plan,
+// so what it lists fixes its result. A `p` row whose table holds other
+// columns (`batch_width`) is left to its own read (`SELECT t.*`).
+export const PUBLICATION_COLUMNS = [
+  "id",
+  "document_id",
+  "number",
+  "revision_document_id",
+  "revision_id",
+  "proposal_id",
+  "author_id",
+  "approver_id",
+  "renderer_version",
+  "created_at",
+  "artifact_asset_id",
+  "creation_xid",
+];
+export const PUBLICATION_SET_SQL = prepared(
+  (() => {
+    const nulls = (kind, columns) =>
+      columns.map((_, n) => `NULL AS batch_${kind}_${n}`);
+    const typed = (kind, columns) =>
+      columns.map((c, n) => `${c.type} AS batch_${kind}_${n}`);
+    const own = (kind, columns) =>
+      columns.map((c, n) => `${c.expr} AS batch_${kind}_${n}`);
+    const meta = (kind) =>
+      [
+        ...(kind === "m"
+          ? own("m", PUBLICATION_METADATA_SET_COLUMNS)
+          : typed("m", PUBLICATION_METADATA_SET_COLUMNS)),
+        ...(kind === "r"
+          ? own("r", PROPOSAL_METADATA_SET_COLUMNS)
+          : typed("r", PROPOSAL_METADATA_SET_COLUMNS)),
+        kind === "m" || kind === "r"
+          ? "(SELECT count(*) FROM jsonb_object_keys(to_jsonb(m)))::int AS batch_width"
+          : kind === "p"
+            ? "(SELECT count(*) FROM jsonb_object_keys(to_jsonb(t)))::int AS batch_width"
+            : "NULL::int AS batch_width",
+      ].join();
+    const none = PUBLICATION_COLUMNS.map(
+      (c) => `(NULL::publications).${c} AS ${c}`,
+    ).join();
+    const columns = PUBLICATION_COLUMNS.map((c) => `t.${c}`).join();
+    return `WITH RECURSIVE c(id,n) AS (SELECT DISTINCT x,0 FROM unnest($1::uuid[]) AS x UNION SELECT q.expected_publication_id,c.n+1 FROM c JOIN publications p ON p.id=c.id JOIN proposals q ON q.id=p.proposal_id WHERE q.expected_publication_id IS NOT NULL AND c.n<$2),
 ids AS (SELECT DISTINCT id FROM c LIMIT $3),
 pubs AS (SELECT id,proposal_id,author_id,approver_id FROM publications WHERE id IN (SELECT id FROM ids)),
 props AS (SELECT id,author_id,decision_actor_id FROM proposals WHERE id IN (SELECT proposal_id FROM pubs))
-SELECT 'q' AS batch_kind,${canonicalBytes("to_jsonb(p)-'comment'")}::bigint AS batch_bytes,${[...own("q", PROPOSAL_SET_COLUMNS), ...nulls("s", SUBJECT_SET_COLUMNS)].join()},${meta("q")},(NULL::publications).* FROM proposals p WHERE p.id IN (SELECT id FROM props)
-UNION ALL SELECT 's',${canonicalBytes("to_jsonb(s)")}::bigint,${[...nulls("q", PROPOSAL_SET_COLUMNS), ...own("s", SUBJECT_SET_COLUMNS)].join()},${meta("s")},(NULL::publications).* FROM subjects s WHERE s.id IN (SELECT author_id FROM pubs UNION SELECT approver_id FROM pubs UNION SELECT author_id FROM props UNION SELECT decision_actor_id FROM props)
-UNION ALL SELECT 'p',${canonicalBytes("to_jsonb(t)")}::bigint,${[...nulls("q", PROPOSAL_SET_COLUMNS), ...nulls("s", SUBJECT_SET_COLUMNS)].join()},${meta("p")},t.* FROM publications t WHERE t.id IN (SELECT id FROM pubs)
-UNION ALL SELECT 'm',octet_length(${PUBLICATION_JOINED_JSON})::bigint,${[...nulls("q", PROPOSAL_SET_COLUMNS), ...nulls("s", SUBJECT_SET_COLUMNS)].join()},${meta("m")},(NULL::publications).* FROM publication_display_metadata m JOIN proposal_display_metadata reviewed ON reviewed.proposal_id=m.source_reviewed_proposal_id WHERE m.publication_id IN (SELECT id FROM pubs)
-UNION ALL SELECT 'r',${canonicalBytes("to_jsonb(m)")}::bigint,${[...nulls("q", PROPOSAL_SET_COLUMNS), ...nulls("s", SUBJECT_SET_COLUMNS)].join()},${meta("r")},(NULL::publications).* FROM proposal_display_metadata m WHERE m.proposal_id IN (SELECT proposal_id FROM pubs)`;
-})();
+SELECT 'q' AS batch_kind,${canonicalBytes("to_jsonb(p)-'comment'")}::bigint AS batch_bytes,${[...own("q", PROPOSAL_SET_COLUMNS), ...nulls("s", SUBJECT_SET_COLUMNS)].join()},${meta("q")},${none} FROM proposals p WHERE p.id IN (SELECT id FROM props)
+UNION ALL SELECT 's',${canonicalBytes("to_jsonb(s)")}::bigint,${[...nulls("q", PROPOSAL_SET_COLUMNS), ...own("s", SUBJECT_SET_COLUMNS)].join()},${meta("s")},${none} FROM subjects s WHERE s.id IN (SELECT author_id FROM pubs UNION SELECT approver_id FROM pubs UNION SELECT author_id FROM props UNION SELECT decision_actor_id FROM props)
+UNION ALL SELECT 'p',${canonicalBytes("to_jsonb(t)")}::bigint,${[...nulls("q", PROPOSAL_SET_COLUMNS), ...nulls("s", SUBJECT_SET_COLUMNS)].join()},${meta("p")},${columns} FROM publications t WHERE t.id IN (SELECT id FROM pubs)
+UNION ALL SELECT 'm',octet_length(${PUBLICATION_JOINED_JSON})::bigint,${[...nulls("q", PROPOSAL_SET_COLUMNS), ...nulls("s", SUBJECT_SET_COLUMNS)].join()},${meta("m")},${none} FROM publication_display_metadata m JOIN proposal_display_metadata reviewed ON reviewed.proposal_id=m.source_reviewed_proposal_id WHERE m.publication_id IN (SELECT id FROM pubs)
+UNION ALL SELECT 'r',${canonicalBytes("to_jsonb(m)")}::bigint,${[...nulls("q", PROPOSAL_SET_COLUMNS), ...nulls("s", SUBJECT_SET_COLUMNS)].join()},${meta("r")},${none} FROM proposal_display_metadata m WHERE m.proposal_id IN (SELECT proposal_id FROM pubs)`;
+  })(),
+);
 /**
  * DG-337: the row sets the content of a prefetched revision is read from,
  * each as the one-by-one read selects it (same columns, same order): its
@@ -1397,12 +1467,16 @@ const CONTENT_KINDS = [
 // columns from its own read, `LIMIT 0`.
 // DG-584: a named prepared statement (`prepared`). The image row's columns
 // are listed (`ASSET_COLUMNS`), never `(row).*`, so the result type stays
-// when a migration adds a column to `asset_objects`.
+// when a migration adds a column to `asset_objects`; so are each kind's
+// (DG-601: no `*` in a named statement).
 const imageColumns = (row) => ASSET_COLUMNS.map((c) => `(${row}).${c}`).join();
 export const CONTENT_SQL = prepared(
   [
-    `SELECT NULL::text AS batch_kind,NULL::uuid AS batch_revision,NULL::bigint AS batch_n,${CONTENT_KINDS.map(
-      (k) => `k_${k.kind}.*`,
+    `SELECT NULL::text AS batch_kind,NULL::uuid AS batch_revision,NULL::bigint AS batch_n,${CONTENT_KINDS.flatMap(
+      (k) =>
+        k.columns.map(
+          (c, n) => `k_${k.kind}.${c.alias ?? `batch_${k.kind}_${n}`}`,
+        ),
     ).join()},${imageColumns("NULL::asset_objects")} FROM ${CONTENT_KINDS.map(
       (k) =>
         `(SELECT ${k.columns
@@ -1928,7 +2002,8 @@ export function readModelRepositories(
         : undefined;
     const rs = answered
       ? answered.slice(0, v.limit + 1).map(copyRow)
-      : (await tx.query(...query)).rows;
+      : // DG-601: a listing's page reuses its plan (`perRowText`).
+        (await tx.query(perRowText(query[0]), query[1])).rows;
     const exhausted = rs.length <= v.limit,
       selected = rs.slice(0, v.limit);
     if (prepare) await prepare(selected.map((r) => r.id));
@@ -2410,6 +2485,9 @@ export function readModelRepositories(
     const rows = (await tx.query(TREE_SQL, [maxFolders + 1, TREE_MEMBERS + 1]))
       .rows;
     if (rows.length > maxFolders) return null;
+    // DG-601: a folder table of other columns than FOLDER_COLUMNS (an
+    // older or newer schema) is read folder by folder.
+    if (rows.some((r) => r.batch_width !== FOLDER_WIDTH)) return null;
     const ownerCount = rows.length ? Number(rows[0].batch_owner_count) : 0;
     if (!Number.isSafeInteger(ownerCount) || ownerCount < 0) inconsistent();
     if (ownerCount > TREE_MEMBERS) return null;
@@ -2422,6 +2500,7 @@ export function readModelRepositories(
     for (const r of rows) {
       delete r.batch_grants;
       delete r.batch_people;
+      delete r.batch_width;
     }
     const owners = rows.flatMap((r) =>
       (r.batch_owners ?? []).map((id) => ({ folder_id: r.id, subject_id: id })),
@@ -2598,6 +2677,7 @@ export function readModelRepositories(
       ])
     ).rows) {
       if (r.batch_kind === "p") {
+        if (r.batch_width !== PUBLICATION_COLUMNS.length) continue;
         answer(perRow.publication(r.id), [
           sizedAnswer(
             { ...withoutBatchColumns(r), batch_bytes: r.batch_bytes },

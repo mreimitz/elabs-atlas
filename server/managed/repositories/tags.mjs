@@ -4,6 +4,7 @@ import { STORE_SCHEMA } from "./common.mjs";
 import { canWrite } from "./read-models.mjs";
 import { inLibrarySql } from "../owned-charts.mjs";
 import { TAG_MAX_COUNT, TAG_SUGGESTION_LIMIT } from "../tag-text.mjs";
+import { prepared } from "../statement-names.mjs";
 
 /**
  * DG-319: the rows of `document_tags` and `folder_tags` (migration 077). This
@@ -62,8 +63,11 @@ export function tagRepositories(tx) {
     const unique = ids(list);
     const out = Object.fromEntries(unique.map((id) => [id, []]));
     if (!unique.length) return out;
+    // DG-601: the page's tags reuse their plan (`prepared`).
     const { rows } = await tx.query(
-      `SELECT ${column} AS id,label FROM ${table} WHERE ${column}=ANY($1::uuid[]) ORDER BY ${column},position,tag_key`,
+      prepared(
+        `SELECT ${column} AS id,label FROM ${table} WHERE ${column}=ANY($1::uuid[]) ORDER BY ${column},position,tag_key`,
+      ),
       [unique],
     );
     for (const r of rows) out[r.id].push(r.label);

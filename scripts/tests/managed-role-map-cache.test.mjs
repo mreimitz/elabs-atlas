@@ -714,13 +714,15 @@ test("a transaction's tree prefetch reads once, and again after the transaction 
   tx.query = async (sql, values) => {
     // DG-337: one statement; each folder row carries its owners and the
     // owner count, the first one the grants and the owners' people.
-    if (sql.startsWith("SELECT f.*,octet_length")) {
+    if (sql.startsWith("SELECT f.id,f.parent_id,")) {
       tx.statements.push(sql);
       const owners = [...db.owners, ...db.childOwners],
         count = Math.min(owners.length, values[1]);
       return {
         rows: [...db.folders.values()].map((f, i) => ({
           ...f,
+          // DG-601: the folder table's width, as on the current schema.
+          batch_width: 13,
           batch_bytes: "100",
           batch_owner_count: count,
           batch_owners:

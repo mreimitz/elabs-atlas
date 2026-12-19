@@ -238,11 +238,11 @@ test("hosted full-text search on PostgreSQL never reveals what the caller cannot
       return undefined;
     },
   };
-  const compose = (readBudget, readExtra = {}) => {
+  const compose = (readBudget, readExtra = {}, seamStore = store) => {
     const composed = composeManagedServices({
       services: { store: null, identity: configInput, cursorKeys },
       seams: {
-        store,
+        store: seamStore,
         loadEngine: () => engine,
         oidcConfigurationFactory: async () => {
           throw new Error("no provider in this suite");
@@ -839,6 +839,58 @@ test("hosted full-text search on PostgreSQL never reveals what the caller cannot
       );
       assert.equal(reused.status, 400, reused.body);
       assert.equal(reused.json.code, "invalid-cursor");
+    },
+  );
+
+  await t.test(
+    "DG-601: a search on one pooled connection finds the same after the tables it reads gain a column",
+    async (st) => {
+      // One connection, so the second search reuses the statements the
+      // first one prepared on it.
+      const logs = [];
+      const pooled = createPostgresStore({
+        connectionString: url.href,
+        ssl: false,
+        poolMax: 1,
+        logger: (entry) => logs.push(entry),
+      });
+      // Closed with this subtest, before the suite drops its database.
+      st.after(() => pooled.close());
+      const at = await serve(st, compose(null, {}, pooled));
+      const cases = [
+        [reader, "pubnodealpha"],
+        [owner, "pubnodealpha"],
+        [author, "headsecretgamma"],
+        [owner, "search target"],
+        [reader, "rds"],
+      ];
+      const results = async () => {
+        const out = [];
+        for (const [who, text] of cases) {
+          const { items, pages } = await search(who, text, at);
+          out.push([text, pages, items]);
+        }
+        return out;
+      };
+      const before = await results();
+      assert.ok(
+        before.some(([, , items]) => items.length),
+        "the cases find something",
+      );
+      const tables = ["documents", "folders", "publications", "asset_objects"];
+      for (const table of tables)
+        await db.query(`ALTER TABLE ${table} ADD COLUMN plan_probe int`);
+      try {
+        assert.deepEqual(await results(), before);
+        assert.deepEqual(await results(), before, "and again");
+      } finally {
+        for (const table of tables)
+          await db.query(`ALTER TABLE ${table} DROP COLUMN plan_probe`);
+      }
+      assert.deepEqual(await results(), before, "after the column went");
+      // Named statements list their columns: a new column changes no
+      // prepared result, so none goes stale.
+      assert.deepEqual(logs, []);
     },
   );
 

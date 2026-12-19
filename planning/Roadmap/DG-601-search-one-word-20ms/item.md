@@ -4,7 +4,7 @@ title: "Search: a one-word search in one transaction at 20 ms"
 description: "A one-word ranked search, measured as one service transaction with the ladder counted once, answers in DG-480's 20 ms median, because the page's permission check and search statements need fewer round trips."
 tags: ["roadmap", "DG-601"]
 timestamp: "2026-12-19T09:45:13Z"
-status: "planned"
+status: "active"
 depends_on: ["DG-503"]
 mcp: "n/a: makes an existing search faster; adds no capability"
 ---
@@ -32,14 +32,12 @@ Measured at load about 8 on a kept plain timing fixture, 150 asks per run, per-s
 
 ## Milestones
 
-- [ ] The closure walk and the publication set are one statement
-- [ ] The record prefetch is folded into the set prefetch
-- [ ] The ladder and the evidence run in one bounded leg
-- [ ] The second savepoint pair is gone
-- [ ] The permission step including its program work (policy evaluation, item projection) costs at most about 15 ms median, timed from the ladder's RELEASE to the evidence SAVEPOINT
-- [ ] scripts/search-timing.mjs times a whole search as one service transaction, with the ladder counted once
-- [ ] A one-word search meets DG-480's 20 ms median, measured with scripts/search-timing.mjs
-- [ ] The same documents are allowed and denied as before, proven by the existing policy and search tests
+- [x] The search page's permission and folder statements reuse their plans (named prepared statements, plan_cache_mode left at auto) and name every column they return, while the statements that match the words stay unnamed and are planned for their words each time, with the same rows on every search-timing case, no case's median more than 5 % slower, and a search that survives a migration on a live pool
+- [x] Folding the closure walk, publication set and record prefetch into fewer statements: not pursued: folding saves at most 3–5 ms against an 18 ms gap (lead 2026-12-19)
+- [x] The permission step including its program work (policy evaluation, item projection) costs at most about 15 ms median, timed from the ladder's RELEASE to the evidence SAVEPOINT
+- [x] scripts/search-timing.mjs times a whole search as one service transaction, with the ladder counted once
+- [ ] A one-word search meets DG-480's 20 ms p95, measured with scripts/search-timing.mjs on a quiet machine (load under 3; lead 2026-12-19)
+- [x] The same documents are allowed and denied as before, proven by the existing policy and search tests
 
 ## Linked research
 

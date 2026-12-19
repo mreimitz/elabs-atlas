@@ -163,6 +163,21 @@ export const MCP_ENVIRONMENT = "ATLAS_MCP_ENABLED";
  */
 export const EVENT_STREAM_ENVIRONMENT = "ATLAS_EVENT_STREAM_ENABLED";
 /**
+ * How long one change stream stays open before the server ends it cleanly
+ * and the browser reopens it with its resume ID (event-stream.mjs
+ * `lifetimeMs`). Unset or empty: 30 minutes. A host that cuts long requests
+ * (a serverless container platform's request limit) sets it below that cut,
+ * so the stream ends on the server's terms rather than mid-frame. Whole
+ * milliseconds from one minute to 30 minutes; any other value stops the
+ * server, naming it. Not a secret.
+ */
+export const EVENT_STREAM_LIFETIME_ENVIRONMENT =
+  "ATLAS_EVENT_STREAM_LIFETIME_MS";
+export const EVENT_STREAM_LIFETIME_BOUNDS = Object.freeze({
+  min: 60_000,
+  max: 30 * 60 * 1000,
+});
+/**
  * DG-308: the GitHub API base URL the feedback filing calls, for tests
  * only. Unset means `https://api.github.com`; composition accepts nothing
  * but that or a loopback `http://` origin (feedback-github.mjs
@@ -458,6 +473,10 @@ function servicesFrom(env) {
   // Exactly "true"; anything else fails closed to off.
   const mcpEnabled = env[MCP_ENVIRONMENT] === "true";
   const eventStreamEnabled = env[EVENT_STREAM_ENVIRONMENT] === "true";
+  // Validated in loadManagedConfig; absent means the stream's own default.
+  const eventStreamLifetimeMs = present(env[EVENT_STREAM_LIFETIME_ENVIRONMENT])
+    ? integer(env[EVENT_STREAM_LIFETIME_ENVIRONMENT])
+    : null;
   const feedbackGitHubApi = present(env[FEEDBACK_GITHUB_API_ENVIRONMENT])
     ? env[FEEDBACK_GITHUB_API_ENVIRONMENT]
     : null;
@@ -541,6 +560,7 @@ function servicesFrom(env) {
     apiKeyPepper,
     mcpEnabled,
     eventStreamEnabled,
+    ...(eventStreamLifetimeMs !== null ? { eventStreamLifetimeMs } : {}),
     feedbackGitHubApi,
     renderService,
     convertService,
@@ -717,6 +737,20 @@ export function loadManagedConfig(
       `${PROBE_PRIVATE_NETWORKS_ENVIRONMENT} is set to ${JSON.stringify(value)}, which Atlas does not know. Set it to allow or deny, or unset it for the default (allow).`,
       { setting: PROBE_PRIVATE_NETWORKS_ENVIRONMENT, value },
     );
+  }
+  // The change stream's lifetime: whole milliseconds within the bounds, or
+  // unset; anything else stops the server, naming the value (not a secret).
+  const lifetimeText = env[EVENT_STREAM_LIFETIME_ENVIRONMENT];
+  if (present(lifetimeText)) {
+    const lifetime = integer(lifetimeText);
+    const { min, max } = EVENT_STREAM_LIFETIME_BOUNDS;
+    if (!(lifetime >= min && lifetime <= max)) {
+      const value = lifetimeText.slice(0, 64);
+      throw new ManagedConfigError(
+        `${EVENT_STREAM_LIFETIME_ENVIRONMENT} is set to ${JSON.stringify(value)}. Set it to whole milliseconds from ${min} to ${max}, or unset it for the default (${max}).`,
+        { setting: EVENT_STREAM_LIFETIME_ENVIRONMENT, value },
+      );
+    }
   }
   // DG-397 (owner 2026-11-29): Google sign-in needs both of its keys; one
   // alone is a half-done setup, so the server does not start, naming the

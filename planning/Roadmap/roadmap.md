@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-18T09:39:38Z"
+timestamp: "2026-12-19T09:11:26Z"
 status: "active"
 ---
 
@@ -121,6 +121,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-594-table-history-and-erasure](DG-594-table-history-and-erasure/item.md) — Table history, restore and erasure · `planned`
 * [DG-595-table-launch-acceptance](DG-595-table-launch-acceptance/item.md) — User tables launch acceptance · `planned`
 * [DG-596-formula-language](DG-596-formula-language/item.md) — One formula language for all Atlas assets · `planned`
+* [DG-597-owner-sign-in-hidden](DG-597-owner-sign-in-hidden/item.md) — Owner sign-in form hidden until asked for · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 

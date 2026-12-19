@@ -86,6 +86,7 @@
 * [Table history, restore and erasure](DG-594-table-history-and-erasure/) - Browse table history, restore and erasure.
 * [User tables launch acceptance](DG-595-table-launch-acceptance/) - Browse user tables launch acceptance.
 * [One formula language for all Atlas assets](DG-596-formula-language/) - Browse one formula language for all atlas assets.
+* [Owner sign-in form hidden until asked for](DG-597-owner-sign-in-hidden/) - Browse owner sign-in form hidden until asked for.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

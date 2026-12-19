@@ -1737,7 +1737,15 @@ function composeWith({
           tenantId,
           clock,
           logger,
-          limits: seams.eventStreamLimits,
+          // ATLAS_EVENT_STREAM_LIFETIME_MS (config.mjs, already bounded)
+          // shortens a stream's life below a host's request cut.
+          limits:
+            services.eventStreamLifetimeMs === undefined
+              ? seams.eventStreamLimits
+              : {
+                  ...seams.eventStreamLimits,
+                  lifetimeMs: services.eventStreamLifetimeMs,
+                },
         });
         dependencies.events = eventHub;
       }

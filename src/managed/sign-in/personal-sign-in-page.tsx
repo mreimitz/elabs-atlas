@@ -11,6 +11,11 @@
  * and a passkey, which then come first, Google as the page's accent. The words never say who
  * the owner is.
  *
+ * DG-597 (owner ruling 2026-12-17, superseding the visible form of DG-509): that owner form is
+ * hidden until the address asks for it with `#owner` (`/sign-in#owner`, on arrival or added
+ * later), so invited people see only Google and a passkey. "Start again" keeps `#owner`, and the
+ * login redirect carries it on to the new sign-in page.
+ *
  * DG-398: the same page opens an invitation (`#invitation=…`) or a reset link (`#reset=…`) from
  * its fragment, and offers "Forgot password?" where the deployment sends reset links
  * (`passwordReset`); those screens live in `sign-in-link-forms.tsx`.
@@ -104,9 +109,25 @@ export function otherSignInMethods(
 export const ownerOnlyPassword = (methods: SignInMethods) =>
   methods.password === false;
 
+/** The fragment that opens the owner's email-and-password form (DG-597). */
+export const OWNER_FRAGMENT = "#owner";
+
+/** Whether an address fragment asks for the owner form (DG-597). */
+export const asksForOwnerForm = (hash: string) => hash === OWNER_FRAGMENT;
+
+/**
+ * Where "Start again" goes: a new login. An owner who came by `#owner` keeps it: the login
+ * answers with a redirect whose address has no fragment, so the browser carries it over.
+ */
+export const startAgainUrl = (hash: string) =>
+  loginUrl({ pathname: "/", search: "", hash: "" }) +
+  (asksForOwnerForm(hash) ? OWNER_FRAGMENT : "");
+
+const addressHash = () =>
+  typeof window === "undefined" ? "" : window.location.hash;
+
 const leave = (url: string) => window.location.replace(url);
-const startAgain = () =>
-  window.location.assign(loginUrl({ pathname: "/", search: "", hash: "" }));
+const startAgain = () => window.location.assign(startAgainUrl(addressHash()));
 
 const linkInAddress = () =>
   typeof window === "undefined" ? null : signInLinkFrom(window.location.hash);
@@ -125,6 +146,8 @@ type PageProps = {
   link?: SignInLink | "invalid" | null;
   /** Test seam: open on the "Forgot password?" screen. */
   initialForgot?: boolean;
+  /** Test seam: whether the address asks for the owner form; by default `#owner` (DG-597). */
+  ownerForm?: boolean;
 };
 
 export function PersonalSignInPage({
@@ -162,6 +185,7 @@ function PasswordSignIn({
   onStartAgain,
   initialError = null,
   initialForgot = false,
+  ownerForm: givenOwnerForm,
 }: Omit<PageProps, "link" | "navigate" | "onStartAgain"> & {
   navigate: (url: string) => void;
   onStartAgain: () => void;
@@ -182,13 +206,24 @@ function PasswordSignIn({
   // DG-509: email and password are the owner's alone; Google leads.
   // Under single sign-on the break-glass section speaks for the owner instead.
   const ownerOnly = !sso && ownerOnlyPassword(methods);
+  // DG-597: the owner's form shows only when the address asks for it (`#owner`).
+  const [ownerFormAsked, setOwnerFormAsked] = useState(
+    () => givenOwnerForm ?? asksForOwnerForm(addressHash()),
+  );
+  useEffect(() => {
+    if (givenOwnerForm !== undefined) return;
+    const follow = () => setOwnerFormAsked(asksForOwnerForm(addressHash()));
+    window.addEventListener("hashchange", follow);
+    return () => window.removeEventListener("hashchange", follow);
+  }, [givenOwnerForm]);
   const [forgot, setForgot] = useState(initialForgot);
   useEffect(() => {
     if (forgot) return;
     if (sso) ssoButton.current?.focus();
-    // Where the form is the owner's alone, focus stays at the top of the page.
-    else if (!ownerOnly) email.current?.focus();
-  }, [forgot, sso, ownerOnly]);
+    // The owner asked for their form: it takes focus. Otherwise, where the form is the
+    // owner's alone, focus stays at the top of the page.
+    else if (!ownerOnly || ownerFormAsked) email.current?.focus();
+  }, [forgot, sso, ownerOnly, ownerFormAsked]);
   // The back/forward cache restores this page after a cancelled Google sign-in.
   useEffect(() => {
     const restore = () => setPending(false);
@@ -439,27 +474,31 @@ function PasswordSignIn({
                   )}
                 </div>
               ) : null}
-              <div
-                aria-hidden="true"
-                className="mt-6 flex items-center gap-3 text-meta text-muted-foreground"
-              >
-                <span className="h-px flex-1 bg-rule" />
-                {PERSONAL_SIGN_IN_LABELS.or}
-                <span className="h-px flex-1 bg-rule" />
-              </div>
-              <Heading level={2} size="subtitle" className="mt-6">
-                {PERSONAL_SIGN_IN_LABELS.ownerHeading}
-              </Heading>
-              <Text
-                as="p"
-                tone="muted"
-                className="mt-2 text-pretty"
-                data-slot="personal-sign-in-owner"
-              >
-                {PERSONAL_SIGN_IN_LABELS.ownerBody}
-              </Text>
-              {passwordForm}
-              {forgotLink}
+              {ownerFormAsked ? (
+                <>
+                  <div
+                    aria-hidden="true"
+                    className="mt-6 flex items-center gap-3 text-meta text-muted-foreground"
+                  >
+                    <span className="h-px flex-1 bg-rule" />
+                    {PERSONAL_SIGN_IN_LABELS.or}
+                    <span className="h-px flex-1 bg-rule" />
+                  </div>
+                  <Heading level={2} size="subtitle" className="mt-6">
+                    {PERSONAL_SIGN_IN_LABELS.ownerHeading}
+                  </Heading>
+                  <Text
+                    as="p"
+                    tone="muted"
+                    className="mt-2 text-pretty"
+                    data-slot="personal-sign-in-owner"
+                  >
+                    {PERSONAL_SIGN_IN_LABELS.ownerBody}
+                  </Text>
+                  {passwordForm}
+                  {forgotLink}
+                </>
+              ) : null}
             </>
           ) : (
             <>

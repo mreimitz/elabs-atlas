@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T10:06:46Z"
+timestamp: "2026-12-19T10:23:33Z"
 status: "active"
 ---
 
@@ -97,7 +97,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-597-test-time-parallel-db-fair-queue](DG-597-test-time-parallel-db-fair-queue/item.md) — Test time: parallel DB suites, a fair gate queue and walk timing · `planned`
 * [DG-598-a-dragged-closing-zone](DG-598-a-dragged-closing-zone/item.md) — A dragged closing zone stays inside the closing band · `planned`
 * [DG-599-visual-lens-follows-theme](DG-599-visual-lens-follows-theme/item.md) — The visual lens follows a content theme's diagram roles · `planned`
-* [DG-600-theme-typeface-reaches-story](DG-600-theme-typeface-reaches-story/item.md) — Theme typeface reaches story slides · `planned`
 * [DG-601-search-one-word-20ms](DG-601-search-one-word-20ms/item.md) — Search: a one-word search in one transaction at 20 ms · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
@@ -592,6 +591,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-582-sharing-changes-turn-under-load](completed/DG-582-sharing-changes-turn-under-load/item.md) — Sharing changes get their turn under load · `done`
 * [DG-596-formula-language](completed/DG-596-formula-language/item.md) — One formula language for all Atlas assets · `done`
 * [DG-60-dialect-compatibility](completed/DG-60-dialect-compatibility/item.md) — YAML and API compatibility, migrations, and frozen corpus · `done`
+* [DG-600-theme-typeface-reaches-story](completed/DG-600-theme-typeface-reaches-story/item.md) — Theme typeface reaches story slides · `done`
 * [DG-61-product-ci](completed/DG-61-product-ci/item.md) — Managed contract, corpus, browser, and migration CI gates · `done`
 * [DG-64-security-hardening](completed/DG-64-security-hardening/item.md) — Managed threat model and cross-surface security hardening · `done`
 * [DG-65-data-classification-retention](completed/DG-65-data-classification-retention/item.md) — Data lifecycle, deletion recovery, and approved retention · `done`

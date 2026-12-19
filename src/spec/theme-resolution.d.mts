@@ -196,7 +196,12 @@ export function withUsableTypefaces(
   base?: BaseTheme,
 ): EffectiveTheme;
 export function mergeThemeLayers(
-  layers: { origin: string; layer: Record<string, unknown> }[],
+  layers: {
+    origin: string;
+    /** DG-600: a design layer's kind; a story design's family yields to a theme's files. */
+    kind?: string;
+    layer: Record<string, unknown>;
+  }[],
   base?: BaseTheme,
   nearest?: { name?: string; version?: string | null },
 ): EffectiveTheme;

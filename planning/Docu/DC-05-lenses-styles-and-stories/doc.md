@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Lenses, styles and stories"
 description: "Interaction, flow particles, story engine, style system and the technical and visual lens switch."
 tags: ["documentation", "DC-05"]
-timestamp: "2026-12-19T09:57:10Z"
+timestamp: "2026-12-19T10:23:33Z"
 status: "current"
 ---
 
@@ -1264,6 +1264,20 @@ Completed 2026-12-18. Roadmap item: [DG-581](/Roadmap/completed/DG-581-closing-b
 
 - `src/managed/document-export/designs/`
 - `server/managed/document-design.mjs`
+
+### DG-600 — Theme typeface reaches story slides
+
+Completed 2026-12-19. Roadmap item: [DG-600](/Roadmap/completed/DG-600-theme-typeface-reaches-story/item.md).
+
+**Shipped:** A theme's own uploaded typeface now draws on story slides even when the story design names a family without font files (the starter's Inter): per role, the design's family yields to the nearest theme layer's family when only that one has files; a design naming a family with files keeps it; themes without typefaces resolve byte-identically. Evidence: theme-resolution unit tests (2 fail without the fix), 50 reached unit files 590/590, walk themedDiagramWalk --render 64/64 (reader draws the private face, loaded; story server PDF embeds AtlasWalkFace).
+
+**Planned vs delivered:** Precedence chosen by the lead on 2026-12-19 (option B, design yields to the theme's files) instead of starters naming no family, which would have left existing copies on Inter and needed a schema change; cost: a design naming Inter on purpose over a theme with a face loses Inter for that role.; The live reader re-resolves the theme on each read, so published stories follow at once; stored PDFs and pictures change only when made again (lead decision 2026-12-19). Release-note text for the next release is in the item log.
+
+**Known gaps:** Stories have no offline HTML file; the published-view proof is the reader and the story server PDF.
+
+**Where the code lives:**
+
+- `src/spec/theme-resolution.mjs`
 
 ### DG-86 — Canvas entry, lens control and navigation
 

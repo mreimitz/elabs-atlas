@@ -16,6 +16,7 @@ import {
   selectPublication,
 } from "../../src/spec/theme-resolution.mjs";
 import { parseTheme } from "../../server/managed/theme.mjs";
+import { roleTypefaces } from "../../src/spec/theme-typefaces.mjs";
 import { dialectAliases } from "../../src/themes/base-theme-data.mjs";
 
 const fixture = (name) =>
@@ -524,6 +525,130 @@ test("a story design contributes its tokens as slide roles over its theme", () =
   );
   assert.equal(effective.light.roles["slide.ink"], "#545659");
   assert.deepEqual(effective.fonts, { display: "Inter", body: "Inter" });
+});
+
+// DG-600: a theme's own font files outrank a story design's family name.
+const FACE = `sha256:${"a".repeat(64)}`;
+const faced = (name, fonts, more = {}) => ({
+  theme: name,
+  version: "1.0.0",
+  extends: "corporate",
+  fonts,
+  typefaces: {
+    "Acme Sans": { files: [{ file: FACE, weight: 400, style: "normal" }] },
+  },
+  ...more,
+});
+const starterDeck = (theme, family = "Inter") => ({
+  template: "deck",
+  version: "1.0.0",
+  theme,
+  fonts: { family, weights: { regular: 400, bold: 600 } },
+});
+const storyOn = (themes, design) =>
+  resolveTheme(
+    { kind: "story", data: { template: "deck" } },
+    createDesignIndex({
+      themes: themes.map((t) => entry(t)),
+      storyDesigns: [entry(design)],
+    }),
+  ).effective;
+
+test("DG-600: a starter story design's Inter yields to the theme's uploaded family, role by role", () => {
+  const both = storyOn(
+    [corporate, faced("acme", { display: "Acme Sans", body: "Acme Sans" })],
+    starterDeck("acme"),
+  );
+  assert.deepEqual(both.fonts, { display: "Acme Sans", body: "Acme Sans" });
+  assert.equal(both.origin.fonts.body, "theme:acme");
+  assert.deepEqual(
+    roleTypefaces(both),
+    [
+      ["display", `atlas-face-${"a".repeat(16)}`],
+      ["body", `atlas-face-${"a".repeat(16)}`],
+    ],
+    "both roles draw the uploaded file",
+  );
+  // Only the role whose theme family has files moves; the other keeps the design's name.
+  const bodyOnly = storyOn(
+    [corporate, faced("acme", { display: "Inter v3", body: "Acme Sans" })],
+    starterDeck("acme"),
+  );
+  assert.deepEqual(bodyOnly.fonts, { display: "Inter", body: "Acme Sans" });
+  assert.equal(bodyOnly.origin.fonts.display, "design:deck");
+});
+
+test("DG-600: a design naming a family with files keeps it; without typefaces nothing moves", () => {
+  // On purpose: the design names a family the theme holds files for.
+  const chosen = storyOn(
+    [
+      corporate,
+      faced(
+        "acme",
+        { display: "Acme Sans", body: "Acme Sans" },
+        {
+          typefaces: {
+            "Acme Sans": {
+              files: [{ file: FACE, weight: 400, style: "normal" }],
+            },
+            "Acme Serif": {
+              files: [
+                {
+                  file: `sha256:${"b".repeat(64)}`,
+                  weight: 400,
+                  style: "normal",
+                },
+              ],
+            },
+          },
+        },
+      ),
+    ],
+    starterDeck("acme", "Acme Serif"),
+  );
+  assert.deepEqual(chosen.fonts, { display: "Acme Serif", body: "Acme Serif" });
+  assert.equal(chosen.origin.fonts.body, "design:deck");
+  // A theme whose family has no files: the design's name wins, as before.
+  const named = storyOn(
+    [corporate, { ...faced("acme", { body: "Brand Sans" }), typefaces: {} }],
+    starterDeck("acme"),
+  );
+  assert.deepEqual(named.fonts, { display: "Inter", body: "Inter" });
+  // Byte for byte: on a theme without typefaces the design layer's kind changes nothing.
+  const layers = [
+    {
+      origin: "design:deck",
+      kind: "story-template",
+      layer: { fonts: { display: "Inter", body: "Inter" } },
+    },
+    { origin: "theme:corporate", layer: corporate },
+  ];
+  assert.equal(
+    JSON.stringify(mergeThemeLayers(layers)),
+    JSON.stringify(
+      mergeThemeLayers(layers.map(({ kind: _kind, ...layer }) => layer)),
+    ),
+  );
+});
+
+test("DG-600: theme over theme is unchanged: a child theme's family wins over its parent's files", () => {
+  const effective = storyOn(
+    [
+      corporate,
+      faced("acme", { display: "Acme Sans", body: "Acme Sans" }),
+      {
+        theme: "acme-event",
+        version: "1.0.0",
+        extends: "acme",
+        fonts: { body: "Inter" },
+      },
+    ],
+    starterDeck("acme-event"),
+  );
+  // The nearest theme names Inter for body (no files): the design's Inter stays; display, which
+  // only the parent writes with files, moves.
+  assert.deepEqual(effective.fonts, { display: "Acme Sans", body: "Inter" });
+  assert.equal(effective.origin.fonts.body, "design:deck");
 });
 
 test("an embedded diagram takes its host's theme; a standalone one its own, else the tenant default", () => {

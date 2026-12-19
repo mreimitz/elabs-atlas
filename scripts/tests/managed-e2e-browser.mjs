@@ -87467,8 +87467,10 @@ async function themeDiagramLookChecks(
  * (DG-551). The step deletes what it made.
  *
  * DG-549 part 2: the theme also holds a font file of its own (a renamed copy of the repository's
- * Inter, tests/fixtures/fonts/, under the family `Walk Face`), named as both its fonts and as the
- * story design's family. The story's content draws through the file's private name, which the page
+ * Inter, tests/fixtures/fonts/, under the family `Walk Face`), named as both its fonts. DG-600: the
+ * story design keeps the starter's `family: Inter`, and the theme's file outranks that name (the
+ * look-less control design names `Walk Face` on purpose). The story's content draws through the
+ * file's private name, which the page
  * loads; the story's pad keeps the application's font; the published file loads the font offline
  * from its own bytes (F2, F5). Part 3: the document's PDF prints in that face, and the story's
  * server PDF (`--render`) embeds `AtlasWalkFace` (F2); then the theme moves its fonts to a family
@@ -87703,9 +87705,9 @@ async function themedDiagramWalk(origin, { admin, reader }) {
           readFileSync(TEMPLATE_STARTER, "utf8")
             .replace(/^template: corporate$/m, `template: ${designName}`)
             .replace(/^theme: corporate$/m, `theme: ${themeName}`)
-            .replace(/design\/deck-cover-(?:arcs|tiles)/g, "design/background")
-            // DG-549: a story design's family wins over its theme's, so it names the theme's own.
-            .replace(/^ {2}family: Inter$/m, "  family: Walk Face"),
+            .replace(/design\/deck-cover-(?:arcs|tiles)/g, "design/background"),
+          // DG-600: the design keeps the starter's `family: Inter`; the theme's own file outranks
+          // that name, so every story on it below draws the theme's face.
         ),
       );
       made.push(
@@ -87742,6 +87744,7 @@ async function themedDiagramWalk(origin, { admin, reader }) {
             .replace(/^template: corporate$/m, `template: ${lookless.design}`)
             .replace(/^theme: corporate$/m, `theme: ${lookless.theme}`)
             .replace(/design\/deck-cover-(?:arcs|tiles)/g, "design/background")
+            // DG-600: the control names the theme's family on purpose and keeps it.
             .replace(/^ {2}family: Inter$/m, "  family: Walk Face"),
         ),
       );
@@ -88059,6 +88062,15 @@ async function themedDiagramWalk(origin, { admin, reader }) {
           slideFaces.statuses.every((status) => status === "loaded") &&
           slideFaces.drawable,
         `${slideFamily} against ${FACE}; ${JSON.stringify(slideFaces)}`,
+      );
+      // DG-600: that design is the starter's, which names Inter; the theme's file outranks it.
+      const designFamily = /^ {2}family: (.+)$/m.exec(
+        readFileSync(TEMPLATE_STARTER, "utf8"),
+      )?.[1];
+      check(
+        `${who}: a story design that names the starter's Inter draws the theme's own font file instead (DG-600)`,
+        designFamily === "Inter" && slideFamily === FACE,
+        `design family ${designFamily}; slide ${slideFamily}`,
       );
       const padFamily = await admin.evaluate(
         () =>

@@ -47,6 +47,10 @@
  * - A story design contributes its `tokens` as `slide` roles and its `fonts.family` as both
  *   fonts; a document design its `overrides` (theme shapes); content may pass theme-shaped
  *   `overrides` of its own.
+ * - DG-600: a theme's own font files outrank a story design's family name. A font role the story
+ *   design writes with a family that has no files (every starter names Inter) takes the nearest
+ *   theme's family for that role when that family has files; a design naming a family that has
+ *   files keeps it. A theme without typefaces resolves exactly as before.
  *
  * Deciding late (DG-547)
  * - A caller whose readability decisions are expensive (the server's `publication.read`) need not
@@ -83,6 +87,7 @@ import {
   ROLE_FOLLOWS,
 } from "../themes/extension-defaults.mjs";
 import { compareVersions, parseVersion, versionMajor } from "./semver.mjs";
+import { typefaceName } from "./theme-typefaces.mjs";
 
 export const SCHEMES = Object.freeze(["light", "dark"]);
 /** The shipped base theme's name. */
@@ -538,12 +543,39 @@ export function mergeThemeLayers(
     };
   }
 
-  // Fonts: a written family, else the default custom property (light and dark agree).
+  // Typefaces (DG-549): by family, the nearest whole, like artwork; null retires a family (it is
+  // drawn as the edition draws it). Present only when a layer names one, so a theme without
+  // typefaces resolves exactly as before. Merged before the fonts, which consult them (DG-600).
+  if (list.some(({ layer }) => isObject(layer.typefaces))) {
+    out.typefaces = {};
+    origin.typefaces = {};
+    for (const { origin: from, layer } of [...list].reverse())
+      for (const [family, face] of Object.entries(
+        isObject(layer.typefaces) ? layer.typefaces : {},
+      ))
+        if (face === null || isObject(face)) {
+          out.typefaces[family] = face === null ? null : structuredClone(face);
+          origin.typefaces[family] = from;
+        }
+  }
+  const hasFiles = (family) =>
+    typeof family === "string" &&
+    isObject(out.typefaces) &&
+    Object.hasOwn(out.typefaces, family) &&
+    typefaceName(out.typefaces[family]) !== null;
+  // Fonts: a written family, else the default custom property (light and dark agree). DG-600
+  // (lead 2026-12-19): a theme's own files outrank a story design's family name. A role a story
+  // design writes with a family that has no files takes the nearest other layer's family for that
+  // role when that family has files; a design naming a family with files (the only way a design
+  // draws one beyond the edition's) keeps it. Without typefaces nothing moves.
   out.fonts = {};
   for (const role of Object.keys(base.defaults.fonts ?? {})) {
-    const hit = list.find(
-      ({ layer }) => typeof layer.fonts?.[role] === "string",
-    );
+    const writes = ({ layer }) => typeof layer.fonts?.[role] === "string";
+    let hit = list.find(writes);
+    if (hit?.kind === "story-template" && !hasFiles(hit.layer.fonts[role])) {
+      const theme = list.find((l) => l.kind !== "story-template" && writes(l));
+      if (theme && hasFiles(theme.layer.fonts[role])) hit = theme;
+    }
     if (hit) {
       out.fonts[role] = hit.layer.fonts[role];
       origin.fonts[role] = hit.origin;
@@ -588,21 +620,6 @@ export function mergeThemeLayers(
         out.artwork[slug] = structuredClone(piece);
         origin.artwork[slug] = from;
       }
-  // Typefaces (DG-549): by family, the nearest whole, like artwork; null retires a family (it is
-  // drawn as the edition draws it). Present only when a layer names one, so a theme without
-  // typefaces resolves exactly as before.
-  if (list.some(({ layer }) => isObject(layer.typefaces))) {
-    out.typefaces = {};
-    origin.typefaces = {};
-    for (const { origin: from, layer } of [...list].reverse())
-      for (const [family, face] of Object.entries(
-        isObject(layer.typefaces) ? layer.typefaces : {},
-      ))
-        if (face === null || isObject(face)) {
-          out.typefaces[family] = face === null ? null : structuredClone(face);
-          origin.typefaces[family] = from;
-        }
-  }
   // The diagram look (DG-550): each lens's fields nearest first, over the base's own look.
   // Present only when a layer or the base writes one, so a theme without a look resolves
   // exactly as before.
@@ -1079,6 +1096,8 @@ export function resolveTheme(subject, index, options = {}) {
   if (design)
     layers.push({
       origin: `design:${design.name}`,
+      // DG-600: the merge tells a story design's family from a theme's.
+      kind: design.kind,
       layer: designLayer(design.kind, design.manifest),
     });
   if (!themeLink && kind !== "theme" && defaultTheme)

@@ -3777,11 +3777,15 @@ try {
   // Other background pieces under the whole width: on their anchor's side too. `slide-agenda-c` is
   // a solid band whose viewBox says nothing of its shape, so its width is what is asserted.
   const FLUSH = ["slide-agenda-c", "wash-corner", "slide-appendix"];
+  // DG-606: the system's Artwork page draws each catalog piece as a card, `catalog:<slug>`, through
+  // the same tile drawing (lead decision 2026-12-20); its picture's box is what is measured.
   const tilesOf = (page, slugs) =>
     page.evaluate((ids) => {
       const tiles = {};
       for (const id of ids) {
-        const image = document.querySelector(`[data-artwork="${id}"] img`);
+        const image = document.querySelector(
+          `[data-artwork-card="catalog:${id}"] img`,
+        );
         const tile = image.parentElement.getBoundingClientRect();
         const box = image.getBoundingClientRect();
         tiles[id] = {
@@ -3807,7 +3811,7 @@ try {
           hash: sectionHash("artwork"),
           viewport,
         });
-        await page.locator("[data-artwork] img").first().waitFor();
+        await page.locator("[data-artwork-card] img").first().waitFor();
         const tiles = await tilesOf(page, [...PANELS, ...FLUSH]);
         for (const id of PANELS) {
           const drawn = tiles[id].width / tiles[id].height;
@@ -3850,7 +3854,7 @@ try {
         // A contrail lands as every slide draws it: .82 of the width on the light ground, along
         // the top, flush right, mirrored so its dense end is at that side.
         const contrail = await page
-          .locator('[data-artwork="slide-contrail-top"]')
+          .locator('[data-artwork-card="catalog:slide-contrail-top"]')
           .evaluate((node) => {
             const image = node.querySelector("img");
             const tile = image.parentElement.getBoundingClientRect();

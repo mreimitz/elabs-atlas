@@ -496,6 +496,59 @@ test("waiting stays active through private navigation and resumes only on an exp
   tab.session.dispose();
 });
 
+test("DG-291: a step that finishes in its own task posts the audience frame before the presenter view hears of it, never busy", async () => {
+  const tab = presenter();
+  await tab.session.start();
+  const heard = [];
+  const stop = tab.session.subscribe(() =>
+    heard.push({
+      busy: tab.session.snapshot().busy,
+      frames: tab.frames.length,
+    }),
+  );
+  try {
+    for (const press of [
+      () => tab.session.continue(),
+      () => tab.session.back(),
+    ]) {
+      const before = tab.frames.length;
+      const from = heard.length;
+      await press();
+      const step = heard.slice(from);
+      assert.ok(step.length > 0, "the presenter view hears of the step");
+      assert.ok(
+        step.every((call) => !call.busy),
+        "a step that never waits shows no busy state",
+      );
+      assert.ok(
+        step[0].frames > before,
+        "the audience frame is posted before the presenter view renders",
+      );
+    }
+  } finally {
+    stop();
+    tab.session.dispose();
+  }
+});
+
+test("DG-291: a step whose scene is still loading shows the busy state until it arrives", async () => {
+  const tab = presenter({ held: ["s-evidence"] });
+  await tab.session.start();
+  const navigating = tab.session.show("s-evidence");
+  try {
+    await tab.loading("s-evidence");
+    await settled();
+    assert.equal(tab.session.snapshot().busy, true);
+    tab.release("s-evidence");
+    await navigating;
+    assert.equal(tab.session.snapshot().busy, false);
+    assert.equal(tab.session.snapshot().state.node, "s-evidence");
+  } finally {
+    tab.release("s-evidence");
+    tab.session.dispose();
+  }
+});
+
 test("waiting enabled while the selected scene loads pauses it before publishing its frame", async () => {
   const tab = presenter({ held: ["s-evidence"] });
   await tab.session.start();

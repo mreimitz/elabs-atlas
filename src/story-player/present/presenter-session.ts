@@ -507,12 +507,19 @@ export function createPresenterSession(
       if (!planStep) return;
       const { operation, meaning, edgeId, key } = planStep;
       busy = true;
-      changed();
+      // DG-291: the busy state is shown only when the step outlasts its own task (a scene
+      // still loading). Shown at once, it rendered the whole presenter view between the key
+      // and the frame the audience waits for, on every step, beats included.
+      const showBusy = setTimeout(changed, 0);
       const previous = state;
       const target = operation(undefined).node;
       const left = containers.get(previous.node) ?? null;
       if (target !== previous.node) scenes.prepare(left, container(target));
-      state = await navigate(runtime, nav, state, operation);
+      try {
+        state = await navigate(runtime, nav, state, operation);
+      } finally {
+        clearTimeout(showBusy);
+      }
       if (disposed || ended || unavailable) return;
       motion = null;
       if (previous.node !== state.node) {

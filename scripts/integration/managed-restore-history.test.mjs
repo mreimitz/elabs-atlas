@@ -399,8 +399,46 @@ test("releases, approvals and proposals come back as they were, and nobody reads
   await decide(owner, await w.propose(author, flow), "reject");
   await w.save(author, flow, drawing("Flow", "d"));
   await decide(author, await w.propose(author, flow), "withdraw");
-  await w.propose(author, flow);
+  const asked = await w.propose(author, flow);
   await w.save(author, flow, drawing("Flow", "e"));
+  // DG-572 C3c: a comment thread made while reviewing the open proposal, and one on the text.
+  const thread = async (proposalId, body) => {
+    const id = randomUUID();
+    await w.db.query(
+      `INSERT INTO comment_threads(id,document_id,proposal_id,anchor,anchor_label,revision_id,mode,created_by,created_at,status)
+       SELECT $1,d.id,$3,$4,'a',d.head_revision_id,'comment',$5,now(),'open' FROM documents d WHERE d.id=$2`,
+      [
+        id,
+        flow,
+        proposalId,
+        { kind: "element", elementId: "a" },
+        author.actor.id,
+      ],
+    );
+    await w.db.query(
+      "INSERT INTO comment_entries(id,thread_id,author_id,body,mentions,created_at) VALUES($1,$2,$3,$4,'{}'::uuid[],now())",
+      [randomUUID(), id, author.actor.id, body],
+    );
+    return id;
+  };
+  const onProposal = await thread(asked.id, "On the proposal"),
+    onText = await thread(null, "On the text");
+  const threads = async () =>
+    (
+      await w.db.query(
+        `SELECT t.id,t.document_id,t.proposal_id,t.anchor,t.created_by,t.status,
+           (SELECT json_agg(json_build_object('author',e.author_id,'body',e.body)) FROM comment_entries e WHERE e.thread_id=t.id) AS entries
+         FROM comment_threads t ORDER BY t.id`,
+      )
+    ).rows;
+  const threadsBefore = await threads();
+  assert.deepEqual(
+    threadsBefore.map((r) => [r.id, r.proposal_id]).sort(),
+    [
+      [onProposal, asked.id],
+      [onText, null],
+    ].sort(),
+  );
   // Its newest version is its release.
   const still = await draw(author, brand.id, "Still");
   ok(await w.publish(still));
@@ -450,6 +488,12 @@ test("releases, approvals and proposals come back as they were, and nobody reads
     openProposals: 1,
   });
   assert.equal(historyOf(applied, still).keepsNewestVersion, true);
+  // The thread made while reviewing the proposal comes back with it, as it was.
+  assert.deepEqual(await threads(), threadsBefore);
+  const detailsOf = (report, id) =>
+    report.items.find((i) => i.sourceDocumentId === id).details;
+  assert.equal(detailsOf(applied, flow).comments, 2);
+  assert.equal(detailsOf(applied, flow).commentsLeftOut ?? 0, 0);
   // Ada's copy comes back by itself, so no draft comes back beside the release: the report leaves
   // a count of none out.
   assert.equal(historyOf(applied, joint).draftsBeside, undefined);
@@ -494,6 +538,13 @@ test("releases, approvals and proposals come back as they were, and nobody reads
     (await w.get(stranger, `/api/v1/documents/${flow}`)).status,
     404,
   );
+  // Without its proposal, the thread made while reviewing it stays out and is counted.
+  assert.deepEqual(
+    (await threads()).map((r) => [r.id, r.proposal_id]),
+    [[onText, null]],
+  );
+  assert.equal(detailsOf(bare, flow).comments, 1);
+  assert.equal(detailsOf(bare, flow).commentsLeftOut, 1);
 
   // A backup an older release made names no creation dates: each document is dated to the
   // restore. The round trip above showed that a newer one keeps them.

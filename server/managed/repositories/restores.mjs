@@ -200,17 +200,19 @@ export function restoreRepositories(tx) {
       /**
        * DG-572: one comment thread as the backup has it, on `revisionId`, the created document's
        * first version. It names no publication: those are not restored with it, and a thread
-       * without one is read by fewer people, never more.
+       * without one is read by fewer people, never more. `proposalId` is the proposal it was made
+       * while reviewing, null for most; the restore names one only when it is here (C3c).
        */
       async commentThread(t) {
         tx.write();
         await tx.query(
           `INSERT INTO comment_threads
              (id, document_id, anchor, anchor_label, revision_id, mode, patch, status, created_by, created_at,
-              resolved_by, resolved_at, resolved_note, resolved_revision_id, orphaned, orphaned_revision_id)
+              resolved_by, resolved_at, resolved_note, resolved_revision_id, orphaned, orphaned_revision_id,
+              proposal_id)
            VALUES($1,$2,$3::jsonb,$4,$5,$6,$7::jsonb,$8,$9,$10,$11,$12,$13,
                   CASE WHEN $11::uuid IS NULL THEN NULL ELSE $5::uuid END,$14,
-                  CASE WHEN $14::boolean THEN $5::uuid ELSE NULL END)`,
+                  CASE WHEN $14::boolean THEN $5::uuid ELSE NULL END,$15)`,
           [
             t.id,
             t.documentId,
@@ -226,6 +228,7 @@ export function restoreRepositories(tx) {
             t.resolvedAt,
             t.resolvedNote,
             t.orphaned,
+            t.proposalId ?? null,
           ],
         );
       },

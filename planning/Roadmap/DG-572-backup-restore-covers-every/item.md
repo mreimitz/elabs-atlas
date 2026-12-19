@@ -21,7 +21,7 @@ DG-80 delivered backups, a restore tool and a restore job for documents and thei
 ## Milestones
 
 - [x] Full review-history export in the backup
-- [ ] A restore tool covering blocks, images, comments, tags, publications, proposals, folder requests and theme artwork
+- [x] A restore tool covering blocks, images, comments, tags, publications, proposals, folder requests and theme artwork
 - [ ] Restore and import of charts, stories and whiteboards, including an owned chart's parent link
 - [x] The recovery-test alert from DG-81: a missed or failed restore test alerts the named recipients
 

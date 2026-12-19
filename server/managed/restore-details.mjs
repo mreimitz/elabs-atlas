@@ -157,7 +157,7 @@ function threadsOf(value) {
       id: uuid(t.id),
       anchor: object(t.anchor),
       anchorLabel: text(t.anchorLabel),
-      onProposal: uuidOrNull(t.proposalId) !== null,
+      proposalId: uuidOrNull(t.proposalId),
       mode: text(t.mode),
       patch: t.patch === null ? null : object(t.patch),
       status: text(t.status),
@@ -451,14 +451,12 @@ export async function storedDetails(tx, pairs) {
 /** The people the comments of `d` name; which of them this server knows decides what returns. */
 export const peopleOfDetails = (d) => [
   ...new Set(
-    d.threads
-      .filter((t) => !t.onProposal)
-      .flatMap((t) => [
-        t.createdBy,
-        ...(t.resolvedBy ? [t.resolvedBy] : []),
-        ...t.entries.flatMap((e) => [e.authorId, ...e.mentions]),
-        ...t.participants.map((p) => p.subjectId),
-      ]),
+    d.threads.flatMap((t) => [
+      t.createdBy,
+      ...(t.resolvedBy ? [t.resolvedBy] : []),
+      ...t.entries.flatMap((e) => [e.authorId, ...e.mentions]),
+      ...t.participants.map((p) => p.subjectId),
+    ]),
   ),
 ];
 
@@ -469,7 +467,9 @@ export const peopleOfDetails = (d) => [
  * version of a live one is taken from that document's own backed-up version,
  * which still carries its blocks. `summary` (counts, only those that are not
  * zero; null when there is nothing to say) goes into the report and the plan
- * digest.
+ * digest. `proposals` are the ids of the proposals for this document that are
+ * there once its history is written (DG-572 C3c): a thread made while
+ * reviewing a proposal comes back only with it, else it is left out and counted.
  */
 export function planRestoreDetails({
   local,
@@ -479,6 +479,7 @@ export function planRestoreDetails({
   known,
   create,
   ownVersion,
+  proposals = new Set(),
 }) {
   // A picture is usable when it is stored with the backed-up bytes, or the backup has them. An
   // id that stands for other bytes here is never linked: its readers would see another picture.
@@ -511,9 +512,10 @@ export function planRestoreDetails({
     picturesLeft = 0;
   if (create)
     for (const t of d.threads) {
-      const entries = t.onProposal
-        ? []
-        : t.entries.filter((e) => known.has(e.authorId));
+      const entries =
+        t.proposalId === null || proposals.has(t.proposalId)
+          ? t.entries.filter((e) => known.has(e.authorId))
+          : [];
       if (!known.has(t.createdBy) || !entries.length) {
         left += t.entries.length;
         continue;

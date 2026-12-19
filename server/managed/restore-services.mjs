@@ -941,7 +941,8 @@ export function createRestoreServices(config) {
       if (!facts.existing)
         for (const id of peopleOfDetails(details))
           if (await personKnown(id)) known.add(id);
-      facts.details = planRestoreDetails({
+      // Kept to plan again once the history says which proposals are there (assignHistory).
+      facts.detailsInput = {
         local: l,
         details,
         commentPictures: backed.commentPictures,
@@ -949,7 +950,8 @@ export function createRestoreServices(config) {
         known,
         create: !facts.existing,
         ownVersion: facts.existing?.sourceRevisionPresent === true,
-      });
+      };
+      facts.details = planRestoreDetails(facts.detailsInput);
     }
     return out;
   }
@@ -1501,6 +1503,12 @@ export function createRestoreServices(config) {
         id = l.sourceDocumentId,
         own = history.documents.get(id) ?? null;
       run.history = own;
+      // DG-572 C3c: a comment thread on a proposal comes back with that proposal only.
+      if (run.facts?.detailsInput)
+        run.facts.details = planRestoreDetails({
+          ...run.facts.detailsInput,
+          proposals: new Set(own?.threadProposals ?? []),
+        });
       run.historyReport = besideRelease(
         history,
         id,

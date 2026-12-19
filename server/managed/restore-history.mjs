@@ -550,8 +550,10 @@ export const HISTORY_OF_ANOTHER = "the-document-does-not-come-back-as-it-was";
  * document their release is of); for each fresh document the fresh documents
  * that must be there with or before it; and what each document gets:
  * `{revisionIds, origin, head, publishedAs, publicationId, publications, proposals,
- * openProposals, leftOut}`, where `head` is what its newest version is reviewed against, and
- * `head.kept` says that the version it showed is itself in this history: it stays the newest,
+ * openProposals, threadProposals, leftOut}`, where `threadProposals` are the ids of its
+ * proposals that are there afterwards, written now or here for it already (C3c: the comment
+ * threads made while reviewing them come back), `head` is what its newest version is reviewed
+ * against, and `head.kept` says that the version it showed is itself in this history: it stays the newest,
  * with its author and date, and no version is added for the restore. `wanted` is the documents
  * whose own history something left out needs: with them in the same restore it may come back.
  */
@@ -1015,6 +1017,14 @@ export function planRestoreHistory({ history, fresh, here }) {
       publications: published.written,
       proposals: proposed.written,
       openProposals: open.written,
+      threadProposals: proposals
+        .filter(
+          (p) =>
+            p.targetDocumentId === id &&
+            (written.has(`proposal ${p.proposalId}`) ||
+              here.proposals.get(p.proposalId)?.targetDocumentId === id),
+        )
+        .map((p) => p.proposalId),
       leftOut: {
         publications: reasons(published.leftOut),
         proposals: reasons(proposed.leftOut),

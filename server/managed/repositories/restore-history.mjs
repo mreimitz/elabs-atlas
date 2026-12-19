@@ -88,7 +88,7 @@ export function restoreHistoryRepositories(tx) {
           revisionIds,
         );
         const proposals = await rowsOf(
-          "SELECT id,status FROM proposals WHERE id=ANY($1::uuid[])",
+          "SELECT id,status,target_document_id FROM proposals WHERE id=ANY($1::uuid[])",
           proposalIds,
         );
         return {
@@ -109,7 +109,12 @@ export function restoreHistoryRepositories(tx) {
               { documentId: r.document_id, contentHash: r.content_hash },
             ]),
           ),
-          proposals: new Map(proposals.map((r) => [r.id, r.status])),
+          proposals: new Map(
+            proposals.map((r) => [
+              r.id,
+              { status: r.status, targetDocumentId: r.target_document_id },
+            ]),
+          ),
           people: new Set(people.map((r) => r.id)),
           documents: new Set(documents.map((r) => r.id)),
           trashed: new Set(

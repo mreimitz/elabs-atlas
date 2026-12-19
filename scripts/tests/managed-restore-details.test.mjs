@@ -379,6 +379,26 @@ test("comments: under their own author or not at all", async () => {
   });
   // A live document keeps its own comments.
   assert.deepEqual(plan(read, { create: false }).threads, []);
+  // DG-572 C3c: the thread on a proposal comes back with that proposal, naming it; with another
+  // proposal there instead it stays out.
+  const withIt = plan(read, { proposals: new Set([id(70)]) });
+  assert.deepEqual(
+    withIt.threads.map((t) => [t.id, t.proposalId]),
+    [
+      [id(50), null],
+      [id(52), id(70)],
+      [id(53), null],
+    ],
+  );
+  assert.deepEqual(withIt.summary, {
+    comments: 4,
+    commentsLeftOut: 3,
+    picturesMissing: 1,
+  });
+  assert.deepEqual(
+    plan(read, { proposals: new Set([id(71)]) }).summary,
+    p.summary,
+  );
 });
 
 test("Media and tags come back on a new document only, folders before what they hold", async () => {

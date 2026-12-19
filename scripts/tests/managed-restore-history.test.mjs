@@ -351,6 +351,8 @@ test("releases come back in their order, each after its text, proposal and appro
   assert.equal(d.proposals, 3);
   assert.equal(d.openProposals, 0);
   assert.deepEqual(d.leftOut, { publications: {}, proposals: {} });
+  // C3c: the threads made while reviewing these proposals come back with them.
+  assert.deepEqual(d.threadProposals, [id(100), id(101), id(102)]);
   assert.equal(p.documents.get(id(301)).head.targetId, DOC);
   assert.deepEqual(p.wanted, []);
 });
@@ -447,6 +449,20 @@ test("one release that cannot stand leaves out every release, with the reason", 
     proposals: { [HISTORY_REASONS.person]: 3 },
   });
   assert.ok(!p.steps.some((s) => ["proposal", "publication"].includes(s.kind)));
+  // C3c: so their comment threads stay out, unless the proposal is here for this document.
+  assert.deepEqual(d.threadProposals, []);
+  const here = (targetDocumentId) => ({
+    proposals: new Map([[id(101), { status: "approved", targetDocumentId }]]),
+  });
+  assert.deepEqual(
+    (await plan([r], { here: here(DOC) })).documents.get(DOC).threadProposals,
+    [id(101)],
+  );
+  assert.deepEqual(
+    (await plan([r], { here: here(id(77)) })).documents.get(DOC)
+      .threadProposals,
+    [],
+  );
 });
 
 test("a release whose record is incomplete is never made up", async () => {

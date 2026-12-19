@@ -24,7 +24,7 @@
  *     fit: data | all             # frame the regions that have data (default), or the layer
  *
  * Exports
- * - `MAP_FORM`, `MAP_EDITION`, `MAP_BORDERS_SHIPPED`, `MAP_LATER`, `MAP_SCALES`, `MAP_LABELS`, `MAP_INSETS`, `MAP_FITS`,
+ * - `MAP_FORM`, `MAP_EDITION`, `MAP_SCALES`, `MAP_LABELS`, `MAP_INSETS`, `MAP_FITS`,
  *   `MAP_LIMITS`, `MAP_LAYER_PATTERN`, `MAP_FIELDS`.
  * - `checkMap(report, map, segments, context, tools)` the diagnostics of `map`.
  * - `normalMap(map)` the map with its defaults; `plainMap(map)` as written back.
@@ -38,14 +38,6 @@ export const MAP_FORM = "filled-map";
  * map-boundaries.mjs). A later edition is added beside it; a map keeps the edition it names.
  */
 export const MAP_EDITION = 1;
-/**
- * Whether Atlas serves border layers yet. Until it does, a filled map is a valid chart but draws
- * no regions, the Create window leaves the form out, and MCP's `contract` lists it as coming,
- * with `MAP_LATER` as the reason (owner condition for DG-566 landing A: MCP stays level with the
- * screen). The landing that ships the layers turns it on.
- */
-export const MAP_BORDERS_SHIPPED = false;
-export const MAP_LATER = "draws once border layers ship";
 export const MAP_SCALES = Object.freeze(["steps", "continuous"]);
 export const MAP_LABELS = Object.freeze(["auto", "off"]);
 export const MAP_INSETS = Object.freeze(["off", "locator"]);

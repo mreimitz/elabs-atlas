@@ -49,7 +49,6 @@
 * [Chart checks](DG-561-chart-checks/) - Browse chart checks.
 * [Chart devices: panels, reference marks, emphasis and computed text](DG-563-chart-devices/) - Browse chart devices: panels, reference marks, emphasis and computed text.
 * [Driver trees and hierarchy charts](DG-565-chart-driver-tree/) - Browse driver trees and hierarchy charts.
-* [Map charts](DG-566-chart-map-form/) - Browse map charts.
 * [Combine a stale whiteboard proposal](DG-567-whiteboard-stale-proposal-combine/) - Browse combine a stale whiteboard proposal.
 * [Backup restore covers every content kind](DG-572-backup-restore-covers-every/) - Browse backup restore covers every content kind.
 * [Convert service image in every release](DG-578-convert-service-image-in/) - Browse convert service image in every release.

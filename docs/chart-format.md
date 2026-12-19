@@ -417,27 +417,32 @@ chart of form `filled-map` only (elsewhere `bad-encoding`): regions coloured by 
 column names the regions, by code or by name as the layer knows them; the first `y` column is the
 value that colours each region. Every key is optional.
 
-| Key       | Values                                                   | Default                                                 |
-| --------- | -------------------------------------------------------- | ------------------------------------------------------- |
-| `layer`   | `world`, or a country's ISO 3166-1 alpha-3 code          | `world`: the countries; a code: its first-level regions |
-| `edition` | the border edition the map is drawn on                   | the newest (1); always written back                     |
-| `scale`   | `steps` or `continuous`                                  | `steps`                                                 |
-| `steps`   | 2 to 7 colours of a stepped scale                        | 5                                                       |
-| `breaks`  | a stepped scale's own bounds, ascending, 1 to 6          | even steps; with `breaks`, `steps` is left out          |
-| `symbols` | a number column: a circle on each region, sized by it    | none                                                    |
-| `labels`  | `auto` (region names where they fit) or `off`            | `auto`                                                  |
-| `inset`   | `off` or `locator` (a small map of where the layer lies) | `off`                                                   |
-| `fit`     | `data` (frame the regions with data) or `all`            | `data`                                                  |
+| Key       | Values                                                         | Default                                                 |
+| --------- | -------------------------------------------------------------- | ------------------------------------------------------- |
+| `layer`   | `world`, or a country's ISO 3166-1 alpha-3 code                | `world`: the countries; a code: its first-level regions |
+| `edition` | the border edition the map is drawn on                         | the newest (1); always written back                     |
+| `scale`   | `steps` or `continuous`                                        | `steps`                                                 |
+| `steps`   | 2 to 7 colours of a stepped scale                              | 5                                                       |
+| `breaks`  | a stepped scale's own bounds, ascending, 1 to 6                | even steps; with `breaks`, `steps` is left out          |
+| `symbols` | a number column: a circle on each region, sized by it          | none                                                    |
+| `labels`  | `auto` (names of regions with data, where they fit) or `off`   | `auto`                                                  |
+| `inset`   | `off` or `locator` (a small map of where the layer lies)       | `off`                                                   |
+| `fit`     | `data` (frame the main body of each region with data) or `all` | `data`                                                  |
 
 A note stands at a region with `at: { x: <region> }`; it is the only mark a map takes. An
 emphasis pick of `x` values, or a rule, sets regions apart with stripes, and a walkthrough step
 that sets regions apart zooms to them. On a phone the key sits under the map and the notes become
-a numbered key; regions without data are hatched. A published page carries the one border layer
+a numbered key; regions without data are a flat grey. With `fit: data` a region's far parts (French
+Guiana for France, the Caribbean islands for the Netherlands) do not widen the frame; they are
+still drawn, cropped by the edge. A published page carries the one border layer
 its map draws, so it asks no server.
 
-**Not drawn yet.** Atlas does not serve border layers yet: a filled map is accepted, checked and
-written back, and in their place it shows "The borders for this map are not available yet." The
-Create window and MCP's `contract` list the form as coming until the layers ship.
+**Borders.** Atlas serves one border layer for the world (its countries and the disputed areas
+Natural Earth keeps apart, such as Kosovo, Northern Cyprus, Somaliland and Kashmir, each a region
+of its own) and one for each of 125 countries (its first-level regions), all from Natural Earth
+5.1.2 and drawn on its de facto lines; no other viewpoint is offered. Every map says so in a line
+under it, "Borders: Natural Earth (de facto lines)", which the author cannot remove. A layer that
+Atlas does not serve shows "The borders for this map are not available yet." in place of the map.
 
 ```yaml
 form: filled-map

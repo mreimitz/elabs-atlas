@@ -7,7 +7,7 @@
  *   them), the first value column colours it, the map's `symbols` column sizes a symbol on it.
  * - The scale: `steps` classes of equal width, the author's `breaks`, or a continuous ramp.
  * - The key sits beside the map, below it on a phone and in a text column. A region without data
- *   is hatched by the library.
+ *   is a flat muted grey (chart-map-view.tsx).
  * - What the emphasis sets apart (a picked place, or the place a rule finds) is striped; on a
  *   walkthrough step the map also zooms to it.
  * - A note (`at.x`, the region) is drawn at a point inside its region; on a phone the library
@@ -149,6 +149,9 @@ export function mapDrawing(whole, options = {}) {
     rows,
     notes,
     unavailable: words.mapBorders,
+    // The owner's condition for shipping borders (2026-12-18): every map names their source and
+    // viewpoint; `{source}` and `{viewpoint}` come from the border file itself.
+    borderSource: words.mapBorderSource,
     // The key names the stripes on what the emphasis sets apart.
     apartLabel:
       words.emphasised.charAt(0).toUpperCase() + words.emphasised.slice(1),

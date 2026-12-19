@@ -37,7 +37,7 @@ export async function fetchChartTemplate(
 /**
  * `theme`: the stored theme name the page is drawn in. DG-566: a filled map's page carries the one
  * border layer it draws (`loadBorders` fetches it); a layer that is not served is left out and the
- * page says the borders are not available yet.
+ * page says its borders are not available yet.
  */
 export async function chartHtml(
   chart: Chart,

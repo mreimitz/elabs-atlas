@@ -20,7 +20,10 @@ import {
   CHART_CHECK_LIMITS,
   CHART_CHECK_SEVERITIES,
   checkChart,
+  mapRegionFindings,
 } from "../../src/chart/chart-checks.mjs";
+import { mapRowValues } from "../../src/chart/chart-map-model.mjs";
+import { matchMapRegions } from "../../src/geography/match-map-regions.ts";
 import {
   SIMULATED_VISIONS,
   VISION_MATRICES,
@@ -141,15 +144,29 @@ test("every check has an id, a group, a severity from the list and words for the
   );
 });
 
-test("the starters pass every check", () => {
+test("the starters pass every check, the map's rows against the world borders Atlas serves", () => {
+  // DG-566: the shipped world layer, as the editor loads it for the map starter's check.
+  const world = JSON.parse(
+    readFileSync(
+      new URL(
+        "../../public/assets/map-boundaries/v1/world.json",
+        import.meta.url,
+      ),
+      "utf8",
+    ),
+  );
   for (const [name, text] of Object.entries({
     ...CHART_STARTERS,
     ...CHART_FORM_STARTERS,
     ...CHART_CARD_STARTERS,
   })) {
     const { chart } = loadChart(text);
+    const regions =
+      chart.form === "filled-map"
+        ? mapRegionFindings(matchMapRegions(world, mapRowValues(chart)))
+        : undefined;
     assert.deepEqual(
-      checkChart(chart, { palette: CLEAR }),
+      checkChart(chart, { palette: CLEAR, regions }),
       { results: [], notRun: [] },
       name,
     );

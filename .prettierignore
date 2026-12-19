@@ -22,6 +22,9 @@ planning/
 workspace/
 catalog/
 
+# Generated map border layers (src/geography/README.md): compact on purpose, never edited by hand.
+public/assets/map-boundaries/
+
 # Append-only evidence.
 docs/findings/
 

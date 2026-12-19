@@ -112,8 +112,7 @@ import { markKinds } from "../../src/spec/chart-values.mjs";
  *   column per `y` column). The format checks it whole.
  * - `{op: "setMap", map}` (DG-566): a filled map's settings as the format writes them (`layer`,
  *   `edition`, `scale`, `steps`, `breaks`, `symbols`, `labels`, `inset`, `fit`), replacing the
- *   ones the chart has; null for the defaults. Refused on another form. The map draws once
- *   border layers ship.
+ *   ones the chart has; null for the defaults. Refused on another form.
  *
  * DG-559, the data table; a column is named by its key, and a row holds one cell per column
  * without a formula, as in the text. A card chart has no roles, language or column formats: its

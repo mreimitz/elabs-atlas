@@ -120,6 +120,76 @@ test("a chart of cards is printed only when its late parts stand", async () => {
   assert.deepEqual(seen, { sheet: true, left: 0, late: true });
 });
 
+test("a filled map is printed only once its borders have loaded, with their source under it", async () => {
+  // DG-566: the editor loads the border layer; the print waits for it.
+  const square = (id, at) => ({
+    type: "Feature",
+    id,
+    properties: { id, name: id, isoA3: id },
+    geometry: {
+      type: "Polygon",
+      coordinates: [
+        [
+          [at, 40],
+          [at + 5, 40],
+          [at + 5, 45],
+          [at, 45],
+          [at, 40],
+        ],
+      ],
+    },
+  });
+  const layer = {
+    type: "FeatureCollection",
+    features: [square("DEU", 8), square("FRA", 0)],
+    source: { name: "Natural Earth", tag: "v5.1.2", viewpoint: "de facto" },
+  };
+  const { fetch } = globalThis;
+  globalThis.fetch = () =>
+    new Promise((resolve) =>
+      setTimeout(
+        () => resolve(new Response(JSON.stringify(layer), { status: 200 })),
+        1_000,
+      ),
+    );
+  try {
+    const chart = chartFrom({
+      chart: 1,
+      title: "Sales by country",
+      form: "filled-map",
+      data: {
+        columns: [
+          { key: "country", type: "text" },
+          { key: "sales", type: "number" },
+        ],
+        rows: [
+          ["DEU", 40],
+          ["FRA", 25],
+        ],
+      },
+      encoding: { x: "country", y: ["sales"] },
+      parts: [{ id: "chart", kind: "chart", width: "full" }],
+    });
+    const seen = await atPrint(
+      chart,
+      { width: "full", theme: "light" },
+      () => ({
+        regions:
+          stage().querySelectorAll('[data-part="chart-map"] svg path').length >
+          0,
+        borders: stage().querySelector('[data-part="chart-map-borders"]')
+          ?.textContent,
+      }),
+    );
+    assert.deepEqual(seen, {
+      regions: true,
+      borders: "Borders: Natural Earth (de facto lines)",
+    });
+  } finally {
+    globalThis.fetch = fetch;
+  }
+});
+
 test("the print is recorded once the chart is drawn and before the dialog opens", async () => {
   const order = [];
   await atPrint(

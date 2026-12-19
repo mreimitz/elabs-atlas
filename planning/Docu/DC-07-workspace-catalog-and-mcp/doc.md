@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Workspace, catalog and MCP"
 description: "Local workspace and catalog services, examples and templates, the MCP server and the live view URL."
 tags: ["documentation", "DC-07"]
-timestamp: "2026-12-19T03:10:43Z"
+timestamp: "2026-12-19T04:17:51Z"
 status: "current"
 ---
 
@@ -928,6 +928,22 @@ Completed 2026-12-18. Roadmap item: [DG-564](/Roadmap/completed/DG-564-chart-tab
 - `src/spec/chart-table.mjs`
 - `src/chart/`
 - `server/managed/chart-operations.mjs`
+
+### DG-566 — Map charts
+
+Completed 2026-12-19. Roadmap item: [DG-566](/Roadmap/completed/DG-566-chart-map-form/item.md).
+
+**Shipped:** A chart can be a filled map: the world or one of 125 countries' first-level regions from Natural Earth's de facto borders served by Atlas, coloured in steps or continuously, with circles, names, a locator inset, emphasis, notes, walkthrough zoom and a source line under every map; rows match regions by code or name and unmatched rows get a Rename fix; the Create window and MCP (contract 5.2.0) build it from a starter. Evidence: walk step chartMapWalk green (14/14), chart-page 7/7, chart-map 10/10, map-data-frame 4/4, chart-export 8/8, managed-mcp-chart 31/31, typecheck clean.
+
+**Planned vs delivered:** A regions map exists for the 125 countries whose first-level codes were verified, not every country; the others say their borders are not available (repository lead decision 2026-12-07).; Only the de facto viewpoint ships, with a source line, disputed entities as regions of their own and the viewpoint in every file (owner decision 2026-12-18).; The frame fits the main body of each region with data; far parts are drawn as separate same-value shapes so names land on the main body (repository lead product call 2026-12-18).
+
+**Known gaps:** No ISO viewpoint and no per-chart choice of viewpoint.; MCP validate lists map-rows-unmatched as not run: the server does not load border layers; the editor runs the check.; Countries without verified first-level codes (Estonia and Kenya first) need later border files.
+
+**Where the code lives:**
+
+- `src/chart/`
+- `src/geography/`
+- `public/assets/map-boundaries/`
 
 ### DG-569 — Design pictures resolve through their own theme
 

@@ -1,0 +1,24 @@
+# Map charts Update Log
+
+## 2026-12-19
+
+* **Completion**: Marked done, moved to Roadmap/completed/, documented in DC-07. 5 milestone(s) ticked. (task board waived)
+
+## 2026-12-18
+
+* **Owner decision**: Owner decision 2026-12-18 on borders: Atlas ships the de facto viewpoint only, Natural Earth's default lines, with three mitigations. Every map carries the source line "Borders: Natural Earth (de facto lines)"; disputed entities stay regions of their own under Natural Earth's codes (KOS, CYN, SOL, KAS); every border file records its viewpoint. No ISO set and no per-chart choice in the first version. The second landing is unblocked once the first is on main; the downloads stay outside the repository until that landing commits the generated files.
+* **Licences**: Natural Earth is public domain. The pinned subdivision code reference (amckenna41 iso3166-2) is MIT and ships its notice in `NOTICE`. Debian iso-codes (LGPL) is used only to check codes while generating and is not shipped.
+* **Landing A**: A chart can carry a `map` (layer, edition, scale, circles, region names, locator, frame), set from the inspector's Map section, from the source and from MCP `setMap`; MCP `read` answers it. The check `map-rows-unmatched` lists rows that name no region with the nearest name, and its Rename button writes the suggestions whose row is unchanged. The sheet, the published page and the downloads draw the regions when a border layer is served. No border layer is served yet, so the Create dialog and MCP `contract` list the filled map as later, no starter is offered, and the check reports that it did not run. MCP contract 4.81.0, API contract unchanged. The chart JSON Schema is 19,703 of its 20,480-byte budget after compaction, so no larger budget is proposed. Product calls are recorded in the [RS-42 concept](../../../Research/RS-42-chart-studio-charts-as/outputs/2026-12-05-chart-studio-concept.md), "Map round".
+
+* **Landing B**: The de facto border layers ship in `public/assets/map-boundaries/v1/`: the world (258 regions, KOS, CYN, SOL and KAS among them) and 125 countries, 8.73 MB, each file recording source, tag and viewpoint. Under every drawn map a line names them, "Borders: Natural Earth (de facto lines)", in the chart's language. The Create window offers the filled map with a sample of its own (on-time share in twelve European countries), MCP `contract` lists `filled-map` as buildable and `create` takes its starter (tool contract 5.2.0). `NOTICE` credits Natural Earth and carries the subdivision reference's MIT notice. A map still loading its borders is marked loading, so a picture download waits for it. The walk step `chartMapWalk` creates the map from the Create window and checks the regions and the source line.
+* **Deviation**: The milestone "a regions map for any single country" is closed at 125 countries with verified first-level codes; the others show that their borders are not available (repository lead decision 2026-12-07). MCP `validate` still lists `map-rows-unmatched` in `notRun`: the server does not load border layers; the editor runs the check.
+* **Product calls (drawing)**: Made by the repository lead after the first walk picture. With `fit: data` the frame fits the main body of each region with data (parts within 2.5° of the largest part), so France's overseas parts and the Netherlands' Caribbean islands no longer widen a European map to the whole world. A region's far parts are drawn as a separate shape with the same value and no name, so its name lands on the main body; keyboard navigation stops on that shape too. Only regions with data are named. Regions without data are a flat grey, so they cannot be read as the striped "Emphasised" mark. French Guiana keeps France's colour, as Natural Earth's de facto level-0 layer counts it part of France.
+* **Fix**: A walkthrough step that set map regions apart reset and set its zoom in an endless loop (the library hands out a new zoom object on every draw), keeping one core busy for as long as the page was open; a unit test of the published page hung for ten hours on it. The step now frames once per change of regions or plot size, and frames a region's main body, not its far parts. The page test checks the zoom and that the page goes quiet after it.
+
+## 2026-12-08
+
+* **Groundwork**: Added the calculations a map chart needs: rows are matched to regions by code or name, with unmatched, ambiguous, missing and duplicate rows listed; a region with duplicate or ambiguous rows gets no value; a note is placed at a point inside its region. The library trial and the file proposal are in the [trial note](../../../Research/RS-42-chart-studio-charts-as/notes/2026-12-07-filled-map-library-trial.md). Nothing in the app uses these modules yet, and no milestone is met. The owner's choice on disputed borders is open.
+
+## 2026-12-05
+
+* **Initialization**: Created roadmap item [item.md](item.md).

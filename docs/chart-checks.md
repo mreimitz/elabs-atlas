@@ -58,8 +58,8 @@ const { results, notRun } = checkChart(chart, { palette });
   (for example, every entry is still a `var(...)`). `no-borders`: a filled map was checked
   without `regions`.
 - `regions` is optional, for a filled map: `mapRegionFindings(matchMapRegions(layer, rows))`, how
-  its rows match its border layer (`src/geography/`). The server and MCP have no layer to give
-  yet, so there `map-rows-unmatched` is in `notRun`.
+  its rows match its border layer (`src/geography/`). The editor loads the layer and passes it;
+  the server and MCP do not load border layers, so there `map-rows-unmatched` is in `notRun`.
 
 `CHART_CHECKS` is the catalogue (id, group, severity, label, which charts it reads, whether it
 needs the palette), `CHART_CHECK_LIMITS` every threshold, and `CHART_CHECK_SEVERITIES` the

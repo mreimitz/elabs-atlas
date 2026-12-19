@@ -325,10 +325,19 @@ test("DG-554: contract answers the format, its limits and one valid chart", asyn
     ...Object.keys(CHART_CARD_STARTERS),
   ]);
   assert.ok(answer.value.forms.some((form) => form.buildable === true));
-  // DG-566 landing A: level with the Create window, a filled map is listed as coming.
+  // DG-566: the border layers ship, so a filled map is buildable from its own starter.
   const map = answer.value.forms.find((form) => form.id === "filled-map");
-  assert.equal(map.buildable, false);
-  assert.equal(map.later, "draws once border layers ship");
+  assert.equal(map.buildable, true);
+  assert.equal("later" in map, false);
+  assert.ok(answer.value.starters.includes("filled-map"));
+  const made = await call({
+    verb: "create",
+    folderId: ID(1),
+    title: "Late orders",
+    starter: "filled-map",
+  });
+  assert.equal(made.ok, true, JSON.stringify(made.value));
+  assert.equal(made.value.valid, true);
   assert.ok(answer.value.diagnosticCodes.includes("missing-prop"));
   assert.deepEqual(loadChart(answer.value.example).diagnostics, []);
 });

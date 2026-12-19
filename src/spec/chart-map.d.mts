@@ -23,8 +23,6 @@ export interface ChartMap {
 
 export declare const MAP_FORM: "filled-map";
 export declare const MAP_EDITION: number;
-export declare const MAP_BORDERS_SHIPPED: boolean;
-export declare const MAP_LATER: string;
 export declare const MAP_SCALES: readonly MapScale[];
 export declare const MAP_LABELS: readonly MapLabels[];
 export declare const MAP_INSETS: readonly MapInset[];

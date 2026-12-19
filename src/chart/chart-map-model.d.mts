@@ -36,6 +36,8 @@ export interface MapDrawing {
   notes: { id: string; place: string | number; text: string }[];
   /** What the frame says while the map's borders are not served. */
   unavailable: string;
+  /** The line under every map naming its borders: `{source}` and `{viewpoint}` from the layer. */
+  borderSource: string;
   /** The key's name for the stripes on what the emphasis sets apart. */
   apartLabel: string;
   description: string;

@@ -225,6 +225,11 @@ data:
 encoding: { x: country, y: [sales] }
 parts:
   - { id: chart, kind: chart, width: full }
+steps:
+  - id: france
+    title: France
+    narration: France sets the pace.
+    state: { emphasis: { mode: pick, picks: [{ x: FRA }] } }
 `;
 const square = (id, name, at) => ({
   type: "Feature",
@@ -243,13 +248,29 @@ const square = (id, name, at) => ({
     ],
   },
 });
+/** France with a far part across the ocean, as its overseas regions are in the real layer. */
+const franceWithFarPart = () => {
+  const france = square("FRA", "France", 0);
+  const far = square("GUF", "", -60).geometry.coordinates.map((ring) =>
+    ring.map(([x, y]) => [-60 + (x + 60) / 2, (y - 36) / 2]),
+  );
+  return {
+    ...france,
+    geometry: {
+      type: "MultiPolygon",
+      coordinates: [france.geometry.coordinates, far],
+    },
+  };
+};
 const LAYER = {
   type: "FeatureCollection",
   features: [
     square("DEU", "Germany", 8),
-    square("FRA", "France", 0),
+    franceWithFarPart(),
     square("ITA", "Italy", 12),
   ],
+  // As every layer Atlas serves records it (owner condition 2026-12-18, DG-566).
+  source: { name: "Natural Earth", tag: "v5.1.2", viewpoint: "de facto" },
 };
 
 test("a map's page carries the one layer it draws and draws it without a server", async () => {
@@ -306,6 +327,52 @@ test("a map's page carries the one layer it draws and draws it without a server"
       );
       assert.equal(map.dataset.layer, "world");
       await until(() => map.querySelector("svg path"), "the regions");
+      // Every drawn map names its borders' source and viewpoint under it.
+      assert.equal(
+        root.querySelector('[data-part="chart-map-borders"]')?.textContent,
+        "Borders: Natural Earth (de facto lines)",
+      );
+      // The frame fits the main body of each region with data: France's far part does not shrink
+      // Europe to a corner. Germany (the first region) spans over a quarter of the plot.
+      const width = Number(map.querySelector("svg").getAttribute("width"));
+      const regions = map.querySelectorAll("svg path.cursor-pointer");
+      const [germany, france, italy, franceFar] = regions;
+      const xs = (germany.getAttribute("d") ?? "")
+        .split(/[MZ]/)[1]
+        .split("L")
+        .map((point) => Number(point.split(",")[0]));
+      assert.ok(
+        Math.max(...xs) - Math.min(...xs) > width / 4,
+        `Germany spans ${Math.max(...xs) - Math.min(...xs)} of ${width}`,
+      );
+      // A region without data is a flat muted grey, not hatched like what the emphasis sets apart.
+      assert.equal(italy.getAttribute("fill"), "var(--muted)");
+      // France's far part is a shape of its own in France's colour, so France's name stands on
+      // its main body.
+      assert.equal(regions.length, 4);
+      assert.equal(franceFar.getAttribute("fill"), france.getAttribute("fill"));
+      // A step that sets France apart zooms to France's main body, not out to its far part.
+      root
+        .querySelector('[data-walkthrough="start"]')
+        .dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
+      const scale = () =>
+        Number(
+          /matrix\(([^,\s]+)/.exec(
+            map
+              .querySelector('svg g[transform^="matrix"]')
+              ?.getAttribute("transform") ?? "",
+          )?.[1],
+        );
+      await until(() => scale() > 1.1, "the zoom").catch(() =>
+        assert.fail(`the step zooms by ${scale()}`),
+      );
+      // Once framed, the page goes quiet: the zoom once reset and set itself in an endless loop
+      // that drew the same frame again and again, one core busy for as long as the page was open.
+      const before = process.cpuUsage();
+      await new Promise((done) => setTimeout(done, 600));
+      const busy = process.cpuUsage(before);
+      const busyMs = (busy.user + busy.system) / 1000;
+      assert.ok(busyMs < 300, `the page stayed busy for ${busyMs} ms of 600`);
     });
     assert.equal(requests, 0, "the page asks nothing of a server");
   } finally {
@@ -343,6 +410,7 @@ test("a map whose borders are not served is written without them and says so", a
         frame.textContent,
         "The borders for this map are not available yet.",
       );
+      assert.equal(root.querySelector('[data-part="chart-map-borders"]'), null);
     });
     assert.equal(requests, 0, "the page asks nothing of a server");
   } finally {

@@ -25,5 +25,12 @@ Third-party material distributed with this product keeps its own licence:
   key-figure card blocks of elabs-components, Copyright (c) 2026 Manuel
   Reimitz, MIT License. They are rewritten for the chart format; no file is
   included unchanged.
+- public/assets/map-boundaries/v1/: border layers made with Natural Earth.
+  The geometries are simplified from Natural Earth Vector v5.1.2 (Admin 0
+  countries, Admin 0 map units, Admin 1 states and provinces), which is in the
+  public domain; they are drawn on its de facto lines (src/geography/README.md).
+  The first-level region codes follow AJ's ISO 3166-2 dataset (commit
+  95945f3), Copyright (c) 2024 AJ, MIT License; every country file keeps the
+  full licence text under source.subdivisionReference.license.
 - npm dependencies listed in package.json and pinned in pnpm-lock.yaml are not
   part of this repository; each is distributed under its own licence.

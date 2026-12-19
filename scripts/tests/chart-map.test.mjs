@@ -278,7 +278,7 @@ test("the sheet draws a filled map itself: every row written, the key below it o
   assert.equal(full.edition, MAP_EDITION);
   assert.deepEqual(full.scale, { type: "stepped", steps: 3 });
   assert.equal(full.legend.position, "bottom-left");
-  // A row without a place is no region; a region without a value stays on the map, hatched.
+  // A row without a place is no region; a region without a value stays on the map, muted.
   assert.deepEqual(
     full.rows.map((row) => [row.row, row.place, row.valueText]),
     [

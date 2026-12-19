@@ -473,6 +473,7 @@ import { whiteboardPasteWalk } from "./helpers/whiteboard-paste-walk.mjs";
 import { whiteboardInkWalk } from "./helpers/whiteboard-ink-walk.mjs";
 import { whiteboardPrecisionWalk } from "./helpers/whiteboard-precision-walk.mjs";
 import { runChartCreateWalk } from "./helpers/chart-create-walk.mjs";
+import { runChartMapWalk } from "./helpers/chart-map-walk.mjs";
 import { runChartInsertWalk } from "./helpers/chart-insert-walk.mjs";
 import { runDocumentPercentAreaWalk } from "./helpers/document-percent-area-walk.mjs";
 import { runDocumentFormulaWalk } from "./helpers/document-formula-walk.mjs";
@@ -100944,6 +100945,23 @@ async function chartCreateWalk(origin, people) {
 }
 
 /**
+ * DG-566: a filled map made from the Create window draws the world's regions from the served
+ * border layer and names them under it, "Borders: Natural Earth (de facto lines)"; a reload draws
+ * it again (scripts/tests/helpers/chart-map-walk.mjs).
+ */
+async function chartMapWalk(origin, people) {
+  await runChartMapWalk(origin, {
+    ...people,
+    api: apiRaw,
+    check,
+    verify,
+    shot,
+    homeActions,
+    personalRootId,
+  });
+}
+
+/**
  * DG-555: a document's Insert / Chart opens the chart step, creates a chart asset in the
  * document's folder and places `::chart-asset` after the caret's paragraph; the saved document
  * pins the chart and its reading view draws it (scripts/tests/helpers/chart-insert-walk.mjs).
@@ -105664,6 +105682,7 @@ function walkSteps(origin) {
       }),
     ),
     admin(chartCreateWalk),
+    admin(chartMapWalk),
     admin(chartInsertWalk),
     adminAndReader(documentPercentAreaWalk),
     admin(ownedChartWalk),

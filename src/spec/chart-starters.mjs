@@ -192,6 +192,48 @@ text:
   source:
     text: "Source: sample data."
 `,
+  // DG-566: one row per country, coloured in steps on the world's borders, one country set apart.
+  "filled-map": `chart: 1
+title: Orders delivered on time, by country
+form: filled-map
+data:
+  columns:
+    - { key: country, label: Country, type: text }
+    - { key: onTime, label: On time, type: number, unit: "%" }
+  rows:
+    - [Portugal, 82]
+    - [Spain, 88]
+    - [France, 91]
+    - [Belgium, 93]
+    - [Netherlands, 95]
+    - [Germany, 94]
+    - [Denmark, 96]
+    - [Sweden, 92]
+    - [Poland, 89]
+    - [Austria, 93]
+    - [Italy, 86]
+    - [Ireland, 90]
+encoding:
+  x: country
+  y: [onTime]
+map:
+  layer: world
+  edition: 1
+  breaks: [85, 90, 95]
+emphasis:
+  mode: pick
+  picks:
+    - { x: Portugal }
+parts:
+  - { id: chart, kind: chart }
+text:
+  headline:
+    text: Portugal is the one country below 85 % on time
+  subheader:
+    text: Share of orders delivered on time, per country, June 2026.
+  source:
+    text: "Source: sample data."
+`,
 });
 
 /** What each starter is called where it is offered. */
@@ -205,6 +247,7 @@ export const CHART_STARTER_LABELS = Object.freeze({
 export const CHART_FORM_STARTER_LABELS = Object.freeze({
   scale: "Scale",
   "table-with-small-charts": "Table with small charts",
+  "filled-map": "Filled map",
 });
 
 // The starters of the key-figure card forms (DG-562), two per form.

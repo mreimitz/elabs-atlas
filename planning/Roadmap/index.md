@@ -56,5 +56,6 @@
 * [Base theme roles pass Health](DG-618-base-theme-roles-pass-health/) - Browse base theme roles pass health.
 * [Refresh the mocked design browser scripts](DG-619-refresh-mocked-design-browser-scripts/) - Browse refresh the mocked design browser scripts.
 * [Managed workload capacity and browser performance budgets](DG-62-performance-harness/) - Browse managed workload capacity and browser performance budgets.
+* [The audience window draws a board scene without the board's zoom controls](DG-620-the-audience-window-draws/) - Browse the audience window draws a board scene without the board's zoom controls.
 * [First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions](DG-63-first-library-harvest/) - Browse first library harvest track (p4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, canvasshell export, legend swatches, layoutflowelk group options — and re-point the app at the library versions.
 * [Plans and Delivery Order](plans/) - Browse plans and delivery order.

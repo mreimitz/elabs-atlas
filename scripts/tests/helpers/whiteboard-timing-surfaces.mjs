@@ -357,6 +357,20 @@ export async function undoTo(page, node, count) {
   throw new Error("the board did not return to its start");
 }
 
+/**
+ * The `frame-delay` plant (DG-544 G3): 30 ms of work in every animation frame from now on, so no
+ * frame interval can be shorter than 30 ms.
+ */
+export const plantFrameDelay = (page) =>
+  page.evaluate(() => {
+    const busy = () => {
+      const end = performance.now() + 30;
+      while (performance.now() < end);
+      requestAnimationFrame(busy);
+    };
+    requestAnimationFrame(busy);
+  });
+
 /** The planted regression: 100 ms of work in every pointer and key event. */
 export const plantBusy = (page) =>
   page.evaluate(() => {

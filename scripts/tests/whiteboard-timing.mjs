@@ -76,7 +76,11 @@
  *     --plant busy100|snap-offset          add `&wb-plant=` to the study URL (planted regression);
  *                            on the editor busy100: 100 ms of work per pointer or key event; or
  *                            lost-asset: the asset placed nearest the middle is moved to the trash
- *                            before the board is opened, so the run must stop
+ *                            before the board is opened, so the run must stop; or (DG-544 G3)
+ *                            frame-delay: 30 ms of work in every animation frame once the editor
+ *                            is open, so every frame interval is at least 30 ms; or first-paint:
+ *                            the board's own reads (GET /api/v1/documents/<board>…) are held
+ *                            2000 ms, so the board cannot be drawn within the 2 s open target
  *     --hold-previews 20     S3: hold the preview reads of the board's first 20 placements
  *                            unresolved (a routed hold) for the page's life (default 0; the
  *                            feedback run stops if fewer tiles than that are loading)
@@ -136,6 +140,7 @@ import {
   coldOpen,
   openEditor,
   plantBusy,
+  plantFrameDelay,
   readTiles,
   serveFrontend,
   SURFACES,
@@ -224,6 +229,7 @@ const config = {
   cpuSlowdown: Number(process.env.ATLAS_E2E_CPU_SLOWDOWN) || 1,
   trace: values.trace,
 };
+const EDITOR_PLANTS = ["busy100", "lost-asset", "frame-delay", "first-paint"];
 if (editor) {
   if (config.holdPreviews)
     throw new Error("--hold-previews is for --surface study");
@@ -231,8 +237,8 @@ if (editor) {
     throw new Error("--surface editor opens cold only");
   if (config.zooms.some((zoom) => zoom !== 1))
     throw new Error("--surface editor measures at --zoom 1 only");
-  if (config.plant && !["busy100", "lost-asset"].includes(config.plant))
-    throw new Error("--surface editor plants busy100 or lost-asset only");
+  if (config.plant && !EDITOR_PLANTS.includes(config.plant))
+    throw new Error(`--surface editor plants ${EDITOR_PLANTS.join(", ")} only`);
 }
 if (
   config.requireSnapGuide &&
@@ -242,6 +248,8 @@ if (
 )
   throw new Error("--require-snap-guide needs an editor drag gesture");
 const MIN = { runs: 5, frames: 200, opens: 40, feedback: 50 };
+/** How long the `first-paint` plant holds the board's reads: the representative open target. */
+const FIRST_PAINT_DELAY_MS = 2000;
 const targetFrame = (fixture) =>
   Number(values["target-frame"] ?? (fixture === "stress-v2" ? 33 : 20));
 const TARGET = {
@@ -362,6 +370,13 @@ async function main() {
      */
     async function routes(page, fixture) {
       const wanted = [...config.delays];
+      // The `first-paint` plant (DG-544 G3): the board's own reads are held, so it is drawn late.
+      if (editor && config.plant === "first-paint" && fixture)
+        wanted.push({
+          method: "GET",
+          path: `/api/v1/documents/${hosted.get(fixture).id}`,
+          ms: FIRST_PAINT_DELAY_MS,
+        });
       if (config.rtt > 0 && config.rttScope === "api")
         wanted.push({ method: "*", path: "/api/", ms: config.rtt });
       const hold = config.holdPreviews
@@ -402,6 +417,7 @@ async function main() {
       if (editor) {
         await openEditor(page, appOrigin, hosted.get(fixture).id);
         if (config.plant === "busy100") await plantBusy(page);
+        if (config.plant === "frame-delay") await plantFrameDelay(page);
         await frames(page, 5);
         return { context, page, marks: {}, held };
       }
@@ -528,7 +544,7 @@ async function main() {
               cpuSlowdown: config.cpuSlowdown,
               roundTripMs: config.rttScope === "all" ? config.rtt : 0,
             });
-            await routes(page);
+            await routes(page, fixture);
             opens.push(await coldOpen(page, appOrigin, hosted.get(fixture).id));
             await context.close();
           }

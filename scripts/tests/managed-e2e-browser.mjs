@@ -21595,6 +21595,46 @@ async function storyStepWalk(origin, { admin, adminName }) {
   await admin.getByRole("button", { name: "Next step" }).click();
   await shows(3, "Next step");
   await shot(admin, "story-steps");
+  // DG-164 S3 (RS-12 proposal §4.3): the story bar holds the walk and its steps only. Play is
+  // the screen's accent while the diagram is read; End is a bare icon; Present is the top
+  // bar's alone, and it starts from the step on screen.
+  const storyBar = admin.locator('[data-slot="story-bar"]');
+  await verify(`${who}: while read, Play is the story bar's accent`, () =>
+    expect(storyBar.getByRole("button", { name: "Play story" })).toHaveClass(
+      /(?<![-:\w])bg-primary(?![-/\w])/,
+    ),
+  );
+  await verify(`${who}: End story is a bare icon`, () =>
+    expect(storyBar.getByRole("button", { name: "End story" })).not.toHaveClass(
+      /(?<![-:\w])bg-(primary|secondary)(?![-/\w])/,
+    ),
+  );
+  await verify(
+    `${who}: the story bar draws no Present story and no Story actions menu`,
+    async () => {
+      await expect(
+        storyBar.getByRole("button", { name: "Present story" }),
+      ).toHaveCount(0);
+      await expect(
+        storyBar.getByRole("button", { name: "Story actions" }),
+      ).toHaveCount(0);
+    },
+  );
+  await admin.getByRole("button", { name: "Present (P)" }).click();
+  const presentation = admin.locator('[data-slot="presentation-controls"]');
+  await verify(`${who}: the top bar's Present opens presentation mode`, () =>
+    expect(presentation).toBeVisible({ timeout: 30000 }),
+  );
+  await shows(3, "Present from the top bar");
+  await shot(admin, "dg164-story-present-current-step");
+  await presentation.getByRole("button", { name: "Exit presentation" }).click();
+  await expect(presentation).toHaveCount(0, { timeout: 30000 });
+  await admin.getByRole("button", { name: "End story" }).click();
+  await verify(`${who}: ended, Walk through is the gray plate again`, () =>
+    expect(start).toHaveClass(/(?<![-:\w])bg-secondary(?![-/\w])/, {
+      timeout: 10000,
+    }),
+  );
   for (const step of [1, 2, 3, 4, 5]) {
     await admin.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
     await admin.goto(`${origin}/#m/doc/${id}&step=${step}`, {

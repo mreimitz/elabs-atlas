@@ -1,31 +1,20 @@
 import { calloutLetter } from "./callout-letter";
 import { useEffect, useRef } from "react";
 import { Panel } from "../compat/flow";
-import {
-  Button,
-  IconButton,
-  Slider,
-  Text,
-  DropdownMenu,
-  DropdownMenuTrigger,
-  DropdownMenuContent,
-  DropdownMenuItem,
-} from "@elabs-ai/components-ui";
+import { Button, IconButton, Slider, Text } from "@elabs-ai/components-ui";
 import { StoryMarkdown } from "./story-markdown";
 import { useStoryRoom } from "./use-story-room";
 import {
   ChevronLeft,
   ChevronRight,
-  Maximize2,
-  MoreHorizontal,
   Pause,
   RotateCcw,
   Play,
   X,
 } from "lucide-react";
-import { navigate, parseRoute } from "../routes/use-hash";
 import { workspaceCovered } from "../shell/focus"; // DG-153
 import { lensActions } from "../shell/lens-store";
+import { useDocMode } from "../shell/mode-store";
 import { storyActions, storyStore, useStory } from "./story-store";
 import { storyEnded } from "./story-nav";
 import { modalOverlayOpen } from "../shell/layer-stack"; // DG-186
@@ -37,7 +26,6 @@ const LABELS = {
   end: "End story",
   play: "Play story",
   pause: "Pause story",
-  present: "Present story",
   progress: "Step progress",
   caption: "Step description",
   technical: "Play story in technical view",
@@ -102,8 +90,16 @@ export function handleStoryKey(event: KeyboardEvent): boolean {
   return true;
 }
 
+/**
+ * DG-164 S3 (RS-12 tool-set proposal §4.3): the story bar holds the walk and its steps only.
+ * Walk through N steps is the gray plate; once walking, Play is the screen's accent while the
+ * diagram is read and the gray plate while it is edited (Done holds the accent there). Restart
+ * and End are bare icons. Present is the top bar's (it keeps the current `&step`), so the bar
+ * draws no Present story and no Story actions menu: one entry per action.
+ */
 export function StoryBar({ visual = false }: { visual?: boolean }) {
   const state = useStory((s) => s);
+  const editing = useDocMode() === "edit";
   const step =
     state.index === null ? undefined : state.story.steps[state.index];
   const start = useRef<HTMLButtonElement>(null);
@@ -115,11 +111,6 @@ export function StoryBar({ visual = false }: { visual?: boolean }) {
     if (caption.current) caption.current.scrollTop = 0;
   }, [step]);
   useStoryRoom(surface, state.story.steps.length > 0);
-  const present = () => {
-    const route = parseRoute(location.hash);
-    if (route.kind === "doc")
-      navigate({ ...route, present: true, step: (state.index ?? 0) + 1 });
-  };
   const end = () => {
     focus.current = true;
     storyActions.end();
@@ -167,7 +158,7 @@ export function StoryBar({ visual = false }: { visual?: boolean }) {
           <Button
             data-slot="story-start"
             className="h-10 w-full min-w-0 overflow-hidden px-1"
-            variant="ghost"
+            variant="secondary"
             size="sm"
             aria-label={LABELS.technical}
             title={LABELS.technical}
@@ -185,7 +176,7 @@ export function StoryBar({ visual = false }: { visual?: boolean }) {
             data-slot="story-start"
             aria-label={startLabel}
             title={startLabel}
-            variant="ghost"
+            variant="secondary"
             size="sm"
             className="h-10 w-full min-w-0 overflow-hidden px-1"
             onClick={() => {
@@ -319,7 +310,7 @@ export function StoryBar({ visual = false }: { visual?: boolean }) {
                 icon={
                   ended ? <RotateCcw /> : state.playing ? <Pause /> : <Play />
                 }
-                variant="secondary"
+                variant={ended ? "ghost" : editing ? "secondary" : "default"}
                 size="icon-sm"
                 onClick={
                   ended
@@ -342,57 +333,13 @@ export function StoryBar({ visual = false }: { visual?: boolean }) {
                 variant="meta"
                 className="min-w-0 flex-1 text-center tabular-nums group-data-[compact=true]/story:hidden"
               >{`Step ${(state.index ?? 0) + 1} of ${state.story.steps.length}`}</Text>
-              <span className="group-data-[compact=true]/story:hidden">
-                <IconButton
-                  label={LABELS.present}
-                  icon={<Maximize2 />}
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={present}
-                />
-              </span>
-              <span className="group-data-[compact=true]/story:hidden">
-                <IconButton
-                  label={LABELS.end}
-                  icon={<X />}
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={end}
-                />
-              </span>
-              <span className="hidden group-data-[compact=true]/story:inline-flex">
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label="Story actions"
-                      title="Story actions"
-                    >
-                      <MoreHorizontal aria-hidden="true" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent
-                    side="top"
-                    align="end"
-                    onCloseAutoFocus={(event) => {
-                      if (storyStore.get().index === null) {
-                        event.preventDefault();
-                        start.current?.focus();
-                      }
-                    }}
-                  >
-                    <DropdownMenuItem onSelect={present}>
-                      <Maximize2 aria-hidden="true" />
-                      {LABELS.present}
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onSelect={end}>
-                      <X aria-hidden="true" />
-                      {LABELS.end}
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </span>
+              <IconButton
+                label={LABELS.end}
+                icon={<X />}
+                variant="ghost"
+                size="icon-sm"
+                onClick={end}
+              />
             </div>
           </>
         )}

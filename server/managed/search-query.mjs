@@ -290,11 +290,14 @@ function closureSql(at, scope, { shared, readable, unsettled, actor }) {
     bytes = at(limits.maxClosureBytes);
   // DG-536: the stored size sums text and pictures. A kind whose pictures have
   // a limit of their own (asset-kinds.mjs `ownedMediaBytes`) may hold both
-  // limits together; a save holds each on its own.
+  // limits together; a save holds each on its own. The kind is read from the
+  // row's own `d` (every caller joins documents d ON d.id=t.document_id): a
+  // per-row EXISTS on documents here made the planner misjudge the hit
+  // rows and doubled broad searches.
   const withPictures = Object.entries(assetKindMap("ownedMediaBytes"))
     .map(
       ([kind, own]) =>
-        ` OR t.closure_bytes<=${at(limits.maxClosureBytes + own)}::bigint AND EXISTS(SELECT 1 FROM documents k WHERE k.id=t.document_id AND k.kind=${at(kind)})`,
+        ` OR t.closure_bytes<=${at(limits.maxClosureBytes + own)}::bigint AND d.kind=${at(kind)}`,
     )
     .join("");
   const settled = (x) =>

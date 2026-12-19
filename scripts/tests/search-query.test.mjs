@@ -677,11 +677,15 @@ test("DG-500: every statement's scope leaves out a row whose stored closure the 
       FACTS_LIMITS.maxClosureBytes,
     );
     // DG-536: only a whiteboard's row may be larger, by its pictures' limit.
+    // Its kind is read from the row's joined document: a per-row EXISTS on
+    // documents doubled broad searches (DG-500's timing, 75 to 190 ms).
     const larger =
-      /AND \(t\.closure_bytes<=\$\d+::bigint OR t\.closure_bytes<=\$(\d+)::bigint AND EXISTS\(SELECT 1 FROM documents k WHERE k\.id=t\.document_id AND k\.kind=\$(\d+)\)\)/.exec(
+      /AND \(t\.closure_bytes<=\$\d+::bigint OR t\.closure_bytes<=\$(\d+)::bigint AND d\.kind=\$(\d+)\)/.exec(
         sql,
       );
     assert.ok(larger, label);
+    assert.match(sql, /JOIN documents d ON d\.id=(t|x)\.document_id/, label);
+    assert.doesNotMatch(sql, /FROM documents k\b/, label);
     assert.deepEqual(
       [values[larger[1] - 1], values[larger[2] - 1]],
       [72_000_000, "whiteboard"],

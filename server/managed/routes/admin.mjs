@@ -73,6 +73,9 @@ export const ADMIN_BODY_BYTES = Object.freeze({
   // DG-399 D7a SignInSettingsRequest: the single sign-on fields, a SAML
   // certificate among them; the setup sign-in routes' bound.
   signInSettings: 16 * 1024,
+  // DG-400 S1 CreateProvisioningTokenRequest: {"name": ≤64 characters,
+  // "expiresInDays": ≤730}.
+  provisioningToken: 1024,
 });
 /**
  * DG-130 invitation and DG-198 bulk methods, present when the admin services
@@ -120,6 +123,9 @@ const ADAPTER_METHODS = Object.freeze([
  * - `pagination`, `tenantId`: the read adapter's public cursor pagination.
  * - `starterContentServices` (optional): `createStarterContentServices(...)`
  *   (DG-109 step 2b); without it the starter content routes answer 503.
+ * - `provisioningTokenServices` (optional):
+ *   `createProvisioningTokenServices(...)` (DG-400 S1); without it the
+ *   provisioning token routes answer 404, as if they did not exist.
  */
 export function adminAdapter({
   adminServices,
@@ -129,6 +135,7 @@ export function adminAdapter({
   starterContentServices,
   designDefaultServices,
   signInSettingsServices,
+  provisioningTokenServices,
 } = {}) {
   if (
     ![
@@ -154,6 +161,10 @@ export function adminAdapter({
     (signInSettingsServices !== undefined &&
       !["read", "beginTest", "save"].every(
         (name) => typeof signInSettingsServices?.[name] === "function",
+      )) ||
+    (provisioningTokenServices !== undefined &&
+      !["list", "create", "revoke"].every(
+        (name) => typeof provisioningTokenServices?.[name] === "function",
       ))
   )
     throw new Error("Invalid managed administration adapter configuration.");
@@ -222,6 +233,18 @@ export function adminAdapter({
             signInSettingsServices.save({ actor, input, requestId }),
         }
       : {}),
+    // DG-400 S1: absent (SCIM provisioning off), the provisioning token
+    // routes answer 404.
+    ...(provisioningTokenServices
+      ? {
+          listProvisioningTokens: ({ actor }) =>
+            provisioningTokenServices.list({ actor }),
+          createProvisioningToken: ({ actor, input, requestId }) =>
+            provisioningTokenServices.create({ actor, input, requestId }),
+          revokeProvisioningToken: ({ actor, tokenId, requestId }) =>
+            provisioningTokenServices.revoke({ actor, tokenId, requestId }),
+        }
+      : {}),
   });
 }
 
@@ -282,6 +305,9 @@ function adminRoute(
     status = 200,
     query = {},
     methods = [],
+    // What a deployment without the route's methods answers: 503, or
+    // "not-found" (404, as if the route did not exist; DG-400 S1).
+    absent = "unavailable",
     idempotency = "forbidden",
   },
   run,
@@ -291,6 +317,8 @@ function adminRoute(
     throw new Error("Invalid administration precondition mode.");
   if (!["optional", "forbidden"].includes(idempotency))
     throw new Error("Invalid administration idempotency mode.");
+  if (!["unavailable", "not-found"].includes(absent))
+    throw new Error("Invalid administration absent-method mode.");
   return async ({
     req,
     res,
@@ -324,8 +352,12 @@ function adminRoute(
       // A route's own methods are checked after the gate: one this
       // deployment lacks (DG-397's email invitations under Entra) answers a
       // non-administrator 404 like every route, an administrator 503.
+      // DG-400 S1: a route declared `absent: "not-found"` answers 404
+      // instead, before any parameter or body is read.
       if (methods.some((name) => typeof admin[name] !== "function"))
-        throw unavailable();
+        throw absent === "not-found"
+          ? writeError({ name: "StoreError", code: "not-found" })
+          : unavailable();
       for (const value of Object.values(params))
         if (!UUID.test(value)) throw invalid();
       const parsed = parseQuery(req.url, query);
@@ -368,7 +400,12 @@ function adminRoute(
       if (result.etag) res.setHeader("ETag", result.etag);
       // DG-399 D7a: the started test sign-in's binding cookie.
       if (result.cookie) res.setHeader("Set-Cookie", result.cookie);
-      json(req, res, result.status ?? status, result.body);
+      const answered = result.status ?? status;
+      // DG-400 S1: 204 carries no body.
+      if (answered === 204) {
+        res.writeHead(204);
+        res.end();
+      } else json(req, res, answered, result.body);
     } catch (error) {
       const mapped = mapError(error);
       // As everywhere: clear cookies only after a definitive 401.
@@ -793,6 +830,60 @@ const putSignInSettings = adminRoute(
 );
 
 /**
+ * GET /api/v1/admin/provisioning-tokens → ProvisioningTokenList (DG-400
+ * S1, operationId `listProvisioningTokens`): the active SCIM provisioning
+ * tokens, newest first, never a secret. 404 for a non-administrator and on
+ * a deployment without SCIM provisioning.
+ */
+const listProvisioningTokens = adminRoute(
+  { methods: ["listProvisioningTokens"], absent: "not-found" },
+  async ({ actor, admin }) => ({
+    body: await admin.listProvisioningTokens({ actor }),
+  }),
+);
+
+/**
+ * POST /api/v1/admin/provisioning-tokens `{name, expiresInDays?}` → 201
+ * CreatedProvisioningToken (DG-400 S1, operationId
+ * `createProvisioningToken`): the secret is answered here once. 409 when
+ * five tokens are active. Audited `admin.provisioning-token.create`.
+ */
+const createProvisioningToken = adminRoute(
+  {
+    unsafe: true,
+    body: true,
+    status: 201,
+    methods: ["createProvisioningToken"],
+    absent: "not-found",
+  },
+  async ({ actor, input, requestId, admin }) => ({
+    body: await admin.createProvisioningToken({ actor, input, requestId }),
+  }),
+);
+
+/**
+ * DELETE /api/v1/admin/provisioning-tokens/{tokenId} → 204 (DG-400 S1,
+ * operationId `revokeProvisioningToken`). 404 for an unknown or revoked
+ * token. Audited `admin.provisioning-token.revoke`.
+ */
+const revokeProvisioningToken = adminRoute(
+  {
+    unsafe: true,
+    status: 204,
+    methods: ["revokeProvisioningToken"],
+    absent: "not-found",
+  },
+  async ({ actor, params, requestId, admin }) => {
+    await admin.revokeProvisioningToken({
+      actor,
+      tokenId: params.tokenId,
+      requestId,
+    });
+    return {};
+  },
+);
+
+/**
  * GET /api/v1/admin/render-service → RenderServiceStatus (DG-382): whether this deployment has
  * a render service and whether it answers, for Settings → About Atlas. Administrators only
  * (404 for anyone else, like every administration route); no query, no side effect beyond the
@@ -1005,6 +1096,25 @@ export const adminRoutes = defineRoutes([
     path: "/api/v1/admin/sign-in",
     maxBodyBytes: ADMIN_BODY_BYTES.signInSettings,
     handler: putSignInSettings,
+  },
+  {
+    name: "admin-provisioning-tokens-list",
+    method: "GET",
+    path: "/api/v1/admin/provisioning-tokens",
+    handler: listProvisioningTokens,
+  },
+  {
+    name: "admin-provisioning-tokens-create",
+    method: "POST",
+    path: "/api/v1/admin/provisioning-tokens",
+    maxBodyBytes: ADMIN_BODY_BYTES.provisioningToken,
+    handler: createProvisioningToken,
+  },
+  {
+    name: "admin-provisioning-tokens-revoke",
+    method: "DELETE",
+    path: "/api/v1/admin/provisioning-tokens/{tokenId}",
+    handler: revokeProvisioningToken,
   },
   {
     name: "recovery-owner",

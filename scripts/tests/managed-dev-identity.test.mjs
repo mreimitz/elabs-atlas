@@ -482,9 +482,11 @@ test("start, config and composition never select the development provider", () =
     "server/managed/identity-config.mjs",
   ]);
   // DG-399 B1: the disposable-database test of single sign-on builds its
-  // loopback engine config with it, as the development harness does.
+  // loopback engine config with it, as the development harness does; so
+  // does DG-400's SCIM one (single sign-on against a loopback provider).
   assert.deepEqual(users(/validateDevelopmentBetterAuthIdentityConfig/), [
     "scripts/integration/managed-better-auth.test.mjs",
+    "scripts/integration/managed-scim.test.mjs",
     "server/managed/dev-identity.mjs",
     "server/managed/identity-config.mjs",
   ]);

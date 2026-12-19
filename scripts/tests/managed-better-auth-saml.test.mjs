@@ -1029,8 +1029,9 @@ test("saml: the configuration refuses a plain-http or credentialed entry point, 
 // The engine's schema check on PostgreSQL refuses to start when a table it
 // expects is missing (SCHEMA_MISMATCH; every route answered 503 in the
 // DG-399 B1 database run). Atlas creates exactly these engine tables
-// (auth.user, session, account, verification, passkey and
-// "atlasSsoMember"), never the plugin's provider table.
+// (auth.user, session, account, verification, passkey, "atlasSsoMember"
+// and, since DG-400 S1, "atlasAssertedEmail"), never the plugin's provider
+// table.
 test("single sign-on: the engine expects exactly the tables Atlas creates, never the plugin's provider table", async () => {
   const { getSchema } = await import("better-auth/db");
   const { passkey } = await import("@better-auth/passkey");
@@ -1064,6 +1065,7 @@ test("single sign-on: the engine expects exactly the tables Atlas creates, never
       tables,
       [
         "account",
+        "atlasAssertedEmail",
         "atlasSsoMember",
         "passkey",
         "session",

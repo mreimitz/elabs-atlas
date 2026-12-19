@@ -252,7 +252,8 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
   // home_setup_hidden; 156 (DG-543, the whiteboard merge) adds whiteboard_merges
   // (157, DG-229's story comment anchors, adds none); 158 (DG-150, the part
   // change queue) adds part_change_notices (160, DG-594's table change
-  // pruning, adds none).
+  // pruning, adds none); 161 (DG-400, SCIM provisioning) adds
+  // provisioning_tokens.
   const LATER_PUBLIC_TABLES = [
     "email_invitations",
     "document_search_parts",
@@ -286,6 +287,7 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
     "table_links",
     "home_setup_hidden",
     "part_change_notices",
+    "provisioning_tokens",
   ];
   const publicTablesBefore107 = async () => {
     const tables = await publicTables();
@@ -408,9 +410,19 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
       assert.deepEqual(await publicTablesBefore107(), before);
       assert.deepEqual(await authTables(), [
         "account",
+        // Migration 161 (DG-400), applied with every migration above.
+        "atlasAssertedEmail",
         // Migration 113 (DG-399), applied with every migration above.
         "atlasSsoMember",
         "passkey",
+        // Migration 161 (DG-400): the SCIM plugin's tables.
+        "scimConnectionBinding",
+        "scimGroup",
+        "scimGroupMember",
+        "scimIdentityTombstone",
+        "scimProjectionGrant",
+        "scimSubject",
+        "scimUser",
         "session",
         "user",
         "verification",
@@ -646,12 +658,16 @@ test("Better Auth on PostgreSQL: schema auth, the real engine, sessions, keys, i
           permissionDenied,
         );
         await assert.rejects(
-          runtime.query('UPDATE "auth"."user" SET "name" = "name"'),
+          runtime.query('UPDATE "auth"."user" SET "atlasOwner" = "atlasOwner"'),
           permissionDenied,
         );
-        // The one column UPDATE the engine needs (a Google email verified later).
+        // The column UPDATEs the engine needs (a Google email verified later;
+        // DG-400: SCIM changes a provisioned person's name and email).
         await runtime.query(
           'UPDATE "auth"."user" SET "emailVerified" = true, "updatedAt" = now() WHERE false',
+        );
+        await runtime.query(
+          'UPDATE "auth"."user" SET "name" = "name", "email" = "email" WHERE false',
         );
         await assert.rejects(
           runtime.query('UPDATE "auth"."account" SET "accessToken" = NULL'),

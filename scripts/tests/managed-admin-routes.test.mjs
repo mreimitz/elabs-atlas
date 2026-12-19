@@ -222,6 +222,23 @@ function services() {
         changed: [],
       })),
     },
+    // DG-400 S1: the SCIM provisioning tokens.
+    provisioning: {
+      list: record("listProvisioningTokens", () => ({ items: [] })),
+      create: record("createProvisioningToken", () => ({
+        token: {
+          id: SUBJECT,
+          name: "Directory",
+          prefix: "atlas-scim-AAAAAA",
+          createdAt: "2026-12-19T08:00:00.000Z",
+          createdBy: actors.admin.id,
+          expiresAt: "2027-12-19T08:00:00.000Z",
+          lastUsedAt: null,
+        },
+        secret: `atlas-scim-${"A".repeat(43)}`,
+      })),
+      revoke: record("revokeProvisioningToken", () => ({ revoked: true })),
+    },
     starter: {
       status: record("starterContent", () => ({ state: "absent" })),
       batch: record("addStarterContent", () => ({
@@ -349,6 +366,7 @@ function dependencies(stub, extra = {}) {
       starterContentServices: stub.starter,
       designDefaultServices: stub.designDefaults,
       signInSettingsServices: stub.signIn,
+      provisioningTokenServices: stub.provisioning,
     }),
   };
 }
@@ -476,6 +494,19 @@ const requests = [
     unsafe: true,
     body: { sso: { admissionGroups: "atlas-users" } },
   },
+  // DG-400 S1: the SCIM provisioning tokens.
+  { path: "/api/v1/admin/provisioning-tokens" },
+  {
+    path: "/api/v1/admin/provisioning-tokens",
+    method: "POST",
+    unsafe: true,
+    body: { name: "Directory" },
+  },
+  {
+    path: `/api/v1/admin/provisioning-tokens/${SUBJECT}`,
+    method: "DELETE",
+    unsafe: true,
+  },
 ];
 /** The route template a request exercises (its UUIDs and query removed). */
 const template = (r) =>
@@ -486,6 +517,10 @@ const template = (r) =>
     .replace(
       `/email-invitations/${SUBJECT}`,
       "/email-invitations/{invitationId}",
+    )
+    .replace(
+      `/provisioning-tokens/${SUBJECT}`,
+      "/provisioning-tokens/{tokenId}",
     )}`;
 
 test("the request table names every administration route exactly once", () => {

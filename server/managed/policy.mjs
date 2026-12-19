@@ -103,6 +103,9 @@ export const ADMINISTRATION_ACTIONS = Object.freeze([
   "admin.audit.read",
   // DG-494: set and clear the publications featured on Home (untargeted).
   "admin.home-featured.manage",
+  // DG-400 S1: list, create and revoke the SCIM provisioning tokens
+  // (untargeted).
+  "admin.provisioning.manage",
 ]);
 const roles = ["reader", "contributor", "folder-owner"];
 /**

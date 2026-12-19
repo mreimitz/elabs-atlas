@@ -197,6 +197,8 @@ export const DB_SUITES = [
   "scripts/integration/managed-rollback-readiness.test.mjs",
   // DG-397: its own database, migrated from 104 to the current schema.
   "scripts/integration/managed-better-auth.test.mjs",
+  // DG-400 S1: its own database at the current schema; SCIM over the engine.
+  "scripts/integration/managed-scim.test.mjs",
   "scripts/integration/managed-presentation-kinds-migration.test.mjs",
   "scripts/integration/managed-locks.test.mjs",
   "scripts/integration/managed-comment-notifications.test.mjs",

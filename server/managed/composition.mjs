@@ -25,6 +25,7 @@ import {
 } from "./starter-content-services.mjs";
 import { createDesignDefaultServices } from "./design-default-services.mjs";
 import { createSignInSettingsServices } from "./sign-in-settings.mjs";
+import { createProvisioningTokenServices } from "./provisioning-tokens.mjs";
 import { createContentQueryServices } from "./content-query-services.mjs";
 import {
   apiKeyPepperFrom,
@@ -1202,18 +1203,23 @@ function composeWith({
     // DG-403: the byte store port, its adapter chosen by ATLAS_STORAGE
     // (unset: database, the only adapter; config.mjs refuses any other).
     const byteStore = createByteStore({ config: services?.storage, store });
+    const scimLog = (event) => logSafely(logger ?? (() => {}), event);
     const identity = provider
       ? provider.createIdentity({
           config: identityConfig,
           store,
           clock,
           readinessCacheMs,
+          scimLog,
         })
       : selectedIdentity.createIdentity({
           config: identityConfig,
           store,
           clock,
           readinessCacheMs,
+          // DG-400 S1: the SCIM adapter's `scim-request` and
+          // `scim-unavailable` lines (Better Auth with single sign-on only).
+          scimLog,
           ...(seams.oidcConfigurationFactory
             ? { oidcConfigurationFactory: seams.oidcConfigurationFactory }
             : {}),
@@ -2523,6 +2529,16 @@ function composeWith({
           seams.createDesignDefaultServices ?? createDesignDefaultServices
         )({ ...serviceConfig, administratorEvidence }),
         signInSettingsServices,
+        // DG-400 S1: the SCIM provisioning tokens, only where SCIM is mounted
+        // (Better Auth with single sign-on); elsewhere the routes answer 404.
+        ...(selectedIdentity.kind === "better-auth" && identityConfig.sso
+          ? {
+              provisioningTokenServices: createProvisioningTokenServices({
+                ...serviceConfig,
+                administratorEvidence,
+              }),
+            }
+          : {}),
       });
       // DG-82 personal API keys (owner decisions 2026-10-04): the person's
       // own keys over the same store, tenant and clock and the one

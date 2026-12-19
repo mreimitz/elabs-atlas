@@ -1075,6 +1075,22 @@ test("every managed write transaction site is gated or a reviewed identity exemp
         exempted.push("test sign-in return without a session");
         continue;
       }
+      // DG-400 S1: the SCIM provisioning token's own authentication (the
+      // bearer check of the SCIM adapter and the plugin's verifier). The
+      // identity provider's server sends no session, so there is no actor to
+      // gate. It reads the one token row whose prefix and secret hash match
+      // and writes only that row's last use, and only while the row is
+      // neither revoked nor expired; it grants no access (creating and
+      // revoking tokens stays gated). Matched by its exact opening.
+      if (
+        file === "provisioning-tokens.mjs" &&
+        /^\s*async\s*\(tx\)\s*=>\s*\{\s*const row = await tx\.provisioningTokens\.lookup\(\{/.test(
+          args,
+        )
+      ) {
+        exempted.push("provisioning token authentication without a session");
+        continue;
+      }
       // DG-210: the notifier's delivery. It runs after the comment, lock or
       // review command that caused it committed (that command gated itself),
       // as no person, and writes only inbox rows (notification_entries); each
@@ -1343,6 +1359,10 @@ test("every managed write transaction site is gated or a reviewed identity exemp
     // actor) in the administrator check); the return's probe spend and
     // result record (reviewed exemption above).
     "sign-in-settings.mjs": 5,
+    // DG-400 S1 provisioning tokens: create and revoke (each gates through
+    // c.authenticate(tx, actor) in the administrator check); the token
+    // lookup's last-use record (reviewed exemption above).
+    "provisioning-tokens.mjs": 3,
     // DG-308 user feedback: submit, resend and settings save (each gates
     // with c.authenticate(tx) first); the list read's status refresh and the
     // filing worker's claim, release, screenshot, issue-requested, issue and
@@ -1514,8 +1534,9 @@ test("every managed write transaction site is gated or a reviewed identity exemp
   // daily request answer pruning. DG-596 one more: the operator's chart
   // formula conversion. DG-150 one more: the part change drain. DG-150
   // slice 2 one more: the daily change summary claim. DG-594 one more: the
-  // daily pruning of a table's changes.
-  assert.equal(exempted.length, 61);
+  // daily pruning of a table's changes. DG-400 S1 one more: the SCIM
+  // provisioning token's lookup and last-use record, which no session reaches.
+  assert.equal(exempted.length, 62);
 });
 
 test("evidence time is taken before the first directory request", async () => {

@@ -41,6 +41,11 @@ export const SCIM_BASE_PATH = "/api/identity/better-auth/scim/v2";
 export const SCIM_MAX_BODY_BYTES = 262144;
 /** At most this many requests in any sliding minute, per replica. */
 export const SCIM_RATE_LIMIT = Object.freeze({ max: 1200, windowMs: 60_000 });
+/**
+ * The SCIM routes' one authorization action: a valid provisioning token
+ * decides it, never a person's role (DG-400 S1, contract 1.121.0).
+ */
+export const SCIM_ACTIONS = Object.freeze(["scim.provision"]);
 /** The one fixed connection every accepted token maps to. */
 export const SCIM_CONNECTION_ID = "atlas-directory";
 /** All four plugin scopes, granted to every accepted token. */
@@ -304,6 +309,19 @@ function refuse(res, name, extra = {}) {
     ...options,
     headers: { ...options.headers, ...extra },
   });
+}
+
+/**
+ * DG-400 S1: the 404 of a SCIM path where SCIM is not mounted (no single
+ * sign-on), with the SCIM error body.
+ */
+export function refuseScimNotFound(res) {
+  return refuse(res, "notFound");
+}
+
+/** DG-400 S1: the 503 of a SCIM path when the engine cannot start. */
+export function refuseScimUnavailable(res) {
+  return refuse(res, "unavailable");
 }
 
 class BodyTooLarge extends Error {}

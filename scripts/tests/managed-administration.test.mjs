@@ -121,6 +121,7 @@ test("administration actions are a separate registry, never content or session a
     "admin.feedback.manage",
     "admin.home-featured.manage",
     "admin.orphan.list",
+    "admin.provisioning.manage",
     "admin.render-service.read",
     "admin.role.manage",
     "admin.session.revoke",

@@ -224,6 +224,11 @@ A repeat leaves the same state, or only plans, reads or signs in again.
 - `resumeWhiteboardMerge`: runs the same merge on; the references stage rewrites only the
   documents that still name the source. A done or abandoned merge is answered as it is.
 - `abandonWhiteboardMerge`: a stopped merge is answered as it is.
+- `scimReplaceUser`: sets the same values.
+- `scimReplaceGroup`: sets the same values and members.
+- `scimPatchUser`: the same operations set the same values.
+- `scimPatchGroup`: members are a set, so adding a member already there or removing one already gone
+  changes nothing.
 
 ## Refused when repeated
 
@@ -250,6 +255,11 @@ nothing. The client shows the refusal; the change was made once.
 - `betterAuthAcceptInvitation`: the link works once.
 - `betterAuthPasskeyRegistration`: a used challenge is 400 and stores nothing.
 - `revokeApiKey`: an already revoked key is 404.
+- `revokeProvisioningToken`: an already revoked token is 404 and nothing is written.
+- `scimCreateUser`: the `userName` is taken (409 `uniqueness`).
+- `scimCreateGroup`: the `displayName` is taken (409 `uniqueness`).
+- `scimDeleteUser`: the user is gone (404).
+- `scimDeleteGroup`: the group is gone (404).
 - `replaceComponentOccurrences`: the selection is stale after the first replace (409).
 - `putDesignTransferFile`: an import link takes each file once; a file it already took is 409 and
   stores nothing.
@@ -298,6 +308,7 @@ Records only the caller sees:
 - `copyWhiteboard`: a second private copy of the board, with its own pictures and charts.
 - `createSharedArrangementFolder`: a second folder in Shared with me.
 - `createApiKey`: a second key, up to five.
+- `createProvisioningToken`: a second token, up to five active ones.
 - `createExportRecord`: a second export record.
 - `createWhiteboardExport`: a second file and a second export record.
 - `createStoryPdf`: a second export record and PDF.

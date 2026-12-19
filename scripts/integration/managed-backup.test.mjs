@@ -1406,6 +1406,8 @@ test("nightly backup of every live document as the atlas_backup role against act
       "SELECT * FROM sessions LIMIT 1",
       "SELECT * FROM api_keys LIMIT 1",
       "SELECT secret_hash FROM api_keys LIMIT 1",
+      "SELECT * FROM provisioning_tokens LIMIT 1",
+      "SELECT secret_hash FROM provisioning_tokens LIMIT 1",
       "SELECT * FROM login_attempts LIMIT 1",
       "SELECT * FROM folder_grants LIMIT 1",
       "SELECT * FROM folder_owners LIMIT 1",

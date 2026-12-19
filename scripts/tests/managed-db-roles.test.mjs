@@ -312,9 +312,20 @@ test("schema auth: every engine table has an explicit runtime decision, nothing 
   ].sort();
   assert.deepEqual(engineTables, [
     "account",
+    // DG-400: the email address single sign-on or SCIM last asserted
+    // (migration 161).
+    "atlasAssertedEmail",
     // DG-399: Atlas's single sign-on member decision (migration 113).
     "atlasSsoMember",
     "passkey",
+    // DG-400: the SCIM plugin's tables (migration 161).
+    "scimConnectionBinding",
+    "scimGroup",
+    "scimGroupMember",
+    "scimIdentityTombstone",
+    "scimProjectionGrant",
+    "scimSubject",
+    "scimUser",
     "session",
     "user",
     "verification",
@@ -342,10 +353,23 @@ test("schema auth: every engine table has an explicit runtime decision, nothing 
     ),
     {
       account: "INSERT,SELECT",
+      // DG-400: single sign-on or SCIM records, replaces and removes the
+      // asserted email address.
+      atlasAssertedEmail: "DELETE,INSERT,SELECT,UPDATE",
       // DG-399: a single sign-on decides, re-decides and (refused) removes
       // the member row; never truncates.
       atlasSsoMember: "DELETE,INSERT,SELECT",
       passkey: "INSERT,SELECT",
+      // DG-400: the SCIM plugin. Users, groups and tombstones change and go;
+      // members and projection grants are added and removed, never changed;
+      // a person's subject and the connection's binding are never deleted.
+      scimConnectionBinding: "INSERT,SELECT,UPDATE",
+      scimGroup: "DELETE,INSERT,SELECT,UPDATE",
+      scimGroupMember: "DELETE,INSERT,SELECT",
+      scimIdentityTombstone: "DELETE,INSERT,SELECT,UPDATE",
+      scimProjectionGrant: "DELETE,INSERT,SELECT",
+      scimSubject: "INSERT,SELECT,UPDATE",
+      scimUser: "DELETE,INSERT,SELECT,UPDATE",
       session: "DELETE,INSERT,SELECT",
       user: "INSERT,SELECT",
       // The passkey plugin's challenges and (DG-398) the password reset
@@ -374,6 +398,9 @@ test("schema auth: every engine table has an explicit runtime decision, nothing 
       "passkey.counter": "UPDATE",
       "user.emailVerified": "UPDATE",
       "user.updatedAt": "UPDATE",
+      // DG-400: SCIM changes a provisioned person's name and email.
+      "user.name": "UPDATE",
+      "user.email": "UPDATE",
     },
   );
   // Atlas's own statements on engine tables (quoted names, as the engine's).
@@ -586,6 +613,13 @@ test("seals, receipts and migration records are read-only; nothing is truncatabl
     "SELECT",
     "UPDATE",
   ]);
+  // DG-400 (schema 161): provisioning tokens are created, used and revoked,
+  // never deleted.
+  assert.deepEqual([...grants.tables.provisioning_tokens].sort(), [
+    "INSERT",
+    "SELECT",
+    "UPDATE",
+  ]);
   assert.deepEqual([...grants.tables.administrator_grants].sort(), [
     "INSERT",
     "SELECT",
@@ -757,6 +791,8 @@ test("every statement of the backup modules is covered by 30-backup-role.sql, co
     "login_attempts",
     "api_keys",
     "held_directory_tokens",
+    // DG-400: SCIM bearer token hashes.
+    "provisioning_tokens",
     "audit",
     "folder_grants",
     "folder_owners",

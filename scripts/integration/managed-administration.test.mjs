@@ -26,6 +26,8 @@ import {
   validateAdministrationModel,
 } from "../../server/managed/admin-services.mjs";
 import { createFolderServices } from "../../server/managed/folder-services.mjs";
+import { createProvisioningTokenServices } from "../../server/managed/provisioning-tokens.mjs";
+import { hashProvisioningSecret } from "../../server/managed/identity-port/scim.mjs";
 import { createManagedReadServices } from "../../server/managed/read-services.mjs";
 import {
   createAdministratorAuthority,
@@ -2127,6 +2129,176 @@ test("administration on PostgreSQL: roles, suspension, sign-out, orphaned folder
         /store-unavailable/,
       );
       assert.deepEqual(await snapshot(), beforeFailure);
+    },
+  );
+
+  await t.test(
+    "DG-400 S1 provisioning tokens: administrators only, five at once, audited in the same transaction without the secret",
+    async () => {
+      const tokens = "/api/v1/admin/provisioning-tokens";
+      const provisioning = adminAdapter({
+        adminServices: main.services,
+        folderServices: main.folders,
+        pagination,
+        tenantId,
+        provisioningTokenServices: createProvisioningTokenServices({
+          ...settings,
+          administratorEvidence: groupSeam,
+        }),
+      });
+      const tokenPort = await serve(t, { identity, admin: provisioning });
+      const counts = async () =>
+        (
+          await db.query(
+            "SELECT (SELECT count(*)::int FROM provisioning_tokens) AS tokens,(SELECT count(*)::int FROM provisioning_tokens WHERE revoked_at IS NOT NULL) AS revoked,(SELECT count(*)::int FROM audit) AS audit",
+          )
+        ).rows[0];
+      const auditRow = async (action, tokenId) =>
+        (
+          await db.query(
+            "SELECT actor_id,resource_id,details,xmin::text AS tx FROM audit WHERE action=$1 AND details->>'tokenId'=$2",
+            [action, tokenId],
+          )
+        ).rows;
+      const tokenRow = async (id) =>
+        (
+          await db.query(
+            "SELECT prefix,secret_hash,revoked_at,xmin::text AS tx FROM provisioning_tokens WHERE id=$1",
+            [id],
+          )
+        ).rows[0];
+
+      // A non-administrator gets 404 on all three routes; nothing is written.
+      await actorOf(gail);
+      await actorOf(sam);
+      const before = await counts();
+      expectError(await get(sam, tokens, tokenPort), 404, "not-found");
+      expectError(
+        await send(sam, "POST", tokens, {
+          body: { name: "Mine" },
+          p: tokenPort,
+        }),
+        404,
+        "not-found",
+      );
+      expectError(
+        await send(sam, "DELETE", `${tokens}/${randomUUID()}`, {
+          p: tokenPort,
+        }),
+        404,
+        "not-found",
+      );
+      assert.deepEqual(await counts(), before);
+
+      // Without the services the routes do not exist, for an administrator too.
+      expectError(await get(gail, tokens), 404, "not-found");
+
+      // Create: 201, the secret once, the row and its audit row committed
+      // by one transaction, the audit without the secret, hash or prefix.
+      const created = await send(gail, "POST", tokens, {
+        body: { name: " Directory ", expiresInDays: 30 },
+        p: tokenPort,
+      });
+      assert.equal(created.status, 201, created.body);
+      const { token, secret } = created.json;
+      assert.match(secret, /^atlas-scim-[A-Za-z0-9_-]{43}$/);
+      assert.equal(token.name, "Directory");
+      const stored = await tokenRow(token.id);
+      assert.equal(stored.prefix, secret.slice(0, 17));
+      assert.ok(stored.secret_hash.equals(hashProvisioningSecret(secret)));
+      const [createdAudit, ...extraCreated] = await auditRow(
+        "admin.provisioning-token.create",
+        token.id,
+      );
+      assert.equal(extraCreated.length, 0);
+      assert.equal(createdAudit.actor_id, gail.actor.id);
+      assert.equal(createdAudit.resource_id, tenantId);
+      assert.deepEqual(createdAudit.details, {
+        tokenId: token.id,
+        name: "Directory",
+        expiresAt: token.expiresAt,
+      });
+      assert.equal(createdAudit.tx, stored.tx, "one transaction");
+      const hash = stored.secret_hash;
+      const auditText = JSON.stringify(createdAudit.details);
+      for (const forbidden of [
+        secret,
+        secret.slice(17),
+        stored.prefix,
+        hash.toString("hex"),
+        hash.toString("base64"),
+      ])
+        assert.ok(!auditText.includes(forbidden));
+      const listed = await get(gail, tokens, tokenPort);
+      assert.equal(listed.status, 200, listed.body);
+      assert.deepEqual(listed.json, { items: [token] });
+
+      // Revoke: 204, the revocation and its audit row in one transaction.
+      const revoked = await send(gail, "DELETE", `${tokens}/${token.id}`, {
+        p: tokenPort,
+      });
+      assert.equal(revoked.status, 204, revoked.body);
+      const afterRevoke = await tokenRow(token.id);
+      assert.notEqual(afterRevoke.revoked_at, null);
+      const [revokedAudit, ...extraRevoked] = await auditRow(
+        "admin.provisioning-token.revoke",
+        token.id,
+      );
+      assert.equal(extraRevoked.length, 0);
+      assert.equal(revokedAudit.actor_id, gail.actor.id);
+      assert.deepEqual(revokedAudit.details, { tokenId: token.id });
+      assert.equal(revokedAudit.tx, afterRevoke.tx, "one transaction");
+      // Revoked again: 404, no audit.
+      const beforeAgain = await counts();
+      expectError(
+        await send(gail, "DELETE", `${tokens}/${token.id}`, { p: tokenPort }),
+        404,
+        "not-found",
+      );
+      assert.deepEqual(await counts(), beforeAgain);
+
+      // Five active tokens; the sixth is 409 and writes nothing.
+      for (let n = 1; n <= 5; n += 1) {
+        const made = await send(gail, "POST", tokens, {
+          body: { name: `Token ${n}` },
+          p: tokenPort,
+        });
+        assert.equal(made.status, 201, made.body);
+      }
+      const full = await counts();
+      expectError(
+        await send(gail, "POST", tokens, {
+          body: { name: "Sixth" },
+          p: tokenPort,
+        }),
+        409,
+        "conflict",
+      );
+      assert.deepEqual(await counts(), full);
+      // Two concurrent creates at four active tokens: exactly one succeeds.
+      const [last] = (await get(gail, tokens, tokenPort)).json.items;
+      assert.equal(
+        (
+          await send(gail, "DELETE", `${tokens}/${last.id}`, {
+            p: tokenPort,
+          })
+        ).status,
+        204,
+      );
+      const raced = await Promise.all(
+        ["Race A", "Race B"].map((name) =>
+          send(gail, "POST", tokens, { body: { name }, p: tokenPort }),
+        ),
+      );
+      assert.deepEqual(raced.map((r) => r.status).sort(), [201, 409]);
+      assert.equal(
+        (
+          await db.query(
+            "SELECT count(*)::int AS n FROM provisioning_tokens WHERE revoked_at IS NULL AND expires_at>now()",
+          )
+        ).rows[0].n,
+        5,
+      );
     },
   );
 });

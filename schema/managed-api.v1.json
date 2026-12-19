@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "Atlas managed platform target API",
-    "version": "1.120.0",
+    "version": "1.121.0",
     "description": "Internal V1 target contract. An operation is an implemented capability only when its x-status is \"implemented\"; every other domain route is target-only and refused by the managed server. Foundation health/version/anonymous-session refusal can be implemented independently; managed readiness must fail until identity, policy and store are configured and healthy. Existing local API/session v1 is unchanged."
   },
   "jsonSchemaDialect": "https://json-schema.org/draft/2020-12/schema",
@@ -6732,6 +6732,233 @@
           },
           "422": {
             "$ref": "#/components/responses/Error422"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/provisioning-tokens": {
+      "get": {
+        "operationId": "listProvisioningTokens",
+        "summary": "List the active SCIM provisioning tokens",
+        "description": "Since contract 1.121.0 (DG-400 S1). Platform administrators only (action admin.provisioning.manage, gate G-RESTRICTED-ADMIN); anyone else, and every caller on a deployment without ATLAS_IDENTITY_PROVIDER=better-auth and enterprise single sign-on, gets 404 not-found before a body is read. Answers ProvisioningTokenList: the active tokens (not revoked, not expired), newest first, at most five, never a secret or its hash. Reads only; not audited. No MCP tool (owner exclusion, family admin).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "admin.provisioning.manage",
+        "x-work-item": "DG-400",
+        "x-policy-gate": "G-RESTRICTED-ADMIN",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The active provisioning tokens.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProvisioningTokenList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "post": {
+        "operationId": "createProvisioningToken",
+        "summary": "Create a SCIM provisioning token",
+        "description": "Since contract 1.121.0 (DG-400 S1). Platform administrators only (action admin.provisioning.manage, gate G-RESTRICTED-ADMIN); anyone else, and every caller on a deployment without ATLAS_IDENTITY_PROVIDER=better-auth and enterprise single sign-on, gets 404 not-found before a body is read. Exact Origin and X-CSRF-Token; no If-Match, no Idempotency-Key. Body CreateProvisioningTokenRequest {name, expiresInDays?} (1 to 730 days, default 365); anything else 400. Answers 201 CreatedProvisioningToken: its secret ('atlas-scim-' and 43 base64url characters, 256 random bits) is in this answer only; the server stores its SHA-256 and the 17-character prefix. At most five active tokens: a sixth is 409 conflict and nothing is written. Audited admin.provisioning-token.create on the tenant with {tokenId, name, expiresAt} in the same transaction, never the secret. A repeated create makes a second token. No MCP tool (owner exclusion, family admin).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "admin.provisioning.manage",
+        "x-work-item": "DG-400",
+        "x-policy-gate": "G-RESTRICTED-ADMIN",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateProvisioningTokenRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created: the token with its secret, shown once.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedProvisioningToken"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/api/v1/admin/provisioning-tokens/{tokenId}": {
+      "delete": {
+        "operationId": "revokeProvisioningToken",
+        "summary": "Revoke a SCIM provisioning token",
+        "description": "Since contract 1.121.0 (DG-400 S1). Platform administrators only (action admin.provisioning.manage, gate G-RESTRICTED-ADMIN); anyone else, and every caller on a deployment without ATLAS_IDENTITY_PROVIDER=better-auth and enterprise single sign-on, gets 404 not-found before a body is read. Exact Origin and X-CSRF-Token; no If-Match. Answers 204. An unknown or already revoked token is 404 not-found and nothing is written, so a repeated revoke is 404. Audited admin.provisioning-token.revoke on the tenant with {tokenId} in the same transaction. A SCIM request already past both token checks when the revocation commits finishes; every request that reaches either check afterwards is 401. Revocation stops provisioning and changes no person. No MCP tool (owner exclusion, family admin).",
+        "security": [
+          {
+            "managedSession": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "admin.provisioning.manage",
+        "x-work-item": "DG-400",
+        "x-policy-gate": "G-RESTRICTED-ADMIN",
+        "parameters": [
+          {
+            "name": "tokenId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            },
+            "description": "ProvisioningToken.id."
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          },
+          {
+            "$ref": "#/components/parameters/Origin"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Correlation ID; also present in errors."
+              },
+              "Cache-Control": {
+                "schema": {
+                  "const": "no-store"
+                },
+                "description": "Managed content must not be cached by shared intermediaries."
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
           },
           "429": {
             "$ref": "#/components/responses/Error429"
@@ -22749,6 +22976,2444 @@
         "description": "Finishes registering a passkey for the owner account: the plugin checks the WebAuthn answer against the challenge the cookie names and stores the passkey (auth.passkey). A missing, used or expired challenge, or an answer that does not verify, is 400 invalid-request and stores nothing. Owner only (DG-397 B1b, contract 1.27.0): Atlas's own route, not the engine's. It needs the Atlas session, its CSRF token and the exact Origin (as every Atlas write), then the owner flag of the session's engine user (another person: 403 forbidden). A registration the plugin's afterVerification check refuses is 403 passkey-refused, \"The passkey was not added. Try again.\", and stores nothing (contract 1.29.0; before, 503); only a real fault (the engine answering anything else) is 503 service-unavailable. Atlas then calls the passkey plugin's server API for that engine user with a signed registration context (five minutes); no engine session is read or created, before, during or after. The plugin's own generate-register-options, verify-registration, list-user-passkeys, delete-passkey and update-passkey paths are disabled and 404. Mounted only when ATLAS_IDENTITY_PROVIDER=better-auth."
       }
     },
+    "/api/identity/better-auth/scim/v2/Users": {
+      "post": {
+        "operationId": "scimCreateUser",
+        "summary": "Provision a user",
+        "description": "DG-400 S1. Served by the identity engine's plugin @better-auth/scim 1.7.29 behind Atlas's SCIM adapter (identity-port/scim.mjs), mounted only with ATLAS_IDENTITY_PROVIDER=better-auth, enterprise single sign-on and an engine database adapter with native transactions (docs/managed-platform-contract.md, \"SCIM provisioning\"). The adapter checks every request in order: allowlist (404), Cookie (403), body over 262144 bytes (413), bearer shape (401), provisioning token hash lookup (401); then Content-Type (415) and the per-replica rate (429). No Origin or CSRF rule: the identity provider calls server to server. Every refusal is ScimError. No MCP tool (owner exclusion, family scim). Creates the engine user (name and email from the resource) and its SCIM record; the Atlas subject is created at the person's first sign-in, never here. An existing userName or externalId is 409 uniqueness, except the externalId of an inactive user, which reprovisions it (201).",
+        "security": [
+          {
+            "scimProvisioningToken": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "scim.provision",
+        "x-work-item": "DG-400",
+        "x-auth-protocol-exception": "SCIM 2.0 (RFC 7644) for the deployment's identity provider: the provisioning token is the only credential, never a person's session or key; a Cookie header is refused.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/scim+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScimResource"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScimResource"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The created SCIM user.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimResource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalidSyntax, invalidValue, invalidFilter, invalidPath, mutability or noTarget (the plugin's).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or malformed Authorization: Bearer, a token shaped like a personal API key, or an unknown, revoked or expired provisioning token (the adapter's), or a token revoked between the adapter's check and the plugin's verifier (the plugin's).",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer realm=\"SCIM\""
+                },
+                "description": "Every 401 under the SCIM base."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request carries a Cookie header: a browser session never reaches SCIM.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Outside the allowlist, no such resource, or SCIM not mounted (another identity kind, or no enterprise single sign-on).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "uniqueness (an existing userName, externalId or displayName; nothing written), or no scimType for a concurrent change the plugin could not finish after its own three attempts (retryable).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A declared or streamed body over 262144 bytes, checked before the engine.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A write whose Content-Type is neither application/scim+json nor application/json.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 1200 requests a minute on this replica.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the replica's minute window has room."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected failure; nothing about it is answered.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine cannot start, or its database adapter has no native transactions (scim-unavailable, logged once at start).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "scimListUsers",
+        "summary": "List users",
+        "description": "DG-400 S1. Served by the identity engine's plugin @better-auth/scim 1.7.29 behind Atlas's SCIM adapter (identity-port/scim.mjs), mounted only with ATLAS_IDENTITY_PROVIDER=better-auth, enterprise single sign-on and an engine database adapter with native transactions (docs/managed-platform-contract.md, \"SCIM provisioning\"). The adapter checks every request in order: allowlist (404), Cookie (403), body over 262144 bytes (413), bearer shape (401), provisioning token hash lookup (401); then Content-Type (415) and the per-replica rate (429). No Origin or CSRF rule: the identity provider calls server to server. Every refusal is ScimError. No MCP tool (owner exclusion, family scim). A ListResponse page.",
+        "security": [
+          {
+            "scimProvisioningToken": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "scim.provision",
+        "x-work-item": "DG-400",
+        "x-auth-protocol-exception": "SCIM 2.0 (RFC 7644) for the deployment's identity provider: the provisioning token is the only credential, never a person's session or key; a Cookie header is refused.",
+        "parameters": [
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            },
+            "description": "Only eq, joined by and, at most 10 (users: id, externalId, userName, emails.value; groups: id, externalId, displayName)."
+          },
+          {
+            "name": "startIndex",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "From 1."
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "description": "At most 100, the default."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of SCIM users.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalidSyntax, invalidValue, invalidFilter, invalidPath, mutability or noTarget (the plugin's).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or malformed Authorization: Bearer, a token shaped like a personal API key, or an unknown, revoked or expired provisioning token (the adapter's), or a token revoked between the adapter's check and the plugin's verifier (the plugin's).",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer realm=\"SCIM\""
+                },
+                "description": "Every 401 under the SCIM base."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request carries a Cookie header: a browser session never reaches SCIM.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Outside the allowlist, no such resource, or SCIM not mounted (another identity kind, or no enterprise single sign-on).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A declared or streamed body over 262144 bytes, checked before the engine.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 1200 requests a minute on this replica.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the replica's minute window has room."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected failure; nothing about it is answered.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine cannot start, or its database adapter has no native transactions (scim-unavailable, logged once at start).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/identity/better-auth/scim/v2/Users/{id}": {
+      "get": {
+        "operationId": "scimGetUser",
+        "summary": "Read a user",
+        "description": "DG-400 S1. Served by the identity engine's plugin @better-auth/scim 1.7.29 behind Atlas's SCIM adapter (identity-port/scim.mjs), mounted only with ATLAS_IDENTITY_PROVIDER=better-auth, enterprise single sign-on and an engine database adapter with native transactions (docs/managed-platform-contract.md, \"SCIM provisioning\"). The adapter checks every request in order: allowlist (404), Cookie (403), body over 262144 bytes (413), bearer shape (401), provisioning token hash lookup (401); then Content-Type (415) and the per-replica rate (429). No Origin or CSRF rule: the identity provider calls server to server. Every refusal is ScimError. No MCP tool (owner exclusion, family scim). One SCIM user.",
+        "security": [
+          {
+            "scimProvisioningToken": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "scim.provision",
+        "x-work-item": "DG-400",
+        "x-auth-protocol-exception": "SCIM 2.0 (RFC 7644) for the deployment's identity provider: the provisioning token is the only credential, never a person's session or key; a Cookie header is refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            },
+            "description": "The SCIM user's id (the plugin's, a UUID)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The SCIM user.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimResource"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or malformed Authorization: Bearer, a token shaped like a personal API key, or an unknown, revoked or expired provisioning token (the adapter's), or a token revoked between the adapter's check and the plugin's verifier (the plugin's).",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer realm=\"SCIM\""
+                },
+                "description": "Every 401 under the SCIM base."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request carries a Cookie header: a browser session never reaches SCIM.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Outside the allowlist, no such resource, or SCIM not mounted (another identity kind, or no enterprise single sign-on).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A declared or streamed body over 262144 bytes, checked before the engine.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 1200 requests a minute on this replica.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the replica's minute window has room."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected failure; nothing about it is answered.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine cannot start, or its database adapter has no native transactions (scim-unavailable, logged once at start).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "scimReplaceUser",
+        "summary": "Replace a user",
+        "description": "DG-400 S1. Served by the identity engine's plugin @better-auth/scim 1.7.29 behind Atlas's SCIM adapter (identity-port/scim.mjs), mounted only with ATLAS_IDENTITY_PROVIDER=better-auth, enterprise single sign-on and an engine database adapter with native transactions (docs/managed-platform-contract.md, \"SCIM provisioning\"). The adapter checks every request in order: allowlist (404), Cookie (403), body over 262144 bytes (413), bearer shape (401), provisioning token hash lookup (401); then Content-Type (415) and the per-replica rate (429). No Origin or CSRF rule: the identity provider calls server to server. Every refusal is ScimError. No MCP tool (owner exclusion, family scim). Sets the stated values, so a repeat is harmless.",
+        "security": [
+          {
+            "scimProvisioningToken": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "scim.provision",
+        "x-work-item": "DG-400",
+        "x-auth-protocol-exception": "SCIM 2.0 (RFC 7644) for the deployment's identity provider: the provisioning token is the only credential, never a person's session or key; a Cookie header is refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            },
+            "description": "The SCIM user's id (the plugin's, a UUID)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/scim+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScimResource"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScimResource"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The SCIM user after the write.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimResource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalidSyntax, invalidValue, invalidFilter, invalidPath, mutability or noTarget (the plugin's).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or malformed Authorization: Bearer, a token shaped like a personal API key, or an unknown, revoked or expired provisioning token (the adapter's), or a token revoked between the adapter's check and the plugin's verifier (the plugin's).",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer realm=\"SCIM\""
+                },
+                "description": "Every 401 under the SCIM base."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request carries a Cookie header: a browser session never reaches SCIM.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Outside the allowlist, no such resource, or SCIM not mounted (another identity kind, or no enterprise single sign-on).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "uniqueness (an existing userName, externalId or displayName; nothing written), or no scimType for a concurrent change the plugin could not finish after its own three attempts (retryable).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A declared or streamed body over 262144 bytes, checked before the engine.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A write whose Content-Type is neither application/scim+json nor application/json.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 1200 requests a minute on this replica.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the replica's minute window has room."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected failure; nothing about it is answered.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine cannot start, or its database adapter has no native transactions (scim-unavailable, logged once at start).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "scimPatchUser",
+        "summary": "Patch a user",
+        "description": "DG-400 S1. Served by the identity engine's plugin @better-auth/scim 1.7.29 behind Atlas's SCIM adapter (identity-port/scim.mjs), mounted only with ATLAS_IDENTITY_PROVIDER=better-auth, enterprise single sign-on and an engine database adapter with native transactions (docs/managed-platform-contract.md, \"SCIM provisioning\"). The adapter checks every request in order: allowlist (404), Cookie (403), body over 262144 bytes (413), bearer shape (401), provisioning token hash lookup (401); then Content-Type (415) and the per-replica rate (429). No Origin or CSRF rule: the identity provider calls server to server. Every refusal is ScimError. No MCP tool (owner exclusion, family scim). A PatchOp; sets the stated values, so a repeat is harmless.",
+        "security": [
+          {
+            "scimProvisioningToken": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "scim.provision",
+        "x-work-item": "DG-400",
+        "x-auth-protocol-exception": "SCIM 2.0 (RFC 7644) for the deployment's identity provider: the provisioning token is the only credential, never a person's session or key; a Cookie header is refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            },
+            "description": "The SCIM user's id (the plugin's, a UUID)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/scim+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScimPatchRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScimPatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The SCIM user after the write.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimResource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalidSyntax, invalidValue, invalidFilter, invalidPath, mutability or noTarget (the plugin's).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or malformed Authorization: Bearer, a token shaped like a personal API key, or an unknown, revoked or expired provisioning token (the adapter's), or a token revoked between the adapter's check and the plugin's verifier (the plugin's).",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer realm=\"SCIM\""
+                },
+                "description": "Every 401 under the SCIM base."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request carries a Cookie header: a browser session never reaches SCIM.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Outside the allowlist, no such resource, or SCIM not mounted (another identity kind, or no enterprise single sign-on).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "uniqueness (an existing userName, externalId or displayName; nothing written), or no scimType for a concurrent change the plugin could not finish after its own three attempts (retryable).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A declared or streamed body over 262144 bytes, checked before the engine.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A write whose Content-Type is neither application/scim+json nor application/json.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 1200 requests a minute on this replica.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the replica's minute window has room."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected failure; nothing about it is answered.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine cannot start, or its database adapter has no native transactions (scim-unavailable, logged once at start).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "scimDeleteUser",
+        "summary": "Delete a user",
+        "description": "DG-400 S1. Served by the identity engine's plugin @better-auth/scim 1.7.29 behind Atlas's SCIM adapter (identity-port/scim.mjs), mounted only with ATLAS_IDENTITY_PROVIDER=better-auth, enterprise single sign-on and an engine database adapter with native transactions (docs/managed-platform-contract.md, \"SCIM provisioning\"). The adapter checks every request in order: allowlist (404), Cookie (403), body over 262144 bytes (413), bearer shape (401), provisioning token hash lookup (401); then Content-Type (415) and the per-replica rate (429). No Origin or CSRF rule: the identity provider calls server to server. Every refusal is ScimError. No MCP tool (owner exclusion, family scim). Keeps the engine user and the person's Atlas work; leaves only the plugin's tombstone. A repeated delete is 404.",
+        "security": [
+          {
+            "scimProvisioningToken": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "scim.provision",
+        "x-work-item": "DG-400",
+        "x-auth-protocol-exception": "SCIM 2.0 (RFC 7644) for the deployment's identity provider: the provisioning token is the only credential, never a person's session or key; a Cookie header is refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            },
+            "description": "The SCIM user's id (the plugin's, a UUID)."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "401": {
+            "description": "Missing or malformed Authorization: Bearer, a token shaped like a personal API key, or an unknown, revoked or expired provisioning token (the adapter's), or a token revoked between the adapter's check and the plugin's verifier (the plugin's).",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer realm=\"SCIM\""
+                },
+                "description": "Every 401 under the SCIM base."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request carries a Cookie header: a browser session never reaches SCIM.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Outside the allowlist, no such resource, or SCIM not mounted (another identity kind, or no enterprise single sign-on).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "uniqueness (an existing userName, externalId or displayName; nothing written), or no scimType for a concurrent change the plugin could not finish after its own three attempts (retryable).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A declared or streamed body over 262144 bytes, checked before the engine.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 1200 requests a minute on this replica.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the replica's minute window has room."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected failure; nothing about it is answered.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine cannot start, or its database adapter has no native transactions (scim-unavailable, logged once at start).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/identity/better-auth/scim/v2/Groups": {
+      "post": {
+        "operationId": "scimCreateGroup",
+        "summary": "Provision a group",
+        "description": "DG-400 S1. Served by the identity engine's plugin @better-auth/scim 1.7.29 behind Atlas's SCIM adapter (identity-port/scim.mjs), mounted only with ATLAS_IDENTITY_PROVIDER=better-auth, enterprise single sign-on and an engine database adapter with native transactions (docs/managed-platform-contract.md, \"SCIM provisioning\"). The adapter checks every request in order: allowlist (404), Cookie (403), body over 262144 bytes (413), bearer shape (401), provisioning token hash lookup (401); then Content-Type (415) and the per-replica rate (429). No Origin or CSRF rule: the identity provider calls server to server. Every refusal is ScimError. No MCP tool (owner exclusion, family scim). An existing externalId or displayName is 409 uniqueness. At most 1000 members.",
+        "security": [
+          {
+            "scimProvisioningToken": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "scim.provision",
+        "x-work-item": "DG-400",
+        "x-auth-protocol-exception": "SCIM 2.0 (RFC 7644) for the deployment's identity provider: the provisioning token is the only credential, never a person's session or key; a Cookie header is refused.",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/scim+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScimResource"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScimResource"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The created SCIM group.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimResource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalidSyntax, invalidValue, invalidFilter, invalidPath, mutability or noTarget (the plugin's).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or malformed Authorization: Bearer, a token shaped like a personal API key, or an unknown, revoked or expired provisioning token (the adapter's), or a token revoked between the adapter's check and the plugin's verifier (the plugin's).",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer realm=\"SCIM\""
+                },
+                "description": "Every 401 under the SCIM base."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request carries a Cookie header: a browser session never reaches SCIM.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Outside the allowlist, no such resource, or SCIM not mounted (another identity kind, or no enterprise single sign-on).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "uniqueness (an existing userName, externalId or displayName; nothing written), or no scimType for a concurrent change the plugin could not finish after its own three attempts (retryable).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A declared or streamed body over 262144 bytes, checked before the engine.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A write whose Content-Type is neither application/scim+json nor application/json.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 1200 requests a minute on this replica.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the replica's minute window has room."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected failure; nothing about it is answered.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine cannot start, or its database adapter has no native transactions (scim-unavailable, logged once at start).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "scimListGroups",
+        "summary": "List groups",
+        "description": "DG-400 S1. Served by the identity engine's plugin @better-auth/scim 1.7.29 behind Atlas's SCIM adapter (identity-port/scim.mjs), mounted only with ATLAS_IDENTITY_PROVIDER=better-auth, enterprise single sign-on and an engine database adapter with native transactions (docs/managed-platform-contract.md, \"SCIM provisioning\"). The adapter checks every request in order: allowlist (404), Cookie (403), body over 262144 bytes (413), bearer shape (401), provisioning token hash lookup (401); then Content-Type (415) and the per-replica rate (429). No Origin or CSRF rule: the identity provider calls server to server. Every refusal is ScimError. No MCP tool (owner exclusion, family scim). A ListResponse page.",
+        "security": [
+          {
+            "scimProvisioningToken": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "scim.provision",
+        "x-work-item": "DG-400",
+        "x-auth-protocol-exception": "SCIM 2.0 (RFC 7644) for the deployment's identity provider: the provisioning token is the only credential, never a person's session or key; a Cookie header is refused.",
+        "parameters": [
+          {
+            "name": "filter",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 4096
+            },
+            "description": "Only eq, joined by and, at most 10 (users: id, externalId, userName, emails.value; groups: id, externalId, displayName)."
+          },
+          {
+            "name": "startIndex",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "description": "From 1."
+          },
+          {
+            "name": "count",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            },
+            "description": "At most 100, the default."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of SCIM groups.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalidSyntax, invalidValue, invalidFilter, invalidPath, mutability or noTarget (the plugin's).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or malformed Authorization: Bearer, a token shaped like a personal API key, or an unknown, revoked or expired provisioning token (the adapter's), or a token revoked between the adapter's check and the plugin's verifier (the plugin's).",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer realm=\"SCIM\""
+                },
+                "description": "Every 401 under the SCIM base."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request carries a Cookie header: a browser session never reaches SCIM.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Outside the allowlist, no such resource, or SCIM not mounted (another identity kind, or no enterprise single sign-on).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A declared or streamed body over 262144 bytes, checked before the engine.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 1200 requests a minute on this replica.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the replica's minute window has room."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected failure; nothing about it is answered.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine cannot start, or its database adapter has no native transactions (scim-unavailable, logged once at start).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/identity/better-auth/scim/v2/Groups/{id}": {
+      "get": {
+        "operationId": "scimGetGroup",
+        "summary": "Read a group",
+        "description": "DG-400 S1. Served by the identity engine's plugin @better-auth/scim 1.7.29 behind Atlas's SCIM adapter (identity-port/scim.mjs), mounted only with ATLAS_IDENTITY_PROVIDER=better-auth, enterprise single sign-on and an engine database adapter with native transactions (docs/managed-platform-contract.md, \"SCIM provisioning\"). The adapter checks every request in order: allowlist (404), Cookie (403), body over 262144 bytes (413), bearer shape (401), provisioning token hash lookup (401); then Content-Type (415) and the per-replica rate (429). No Origin or CSRF rule: the identity provider calls server to server. Every refusal is ScimError. No MCP tool (owner exclusion, family scim). One SCIM group.",
+        "security": [
+          {
+            "scimProvisioningToken": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "scim.provision",
+        "x-work-item": "DG-400",
+        "x-auth-protocol-exception": "SCIM 2.0 (RFC 7644) for the deployment's identity provider: the provisioning token is the only credential, never a person's session or key; a Cookie header is refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            },
+            "description": "The SCIM group's id (the plugin's, a UUID)."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The SCIM group.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimResource"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or malformed Authorization: Bearer, a token shaped like a personal API key, or an unknown, revoked or expired provisioning token (the adapter's), or a token revoked between the adapter's check and the plugin's verifier (the plugin's).",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer realm=\"SCIM\""
+                },
+                "description": "Every 401 under the SCIM base."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request carries a Cookie header: a browser session never reaches SCIM.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Outside the allowlist, no such resource, or SCIM not mounted (another identity kind, or no enterprise single sign-on).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A declared or streamed body over 262144 bytes, checked before the engine.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 1200 requests a minute on this replica.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the replica's minute window has room."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected failure; nothing about it is answered.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine cannot start, or its database adapter has no native transactions (scim-unavailable, logged once at start).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "scimReplaceGroup",
+        "summary": "Replace a group",
+        "description": "DG-400 S1. Served by the identity engine's plugin @better-auth/scim 1.7.29 behind Atlas's SCIM adapter (identity-port/scim.mjs), mounted only with ATLAS_IDENTITY_PROVIDER=better-auth, enterprise single sign-on and an engine database adapter with native transactions (docs/managed-platform-contract.md, \"SCIM provisioning\"). The adapter checks every request in order: allowlist (404), Cookie (403), body over 262144 bytes (413), bearer shape (401), provisioning token hash lookup (401); then Content-Type (415) and the per-replica rate (429). No Origin or CSRF rule: the identity provider calls server to server. Every refusal is ScimError. No MCP tool (owner exclusion, family scim). Sets the stated values, so a repeat is harmless.",
+        "security": [
+          {
+            "scimProvisioningToken": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "scim.provision",
+        "x-work-item": "DG-400",
+        "x-auth-protocol-exception": "SCIM 2.0 (RFC 7644) for the deployment's identity provider: the provisioning token is the only credential, never a person's session or key; a Cookie header is refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            },
+            "description": "The SCIM group's id (the plugin's, a UUID)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/scim+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScimResource"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScimResource"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The SCIM group after the write.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimResource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalidSyntax, invalidValue, invalidFilter, invalidPath, mutability or noTarget (the plugin's).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or malformed Authorization: Bearer, a token shaped like a personal API key, or an unknown, revoked or expired provisioning token (the adapter's), or a token revoked between the adapter's check and the plugin's verifier (the plugin's).",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer realm=\"SCIM\""
+                },
+                "description": "Every 401 under the SCIM base."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request carries a Cookie header: a browser session never reaches SCIM.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Outside the allowlist, no such resource, or SCIM not mounted (another identity kind, or no enterprise single sign-on).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "uniqueness (an existing userName, externalId or displayName; nothing written), or no scimType for a concurrent change the plugin could not finish after its own three attempts (retryable).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A declared or streamed body over 262144 bytes, checked before the engine.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A write whose Content-Type is neither application/scim+json nor application/json.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 1200 requests a minute on this replica.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the replica's minute window has room."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected failure; nothing about it is answered.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine cannot start, or its database adapter has no native transactions (scim-unavailable, logged once at start).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "scimPatchGroup",
+        "summary": "Patch a group",
+        "description": "DG-400 S1. Served by the identity engine's plugin @better-auth/scim 1.7.29 behind Atlas's SCIM adapter (identity-port/scim.mjs), mounted only with ATLAS_IDENTITY_PROVIDER=better-auth, enterprise single sign-on and an engine database adapter with native transactions (docs/managed-platform-contract.md, \"SCIM provisioning\"). The adapter checks every request in order: allowlist (404), Cookie (403), body over 262144 bytes (413), bearer shape (401), provisioning token hash lookup (401); then Content-Type (415) and the per-replica rate (429). No Origin or CSRF rule: the identity provider calls server to server. Every refusal is ScimError. No MCP tool (owner exclusion, family scim). A PatchOp; a member add or remove already applied changes nothing.",
+        "security": [
+          {
+            "scimProvisioningToken": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "scim.provision",
+        "x-work-item": "DG-400",
+        "x-auth-protocol-exception": "SCIM 2.0 (RFC 7644) for the deployment's identity provider: the provisioning token is the only credential, never a person's session or key; a Cookie header is refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            },
+            "description": "The SCIM group's id (the plugin's, a UUID)."
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/scim+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScimPatchRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScimPatchRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The SCIM group after the write.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimResource"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalidSyntax, invalidValue, invalidFilter, invalidPath, mutability or noTarget (the plugin's).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or malformed Authorization: Bearer, a token shaped like a personal API key, or an unknown, revoked or expired provisioning token (the adapter's), or a token revoked between the adapter's check and the plugin's verifier (the plugin's).",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer realm=\"SCIM\""
+                },
+                "description": "Every 401 under the SCIM base."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request carries a Cookie header: a browser session never reaches SCIM.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Outside the allowlist, no such resource, or SCIM not mounted (another identity kind, or no enterprise single sign-on).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "uniqueness (an existing userName, externalId or displayName; nothing written), or no scimType for a concurrent change the plugin could not finish after its own three attempts (retryable).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A declared or streamed body over 262144 bytes, checked before the engine.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "A write whose Content-Type is neither application/scim+json nor application/json.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 1200 requests a minute on this replica.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the replica's minute window has room."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected failure; nothing about it is answered.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine cannot start, or its database adapter has no native transactions (scim-unavailable, logged once at start).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "scimDeleteGroup",
+        "summary": "Delete a group",
+        "description": "DG-400 S1. Served by the identity engine's plugin @better-auth/scim 1.7.29 behind Atlas's SCIM adapter (identity-port/scim.mjs), mounted only with ATLAS_IDENTITY_PROVIDER=better-auth, enterprise single sign-on and an engine database adapter with native transactions (docs/managed-platform-contract.md, \"SCIM provisioning\"). The adapter checks every request in order: allowlist (404), Cookie (403), body over 262144 bytes (413), bearer shape (401), provisioning token hash lookup (401); then Content-Type (415) and the per-replica rate (429). No Origin or CSRF rule: the identity provider calls server to server. Every refusal is ScimError. No MCP tool (owner exclusion, family scim). A repeated delete is 404.",
+        "security": [
+          {
+            "scimProvisioningToken": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "scim.provision",
+        "x-work-item": "DG-400",
+        "x-auth-protocol-exception": "SCIM 2.0 (RFC 7644) for the deployment's identity provider: the provisioning token is the only credential, never a person's session or key; a Cookie header is refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "format": "uuid"
+            },
+            "description": "The SCIM group's id (the plugin's, a UUID)."
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "401": {
+            "description": "Missing or malformed Authorization: Bearer, a token shaped like a personal API key, or an unknown, revoked or expired provisioning token (the adapter's), or a token revoked between the adapter's check and the plugin's verifier (the plugin's).",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer realm=\"SCIM\""
+                },
+                "description": "Every 401 under the SCIM base."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request carries a Cookie header: a browser session never reaches SCIM.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Outside the allowlist, no such resource, or SCIM not mounted (another identity kind, or no enterprise single sign-on).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "uniqueness (an existing userName, externalId or displayName; nothing written), or no scimType for a concurrent change the plugin could not finish after its own three attempts (retryable).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A declared or streamed body over 262144 bytes, checked before the engine.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 1200 requests a minute on this replica.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the replica's minute window has room."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected failure; nothing about it is answered.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine cannot start, or its database adapter has no native transactions (scim-unavailable, logged once at start).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/identity/better-auth/scim/v2/ServiceProviderConfig": {
+      "get": {
+        "operationId": "scimGetServiceProviderConfig",
+        "summary": "Service provider configuration",
+        "description": "DG-400 S1. Served by the identity engine's plugin @better-auth/scim 1.7.29 behind Atlas's SCIM adapter (identity-port/scim.mjs), mounted only with ATLAS_IDENTITY_PROVIDER=better-auth, enterprise single sign-on and an engine database adapter with native transactions (docs/managed-platform-contract.md, \"SCIM provisioning\"). The adapter checks every request in order: allowlist (404), Cookie (403), body over 262144 bytes (413), bearer shape (401), provisioning token hash lookup (401); then Content-Type (415) and the per-replica rate (429). No Origin or CSRF rule: the identity provider calls server to server. Every refusal is ScimError. No MCP tool (owner exclusion, family scim). Discovery; bulk.supported is false, and the provisioning token is required here too.",
+        "security": [
+          {
+            "scimProvisioningToken": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "scim.provision",
+        "x-work-item": "DG-400",
+        "x-auth-protocol-exception": "SCIM 2.0 (RFC 7644) for the deployment's identity provider: the provisioning token is the only credential, never a person's session or key; a Cookie header is refused.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The service provider configuration.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimResource"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or malformed Authorization: Bearer, a token shaped like a personal API key, or an unknown, revoked or expired provisioning token (the adapter's), or a token revoked between the adapter's check and the plugin's verifier (the plugin's).",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer realm=\"SCIM\""
+                },
+                "description": "Every 401 under the SCIM base."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request carries a Cookie header: a browser session never reaches SCIM.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Outside the allowlist, no such resource, or SCIM not mounted (another identity kind, or no enterprise single sign-on).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A declared or streamed body over 262144 bytes, checked before the engine.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 1200 requests a minute on this replica.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the replica's minute window has room."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected failure; nothing about it is answered.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine cannot start, or its database adapter has no native transactions (scim-unavailable, logged once at start).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/identity/better-auth/scim/v2/Schemas": {
+      "get": {
+        "operationId": "scimListSchemas",
+        "summary": "List schemas",
+        "description": "DG-400 S1. Served by the identity engine's plugin @better-auth/scim 1.7.29 behind Atlas's SCIM adapter (identity-port/scim.mjs), mounted only with ATLAS_IDENTITY_PROVIDER=better-auth, enterprise single sign-on and an engine database adapter with native transactions (docs/managed-platform-contract.md, \"SCIM provisioning\"). The adapter checks every request in order: allowlist (404), Cookie (403), body over 262144 bytes (413), bearer shape (401), provisioning token hash lookup (401); then Content-Type (415) and the per-replica rate (429). No Origin or CSRF rule: the identity provider calls server to server. Every refusal is ScimError. No MCP tool (owner exclusion, family scim). Discovery; the provisioning token is required.",
+        "security": [
+          {
+            "scimProvisioningToken": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "scim.provision",
+        "x-work-item": "DG-400",
+        "x-auth-protocol-exception": "SCIM 2.0 (RFC 7644) for the deployment's identity provider: the provisioning token is the only credential, never a person's session or key; a Cookie header is refused.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The schemas.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or malformed Authorization: Bearer, a token shaped like a personal API key, or an unknown, revoked or expired provisioning token (the adapter's), or a token revoked between the adapter's check and the plugin's verifier (the plugin's).",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer realm=\"SCIM\""
+                },
+                "description": "Every 401 under the SCIM base."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request carries a Cookie header: a browser session never reaches SCIM.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Outside the allowlist, no such resource, or SCIM not mounted (another identity kind, or no enterprise single sign-on).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A declared or streamed body over 262144 bytes, checked before the engine.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 1200 requests a minute on this replica.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the replica's minute window has room."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected failure; nothing about it is answered.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine cannot start, or its database adapter has no native transactions (scim-unavailable, logged once at start).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/identity/better-auth/scim/v2/Schemas/{id}": {
+      "get": {
+        "operationId": "scimGetSchema",
+        "summary": "Read a schema",
+        "description": "DG-400 S1. Served by the identity engine's plugin @better-auth/scim 1.7.29 behind Atlas's SCIM adapter (identity-port/scim.mjs), mounted only with ATLAS_IDENTITY_PROVIDER=better-auth, enterprise single sign-on and an engine database adapter with native transactions (docs/managed-platform-contract.md, \"SCIM provisioning\"). The adapter checks every request in order: allowlist (404), Cookie (403), body over 262144 bytes (413), bearer shape (401), provisioning token hash lookup (401); then Content-Type (415) and the per-replica rate (429). No Origin or CSRF rule: the identity provider calls server to server. Every refusal is ScimError. No MCP tool (owner exclusion, family scim). Discovery; the provisioning token is required.",
+        "security": [
+          {
+            "scimProvisioningToken": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "scim.provision",
+        "x-work-item": "DG-400",
+        "x-auth-protocol-exception": "SCIM 2.0 (RFC 7644) for the deployment's identity provider: the provisioning token is the only credential, never a person's session or key; a Cookie header is refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "^urn:[A-Za-z0-9:._-]+$"
+            },
+            "description": "A schema URN, for example urn:ietf:params:scim:schemas:core:2.0:User."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The schema.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimResource"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or malformed Authorization: Bearer, a token shaped like a personal API key, or an unknown, revoked or expired provisioning token (the adapter's), or a token revoked between the adapter's check and the plugin's verifier (the plugin's).",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer realm=\"SCIM\""
+                },
+                "description": "Every 401 under the SCIM base."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request carries a Cookie header: a browser session never reaches SCIM.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Outside the allowlist, no such resource, or SCIM not mounted (another identity kind, or no enterprise single sign-on).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A declared or streamed body over 262144 bytes, checked before the engine.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 1200 requests a minute on this replica.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the replica's minute window has room."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected failure; nothing about it is answered.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine cannot start, or its database adapter has no native transactions (scim-unavailable, logged once at start).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/identity/better-auth/scim/v2/ResourceTypes": {
+      "get": {
+        "operationId": "scimListResourceTypes",
+        "summary": "List resource types",
+        "description": "DG-400 S1. Served by the identity engine's plugin @better-auth/scim 1.7.29 behind Atlas's SCIM adapter (identity-port/scim.mjs), mounted only with ATLAS_IDENTITY_PROVIDER=better-auth, enterprise single sign-on and an engine database adapter with native transactions (docs/managed-platform-contract.md, \"SCIM provisioning\"). The adapter checks every request in order: allowlist (404), Cookie (403), body over 262144 bytes (413), bearer shape (401), provisioning token hash lookup (401); then Content-Type (415) and the per-replica rate (429). No Origin or CSRF rule: the identity provider calls server to server. Every refusal is ScimError. No MCP tool (owner exclusion, family scim). Discovery; the provisioning token is required.",
+        "security": [
+          {
+            "scimProvisioningToken": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "scim.provision",
+        "x-work-item": "DG-400",
+        "x-auth-protocol-exception": "SCIM 2.0 (RFC 7644) for the deployment's identity provider: the provisioning token is the only credential, never a person's session or key; a Cookie header is refused.",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The resource types.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or malformed Authorization: Bearer, a token shaped like a personal API key, or an unknown, revoked or expired provisioning token (the adapter's), or a token revoked between the adapter's check and the plugin's verifier (the plugin's).",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer realm=\"SCIM\""
+                },
+                "description": "Every 401 under the SCIM base."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request carries a Cookie header: a browser session never reaches SCIM.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Outside the allowlist, no such resource, or SCIM not mounted (another identity kind, or no enterprise single sign-on).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A declared or streamed body over 262144 bytes, checked before the engine.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 1200 requests a minute on this replica.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the replica's minute window has room."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected failure; nothing about it is answered.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine cannot start, or its database adapter has no native transactions (scim-unavailable, logged once at start).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/identity/better-auth/scim/v2/ResourceTypes/{id}": {
+      "get": {
+        "operationId": "scimGetResourceType",
+        "summary": "Read a resource type",
+        "description": "DG-400 S1. Served by the identity engine's plugin @better-auth/scim 1.7.29 behind Atlas's SCIM adapter (identity-port/scim.mjs), mounted only with ATLAS_IDENTITY_PROVIDER=better-auth, enterprise single sign-on and an engine database adapter with native transactions (docs/managed-platform-contract.md, \"SCIM provisioning\"). The adapter checks every request in order: allowlist (404), Cookie (403), body over 262144 bytes (413), bearer shape (401), provisioning token hash lookup (401); then Content-Type (415) and the per-replica rate (429). No Origin or CSRF rule: the identity provider calls server to server. Every refusal is ScimError. No MCP tool (owner exclusion, family scim). Discovery; the provisioning token is required.",
+        "security": [
+          {
+            "scimProvisioningToken": []
+          }
+        ],
+        "x-status": "implemented",
+        "x-authorization-action": "scim.provision",
+        "x-work-item": "DG-400",
+        "x-auth-protocol-exception": "SCIM 2.0 (RFC 7644) for the deployment's identity provider: the provisioning token is the only credential, never a person's session or key; a Cookie header is refused.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64,
+              "pattern": "^[A-Za-z]+$"
+            },
+            "description": "A resource type, User or Group."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The resource type.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimResource"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or malformed Authorization: Bearer, a token shaped like a personal API key, or an unknown, revoked or expired provisioning token (the adapter's), or a token revoked between the adapter's check and the plugin's verifier (the plugin's).",
+            "headers": {
+              "WWW-Authenticate": {
+                "schema": {
+                  "const": "Bearer realm=\"SCIM\""
+                },
+                "description": "Every 401 under the SCIM base."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The request carries a Cookie header: a browser session never reaches SCIM.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Outside the allowlist, no such resource, or SCIM not mounted (another identity kind, or no enterprise single sign-on).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "A declared or streamed body over 262144 bytes, checked before the engine.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Over 1200 requests a minute on this replica.",
+            "headers": {
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "description": "Seconds until the replica's minute window has room."
+              }
+            },
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An unexpected failure; nothing about it is answered.",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The engine cannot start, or its database adapter has no native transactions (scim-unavailable, logged once at start).",
+            "content": {
+              "application/scim+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScimError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/publications/{publicationId}/assets/{assetId}/content": {
       "get": {
         "operationId": "getPublicationsAssetBytes",
@@ -29226,7 +31891,7 @@
       "scimProvisioningToken": {
         "type": "http",
         "scheme": "bearer",
-        "description": "Reserved since contract 1.57.0 (DG-400 S0); no operation uses it until DG-400 S1 mounts SCIM. A provisioning token (CreatedProvisioningToken.secret, 'atlas-scim-' and 43 base64url characters) as 'Authorization: Bearer <secret>', for the SCIM 2.0 routes under /api/identity/better-auth/scim/v2/ only. It identifies the deployment's identity provider, never a person: a request carrying a Cookie header or a personal API key ('atlas_') is refused, it is compared in constant time against stored SHA-256 hashes, and no other route accepts it."
+        "description": "Reserved since contract 1.57.0 (DG-400 S0); the SCIM operations use it since contract 1.121.0 (DG-400 S1). A provisioning token (CreatedProvisioningToken.secret, 'atlas-scim-' and 43 base64url characters) as 'Authorization: Bearer <secret>', for the SCIM 2.0 routes under /api/identity/better-auth/scim/v2/ only. It identifies the deployment's identity provider, never a person: a request carrying a Cookie header or a personal API key ('atlas_') is refused, it is compared in constant time against stored SHA-256 hashes, and no other route accepts it."
       },
       "personalApiKey": {
         "type": "http",
@@ -35566,7 +38231,7 @@
       },
       "ProvisioningToken": {
         "type": "object",
-        "description": "Reserved since contract 1.57.0 (DG-400 S0): one of the deployment's SCIM provisioning tokens, without its secret, as listProvisioningTokens and createProvisioningToken will answer it (mounted by DG-400 S1; until then no operation uses it). Revoked and expired tokens are never listed.",
+        "description": "Reserved since contract 1.57.0 (DG-400 S0): one of the deployment's SCIM provisioning tokens, without its secret, as listProvisioningTokens and createProvisioningToken answer it (mounted since contract 1.121.0, DG-400 S1). Revoked and expired tokens are never listed.",
         "properties": {
           "id": {
             "type": "string",
@@ -35717,6 +38382,108 @@
           }
         },
         "required": ["schemas", "status"],
+        "additionalProperties": false
+      },
+      "ScimResource": {
+        "type": "object",
+        "description": "Since contract 1.121.0 (DG-400 S1): a SCIM 2.0 resource (RFC 7643) as the pinned plugin @better-auth/scim 1.7.29 reads and answers it: a User, a Group, the service provider configuration, a schema or a resource type. The plugin owns the shape; Atlas passes it through unchanged. A user's userName has 1 to 512 characters, an email address at most 254, at most 20 email addresses; a group has at most 1000 members. A request's attributes the plugin does not know are ignored.",
+        "properties": {
+          "schemas": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 8,
+            "items": {
+              "type": "string",
+              "pattern": "^urn:",
+              "maxLength": 256
+            }
+          },
+          "id": {
+            "type": "string",
+            "maxLength": 256
+          }
+        },
+        "required": ["schemas"],
+        "propertyNames": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "maxProperties": 64,
+        "additionalProperties": {
+          "description": "An attribute of the resource, as RFC 7643 defines it for its schema."
+        }
+      },
+      "ScimListResponse": {
+        "type": "object",
+        "description": "Since contract 1.121.0 (DG-400 S1): an RFC 7644 ListResponse page (startIndex from 1, at most 100 a page).",
+        "properties": {
+          "schemas": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "const": "urn:ietf:params:scim:api:messages:2.0:ListResponse"
+            }
+          },
+          "totalResults": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "startIndex": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "itemsPerPage": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "Resources": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/ScimResource"
+            }
+          }
+        },
+        "required": ["schemas", "totalResults"],
+        "additionalProperties": false
+      },
+      "ScimPatchRequest": {
+        "type": "object",
+        "description": "Since contract 1.121.0 (DG-400 S1): an RFC 7644 PatchOp request as the pinned plugin reads it. The plugin sets no count of operations; the 262144-byte body bounds it (maxItems is how many of the shortest operation, an add with no path or value, fit).",
+        "properties": {
+          "schemas": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 1,
+            "items": {
+              "const": "urn:ietf:params:scim:api:messages:2.0:PatchOp"
+            }
+          },
+          "Operations": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 20164,
+            "items": {
+              "type": "object",
+              "properties": {
+                "op": {
+                  "type": "string",
+                  "maxLength": 16
+                },
+                "path": {
+                  "type": "string",
+                  "maxLength": 1024
+                },
+                "value": {}
+              },
+              "required": ["op"],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": ["schemas", "Operations"],
         "additionalProperties": false
       },
       "SetupTokenRequest": {
@@ -57736,6 +60503,11 @@
       "condition": "Administrator evidence; reads, tests and saves the enterprise single sign-on settings after setup, never answers a secret; a save that changes something is audited (admin.sign-in.update, the changed keys only).",
       "workItem": "DG-399"
     },
+    "admin.provisioning.manage": {
+      "roles": ["platform-administrator"],
+      "condition": "Administrator evidence; lists, creates and revokes the deployment's SCIM provisioning tokens (at most five active); the secret is answered once, at creation; create and revoke are audited (admin.provisioning-token.create, admin.provisioning-token.revoke).",
+      "workItem": "DG-400"
+    },
     "admin.audit.read": {
       "roles": ["platform-administrator"],
       "condition": "Administrator evidence; the tenant's audit record, oldest first, up to five minutes before now; every page read is itself audited, in the same transaction.",
@@ -57860,6 +60632,11 @@
       "roles": [],
       "condition": "No person: the setup wizard before any person exists (DG-401 slice C1); decided by the setup route, never by policy. A live setup session and the configured Origin. Grants the Atlas administrator role to the identity of the last passed test sign-in, once.",
       "workItem": "DG-401"
+    },
+    "scim.provision": {
+      "roles": [],
+      "condition": "No person: the deployment's identity provider over SCIM 2.0 (DG-400), decided by the SCIM adapter, never by policy. A live provisioning token is the only credential; it grants no content access and reaches only the SCIM routes.",
+      "workItem": "DG-400"
     }
   },
   "x-operation-inventory": [
@@ -60248,7 +63025,7 @@
         },
         {
           "family": "admin",
-          "reason": "Administration beyond the existing admin tools (invitations, email invitations (DG-397 B3), directory search, bulk suspension and sign-out, starter content, design defaults, render service status, the single sign-on settings after setup (DG-399)) stays in the browser; reopenable later.",
+          "reason": "Administration beyond the existing admin tools (invitations, email invitations (DG-397 B3), directory search, bulk suspension and sign-out, starter content, design defaults, render service status, the single sign-on settings after setup (DG-399), provisioning tokens (DG-400)) stays in the browser; reopenable later.",
           "decided": "2026-11-08",
           "decision": "Owner decision 2026-11-08 (RS-29 decision 4)",
           "operations": [
@@ -60267,7 +63044,35 @@
             "cancelEmailInvitation",
             "getSignInSettings",
             "startSignInSettingsTest",
-            "putSignInSettings"
+            "putSignInSettings",
+            "listProvisioningTokens",
+            "createProvisioningToken",
+            "revokeProvisioningToken"
+          ]
+        },
+        {
+          "family": "scim",
+          "reason": "SCIM 2.0 is the identity provider's own interface, called server to server with a provisioning token, not a capability of a signed-in person: none of its operations is an MCP tool (DG-400).",
+          "decided": "2026-12-02",
+          "decision": "Owner decision 2026-12-02 (DG-400 contract question 9, a new exclusion family scim)",
+          "operations": [
+            "scimCreateUser",
+            "scimListUsers",
+            "scimGetUser",
+            "scimReplaceUser",
+            "scimPatchUser",
+            "scimDeleteUser",
+            "scimCreateGroup",
+            "scimListGroups",
+            "scimGetGroup",
+            "scimReplaceGroup",
+            "scimPatchGroup",
+            "scimDeleteGroup",
+            "scimGetServiceProviderConfig",
+            "scimListSchemas",
+            "scimGetSchema",
+            "scimListResourceTypes",
+            "scimGetResourceType"
           ]
         },
         {

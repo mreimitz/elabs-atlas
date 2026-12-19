@@ -106,6 +106,13 @@ GRANT SELECT, INSERT ON public.home_announcement_dismissals TO atlas_runtime;
 -- Readiness checks SELECT, INSERT and UPDATE one by one.
 GRANT SELECT, INSERT, UPDATE ON public.api_keys TO atlas_runtime;
 
+-- Provisioning tokens (DG-400, schema 161): an administrator creates and
+-- revokes a SCIM client's bearer tokens, and each SCIM request reads its
+-- token and records its use; revocation is an UPDATE, so tokens are never
+-- deleted. The backup role has no access. Readiness checks SELECT, INSERT
+-- and UPDATE one by one.
+GRANT SELECT, INSERT, UPDATE ON public.provisioning_tokens TO atlas_runtime;
+
 -- Folders and access. folders: create, version and grant changes, moves,
 -- and the move to the Trash and back (GitHub #16, folders.trash and
 -- folders.untrash: an UPDATE of deleted_at, deleted_by and deleted_root_id;
@@ -734,13 +741,24 @@ GRANT EXECUTE ON FUNCTION public.atlas_restoring_history() TO atlas_runtime;
 -- account hook refuses a password account outside the owner claim and an
 -- accepted invitation. An accepted invitation inserts the user and its
 -- credential account the grants above already allow.
+-- SCIM provisioning (DG-400, schema 161, @better-auth/scim 1.7.29): the
+-- identity provider's SCIM client creates, changes, deactivates and deletes
+-- people and groups through the engine's plugin. A provisioned person's
+-- name and email change on auth."user" (UPDATE of "name" and "email", beside
+-- the columns above). scimUser and scimGroup rows are inserted, updated and
+-- deleted; group members and projection grants are inserted and deleted,
+-- never updated; identity tombstones are inserted, updated and deleted; a
+-- person's scimSubject and the connection's scimConnectionBinding are
+-- inserted and updated, never deleted (deleting the engine user cascades).
+-- auth."atlasAssertedEmail" keeps, per engine user, the email address single
+-- sign-on or SCIM last asserted; it is inserted, updated and deleted.
 REVOKE ALL ON ALL TABLES IN SCHEMA auth FROM atlas_runtime;
 REVOKE ALL ON ALL SEQUENCES IN SCHEMA auth FROM atlas_runtime;
 REVOKE ALL ON ALL FUNCTIONS IN SCHEMA auth FROM atlas_runtime;
 REVOKE CREATE ON SCHEMA auth FROM atlas_runtime;
 GRANT USAGE ON SCHEMA auth TO atlas_runtime;
 GRANT SELECT, INSERT ON auth."user" TO atlas_runtime;
-GRANT UPDATE ("emailVerified", "updatedAt") ON auth."user" TO atlas_runtime;
+GRANT UPDATE ("emailVerified", "updatedAt", "name", "email") ON auth."user" TO atlas_runtime;
 GRANT SELECT, INSERT ON auth.account TO atlas_runtime;
 GRANT UPDATE ("password", "updatedAt") ON auth.account TO atlas_runtime;
 GRANT SELECT, INSERT, DELETE ON auth.session TO atlas_runtime;
@@ -749,3 +767,11 @@ GRANT SELECT, INSERT ON auth.passkey TO atlas_runtime;
 GRANT UPDATE ("counter") ON auth.passkey TO atlas_runtime;
 GRANT SELECT, INSERT, DELETE ON auth."atlasSsoMember" TO atlas_runtime;
 GRANT UPDATE ("administrator", "decidedAt") ON auth."atlasSsoMember" TO atlas_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON auth."scimUser" TO atlas_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON auth."scimGroup" TO atlas_runtime;
+GRANT SELECT, INSERT, DELETE ON auth."scimGroupMember" TO atlas_runtime;
+GRANT SELECT, INSERT, DELETE ON auth."scimProjectionGrant" TO atlas_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON auth."scimIdentityTombstone" TO atlas_runtime;
+GRANT SELECT, INSERT, UPDATE ON auth."scimSubject" TO atlas_runtime;
+GRANT SELECT, INSERT, UPDATE ON auth."scimConnectionBinding" TO atlas_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON auth."atlasAssertedEmail" TO atlas_runtime;

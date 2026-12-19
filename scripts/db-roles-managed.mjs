@@ -631,6 +631,7 @@ export async function applyGrants(
           await step("verify", () =>
             app.query(
               `SELECT has_table_privilege($1, 'public.api_keys', 'SELECT') AND has_table_privilege($1, 'public.api_keys', 'INSERT') AND has_table_privilege($1, 'public.api_keys', 'UPDATE') AS keys,
+                has_table_privilege($1, 'public.provisioning_tokens', 'SELECT') AND has_table_privilege($1, 'public.provisioning_tokens', 'INSERT') AND has_table_privilege($1, 'public.provisioning_tokens', 'UPDATE') AS tokens,
                 NOT has_schema_privilege($1, 'public', 'CREATE') AS no_create,
                 (SELECT count(*) FROM pg_class WHERE relowner = $1::regrole)::int + (SELECT count(*) FROM pg_proc WHERE proowner = $1::regrole)::int AS owned,
                 (SELECT count(*) FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND has_table_privilege($1, oid, 'SELECT'))::int AS readable`,
@@ -638,7 +639,12 @@ export async function applyGrants(
             ),
           )
         ).rows[0];
-        if (!check.keys || !check.no_create || check.owned !== 0)
+        if (
+          !check.keys ||
+          !check.tokens ||
+          !check.no_create ||
+          check.owned !== 0
+        )
           throw new DbRolesError(
             "verification-failed",
             "atlas_runtime does not hold exactly the expected privileges after the grant files.",

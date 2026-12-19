@@ -59,6 +59,7 @@ import {
   POLICY_ACTIONS,
 } from "../../server/managed/policy.mjs";
 import { SCHEDULER_ACTIONS } from "../../server/managed/scheduler-trigger.mjs";
+import { SCIM_ACTIONS } from "../../server/managed/identity-port/scim.mjs";
 import { ASSET_KIND_IDS } from "../../server/managed/asset-kinds.mjs";
 import {
   RECENT_ACTIONS,
@@ -257,6 +258,12 @@ test("managed OpenAPI references, operation IDs and path identities are complete
           /^\^(\[A-Za-z0-9_-\]\{43\}|\(bundle\|\[a-f0-9\]\{64\}\))\$$/,
         );
         assert.ok(parameter.schema.maxLength > 0);
+      } else if (
+        ["scimGetSchema", "scimGetResourceType"].includes(op.operationId)
+      ) {
+        // DG-400 S1: SCIM names a schema by its URN and a resource type by its name.
+        assert.match(parameter.schema.pattern, /^\^/);
+        assert.ok(parameter.schema.maxLength > 0);
       } else assert.equal(parameter.schema.format, "uuid");
     }
     assert.match(op["x-work-item"], /^DG-\d+$/);
@@ -358,6 +365,33 @@ const IDENTITY_SESSION_OPERATIONS = Object.freeze([
   "betterAuthPasskeyRegistrationOptions",
   "betterAuthPasskeyRegistration",
 ]);
+/**
+ * DG-400 S1 (contract 1.121.0, owner decision 2026-12-02): the SCIM 2.0 routes,
+ * mounted by the identity adapter under its prefix but never public. Their one
+ * credential is a provisioning token (scimProvisioningToken); they read no
+ * session, take no CSRF token or Origin (the identity provider is a server, not
+ * a browser) and refuse any Cookie header with 403.
+ */
+const SCIM_PATH_PREFIX = "/api/identity/better-auth/scim/v2/";
+const SCIM_OPERATIONS = Object.freeze([
+  "scimCreateUser",
+  "scimListUsers",
+  "scimGetUser",
+  "scimReplaceUser",
+  "scimPatchUser",
+  "scimDeleteUser",
+  "scimCreateGroup",
+  "scimListGroups",
+  "scimGetGroup",
+  "scimReplaceGroup",
+  "scimPatchGroup",
+  "scimDeleteGroup",
+  "scimGetServiceProviderConfig",
+  "scimListSchemas",
+  "scimGetSchema",
+  "scimListResourceTypes",
+  "scimGetResourceType",
+]);
 const ENGINE_OR_ATLAS_ERROR = {
   anyOf: [
     { $ref: "#/components/schemas/Error" },
@@ -372,9 +406,18 @@ test("every protected operation has identity, policy and CSRF boundaries", () =>
       op.path === "/api/version" ||
       ["/api/auth/login", "/api/auth/callback"].includes(op.path) ||
       (op.path.startsWith(IDENTITY_ADAPTER_PREFIX) &&
-        !IDENTITY_SESSION_OPERATIONS.includes(op.operationId));
+        !IDENTITY_SESSION_OPERATIONS.includes(op.operationId) &&
+        !SCIM_OPERATIONS.includes(op.operationId));
     if (isPublic) assert.deepEqual(op.security, []);
-    else if (SCHEDULER_TRIGGER_OPERATIONS.includes(op.operationId)) {
+    else if (SCIM_OPERATIONS.includes(op.operationId)) {
+      assert.ok(op.path.startsWith(SCIM_PATH_PREFIX), op.operationId);
+      assert.deepEqual(op.security, [{ scimProvisioningToken: [] }]);
+      assert.ok(SCIM_ACTIONS.includes(op["x-authorization-action"]));
+      assert.deepEqual(actions["scim.provision"].roles, []);
+      assert.match(op["x-auth-protocol-exception"], /provisioning token/);
+      for (const code of [401, 403, 404, 413, 429, 503])
+        assert.ok(op.responses[code], `${op.operationId}: ${code}`);
+    } else if (SCHEDULER_TRIGGER_OPERATIONS.includes(op.operationId)) {
       assert.equal(op.path, "/internal/jobs/run-due");
       assert.equal(op.method, "post");
       assert.deepEqual(op.security, [{ schedulerJobToken: [] }]);
@@ -437,7 +480,8 @@ test("every protected operation has identity, policy and CSRF boundaries", () =>
         names,
         IDENTITY_SESSION_OPERATIONS.includes(op.operationId)
           ? ["X-CSRF-Token", "Origin"]
-          : IDENTITY_CROSS_SITE_OPERATIONS.includes(op.operationId)
+          : IDENTITY_CROSS_SITE_OPERATIONS.includes(op.operationId) ||
+              SCIM_OPERATIONS.includes(op.operationId)
             ? []
             : ["Origin"],
         op.operationId,
@@ -648,6 +692,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
   );
   assert.deepEqual(others.sort(), [
     "DELETE /api/v1/admin/email-invitations/{invitationId}",
+    "DELETE /api/v1/admin/provisioning-tokens/{tokenId}",
     "DELETE /api/v1/admin/users/{subjectId}/invitation",
     "DELETE /api/v1/admin/users/{subjectId}/suspension",
     "DELETE /api/v1/documents/{documentId}",
@@ -663,6 +708,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "GET /api/v1/admin/directory",
     "GET /api/v1/admin/email-invitations",
     "GET /api/v1/admin/orphaned-folders",
+    "GET /api/v1/admin/provisioning-tokens",
     "GET /api/v1/admin/render-service",
     "GET /api/v1/admin/sign-in",
     "GET /api/v1/admin/starter-content",
@@ -775,6 +821,7 @@ test("x-status implemented is exactly the set of routes the managed server mount
     "POST /api/v1/admin/bulk/suspension",
     "POST /api/v1/admin/email-invitations",
     "POST /api/v1/admin/invitations",
+    "POST /api/v1/admin/provisioning-tokens",
     "POST /api/v1/admin/sign-in/test",
     "POST /api/v1/admin/starter-content",
     "POST /api/v1/admin/users/{subjectId}/invitation/email",
@@ -2983,6 +3030,13 @@ test("errors and foundation payloads preserve precise fail-closed contract", () 
     for (const [code, raw] of Object.entries(op.responses)) {
       const response = resolve(raw);
       if (op.method === "head") assert.equal(response.content, undefined);
+      // DG-400 S1: SCIM answers its own error shape (RFC 7644 section 3.12).
+      else if (Number(code) >= 400 && SCIM_OPERATIONS.includes(op.operationId))
+        assert.deepEqual(
+          Object.keys(response.content),
+          ["application/scim+json"],
+          `${op.operationId} ${code}`,
+        );
       else if (
         Number(code) >= 400 &&
         IDENTITY_ENGINE_OPERATIONS.includes(op.operationId) &&
@@ -3696,6 +3750,7 @@ test("hosted MCP coverage: every implemented operation has a tool, an owner excl
     {
       auth: "2026-11-08",
       health: "2026-11-08",
+      scim: "2026-12-02",
       events: "2026-11-08",
       "api-keys": "2026-11-08",
       "raw-bytes": "2026-11-08",
@@ -4501,10 +4556,12 @@ test("authoring, public and review routes have explicit safe response contracts"
   for (const op of operations) {
     // The scheduler trigger takes no Origin (no browser; asserted above), nor
     // does the SAML assertion consumer service (the provider's cross-site POST;
-    // asserted above), nor a link's upload (a script; the token is the credential).
+    // asserted above), nor a link's upload (a script; the token is the credential),
+    // nor SCIM (the identity provider's server; its provisioning token is the credential).
     if (
       ["post", "put", "patch", "delete"].includes(op.method) &&
       !SCHEDULER_TRIGGER_OPERATIONS.includes(op.operationId) &&
+      !SCIM_OPERATIONS.includes(op.operationId) &&
       !IDENTITY_CROSS_SITE_OPERATIONS.includes(op.operationId) &&
       !DESIGN_LINK_OPERATIONS.includes(op.operationId)
     )
@@ -5089,6 +5146,7 @@ test("the administration contract is exactly what the server mounts and validate
       ...API_KEY_ACTIONS,
       ...SCHEDULER_ACTIONS,
       ...SETUP_ACTIONS,
+      ...SCIM_ACTIONS,
     ].sort(),
   );
   for (const action of ADMINISTRATION_ACTIONS) {

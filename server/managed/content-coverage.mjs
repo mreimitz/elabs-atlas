@@ -613,6 +613,11 @@ export const TABLE_COVERAGE = Object.freeze({
     backup: "excluded",
     reason: "credentials never go into the backup",
   },
+  provisioning_tokens: {
+    backup: "excluded",
+    reason:
+      "credentials never go into the backup; an administrator creates new tokens",
+  },
   subject_invitations: {
     backup: "excluded",
     reason: "invitations to sign in; an administrator invites again",
@@ -820,8 +825,16 @@ export const AUTH_TABLE_COVERAGE = Object.freeze(
   Object.fromEntries(
     [
       "account",
+      "atlasAssertedEmail",
       "atlasSsoMember",
       "passkey",
+      "scimConnectionBinding",
+      "scimGroup",
+      "scimGroupMember",
+      "scimIdentityTombstone",
+      "scimProjectionGrant",
+      "scimSubject",
+      "scimUser",
       "session",
       "user",
       "verification",

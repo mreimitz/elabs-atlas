@@ -902,6 +902,16 @@ export function createPostgresStore(options = {}) {
           "SELECT has_table_privilege(current_user,'public.api_keys','SELECT') AND has_table_privilege(current_user,'public.api_keys','INSERT') AND has_table_privilege(current_user,'public.api_keys','UPDATE') AS granted",
         );
         if (keyGrant.rows[0]?.granted !== true) return false;
+        // Schema 161 (DG-400): provisioning tokens are created, read and
+        // revoked by the administration and read and marked used by every
+        // SCIM request; each privilege is checked on its own.
+        await probe(
+          "SELECT id,tenant_id,name,prefix,secret_hash,created_by,created_at,expires_at,last_used_at,revoked_at FROM provisioning_tokens LIMIT 0",
+        );
+        const tokenGrant = await probe(
+          "SELECT has_table_privilege(current_user,'public.provisioning_tokens','SELECT') AND has_table_privilege(current_user,'public.provisioning_tokens','INSERT') AND has_table_privilege(current_user,'public.provisioning_tokens','UPDATE') AS granted",
+        );
+        if (tokenGrant.rows[0]?.granted !== true) return false;
         // Schema 38: held directory tokens are read, stored and deleted,
         // and its triggers delete them on every suspension, forced sign-out
         // and recorded loss of eligibility with the runtime role's rights.

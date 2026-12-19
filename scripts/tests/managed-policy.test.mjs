@@ -13,6 +13,7 @@ import {
 import { API_KEY_ACTIONS } from "../../server/managed/api-keys.mjs";
 import { SCHEDULER_ACTIONS } from "../../server/managed/scheduler-trigger.mjs";
 import { SETUP_ACTIONS } from "../../server/managed/setup.mjs";
+import { SCIM_ACTIONS } from "../../server/managed/identity-port/scim.mjs";
 import {
   fixture,
   NOW,
@@ -108,7 +109,8 @@ test("registry keys and exact semantic case IDs stay exhaustive", () => {
   // action, which the key services decide (own keys, browser session only),
   // plus the scheduler trigger's action, which its job token decides (DG-403),
   // plus the setup wizard's actions, which the setup route decides before any
-  // person exists (DG-401).
+  // person exists (DG-401), plus the SCIM routes' action, which a provisioning
+  // token decides (DG-400).
   assert.deepEqual(
     [
       ...POLICY_ACTIONS,
@@ -116,6 +118,7 @@ test("registry keys and exact semantic case IDs stay exhaustive", () => {
       ...API_KEY_ACTIONS,
       ...SCHEDULER_ACTIONS,
       ...SETUP_ACTIONS,
+      ...SCIM_ACTIONS,
     ].sort(),
     Object.keys(schema["x-authorization-actions"]).sort(),
   );

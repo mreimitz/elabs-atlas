@@ -26,6 +26,7 @@ import { postgresPoolOptions } from "../postgres-options.mjs";
 import { isNavigation } from "../http.mjs";
 import { normaliseInvitationEmail } from "../repositories/administration.mjs";
 import { StoreError } from "../store-errors.mjs";
+import { createProvisioningTokenLookup } from "../provisioning-tokens.mjs";
 // The engine's password bounds and hasher, shared with setup (DG-401).
 import {
   PASSWORD_MAX,
@@ -40,6 +41,14 @@ import {
   redirect,
   singleHeader,
 } from "../routes/transport.mjs";
+import {
+  createScimMount,
+  refuseScimNotFound,
+  refuseScimUnavailable,
+  SCIM_BASE_PATH,
+  SCIM_ENDPOINTS,
+  scimRequestContext,
+} from "./scim.mjs";
 
 /**
  * The Better Auth adapter of the identity port (DG-397, contract D6;
@@ -299,6 +308,19 @@ const SSO_DISABLED_PATHS = Object.freeze([
  * reads it on every recheck; a refused sign-in deletes it.
  */
 const SSO_MEMBER_MODEL = "atlasSsoMember";
+/**
+ * DG-400 S1: Atlas's asserted-email marker (migration 161), one row per
+ * engine user whose address an identity provider asserted (single sign-on's
+ * signed answer, or SCIM's primary email). Declared to the engine as a
+ * plugin schema, like SSO_MEMBER_MODEL; linking (slice S3) writes and reads
+ * it. Nothing writes it in S1.
+ */
+const ASSERTED_EMAIL_MODEL = "atlasAssertedEmail";
+/**
+ * DG-400 S1: the engine route the SCIM plugin creates its users on (the hook
+ * context names the route pattern, as for ENGINE_CALLBACK_ROUTE).
+ */
+const SCIM_USERS_ROUTE = "/scim/v2/Users";
 /**
  * DG-399: the audit action of a break-glass sign-in, the owner's password or
  * passkey sign-in while single sign-on is on. Actor and resource are the
@@ -1260,6 +1282,11 @@ export const betterAuthRoutes = Object.freeze({
       endpoint.replace(" /", ` ${PREFIX}`),
     ),
     `POST ${INVITATION_ACCEPT_PATH}`,
+    // DG-400 S1: SCIM, mounted only with single sign-on and a database
+    // adapter with native transactions (the mount's guard).
+    ...SCIM_ENDPOINTS.map((endpoint) =>
+      endpoint.replace(" /", ` ${SCIM_BASE_PATH}/`),
+    ),
   ]),
   async handle({ req, res, identity, requestId }) {
     const extras = identity?.betterAuth;
@@ -1274,6 +1301,23 @@ export const betterAuthRoutes = Object.freeze({
       return true;
     }
     const url = new URL(req.url, "http://atlas.invalid");
+    // DG-400 S1: everything under the SCIM base belongs to the SCIM adapter
+    // (scim.mjs), with its own refusals and error body, before any engine
+    // route check (no Origin rule: the identity provider calls server to
+    // server). Without single sign-on every SCIM path is 404 with the SCIM
+    // error body.
+    if (
+      url.pathname === SCIM_BASE_PATH ||
+      url.pathname.startsWith(`${SCIM_BASE_PATH}/`)
+    ) {
+      if (
+        extras.sso !== true ||
+        typeof extras.engine?.scim !== "function" ||
+        !(await extras.engine.scim({ req, res }))
+      )
+        refuseScimNotFound(res);
+      return true;
+    }
     try {
       if (url.pathname === BRIDGE_PATH && req.method === "GET") {
         // Any other query is refused, after bridge() has ended the engine
@@ -1689,6 +1733,7 @@ export function createBetterAuthEngine({
   signOut,
   privateNetworks = "allow",
   ssoNetwork: networkSeams = {},
+  scim: scimSeam = null,
 } = {}) {
   // At composition, before the server listens: a refused variable stops
   // the start, not the first sign-in.
@@ -1776,19 +1821,62 @@ export function createBetterAuthEngine({
       withoutEngineTelemetry();
       // DG-521: the scoped fetch is in place before the plugin is built.
       if (ssoNetwork) installSsoFetch();
-      const auth = betterAuth(
+      const pluginSet = {
+        passkey,
+        sso,
+        admission,
+        breakGlass,
+        signOut,
+        messages,
+      };
+      // DG-400 S1: SCIM only with single sign-on and a token lookup. The
+      // engine's adapter is resolved first, from the same options, so the
+      // native-transaction guard (createScimMount) decides before the plugin
+      // exists: without native transactions the engine is built without it
+      // and every SCIM path answers 503 (scim-unavailable, logged once).
+      let scimMount = null;
+      let auth = null;
+      if (config.sso && typeof scimSeam?.lookupToken === "function") {
+        const { getAdapter } = await (
+          load?.dbAdapter ?? (() => import("better-auth/db/adapter"))
+        )();
+        scimMount = createScimMount({
+          adapter: await getAdapter(
+            betterAuthOptions(config, store, pluginSet),
+          ),
+          lookupToken: scimSeam.lookupToken,
+          engineHandle: (request) => auth.handler(request),
+          origin: config.origin,
+          log: scimSeam.log,
+          ...(scimSeam.now ? { now: scimSeam.now } : {}),
+        });
+      }
+      auth = betterAuth(
         betterAuthOptions(config, store, {
-          passkey,
-          sso,
-          admission,
-          breakGlass,
-          signOut,
-          messages,
+          ...pluginSet,
+          scimPlugin: scimMount?.plugin ?? null,
         }),
       );
-      return { auth, pool, context: await auth.$context };
+      return { auth, pool, scimMount, context: await auth.$context };
     })());
   return Object.freeze({
+    /**
+     * DG-400 S1: answers a request under the SCIM base through the SCIM
+     * mount (true), or false when SCIM is not configured (the route then
+     * answers 404). An engine that cannot start is the mount's 503.
+     */
+    async scim({ req, res }) {
+      if (!config.sso || typeof scimSeam?.lookupToken !== "function")
+        return false;
+      let scimMount;
+      try {
+        ({ scimMount } = await engine());
+      } catch {
+        refuseScimUnavailable(res);
+        return true;
+      }
+      return scimMount ? scimMount.handle({ req, res }) : false;
+    },
     async handle(request) {
       const { auth, context } = await engine();
       // DG-399: a single sign-on the mapped groups refused for a person
@@ -2449,6 +2537,30 @@ function ssoMemberPlugin() {
 }
 
 /**
+ * DG-400 S1: declares ASSERTED_EMAIL_MODEL to the engine (schema only).
+ */
+function assertedEmailPlugin() {
+  return {
+    id: "atlas-asserted-email",
+    schema: {
+      [ASSERTED_EMAIL_MODEL]: {
+        fields: {
+          userId: {
+            type: "string",
+            required: true,
+            unique: true,
+            references: { model: "user", field: "id", onDelete: "cascade" },
+          },
+          email: { type: "string", required: true },
+          source: { type: "string", required: true },
+          assertedAt: { type: "date", required: true },
+        },
+      },
+    },
+  };
+}
+
+/**
  * DG-399: the single sign-on plugin's options. One provider from the
  * environment (`defaultSSO`, never the plugin's provider table), discovered
  * from `<issuer>/.well-known/openid-configuration`, with PKCE, the
@@ -2728,6 +2840,15 @@ export function engineUserCreation(config, admission) {
   return async (user, context) => {
     if (ownerClaim.getStore() === true) return user?.atlasOwner === true;
     if (user?.atlasOwner === true) return false;
+    // DG-400 S1: the SCIM plugin creates the engine user of a person the
+    // directory provisions, on its create route, only inside a request the
+    // SCIM adapter verified (its token ID in scimRequestContext) and only
+    // with single sign-on. The Atlas subject comes at the first sign-in.
+    if (context?.path === SCIM_USERS_ROUTE)
+      return (
+        !!config.sso &&
+        typeof scimRequestContext.getStore()?.tokenId === "string"
+      );
     if (!config.google || typeof admission?.admit !== "function") return false;
     // Only the engine's Google callback creates anyone else. The engine's
     // hook context names the route pattern and its parameter, not the URL.
@@ -2858,6 +2979,7 @@ export function betterAuthOptions(
     signOut,
     messages,
     clock = Date.now,
+    scimPlugin = null,
   } = {},
 ) {
   if (typeof passkey !== "function")
@@ -3016,11 +3138,23 @@ export function betterAuthOptions(
         "/passkey/generate-authenticate-options": PASSKEY_RATE_LIMIT,
         "/passkey/verify-authentication": PASSKEY_RATE_LIMIT,
         ...PASSWORD_RESET_RATE_LIMIT,
+        // DG-400 S1: SCIM has its own per-replica limit in the SCIM adapter
+        // (1200 a minute); the per-address sign-in limit never applies.
+        ...(scimPlugin ? { "/scim/v2/**": false } : {}),
       },
     },
     plugins: [
       passkeyPlugin(config, passkey),
-      ...(config.sso ? [ssoPlugin(config, sso, clock), ssoMemberPlugin()] : []),
+      ...(config.sso
+        ? [
+            ssoPlugin(config, sso, clock),
+            ssoMemberPlugin(),
+            assertedEmailPlugin(),
+          ]
+        : []),
+      // DG-400 S1: only when the SCIM mount built it (single sign-on, native
+      // transactions).
+      ...(scimPlugin ? [scimPlugin] : []),
     ],
     disabledPaths: [
       ...PASSKEY_DISABLED_PATHS,
@@ -3070,6 +3204,7 @@ export function createBetterAuthIdentity({
   database,
   engineFactory = createBetterAuthEngine,
   privateNetworks = "allow",
+  scimLog,
 }) {
   const used =
     engine ??
@@ -3088,6 +3223,21 @@ export function createBetterAuthIdentity({
         tenantId: config.tenantId,
         clock,
       }),
+      // DG-400 S1: SCIM's token lookup (the Atlas store, schema public) and
+      // its log, only with single sign-on.
+      ...(config.sso
+        ? {
+            scim: {
+              lookupToken: createProvisioningTokenLookup({
+                store,
+                tenantId: config.tenantId,
+                clock,
+              }),
+              log: scimLog,
+              now: clock,
+            },
+          }
+        : {}),
     });
   const identity = assembleIdentity({
     kind: "better-auth",

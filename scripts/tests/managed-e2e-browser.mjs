@@ -102103,6 +102103,393 @@ async function openChooserOnStop(page, id) {
   return chooser;
 }
 
+/** DG-294: a library story with one shared section: an input, and an exit besides its end. */
+const REUSABLE_SOURCE = (title, ask = "One view of every line.") => `---
+kind: customer-pitch
+template: corporate
+title: "${title}"
+customer: "Acme"
+story:
+  sections:
+    - title: "Customer brief"
+      id: se-brief
+      scenes: [s-intro, s-ask]
+      exits: [done, deep]
+      purpose: "Introduce the customer and what they ask for"
+      inputs:
+        - name: customer
+          type: text
+          label: "Customer name"
+          required: true
+      estimate: 4
+      audience: "Account team"
+  routes:
+    - title: "All"
+      id: rt-lib
+      default: true
+      stops: [se-brief]
+---
+
+--- {#s-intro}
+# Who the customer is
+
+They run forty plants in three countries.
+
+--- {#s-ask}
+# What they ask for
+
+${ask}
+`;
+
+/** A story's text without its map positions (`story.layout`): what a move must leave alone. */
+const withoutLayout = (yaml) =>
+  yaml.replace(/^ {2}layout:\n(?: {4}.*\n)*/m, "");
+
+/**
+ * DG-294 (reusable sections), and DG-293 gate 8, which DG-294 proves: the administrator publishes
+ * a story with a shared section in Public (story A); Chris, in his own story (B), reuses it live
+ * from the chooser, reads its owner on the chooser row, the card and the panel, sets its one
+ * input, maps its second exit, moves its card intact and finds its stops not editable. B is
+ * walked through the instance, A is republished compatibly, and Chris's inbox entry for B links
+ * What changed, Open source and Preview my story, with no Apply action. Light and dark.
+ */
+async function reusableSectionsWalk(origin, { admin, adminName, reader }) {
+  const stamp = Date.now();
+  const publicRoot = await api(admin, "GET", "/api/v1/public?limit=50");
+  const publicAssets = (publicRoot.body?.children?.items ?? []).find(
+    (folder) => folder.slot === "public-assets",
+  );
+  const sourceTitle = `Reusable library ${stamp}`;
+  const source = await api(admin, "POST", "/api/v1/stories", {
+    folderId: publicAssets?.id,
+    title: sourceTitle,
+    yaml: REUSABLE_SOURCE(sourceTitle),
+  });
+  const first = await publicationBySave(admin, source.body?.id);
+  const readerRoot = await personalRootId(reader);
+  const hostTitle = `Reusable host ${stamp}`;
+  const host = await api(reader, "POST", "/api/v1/stories", {
+    folderId: readerRoot,
+    title: hostTitle,
+    yaml: await mixedStoryYaml(reader, readerRoot, `reusable ${stamp}`),
+  });
+  check(
+    "Setup: a Public story with a shared section is published, and Chris has a story to work in",
+    source.status === 201 && first.publicationId && host.status === 201,
+    `source ${source.status} publication ${first.publicationId}, host ${host.status} ${JSON.stringify(host.body).slice(0, 300)}`,
+  );
+  const sourceId = source.body.id;
+  const hostId = host.body.id;
+  const link = `link: ws/${sourceId}#se-brief`;
+  const node = (id) => reader.locator(`.react-flow__node[data-id="${id}"]`);
+  const panel = reader.locator('[data-slot="studio-panel"]');
+  const openTab = async (id) => {
+    if (!(await panel.isVisible()))
+      await reader.locator('[data-slot="studio-panel-toggle"]').click();
+    await panel.locator(`[data-tab="${id}"]`).click({ timeout: 15000 });
+  };
+
+  // Gate 8, reuse a live section from the picker: found by searching the source's title.
+  await wearTheme(reader, origin, LIGHT);
+  await openStoryMap(reader, origin, hostId);
+  await expect(node("sc-demo")).toBeVisible({ timeout: 60000 });
+  await reader.waitForTimeout(500);
+  const chooser = await openChooserOnEdge(
+    reader,
+    "cn-demo",
+    "Add a stop after The architecture",
+  );
+  await chooser.locator('[data-kind="reuse"]').click();
+  await chooser
+    .locator('input[data-slot="chooser-reuse-search"]')
+    .fill(sourceTitle);
+  const row = chooser
+    .locator('[data-slot="chooser-sections"] [role="treeitem"]')
+    .filter({ hasText: "Customer brief" })
+    .first();
+  await verify(
+    "Gate 8: the chooser's row for the shared section names its owner",
+    () =>
+      expect(
+        row.locator('[data-slot="chooser-section-owner-name"]'),
+      ).toContainText(adminName, { timeout: 30000 }),
+  );
+  await shot(reader, "reusable-chooser-light");
+  await row.click();
+  await chooser.locator('[data-slot="chooser-add"]').click();
+  await expect(chooser).toBeHidden();
+  const linkPattern = link.replace(/[.*+?^$()|[\]\\{}]/g, "\\$&");
+  let instance = null;
+  await expect
+    .poll(
+      async () => {
+        const yaml = (await storyHead(reader, hostId)).yaml;
+        instance =
+          new RegExp(
+            `- id: "?([\\w-]+)"?\\n(?:\\s+title: .*\\n)?\\s+${linkPattern}`,
+          ).exec(yaml)?.[1] ?? null;
+        return instance;
+      },
+      { timeout: 30000 },
+    )
+    .not.toBeNull();
+  await saveSettles(reader);
+  const inserted = (await storyHead(reader, hostId)).yaml;
+  check(
+    "Gate 8: the section is saved as a live link to its source, none of its stops copied in",
+    inserted.includes(link) &&
+      !inserted.includes("{#s-intro}") &&
+      !inserted.includes("Who the customer is"),
+    inserted.slice(0, 600),
+  );
+
+  // Gate 8, the ownership badge: on the card, and the owner in the panel.
+  const card = node(instance);
+  await expect(card).toBeVisible({ timeout: 30000 });
+  const ownership = await card
+    .locator('[data-slot="studio-card-ownership"]')
+    .getAttribute("data-ownership", { timeout: 15000 });
+  check(
+    "Gate 8: the instance's card says its content is linked, not its own",
+    ownership !== null && ownership !== "local",
+    String(ownership),
+  );
+  await card.locator('[data-slot="section-card-inputs"]').click();
+  await openTab("scene");
+  const details = panel.locator(
+    '[data-slot="section-instance"][data-source-state="available"]',
+  );
+  await expect(details).toBeVisible({ timeout: 30000 });
+  await verify("Gate 8: the panel names the source's owner", () =>
+    expect(details.locator('[data-slot="section-owner"]')).toContainText(
+      adminName,
+    ),
+  );
+  check(
+    "The panel opens the source story",
+    (await details.locator(`a[href*="${sourceId}"]`).count()) > 0,
+  );
+
+  // Gate 8, personalise one declared input.
+  const customer = details.locator(
+    '[data-slot="section-input"][data-input="customer"] input',
+  );
+  await customer.fill("Northwind Plants");
+  await customer.press("Enter");
+  await expect
+    .poll(
+      async () =>
+        (await storyHead(reader, hostId)).yaml.includes("Northwind Plants"),
+      { timeout: 30000 },
+    )
+    .toBe(true);
+  await saveSettles(reader);
+  await expect(details.locator('[data-slot="section-incomplete"]')).toHaveCount(
+    0,
+    { timeout: 15000 },
+  );
+  check("Gate 8: the instance's one input is set for this story", true);
+
+  // Map the exit besides its end: "deep" goes to the lineage detail.
+  await details
+    .locator('[data-slot="section-exit"][data-exit="deep"] [role="combobox"]')
+    .click();
+  await reader.getByRole("option", { name: "Detail: lineage" }).click();
+  await expect
+    .poll(
+      async () =>
+        /deep: "?sc-detail/.test((await storyHead(reader, hostId)).yaml),
+      { timeout: 30000 },
+    )
+    .toBe(true);
+  await saveSettles(reader);
+  check("The instance's second exit is mapped to a scene of this story", true);
+
+  // Gate 8, internals not editable: its stops are listed, with no field to change them.
+  const internals = details.locator('[data-slot="section-internals"]');
+  await expect(internals).toContainText("Who the customer is");
+  await expect(internals).toContainText("What they ask for");
+  check(
+    "Gate 8: the section's stops are shown but cannot be edited here",
+    (await internals
+      .locator(
+        'input, textarea, select, [contenteditable="true"], [role="textbox"], [role="combobox"]',
+      )
+      .count()) === 0,
+  );
+  await shot(reader, "reusable-instance-light");
+  await wearTheme(reader, origin, DARK);
+  await openStoryMap(reader, origin, hostId);
+  await node(instance).locator('[data-slot="section-card-inputs"]').click();
+  await openTab("scene");
+  await expect(details).toBeVisible({ timeout: 30000 });
+  await reader.waitForTimeout(400);
+  await shot(reader, "reusable-instance-dark");
+  await wearTheme(reader, origin, LIGHT);
+
+  // Gate 8, move it intact: a drag to empty ground changes only the map position.
+  await openStoryMap(reader, origin, hostId);
+  await expect(node(instance)).toBeVisible({ timeout: 60000 });
+  await reader.getByRole("button", { name: "Fit view" }).click();
+  await reader.waitForTimeout(700);
+  const beforeMove = (await storyHead(reader, hostId)).yaml;
+  const box = await node(instance).boundingBox();
+  const grab = { x: box.x + box.width / 2, y: box.y + 16 };
+  await reader.mouse.move(grab.x, grab.y);
+  await reader.mouse.down();
+  await reader.mouse.move(grab.x + 12, grab.y + 40, { steps: 4 });
+  await reader.mouse.move(grab.x + 40, grab.y + box.height + 160, {
+    steps: 12,
+  });
+  await reader.waitForTimeout(200);
+  await reader.mouse.up();
+  let afterMove = beforeMove;
+  await expect
+    .poll(
+      async () => {
+        afterMove = (await storyHead(reader, hostId)).yaml;
+        return afterMove !== beforeMove;
+      },
+      { timeout: 30000 },
+    )
+    .toBe(true);
+  await saveSettles(reader);
+  check(
+    "Gate 8: moving the instance's card changes its map position and nothing else",
+    withoutLayout(afterMove) === withoutLayout(beforeMove) &&
+      new RegExp(`^ {4}${instance}:`, "m").test(afterMove) &&
+      afterMove.includes(link) &&
+      afterMove.includes("Northwind Plants"),
+    afterMove.slice(
+      afterMove.indexOf("layout:"),
+      afterMove.indexOf("layout:") + 300,
+    ),
+  );
+
+  // Present B: the walkthrough passes through the section's stops, then on to the live app.
+  const resolved = await api(
+    reader,
+    "GET",
+    `/api/v1/stories/${hostId}/manifest?view=revision-live`,
+  );
+  const resolvedSection = resolved.body?.sections?.find(
+    (s) => s.id === instance,
+  );
+  check(
+    "The instance resolves to the source's current publication",
+    resolvedSection?.status === "ok" &&
+      resolvedSection?.publicationId === first.publicationId,
+    JSON.stringify(resolvedSection),
+  );
+  const presenting = await reader.context().newPage();
+  try {
+    await presenting.goto(`${origin}/#story/${hostId}`, {
+      waitUntil: "domcontentloaded",
+    });
+    await presenting
+      .locator("[data-explore='start']")
+      .first()
+      .click({ timeout: 60000 });
+    const scene = presenting.locator('[data-slot="explore-scene"]');
+    const next = presenting.locator(
+      '[data-slot="story-pad"] [data-pad="next"]',
+    );
+    const seen = [];
+    for (let step = 0; step < 14; step += 1) {
+      await presenting.waitForTimeout(600);
+      const text = await scene.innerText().catch(() => "");
+      // The live app shows its title, or its fallback where the page cannot be framed.
+      const at =
+        ["Who the customer is", "What they ask for"].find((t) =>
+          text.includes(t),
+        ) ??
+        (/The live app|A screenshot of the sales app/.test(text)
+          ? "The live app"
+          : null);
+      if (at && seen.at(-1) !== at) seen.push(at);
+      if (seen.at(-1) === "The live app") break;
+      if (text.includes("Who the customer is"))
+        await shot(presenting, "reusable-present-light");
+      await next.click({ timeout: 15000 });
+    }
+    check(
+      "B is walked through the instance: its two stops, then the scene its end leads to",
+      seen.join(" > ") ===
+        "Who the customer is > What they ask for > The live app",
+      seen.join(" > "),
+    );
+  } finally {
+    await presenting.close();
+  }
+
+  // A republishes compatibly: only a slide's words change.
+  const saved = await saveChanged(
+    admin,
+    sourceId,
+    () =>
+      REUSABLE_SOURCE(sourceTitle, "One view of every line, in every plant."),
+    "Clearer ask (walk).",
+  );
+  const second = await publicationBySave(admin, sourceId);
+  check(
+    "The source story is republished with the same section interface",
+    saved.status === 201 &&
+      second.publicationId &&
+      second.publicationId !== first.publicationId,
+    `${saved.status} ${JSON.stringify(saved.body).slice(0, 300)} ${first.publicationId} then ${second.publicationId}`,
+  );
+
+  // Chris's inbox: one entry for B, linking What changed, Open source and Preview my story.
+  for (const theme of [LIGHT, DARK]) {
+    const name = theme === DARK ? "dark" : "light";
+    await wearTheme(reader, origin, theme);
+    await reader.goto(`${origin}/#home`, { waitUntil: "domcontentloaded" });
+    await reader.reload({ waitUntil: "domcontentloaded" });
+    const bell = reader.locator('[data-slot="managed-inbox-button"]');
+    await bell.click({ timeout: 60000 });
+    const popover = reader.getByRole("dialog", { name: "Inbox", exact: true });
+    await expect(popover).toBeVisible({ timeout: 30000 });
+    const entry = popover
+      .locator('[data-slot="managed-inbox-entry"]')
+      .filter({ hasText: hostTitle });
+    await verify(`Inbox (${name}): one entry about B's shared section`, () =>
+      expect(entry).toHaveCount(1, { timeout: 60000 }),
+    );
+    const links = entry.locator('[data-slot="managed-inbox-story-part"] a');
+    const hrefs = await links.evaluateAll((all) =>
+      all.map((a) => [a.textContent.trim(), a.getAttribute("href")]),
+    );
+    check(
+      `Inbox (${name}): the entry links What changed, Open source and Preview my story`,
+      JSON.stringify(hrefs) ===
+        JSON.stringify([
+          ["What changed", `#m/pub/${second.publicationId}`],
+          ["Open source", `#m/doc/${sourceId}`],
+          ["Preview my story", `#story/${hostId}`],
+        ]),
+      JSON.stringify(hrefs),
+    );
+    check(
+      `Inbox (${name}): the entry offers no Apply action`,
+      (await entry.getByRole("button", { name: /apply/i }).count()) === 0 &&
+        (await entry.getByRole("link", { name: /apply/i }).count()) === 0 &&
+        !/\bApply\b/.test(await entry.innerText()),
+      (await entry.innerText()).replace(/\s+/g, " ").slice(0, 300),
+    );
+    await shot(reader, `reusable-inbox-${name}`);
+    if (name === "dark") {
+      await entry.getByRole("link", { name: /^Preview my story: / }).click();
+      await expect(reader).toHaveURL(new RegExp(`#story/${hostId}`), {
+        timeout: 30000,
+      });
+      check("Preview my story opens B in the player", true);
+    } else {
+      await reader.keyboard.press("Escape");
+    }
+  }
+  await wearTheme(reader, origin, LIGHT);
+}
+
 /**
  * DG-293 (groups fix round 2, B4): section groups in the hosted studio. Two scenes picked in the
  * outline (click, then Shift-click) are grouped from its pick bar into a named section frame; the
@@ -107902,6 +108289,17 @@ function walkSteps(origin) {
       await starter(w);
       await publicArea(w);
       return storyStudioWireWalk(origin, {
+        ...(await w.admin()),
+        ...(await chris(w)),
+      });
+    }),
+    // DG-294 (and DG-293 gate 8): a shared section reused live from the chooser by another
+    // person, its owner, one input, an exit, a move and its stops not editable; the story walked
+    // through it; the source republished; the inbox entry's links, with no Apply.
+    step(reusableSectionsWalk, async (w) => {
+      await starter(w);
+      await publicArea(w);
+      return reusableSectionsWalk(origin, {
         ...(await w.admin()),
         ...(await chris(w)),
       });

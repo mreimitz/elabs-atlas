@@ -2,6 +2,15 @@
 
 ## 2026-12-19
 
+* **S5, hosted browser proof (milestones 1, 2 and 4; DG-293 gate 8)**. Test only: walk step `reusableSectionsWalk` in `scripts/tests/managed-e2e-browser.mjs`. No product change, no MCP tool or argument, no route; tool and API contracts unchanged.
+  * Setup: the admin publishes a story with a shared section (two stops, exits `done` and `deep`, one required text input) to the shared Public folder. Chris, another person, has his own story.
+  * DG-293 gate 8, in order: Chris reuses the live section from the Add a stop chooser (its row names the owner); the story saves a link and none of the source's stops; the card says shared and the panel names the owner with Open source; he personalises the one declared input (the incomplete note goes); he maps the `deep` exit to his own detail; the section's stops are listed with no field, select or editable text; he drags the card and only the story's layout changes (topology, link and input byte-identical).
+  * Milestone 1: the revision's manifest resolves the instance to the source's publication (status `ok`, the first publication's id).
+  * Milestone 2, partly: Chris walks his story through the instance in the player and leaves it at its completion exit to the next stop (Who the customer is, What they ask for, The live app). Nested and repeated instances stay covered by the navigation unit tests only; the walk inserts one instance.
+  * Milestone 4: the input is edited per instance in the studio. The Used by list is not walked (S3 covered it by unit tests).
+  * After the admin republishes, Chris's inbox shows one entry with What changed (the new publication), Open source and Preview my story, and no Apply, in light and dark; Preview my story opens his story.
+  * Checks: walk `--only reusableSectionsWalk` green (gate 105 s, step 72 s, 19 checks, no page errors, no 5xx). The first run failed on a wrong test locator (the New-section title field instead of the reuse row); the screenshot showed the product right, and only the locator changed. ESLint and Prettier on the walk file clean.
+
 * **S4, inbox entry for story parts (criterion 7's inbox, and the "What changed / Open source / Preview my story" contract line)**. UI only.
   * The server already wrote what the item asks: one `part-republished` or `part-withdrawn` entry per consuming story and publication, never one per instance, with no action fields (DG-288; S2's `managed-story-consumers` DB test checks the count and the missing Apply). What was missing is the inbox row.
   * Inbox: a story's entry about a story whose shared section it shows now links **What changed** (the source version the entry announces, the DG-58 publication page `#m/pub/<id>`), **Open source** (the source story) and **Preview my story** (the reader's own story in the player, which resolves the source's newest publication at its start). The row's title still opens the reader's story, and it keeps Mark read as its only button: no Apply. A withdrawn source keeps only Preview my story, where the section shows as unavailable. Each link's accessible name names the entry, as Mark read's does. Document parts and override entries are unchanged.

@@ -3,7 +3,7 @@ type: "Roadmap"
 title: "Master Roadmap"
 description: "The generated project-level index of plans, roadmap items, research topics and documentation subjects."
 tags: ["roadmap", "planning"]
-timestamp: "2026-12-19T15:43:23Z"
+timestamp: "2026-12-19T15:52:50Z"
 status: "active"
 ---
 
@@ -77,7 +77,6 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-591-table-downloads](DG-591-table-downloads/item.md) — Downloads of tables and workbooks · `planned`
 * [DG-592-table-excel-import](DG-592-table-excel-import/item.md) — Excel import into workbooks · `planned`
 * [DG-593-table-in-other-assets](DG-593-table-in-other-assets/item.md) — Tables in documents, stories and charts · `planned`
-* [DG-594-table-history-and-erasure](DG-594-table-history-and-erasure/item.md) — Table history, restore and erasure · `active`
 * [DG-595-table-launch-acceptance](DG-595-table-launch-acceptance/item.md) — User tables launch acceptance · `planned`
 * [DG-597-test-time-parallel-db-fair-queue](DG-597-test-time-parallel-db-fair-queue/item.md) — Test time: parallel DB suites, a fair gate queue and walk timing · `active`
 * [DG-601-search-one-word-20ms](DG-601-search-one-word-20ms/item.md) — Search: a one-word search in one transaction at 20 ms · `active`
@@ -92,6 +91,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-610-design-system-restrictions](DG-610-design-system-restrictions/item.md) — On brand by default, off brand per asset · `planned`
 * [DG-611-design-system-in-folders](DG-611-design-system-in-folders/item.md) — Design system as an asset kind in folders; the nearest design system · `planned`
 * [DG-613-live-scenes-and-routes](DG-613-live-scenes-and-routes/item.md) — Live scenes and routes from other stories · `planned`
+* [DG-615-table-erasure](DG-615-table-erasure/item.md) — Erasure of table answers and rows · `planned`
 * [DG-62-performance-harness](DG-62-performance-harness/item.md) — Managed workload capacity and browser performance budgets · `active`
 * [DG-63-first-library-harvest](DG-63-first-library-harvest/item.md) — First library harvest track (P4): open the repo roadmap track from the inventory — flow/architecture subpath, flow/spec core, group auto-fit, CanvasShell export, Legend swatches, layoutFlowElk group options — and re-point the app at the library versions · `planned`
 
@@ -598,6 +598,7 @@ This concept is the live project-level index of roadmap items and research topic
 * [DG-581-closing-band-artwork](completed/DG-581-closing-band-artwork/item.md) — A document design decorates the closing band · `done`
 * [DG-582-sharing-changes-turn-under-load](completed/DG-582-sharing-changes-turn-under-load/item.md) — Sharing changes get their turn under load · `done`
 * [DG-584-table-row-store](completed/DG-584-table-row-store/item.md) — Table row store and table kind · `done`
+* [DG-594-table-history-and-erasure](completed/DG-594-table-history-and-erasure/item.md) — Table history, restore and erasure · `done`
 * [DG-596-formula-language](completed/DG-596-formula-language/item.md) — One formula language for all Atlas assets · `done`
 * [DG-598-a-dragged-closing-zone](completed/DG-598-a-dragged-closing-zone/item.md) — A dragged closing zone stays inside the closing band · `done`
 * [DG-599-visual-lens-follows-theme](completed/DG-599-visual-lens-follows-theme/item.md) — The visual lens follows a content theme's diagram roles · `done`

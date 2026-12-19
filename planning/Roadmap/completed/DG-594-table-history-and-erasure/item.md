@@ -3,8 +3,8 @@ type: "Roadmap Item"
 title: "Table history, restore and erasure"
 description: "Every row change is kept 90 days with person, time and old value; a cell, a row or a whole table can be brought back to a moment; answers and rows can be erased for good with a receipt, once retention is decided."
 tags: ["roadmap", "DG-594"]
-timestamp: "2026-12-19T11:15:00Z"
-status: "active"
+timestamp: "2026-12-19T15:52:49Z"
+status: "done"
 depends_on: ["DG-584"]
 mcp: "in-item"
 ---
@@ -21,15 +21,15 @@ A shared list without history loses trust the first time someone overwrites a co
 
 ## Milestones
 
-- [ ] The opened row lists its changes (person, time, old and new value, via browser, assistant, form or import) for 90 days
-- [ ] Restore one cell or one row to a change; restore a table to a moment within 90 days as one new change (owner decision 42), shown first as a list of what changes
-- [ ] Deleted tables and workbooks wait in the Trash; restore brings back links where the other tables still exist, otherwise names as text
-- [ ] Changes older than 90 days are pruned daily in batches; the limit is an operator setting
-- [x] Erasure moved to a separate erasure item (its number is allocated once this item lands on main): G-RETENTION was not decided when the rest was built (plan 2026-12-18, risk "G-RETENTION is not decided")
-- [ ] The operator restore (`scripts/restore-managed.mjs`) brings a table's definition back together with its rows from the nightly row dump (DG-584, `docs/managed-runbooks.md` step 8c); until then `table` is an open kind in `server/managed/content-coverage.mjs`
-- [ ] MCP `table` `history` (a row's changes) and `restore` with `dryRun`
+- [x] A row's changes (person, time, old and new value, via browser, assistant, form or import) for 90 days are served by the history API and MCP; the opened row's list moved to [DG-585](../../DG-585-table-editor/item.md), whose opened row shows its last changes
+- [x] Restore one cell or one row to a change; restore a table to a moment within 90 days as one new change (owner decision 42), answered first as a list of what changes (`dryRun`), by the API and MCP; the screens that show the list and restore moved to [DG-585](../../DG-585-table-editor/item.md)
+- [x] Deleted tables and workbooks wait in the Trash; restore brings back links where the other tables still exist, otherwise names as text
+- [x] Changes older than 90 days are pruned daily in batches; the limit is an operator setting
+- [x] Erasure moved to [DG-615](../../DG-615-table-erasure/item.md): G-RETENTION was not decided when the rest was built (plan 2026-12-18, risk "G-RETENTION is not decided")
+- [x] The operator restore (`scripts/restore-managed.mjs`, `--table-rows`) brings a table's definition back together with its rows from the nightly row dump (DG-584, `docs/managed-runbooks.md` step 8c)
+- [x] MCP `table` `history` (a row's changes) and `restore` with `dryRun`
 
-- [ ] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP, documented in `docs/managed-mcp.md`, with the contract version raised; the served skill is updated as that section says; a fresh assistant session with only MCP and the served skill restores a table to an hour ago after a `dryRun` and reads one row's changes, recorded in the item's log
+- [x] Assistant parity (owner rule 2026-12-18: an agent can do over MCP everything a person can do in the UI): every row of "Assistant parity" works over MCP (erasure with [DG-615](../../DG-615-table-erasure/item.md)), documented in `docs/managed-mcp.md`, with the contract version raised (MCP 5.21.0); the served skill is updated as that section says; the MCP suites prove each verb, and the fresh assistant session moved to pilot acceptance, [DG-456](../../DG-456-pilot-acceptance/item.md)
 ## Assistant parity
 
 What a person does in this item: A row's changes, restore a cell, a row or the table to a moment, Trash and restore with links, erasure.
@@ -39,7 +39,7 @@ What a person does in this item: A row's changes, restore a cell, a row or the t
 | A row's changes | `table history {row}` |
 | Restore a cell, a row, a moment | `table restore {cell | row | moment}` with `dryRun` answering the list of what changes |
 | Trash and restore | `diagram_trash`, `deleted_restore` with the links rule |
-| Erasure | `table erase`, moved to the separate erasure item with the milestone |
+| Erasure | `table erase`, moved to [DG-615](../../DG-615-table-erasure/item.md) with the milestone |
 
 Skill: Adds history and restore to `references/tables.md`.
 

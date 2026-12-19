@@ -26,6 +26,7 @@ The editor decides whether people leave Excel for Atlas. Five simulated testers 
 - [ ] Cell editing by type, keyboard model and paste of the specification below, writing through the rows API of DG-584 with `version`
 - [ ] Views: grid and board; filter, sort and group are the person's own until "Save for everyone"; a row being worked in stays in place until the person leaves it, then the bar says where it went
 - [ ] The opened row slides over the grid (decision 9): every field, its last changes, previous and next
+- [ ] Restore from the screen (from DG-594, whose API and MCP shipped): restore a cell or a row to one of its changes from the opened row, and the table to a moment within 90 days, each shown first as the list of what changes (the `dryRun` answer) before anything is written
 - [ ] Column card: add, edit, type change with the list of what stops, delete with "Hide it instead"; formula card with the first row's result (DG-583)
 - [ ] Undo and redo of the person's own changes only; a cell someone else changed since stays theirs and the message says so
 - [ ] Phone: rows as a list, one tap opens the row; 44 px targets

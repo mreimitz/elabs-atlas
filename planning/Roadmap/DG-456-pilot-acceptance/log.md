@@ -2,6 +2,7 @@
 
 ## 2026-12-19
 
+* **Added from DG-594 (table history and restore)**: a fresh assistant session with only the hosted MCP and the served skill restores a table to an hour ago after a `dryRun` and reads one row's changes; the MCP suites prove each verb.
 * **Added from DG-557**: the owner reviews the chart conversion on copies of real documents (its milestone 2), then sets the switch `ATLAS_CHART_CONVERSION=on`; the conversion job is built off by default (lead ruling 2026-12-19).
 
 * **Added from DG-293**: whether the owner wants a per-scene conflict choice in the story studio; the studio ships the whole-story conflict state every hosted editor has (lead ruling 2026-12-19).

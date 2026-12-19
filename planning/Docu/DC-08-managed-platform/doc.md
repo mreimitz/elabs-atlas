@@ -3,7 +3,7 @@ type: "Documentation"
 title: "Managed platform"
 description: "What has been implemented of the managed Internal V1 platform, slice by slice, and what remains open."
 tags: ["documentation", "DC-08", "managed-platform"]
-timestamp: "2026-12-19T15:22:29Z"
+timestamp: "2026-12-19T15:52:49Z"
 status: "current"
 ---
 
@@ -3582,6 +3582,22 @@ Completed 2026-12-19. Roadmap item: [DG-584](/Roadmap/completed/DG-584-table-row
 **Where the code lives:**
 
 - Not recorded.
+
+### DG-594 — Table history, restore and erasure
+
+Completed 2026-12-19. Roadmap item: [DG-594](/Roadmap/completed/DG-594-table-history-and-erasure/item.md).
+
+**Shipped:** Table history and restore: a row's changes for 90 days, restore of a cell, a row or the table at a moment as one new change with a dryRun list of what changes, Trash restore with links (names as text when the other table is gone), the daily prune of changes older than 90 days with the limit as an operator setting, and the operator restore of a table with its rows (--table-rows); MCP table history and restore with dryRun (API contract 1.118.0, MCP 5.21.0, migration 160)
+
+**Planned vs delivered:** Erasure moved to DG-615: the retention decision (G-RETENTION) is not made
+
+**Known gaps:** The screens (the opened row's changes, restore with the list of what changes) are DG-585's; the fresh assistant session over the hosted MCP is in DG-456; no browser walk, the item changed no screen
+
+**Where the code lives:**
+
+- `server/managed/table-history.mjs`
+- `server/managed/table-changes-prune.mjs`
+- `scripts/restore-managed.mjs`
 
 ### DG-60 — YAML and API compatibility, migrations, and frozen corpus
 

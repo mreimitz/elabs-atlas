@@ -22,7 +22,7 @@ The deployment guide tells operators to move the convert service to the release'
 
 - [x] Licences of the engine, the models and the bundled packages are checked for redistribution in a public registry and recorded for the arm64 image and the amd64 wheels; the owner approves publishing the image
 - [x] The release builds the convert image from services/convert, runs its smoke test, pushes it and lists its digest in the manifest and image references; a release without it fails
-- [ ] An edition release carries the convert image's digest through, and the deployment kit moves the convert service to it or leaves an installation without one alone
+- [x] An edition release carries the convert image's digest through, and the deployment kit moves the convert service to it or leaves an installation without one alone
 - [ ] The deployment guides describe the published image, and the image is rebuilt with each release so base image and package fixes reach operators
 
 ## Open checks

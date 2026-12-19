@@ -19,9 +19,9 @@
 #      image, then point the other jobs at it;
 #   4. move the private render service (<app>-render, DG-382), when the
 #      deployment has one, to the given atlas-render image, so Chromium
-#      security fixes arrive with every deployment, and, where this folder
-#      holds convert-release.sh (scripts/deploy only, DG-388), the private
-#      convert service;
+#      security fixes arrive with every deployment, and the private convert
+#      service (<app>-convert, DG-388) to the given atlas-convert image the
+#      same way (convert-release.sh);
 #   5. roll the Container App over with rollout.sh, which moves traffic only
 #      after the readiness checks pass and moves it back if they fail after
 #      the switch.
@@ -33,12 +33,14 @@
 # - Images already published (an edition's task): ATLAS_APP_IMAGE (the
 #   edition image), ATLAS_OPS_IMAGE and ATLAS_RENDER_IMAGE (the Atlas
 #   release's, imported into this registry), each
-#   <login server>/<repository>@sha256:<64 hex>; all three or none.
+#   <login server>/<repository>@sha256:<64 hex>; all three or none. With
+#   them, ATLAS_CONVERT_IMAGE (the release's atlas-convert, the same way) or
+#   none when the deployment runs no convert service (DG-578).
 #
 # Environment: ATLAS_ACR_NAME, ATLAS_RUN_ID, ATLAS_SUBSCRIPTION,
 # ATLAS_RESOURCE_GROUP; optional ATLAS_RUN_COMMIT (empty on a manual run),
 # ATLAS_CONTAINER_APP (default atlas), ATLAS_QUEUE_TIMEOUT_SECONDS
-# (default 3600) and the three image variables above.
+# (default 3600) and the four image variables above.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source-path=SCRIPTDIR source=lib.sh
@@ -106,7 +108,7 @@ log "Deploying release ${release_version} (${release_commit}) over ${deployed:-a
 
 # 3. The images by digest, the database, the jobs.
 server="$(az acr show --name "${registry}" --query loginServer --output tsv)"
-if [[ -n "${ATLAS_APP_IMAGE:-}${ATLAS_OPS_IMAGE:-}${ATLAS_RENDER_IMAGE:-}" ]]; then
+if [[ -n "${ATLAS_APP_IMAGE:-}${ATLAS_OPS_IMAGE:-}${ATLAS_RENDER_IMAGE:-}${ATLAS_CONVERT_IMAGE:-}" ]]; then
   # Images already published (an edition's task): the images it names, each in this
   # registry by digest.
   for name in ATLAS_APP_IMAGE ATLAS_OPS_IMAGE ATLAS_RENDER_IMAGE; do
@@ -116,6 +118,11 @@ if [[ -n "${ATLAS_APP_IMAGE:-}${ATLAS_OPS_IMAGE:-}${ATLAS_RENDER_IMAGE:-}" ]]; t
     in_registry "${server}" "${image}" ||
       fail "${name} is not ${server}/<repository>@sha256:<64 hex> (\"${image:0:200}\"); production is unchanged."
   done
+  # The convert image is optional: none, or unset, when the deployment runs no convert
+  # service (convert-release.sh stops if it runs one all the same).
+  convert_image="${ATLAS_CONVERT_IMAGE:-none}"
+  [[ "${convert_image}" == none ]] || in_registry "${server}" "${convert_image}" ||
+    fail "ATLAS_CONVERT_IMAGE is not ${server}/<repository>@sha256:<64 hex> or none (\"${convert_image:0:200}\"); production is unchanged."
   app_image="${ATLAS_APP_IMAGE}"
   ops_image="${ATLAS_OPS_IMAGE}"
 else
@@ -133,15 +140,11 @@ for job in db-roles-init backup admin; do
   bash "${here}/job.sh" update "${app}-${job}" "${ops_image}"
 done
 
-# 4. The render service, when this deployment runs one (render-release.sh
-# takes ATLAS_RENDER_IMAGE when an edition names it).
+# 4. The render and convert services, each when this deployment runs one
+# (render-release.sh and convert-release.sh take ATLAS_RENDER_IMAGE and
+# ATLAS_CONVERT_IMAGE when an edition names them).
 bash "${here}/render-release.sh" "${server}"
-# ... and the convert service, when this deployment runs one. Only Atlas's own
-# folder (scripts/deploy) has convert-release.sh: an Atlas release publishes
-# no convert image for editions (contract A).
-if [[ -f "${here}/convert-release.sh" ]]; then
-  bash "${here}/convert-release.sh" "${server}"
-fi
+bash "${here}/convert-release.sh" "${server}"
 
 # 5. The app.
 suffix="v${release_version//./-}-r$(tr '[:upper:]' '[:lower:]' <<<"${run}")"

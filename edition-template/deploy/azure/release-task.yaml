@@ -13,8 +13,8 @@
 #
 # deploy/deploy.sh azure starts it with every value below (`az acr task run --set`), read from
 # settings.json and the env file; nothing is stored in the task. release.sh then waits for
-# older runs, names the deployed version, migrates with the operations image, moves the render service
-# and rolls the Container App over behind the readiness checks of rollout.sh, all by digest.
+# older runs, names the deployed version, migrates with the operations image, moves the render and
+# convert services and rolls the Container App over behind the readiness checks of rollout.sh, all by digest.
 #
 # Steps 2 and 4 of contract C5 are not steps of this task: the edition image's build arguments
 # come from its builder (`atlas edition args`, read by build.sh), which a registry build step
@@ -36,3 +36,4 @@ steps:
       - ATLAS_APP_IMAGE={{.Values.editionImage}}
       - ATLAS_OPS_IMAGE={{.Values.opsImage}}
       - ATLAS_RENDER_IMAGE={{.Values.renderImage}}
+      - ATLAS_CONVERT_IMAGE={{.Values.convertImage}}

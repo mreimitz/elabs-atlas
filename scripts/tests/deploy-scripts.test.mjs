@@ -1877,6 +1877,7 @@ test(
 const KIT = "edition-template/deploy/azure";
 const COPIED = {
   "azure-release.sh": "release.sh",
+  "convert-release.sh": "convert-release.sh",
   "current-release.sh": "current-release.sh",
   "job.sh": "job.sh",
   "lib.sh": "lib.sh",
@@ -1884,7 +1885,7 @@ const COPIED = {
   "rollout.sh": "rollout.sh",
 };
 
-test("scripts/deploy and the deploy kit hold byte-identical, executable regular files of the Azure scripts; Atlas keeps only its convert step", () => {
+test("scripts/deploy and the deploy kit hold byte-identical, executable regular files of the Azure scripts", () => {
   for (const [name, copy] of Object.entries(COPIED)) {
     const atlas = `scripts/deploy/${name}`;
     const kit = `${KIT}/${copy}`;
@@ -1901,12 +1902,6 @@ test("scripts/deploy and the deploy kit hold byte-identical, executable regular 
       `${atlas} and ${kit} differ; keep them byte-identical (copy one over the other)`,
     );
   }
-  // The convert service is Atlas's own (no convert image in an Atlas release, contract A):
-  // a regular file in scripts/deploy, none in the kit.
-  assert.ok(!existsSync(join(root, KIT, "convert-release.sh")));
-  assert.ok(
-    lstatSync(join(root, "scripts/deploy/convert-release.sh")).isFile(),
-  );
 });
 
 /** Production with a render service, and a registry run that pushed all three images. */
@@ -1923,6 +1918,8 @@ const EDITION = {
   ATLAS_OPS_IMAGE: `cr.example/atlas-ops@${hex("2")}`,
   ATLAS_RENDER_IMAGE: `cr.example/atlas-render@${hex("5")}`,
 };
+/** The Atlas release's convert image, imported by digest (DG-578). */
+const CONVERT_IMAGE = `cr.example/atlas-convert@${hex("6")}`;
 /** The az calls with the time-made release name replaced. */
 const released = (h) =>
   azCalls(h.state()).map((c) =>
@@ -1932,7 +1929,7 @@ const released = (h) =>
   );
 
 test(
-  "an edition's release (the kit's release.sh, images named by digest) makes the same Azure calls as Atlas's, without the run's image lookups and the convert service",
+  "an edition's release (the kit's release.sh, images named by digest) makes the same Azure calls as Atlas's, without the run's image lookups",
   { skip: !hasTools },
   () => {
     const atlas = editionHarness();
@@ -1956,15 +1953,14 @@ test(
       const atlasCalls = released(atlas);
       for (const call of lookups)
         assert.ok(atlasCalls.includes(call), `Atlas's release: ${call}`);
-      // Atlas's convert step (its own folder only) asks for the convert app.
-      const convert = atlasCalls.filter((c) => c.includes("atlas-convert"));
+      // Both look for the convert service (DG-578); this deployment runs none.
       assert.ok(
-        convert.length > 0,
-        "Atlas's release looks for its convert service",
+        released(edition).some((c) => c.includes("[?name=='atlas-convert']")),
+        "the edition's release looks for its convert service",
       );
       assert.deepEqual(
         released(edition),
-        atlasCalls.filter((c) => !lookups.includes(c) && !convert.includes(c)),
+        atlasCalls.filter((c) => !lookups.includes(c)),
       );
       // The same result: the same images on the jobs, the render service and the revision
       // that serves.
@@ -2008,6 +2004,11 @@ test(
         { ...EDITION, ATLAS_RENDER_IMAGE: "cr.example/atlas-render@sha256:55" },
       ],
       ["the app alone", { ATLAS_APP_IMAGE: EDITION.ATLAS_APP_IMAGE }],
+      [
+        "a convert image by tag",
+        { ...EDITION, ATLAS_CONVERT_IMAGE: "cr.example/atlas-convert:1.4.2" },
+      ],
+      ["the convert image alone", { ATLAS_CONVERT_IMAGE: CONVERT_IMAGE }],
     ];
     for (const [title, images] of bad) {
       const h = editionHarness();
@@ -2030,6 +2031,109 @@ test(
         assert.equal(h.state().render.image, before.render.image, title);
       } finally {
         h.close();
+      }
+    }
+  },
+);
+
+// --- An edition's convert service (DG-578) ---------------------------------
+// The Atlas release publishes atlas-convert; an edition names it by digest
+// (ATLAS_CONVERT_IMAGE) and the kit moves the convert service to it, or says
+// none when the deployment runs no convert service.
+
+/** editionHarness with a convert service on an older image. */
+function convertHarness() {
+  const h = editionHarness();
+  const state = h.state();
+  state.convert = { image: "cr.example/atlas-convert@sha256:00" };
+  writeFileSync(join(h.dir, "state.json"), JSON.stringify(state));
+  return h;
+}
+const editionRelease = (h, images) =>
+  h.run(`../../${KIT}/release.sh`, [], {
+    ATLAS_ACR_NAME: "cratlas",
+    ATLAS_RUN_ID: "ca2",
+    ATLAS_SUBSCRIPTION: "sub",
+    ATLAS_RUN_COMMIT: "b".repeat(40),
+    ...images,
+  });
+
+test(
+  "an edition's release moves its convert service to the Atlas release's convert image by digest before the app rolls over",
+  { skip: !hasTools },
+  () => {
+    const h = convertHarness();
+    try {
+      const result = editionRelease(h, {
+        ...EDITION,
+        ATLAS_CONVERT_IMAGE: CONVERT_IMAGE,
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(h.state().convert.image, CONVERT_IMAGE);
+      assert.match(
+        result.stderr,
+        new RegExp(`Convert service atlas-convert on ${CONVERT_IMAGE}\\.`),
+      );
+      const calls = released(h);
+      // Never the run's own image: the edition's task builds none.
+      assert.ok(!calls.some((c) => c.includes("atlas-convert:ca2")));
+      const update = calls.indexOf(
+        `containerapp update --name atlas-convert --resource-group rg-atlas --container-name atlas-convert --image ${CONVERT_IMAGE} --output none`,
+      );
+      const switched = calls.findIndex((c) => c.includes("traffic set"));
+      assert.ok(update > 0 && update < switched, calls.join("\n"));
+    } finally {
+      h.close();
+    }
+  },
+);
+
+test(
+  "an edition's release without a convert image leaves a deployment without the convert service alone, and stops one that runs it before the app changes",
+  { skip: !hasTools },
+  () => {
+    for (const convert of [{}, { ATLAS_CONVERT_IMAGE: "none" }]) {
+      const title = JSON.stringify(convert);
+      const without = editionHarness();
+      try {
+        const result = editionRelease(without, { ...EDITION, ...convert });
+        assert.equal(result.status, 0, `${title}: ${result.stderr}`);
+        assert.match(
+          result.stderr,
+          /No convert service atlas-convert in this deployment/,
+        );
+        assert.equal(without.state().convert, undefined, title);
+      } finally {
+        without.close();
+      }
+      const running = convertHarness();
+      try {
+        const before = running.state();
+        const result = editionRelease(running, { ...EDITION, ...convert });
+        assert.equal(result.status, 1, `${title}: ${result.stderr}`);
+        assert.match(
+          result.stderr,
+          /This deployment runs atlas-convert, but no ATLAS_CONVERT_IMAGE names the Atlas release's atlas-convert image; the app is unchanged\./,
+          title,
+        );
+        assert.equal(running.state().convert.image, before.convert.image);
+        assert.deepEqual(running.state().traffic, before.traffic, title);
+        // The render service moved first (as on any failure of a later step); the convert
+        // service and the app did not.
+        for (const app of ["atlas-convert", "atlas"])
+          assert.ok(
+            !released(running).some((c) =>
+              c.startsWith(`containerapp update --name ${app} `),
+            ),
+            `${title}: ${app}`,
+          );
+        assert.deepEqual(
+          Object.keys(running.state().revisions),
+          Object.keys(before.revisions),
+          title,
+        );
+      } finally {
+        running.close();
       }
     }
   },

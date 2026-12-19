@@ -33,6 +33,7 @@ const hex = (c) => `sha256:${c.repeat(64)}`;
 const DIGEST = `cratlas.azurecr.io/acme-atlas@${hex("a")}`;
 const OPS = `cratlas.azurecr.io/atlas-ops@${hex("c")}`;
 const RENDER = `cratlas.azurecr.io/atlas-render@${hex("d")}`;
+const CONVERT = `cratlas.azurecr.io/atlas-convert@${hex("e")}`;
 /** A value no command may print: it stands for every secret of an env file. */
 const SECRET = "s3cret-Value-0f-the-env-file";
 const AZURE_SETTINGS = {
@@ -287,6 +288,8 @@ test("deploy/deploy.sh azure: starts the registry task with the digest and the s
       "--set",
       `renderImage=${RENDER}`,
       "--set",
+      "convertImage=none",
+      "--set",
       "subscription=sub-1",
       "--set",
       "resourceGroup=rg-acme",
@@ -305,6 +308,32 @@ test("deploy/deploy.sh azure: starts the registry task with the digest and the s
   ]);
   assert.equal(lastLine(result.stdout), DIGEST);
   assert.match(result.stderr, /run ca9 succeeded: acme-atlas serves/);
+});
+
+test("deploy/deploy.sh azure passes the convert image the env file names, or none", () => {
+  for (const [line, value] of [
+    [`ATLAS_CONVERT_IMAGE=${CONVERT}\n`, CONVERT],
+    ["ATLAS_CONVERT_IMAGE=none\n", "none"],
+    ["", "none"],
+  ]) {
+    const { dir, repo } = edition({
+      "deploy/azure/settings.json": JSON.stringify(AZURE_SETTINGS, null, 2),
+      "deploy/azure/.env": `${AZURE_ENV}${line}`,
+    });
+    const { bin, log } = stubs(dir);
+    const result = run(repo, "deploy/deploy.sh", ["azure", DIGEST], {
+      bin,
+      env: { ATLAS_DEPLOY_POLL_SECONDS: "0" },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    const [taskRun] = calls(log);
+    assert.equal(
+      taskRun[taskRun.indexOf(`renderImage=${RENDER}`) + 2],
+      `convertImage=${value}`,
+      line,
+    );
+    assert.match(result.stderr, new RegExp(`, convert ${value}\n`));
+  }
 });
 
 test("the registry task file passes exactly the values deploy.sh sets, and runs the kit's release.sh", () => {
@@ -392,6 +421,20 @@ test("deploy/deploy.sh azure refuses a tag, the template's placeholders, a missi
       { env: AZURE_ENV.replace(OPS, "cratlas.azurecr.io/atlas-ops:1.4.2") },
       [DIGEST],
       /ATLAS_OPS_IMAGE in .* is not <image>@sha256:<64 hex>/,
+    ],
+    [
+      {
+        env: `${AZURE_ENV}ATLAS_CONVERT_IMAGE=cratlas.azurecr.io/atlas-convert:1.4.2\n`,
+      },
+      [DIGEST],
+      /ATLAS_CONVERT_IMAGE in .* is not <image>@sha256:<64 hex>/,
+    ],
+    [
+      {
+        env: `${AZURE_ENV}ATLAS_CONVERT_IMAGE=${CONVERT}\nATLAS_CONVERT_IMAGE=none\n`,
+      },
+      [DIGEST],
+      /has 2 ATLAS_CONVERT_IMAGE lines/,
     ],
     [{}, [DIGEST, "--wait"], /unexpected argument "--wait"/],
     [{ noAz: true }, [DIGEST], /az not found/],
@@ -512,7 +555,7 @@ test("the azure target's env file names images only: no secret is kept beside th
     .filter((line) => line && !line.startsWith("#"));
   assert.deepEqual(
     example.map((line) => line.slice(0, line.indexOf("="))),
-    ["ATLAS_OPS_IMAGE", "ATLAS_RENDER_IMAGE"],
+    ["ATLAS_OPS_IMAGE", "ATLAS_RENDER_IMAGE", "ATLAS_CONVERT_IMAGE"],
   );
   for (const folder of ["azure", "compose"])
     assert.match(
